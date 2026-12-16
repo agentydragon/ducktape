@@ -53,11 +53,13 @@ inductive Host (program : Program) where
   | pair (base : CallbackStartup.Config) (second : String)
       (consumed : ∀ n, ∃ final : State (SecondSite.world base.spec second base.propagate),
         if base.propagate then
-          runProgram (SecondSite.world base.spec second base.propagate) [] (n + 8 + 2) program =
+          Machine.runProgram true (SecondSite.world base.spec second base.propagate) []
+            (CallbackStartup.startupFuel n) program =
             .throw (.error .reference (DisplayWriter.diagnostic base.spec.late)) final ∧
           final.world.state = SecondSite.Stage.propagated
         else
-          runProgram (SecondSite.world base.spec second base.propagate) [] (n + 8 + 2) program = .ok () final ∧
+          Machine.runProgram true (SecondSite.world base.spec second base.propagate) []
+            (CallbackStartup.startupFuel n) program = .ok () final ∧
           final.world.state = SecondSite.Stage.completed)
 
 def Host.config {p} : Host p → Config
@@ -82,7 +84,7 @@ def Checked.host (v : Checked state config) : { host : Host state.installed // h
     subst second
     refine ⟨.pair ⟨spec, propagate⟩ name ?_, rfl⟩
     intro n
-    have observed := v.observe state.installed [] n fun p => v.e.site.start _ _ _
+    have observed := v.observe [] n
     cases propagate
     · exact ⟨_, observed.1, rfl⟩
     · exact ⟨_, observed.2.2.2.2.2.1, rfl⟩
@@ -98,9 +100,7 @@ theorem Checked.readback (v : Checked state config) {actual} (read : state.Readb
     v.Output actual := by
   cases v with
   | one _ single => exact single.readback read
-  | pair _ _ pair =>
-    refine ⟨_, read.installed, fun d n => pair.observe _ d n fun p => ?_⟩
-    exact ((state.orderedLinks pair.e.checked.ordered).equalRuns _ d _).symm.trans (pair.e.site.start _ d _)
+  | pair _ _ pair => exact ⟨_, read.installed, pair.output⟩
 
 def Checked.PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool)

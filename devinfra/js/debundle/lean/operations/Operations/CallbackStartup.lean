@@ -150,75 +150,13 @@ def Validated.delivery (v : Validated state spec) :
   opaqueReply := rfl
   onThrow := by simp [world, dispatch, v.expected]
 
-/-- Both actual runs consume the registration, catching the first write's
-TDZ throw. The second delivery uses the resulting state and handle. -/
-theorem Validated.completed (v : Validated state spec) (n : Nat) :
-    let e := v.evidence
-    let d : Display := [(e.checked.scalar, e.checked.printed)]
-    let final := e.derived.done v.delivery
-    runProgram (world spec) [] (n + 8 + 2) state.installed = .ok () (final []) ∧
-    runProgram (world spec) d (n + 8 + 2) state.layout.installed = .ok () (final d) ∧
-    (final []).world.state = Phase.completed ∧ (final d).world.state = Phase.completed ∧
-    e.derived.Observations v.delivery [] n ∧ e.derived.Observations v.delivery d n := by
-  intro e d final
-  have ne : e.checked.key ≠ e.checked.scalar :=
-    fun eq => e.checked.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render e.checked.key = e.checked.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
-  have runs (display : Display) :=
-    (e.site.start (world spec) display (n + 8)).trans (e.derived.resume v.delivery display v.route n)
-  have layout := state.orderedLinks e.checked.ordered
-  exact ⟨runs [], (layout.equalRuns (world spec) d _).symm.trans (runs d), rfl, rfl,
-    e.derived.observe v.delivery [] rfl n, e.derived.observe v.delivery d stable n⟩
-
-def Validated.propagating (v : Validated state spec) :
-    Delivery v.evidence.site (world spec true) [.prim (.bool spec.first)] true where
-  handle := identity
-  registered := Phase.resolved
-  calling := Phase.calling
-  returned := Phase.propagated
-  lookup := by simp [world, lookup, v.binding]
-  external := v.external
-  ask := by simp [world, propagateThrow, dispatch]
-  opaqueReply := rfl
-  onThrow := by simp [world, propagateThrow, dispatch, v.expected]
-
-/-- Propagation ends both schedules before the snapshot declaration. The
-first write survives even though the import will reject. -/
-theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
-    let e := v.evidence
-    let d : Display := [(e.checked.scalar, e.checked.printed)]
-    let final := fun display => RetainedCallback.withHostState
-      (e.derived.thrown v.propagating display) Phase.propagated
-    let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    runProgram (world spec true) [] (n + 8 + 2) state.installed = .throw err (final []) ∧
-    runProgram (world spec true) d (n + 8 + 2) state.layout.installed = .throw err (final d) ∧
-    ∀ display, (final display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
-      (final display).cellAt e.snapshot.delayed = some ⟨none, true⟩ := by
-  intro e d final err
-  have runs (display : Display) : runProgram (world spec true) display (n + 8 + 2) state.installed =
-      .throw err (final display) := by
-    have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
-        v.propagating.handle e.checked.fn := v.route
-    have stopped := (v.evidence.derived.atRegistration v.propagating display n).trans
-      (v.evidence.derived.conversation v.propagating display n)
-    rw [e.site.start, v.propagating.atCall display route (n + 1), M.bind_apply, stopped]
-    simp only [↓reduceIte, v.expected]
-    rfl
-  have layout := state.orderedLinks e.checked.ordered
-  refine ⟨runs [], (layout.equalRuns (world spec true) d _).symm.trans (runs d), ?_⟩
-  intro display
-  obtain ⟨live, kept⟩ := survives (s := e.site.entered (world spec true) display Phase.calling)
-    e.derived.active e.checked.live spec.first
-  exact ⟨live, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
-
 section
 open CoreJS.Machine DisplayWriter
 variable {w : World}
 
 /-- A checked prefix contains only hoisted declarations and Boolean lexical
 initializers. Each statement gets the same budget, regardless of prefix length. -/
-private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
+theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
     (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
     Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
   induction us generalizing s with
@@ -243,30 +181,60 @@ private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
 /-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
 resolve the global, then read the argument in the resulting state. Only a
 normal return is discarded. -/
-private theorem registrationStmt {s t u : State w} {env : Env} {host arg : Name} {fn value : Val}
-    (lookup : readObservedRef (.binding host) s = .ok fn t)
-    (read : readVar env arg t = .ok value u) (n : Nat) :
-    Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
-      (Machine.call true (n + 3) fn .undef [value] >>= fun _ => pure .normal) u := by
+theorem registrationStmt (env : Env) (host arg : Name) (n : Nat) :
+    (Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) : M w Flow) =
+      (do let fn ← readObservedRef (.binding host)
+          let value ← readVar env arg
+          let _ ← Machine.call true (n + 3) fn .undef [value]
+          pure .normal) := by
+  funext s
   let frames := [Frame.exprStmt]
   change ((Next.over (.callCallee env [.var arg] :: frames) <$>
     guarded (do give (.val (← readObservedRef (.binding host))))) >>=
     Machine.run true (n + 10) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, MachineSites.read_ok lookup]
-  change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
-    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
-  simp only [M.bind_apply, MachineSites.read_ok read]
-  let m := Machine.call true (W := w) (n + 3) fn .undef [value]
-  change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
-    Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m u <;> rfl
+  cases lookup : readObservedRef (.binding host) s with
+  | ok fn t =>
+    simp only [M.bind_apply, MachineSites.read_ok lookup, lookup]
+    change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
+      guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
+    cases read : readVar env arg t with
+    | ok value u =>
+      simp only [M.bind_apply, MachineSites.read_ok read]
+      let m := Machine.call true (W := w) (n + 3) fn .undef [value]
+      change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
+        Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
+      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+      cases m u <;> rfl
+    | _ => simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read] <;> rfl
+  | _ => simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, lookup] <;> rfl
 
-variable {first propagate : Bool} {e : Evidence state}
+variable {first propagate : Bool} {tail : List LinkedUnit} {e : Evidence state tail}
 
 /-- Spend twelve ticks reaching dispatch and one entering the conversation.
 One more reaches the callback with the delivery bound. -/
 def startupFuel (n : Nat) := deliveryFuel n + 14
+
+/-- Hand the checked object to the host, whether the handle is fresh
+or already retained. The host sees the state left by resolving the callee. -/
+theorem dispatchStmt {s t u : State w} {env : Env} {host arg : Name}
+    {handle : String} {fn : Addr} {slot : Nat}
+    (lookup : readObservedRef (.binding host) s = .ok (.host handle) t)
+    (read : readVar env arg t = .ok (.obj fn) t)
+    (route : hostFallback t handle fn)
+    (hand : toW (.obj fn) t = .ok (.handle slot) u) (n : Nat) :
+    Machine.execStmt true (startupFuel n) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
+      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+        >>= fun _ => pure .normal) u := by
+  have dispatched : Machine.call true (n + 29) (.host handle) .undef [.obj fn] t =
+      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+        u := by
+    rw [ExternalCall.machine route]
+    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+    erw [M.bind_apply, hand]
+    rfl
+  erw [registrationStmt env host arg (n + 26)]
+  simp only [M.bind_apply, lookup, read, dispatched]
 
 private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagate)
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
@@ -289,26 +257,18 @@ private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagat
     unfold t at fresh
     simp [toW, fresh, Registration.entered]
     rfl
-  refine (registrationStmt (h.lookupHost d) read (n + 26)).trans ?_
-  have dispatched : Machine.call true (n + 29) (.host h.handle) .undef [.obj e.checked.fn] t =
-      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-        (r.entered w d h.registered) := by
-    rw [ExternalCall.machine route]
-    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-    erw [M.bind_apply, hand]
-    rfl
-  simp only [M.bind_apply, dispatched]
+  exact dispatchStmt (h.lookupHost d) read route hand n
 
-/-- After a caught reply the last lexical declaration copies the live
-cell. A propagated exception skips both that declaration and the checkpoint. -/
+/-- After a caught reply the lexical copy precedes the entire tail.
+A propagated exception skips the copy, the tail and the checkpoint. -/
 theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
     (n : Nat) :
     let returned := RetainedCallback.withHostState (e.derived.thrown h d) h.returned
     Machine.runProgram true w d (startupFuel n) state.installed =
       if propagate then .throw (.error .reference (diagnostic e.late)) returned
-      else .ok () {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
+      else (Machine.runUnits true (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
+        {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
   intro returned
   have pre := prefixRun e.checked.startup w d (n + 36)
   unfold through at pre
@@ -343,6 +303,176 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
 
 end
 
+/-- The checker admits hoisted declarations, Boolean initializers, the
+lexical copy and direct host calls. Transferring these statements requires
+agreement only on their free bindings, not equality of whole scopes. -/
+def Stable (stmt : CoreJS.Stmt) : Prop :=
+  ∀ {a b : Env}, Agree stmt.free a b → ∀ (w : World) (n : Nat),
+    (Machine.execStmt true (startupFuel n) a stmt : M w Flow) =
+      Machine.execStmt true (startupFuel n) b stmt
+
+theorem stableCall (host arg : Name) :
+    Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) := by
+  intro a b agree w n
+  have eq := agree.vars arg (by simp [Stmt.free, Expr.free, freeExprs])
+  erw [registrationStmt a host arg (n + 26),
+    registrationStmt b host arg (n + 26), readVar_agree eq]
+
+open DisplayWriter in
+private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells us s = some t) : ∀ u ∈ us, Stable u.stmt := by
+  induction us generalizing s with
+  | nil => simp
+  | cons u rest ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at checked
+    split at checked
+    · simp only [List.forall_mem_cons]
+      exact ⟨by intro a b agree w n; rfl, ih checked⟩
+    · split at checked
+      · simp only [List.forall_mem_cons]
+        refine ⟨?_, ih checked⟩
+        intro a b agree w n
+        exact MachineScope.statement agree rfl (n + 39)
+      · contradiction
+    · contradiction
+
+theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} {k : Nat}
+    {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
+    {r : Registration c} (copy : LateCopy r tail)
+    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      Machine.runProgram true w d (startupFuel n) state.layout.installed := by
+  have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt := by
+    rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, copy.rest]
+    simp only [List.forall_mem_append, List.forall_mem_cons]
+    refine ⟨stablePrefix c.startup, stableCall _ _, ?_, suffix⟩
+    intro a b agree w n
+    exact MachineScope.statement agree rfl (n + 39)
+  obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks c.ordered
+  rw [OrderedMachine.unique c.link pair.before] at stable
+  apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
+  change Machine.runUnits true (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
+    Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
+  rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
+    OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
+  refine congrFun (OrderedMachine.run_congr same _ ?_) _
+  intro p hp agree
+  exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree w n
+
+theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
+    (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      Machine.runProgram true w d (startupFuel n) state.layout.installed :=
+  copyLayoutRun e.snapshot suffix w d n
+
+/-- Keep the entire resolved table: the configured alias and the name
+found by the checker can identify the same cell. -/
+theorem publishedNames {tail : List LinkedUnit} (e : Evidence state tail) (w : World) (d : Display) :
+    Published state.installed w [] e.checked.names ∧
+    ∃ output, Published state.layout.installed w d output ∧ e.checked.names.Perm output := by
+  have layout := state.orderedLinks e.checked.ordered
+  obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
+  rw [exports, link_from_probe e.checked.link w [], readExports, e.checked.resolved] at source
+  cases source
+  obtain ⟨pair, _⟩ := layout
+  exact ⟨⟨e.checked.link.forWorld w [], e.checked.resolved⟩, output,
+    published_of_exports pair.after d dest, perm⟩
+
+private theorem normalRuns {w : World} {first : Bool}
+    (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
+    (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    Machine.runProgram true w [] (startupFuel n) state.installed = .ok () (e.derived.done h []) ∧
+    Machine.runProgram true w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
+    e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
+  intro d
+  have ne : e.checked.key ≠ e.checked.scalar :=
+    fun eq => e.checked.distinct (congrArg DisplayKey.spelling eq)
+  have stable : d.render e.checked.key = e.checked.key.spelling := by
+    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
+  have runs (display : Display) : Machine.runProgram true w display (startupFuel n) state.installed =
+      .ok () (e.derived.done h display) := machineStartup h display route n
+  exact ⟨runs [], (layoutRun e (by simp) w d n).symm.trans (runs d),
+    e.derived.observe h [] rfl n, e.derived.observe h d stable n⟩
+
+/-- A checked operation log, with both export names and the registration
+site derived from the linked syntax. No result or argument value is baked
+into the checker. -/
+theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog {w : World} {first : Bool}
+    {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
+    {existing : List String}
+    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
+    (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    d.render e.checked.scalar ≠ Display.render [] e.checked.scalar ∧
+    (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
+      input.Perm output ∧ (e.valueName, e.checked.cell) ∈ input ∧ (e.callback, e.checked.fnCell) ∈ input) ∧
+    e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
+    e.checked.closed.vars.lookup e.checked.scalar.spelling = some e.checked.cell ∧
+    e.snapshot.env.vars.lookup e.snapshot.source = some e.checked.cell ∧
+    Machine.runProgram true w [] (startupFuel n) initial.installed = .ok () (e.derived.done h []) ∧
+    Machine.runProgram true w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
+    e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
+  intro d
+  rw [← (GraphState.applyAll_context accepted).1]
+  refine ⟨?_, ?_, e.site.target, e.checked.capture, e.snapshot.fromLive, normalRuns e h route n⟩
+  · simpa [Display.render, d] using e.checked.changed
+  · obtain ⟨src, output, dest, perm⟩ := publishedNames e w d
+    exact ⟨_, output, src, dest, perm, e.checked.exported, e.checked.callable⟩
+
+/-- Both actual runs consume the registration, catching the first write's
+TDZ throw. The second delivery uses the resulting state and handle. -/
+theorem Validated.completed (v : Validated state spec) (n : Nat) :
+    let e := v.evidence
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    let final := e.derived.done v.delivery
+    Machine.runProgram true (world spec) [] (startupFuel n) state.installed = .ok () (final []) ∧
+    Machine.runProgram true (world spec) d (startupFuel n) state.layout.installed = .ok () (final d) ∧
+    (final []).world.state = Phase.completed ∧ (final d).world.state = Phase.completed ∧
+    e.derived.Observations v.delivery [] n ∧ e.derived.Observations v.delivery d n := by
+  obtain ⟨left, right, observations⟩ := normalRuns v.evidence v.delivery v.route n
+  exact ⟨left, right, rfl, rfl, observations⟩
+
+def Validated.propagating (v : Validated state spec) :
+    Delivery v.evidence.site (world spec true) [.prim (.bool spec.first)] true where
+  handle := identity
+  registered := Phase.resolved
+  calling := Phase.calling
+  returned := Phase.propagated
+  lookup := by simp [world, lookup, v.binding]
+  external := v.external
+  ask := by simp [world, propagateThrow, dispatch]
+  opaqueReply := rfl
+  onThrow := by simp [world, propagateThrow, dispatch, v.expected]
+
+/-- Propagation ends both schedules before the snapshot declaration. The
+first write survives even though the import will reject. -/
+theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
+    let e := v.evidence
+    let d : Display := [(e.checked.scalar, e.checked.printed)]
+    let final := fun display => RetainedCallback.withHostState
+      (e.derived.thrown v.propagating display) Phase.propagated
+    let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
+    Machine.runProgram true (world spec true) [] (startupFuel n) state.installed = .throw err (final []) ∧
+    Machine.runProgram true (world spec true) d (startupFuel n) state.layout.installed = .throw err (final d) ∧
+    ∀ display, (final display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
+      (final display).cellAt e.snapshot.delayed = some ⟨none, true⟩ := by
+  intro e d final err
+  have runs (display : Display) : Machine.runProgram true (world spec true) display (startupFuel n) state.installed =
+      .throw err (final display) := by
+    have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
+        v.propagating.handle e.checked.fn := v.route
+    have run := machineStartup v.propagating display route n
+    simp only [↓reduceIte, v.expected] at run
+    exact run
+  refine ⟨runs [], (layoutRun e (by simp) (world spec true) d n).symm.trans (runs d), ?_⟩
+  intro display
+  obtain ⟨live, kept⟩ := survives (s := e.site.entered (world spec true) display Phase.calling)
+    e.derived.active e.checked.live spec.first
+  exact ⟨live, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
+
 /-- Both policies are validated against the same program. A validated
 propagating host witnesses a throw, never a normal startup certificate. -/
 structure CheckedHost (program : Program) where
@@ -361,12 +491,8 @@ def Validated.host (config : Config) (v : Validated state config.spec) : Checked
     intro n
     obtain ⟨spec, flag⟩ := config
     cases flag
-    · exact ⟨_, machineStartup v.delivery [] v.route n, rfl⟩
-    · have route : hostFallback (v.evidence.site.atHost (world spec true) [] v.propagating.registered)
-          v.propagating.handle v.evidence.checked.fn := v.route
-      have run := machineStartup v.propagating [] route n
-      simp only [↓reduceIte, v.expected] at run
-      exact ⟨_, run, rfl⟩⟩
+    · exact ⟨_, (v.completed n).1, rfl⟩
+    · exact ⟨_, (v.uncaught n).1, rfl⟩⟩
 
 /-- Resolve the configured export, not just the name inferred by the
 graph scan. Before initialization the registered object throws; after
@@ -382,7 +508,7 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
     (attempt (request (deliveryFuel n) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
       .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
     readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
-    runProgram (world spec) d (n + 8 + 2) state.layout.installed = .ok () s ∧
+    Machine.runProgram true (world spec) d (startupFuel n) state.layout.installed = .ok () s ∧
     fromW (.handle 0) s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.fnCell s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.cell s = .ok (.bool spec.first) s ∧
@@ -413,7 +539,7 @@ def Validated.Run (v : Validated state spec) (p : Program) (d : Display) (n : Na
     (bits : List Bool) : Prop :=
   let e := v.evidence
   let s := e.derived.done v.delivery d
-  let startup := runProgram (world spec) d (n + 8 + 2) p
+  let startup := Machine.runProgram true (world spec) d (startupFuel n) p
   startup = .ok () s ∧ Ready e.snapshot s spec.first spec.first ∧
   ∃ final, following startup (deliveryFuel n) bits =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
@@ -432,7 +558,7 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   have run (p : Program) (display : Display)
       (same : display.render e.checked.key = e.checked.key.spelling)
-      (start : runProgram (world spec) display (n + 8 + 2) p =
+      (start : Machine.runProgram true (world spec) display (startupFuel n) p =
         .ok () (e.derived.done v.delivery display)) : v.Run p display n bits := by
     have ready : Ready e.snapshot (e.derived.done v.delivery display) spec.first spec.first :=
       e.derived.ready v.delivery display same Phase.completed
@@ -450,7 +576,7 @@ def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n :
   let e := v.evidence
   let s := e.derived.done v.delivery d
   let current := prior.foldl (fun _ bit => bit) spec.first
-  runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
+  Machine.runProgram true (world spec) d (startupFuel n) p = .ok () s ∧
   ∃ before, record (deliveryFuel n) e.checked.cell prior s =
       .ok (prior.map fun bit => (spec.first, bit)) before ∧
     ∃ ready : Ready e.snapshot before spec.first current,
@@ -496,7 +622,7 @@ theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right
 theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
     (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
     (run : v.Run p d n (prior ++ [bit])) :
-    ∃ replies final, following (runProgram (world spec) d (n + 8 + 2) p) (deliveryFuel n) (prior ++ [bit]) =
+    ∃ replies final, following (Machine.runProgram true (world spec) d (startupFuel n) p) (deliveryFuel n) (prior ++ [bit]) =
         .ok replies final ∧
       readCell v.evidence.checked.cell final = .ok (.bool bit) final := by
   obtain ⟨_, _, final, result, _, ready⟩ := run
@@ -514,9 +640,9 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
     let stopped := fun display => RetainedCallback.withHostState
       (e.derived.thrown v.propagating display) Phase.propagated
     let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    following (runProgram (world spec true) [] (n + 8 + 2) state.installed) (deliveryFuel n) bits =
+    following (Machine.runProgram true (world spec true) [] (startupFuel n) state.installed) (deliveryFuel n) bits =
       .throw err (stopped []) ∧
-    following (runProgram (world spec true) d (n + 8 + 2) state.layout.installed) (deliveryFuel n) bits =
+    following (Machine.runProgram true (world spec true) d (startupFuel n) state.layout.installed) (deliveryFuel n) bits =
       .throw err (stopped d) ∧
     ∀ display, (stopped display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
       ∀ a b, a ≠ e.checked.cell → e.checked.ready.cellAt a = some b →
@@ -538,7 +664,7 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
   let s := e.derived.done v.delivery d
   (∃ names, DisplayMove.Published p (world spec) d names ∧
     (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
-  runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
+  Machine.runProgram true (world spec) d (startupFuel n) p = .ok () s ∧
   ∃ final, deliver (deliveryFuel n) bits s =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
     record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
@@ -564,14 +690,8 @@ theorem Validated.readback (v : Validated state spec) {actual : Except String Pr
   obtain ⟨start, _, final, run, steps, ready⟩ := (v.sequence n bits).2.2
   rw [start] at run
   refine ⟨?_, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
-  · have links := state.orderedLinks v.evidence.checked.ordered
-    obtain ⟨names, output, src, dest, perm⟩ := links.sameExports (world spec)
-    rw [exports, link_from_probe v.evidence.checked.link (world spec) [], readExports,
-      v.evidence.checked.resolved] at src
-    cases src
-    obtain ⟨pair, _⟩ := links
-    exact ⟨output, published_of_exports pair.after d dest, perm.mem_iff.mp (lookup_mem v.argument),
-      perm.mem_iff.mp v.evidence.checked.exported⟩
+  · obtain ⟨_, output, dest, perm⟩ := publishedNames v.evidence (world spec) d
+    exact ⟨output, dest, perm.mem_iff.mp (lookup_mem v.argument), perm.mem_iff.mp v.evidence.checked.exported⟩
   · simp [fromW, ready.held]
   · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
   · simp only [readCell, M.bind_apply, getState, ready.live]; rfl

@@ -164,10 +164,10 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		call := &calls[0]
 		if !call.IsModelTool(samplersettings.ExecEncoding(config)) {
 			if !call.HasValidShape() {
-				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool call shape", "call": call}}
+				return "", &protocol.KnownFailureError{Message: "The pending model tool call has an invalid shape.", Evidence: map[string]any{"reason": "invalid model tool call shape", "call": call}}
 			}
 			if call.IsConfiguredToolName(samplersettings.ExecEncoding(config)) {
-				return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "unsupported model tool encoding", "call": call}}
+				return "", &protocol.KnownFailureError{Message: "The pending model tool call uses a tool encoding this route does not support.", Evidence: map[string]any{"reason": "unsupported model tool encoding", "call": call}}
 			}
 			content := []protocol.ContentPart{{Type: "input_text", Text: unsupportedToolCallMessage(*call)}}
 			intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call, Dispatched: new(false)}, nil, nil)
@@ -181,7 +181,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 			return sessionstore.TurnCell, nil
 		}
 		if live == nil {
-			return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "pending code cell has no live host", "call": call}}
+			return "", &protocol.KnownFailureError{Message: "The pending code cell has no live host.", Evidence: map[string]any{"reason": "pending code cell has no live host", "call": call}}
 		}
 		intentID, _, err := r.store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: call}, nil, nil)
 		if err != nil {
@@ -323,7 +323,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 		}
 		for _, call := range pending {
 			if !call.HasValidShape() || (call.IsConfiguredToolName(samplersettings.ExecEncoding(config)) && !call.IsModelTool(samplersettings.ExecEncoding(config))) {
-				return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid model tool encoding", "call": call}}
+				return nil, &protocol.KnownFailureError{Message: "A pending model tool call has an invalid tool encoding.", Evidence: map[string]any{"reason": "invalid model tool encoding", "call": call}}
 			}
 		}
 		if allowHandoff && len(pending) > 0 && pending[0].IsModelTool(samplersettings.ExecEncoding(config)) &&
@@ -352,7 +352,7 @@ func (r *Driver) sampleStep(ctx context.Context, owner sessionstore.Owner, live 
 		return r.store.Finish(writeCtx, owner, intentID, response.Audit, response.Records, response.ContextTokens)
 	})
 	if errors.As(err, new(*sessionstore.InvalidSamplingContinuationError)) {
-		failure := &protocol.KnownFailureError{Evidence: map[string]any{"reason": "invalid native conversation continuation", "response": response.Audit, "error": err.Error()}}
+		failure := &protocol.KnownFailureError{Message: "The model response is not a valid continuation of the conversation.", Evidence: map[string]any{"reason": "invalid native conversation continuation", "response": response.Audit, "error": err.Error()}}
 		return nil, r.providerFailure(ctx, owner, session, intentID, failure)
 	}
 	if err != nil {

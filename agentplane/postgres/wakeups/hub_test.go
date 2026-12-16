@@ -246,6 +246,11 @@ func TestKeyedSubscribersReceiveOnlyTheirCommittedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stopB()
+	both, stopBoth, err := hub.SubscribeKey("test_keyed", "a", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopBoth()
 	barrier, _ := subscribe(t, hub, "test_keyed_barrier")
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -263,11 +268,13 @@ func TestKeyedSubscribersReceiveOnlyTheirCommittedKeys(t *testing.T) {
 	notify(t, db, "test_keyed_barrier")
 	awaitWakeup(t, barrier)
 	awaitWakeup(t, a)
+	awaitWakeup(t, both)
 	assertQuiet(t, b)
 	if _, err := db.ExecContext(t.Context(), `SELECT pg_notify('test_keyed', 'b')`); err != nil {
 		t.Fatal(err)
 	}
 	awaitWakeup(t, b)
+	awaitWakeup(t, both)
 	assertQuiet(t, a)
 }
 

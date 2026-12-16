@@ -195,13 +195,6 @@ checked-out pin file.
 
 ### Notes on specific entries
 
-**`debundle.bazelFlags: "-c opt --@rules_rust//:extra_rustc_flag=-Cdebuginfo=1"`**
-
-Ship an optimized binary — opt-level=3 LLVM optimizations, debug-assertions
-off. Cuts `modules propose` wall on the tana corpus from ~5 min to ~45 s
-(7x). `-Cdebuginfo=1` (line tables only) preserves addr2line + inlined-frame
-resolution for downstream perf profiling at ~5–10% size cost.
-
 **`aiquota` / `aiquota-extension`**
 
 Two pins ship on one release tag: the Python wheel and the GNOME Shell

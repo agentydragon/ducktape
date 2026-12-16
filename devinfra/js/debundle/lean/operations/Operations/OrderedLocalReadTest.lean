@@ -81,9 +81,12 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
   unless result == expected do throw (IO.userError "wrong cached value")
-  let proto : Stmt := .decl kind x (.obj [.proto .null])
-  if OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] then
-    throw (IO.userError "treated a prototype setter as a data field")
+  let compatible (operand : Expr) :=
+    let proto : Stmt := .decl kind x (.obj [.proto operand])
+    OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)]
+  unless compatible .null do throw (IO.userError "rejected a constant prototype setter")
+  if compatible (.prim .awaitValue [.var inputs.head!]) then
+    throw (IO.userError "accepted a pausing prototype setter")
 
 private def effects : IO Unit := do
   let provider := "export const table = {}; export const key = 'value'; " ++
@@ -114,10 +117,14 @@ private def effects : IO Unit := do
     let env := { v.env with vars := (name, addr) :: v.env.vars }
     if (sameUnits? [u] [(v.id, v.stmt, env)]).isSome then
       throw (IO.userError s!"accepted a shadowed {name}")
-  for arg in [Expr.spreadArg (.var table), .prim .awaitValue [.var key]] do
+  let compatible (arg : Expr) :=
     let stmt := Stmt.expr (.assign (.member (.var table) (.var key)) (.call (.var f) [arg]))
-    if OrderedMachine.compatible [(u.id, stmt, u.env)] [(v.id, stmt, v.env)] then
-      throw (IO.userError "accepted spread or pause under a call")
+    OrderedMachine.compatible [(u.id, stmt, u.env)] [(v.id, stmt, v.env)]
+  unless compatible (.spreadArg (.var table)) do
+    throw (IO.userError "rejected a spread operand with matching bindings")
+  let pause := Expr.prim .awaitValue [.var key]
+  for arg in [pause, .spreadArg pause] do
+    if compatible arg then throw (IO.userError "accepted a pausing operand under a call")
   let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
   let some addr := cells.lookup "cached" | throw (IO.userError "missing cached export")
   let .ok () s := Machine.runProgram true World.probe [] 128 next.layout.installed

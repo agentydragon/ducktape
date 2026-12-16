@@ -267,7 +267,7 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 			var err error
 			if ending == "failed" {
 				commandID := "turn"
-				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "fixture failure"}})
+				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "fixture failure", Evidence: map[string]any{"reason": "fixture failure"}})
 			} else {
 				err = store.FinishCommand(t.Context(), owner, session.ID, "turn", sessionstore.TurnResult(ending))
 			}

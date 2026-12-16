@@ -34,11 +34,11 @@ def main : IO Unit := do
 
   let arg := invoke (.throw (.num 4))
   let .throw (.num err) _ := run [.getter (.str "m") (fn (.throw (.num 3)))]
-      [arg] (.cons rfl scopedInvoke .nil)
+      [arg] (.cons scopedInvoke .nil)
     | throw <| IO.userError "expected getter throw"
   unless err == 3 do throw <| IO.userError "evaluated argument before getter"
 
   let .throw (.num err) _ := run [.method (.str "m") (fn (.throw (.num 5)))]
-      [arg] (.cons rfl scopedInvoke .nil)
+      [arg] (.cons scopedInvoke .nil)
     | throw <| IO.userError "expected argument throw"
   unless err == 4 do throw <| IO.userError "called method after argument throw"

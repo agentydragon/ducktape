@@ -21,7 +21,7 @@ pub struct AnonymousStatement {
     /// is claimed, the rest are context. Must match exactly once.
     pub match_source: String,
     /// `Exact` (authored `exact: true`) pins the chunk's identifiers, a
-    /// minified-name pin that `selector-debt` lists; `AlphaAll` alpha-renames.
+    /// minified-name pin (selector debt); `AlphaAll` alpha-renames.
     pub identifiers: SourceMatchIdentifierMode,
     /// Author assertion that the selected top-level call (bare or the rightmost
     /// operand of `&&`) cannot synchronously invoke callbacks or read caller
@@ -118,20 +118,6 @@ pub struct BindingAnnotation {
     pub note: Option<String>,
 }
 
-impl BindingAnnotation {
-    /// Whether the analyzer needs a resolved binding to apply this annotation.
-    pub fn has_semantic_annotations(&self) -> bool {
-        self.purity != MemberPurity::Default
-            || self.initializer_purity != InitializerPurity::Default
-            || self.initializer_binding_effects.is_some()
-            || self.initializer_external_effects.is_some()
-            || self.retained_record_factory
-            || self.effect != MemberEffect::Default
-            || !self.pure_members.is_empty()
-            || !self.no_sync_callback_members.is_empty()
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SourceMatchClaim {
@@ -156,23 +142,6 @@ pub struct SourceMatchClaim {
 }
 
 impl SourceMatchClaim {
-    /// Return this selector without its YAML-only author rationale. The
-    /// explicit field projection keeps future selector fields owned here.
-    pub fn without_author_note(&self) -> Self {
-        let Self {
-            identifiers,
-            match_source,
-            bindings,
-            note: _,
-        } = self;
-        Self {
-            identifiers: *identifiers,
-            match_source: match_source.clone(),
-            bindings: bindings.clone(),
-            note: None,
-        }
-    }
-
     pub fn selector(&self) -> AnonymousStatementSelector {
         AnonymousStatementSelector {
             identifiers: self.identifiers,

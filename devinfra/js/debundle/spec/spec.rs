@@ -51,13 +51,13 @@ use vendor_marks::VendorMark;
 #[serde(deny_unknown_fields)]
 pub struct TransformSpec {
     pub inputs: LoadJsChunksArgs,
-    /// Declared behaviors of the embedding host (rust_pipeline/SPEC.md § Host behavior).
+    /// Declared behaviors of the embedding host (SPEC.md § Accepted but not interpreted).
     /// Omitted keys take their conservative value, so an absent block is the
     /// generic host with no audited behavior.
     #[serde(default)]
     pub host_behavior: HostBehavior,
     /// Author premises about the analyzed program the engine cannot derive
-    /// (rust_pipeline/SPEC.md § Program premises). An absent block asserts nothing.
+    /// (SPEC.md § Accepted but not interpreted). An absent block asserts nothing.
     #[serde(default)]
     pub program_premises: ProgramPremises,
 
@@ -242,8 +242,7 @@ pub struct ProgramPremises {
     #[serde(default, skip_serializing_if = "is_unknown_non_literal_loader_calls")]
     pub non_literal_loader_calls: NonLiteralLoaderCalls,
     /// The program writes no slot of these intrinsic families, beyond the
-    /// writes the native census sees on their exact objects (rust_pipeline/SPEC.md §
-    /// Intrinsics never written).
+    /// writes the native census sees on their exact objects (SPEC.md § Accepted but not interpreted).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intrinsics_never_written: Option<IntrinsicsNeverWritten>,
     /// Audit provenance. YAML-only.
@@ -331,7 +330,7 @@ pub use spec_wire_proto::debundle::spec::SynchronousLoadRunsAppCallbacks;
 pub use spec_wire_proto::debundle::spec::SynchronousLoadDrainsMicrotasks;
 
 /// Exact zero-argument host operations recognized by the synchronous-effect
-/// interpreter (rust_pipeline/SPEC.md § Host behavior).
+/// interpreter (SPEC.md § Accepted but not interpreted).
 pub use spec_wire_proto::debundle::spec::ReentryFreeOperation;
 
 /// Exact Node builtin module identities admissible in
@@ -442,41 +441,9 @@ impl HostBehavior {
             HostModule::Bun(bun) => self.reentry_free_bun_modules.contains(&bun),
         }
     }
-
-    /// The declared reentry-free host module `specifier` names.
-    pub fn reentry_free_module(&self, specifier: &str) -> Option<HostModule> {
-        HostModule::from_static_specifier(specifier).filter(|module| self.admits(*module))
-    }
 }
 
 impl TransformSpec {
-    /// Provider ASTs needed to resolve source-bound premises, independently of
-    /// which chunks are selected for materialization.
-    pub fn source_premise_chunk_ids(&self) -> BTreeSet<String> {
-        let mut chunks: BTreeSet<String> = self
-            .chunk_analysis_options
-            .iter()
-            .filter(|(_, options)| {
-                !options.value_inputs.is_empty()
-                    || !options.native_operation_inputs.is_empty()
-                    || !options.initializer_call_effect_inputs.is_empty()
-                    || !options.imported_primitive_array_spread_inputs.is_empty()
-                    || !options.native_call_identity_inputs.is_empty()
-                    || !options.argument_inputs.is_empty()
-                    || !options.no_accessor_install_callables.is_empty()
-            })
-            .map(|(chunk, _)| chunk.clone())
-            .collect();
-        chunks.extend(
-            self.chunk_analysis_options
-                .values()
-                .flat_map(|options| &options.imported_primitive_array_spread_inputs)
-                .flat_map(|input| &input.operands)
-                .map(|operand| operand.provider_chunk.clone()),
-        );
-        chunks
-    }
-
     /// Chunk ids selected by the `materialize_logical_modules` stage.
     ///
     /// Keep this selection shared by the pipeline and commands that need to
@@ -523,7 +490,7 @@ pub struct ChunkExportPurity {
     /// derived-value methods are all side-effect-free when invoked at
     /// module top level, and whose values the program does not
     /// monkey-patch. Same author-trust contract as `pure_exports`
-    /// (rust_pipeline/docs/design.md A9).
+    /// (SPEC.md § Accepted but not interpreted).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub fluent_exports: BTreeSet<String>,
     /// Export names whose calls accept one inline callback without invoking
@@ -676,7 +643,7 @@ pub struct DependencyGraphOptions {
     /// The author audits the ordinary initial global binding and every
     /// synchronous initialization schedule admitted by emission. This is
     /// neither a source inference nor a whole-lifetime integrity claim. See
-    /// rust_pipeline/docs/purity_soundness.md.
+    /// SPEC.md § Accepted but not interpreted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_operation_inputs: Vec<NativeOperationInputContract>,
     /// Exact direct imported-call initializers whose provider invocation has
@@ -693,7 +660,7 @@ pub struct DependencyGraphOptions {
     /// Author-certified pairs of this chunk's source units whose synchronous
     /// initialization effects are order-independent. Each endpoint selects
     /// exactly one source unit; the pair is resolved and validated when the
-    /// chunk's dependency graph is built. See rust_pipeline/SPEC.md § Commuting statements.
+    /// chunk's dependency graph is built. See SPEC.md § Accepted but not interpreted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commuting_statements: Vec<CommutingStatementsContract>,
     /// Author-certified original native callee at one selected direct call in
@@ -760,7 +727,7 @@ pub struct DependencyGraphOptions {
     /// conservative barriers regardless of this flag.
     #[serde(default)]
     pub trusted_dataflow_summaries: bool,
-    /// Input-chunk admission checks (rust_pipeline/docs/design.md A1/A3/A5) the
+    /// Input-chunk admission checks (retired Rust pipeline design A1/A3/A5) the
     /// spec author has audited and explicitly disabled for this
     /// chunk. YAML surface is a list of check names
     /// (`admission_overrides: [a1_eval, a5_import_meta]`). Every configured
@@ -814,7 +781,7 @@ pub use spec_wire_proto::debundle::spec::CapturedValueKind;
 pub use spec_wire_proto::debundle::spec::BuiltinGlobalRoot;
 
 /// One named input-chunk admission check, identified by the
-/// rust_pipeline/docs/design.md assumption it enforces. Used both as the
+/// retired Rust pipeline design assumption it enforces. Used both as the
 /// spec-override list-element type and as the violation tag in
 /// admission diagnostics.
 ///
@@ -924,19 +891,6 @@ pub enum BunLoader {
     Base64,
     Dataurl,
     Text,
-}
-
-impl BunLoader {
-    /// The closed-list entry for a loader the host applies by the recorded
-    /// byte and that evaluates no JavaScript. A `file` entry is absent: the
-    /// host loads it by extension, so a `.js` or `.mjs` file runs as code.
-    pub fn reentry_free(self) -> Option<EmbeddedLoader> {
-        Some(match self {
-            Self::Text => EmbeddedLoader::Text,
-            Self::Napi => EmbeddedLoader::Napi,
-            _ => return None,
-        })
-    }
 }
 
 /// Embedded-file loaders admissible in `reentry_free_embedded_loaders`.
@@ -1093,8 +1047,8 @@ pub enum UnassignedMode {
     },
     /// One synthetic atomic-group module per unclaimed atomic factor group.
     /// The residual catch-all collapses to whatever truly cannot
-    /// be peeled (typically empty for clean chunks). See
-    /// `rust_pipeline/docs/design.md` §"Layered mental model" + §"Two classes of atom".
+    /// be peeled (typically empty for clean chunks). Operations refuses it
+    /// while units stay unclaimed (`SPEC.md` § Unassigned source).
     PerAtomicGroup,
     /// Merge wholly-unclaimed atomic groups with equal reachable fixed-owner
     /// sets in the strict constraining module projection. Output paths use
@@ -1121,17 +1075,6 @@ impl UnassignedMode {
                 Some(target.as_deref().unwrap_or(DEFAULT_RESIDUAL_MODULE_PATH))
             }
             _ => None,
-        }
-    }
-
-    /// Authored module paths explicitly allowed to complete a partial atomic
-    /// group under [`CoarseAtomicGroups`](Self::CoarseAtomicGroups).
-    pub fn partial_atomic_group_completion_owners(&self) -> &[String] {
-        match self {
-            UnassignedMode::CoarseAtomicGroups {
-                complete_partial_atomic_groups_for,
-            } => complete_partial_atomic_groups_for,
-            _ => &[],
         }
     }
 }
@@ -1271,22 +1214,7 @@ pub fn validate_module_imports(
     Ok(())
 }
 
-impl LogicalModule {
-    /// No ownership claims or binding metadata. Explicit deletion of this
-    /// module cannot alter the assignment, even if it has a comment or note.
-    pub fn is_structurally_empty(&self) -> bool {
-        self.members.is_empty()
-            && self.source_matches.is_empty()
-            && self.annotations.is_empty()
-            && self.anonymous_statements.is_empty()
-    }
-
-    /// Automatic cleanup must also preserve authored module metadata, including
-    /// explicit empty comments/notes. Callers decide which paths are eligible.
-    pub fn is_auto_deletable(&self) -> bool {
-        self.is_structurally_empty() && self.comment.is_none() && self.note.is_none()
-    }
-}
+impl LogicalModule {}
 
 pub(crate) fn deserialize_unique_annotations<'de, D>(
     deserializer: D,
@@ -1401,16 +1329,6 @@ impl ModulePath {
             return Err(err());
         }
         Ok(Self(trimmed))
-    }
-
-    /// A module path the pipeline carries onward - a logical request target,
-    /// an emission plan's module, a lowering report's module - was
-    /// canonicalized when the spec tree was loaded, so parsing it cannot
-    /// fail here. A panic means a target reached lowering without passing
-    /// through that canonicalization.
-    pub fn from_pipeline_target(raw: &str) -> Self {
-        Self::parse(raw, "")
-            .unwrap_or_else(|error| panic!("canonical pipeline module path expected: {error}"))
     }
 
     pub fn as_str(&self) -> &str {

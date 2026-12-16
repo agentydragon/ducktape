@@ -5616,6 +5616,14 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
             app.kubernetes.io/name: central-sampler
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -7343,6 +7351,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - cluster-diagnostics-identity
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -7386,6 +7395,7 @@ data:
           - ssh-reads
           - kubernetes-inspection-reads
           - ducktape-pr-failed-jobs
+          - cluster-diagnostics-identity
           - coinbase-identity
           - ovh-billing-identity
           - plaid-diagnostics-identity
@@ -7414,6 +7424,7 @@ data:
           - github-identity-reads
           - ssh-reads
           - gaffer-private-branch-and-pr-creation
+          - cluster-diagnostics-identity
           - coinbase-identity
           - ovh-billing-identity
           - plaid-diagnostics-identity
@@ -7443,6 +7454,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - cluster-diagnostics-identity
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -7474,6 +7486,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
+          - cluster-diagnostics-identity
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -13031,6 +13044,7 @@ data:
                   - github-identity-reads
                   - ssh-reads
                   - gaffer-private-branch-and-pr-creation
+                  - cluster-diagnostics-identity
                   - coinbase-identity
                   - ovh-billing-identity
                   - plaid-diagnostics-identity
@@ -13123,6 +13137,7 @@ data:
                   - ssh-reads
                   - kubernetes-inspection-reads
                   - ducktape-pr-failed-jobs
+                  - cluster-diagnostics-identity
                   - coinbase-identity
                   - ovh-billing-identity
                   - plaid-diagnostics-identity
@@ -13258,6 +13273,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
+                  - cluster-diagnostics-identity
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -13451,6 +13467,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
+                  - cluster-diagnostics-identity
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -13644,6 +13661,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
+                  - cluster-diagnostics-identity
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -14963,6 +14981,7 @@ metadata:
 data:
   settings.yaml: |
     namespace: agentplane-staging
+    discover_dispatcher_watches: true
     source_workers: 4
     database_max_open: 16
     database_max_idle: 8
@@ -16502,6 +16521,50 @@ spec:
     rules:
       - clusterRole: cluster-diagnostics-reader
         type: cluster_role_binding
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: cluster-diagnostics-identity
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - clusterInternal: true
+        hosts:
+          - seaweedfs-master.seaweedfs.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /collection/info
+          - /dir/status
+          - /healthz
+          - /metrics
+          - /readyz
+          - /stats/counter
+          - /stats/health
+          - /stats/memory
+          - /vol/status
+        type: egress
+      - clusterInternal: true
+        hosts:
+          - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /healthz
+          - /metrics
+          - /readyz
+          - /stats/counter
+          - /stats/disk
+          - /stats/memory
+          - /status
+        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
@@ -22273,6 +22336,28 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: master
+            app.kubernetes.io/name: seaweedfs
+            k8s:io.kubernetes.pod.namespace: seaweedfs
+      toPorts:
+        - ports:
+            - port: "9333"
+              protocol: TCP
+            - port: "9321"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: volume
+            app.kubernetes.io/name: seaweedfs
+            k8s:io.kubernetes.pod.namespace: seaweedfs
+      toPorts:
+        - ports:
+            - port: "8444"
+              protocol: TCP
+            - port: "9325"
               protocol: TCP
   endpointSelector:
     matchLabels:

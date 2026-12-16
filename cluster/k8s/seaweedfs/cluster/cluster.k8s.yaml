@@ -162,7 +162,6 @@ spec:
       extraArgs:
         - -disk=hdd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:
@@ -205,7 +204,6 @@ spec:
       extraArgs:
         - -disk=hdd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:
@@ -246,7 +244,6 @@ spec:
       extraArgs:
         - -disk=hdd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:
@@ -287,7 +284,6 @@ spec:
       extraArgs:
         - -disk=ssd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:
@@ -326,7 +322,6 @@ spec:
       extraArgs:
         - -disk=ssd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:
@@ -366,7 +361,6 @@ spec:
       extraArgs:
         - -disk=ssd
         - -concurrentUploadLimitMB=256
-        - -index=leveldb
         - -compactionMBps=50
         - -maintenanceMBps=50
       limits:

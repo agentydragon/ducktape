@@ -185,7 +185,9 @@ subscription_limits:
   sessions_per_identity: 64
 ```
 
-Only the Session's owning Identity can manage its subscriptions. Creation retries compare the
+Only the Session's owning Identity can manage its subscriptions. List and watch also admit
+Dispatcher service callers (the app's drawer via `GET /v1/sessions/{session_id}/subscriptions[:watch]`),
+without creation keys. Creation retries compare the
 normalized source and original lifetime within the Session, even after renewal or cancellation.
 Pending and accepted watches consume quota until expiry or cancellation. Rejection releases the
 slot. Renew with the last observed version. An expired watch must reacquire quota.

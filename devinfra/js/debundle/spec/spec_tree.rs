@@ -59,10 +59,7 @@ struct AuthoringConfig {
     /// `TransformSpec`; declaring it in the authoring config keeps
     /// the policy next to the modules tree it governs.
     unassigned_mode: BTreeMap<String, UnassignedMode>,
-    /// Per-chunk opt-ins for conditionally-correct analyses (see
-    /// <rust_pipeline/docs/design.md> → "Conditionally-correct
-    /// optimizations"). Default empty — each chunk uses the
-    /// strictly-conservative analysis path unless it opts in here.
+    /// Per-chunk opt-ins for conditionally-correct analyses (SPEC.md § Accepted but not interpreted).
     #[serde(default)]
     chunk_analysis_options: BTreeMap<String, DependencyGraphOptions>,
     /// Author-asserted pure exports, keyed by defining chunk. See
@@ -110,16 +107,6 @@ fn parse_authoring_config(bytes: &[u8]) -> Result<(AuthoringConfig, serde_yaml::
     Ok((config, value))
 }
 
-/// Read routing policy from provenance-verified authoring configuration bytes.
-/// Uses the same schema as compilation, without reopening an unchecked file.
-pub fn unassigned_mode_from_config(bytes: &[u8], chunk_id: &str) -> Result<UnassignedMode> {
-    let (mut config, _) = parse_authoring_config(bytes)?;
-    config
-        .unassigned_mode
-        .remove(chunk_id)
-        .with_context(|| format!("tree config has no unassigned_mode for graph chunk {chunk_id:?}"))
-}
-
 /// The authored YAML subtrees that belong to one graph chunk. A graph-backed
 /// edit must not resolve selectors from other chunks against this graph.
 #[derive(Debug, Clone)]
@@ -138,62 +125,12 @@ impl ModuleTreeScope {
         Ok(graph_module_roots(config_path)?.into_keys().collect())
     }
 
-    pub fn from_config(config_path: &Path, chunk_id: &str) -> Result<Self> {
-        let roots = graph_module_roots(config_path)?
-            .remove(chunk_id)
-            .with_context(|| {
-                format!("tree config has no module root for graph chunk {chunk_id:?}")
-            })?;
-        Ok(Self { roots })
-    }
-
     pub fn roots(&self) -> &[PathBuf] {
         &self.roots
     }
 
     pub fn contains(&self, path: &Path) -> bool {
         self.roots.iter().any(|root| path.starts_with(root))
-    }
-
-    /// Canonicalize only the logical module suffix. The tree-root prefix is
-    /// an exact filesystem path from `module_roots`, not a logical module name.
-    pub fn canonical_destination(&self, raw: &str) -> Result<String> {
-        let path = Path::new(raw);
-        if path.is_absolute() || raw.contains('\\') {
-            bail!("invalid destination module path {raw:?}");
-        }
-        ModulePath::parse(raw, "")
-            .with_context(|| format!("invalid destination module path {raw:?}"))?;
-        for root in &self.roots {
-            if let Ok(suffix) = path.strip_prefix(root) {
-                let suffix = suffix
-                    .to_str()
-                    .context("destination module path is not UTF-8")?;
-                let suffix = ModulePath::parse(suffix, "")
-                    .with_context(|| format!("invalid destination module path {raw:?}"))?;
-                return Ok(if root.as_os_str().is_empty() {
-                    suffix.as_str().to_string()
-                } else {
-                    format!("{}/{}", root.display(), suffix.as_str())
-                });
-            }
-        }
-        bail!(
-            "destination module {raw:?} is outside the configured module roots for this chunk: {:?}",
-            self.roots
-        )
-    }
-
-    pub fn logical_destination<'a>(&self, destination: &'a str) -> Result<&'a str> {
-        let path = Path::new(destination);
-        for root in &self.roots {
-            if let Ok(suffix) = path.strip_prefix(root) {
-                return suffix
-                    .to_str()
-                    .context("destination module path is not UTF-8");
-            }
-        }
-        bail!("destination module {destination:?} is outside this chunk's module roots")
     }
 }
 
@@ -412,33 +349,6 @@ fn module_roots_from_config(config: &AuthoringConfig) -> Result<BTreeMap<String,
         }
     }
     Ok(roots)
-}
-
-/// Snapshot relocation preserves input bytes, so embedded source paths must
-/// resolve through the new source root rather than an original absolute path.
-pub fn require_relative_source_paths(options: &CompileSpecTreeOptions) -> Result<()> {
-    let config: AuthoringConfig = read_yaml(&options.config_path)?;
-    let vendor: VendorMarksFile = read_yaml(&options.vendor_marks_path)?;
-    let mut paths = vec![config.inputs.root, config.inputs.js_list_path];
-    paths.extend(config.inputs.embedded_loaders_path);
-    if let Some(browser) = config.browser_harness {
-        paths.push(browser.asset_summary_path);
-    }
-    paths.extend(
-        vendor
-            .vendor_marks
-            .into_iter()
-            .filter_map(|mark| mark.bundle.map(|bundle| bundle.path)),
-    );
-    for path in paths {
-        if path.is_absolute() {
-            bail!(
-                "snapshot cannot relocate embedded absolute source path {}; use a path relative to --tree-source-root",
-                path.display()
-            );
-        }
-    }
-    Ok(())
 }
 
 fn source_path(source_root: Option<&Path>, path: PathBuf) -> PathBuf {

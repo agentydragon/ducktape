@@ -36,6 +36,9 @@ from cluster.cdk8s.plaid_mcp import db, pgweb as plaid_pgweb, spend
 from cluster.cdk8s.providers.agentplane.kubernetes_role_set import KubernetesRule
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 
+# Aliased: a bare `cluster` would shadow the top-level `cluster` package name.
+from cluster.cdk8s.seaweedfs import cluster as seaweedfs_cluster, endpoints as seaweedfs_endpoints
+
 RBAC_GROUP = "rbac.authorization.k8s.io"
 COINBASE_POLICY = "coinbase"
 OVH_BILLING_POLICY = "ovh-billing"
@@ -227,6 +230,70 @@ def plaid_pgweb_egress_rules(*, credential: str) -> list[PolicySetSpecForProvide
     return [
         egress_rule(PolicySetSpecForProviderRulesMethods.GET, reads),
         egress_rule(PolicySetSpecForProviderRulesMethods.POST, ["/api/query"]),
+    ]
+
+
+def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
+    """SeaweedFS topology, volume status and metrics reads; part of the cluster diagnostics PolicySet.
+
+    The master and volume HTTP servers have no authentication, and these exact GET paths are the
+    whole fence: the master serves `/col/delete`, `/vol/grow`, `/vol/vacuum` and `/dir/assign` on
+    any method, and a volume server's `/` returns any object's bytes and deletes on DELETE.
+    Routes and handlers as of SeaweedFS 4.58 (`weed/server/{master,volume}_server*.go`); recheck
+    on upgrade. A rule does not constrain the port, so the metrics ports share the HTTP hosts.
+    `/dir/lookup` is left out: once a JWT signing key is configured it mints a volume-server write
+    token for `fileId` unless `read=yes`, and a rule cannot pin a query value.
+
+    TODO: Read-only gRPC calls (`weed shell` `volume.list`, `cluster.ps`, `volume.check.disk`
+    without `-apply`) are POSTs to method paths such as `/master_pb.Seaweed/VolumeList`. The proxy
+    parses prior-knowledge h2c in tunnels and relays it upstream, so an exact-path POST rule may
+    already express them. Before adding one, verify end to end that `weed shell` reaches the master
+    through the proxy, list every RPC each command makes (the shell also takes the cluster lock and
+    reads filer configuration), and open the gRPC ports (master 19333, volume 18444) in the proxy
+    CNP. Remaining SeaweedFS execs are writes or Python audits that read volume files directly;
+    those stay on `kubernetes_admin`.
+
+    TODO: Go stacks and profiles. SeaweedFS serves `net/http/pprof` only with `-debug`, which this
+    cluster does not set. Once enabled, `GET /debug/pprof/goroutine` on its `-debug.port` is
+    expressible here, with that port added to the proxy CNP.
+    """
+
+    def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderRules:
+        return Rule.egress(
+            hosts=hosts, methods=[PolicySetSpecForProviderRulesMethods.GET], paths=paths, cluster_internal=True
+        )
+
+    return [
+        get(
+            [seaweedfs_endpoints.MASTER.fqdn],
+            [
+                # keep-sorted start
+                "/collection/info",
+                "/dir/status",
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/health",
+                "/stats/memory",
+                "/vol/status",
+                # keep-sorted end
+            ],
+        ),
+        get(
+            [seaweedfs_endpoints.volume_service_fqdn(group) for group in seaweedfs_cluster.VOLUME_TOPOLOGY],
+            [
+                # keep-sorted start
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/disk",
+                "/stats/memory",
+                "/status",
+                # keep-sorted end
+            ],
+        ),
     ]
 
 

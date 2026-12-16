@@ -49,7 +49,7 @@ struct SourceMatchEntry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     claim_statement: bool,
     /// Identifiers must equal the chunk's instead of alpha-renaming: a
-    /// minified-name pin, which `selector-debt` lists.
+    /// minified-name pin (selector debt).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     exact: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

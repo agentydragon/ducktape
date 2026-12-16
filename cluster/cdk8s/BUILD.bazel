@@ -2365,6 +2365,8 @@ py_library(
         "//cluster/cdk8s/providers/agentplane:policy_set",
         "//cluster/cdk8s/providers/crossplane:kubernetes_role_set",
         "//cluster/cdk8s/providers/crossplane:policy_set",
+        "//cluster/cdk8s/seaweedfs:cluster",
+        "//cluster/cdk8s/seaweedfs:endpoints",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
     ],

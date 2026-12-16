@@ -1036,7 +1036,7 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         (reachFrame_hostNew conversation name target args safeTarget safeArgs) name target args
         safeArgs
   case obj a =>
-    simp only [constructTarget]
+    simp only [constructTarget, dispatchConstruct]
     apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safeCallee)).bind
     intro o safe
     cases hc : o.code with

@@ -810,11 +810,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_schedule_difference",
+    srcs = ["EsmSplit/CoreJS/LinkedScheduleDifference.lean"],
+    module_system = True,
+    deps = [":corejs_syntax"],
+)
+
+lean_library(
     name = "corejs_structural_refusal",
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
     module_system = True,
     deps = [
         ":corejs_host_promise",
+        ":corejs_linked_schedule_difference",
         ":corejs_reachability",
     ],
 )
@@ -1822,10 +1830,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_primitive_literal",
+    srcs = ["EsmSplit/CoreJS/PrimitiveLiteral.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
     name = "corejs_literal_value",
     srcs = ["EsmSplit/CoreJS/LiteralValue.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [
+        ":corejs_eval",
+        ":corejs_primitive_literal",
+    ],
 )
 
 lean_library(
@@ -2262,12 +2280,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ordinary_enum_admission",
+    srcs = ["EsmSplit/CoreJS/OrdinaryEnumAdmission.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_program_link",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_ordinary_enum_admission_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_ordinary_enum_admission"],
+)
+
+lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
     module_system = True,
     deps = [
         ":corejs_fresh_enum",
         ":corejs_guarded_property_write",
+        ":corejs_ordinary_enum_admission",
         ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
@@ -2288,6 +2323,7 @@ lean_proof_test(
     name = "ordinary_enum_axioms_test",
     modules = [
         "EsmSplit.CoreJS.OrdinaryEnum",
+        "EsmSplit.CoreJS.OrdinaryEnumAdmission",
         "EsmSplit.CoreJS.OrdinaryEnumMove",
     ],
     required_theorems = [
@@ -2342,6 +2378,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/UnitMatch.lean"],
     module_system = True,
     deps = [
+        ":corejs_linked_schedule_difference",
         ":corejs_syntax_match",
         ":corejs_unit_agreement",
     ],
@@ -2357,6 +2394,7 @@ lean_library(
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot",
         ":corejs_reachability",
+        ":corejs_region_local",
         ":corejs_request_allocation",
         ":corejs_string_initializer",
         ":corejs_structural_refusal",
@@ -3242,7 +3280,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
-        ":corejs_ordinary_enum_move",
+        ":corejs_ordinary_enum_admission",
         ":corejs_prefix_projection",
     ],
 )
@@ -3325,6 +3363,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_statement_summary",
+    srcs = ["EsmSplit/CoreJS/StatementSummary.lean"],
+    module_system = True,
+    deps = [
+        ":bundle",
+        ":corejs_program_link",
+    ],
+)
+
+lean_library(
     name = "corejs_single_module",
     srcs = ["EsmSplit/CoreJS/SingleModule.lean"],
     module_system = True,
@@ -3333,6 +3381,7 @@ lean_library(
         ":corejs_move",
         ":corejs_reachability",
         ":corejs_split",
+        ":corejs_statement_summary",
     ],
 )
 
@@ -3353,6 +3402,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_primitive_rhs",
         ":corejs_single_module",
+        ":corejs_statement_summary",
         ":corejs_syntax_match",
         ":split",
     ],
@@ -3449,6 +3499,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
         "CoreJS.LinkedBehavior.CheckedProbePair.sameExports",
         "CoreJS.LinkedBehavior.exportsMatch_from_checked",
+        "CoreJS.LinkedBehavior.firstLinkedScheduleDifference",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.sameUnits?",
         "CoreJS.OrderedRegion.sameUnits_capture",
@@ -5038,6 +5089,17 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_construct_dispatch",
+    srcs = ["EsmSplit/CoreJS/ConstructDispatch.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_dispatch",
+        ":corejs_runtime_class_ops",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
     name = "corejs_runtime_eval_ops",
     srcs = ["EsmSplit/CoreJS/Runtime/EvalOps.lean"],
     module_system = True,
@@ -5114,6 +5176,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_ecmascript_array_prototype",
@@ -5186,6 +5249,7 @@ lean_library(
     deps = [
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
+        ":corejs_construct_dispatch",
         ":corejs_iterator",
         ":corejs_program_link",
         ":corejs_runtime_evaluator_ops",
@@ -5366,6 +5430,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Split",
         "EsmSplit.CoreJS.StateMatch",
         "EsmSplit.CoreJS.StatementFrame",
+        "EsmSplit.CoreJS.Strength",
         "EsmSplit.CoreJS.ThrowEquivalent",
         "EsmSplit.CoreJS.ThrowPivot",
     ],
@@ -5514,6 +5579,7 @@ lean_proof_test(
         "CoreJS.runUnits_reachFrame_pivot",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.runUnits_pivot_normal",
+        "CoreJS.LinkedBehavior.Strength.meet_comm",
         "CoreJS.LinkedBehavior.localPivotOk_sound",
         "CoreJS.LinkedBehavior.checkPivot",
         "CoreJS.local_frame_units_commute",
@@ -5640,6 +5706,7 @@ lean_proof_test(
         ":corejs_split",
         ":corejs_state_match",
         ":corejs_statement_frame",
+        ":corejs_strength",
         ":corejs_throw_equivalent",
         ":corejs_throw_pivot",
     ],

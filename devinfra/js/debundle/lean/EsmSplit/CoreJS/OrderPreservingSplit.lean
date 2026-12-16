@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.DeploymentPlacement
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.PrimitiveRhs
 public import EsmSplit.CoreJS.SingleModule
+public import EsmSplit.CoreJS.StatementSummary
 public import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.Split
 
@@ -31,15 +32,6 @@ def supportedUnit : Stmt → Bool
   | .decl .let_ _ value =>
     (PrimitiveRhs.check (fun _ => true) value).isSome && initializedValue value
   | _ => false
-
-/-- Planner reads and definitions for one executable row, with the public
-names attached to its declaration. -/
-def summarizeStmt (exports : List (Name × Name)) (stmt : Stmt) : EsmSplit.UnitSummary :=
-  let defs := stmt.bindings.map Prod.fst
-  { src := "", defs, eager := stmt.free.filter fun name => !defs.contains name,
-    exports := (exports.filter fun (_, binding) => defs.contains binding).map fun (name, binding) =>
-      (name, some binding),
-    effect := true }
 
 /-- The source-derived bundle used by the checked constructor. -/
 def summarize (source : Program) : EsmSplit.UnitSummaries :=

@@ -85,7 +85,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, providerio.ProviderStatusError(ctx, response, "provider", "x-request-id", 1<<20)
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleChatCompletions, "x-request-id", 1<<20)
 	}
 	return readStream(ctx, response.Body, evidence, compaction, hooks)
 }
@@ -162,7 +162,11 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 	var observations []*eventpb.Event
 	if len(c.Error) > 0 && string(c.Error) != "null" {
 		s.record(batch, frame{Data: raw}, false, nil)
-		return &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
+		message := "The Chat Completions API reported a stream error"
+		if summary := providerio.ErrorSummary(c.Error); summary != "" {
+			message += ": " + summary
+		}
+		return &protocol.KnownFailureError{Message: message, Evidence: map[string]any{"error": c.Error}}
 	}
 	if !mergeStable(&s.audit.ID, c.ID) {
 		return malformed("response ID changed mid-stream")

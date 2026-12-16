@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,8 +247,16 @@ type generatedMetadataDispatcherService struct {
 
 type generatedNotificationService struct {
 	notificationpb.UnimplementedNotificationsServer
-	sessionID     string
-	authorization []string
+	sessionID       string
+	subscriptionIDs []string
+	authorization   []string
+}
+
+func (s *generatedNotificationService) WatchProviderSubscriptionStatus(request *notificationpb.WatchProviderSubscriptionStatusRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
+	s.subscriptionIDs = request.GetSubscriptionIds()
+	md, _ := metadata.FromIncomingContext(stream.Context())
+	s.authorization = md.Get("authorization")
+	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
 }
 
 func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
@@ -277,6 +286,32 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	}
 	if service.sessionID != "a" {
 		t.Fatalf("bound session ID = %v", service.sessionID)
+	}
+	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
+		t.Fatalf("notification authorization = %v", service.authorization)
+	}
+}
+
+func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndServiceToken(t *testing.T) {
+	service := &generatedNotificationService{}
+	server := grpc.NewServer()
+	notificationpb.RegisterNotificationsServer(server, service)
+	address := grpcserver.Serve(t, server)
+	tokenFile := filepath.Join(t.TempDir(), "notification-token")
+	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTokenFile: proto.String(tokenFile), NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
+	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch?subscription_ids=a&subscription_ids=b", nil)
+	response := httptest.NewRecorder()
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/providerSubscriptions:watch", ""); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshot"`) {
+		t.Fatalf("provider status watch status=%d body=%s", response.Code, response.Body.String())
+	}
+	if !slices.Equal(service.subscriptionIDs, []string{"a", "b"}) {
+		t.Fatalf("bound subscription IDs = %v", service.subscriptionIDs)
 	}
 	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
 		t.Fatalf("notification authorization = %v", service.authorization)

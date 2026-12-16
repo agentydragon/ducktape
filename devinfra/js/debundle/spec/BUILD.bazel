@@ -54,47 +54,6 @@ rust_test(
 )
 
 rust_library(
-    name = "spec_stats",
-    srcs = ["spec_stats.rs"],
-    crate_root = "spec_stats.rs",
-    edition = "2024",
-    deps = [
-        ":spec",
-        ":spec_modules",
-        "@crates//:anyhow",
-        "@crates//:serde",
-    ],
-)
-
-rust_test(
-    name = "spec_stats_test",
-    crate = ":spec_stats",
-    edition = "2024",
-    deps = ["@crates//:tempfile"],
-)
-
-rust_library(
-    name = "yaml_edit",
-    srcs = ["yaml_edit.rs"],
-    crate_root = "yaml_edit.rs",
-    edition = "2024",
-    deps = [
-        "@crates//:anyhow",
-        "@crates//:serde_yaml",
-        "@crates//:tempfile",
-    ],
-)
-
-rust_test(
-    name = "yaml_edit_test",
-    crate = ":yaml_edit",
-    edition = "2024",
-    deps = [
-        "@crates//:tempfile",
-    ],
-)
-
-rust_library(
     name = "spec_tree",
     srcs = ["spec_tree.rs"],
     crate_root = "spec_tree.rs",

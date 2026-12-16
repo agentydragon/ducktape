@@ -45,6 +45,7 @@ from cluster.cdk8s.agentplane import (
     database,
     egress,
     environment_service,
+    history_service,
     notifications,
     policy_controller,
     runner_gateway,
@@ -229,6 +230,11 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+                    *(
+                        ("/agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession",)
+                        if handoff_history_target
+                        else ()
+                    ),
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
@@ -294,6 +300,7 @@ class RunnerGateway(Construct):
             database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
+            *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
         NetworkPolicy(
@@ -345,6 +352,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=_SESSIONS_IMAGE,
+        handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
         dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
         delegation_actor=delegation_actor,

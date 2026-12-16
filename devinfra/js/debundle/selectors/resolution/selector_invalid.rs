@@ -188,18 +188,6 @@ impl std::fmt::Display for InvalidSelectorReport {
 }
 
 impl InvalidSelectorError {
-    pub fn from_request_error(error: anyhow::Error) -> anyhow::Result<Self> {
-        let error = match error.downcast::<SourceMatchError>() {
-            Ok(error) => return Ok(error.into()),
-            Err(error) => error,
-        };
-        let error = match error.downcast::<spec::member_selectors::MemberSelectorError>() {
-            Ok(error) => return Ok(error.into()),
-            Err(error) => error,
-        };
-        error.downcast::<ClaimValidationError>().map(Self::Claims)
-    }
-
     pub fn to_report(&self) -> InvalidSelectorReport {
         let cause = match self {
             Self::SourceMatch(error) => match error {

@@ -74,8 +74,21 @@ for (const granted of [true, false]) {
   });
 }
 
-test("a compound argument in the changed scope still needs a transfer proof", () => {
-  const source = closed(false).replace("receive(deny)", "receive(deny + 0)");
+for (const write of ["receive(deny + 0)", "for (let i = 0; i < 1; ++i) receive(deny)"]) {
+  test(`the queued read sees the write through ${write} in the changed scope`, async () => {
+    const source = closed(false).replace("receive(deny)", write);
+    const { out, verdict, status } = split(source, false);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.mode, "certified-startup");
+    const ns = await import(pathToFileURL(path.join(out, entry)));
+    await ns.watch;
+    assert.equal(ns.current, 2);
+    assert.equal(ns.observed, ns.current);
+  });
+}
+
+test("iterator advancement in the changed scope still needs a transfer proof", () => {
+  const source = closed(false).replace("receive(deny)", "for (const value of [deny]) receive(value)");
   const { out, verdict, status } = split(source, false);
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.reference.end, "normal");

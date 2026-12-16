@@ -173,9 +173,7 @@ pub fn eligible_member_indices(
                             },
                         },
                     );
-                    bail!(selector_outcome::SelectorFailure::Single(Box::new(
-                        duplicate
-                    )));
+                    bail!(selector_outcome::SelectorFailure(Box::new(duplicate)));
                 }
                 continue;
             }

@@ -766,8 +766,11 @@ def environment() -> Environment:
             pdb_min_available=1,
         ),
         runtime_catalog=_RUNTIME_CATALOG,
+        # Step 2 of notification_service/README.md § Dispatcher subscription cutover.
+        subscription_rollout="providers",
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
+        native_session_handoff=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

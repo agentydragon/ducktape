@@ -49,9 +49,31 @@ theorem Scoped.unary (op : UnOp) (operand : Scoped a) : Scoped (.unary op a) := 
     cases a <;> try exact usual
     exact typeofName (agree.vars _ (by simp [Expr.free])) ret n
 
+/-- [Comma Operator](https://tc39.es/ecma262/#sec-comma-operator).
+Discard the first value, keeping its effects. An abrupt completion
+bypasses the right operand and unwinds into the original continuation. -/
+theorem Scoped.seq (left : Scoped a) (right : Scoped b) : Scoped (.seq a b) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    simp only [Expr.free] at agree
+    apply left (agree.mono fun x hx => List.mem_append_left _ hx)
+      (k := .seqLeft e b :: k) (l := .seqLeft e' b :: l) _ n
+    constructor
+    · intro m _
+      cases m with
+      | zero => rfl
+      | succ m => exact right (agree.mono fun x hx => List.mem_append_right _ hx) ret m
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
 /-- A test chooses a continuation without running the other one.
 A throw from the operand skips the test; a failed test skips both arms. -/
-private theorem branch (ret : Returns w k l) (frame : Env → Frame)
+theorem branch (unwind : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
+    Machine.run true n (.raise v, l)) (frame : Env → Frame)
     (test : Val → M w Bool) (yes no : Val → Env → Next)
     (value : ∀ env stack n v,
       (Machine.run true (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
@@ -78,12 +100,12 @@ private theorem branch (ret : Returns w k l) (frame : Env → Frame)
         cases b with
         | true => exact congrFun (onTrue v n) next
         | false => exact congrFun (onFalse v n) next
-      | throw t next => exact congrFun (ret.raised n t) next
+      | throw t next => exact congrFun (unwind n t) next
       | _ => rfl
   · intro n v
     cases n with
     | zero => rfl
-    | succ n => rw [raised, raised, ret.raised]
+    | succ n => rw [raised, raised, unwind]
 
 /-- [Binary Logical Operators](https://tc39.es/ecma262/#sec-binary-logical-operators).
 For && and || use the machine's ToBoolean test; ?? tests nullishness.
@@ -95,7 +117,7 @@ theorem Scoped.logical (op : LogOp) (left : Scoped a) (right : Scoped b) :
   | zero => rfl
   | succ n =>
     apply left (agree.mono fun x hx => List.mem_append_left _ hx) _ n
-    exact branch ret (fun env => .logicalLeft env op b)
+    exact branch ret.raised (fun env => .logicalLeft env op b)
       (fun v => lift (shortCircuits op v w.hostObject))
       (fun v _ => (.ret (.val v), [])) (fun _ env => (.expr env b, []))
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
@@ -112,7 +134,7 @@ theorem Scoped.cond (test : Scoped a) (yes : Scoped b) (no : Scoped c) :
   | succ n =>
     apply test (agree.mono fun x hx => List.mem_append_left _ hx) _ n
     have arms : Agree (b.free ++ c.free) e e' := agree.mono fun x hx => List.mem_append_right _ hx
-    exact branch ret (fun env => .condTest env b c) (fun v => lift (toBoolean v w.hostObject))
+    exact branch ret.raised (fun env => .condTest env b c) (fun v => lift (toBoolean v w.hostObject))
       (fun _ env => (.expr env b, [])) (fun _ env => (.expr env c, []))
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
       (fun _ m => yes (arms.mono fun x hx => List.mem_append_left _ hx) ret m)

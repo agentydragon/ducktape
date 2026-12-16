@@ -37,7 +37,7 @@ theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
     · split at checked
       · rename_i cell found
         rw [runUnits]
-        simp only [runUnit, inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
+        simp only [runUnit, CoreJS.inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
         exact ih checked
       · contradiction
     · contradiction
@@ -180,34 +180,6 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
     rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
     cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>
       simp only [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal]
-
-/-- Call the same closure after the late initializer. The return comes
-from the other capture; the repeated assignment cannot affect it. -/
-theorem invokeInitialized {a cell delayed : Addr} {o : Obj} {key : DisplayKey} {target late : Name}
-    {closed : Env} {bit old value : Bool}
-    (obj : s.objAt a = some o) (plain : o.proxy = none)
-    {site : Option (Nat × Nat)} (code : o.code = some (.closure (writer key target bit (.tdz late) site) closed []))
-    (capture : closed.vars.lookup target = some cell)
-    (live : s.cellAt cell = some ⟨some (.bool old), true⟩)
-    (bound : closed.vars.lookup late = some delayed) (other : delayed ≠ cell)
-    (initialized : s.cellAt delayed = some ⟨some (.bool value), true⟩)
-    (args : (freeStmts (writer key target bit (.tdz late) site).body).contains "arguments" = false)
-    (nt : (freeStmts (writer key target bit (.tdz late) site).body).contains newTargetName = false)
-    (n : Nat) :
-    callFn (n + 5) (.obj a) .undef [] s = .ok (.bool value) (s.assign cell (.bool bit)) := by
-  rw [invoke_tail obj plain code capture live args nt]
-  let inner := {closed with this := Val.undef}
-  let after := s.assign cell (.bool bit)
-  have read : readVar inner late after = .ok (.bool value) after := by
-    simp only [readVar, inner, bound, M.bind_apply, getState, after, State.cellAt_assign_other _ _ _ _ other,
-      initialized]
-    rfl
-  change (((readVar inner late >>= fun v => pure (Flow.ret v)) >>= fun flow =>
-    match flow with
-    | .normal => execStmts (n + 2) inner []
-    | other => pure other) >>= Flow.functionResult) after = _
-  rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
-  rfl
 
 /-- The actual callback request and reply conversion used by converse.
 An abrupt exit carries the store at the throw. -/

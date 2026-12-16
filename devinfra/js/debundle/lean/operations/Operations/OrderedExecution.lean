@@ -3,9 +3,9 @@ module
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
-public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section
@@ -203,9 +203,13 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   · exact OrderedCall.same agree call n
   · exact MachineScope.statement agree ok n
 
-private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
-    (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
+/-- Transfer an ordered schedule at any budget. The caller discharges the
+statement obligation for each corresponding pair of active scopes. -/
+theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
+    (step : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
+      (Machine.execStmt true n p.1.env p.1.stmt : M w Flow) =
+        Machine.execStmt true n p.2.env p.1.stmt) :
+    (Machine.runUnits true n us : M w Unit) = Machine.runUnits true n vs := by
   induction same with
   | nil => rfl
   | @cons u v us vs matched _ ih =>
@@ -215,21 +219,56 @@ private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
     subst id'
     subst stmt'
-    simp only [compatible, LinkedUnit.stmt, LinkedUnit.env, Bool.and_eq_true,
-      Bool.or_eq_true, decide_eq_true_eq] at ok
-    rw [Machine.runUnits, Machine.runUnits]
-    apply M.bind_congr _ (fun _ => ih ok.2)
-    rcases ok.1 with rfl | shape
-    · rfl
-    · rw [statement agree shape n]
+    simp only [List.zip_cons_cons, List.forall_mem_cons] at step
+    rw [Machine.runUnits, Machine.runUnits, step.1 agree, ih step.2]
+
+private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
+    (ok : compatible us vs = true) (n : Nat) :
+    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
+  apply run_congr same
+  clear same
+  induction us generalizing vs with
+  | nil => simp
+  | cons u us ih =>
+    cases vs with
+    | nil => contradiction
+    | cons v vs =>
+      simp only [compatible, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at ok
+      simp only [List.zip_cons_cons, List.forall_mem_cons]
+      refine ⟨fun agree => ?_, ih ok.2⟩
+      rcases ok.1 with eq | shape
+      · rw [eq]
+      · exact statement agree shape n
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
     (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs :=
   runTwo same ok (n+6)
 
+def activeRows (full : List LinkedUnit) :=
+  full.filter fun u => !u.stmt.inert
+
 def active {p : Program} {d : Display} (l : CheckedLink p w d) :=
-  (unitsOf l.linked).filter fun u => !u.stmt.inert
+  activeRows (unitsOf l.linked)
+
+/-- Empty-schedule and first-tick checks see every linked row. Alignment and
+scope checks share the rows left after removing inert declarations. -/
+structure Rows {p : Program} {d : Display} (link : CheckedLink p w d) where
+  full : List LinkedUnit
+  units : List LinkedUnit
+  all_eq : unitsOf link.linked = full
+  active_eq : active link = units
+
+def rows {p : Program} {d : Display} (link : CheckedLink p w d) : Rows link :=
+  let full := unitsOf link.linked
+  ⟨full, activeRows full, rfl, rfl⟩
+
+structure ScheduleRows {p q : Program} (pair : CheckedProbePair p q) where
+  before : Rows pair.before
+  after : Rows pair.after
+
+def scheduleRows {p q : Program} (pair : CheckedProbePair p q) : ScheduleRows pair :=
+  ⟨rows pair.before, rows pair.after⟩
 
 theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := by
   obtain ⟨a, s, hl⟩ := l
@@ -291,8 +330,11 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
 /-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
 def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) : Option (PLift (Evidence p q)) :=
-  if ok : compatible (active l) (active r) = true then some ⟨evidence proof l r ok⟩ else none
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (left : Rows l := rows l) (right : Rows r := rows r) : Option (PLift (Evidence p q)) :=
+  if ok : compatible left.units right.units = true then
+    some ⟨evidence proof l r (by rwa [left.active_eq, right.active_eq])⟩
+  else none
 
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)

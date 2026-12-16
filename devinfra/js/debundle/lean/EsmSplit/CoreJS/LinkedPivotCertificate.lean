@@ -988,21 +988,11 @@ private def checkSchedule (promises : List HostPromise) (ready : State World.pro
     return ⟨original (prefixRev.reverse ++ remaining), true,
       Agrees.refl true promises ready (original (prefixRev.reverse ++ remaining))⟩
   | id :: rest => do
-    let crossed := remaining.takeWhile (fun u => u.unit.id != id)
-    match h : remaining.dropWhile (fun u => u.unit.id != id) with
-    | [] =>
+    match PreparedUnit.selectPivot? remaining id rest.head? with
+    | none =>
       throw (.unclassified s!"unit {id} is missing from the remaining linked schedule")
-    | pivot :: suffix =>
-      have split : remaining = crossed ++ pivot :: suffix := by
-        have joined :=
-          List.takeWhile_append_dropWhile (p := fun u : PreparedUnit => u.unit.id != id) (l :=
-            remaining)
-        rw [h] at joined
-        exact joined.symm
-      let regions := (pivot.nodes.get.map (·.addr.region)).filter (· != pivot.unit.id + 1)
-      -- A capturer already in order needs a gather only when its successor is not requested next.
-      let displaced := !crossed.isEmpty || suffix.head?.map (·.unit.id) != rest.head?
-      if !regions.isEmpty && displaced then
+    | some ⟨crossed, pivot, suffix, regions, split, _⟩ =>
+      if !regions.isEmpty then
         if let some g := gather? promises ready incoming (prefixRev.reverse ++ crossed) regions pivot [] []
             suffix rest then
           let group := pivot :: g.members'

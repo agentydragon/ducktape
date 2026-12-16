@@ -9,6 +9,7 @@ package agentplane.env;
 
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/env/envconfig";
@@ -149,14 +150,75 @@ message Codex {
   bool turn_diff_notifications = 5;
 }
 
-// Codex startup windows in milliseconds; omitted values keep the Environment Runtime defaults.
+// Codex startup windows; omitted values keep the Environment Runtime defaults.
 message CodexReadiness {
-  int32 exec_server_ready_timeout_ms = 1 [(buf.validate.field).int32.gt = 0];
-  int32 exec_server_probe_timeout_ms = 2 [(buf.validate.field).int32.gt = 0];
-  int32 exec_server_probe_interval_ms = 3 [(buf.validate.field).int32.gt = 0];
-  int32 exec_server_dependency_timeout_ms = 4 [(buf.validate.field).int32.gt = 0];
-  int32 app_server_start_timeout_ms = 5 [(buf.validate.field).int32.gt = 0];
-  int32 app_server_initialize_timeout_ms = 6 [(buf.validate.field).int32.gt = 0];
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_ready_timeout_once"
+    message: "set exec_server_ready_timeout or exec_server_ready_timeout_ms, not both"
+    expression: "!(has(this.exec_server_ready_timeout) && has(this.exec_server_ready_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_probe_timeout_once"
+    message: "set exec_server_probe_timeout or exec_server_probe_timeout_ms, not both"
+    expression: "!(has(this.exec_server_probe_timeout) && has(this.exec_server_probe_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_probe_interval_once"
+    message: "set exec_server_probe_interval or exec_server_probe_interval_ms, not both"
+    expression: "!(has(this.exec_server_probe_interval) && has(this.exec_server_probe_interval_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_dependency_timeout_once"
+    message: "set exec_server_dependency_timeout or exec_server_dependency_timeout_ms, not both"
+    expression: "!(has(this.exec_server_dependency_timeout) && has(this.exec_server_dependency_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.app_server_start_timeout_once"
+    message: "set app_server_start_timeout or app_server_start_timeout_ms, not both"
+    expression: "!(has(this.app_server_start_timeout) && has(this.app_server_start_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.app_server_initialize_timeout_once"
+    message: "set app_server_initialize_timeout or app_server_initialize_timeout_ms, not both"
+    expression: "!(has(this.app_server_initialize_timeout) && has(this.app_server_initialize_timeout_ms))"
+  };
+
+  // Deprecated: use exec_server_ready_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_ready_timeout (contract PRs).
+  int32 exec_server_ready_timeout_ms = 1 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_probe_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_probe_timeout (contract PRs).
+  int32 exec_server_probe_timeout_ms = 2 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_probe_interval. CLEANUP(added 2026-12-16): remove after producers write exec_server_probe_interval (contract PRs).
+  int32 exec_server_probe_interval_ms = 3 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_dependency_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_dependency_timeout (contract PRs).
+  int32 exec_server_dependency_timeout_ms = 4 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use app_server_start_timeout. CLEANUP(added 2026-12-16): remove after producers write app_server_start_timeout (contract PRs).
+  int32 app_server_start_timeout_ms = 5 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use app_server_initialize_timeout. CLEANUP(added 2026-12-16): remove after producers write app_server_initialize_timeout (contract PRs).
+  int32 app_server_initialize_timeout_ms = 6 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration exec_server_ready_timeout = 7 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_probe_timeout = 8 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_probe_interval = 9 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_dependency_timeout = 10 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration app_server_start_timeout = 11 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration app_server_initialize_timeout = 12 [(buf.validate.field).duration.gt = {}];
 }
 
 // `pid1` supervises as a container's PID 1; `systemd` as a VM guest's systemd service, which alone takes the VM fields.
@@ -382,6 +444,17 @@ message ExecutionLimits {
 }
 
 message NativeExecutionLimits {
+  option (buf.validate.message).cel = {
+    id: "native_execution_limits.session_retention_once"
+    message: "set session_retention or session_retention_seconds, not both"
+    expression: "!(has(this.session_retention) && has(this.session_retention_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "native_execution_limits.process_retention_once"
+    message: "set process_retention or process_retention_seconds, not both"
+    expression: "!(has(this.process_retention) && has(this.process_retention_seconds))"
+  };
+
   int32 max_sessions = 1 [(buf.validate.field).int32.gt = 0];
   int32 max_processes_per_session = 2 [(buf.validate.field).int32.gt = 0];
   int32 max_files_per_session = 3 [(buf.validate.field).int32.gt = 0];
@@ -394,8 +467,40 @@ message NativeExecutionLimits {
   int32 max_stdin_queue_bytes_per_process = 10 [(buf.validate.field).int32.gt = 0];
   int32 max_stdin_queue_bytes = 11 [(buf.validate.field).int32.gt = 0];
   int32 max_stdin_queue_chunks_per_process = 12 [(buf.validate.field).int32.gt = 0];
-  int32 session_retention_seconds = 13 [(buf.validate.field).int32.gt = 0];
-  int32 process_retention_seconds = 14 [(buf.validate.field).int32.gt = 0];
+  // Deprecated: use session_retention. CLEANUP(added 2026-12-16): remove after producers write session_retention (contract PRs).
+  int32 session_retention_seconds = 13 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use process_retention. CLEANUP(added 2026-12-16): remove after producers write process_retention (contract PRs).
+  int32 process_retention_seconds = 14 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Whole seconds within int32: the executor's limits JSON carries session_retention_seconds.
+  google.protobuf.Duration session_retention = 15 [
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    },
+    (buf.validate.field).cel = {
+      id: "native_execution_limits.session_retention_whole_seconds"
+      message: "session_retention must be whole seconds"
+      expression: "this == duration(string(this.getSeconds()) + 's')"
+    }
+  ];
+  // Whole seconds within int32: the executor's limits JSON carries process_retention_seconds.
+  google.protobuf.Duration process_retention = 16 [
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    },
+    (buf.validate.field).cel = {
+      id: "native_execution_limits.process_retention_whole_seconds"
+      message: "process_retention must be whole seconds"
+      expression: "this == duration(string(this.getSeconds()) + 's')"
+    }
+  ];
 }
 
 message CodexProtocolLimits {

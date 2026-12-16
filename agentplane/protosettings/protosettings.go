@@ -27,30 +27,34 @@ var (
 	ErrInvalidSettings   = errors.New("invalid settings")
 )
 
-// Load decodes path into message and checks the message's protovalidate rules. Errors carry path:line:col.
+// Load decodes path into message and checks the message's protovalidate rules. Errors carry path:line:col; a rule
+// violation also wraps the *protovalidate.ValidationError.
 func Load(path string, message proto.Message) error {
-	return decode(path, message, rules{})
+	if err := Decode(path, message); err != nil {
+		return err
+	}
+	var violations *protovalidate.ValidationError
+	if err := protovalidate.Validate(message); !errors.As(err, &violations) {
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
+		}
+		return nil
+	}
+	// Decode again with protoyaml's validator, only to place each violation at its path:line:col.
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true, Validator: rules{}}
+	located := options.Unmarshal(contents, message.ProtoReflect().New().Interface())
+	if located == nil {
+		located = violations
+	}
+	return fmt.Errorf("%w: %w", ErrInvalidSettings, locatedViolations{located: located, violations: violations})
 }
 
 // Decode reads path into message without checking its rules, for settings completed from another source first.
 func Decode(path string, message proto.Message) error {
-	return decode(path, message, nil)
-}
-
-// Validate checks message's protovalidate rules.
-func Validate(message proto.Message) error {
-	if err := protovalidate.Validate(message); err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
-	}
-	return nil
-}
-
-// rules adapts protovalidate to protoyaml, which maps each violation to its YAML position.
-type rules struct{}
-
-func (rules) Validate(message proto.Message) error { return protovalidate.Validate(message) }
-
-func decode(path string, message proto.Message, validator protoyaml.Validator) error {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -65,12 +69,34 @@ func decode(path string, message proto.Message, validator protoyaml.Validator) e
 	if null := nullString(&document, message.ProtoReflect().Descriptor(), ""); null != "" {
 		return fmt.Errorf("%w: %s: null is not a string", ErrInvalidSettings, null)
 	}
-	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true, Validator: validator}
+	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true}
 	if err := options.Unmarshal(contents, message); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 	}
 	return nil
 }
+
+// locatedViolations reads as protoyaml's positioned report and unwraps to the violations.
+type locatedViolations struct {
+	located    error
+	violations *protovalidate.ValidationError
+}
+
+func (e locatedViolations) Error() string { return e.located.Error() }
+func (e locatedViolations) Unwrap() error { return e.violations }
+
+// Validate checks message's protovalidate rules.
+func Validate(message proto.Message) error {
+	if err := protovalidate.Validate(message); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
+	}
+	return nil
+}
+
+// rules adapts protovalidate to protoyaml, which maps each violation to its YAML position.
+type rules struct{}
+
+func (rules) Validate(message proto.Message) error { return protovalidate.Validate(message) }
 
 func one(contents []byte, document *yaml.Node) error {
 	decoder := yaml.NewDecoder(bytes.NewReader(contents))

@@ -12,6 +12,13 @@ private def preparedUnit (id region : Nat) : PreparedUnit :=
 private def reachingPivot := preparedUnit 17 3
 private def unrelated := preparedUnit 18 1
 
+-- A head pivot can still need its captured initializer gathered if the
+-- candidate skips over its current successor.
+#guard (PreparedUnit.selectPivot? [reachingPivot, unrelated] 17 (some 18)).map (·.regions) == some []
+#guard (PreparedUnit.selectPivot? [reachingPivot, unrelated] 17 (some 19)).map (·.regions) == some [3]
+#guard (PreparedUnit.selectPivot? [unrelated, reachingPivot] 17 none).map (·.regions) == some [3]
+#guard (PreparedUnit.selectPivot? [unrelated] 17 none).isNone
+
 private def sameStmt : Stmt := .decl .const "value" (.var "dependency")
 private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name × Addr) := [])
     (this : Val := .undef) (home : Option Addr := none) : LinkedUnit :=

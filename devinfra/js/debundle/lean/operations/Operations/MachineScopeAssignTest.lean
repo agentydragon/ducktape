@@ -1,6 +1,8 @@
 module
 
 import Operations.MachineScopeAssign
+import Operations.MachineScopeCheck
+import EsmSplit.CoreJS.LinkedPivotCheck
 
 open CoreJS EsmSplit.Approaches.Operations
 open MachineScope
@@ -13,11 +15,11 @@ private theorem named (x : Name) : Scoped (.var x) := by
   exact OrderedGlobalRead.Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret
 
 example : Scoped assignment :=
-  Scoped.assignMember (named _) (named _) (Scoped.get (named _) (named _))
+  Scoped.assign (ScopedTarget.member (named _) (named _)) (Scoped.get (named _) (named _))
 
 -- The function may capture live bindings beyond those in the target.
 example (f : Func) : Scoped (.assign (.member (.var "target") (.var "key")) (.func f)) := by
-  apply Scoped.assignMember (named _) (named _)
+  apply Scoped.assign (ScopedTarget.member (named _) (named _))
   intro w e e' agree k l ret
   exact OrderedGlobalRead.Immediate.eval (.inlineFunc agree) ret
 
@@ -44,6 +46,82 @@ private def exercise (abrupt : Bool) : IO Unit := do
   unless v == (if abrupt then 9 else 7) do
     throw (IO.userError "wrong assignment result, receiver or abrupt completion")
 
+private def checkScopes (expr : Expr) : IO Unit := do
+  let stmt := Stmt.decl .const "result" expr
+  let units (x y outer : Addr) : List LinkedUnit :=
+    [(0, stmt, { vars := [("x", x), ("y", y), ("x", outer), ("result", ⟨1, 3⟩)],
+                 this := .undef })]
+  let x : Addr := ⟨1, 0⟩
+  let y : Addr := ⟨1, 1⟩
+  let other : Addr := ⟨1, 2⟩
+  let matchesScope := fun us => (LinkedBehavior.sameUnits? (units x y other) us).isSome
+  unless supported stmt && matchesScope (units x y y) do
+    throw (IO.userError "a hidden outer binding changed the assignment")
+  if matchesScope (units other y x) || matchesScope (units x other y) then
+    throw (IO.userError "accepted a redirected assignment target or operand")
+
+private def names : IO Unit := do
+  let set := fun rhs => Expr.assign (.var "x") rhs
+  let add := fun rhs => Expr.assignOp (.var "x") .add rhs
+  checkScopes (set (.var "y"))
+  checkScopes (add (.var "y"))
+  let run := fun stmts => Machine.runProgram true World.probe [] 128 (.single stmts)
+  -- x += (x = 5) uses the old 2 and stores and returns 7.
+  let .throw (.num n) _ := run [.decl .let_ "x" (.num 2),
+      .decl .const "result" (add (set (.num 5))), .throw (.binary .add (.var "result") (.var "x"))]
+    | throw (IO.userError "missing compound result")
+  unless n == 14 do throw (IO.userError "lost the saved value or the write")
+  let fail := Expr.call (.func (.mk (.fixed "") .normal false [] [.throw (.num 17)])) []
+  let later := Stmt.decl .let_ "x" (.num 1)
+  let .throw (.num _) _ := run [.expr (set fail), later]
+    | throw (IO.userError "simple assignment read the target before the RHS")
+  let .throw (.error .reference _) _ := run [.expr (add fail), later]
+    | throw (IO.userError "compound assignment evaluated the RHS before the TDZ read")
+  for op in [set, add] do
+    let .throw (.error .type _) _ := run [.decl .const "x" (.num 1), .expr (op (.num 2))]
+      | throw (IO.userError "wrote a constant binding")
+    let .throw (.num _) _ := run [.decl .const "x" (.num 1), .expr (op fail)]
+      | throw (IO.userError "a failed write masked an abrupt RHS")
+    if (check (op (.prim .awaitValue [.num 1]))).isSome then
+      throw (IO.userError "accepted a suspending assignment operand")
+
+private def references : IO Unit := do
+  let target := Target.member (.var "x") (.var "y")
+  let post := Expr.update target true false
+  let remove := Expr.delete (.var "x") (.var "y")
+  let add := Expr.assignOp target .add
+  for a in [post, remove, add (.num 1)] do
+    checkScopes a
+    unless supported (.expr a) do throw (IO.userError "rejected a reference statement")
+  let pause := Expr.prim .awaitValue [.num 1]
+  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause] do
+    if supported (.expr a) then throw (IO.userError "accepted a suspending operand")
+  let run := fun props stmts => Machine.runProgram true World.probe [] 256 (.single ([
+    .decl .let_ "x" (.obj props), .decl .let_ "y" (.num 1),
+    .decl .const "alias" (.var "x")] ++ stmts))
+  -- Postfix returns the old numeric value, while a prefix decrement
+  -- returns the new one. The numeric key denotes the string property.
+  let .throw (.num n) _ := run [.init (.str "1") (.str "4")] [
+      .decl .const "old" post, .throw (.binary .add (.var "old") (.update target false true))]
+    | throw (IO.userError "missing numeric update")
+  unless n == 8 do throw (IO.userError "incorrect prefix/postfix conversion")
+  let fail := Func.mk (.fixed "") .normal false [] [.throw (.num 17)]
+  let .throw (.bool true) _ := run [.getter (.str "1") fail] [.throw remove]
+    | throw (IO.userError "delete read a getter or missed a configurable key")
+  let .throw (.num v) _ := run [.getter (.str "1") fail] [.throw (add (.get .null .undef))]
+    | throw (IO.userError "abrupt GetValue failed to skip RHS")
+  unless v == 17 do throw (IO.userError "wrong abrupt value")
+  let .unknown .. := run [] [.expr (.delete (.var "x") (.obj []))]
+    | throw (IO.userError "object key coercion needs ToPrimitive")
+  -- RHS changes both bindings. PutValue must still use the original pair.
+  let rhs := Expr.seq (.assign (.var "x") (.obj [])) (.assign (.var "y") (.num 5))
+  let .throw (.num result) _ := run [.init (.str "1") (.num 2)] [
+      .expr (add rhs), .throw (.get (.var "alias") (.str "1"))]
+    | throw (IO.userError "lost the computed reference")
+  unless result == 7 do throw (IO.userError "compound assignment used a redirected target")
+
 public def main : IO Unit := do
+  names
+  references
   exercise false
   exercise true

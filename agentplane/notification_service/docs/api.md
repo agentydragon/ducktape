@@ -295,6 +295,21 @@ use the existing source-error backoff. Rechecks improve detection latency withou
 freshness or recovering changes that revert between reads. Each open-PR read adds a base-ref request;
 a positive result also needs a test-commit request, in addition to the PR request.
 
+## Dispatcher watch diagnostics
+
+`WatchProviderSubscriptionStatus` (`GET /v1/providerSubscriptions:watch?subscription_ids=…`): source status of
+Dispatcher-owned watches by Dispatcher subscription ID, 1–64 distinct UUIDs. Same snapshot-then-delta
+`WatchSubscriptionsResponse` frames and 15s revalidation as `WatchSubscriptions`; wakes on each row's
+`dispatcher:<id>` key.
+
+- Shows only provider rows (`session_id = 'dispatcher:' || id`); legacy subscriptions never, even by ID. An ID
+  not yet scanned is absent, not an error.
+- Omits `session_id`, `idempotency_key`, `version`, `expires_at`: the provider doesn't know the destination
+  Session, and its expiry is a 2-minute scheduling lease. `cancelled`/`expired` describe that lease; the
+  Dispatcher record owns lifecycle.
+- Callers: exact `operator_reader_services` SVIDs only. Workload Identities are refused — ownership proof lives
+  in the Dispatcher.
+
 ## Current source-processing observations
 
 Subscription reads and Session watches expose `last_success_at`, `error_kind`, `error`,

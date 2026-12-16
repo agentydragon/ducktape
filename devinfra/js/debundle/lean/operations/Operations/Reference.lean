@@ -79,6 +79,16 @@ structure ReferenceRun (promises : List HostPromise) (original : Program) (displ
   units : Nat
   certificate : Except String (PLift (StartupCompletes promises original display world fuel))
 
+/-- The concrete final state of a normally completed reference execution.
+The indexed world and admission proof let deployment checks reuse this state
+without comparing worlds that contain functions. -/
+structure ReferenceExecution (promises : List HostPromise) (original : Program)
+    (display : Display) (world : World) (fuel : Nat) where
+  admitted : HostPromise.Worlds promises world
+  units : Nat
+  final : State world
+  completed : Machine.runProgram true world display fuel original = .ok () final
+
 /-- Machine transitions per unit/activation, including the frames for
 expressions and loop iterations. The timer separately limits total work. -/
 @[expose]
@@ -108,20 +118,42 @@ private def denseWorld? {p : Program} (link : CheckedLink p World.probe []) (bas
     else none
   | _ => none
 
+private inductive ReferenceRun.Selection {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World) where
+  | dense (world : World) (admitted : HostPromise.Worlds promises world)
+  | ordinary (admitted : Except String (PLift
+      (HostPromise.Worlds promises ((HostPromise.premisesFor promises).startupWorld base))))
+
 /-- Select the diagnostic world together with its own admission result.
 The closed dense-spread case uses the sealed world, not the fallback. -/
-def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World) : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
+private def ReferenceRun.selection {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World) : ReferenceRun.Selection link promises base :=
   let premises := HostPromise.premisesFor promises
   match denseWorld? link base promises with
-  | some ⟨w, hw⟩ => ⟨w, .ok ⟨hw⟩⟩
+  | some ⟨world, admitted⟩ => .dense world admitted
   | none =>
-    let w := premises.startupWorld base
+    let world := premises.startupWorld base
     -- Transporting a link changes the display, never the linked heap.
-    ⟨w, do
+    .ordinary do
       let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld base)
-        (link.forWorld w []).ready promises
-      return ⟨evidence.admitted⟩⟩
+        (link.forWorld world []).ready promises
+      return ⟨evidence.admitted⟩
+
+/-- Project the selected diagnostic world and its admission result. -/
+def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
+    (base : World) : (w : World) × Except String (PLift (HostPromise.Worlds promises w)) :=
+  match ReferenceRun.selection link promises base with
+  | .dense world admitted => ⟨world, .ok ⟨admitted⟩⟩
+  | .ordinary admitted => ⟨(HostPromise.premisesFor promises).startupWorld base, admitted⟩
+
+/-- A bounded reference run also retains its concrete completion for the
+ordinary startup world. The option is empty when selection used a different
+world, or when the run did not finish normally. -/
+structure ReferenceRunResult {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World) (display : Display) (fuel : Nat) where
+  run : ReferenceRun promises p display (ReferenceRun.select link promises base).1 fuel
+  startupExecution : Option (ReferenceExecution promises p display
+    ((HostPromise.premisesFor promises).startupWorld base) fuel)
 
 /-- One scheduled machine step, with the unit's allocation region. -/
 private def machineUnit (fuel : Nat) (u : LinkedUnit) : M w Flow :=
@@ -208,28 +240,30 @@ theorem machineTrace_program {p w d} (link : CheckedLink p w d) (fuel : Nat) :
   rw [GraphTrace.finish, machineTrace_bind]
   simp only [Machine.runProgram, M.bind_apply, link.equation]
 
-/-- Run the linked units of `link` in the reference world, unit by unit. A
-completed diagnostic run supplies a certificate only if its world is admitted. -/
-def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
-    (base : World := referenceWorld promises) (display : Display := []) :
-    ReferenceRun promises p display (select link promises base).1 referenceFuel :=
-  let selected := select link promises base
-  let world := selected.1
+private def ReferenceRun.inWorld {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (world : World)
+    (selected : Except String (PLift (HostPromise.Worlds promises world))) (display : Display := []) :
+    ReferenceRun promises p display world referenceFuel ×
+      Option (ReferenceExecution promises p display world referenceFuel) := Id.run do
   let linked := link.forWorld world display
   let units := unitsOf linked.linked
   let positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
   let result (ending : Ending) (certificate : Except String (PLift (StartupCompletes promises p display world referenceFuel))) :
       ReferenceRun promises p display world referenceFuel := { ending, positions, units := units.length, certificate }
-  let failed (stop : Stop) := result (.drain stop) (.error s!"reference job drain stopped: {stop.report.2}")
+  let failed (stop : Stop) := (result (.drain stop) (.error s!"reference job drain stopped: {stop.report.2}"), none)
   match trace : machineTrace referenceFuel 0 units linked.ready with
   | .normal count paused =>
     match drain : (GraphTrace.normal count paused).finish referenceFuel with
     | .ok () final =>
-      result .normal do
-        let ⟨admitted⟩ ← selected.2
-        return ⟨⟨admitted, final, by
+      match selected with
+      | .error why => return (result .normal (.error why), none)
+      | .ok ⟨admitted⟩ =>
+        let completed : Machine.runProgram true world display referenceFuel p = .ok () final := by
           rw [← machineTrace_program linked, trace]
-          exact drain⟩⟩
+          exact drain
+        let execution : ReferenceExecution promises p display world referenceFuel :=
+          ⟨admitted, count, final, completed⟩
+        return (result .normal (.ok ⟨⟨admitted, final, completed⟩⟩), some execution)
     | .unknown why _ => failed (.unknown why)
     | .fuel => failed .fuel
     | .violated promise => failed (.violated promise)
@@ -237,31 +271,65 @@ def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promise
   | .stopped position _ unit reason =>
     let stopped (stop : Stop) := result (.stopped stop unit.id position)
       (.error s!"reference startup stopped at schedule position {position}: {stop.report.2}")
-    match reason with
-    | .threw (.error _ message) => stopped (.engineError message)
-    | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
-    | .unknown why => stopped (.unknown why)
-    | .fuel => stopped .fuel
-    | .violated promise => stopped (.violated promise)
+    return (match reason with
+      | .threw (.error _ message) => stopped (.engineError message)
+      | .threw _ => result (.threw unit.id position) (.error s!"reference startup threw at schedule position {position}")
+      | .unknown why => stopped (.unknown why)
+      | .fuel => stopped .fuel
+      | .violated promise => stopped (.violated promise), none)
+
+/-- Run once and keep the concrete result only when selection used the
+ordinary startup world. A dense-spread sealed world remains separate. -/
+def ReferenceRun.ofWithExecution {p : Program} (link : CheckedLink p World.probe [])
+    (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
+    ReferenceRunResult link promises base display referenceFuel := Id.run do
+  match selected : ReferenceRun.selection link promises base with
+  | .dense world admitted =>
+    let (run, _) := inWorld link promises world (.ok ⟨admitted⟩) display
+    have selectedWorld : (select link promises base).1 = world := by
+      simp [ReferenceRun.select, selected]
+    return ⟨selectedWorld ▸ run, none⟩
+  | .ordinary admitted =>
+    let premises := HostPromise.premisesFor promises
+    let world := premises.startupWorld base
+    let (run, execution) := inWorld link promises world admitted display
+    have selectedWorld : (select link promises base).1 = world := by
+      simp [ReferenceRun.select, selected, world, premises]
+    return ⟨selectedWorld ▸ run, execution⟩
+
+/-- Run the linked units of `link` in the reference world, unit by unit. A
+completed diagnostic run supplies a certificate only if its world is admitted. -/
+def ReferenceRun.of {p : Program} (link : CheckedLink p World.probe []) (promises : List HostPromise)
+    (base : World := referenceWorld promises) (display : Display := []) :
+    ReferenceRun promises p display (select link promises base).1 referenceFuel :=
+  (ofWithExecution link promises base display).run
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`
 milliseconds. Fuel bounds machine steps, but the cost of a step varies
 and nested calls and subsequent units run with their own bounds.
 A run given up keeps computing until the process exits (`main` exits
 explicitly). The verdict then depends on timing only for runs near the budget. -/
-def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
+def ReferenceRun.boundedWithExecution {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
     (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
-    IO (ReferenceRun promises p display (select link promises base).1 referenceFuel) := do
-  let run := Task.spawn (prio := .dedicated) fun _ => some (ReferenceRun.of link promises base display)
+    IO (ReferenceRunResult link promises base display referenceFuel) := do
+  let run := Task.spawn (prio := .dedicated) fun _ => some (ofWithExecution link promises base display)
   let timer ← IO.asTask (prio := .dedicated) (IO.sleep budgetMs)
   match ← IO.waitAny [run, timer.map fun _ => none] with
   | some finished => return finished
   | none =>
     let units := unitsOf link.linked
-    return { ending := .budget
-             positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
-             units := units.length
-             certificate := .error "reference startup exceeded its wall-clock budget" }
+    return { run := { ending := .budget
+                      positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
+                      units := units.length
+                      certificate := .error "reference startup exceeded its wall-clock budget" }
+             startupExecution := none }
+
+/-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`.
+The compatibility wrapper discards the optional concrete completion. -/
+def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (budgetMs : UInt32)
+    (promises : List HostPromise) (base : World := referenceWorld promises) (display : Display := []) :
+    IO (ReferenceRun promises p display (select link promises base).1 referenceFuel) := do
+  return (← boundedWithExecution link budgetMs promises base display).run
 
 /-- How much of a move the reference run covers. -/
 inductive Coverage where

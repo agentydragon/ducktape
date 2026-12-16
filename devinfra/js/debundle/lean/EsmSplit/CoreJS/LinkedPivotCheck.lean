@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.LinkedPivot
 public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.HostPromise
@@ -18,13 +19,6 @@ for moving one allocating unit earlier. The evaluator supplies the generic
 framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
-
-@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
-  (env.vars.lookup name).all fun a => a.region == region
-
-theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
-    (found : env.vars.lookup name = some c) : c.region = region := by
-  simpa [inRegion, found] using h
 
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
@@ -219,38 +213,39 @@ where
           (u.env.home.toList.map HeapNode.obj ++ u.env.this.nodes),
         capture_mem hi u.stmt.free⟩ :: go (some i) us
 
+/-- The next requested unit in the unplaced rows. Only a displaced unit
+or a change of successor can require gathering captured initializers. -/
+structure PreparedUnit.Pivot (remaining : List PreparedUnit) (id : Nat) where
+  crossed : List PreparedUnit
+  pivot : PreparedUnit
+  suffix : List PreparedUnit
+  regions : List Nat
+  split : remaining = crossed ++ pivot :: suffix
+  requested : pivot.unit.id = id
+
+/-- Search for the first occurrence once. Keep captures lazy when the pivot
+and its successor already agree with the requested order. -/
+def PreparedUnit.selectPivot? (remaining : List PreparedUnit) (id : Nat) (next : Option Nat) :
+    Option (PreparedUnit.Pivot remaining id) :=
+  go [] remaining rfl
+where
+  go (rev : List PreparedUnit) : (us : List PreparedUnit) → remaining = rev.reverse ++ us →
+      Option (PreparedUnit.Pivot remaining id)
+    | [], _ => none
+    | u :: us, split =>
+      if h : u.unit.id = id then
+        let regions := if rev.isEmpty && us.head?.map (·.unit.id) == next then []
+          else (u.nodes.get.map (·.addr.region)).filter (· != u.unit.id + 1)
+        some ⟨rev.reverse, u, us, regions, split, h⟩
+      else
+        go (u :: rev) us (by simpa using split)
+
 theorem PreparedUnit.ofUnits_units (us : List LinkedUnit) :
     (PreparedUnit.ofUnits us).map PreparedUnit.unit = us := by
   suffices ∀ prev, (PreparedUnit.ofUnits.go prev us).map PreparedUnit.unit = us from this none
   induction us with
   | nil => intro; rfl
   | cons u us ih => intro prev; simp [PreparedUnit.ofUnits.go, ih]
-
-/-- Identify the first reason two linked unit lists fail `sameUnits?`. The
-check is diagnostic only; `sameUnits?` remains the proof-producing authority. -/
-private def firstLinkedScheduleDifferenceFrom (position : Nat)
-    (cu cv : Option ScopeIndex) : List LinkedUnit → List LinkedUnit → Option LinkedScheduleDifference
-  | [], [] => none
-  | source :: sources, candidate :: candidates => Id.run do
-    let ⟨is, _⟩ := ScopeIndex.of source.env.vars cu
-    let ⟨ic, _⟩ := ScopeIndex.of candidate.env.vars cv
-    if source.id != candidate.id then
-      return some (.unitOrder position source.id candidate.id)
-    if (SyntaxMatch.stmtEq source.stmt candidate.stmt).isNone then
-      return some (.statement position source.id)
-    if !(isModuleReceiver source.env.this && isModuleReceiver candidate.env.this) then
-      return some (.receiver position source.id)
-    if source.env.home != candidate.env.home then
-      return some (.homeObject position source.id)
-    if let some name := source.stmt.free.find? (fun name => is.map[name]? != ic.map[name]?) then
-      return some (.scopeBinding position source.id name)
-    firstLinkedScheduleDifferenceFrom (position + 1) (some is) (some ic) sources candidates
-  | sources, candidates =>
-    some (.unitCount (position + sources.length) (position + candidates.length))
-
-def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
-    Option LinkedScheduleDifference :=
-  firstLinkedScheduleDifferenceFrom 0 none none source candidate
 
 /-- The frame checks for moving a unit ahead of a block in the current
 schedule. The prefix must also preserve the frame from the initial linked state. -/

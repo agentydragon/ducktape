@@ -10,6 +10,20 @@ const (
 	APIStyleAnthropicMessages APIStyle = "anthropic_messages"
 )
 
+// DisplayName names the wire API in user-visible failure reasons. The endpoint may be a proxy, so
+// it names the API rather than a vendor.
+func (s APIStyle) DisplayName() string {
+	switch s {
+	case APIStyleResponses:
+		return "Responses API"
+	case APIStyleChatCompletions:
+		return "Chat Completions API"
+	case APIStyleAnthropicMessages:
+		return "Anthropic Messages API"
+	}
+	return string(s)
+}
+
 type ExecEncoding string
 
 const (

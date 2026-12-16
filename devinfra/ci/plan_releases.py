@@ -24,7 +24,7 @@ Two properties this deliberately keeps:
   skipped bazel-ci must degrade to publishing everything, never to publishing
   nothing.
 
-Rows carrying custom `bazelFlags` (today only `debundle`, at `-c opt`) can't share
+Rows carrying custom `bazelFlags` can't share
 the plan build's configuration, so they skip the fast path and always stay in the
 matrix — their own job checks and skips exactly as before.
 

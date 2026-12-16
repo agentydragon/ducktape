@@ -17,6 +17,17 @@ namespace CoreJS
 
 variable {W : World}
 
+namespace LinkedBehavior
+
+def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
+  (env.vars.lookup name).all fun a => a.region == region
+
+theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
+    (found : env.vars.lookup name = some c) : c.region = region := by
+  simpa [inRegion, found] using h
+
+end LinkedBehavior
+
 /-! ## Replacing a region -/
 
 /-- `s` with region `r` replaced: its objects by `H`, its bindings by `C`. Nothing else changes. -/

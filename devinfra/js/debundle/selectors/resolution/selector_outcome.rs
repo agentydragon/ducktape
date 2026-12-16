@@ -1,13 +1,5 @@
-//! The per-entity selector outcome record, shared by every command that
-//! resolves selectors: `debundle-run --dry-run` (per-chunk
-//! `selector_diagnostics.json` and its stderr report), `debundle spec validate`
-//! (both modes) and `debundle spec match-selector`. Each command emits a
-//! [`SelectorOutcomeReport`], and every human line comes from
-//! [`SelectorOutcome::render_line`], so the same entity reads the same in all
-//! of them.
-//!
-//! `run` and `validate` list only entities that did not resolve;
-//! `match-selector` reports its one entity's outcome, resolved or not.
+//! The per-entity selector outcome record. The resolver's `--outcomes-out`
+//! writes one [`SelectorOutcome`] row per entity.
 
 mod selector_invalid;
 pub use selector_invalid::{
@@ -16,7 +8,6 @@ pub use selector_invalid::{
 };
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use serde::ser::SerializeStruct;
@@ -34,13 +25,10 @@ const MAX_LISTED_CANDIDATES: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SelectorOutcome<E = InvalidSelectorError> {
-    /// Chunk id (`run`, keep-going `validate`) or the chunk path the command
-    /// was given (source-only `validate`, `match-selector`).
+    /// Chunk id.
     pub chunk: String,
-    /// Where the selector sits in the spec. `None` for `match-selector`,
-    /// whose probe is not part of a spec.
-    #[serde(default)]
-    pub placement: Option<Placement>,
+    /// Where the selector sits in the spec.
+    pub placement: Placement,
     /// The selector-local name the entity claims, for `source_match`
     /// selectors that name one.
     #[serde(default)]
@@ -358,7 +346,7 @@ impl<E: std::fmt::Display> Outcome<E> {
 
     /// `statements` says the entity claims statements rather than
     /// declarations (an anonymous statement).
-    fn describe(&self, statements: bool, placement: Option<&Placement>) -> String {
+    fn describe(&self, statements: bool, placement: &Placement) -> String {
         let places = if statements {
             "top-level statement"
         } else {
@@ -385,11 +373,9 @@ impl<E: std::fmt::Display> Outcome<E> {
             }
             Self::Unsatisfiable { group, witness } => match witness {
                 Some(witness) => {
-                    let participates = placement.is_some_and(|placement| {
-                        witness.selectors.iter().any(|selector| {
-                            selector.logical_module == placement.logical_module
-                                && selector.entity == placement.entity
-                        })
+                    let participates = witness.selectors.iter().any(|selector| {
+                        selector.logical_module == placement.logical_module
+                            && selector.entity == placement.entity
                     });
                     let role = if participates {
                         "participates in ownership conflict"
@@ -548,35 +534,27 @@ impl<E: std::fmt::Display> SelectorOutcome<E> {
         let kind = self.outcome.kind();
         let mut line = format!("[{kind}] {}", self.chunk);
         let mut statements = false;
-        match &self.placement {
-            Some(placement) => {
-                let origin = placement
-                    .selector_kind
-                    .origin(self.target_binding.as_deref());
-                let _ = write!(line, "::{}", placement.logical_module);
-                match &placement.entity {
-                    Some(Entity::Export(name)) => {
-                        let _ = write!(line, " as `{name}` ({origin})");
-                    }
-                    Some(Entity::AnonymousStatement(index)) => {
-                        statements = true;
-                        let _ = write!(line, " anonymous_statements[{index}]");
-                    }
-                    None => {
-                        let _ = write!(line, " ({origin})");
-                    }
-                }
+        let placement = &self.placement;
+        let origin = placement
+            .selector_kind
+            .origin(self.target_binding.as_deref());
+        let _ = write!(line, "::{}", placement.logical_module);
+        match &placement.entity {
+            Some(Entity::Export(name)) => {
+                let _ = write!(line, " as `{name}` ({origin})");
+            }
+            Some(Entity::AnonymousStatement(index)) => {
+                statements = true;
+                let _ = write!(line, " anonymous_statements[{index}]");
             }
             None => {
-                if let Some(target) = &self.target_binding {
-                    let _ = write!(line, " target `{target}`");
-                }
+                let _ = write!(line, " ({origin})");
             }
         }
         let _ = write!(
             line,
             ": {}",
-            self.outcome.describe(statements, self.placement.as_ref())
+            self.outcome.describe(statements, &self.placement)
         );
         if let Some(preview) = &self.selector_preview {
             let _ = write!(line, " -- selector: {preview}");
@@ -590,10 +568,7 @@ impl<E: Serialize + std::fmt::Display> Serialize for SelectorOutcome<E> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut record = serializer.serialize_struct("SelectorOutcome", 6)?;
         record.serialize_field("chunk", &self.chunk)?;
-        match &self.placement {
-            Some(placement) => record.serialize_field("placement", placement)?,
-            None => record.skip_field("placement")?,
-        }
+        record.serialize_field("placement", &self.placement)?;
         match &self.target_binding {
             Some(target_binding) => record.serialize_field("target_binding", target_binding)?,
             None => record.skip_field("target_binding")?,
@@ -641,241 +616,21 @@ pub struct TemplateIdentifiers {
     pub identifiers: Vec<FreeIdentifier>,
 }
 
-impl TemplateIdentifiers {
-    /// One line per reference and ambiguous name.
-    fn render_lines(&self, out: &mut String) {
-        let entities = self
-            .entities
-            .iter()
-            .map(|entity| match entity {
-                Entity::Export(name) => format!("`{name}`"),
-                Entity::AnonymousStatement(index) => format!("anonymous_statements[{index}]"),
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        for identifier in &self.identifiers {
-            let meaning = match &identifier.meaning {
-                IdentifierMeaning::Wildcard | IdentifierMeaning::Global => continue,
-                IdentifierMeaning::Reference { entity } => {
-                    format!("references {}", render_refs(std::slice::from_ref(entity)))
-                }
-                IdentifierMeaning::Ambiguous { modules } => {
-                    format!("is ambiguous: exported by {}", modules.join(", "))
-                }
-            };
-            let _ = writeln!(
-                out,
-                "  - {}::{} {entities}: `{}` {meaning}",
-                self.chunk, self.logical_module, identifier.name
-            );
-        }
-    }
-}
-
-/// A list of outcomes, serialized with a count per [`OutcomeKind`], and
-/// optionally what each matched template's free identifiers mean.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct SelectorOutcomeReport<E = InvalidSelectorError> {
-    pub outcomes: Vec<SelectorOutcome<E>>,
-    /// Filled only by `spec validate`.
-    #[serde(default)]
-    pub templates: Vec<TemplateIdentifiers>,
-    /// Aggregate evidence for a completed `spec validate` invocation. Outcome
-    /// rows remain limited to diagnostics; this summary counts every selector
-    /// entity evaluated, including entities that resolved successfully.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub validation: Option<SelectorValidationCounts>,
-}
-
-/// Selector work completed by `spec validate`. One checked selector is one
-/// member, one `source_matches[].bindings[]` entry, or one anonymous statement.
-/// `success` is derived from these facts and the report's error outcomes.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct SelectorValidationCounts {
-    pub checked: usize,
-    pub matched: usize,
-    /// Author premises (`commuting_statements` entries) the graph build
-    /// rejected; any fails `success`. Not reported: `spec validate` lists
-    /// the typed diagnostics themselves beside the selector outcomes.
-    pub rejected_premises: usize,
-}
-
-impl SelectorValidationCounts {
-    pub fn record(&mut self, matched: bool) {
-        self.checked += 1;
-        self.matched += usize::from(matched);
-    }
-
-    pub fn extend(&mut self, other: Self) {
-        self.checked += other.checked;
-        self.matched += other.matched;
-        self.rejected_premises += other.rejected_premises;
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct SelectorValidationSummary {
-    pub success: bool,
-    pub checked: usize,
-    pub matched: usize,
-}
-
-impl<E: std::fmt::Display> SelectorOutcomeReport<E> {
-    pub fn counts(&self) -> BTreeMap<OutcomeKind, usize> {
-        let mut counts = BTreeMap::new();
-        for outcome in &self.outcomes {
-            *counts.entry(outcome.outcome.kind()).or_insert(0) += 1;
-        }
-        counts
-    }
-
-    pub fn validation_summary(&self) -> Option<SelectorValidationSummary> {
-        let validation = self.validation?;
-        Some(SelectorValidationSummary {
-            success: validation.checked == validation.matched
-                && validation.rejected_premises == 0
-                && self
-                    .outcomes
-                    .iter()
-                    .all(|outcome| outcome.severity() != Severity::Error),
-            checked: validation.checked,
-            matched: validation.matched,
-        })
-    }
-
-    /// A count line, then one [`SelectorOutcome::render_line`] per outcome,
-    /// at most `limit` of them.
-    pub fn render_text(&self, out: &mut String, limit: Option<usize>) {
-        if let Some(validation) = self.validation_summary() {
-            let status = if validation.success {
-                "success"
-            } else {
-                "failed"
-            };
-            let _ = writeln!(
-                out,
-                "Selector validation: {status}; checked={}, matched={}",
-                validation.checked, validation.matched
-            );
-        }
-        if !self.templates.is_empty() {
-            let mut kinds = BTreeMap::<&str, usize>::new();
-            for identifier in self
-                .templates
-                .iter()
-                .flat_map(|template| &template.identifiers)
-            {
-                *kinds
-                    .entry(match identifier.meaning {
-                        IdentifierMeaning::Reference { .. } => "reference",
-                        IdentifierMeaning::Ambiguous { .. } => "ambiguous",
-                        IdentifierMeaning::Global => "global",
-                        IdentifierMeaning::Wildcard => "wildcard",
-                    })
-                    .or_insert(0) += 1;
-            }
-            let kinds = kinds
-                .into_iter()
-                .map(|(kind, count)| format!("{kind}={count}"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let _ = writeln!(
-                out,
-                "{} matched template(s) with free identifiers: {kinds}",
-                self.templates.len()
-            );
-            for template in &self.templates {
-                template.render_lines(out);
-            }
-        }
-        if self.outcomes.is_empty() {
-            if self.validation.is_some() {
-                out.push_str("No selector outcome issues recorded.\n");
-            } else {
-                out.push_str("No selector problems found.\n");
-            }
-            return;
-        }
-        let counts = self
-            .counts()
-            .into_iter()
-            .map(|(kind, count)| format!("{kind}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let _ = writeln!(out, "{} selector outcome(s): {counts}", self.outcomes.len());
-        let shown = limit.unwrap_or(self.outcomes.len());
-        for outcome in self.outcomes.iter().take(shown) {
-            let _ = writeln!(out, "  - {}", outcome.render_line());
-        }
-        if self.outcomes.len() > shown {
-            let _ = writeln!(
-                out,
-                "  ... showing first {shown} of {}; selector_diagnostics.json retains the full \
-                 report.",
-                self.outcomes.len()
-            );
-        }
-    }
-}
-
-impl<E: Serialize + std::fmt::Display> Serialize for SelectorOutcomeReport<E> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut report = serializer.serialize_struct("SelectorOutcomeReport", 4)?;
-        report.serialize_field("counts", &self.counts())?;
-        report.serialize_field("outcomes", &self.outcomes)?;
-        if self.templates.is_empty() {
-            report.skip_field("templates")?;
-        } else {
-            report.serialize_field("templates", &self.templates)?;
-        }
-        if let Some(validation) = self.validation_summary() {
-            report.serialize_field("validation", &validation)?;
-        } else {
-            report.skip_field("validation")?;
-        }
-        report.end()
-    }
-}
-
-/// A selector rejection retains its outcomes until an error boundary renders it.
+/// A selector rejection retains its outcome until an error boundary renders it.
 #[derive(Debug)]
-pub enum SelectorFailure {
-    Single(Box<SelectorOutcome>),
-    KeepGoing(SelectorOutcomeReport),
-}
+pub struct SelectorFailure(pub Box<SelectorOutcome>);
 
 impl std::fmt::Display for SelectorFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Single(outcome) => f.write_str(&outcome.render_line()),
-            Self::KeepGoing(report) => {
-                let mut text = String::from(
-                    "Selector outcome report: in keep-going mode, selectors that did not resolve are \
-                     left unclaimed so the rest of the chunk can still be checked.\n",
-                );
-                report.render_text(&mut text, Some(200));
-                f.write_str(&text)
-            }
-        }
+        f.write_str(&self.0.render_line())
     }
 }
 
 impl std::error::Error for SelectorFailure {}
 
-impl<E> Default for SelectorOutcomeReport<E> {
-    fn default() -> Self {
-        Self {
-            outcomes: Vec::new(),
-            templates: Vec::new(),
-            validation: None,
-        }
-    }
-}
-
 type SelectorIdentity<'a> = (
     &'a str,
-    &'a Option<Placement>,
+    &'a Placement,
     &'a Option<String>,
     &'a Option<String>,
 );
@@ -899,20 +654,6 @@ impl SelectorOutcome {
             target_binding: self.target_binding.clone(),
             selector_preview: self.selector_preview.clone(),
             outcome: self.outcome.to_report(),
-        }
-    }
-}
-
-impl SelectorOutcomeReport {
-    pub fn to_report(&self) -> SelectorOutcomeReport<InvalidSelectorReport> {
-        SelectorOutcomeReport {
-            outcomes: self
-                .outcomes
-                .iter()
-                .map(SelectorOutcome::to_report)
-                .collect(),
-            templates: self.templates.clone(),
-            validation: self.validation,
         }
     }
 }

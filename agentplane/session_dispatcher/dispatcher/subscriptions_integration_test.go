@@ -1,18 +1,23 @@
 package dispatcher
 
 import (
+	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 func TestSubscriptionLifecycle(t *testing.T) {
@@ -72,6 +77,46 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	page, err := client.ListSubscriptions(ctx, list)
 	if err != nil || len(page.Subscriptions) != 1 || !proto.Equal(page.Subscriptions[0], sub) {
 		t.Fatalf("list: %v %v", page, err)
+	}
+	// The app reads as a Dispatcher service, without the owner's creation key.
+	unkeyed := proto.CloneOf(sub)
+	unkeyed.IdempotencyKey = ""
+	if page, err := peers.component.ListSubscriptions(ctx, list); err != nil || len(page.Subscriptions) != 1 || !proto.Equal(page.Subscriptions[0], unkeyed) {
+		t.Fatalf("app list: %v %v", page, err)
+	}
+	appCtx, stopApp := context.WithCancel(ctx)
+	appWatch, err := peers.component.WatchSubscriptions(appCtx, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := appWatch.Recv(); err != nil || !proto.Equal(f.GetUpsert(), unkeyed) {
+		t.Fatalf("app watch upsert: %v %v", f, err)
+	}
+	if f, err := appWatch.Recv(); err != nil || f.GetCaughtUp() == nil {
+		t.Fatalf("app watch caught up: %v %v", f, err)
+	}
+	stopApp()
+	if _, err := peers.otherIdentity.ListSubscriptions(ctx, list); status.Code(err) != codes.NotFound {
+		t.Fatalf("stranger list: %v", err)
+	}
+	strangerWatch, err := peers.otherIdentity.WatchSubscriptions(ctx, list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := strangerWatch.Recv(); status.Code(err) != codes.NotFound {
+		t.Fatalf("stranger watch: %v %v", f, err)
+	}
+	for name, ownerOnly := range map[string]func() error{
+		"get":    func() error { _, err := peers.component.GetSubscription(ctx, ref); return err },
+		"cancel": func() error { _, err := peers.component.CancelSubscription(ctx, ref); return err },
+		"renew": func() error {
+			_, err := peers.component.RenewSubscription(ctx, &dispatcherpb.RenewSubscriptionRequest{Subscription: ref, Version: sub.Version})
+			return err
+		},
+	} {
+		if err := ownerOnly(); status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("app %s: %v", name, err)
+		}
 	}
 	list.AfterVersion = sub.Version
 	stream, err := client.WatchSubscriptions(ctx, list)
@@ -159,5 +204,29 @@ func TestGitHubSubscriptionCreationKey(t *testing.T) {
 	gh.Subject.GetPullRequest().Number++
 	if _, err := client.CreateSubscription(ctx, req); status.Code(err) != codes.AlreadyExists {
 		t.Fatalf("different subject: %v", err)
+	}
+}
+
+func TestSubscriptionReadsUnavailableWhileDisabled(t *testing.T) {
+	db, _ := testStoreWithURL(t, 5)
+	service := &Service{Store: db, DispatcherServices: sets.New(peertls.AppURI)}
+	rule, err := auth.Services([]string{peertls.AppURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, Methods(rule), func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	}, peertls.AppURI)
+	app := dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.AppURI))
+	list := &dispatcherpb.ListSubscriptionsRequest{SessionId: "test-legacy-session"}
+	if _, err := app.ListSubscriptions(t.Context(), list); status.Code(err) != codes.Unavailable {
+		t.Fatalf("list: %v", err)
+	}
+	stream, err := app.WatchSubscriptions(t.Context(), list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := stream.Recv(); status.Code(err) != codes.Unavailable {
+		t.Fatalf("watch: %v %v", f, err)
 	}
 }

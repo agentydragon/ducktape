@@ -238,26 +238,31 @@ func (h *Hub) SubscribePayload(channel string, enqueue func(string)) (<-chan str
 	}, nil
 }
 
-// SubscribeKey receives notifications whose payload is exactly key. On listener loss or reconnect
-// it is also woken so the reader can discard stale state and establish a fresh snapshot.
-func (h *Hub) SubscribeKey(channel, key string) (<-chan struct{}, func(), error) {
+// SubscribeKey receives notifications whose payload is exactly one of keys, coalesced into one signal.
+// On listener loss or reconnect it is also woken so the reader can discard stale state and establish a
+// fresh snapshot.
+func (h *Hub) SubscribeKey(channel string, keys ...string) (<-chan struct{}, func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	subs, err := h.channel(channel)
 	if err != nil {
 		return nil, nil, err
 	}
-	if subs.byKey[key] == nil {
-		subs.byKey[key] = make(signals)
-	}
 	signal := make(chan struct{}, 1)
-	subs.byKey[key][signal] = struct{}{}
+	for _, key := range keys {
+		if subs.byKey[key] == nil {
+			subs.byKey[key] = make(signals)
+		}
+		subs.byKey[key][signal] = struct{}{}
+	}
 	return signal, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		delete(subs.byKey[key], signal)
-		if len(subs.byKey[key]) == 0 {
-			delete(subs.byKey, key)
+		for _, key := range keys {
+			delete(subs.byKey[key], signal)
+			if len(subs.byKey[key]) == 0 {
+				delete(subs.byKey, key)
+			}
 		}
 	}, nil
 }

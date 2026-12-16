@@ -277,6 +277,7 @@ data:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession
+        - /agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch
@@ -294,11 +295,22 @@ data:
     mailbox_notice_max_wait_seconds: 10
     unacknowledged_mailbox_messages_per_sender: 128
     runner_request_timeout_seconds: 10
+    subscription_limits:
+      active_per_session: 64
+      sessions_per_identity: 64
     central_sampler:
       target: central-sampler.agentplane-staging.svc.cluster.local:8083
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/central-sampler
+        cert_file: /run/agentplane/sessions-client-tls/tls.crt
+        key_file: /run/agentplane/sessions-client-tls/tls.key
+        client_uri: spiffe://agentplane/sessions
+    handoff_history:
+      target: history-service.agentplane-staging.svc.cluster.local:8080
+      tls:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+        server_uri: spiffe://agentplane/history-ingress
         cert_file: /run/agentplane/sessions-client-tls/tls.crt
         key_file: /run/agentplane/sessions-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
@@ -344,6 +356,14 @@ spec:
       toPorts:
         - ports:
             - port: "8082"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: history-service
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - toEndpoints:
         - matchLabels:

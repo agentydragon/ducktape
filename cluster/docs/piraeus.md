@@ -145,7 +145,11 @@ When a deletion appears to free little space, check each stage separately.
 ## Control plane and networking
 
 - Satellites use host networking and advertise their Nebula addresses; DRBD
-  replication uses TCP `7900-7999`. Switching a satellite back to the Pod network
+  replication uses TCP `7000-7999`, one port per resource on each node.
+  **Gotcha:** a `Retain` volume keeps its LINSTOR resource, and so its port, after
+  its PVC is deleted. When a node runs out, every new volume placed there fails with
+  "pool of free TCP/IP port numbers is exhausted". Count resources per node with
+  `kubectl get resources.internal.linstor.linbit.com`. Switching a satellite back to the Pod network
   requires resetting DRBD paths or rebooting every involved node.
 - Internal and API TLS come from cert-manager. Controller-to-satellite traffic is
   mTLS on `3367`; CSI and API clients use mTLS on `3371`, the only port the

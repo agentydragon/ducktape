@@ -140,6 +140,12 @@ private def scheduleTest : IO Unit := do
   for swaps in [false, true] do
     unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
       throw (IO.userError "an inert declaration obscured preserved executable order")
+  -- Without a saved layout, startup checks both alignment and scope itself.
+  let transfers (candidate : CoreJS.Program) : IO Bool := do
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    return (transferUnits [] pair.before pair.after 8).isSome
+  unless ← transfers (split [first, second]) do
+    throw (IO.userError "startup rejected a relocated inert declaration")
   let exchanged := split [second, first]
   let .normal .. ← exchangedTrace source exchanged 8
     | throw (IO.userError "the exchange source did not complete")
@@ -159,6 +165,8 @@ private def scheduleTest : IO Unit := do
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
+  if ← transfers retargeted then
+    throw (IO.userError "startup accepted the same value through a different binding")
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
 
@@ -227,6 +235,24 @@ private def publicationTest : IO Unit := do
   let startup ← IO.ofExcept (state.checkDeploymentStartup deployment)
   unless (SyntaxMatch.programEq startup.candidate state.installed).isSome do
     throw (IO.userError "wrong installed program in the deployment startup witness")
+  let original ← IO.ofExcept state.originalLink
+  let retained := ReferenceRun.ofWithExecution original.link state.promises deployment.world state.startupDisplay
+  let some source := retained.startupExecution |
+    throw (IO.userError "ordinary deployment startup did not retain its concrete source result")
+  let reused ← IO.ofExcept (state.checkDeploymentStartup deployment (some source))
+  unless reused.units == startup.units && reused.observations == startup.observations do
+    throw (IO.userError "reusing the source result changed startup observations")
+  let replaying := {deployment with replay := {now := #[7]}}
+  let retainedReplay := ReferenceRun.ofWithExecution original.link state.promises replaying.world state.startupDisplay
+  let some replaySource := retainedReplay.startupExecution |
+    throw (IO.userError "replay deployment did not retain its concrete source result")
+  match state.checkDeploymentStartup replaying (some replaySource) with
+  | .error why => unless why == "unused Date.now deployment inputs" do throw (IO.userError why)
+  | .ok _ => throw (IO.userError "reusing the source result skipped replay-consumption checks")
+  let nativeOnly ← IO.ofExcept (GraphState.init [HostPromise.nativeArrayIteration] name input)
+  match nativeOnly.checkDeploymentStartup deployment with
+  | .error why => unless why.contains "native-array-iteration" do throw (IO.userError why)
+  | .ok _ => throw (IO.userError "deployment admitted native iteration without its seals")
   let refuse (state : GraphState) (reason : String) : IO Unit := do
     match state.checkDeploymentStartup deployment with
     | .error actual => unless actual == reason do throw (IO.userError actual)

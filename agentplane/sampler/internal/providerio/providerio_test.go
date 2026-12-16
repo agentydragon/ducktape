@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -38,14 +39,34 @@ func TestHTTPFailureClassifiesKnownErrorsWithoutCopyingProviderText(t *testing.T
 		{`private diagnostic`, ""},
 	} {
 		response := &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(test.body))}
-		err := ProviderStatusError(t.Context(), response, "provider", "x-request-id", 1<<20)
+		err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
 		var known *protocol.KnownFailureError
-		if !errors.As(err, &known) || strings.Contains(err.Error(), "private diagnostic") {
+		if !errors.As(err, &known) || strings.Contains(fmt.Sprint(known.Evidence), "private diagnostic") {
 			t.Fatalf("unexpected failure metadata %v", err)
 		}
 		if got, _ := known.Evidence["error_code"].(string); got != test.code {
 			t.Fatalf("error code %q, want %q", got, test.code)
 		}
+	}
+}
+
+func TestHTTPFailureReasonIsBounded(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("é", 1000)
+	body := `{"error":{"type":"invalid_request_error","message":"` + long + `","param":"private-sentinel"}}`
+	response := &http.Response{
+		StatusCode: 400,
+		Header:     http.Header{"X-Request-Id": []string{"req_fixture"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+	err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+	reason := err.Error()
+	for _, want := range []string{"HTTP 400", "invalid_request_error: provider-diagnostic", "req_fixture"} {
+		if !strings.Contains(reason, want) {
+			t.Fatalf("failure reason %q missing %q", reason, want)
+		}
+	}
+	if len(reason) > 500 || !utf8.ValidString(reason) || strings.Contains(reason, "private-sentinel") {
+		t.Fatalf("failure reason %q is not a bounded provider error summary", reason)
 	}
 }
 
@@ -407,6 +428,39 @@ func closedChannel() chan struct{} {
 	release := make(chan struct{})
 	close(release)
 	return release
+}
+
+func TestStreamLimitReaderFailsOnlyPastLimit(t *testing.T) {
+	const limit = 8
+	exact, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit)), limit))
+	if err != nil || len(exact) != limit {
+		t.Fatalf("stream at limit read %d bytes, err=%v; want %d bytes and clean EOF", len(exact), err, limit)
+	}
+	over, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit+1)), limit))
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) || len(over) != limit {
+		t.Fatalf("stream past limit read %d bytes, err=%v; want %d bytes and a known failure", len(over), err, limit)
+	}
+	if known.Evidence["limit_bytes"] != int64(limit) {
+		t.Fatalf("stream limit evidence=%v, want limit_bytes=%d", known.Evidence, limit)
+	}
+}
+
+func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
+	reader := capturedBody{
+		Reader: strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1)),
+		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
+	}
+	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
+		func(string, *Batch) error { return nil })
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) {
+		t.Fatalf("ReadSSE err=%v, want permanent known failure", err)
+	}
+	var transient *protocol.ProviderTransientError
+	if errors.As(err, &transient) {
+		t.Fatalf("stream limit became provider-transient: %v", err)
+	}
 }
 
 func TestProviderTransportClassificationAndRetryAfter(t *testing.T) {

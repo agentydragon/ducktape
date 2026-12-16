@@ -20,20 +20,30 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func (s *Service) subscriptionOwner(ctx context.Context, session string) (store.IdentityCaller, error) {
+// subscriptionReader admits the Session's mailbox readers: its owning Identity,
+// scoped by the store, or any Dispatcher service.
+func (s *Service) subscriptionReader(ctx context.Context, session string) (store.Caller, error) {
 	caller, err := s.caller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if s.SubscriptionLimits == nil {
+		return nil, status.Error(codes.Unavailable, "Dispatcher subscription management is disabled")
+	}
+	if session == "" || strings.ContainsRune(session, 0) || utf8.RuneCountInString(session) > 200 {
+		return nil, status.Error(codes.InvalidArgument, "session_id must have 1 to 200 characters")
+	}
+	return caller, nil
+}
+
+func (s *Service) subscriptionOwner(ctx context.Context, session string) (store.IdentityCaller, error) {
+	caller, err := s.subscriptionReader(ctx, session)
 	if err != nil {
 		return store.IdentityCaller{}, err
 	}
 	identity, ok := caller.(store.IdentityCaller)
 	if !ok {
 		return store.IdentityCaller{}, status.Error(codes.PermissionDenied, "subscription management requires a Session owner Identity")
-	}
-	if s.SubscriptionLimits == nil {
-		return store.IdentityCaller{}, status.Error(codes.Unavailable, "Dispatcher subscription management is disabled")
-	}
-	if session == "" || strings.ContainsRune(session, 0) || utf8.RuneCountInString(session) > 200 {
-		return store.IdentityCaller{}, status.Error(codes.InvalidArgument, "session_id must have 1 to 200 characters")
 	}
 	return identity, nil
 }
@@ -139,23 +149,13 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 }
 
 func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
-	// The Notifications diagnostic stream reads on behalf of its authorized
-	// app operator. Never forward creation keys, or grant mutation access.
-	caller, err := s.caller(ctx)
+	// Services (the app, Notifications diagnostics) read for an authorized
+	// operator. Never forward them creation keys.
+	caller, err := s.subscriptionReader(ctx, r.GetSessionId())
 	if err != nil {
 		return nil, err
 	}
-	service, internal := caller.(store.ServiceCaller)
-	if internal {
-		if service.SPIFFEID != peertls.NotificationsURI {
-			return nil, status.Error(codes.PermissionDenied, "only Notifications may read diagnostics")
-		}
-		if s.SubscriptionLimits == nil {
-			return nil, status.Error(codes.Unavailable, "Dispatcher subscription management is disabled")
-		}
-	} else if _, err := s.subscriptionOwner(ctx, r.GetSessionId()); err != nil {
-		return nil, err
-	}
+	_, internal := caller.(store.ServiceCaller)
 	if r.AfterVersion < 0 {
 		return nil, status.Error(codes.InvalidArgument, "after_version must be nonnegative")
 	}
@@ -179,7 +179,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 
 func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSubscriptionsResponse]) error {
 	ctx := stream.Context()
-	if _, err := s.subscriptionOwner(ctx, r.GetSessionId()); err != nil {
+	if _, err := s.subscriptionReader(ctx, r.GetSessionId()); err != nil {
 		return err
 	}
 	if r.AfterVersion < 0 {

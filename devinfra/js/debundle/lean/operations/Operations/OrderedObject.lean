@@ -27,34 +27,35 @@ private abbrev Remaining (w : World) (e e' : Env) (a : Addr) (ps : List PropDef)
   ∀ n, (Machine.run true n (.props e a ps, .objectDone a :: k) : M w Ret) =
     Machine.run true n (.props e' a ps, .objectDone a :: l)
 
-/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow) acts on
-the same receiver after the initializer. Only a normal write visits the
-remaining properties; a throw unwinds with the post-write state. -/
+/-- CreateDataPropertyOrThrow (#sec-createdatapropertyorthrow),
+CopyDataProperties (#sec-copydataproperties) and the prototype setter
+consume the operand before visiting the tail. Use the frame's own action;
+a throw skips the tail and unwinds with all effects up to that point. -/
 private theorem write (ret : Returns w k l) {a : Addr} {ps : List PropDef}
-    (tail : Remaining w e e' a ps k l) (key : PropertyKey) :
-    Returns w (.propValue a key :: rest e a ps k) (.propValue a key :: rest e' a ps l) := by
+    (tail : Remaining w e e' a ps k l) (frame : Frame)
+    (value : ∀ n v, ∃ action : M w Unit,
+      resume (hooks w n) (.val v) frame = (do action; give .unit))
+    (raised : ∀ stack n v,
+      (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
+        Machine.run true n (.raise v, stack)) :
+    Returns w (frame :: rest e a ps k) (frame :: rest e' a ps l) := by
   constructor
   · intro n v
     cases n with
     | zero => rfl
     | succ n =>
-      let m : M w Unit := createData a key v
-      let run (stack : List Frame) : M w Ret :=
-        Next.over stack <$> guarded (do m; give .unit) >>= Machine.run true n
-      change run (rest e a ps k) = run (rest e' a ps l)
-      funext s
-      simp only [run, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases m s with
-      | ok _ next =>
-        cases n with
-        | zero => rfl
-        | succ n => exact congrFun (tail n) next
-      | throw t next => exact congrFun (unwindRest (e := e) (e' := e') ret a ps n t) next
-      | _ => rfl
+      change advance (rest e a ps k) n (resume (hooks w n) (.val v) frame) =
+        advance (rest e' a ps l) n (resume (hooks w n) (.val v) frame)
+      obtain ⟨action, same⟩ := value n v
+      rw [same]
+      refine advanceBind (unwindRest ret a ps n) rfl fun _ => ?_
+      cases n with
+      | zero => rfl
+      | succ n => exact tail n
   · intro n t
     cases n with
     | zero => rfl
-    | succ n => exact unwindRest ret a ps n t
+    | succ n => rw [raised, raised]; exact unwindRest ret a ps n t
 
 /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation)
 for data fields. ToPropertyKey (#sec-topropertykey) uses the machine's
@@ -69,29 +70,35 @@ private theorem field {a : Addr} {ps : List PropDef} {key value : Expr}
     cases n with
     | zero => rfl
     | succ n =>
-      let m : M w PropertyKey := toKey v
-      let next (env : Env) : M w Next := do
-        let name ← m
-        pure (.expr env value, [.propValue a name])
-      let run (env : Env) (stack : List Frame) : M w Ret :=
-        Next.over (rest env a ps stack) <$> guarded (next env) >>= Machine.run true n
-      change run e k = run e' l
-      funext s
-      simp only [run, next, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases m s with
-      | ok name t => exact congrFun (rhs agree (write ret tail name) n) t
-      | throw t next => exact congrFun (unwindRest (e := e) (e' := e') ret a ps n t) next
-      | _ => rfl
+      change advance (rest e a ps k) n (resume (hooks w n) (.val v) (.propKey e a (.init key value))) =
+        advance (rest e' a ps l) n (resume (hooks w n) (.val v) (.propKey e' a (.init key value)))
+      simp only [resume, Ret.val?, pure_bind]
+      refine advanceBind (unwindRest ret a ps n) rfl fun name => ?_
+      exact rhs agree (write ret tail (.propValue a name)
+        (fun _ v => ⟨createData a name v, rfl⟩) (fun _ _ _ => rfl)) n
   · intro n t
     cases n with
     | zero => rfl
     | succ n => exact unwindRest ret a ps n t
 
-/-- Evidence for every key and value, in source order. No assumption on
-key uniqueness or the descriptors currently on the receiver. -/
+/-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation).
+Only keys execute at definition time for methods and accessors. MakeMethod
+(#sec-makemethod) installs the literal as [[HomeObject]]; the machine's
+makeClassMethod captures the free cells and applies SetFunctionName
+(#sec-setfunctionname) to modeled string and well-known symbol keys.
+Keys may alias: the machine defines each descriptor in source order. -/
 inductive Fields : List PropDef → Prop where
   | nil : Fields []
+  /-- PropertyDefinitionEvaluation (#sec-runtime-semantics-propertydefinitionevaluation)
+  uses [[SetPrototypeOf]] on the fresh object for an object or null operand.
+  CoreJS ignores primitive operands and declines opaque host values.
+  A computed key named "__proto__" remains a data field. -/
+  | proto {source ps} : Scoped source → Fields ps → Fields (.proto source :: ps)
+  | spread {source excluded ps} : Scoped source → Fields ps → Fields (.spread source excluded :: ps)
   | cons {key value ps} : Scoped key → Scoped value → Fields ps → Fields (.init key value :: ps)
+  | method {key f ps} : Scoped key → Fields ps → Fields (.method key f :: ps)
+  | getter {key f ps} : Scoped key → Fields ps → Fields (.getter key f :: ps)
+  | setter {key f ps} : Scoped key → Fields ps → Fields (.setter key f :: ps)
 
 private theorem visit {ps : List PropDef} (fields : Fields ps)
     (agree : Agree (freeProps ps) e e') (ret : Returns w k l) (a : Addr) :
@@ -102,6 +109,19 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     match n with
     | 0 | 1 => rfl
     | n+2 => exact ret.value n (.obj a)
+  | @spread source excluded ps operand _ ih | @proto source ps operand _ ih =>
+    have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
+    have input : Agree source.free e e' := agree.mono fun x hx => List.mem_append_left _ hx
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      refine operand input (write ret tail _ ?_ (fun _ _ _ => rfl)) n
+      intro m v
+      simp only [resume, Ret.val?, pure_bind]
+      first
+      | exact ⟨_, rfl⟩
+      | cases v <;> first | exact ⟨_, rfl⟩ | exact ⟨pure (), rfl⟩
   | @cons key value ps sk sv _ ih =>
     have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
     have hk : Agree key.free e e' := agree.mono fun x hx =>
@@ -112,6 +132,36 @@ private theorem visit {ps : List PropDef} (fields : Fields ps)
     cases n with
     | zero => rfl
     | succ n => exact sk hk (field (key := key) ret tail sv hv) n
+  | @method key f ps sk _ ih | @getter key f ps sk _ ih | @setter key f ps sk _ ih =>
+    have tail := ih (agree.mono fun x hx => List.mem_append_right _ hx)
+    have hk : Agree key.free e e' := agree.mono fun x hx =>
+      List.mem_append_left _ (List.mem_append_left _ hx)
+    have body : Agree f.free e e' := agree.mono fun x hx =>
+      List.mem_append_left _ (List.mem_append_right _ hx)
+    intro n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      refine sk hk (k := .propKey e a _ :: rest e a ps k) (l := .propKey e' a _ :: rest e' a ps l) ?_ n
+      constructor
+      · intro r v
+        cases r with
+        | zero => rfl
+        | succ r =>
+          change advance (rest e a ps k) r (resume (hooks w r) (.val v) (.propKey e a _)) =
+            advance (rest e' a ps l) r (resume (hooks w r) (.val v) (.propKey e' a _))
+          simp only [resume, Ret.val?, pure_bind, makeClassMethod_agree body]
+          have raised := unwindRest (e := e) (e' := e') ret a ps r
+          refine advanceBind raised rfl fun _ => ?_
+          refine advanceBind raised rfl fun _ => ?_
+          refine advanceBind raised rfl fun _ => ?_
+          cases r with
+          | zero => rfl
+          | succ r => exact tail r
+      · intro r v
+        cases r with
+        | zero => rfl
+        | succ r => exact unwindRest ret a ps r v
 
 /-- Object Initializer evaluation (#sec-object-initializer-runtime-semantics-evaluation).
 OrdinaryObjectCreate (#sec-ordinaryobjectcreate) uses %Object.prototype%
