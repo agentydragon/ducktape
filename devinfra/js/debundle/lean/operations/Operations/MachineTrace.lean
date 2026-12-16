@@ -98,7 +98,7 @@ theorem machineTrace_program {p w d} (link : CheckedLink p w d) (fuel : Nat) :
 
 /-- Only a normal drain supplies a completed program. A stop in a queued
 job has no failing module unit. -/
-inductive StartupTrace (p : Program) (w : World) (d : Display) (fuel : Nat) where
+inductive MachineStartupTraceResult (p : Program) (w : World) (d : Display) (fuel : Nat) where
   | normal (units : Nat) (final : State w)
       (completed : Machine.runProgram true w d fuel p = .ok () final)
   | stopped (position : Nat) (unit : LinkedUnit) (reason : GraphTraceStop)
@@ -106,7 +106,7 @@ inductive StartupTrace (p : Program) (w : World) (d : Display) (fuel : Nat) wher
 
 /-- Execute the checked link in its own world. Both reference diagnostics
 and deployment certification use this trace when they need a fresh run. -/
-def traceStartup {p w d} (link : CheckedLink p w d) (fuel : Nat) : StartupTrace p w d fuel :=
+def traceStartup {p w d} (link : CheckedLink p w d) (fuel : Nat) : MachineStartupTraceResult p w d fuel :=
   match trace : machineTrace fuel 0 (unitsOf link.linked) link.ready with
   | .stopped position _ unit reason => .stopped position unit reason
   | .normal count paused =>
