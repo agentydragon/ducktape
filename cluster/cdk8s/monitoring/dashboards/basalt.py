@@ -1,4 +1,4 @@
-"""Wyrm2 Basalt pool performance and memory headroom."""
+"""Wyrm2 Basalt performance and memory headroom."""
 
 from grafana_foundation_sdk.builders import stat, timeseries
 from grafana_foundation_sdk.builders.common import ReduceDataOptions, VizLegendOptions
@@ -46,14 +46,7 @@ def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries
     )
 
 
-def _lookup_share(tier: str) -> str:
-    lookups = "basalt_expert_lookups_total"
-    return f'sum(rate({lookups}{{{_LABELS},tier="{tier}"}}[5m])) / sum(rate({lookups}{_TARGET}[5m]))'
-
-
 def build_dashboard() -> dashboard.Dashboard:
-    # Basalt v0.8.0 shares request counters and histograms across engines. Live prefill speed comes
-    # from one replica, so it does not measure the pool.
     first = f"sum by (le) (rate(basalt_time_to_first_token_seconds_bucket{_TARGET}[5m]))"
     hits = _rate("prefix_cache_hit_tokens")
     inputs = _rate("prefix_cache_query_tokens")
@@ -161,14 +154,15 @@ def build_dashboard() -> dashboard.Dashboard:
         .with_panel(
             _chart(
                 12,
-                "Expert cache hit rate",
+                "Experts in VRAM",
                 "percentunit",
-                "Share of routed expert lookups over five minutes, summed over both engines. "
-                "Misses run on the CPU from RAM or SSD and slow decode. Gaps mean no decoding.",
+                "Expert cache slots on both cards over the model's routed experts. Below 100% the KV cache has "
+                "taken slots, and the experts without one run on the CPU, which slows decode.",
             )
             .max(1)
-            .with_target(mimir_query(_lookup_share("vram"), "VRAM hits"))
-            .with_target(mimir_query(_lookup_share("ssd"), "From SSD", "B"))
+            .with_target(
+                mimir_query(f"sum(basalt_gpu_expert_slots{_TARGET}) / max(basalt_experts{_TARGET})", "Experts in VRAM")
+            )
         )
         .build()
     )

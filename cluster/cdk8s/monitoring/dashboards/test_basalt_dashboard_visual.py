@@ -21,7 +21,6 @@ def _samples() -> str:
     container = 'namespace="ollama",container="basalt",pod="basalt-fixture"'
     lines: list[str] = []
     hits = accepted = slow = 0
-    lookups = {"vram": 0, "ram": 0, "ssd": 0}
     for i, timestamp in enumerate(range(_START - 300, _END + 1, 15)):
 
         def emit(name: str, labels: str, value: float, at: int = timestamp) -> None:
@@ -39,10 +38,7 @@ def _samples() -> str:
         emit("basalt_prefix_cache_hit_tokens_total", pool, hits)
         emit("basalt_draft_tokens_total", pool, 1500 * (i + 1))
         emit("basalt_draft_tokens_accepted_total", pool, accepted)
-        missed = 0.25 + 0.2 * wave
-        for tier, share in (("vram", 1 - missed), ("ram", missed * 0.4), ("ssd", missed * 0.6)):
-            lookups[tier] += round(80000 * share)
-            emit("basalt_expert_lookups_total", f'{pool},tier="{tier}"', lookups[tier])
+        emit("basalt_experts", pool, 10240)
         for bound, n in (("0.1", 2 * i), ("0.25", 6 * i - slow), ("1", 6 * i), ("+Inf", 6 * i)):
             emit("basalt_time_to_first_token_seconds_bucket", f'{pool},le="{bound}"', n)
         for gpu in (0, 1):
@@ -51,6 +47,8 @@ def _samples() -> str:
             emit("basalt_gpu_utilization_ratio", labels, busy)
             emit("basalt_gpu_memory_total_bytes", labels, 32 * 2**30)
             emit("basalt_gpu_memory_used_bytes", labels, (22 + 6 * busy) * 2**30)
+            # The KV cache takes slots off GPU 0 for part of the window.
+            emit("basalt_gpu_expert_slots", f'{pool},gpu="{gpu}"', 5120 - (1200 if gpu == 0 and wave > 0.5 else 0))
             emit("basalt_gpu_power_watts", labels, 60 + 440 * busy)
         emit("container_memory_working_set_bytes", container, (36 + 2 * wave) * 2**30)
         emit("kube_pod_container_resource_limits", f'{container},resource="memory"', 52 * 2**30)
@@ -77,8 +75,7 @@ async def test_basalt_dashboard(tmp_path: Path, test_outputs: BoundTestOutputs) 
             "p95",
             "Prefix reuse",
             "Draft acceptance",
-            "VRAM hits",
-            "From SSD",
+            "Experts in VRAM",
             "Waiting",
             "Working set",
             "Limit",

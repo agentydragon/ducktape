@@ -26,15 +26,13 @@ _GPU_IDS = (0, 1)
 def add_basalt(scope: Construct, *, enabled: bool) -> None:
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_CHECKPOINT}", _CHECKPOINT, "33Gi")
     labels = SERVICE.pods.selector
-    # /health reports only the primary engine. /metrics includes both replicas, even during loading.
     loaded = k8s.ExecAction(
         command=[
             "python3",
             "-c",
             "import json, sys, urllib.request as u; "
-            f"replicas = json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/metrics', timeout=3))['replicas']; "
-            f"sys.exit(not (len(replicas) == {len(_GPU_IDS)} and "
-            "all(r['state'] in ('idle', 'reading', 'generating') for r in replicas)))",
+            f"live = json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/metrics', timeout=3))['live']; "
+            "sys.exit(live['state'] not in ('idle', 'reading', 'generating'))",
         ]
     )
     assert BASALT_QWEN4.upstream_model is not None
@@ -55,22 +53,22 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             SERVICE.fqdn,
             "--gpu",
             ",".join(map(str, _GPU_IDS)),
+            # One engine, layers split across both cards: every expert stays in VRAM next to a shared KV
+            # pool, so long conversations cannot push experts to the CPU. A pool engine's evicted experts
+            # never came back (x/local_llm/agent_load).
             "--gpu-mode",
-            "pool",
-            # Each engine shares one KV pool across its four slots.
+            "split",
             "--max-running",
             "4",
-            # Limit the host copy of experts already in VRAM. The engines share one 10.7 GiB n-gram table.
-            "--resident-budget-gib",
-            "2",
             "--max-context",
             str(QWEN4_CONTEXT_TOKENS),
             "--kv",
             "nvfp4",
             "--ple-io",
             "ram",
+            # A layer split runs the MTP drafter, not DFlash 2.
             "--drafter",
-            "dflash2",
+            "mtp",
             # Preserve high reasoning effort across small output caps.
             "--answer-room",
             "0",

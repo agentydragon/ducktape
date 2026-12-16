@@ -1386,11 +1386,9 @@ spec:
             - --gpu
             - 0,1
             - --gpu-mode
-            - pool
+            - split
             - --max-running
             - "4"
-            - --resident-budget-gib
-            - "2"
             - --max-context
             - "1048576"
             - --kv
@@ -1398,7 +1396,7 @@ spec:
             - --ple-io
             - ram
             - --drafter
-            - dflash2
+            - mtp
             - --answer-room
             - "0"
           image: git.allegedly.works/ducktape-ci/basalt:unset
@@ -1412,7 +1410,7 @@ spec:
               command:
                 - python3
                 - -c
-                - import json, sys, urllib.request as u; replicas = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['replicas']; sys.exit(not (len(replicas) == 2 and all(r['state'] in ('idle', 'reading', 'generating') for r in replicas)))
+                - import json, sys, urllib.request as u; live = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['live']; sys.exit(live['state'] not in ('idle', 'reading', 'generating'))
             failureThreshold: 3
             periodSeconds: 10
             timeoutSeconds: 5
@@ -1434,7 +1432,7 @@ spec:
               command:
                 - python3
                 - -c
-                - import json, sys, urllib.request as u; replicas = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['replicas']; sys.exit(not (len(replicas) == 2 and all(r['state'] in ('idle', 'reading', 'generating') for r in replicas)))
+                - import json, sys, urllib.request as u; live = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['live']; sys.exit(live['state'] not in ('idle', 'reading', 'generating'))
             failureThreshold: 72
             periodSeconds: 5
             timeoutSeconds: 5

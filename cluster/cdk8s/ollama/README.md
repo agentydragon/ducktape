@@ -36,30 +36,28 @@ The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
 compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
 The picker offers high effort. Basalt uses its own tool handling.
 
-The [server](basalt.py) runs one engine per 5090 in
-[pool mode](https://github.com/jesdga95/basalt/blob/fc721dec25adfb0ea7fb1dcbc2bd05c6508599af/docs/configuration/gpus.md#request-pooling).
-Each engine can run four requests, up to eight across the pod. Each request
-stays on one GPU. The four slots on that GPU share a KV pool. A single
-request can use the full context. Long requests can queue or displace cached
-state, so plan for less than eight simultaneous 1M-token conversations.
+The [server](basalt.py) runs one engine with its layers
+[split](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/docs/configuration/gpus.md)
+across both 5090s: layers 0–17 on GPU 0, 18–39 on GPU 1. Both cards work on
+every token. Every routed expert has a VRAM slot, and four request slots share
+the KV pool on what is left, about 13 GiB. Two agents at 900K tokens each still
+left 7.5/5.6 GiB free and never evicted an expert.
+[Run report](../../docs/inference/runs/2026-12-15_basalt_long_agents/README.md).
 
-Each engine uses NVFP4 weights and KV, DFlash2 and `--answer-room 0` to
-preserve high effort under small output caps. `--resident-budget-gib 2`
-caps host copies of experts while keeping the 10.7 GiB n-gram table in RAM.
-Readiness checks both replica states in `/metrics`. Basalt's `/health`
-only reports the primary engine.
+Pool mode (one engine per card) lost this test. Its elastic KV took expert
+slots from the busy engine and refilled them only from RAM, so after the long
+conversations ended decode stayed at about 140 tok/s instead of about 560.
+
+The engine uses NVFP4 weights and KV, the MTP drafter (a layer split does not
+run DFlash 2) and `--answer-room 0` to preserve high effort under small output
+caps. `--ple-io ram` keeps the 10.7 GiB n-gram table in RAM.
 
 [Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
 shows the two GPUs, container working set, queue, throughput, first-token latency,
-prefix reuse, draft acceptance and expert-cache hit rate. Alloy scrapes `/metrics?format=prometheus`
+prefix reuse, draft acceptance and the share of experts in VRAM. Alloy scrapes `/metrics?format=prometheus`
 every 15 seconds. The live decode gauge can miss short requests. Use the
 five-minute rates for throughput including idle time. Latency and ratio charts
 have gaps when there are no observations.
-
-Basalt v0.8.0 [shares request accounting across replicas](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/serve/service.py#L37-L45).
-The [pool router](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/serve/router_status.py#L46-L60) sums running requests,
-queue depth and live decode speed. Its live prefill speed describes one
-engine, so the dashboard omits that gauge.
 
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
 for tool and context checks.

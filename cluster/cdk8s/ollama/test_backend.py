@@ -38,13 +38,13 @@ def test_gpu_selection(scratch_app: App, backend: Backend) -> None:
     args = server["args"]
     assert args[args.index("--alias") + 1] == BASALT_QWEN4.upstream_model
     assert args[args.index("--gpu") + 1] == "0,1"
-    assert args[args.index("--gpu-mode") + 1] == "pool"
+    assert args[args.index("--gpu-mode") + 1] == "split"
     assert args[args.index("--max-running") + 1] == "4"
-    assert args[args.index("--resident-budget-gib") + 1] == "2"
     assert "--no-kv-pool" not in args
     assert args[args.index("--max-context") + 1] == str(QWEN4_CONTEXT_TOKENS)
     assert args[args.index("--answer-room") + 1] == "0"
     assert args[args.index("--ple-io") + 1] == "ram"
+    assert args[args.index("--drafter") + 1] == "mtp"
     assert f"http://{args[args.index('--allowed-host') + 1]}:{args[args.index('--port') + 1]}/v1" == BASALT_API_BASE
     assert server["readinessProbe"]["exec"] == server["startupProbe"]["exec"]
     assert "/metrics" in server["readinessProbe"]["exec"]["command"][-1]

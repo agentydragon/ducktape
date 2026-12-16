@@ -1,0 +1,1 @@
+--gpu 0,1 --gpu-mode pool --max-running 4 --resident-budget-gib 2 --ple-io ram
