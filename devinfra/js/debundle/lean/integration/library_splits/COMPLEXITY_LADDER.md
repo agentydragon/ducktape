@@ -100,10 +100,11 @@ bbr test --test_output=all \
 The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
-The [initial source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
-matched the original 17 selected functions to upstream names and files. The
-current 27-function layout passes the [strict split and consumer test](https://app.buildbuddy.io/invocation/6c1f67e0-1111-43aa-be8b-4e7fa1b2aaff).
-The grouping measurements are separate from the consumer checks.
+
+The [initial Zod source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
+matched the 17 functions selected at the time to upstream names and files.
+For the separate startup and consumer checks, see the
+[current Zod layout](zod/MULTIFILE_LAYOUT.md).
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
 compares public behavior but cannot count as a certified split.
