@@ -128,6 +128,7 @@ spec:
         value: 1800MiB
     extraArgs:
       - -ip.bind=0.0.0.0
+      - -concurrentUploadLimitMB=512
     limits:
       memory: 2Gi
     metricsPort: 9327
@@ -160,6 +161,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 2000
@@ -197,6 +202,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 2000
@@ -234,6 +243,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 2000
@@ -271,6 +284,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
@@ -306,6 +323,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
@@ -342,6 +363,10 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -index=leveldb
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
