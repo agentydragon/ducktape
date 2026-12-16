@@ -2,7 +2,6 @@ module
 
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -76,7 +75,7 @@ private def checkTargetDescriptors : IO Unit := do
   let displayKey : DisplayKey := ⟨0, "original"⟩
   let initial := { initialState ECMAScriptStartup.world 1 [(displayKey, "renamed")] with region := 1 }
   let ctor := Val.obj (integerViewConstructor .uint8)
-  let .ok (.obj addr) state := constructTarget 100 ctor ctor [.num 1] initial
+  let .ok (.obj addr) state := Machine.construct true 100 ctor ctor [.num 1] initial
     | throw (IO.userError "could not allocate the proxy target")
   let .ok () state := writeObj addr (fun o =>
       { o with props := setOwn o.props (.str "fixed") (.data (.num 1) false false false) }) state
@@ -100,10 +99,14 @@ private def nestedProxy : Nat → Expr
   | n + 1 => .new constructor [.obj [.proto (nestedProxy n)], .obj []]
 
 private def checkGetDispatchLimit : IO Unit := do
-  let read := fun depth => Expr.get (nestedProxy depth) (.str "answer")
-  let run := fun depth => evalExpr 1000 ⟨[], .undef, none⟩ (read depth) (initialState world 0 [])
+  -- Proxy [[Get]] with an absent trap forwards to the target (ECMA-262
+  -- #sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver).
+  -- Give the machine enough fuel to isolate the model's Proxy dispatch limit.
+  let run := fun depth =>
+    let read := Expr.get (nestedProxy depth) (.str "answer")
+    Machine.run true 4096 (.expr ⟨[], .undef, none⟩ read, []) (initialState world 0 [])
   match run proxyGetDispatchLimit with
-  | .ok (.num n) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
+  | .ok (.val (.num n)) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
   | _ => throw (IO.userError "Proxy get exhausted its budget before the final ordinary read")
   match run (proxyGetDispatchLimit + 1) with
   | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()
