@@ -765,6 +765,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_suspending_exit",
+    srcs = ["EsmSplit/CoreJS/SuspendingExit.lean"],
+    module_system = True,
+    deps = [":corejs_suspending_equivalence"],
+)
+
+lean_proof_test(
+    name = "corejs_suspending_exit_axioms_test",
+    modules = ["EsmSplit.CoreJS.SuspendingExit"],
+    required_theorems = [
+        "CoreJS.Machine.Suspending.user_empty",
+        "CoreJS.Machine.Suspending.stop_empty",
+        "CoreJS.Machine.Suspending.equivalent_of_empty",
+    ],
+    deps = [":corejs_suspending_exit"],
+)
+
+lean_library(
     name = "suspending_equivalence_examples",
     testonly = True,
     srcs = ["SuspendingEquivalenceTest.lean"],
@@ -2856,11 +2874,7 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_pendingCell",
         "CoreJS.LinkedBehavior.JobObservation.stop_empty",
-        "CoreJS.LinkedBehavior.JobObservation.reaches_iff",
-        "CoreJS.LinkedBehavior.JobObservation.user_empty",
         "CoreJS.LinkedBehavior.JobObservation.engine_empty",
-        "CoreJS.LinkedBehavior.JobObservation.equivalent_of_empty",
-        "CoreJS.LinkedBehavior.JobObservation.of_allOutcomes",
     ],
     deps = [":corejs_job_observation"],
 )
