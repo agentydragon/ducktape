@@ -147,8 +147,7 @@ that use case, not a general interaction proof.
    separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
    now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
    uses the same machine step as the reference trace.
-4. Remove both shared-fragment replays, their soundness bridge and
-   non-suspending mode. Delete the recursive evaluator, its rules and
+4. Retire the remaining non-suspending machine mode. Delete the recursive evaluator, its rules and
    build edges. Check the production import closure and the test runners
    for remaining uses. Run proof audits and the ordinary minified splits.
    A missing transfer rule must refuse the move; never promote a stop or
@@ -161,14 +160,15 @@ cover changed bindings, blocks and loops. The
 cover declarations, local calls and allocation. Startup now carries
 [host evidence](https://github.com/agentydragon/ducktape/pull/25333)
 into reached reads, including [RegExp construction](https://github.com/agentydragon/ducktape/pull/25337).
-Finish the array rules, then remove the shared-fragment startup fallback.
-Check effects at the state left by the common prefix. In particular, distinguish capturing a binding
+[Dense arrays](https://github.com/agentydragon/ducktape/pull/25342)
+and [startup](https://github.com/agentydragon/ducktape/pull/25349)
+now use machine schedules without a shared-fragment fallback. Check
+effects at the state left by the common prefix. Distinguish capturing a binding
 from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
-Once startup uses only the suspending machine, remove the alternate mode
-and bridge theorems. Require machine evidence at every bound for ordered
+Remove the remaining Boolean mode parameter. Require machine evidence at every bound for ordered
 and exchanged placement. Preserve a separate normal startup witness.
 Finally move the remaining preview pivot proofs onto the same machine.
 A throw may expose different private state after a reorder: compare
@@ -192,11 +192,11 @@ initializers in [the exchange checker](Operations/MachineExchange.lean).
 **Share the proof for independent constructors.** A recognized
 `new RegExp("x")` initializer already uses the same
 [commutation theorem](Operations/MachineReduction.lean) as other local
-actions. The step from `new` to a local action is still
-[RegExp-specific](Operations/MachineConstruction.lean), including the
-[constructor binding evidence](Operations/MachineProjection.lean).
+actions. [MachineConstruction.evaluateNew](Operations/MachineConstruction.lean)
+now serves direct and factory applications. The recognition of the
+constructor and its allocation effect are still specific to RegExp.
 
-1. Factor the machine proof of [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
+1. [Done for RegExp](https://github.com/agentydragon/ducktape/pull/25347): factor [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
    through [Construct](https://tc39.es/ecma262/#sec-construct). Check the
    actual callee and `newTarget`, argument evaluation in order, the step
    budget and the destination write once. Reuse that proof inside a
@@ -206,7 +206,7 @@ actions. The step from `new` to a local action is still
    writes only its own region and stays valid when the peer region
    changes. Use the reached state for reads of bindings, prototypes
    and arguments. Feed both actions to `MachineReduction.commute`.
-3. Port `RegExp` first. Exercise the same rule with modeled forms of
+3. Exercise the same rule with modeled forms of
    `new Array(2)`, including mixed pairs in both orders. Require a
    boxed result model before extending it to `new String("x")`. Check
    distinct identities and contents. Add small refusal
@@ -358,7 +358,7 @@ The proofs use the final accepted names.
 
 - **Ordered batch.** [Strict readback](Operations/GraphRetainedReplyReadback.lean) transfers replies at a reached registration for an accepted batch with an ordered final layout. The [example](Operations/GraphRetainedReplyTest.lean) keeps the batch and rename around a refusal. The [CLI](rename_binding_test.mjs) certifies a local registrar and a separate configured protocol. It refuses the batch with an unconfigured host.
 - **Exchange before registration (test only).** [ExchangeCut](Operations/ExchangeCut.lean) checks equal linked starting states, an exact prefix exchange and a shared tail including captures. If the source reaches registration outside the prefix, the installed program reaches the same request in the same state, even with intervening effects. [Finite retained replies](Operations/GraphExchangeRetainedReply.lean) allow reentry. A return resumes the suffix. A host throw keeps callback writes and skips the suffix.
-- **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. The [machine trace](Operations/Reference.lean) exposes the checkpoint before queued reactions run. [Transfer](Operations/StartupTransfer.lean) checks that checkpoint independently of the final drained result. An ordered or exchanged schedule can transfer suspended frames directly. The fallback checks that both schedules stay in the shared fragment. Successful readback preserves the checkpoint state, including a throw with jobs pending, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
+- **Exchange.** [Startup readback](Operations/GraphReadbackTrace.lean) uses the accepted keep-going log, an `all-outcomes` layout and a matching decode. The [machine trace](Operations/Reference.lean) exposes the checkpoint before queued reactions run. [Transfer](Operations/StartupTransfer.lean) checks that checkpoint independently of the final drained result. An ordered or exchanged schedule can transfer suspended frames directly. A missing schedule proof refuses transfer. Successful readback preserves the checkpoint state, including a throw with jobs pending, and the public export address and read. Fuel exhaustion, `unknown` and promise violations supply no such trace.
 - **Exchange test.** [The staged exchange](Operations/GraphReadbackTraceTest.lean) accepts the move and rename while refusing a batch and a stale move. Both normal completion and `throw 42` leave `functionName = "renamedTag"`, `progress = 1` and one pending job. It rejects a same-valued substitute cell and a missing template registry. A separate zero-fuel control reports exhaustion. The [strict CLI](exchanged_export_read_test.mjs) publishes only the normal case. Node reads `progress = 2` after import. The throw leaves no certificate or output.
 - **Placement.** [Replay](Operations/PlacementIntent.lean) follows original ordinals through moves. [Selector coverage](Operations/SelectorCoverage.lean) and [readback](Operations/SelectorReadback.lean) connect retained owners to the decoded output. They cannot detect a selector file the loader never saw.
 - **Later calls.** The [two-site protocol](Operations/SecondSite.lean) covers a caught or propagated callback failure. [CallbackStartup](Operations/CallbackStartup.lean) covers finite Boolean deliveries and a guarded string throw before assignment. The [Node control](display_move_test.mjs) checks identity, snapshots and live writes. The startup certificate ends at initialization.

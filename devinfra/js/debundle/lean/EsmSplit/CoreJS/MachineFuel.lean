@@ -92,12 +92,12 @@ theorem step_le (c : Config) : step h c ⊑ step h' c := by
 end step
 
 /-- The hooks of `run`'s steps with the bound `n + 1`. -/
-def hooks (n : Nat) (mode : Mode := false) : Hooks W :=
+def hooks (n : Nat) (mode : Bool := false) : Hooks W :=
   { call := Machine.call mode n, construct := Machine.construct mode n, converse := Machine.converse mode n,
     expr := fun env e => Machine.run mode n (.expr env e, []) >>= Ret.val?, fuel := n }
 
 /-- The machine's functions with the bound `n`, against the same with the bound `m`. -/
-structure Mono (W : World) (n m : Nat) (a : Mode := false) (b : Mode := false) : Prop where
+structure Mono (W : World) (n m : Nat) (a : Bool := false) (b : Bool := false) : Prop where
   call : Call.le (Machine.call a n : Call W) (Machine.call b m)
   construct : ∀ target callee args, (Machine.construct a n target callee args : M W _) ⊑ Machine.construct b m target callee args
   converse : ∀ code cells told, (Machine.converse a n code cells told : M W _) ⊑ Machine.converse b m code cells told
@@ -126,7 +126,7 @@ variable {n m : Nat} (ih : Mono W n m)
 include ih
 
 omit ih in
-theorem Mono.hooks {a b : Mode} (h : Mono W n m a b) (hnm : n ≤ m) :
+theorem Mono.hooks {a b : Bool} (h : Mono W n m a b) (hnm : n ≤ m) :
     Hooks.le (hooks n a : Hooks W) (hooks m b) where
   call := h.call
   construct := h.construct
@@ -135,7 +135,7 @@ theorem Mono.hooks {a b : Mode} (h : Mono W n m a b) (hnm : n ≤ m) :
   fuel := hnm
 
 omit ih in
-theorem Mono.run_succ {mode : Mode} (sim : Mono W n m mode mode) (hnm : n ≤ m) (c : Config) :
+theorem Mono.run_succ {mode : Bool} (sim : Mono W n m mode mode) (hnm : n ≤ m) (c : Config) :
     (Machine.run mode (n + 1) c : M W _) ⊑ Machine.run mode (m + 1) c := by
   unfold Machine.run
   split
@@ -143,7 +143,7 @@ theorem Mono.run_succ {mode : Mode} (sim : Mono W n m mode mode) (hnm : n ≤ m)
   · exact M.le_bind (step_le (sim.hooks hnm) c) sim.run
 
 omit ih in
-theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
+theorem Mono.call_of_dispatch {a b : Bool} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
     (regular : ∀ f, (dispatch a (Machine.call a n) (Machine.run a n) (Machine.converse a n) f this args : M W Val) ⊑
       dispatch b (Machine.call b m) (Machine.run b m) (Machine.converse b m) f this args) :
     (Machine.call a (n + 1) callee this args : M W _) ⊑ Machine.call b (m + 1) callee this args := by
@@ -197,7 +197,7 @@ end succ
 
 section simulation
 
-variable {a b : Mode} {n m : Nat} (ih : Mono W n m a b)
+variable {a b : Bool} {n m : Nat} (ih : Mono W n m a b)
 include ih
 
 theorem Mono.construct_succ (target callee : Val) (args : List Val) :

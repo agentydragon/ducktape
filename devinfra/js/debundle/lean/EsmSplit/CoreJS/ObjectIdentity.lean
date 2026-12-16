@@ -116,7 +116,7 @@ that code, goes through the original conversation with the actual target. -/
 theorem construct_heap_object {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object))
-    (mode : Machine.Mode) (n : Nat) (target : Val) (args : List Val) :
+    (mode : Bool) (n : Nat) (target : Val) (args : List Val) :
     constructTarget (n + 1) target (.obj a) args s =
       (if target = .obj a then constructDirectObject a args
        else hostNew (converse n) IntrinsicName.object target args) s ∧
@@ -135,7 +135,7 @@ or changes any part of the post-argument state for a live object. -/
 theorem construct_object_alias {s : State W} {o value : Obj} {a : Addr}
     (found : s.objAt (SpecRealm.addr IntrinsicName.object) = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object)) (live : s.objAt a = some value)
-    (mode : Machine.Mode) (n : Nat) (rest : List Val) :
+    (mode : Bool) (n : Nat) (rest : List Val) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
     constructTarget (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s ∧
     Machine.construct mode (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s := by
@@ -152,7 +152,7 @@ produce a fresh ordinary object with the realm's Object prototype. -/
 theorem construct_object_nullish {s : State W} {o : Obj} {row : Array Obj}
     (found : s.objAt (SpecRealm.addr IntrinsicName.object) = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object)) (region : s.heap[s.region]? = some row)
-    (mode : Machine.Mode) (n : Nat) (args : List Val)
+    (mode : Bool) (n : Nat) (args : List Val)
     (nullish : args.headD .undef = .undef ∨ args.headD .undef = .null) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
     ∃ a, ∃ t : State W, s.objAt a = none ∧ t.objAt a = some { proto := some objectProto, props := [] } ∧

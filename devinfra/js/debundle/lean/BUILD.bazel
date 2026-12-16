@@ -660,59 +660,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_eval_rules",
-    srcs = ["EsmSplit/CoreJS/EvalRules.lean"],
-    module_system = True,
-    deps = [":corejs_eval"],
-)
-
-lean_library(
-    name = "corejs_machine_sem",
-    srcs = ["EsmSplit/CoreJS/MachineSem.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_eval",
-        ":corejs_machine_compose",
-        ":corejs_rule_approx",
-    ],
-)
-
-lean_library(
-    name = "corejs_machine_sound",
-    srcs = ["EsmSplit/CoreJS/MachineSound.lean"],
-    module_system = True,
-    deps = [":corejs_machine_sem"],
-)
-
-lean_proof_test(
-    name = "corejs_machine_sound_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineSound"],
-    required_theorems = [
-        "CoreJS.Machine.sound",
-        "CoreJS.Machine.execStmt_sound",
-        "CoreJS.Machine.runProgram_sound",
-    ],
-    deps = [":corejs_machine_sound"],
-)
-
-lean_library(
-    name = "corejs_machine_shared",
-    srcs = ["EsmSplit/CoreJS/MachineShared.lean"],
-    module_system = True,
-    deps = [":corejs_machine_sound"],
-)
-
-lean_proof_test(
-    name = "corejs_machine_shared_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineShared"],
-    required_theorems = [
-        "CoreJS.Machine.shared",
-        "CoreJS.Machine.sharedUnits",
-    ],
-    deps = [":corejs_machine_shared"],
-)
-
-lean_library(
     name = "corejs_suspending_equivalence",
     srcs = ["EsmSplit/CoreJS/SuspendingEquivalence.lean"],
     module_system = True,
@@ -807,16 +754,6 @@ executable_test(
     src = "SuspendingExitTest.lean",
     module_system = True,
     deps = [":corejs_suspending_equivalence"],
-)
-
-lean_library(
-    name = "corejs_rule_approx",
-    srcs = ["EsmSplit/CoreJS/RuleApprox.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_approx",
-        ":corejs_eval_rules",
-    ],
 )
 
 lean_library(
