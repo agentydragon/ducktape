@@ -128,7 +128,12 @@ public def main (args : List String) : IO Unit := do
     let changed ← split (text.replace old replacement)
     if (MachineFamily.check graph.installed changed.layout.installed).isOk then
       throw (IO.userError s!"accepted changed {old}")
-  -- Even matching calls on the two sides need a proved scope rule.
+  -- The argument is evaluated in the moved scope before the host callback.
   let compound ← split (text.replace "decide(grant)" "decide(grant + 0)")
-  if (MachineFamily.check compound.installed compound.layout.installed).isOk then
-    throw (IO.userError "accepted an unsupported compound argument")
+  let computed ← IO.ofExcept (MachineFamily.check compound.installed compound.layout.installed)
+  exercise computed compound.startupDisplay grant none 7
+  exercise computed compound.startupDisplay denial none 2
+  exercise computed compound.startupDisplay refusal (some (.str "refused")) 7
+  let changed ← split (text.replace "decide(grant)" "decide(deny + 0)")
+  if (MachineFamily.check compound.installed changed.layout.installed).isOk then
+    throw (IO.userError "accepted a changed binding inside the argument")

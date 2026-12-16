@@ -71,14 +71,12 @@ theorem Args.eval (args : Args es) (agree : Agree (freeExprs es) e e')
         | zero => rfl
         | succ m => exact ret.raised m err
 
-/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
-for dense arrays and elisions in the CoreJS lowering, without spread.
-Both array finish frames allocate after the last element. A throw
-bypasses the allocation, even if earlier elements ran user code. -/
-private theorem finishArray (ret : Returns w k l) (frame : Frame) (build : List Val → M w Val)
+/-- Consume the argument values at the remaining machine bound. A throw
+while evaluating an operand bypasses the frame and its effect. -/
+theorem ReturnsArgs.effect (ret : Returns w k l) (frame : Frame) (action : Nat → List Val → M w Val)
     (value : ∀ stack n vs,
       (Machine.run true (n+1) (.ret (.vals vs), frame :: stack) : M w Ret) =
-        (Next.over stack <$> guarded (do give (.val (← build vs))) >>= Machine.run true n))
+        (Next.over stack <$> guarded (do give (.val (← action n vs))) >>= Machine.run true n))
     (raised : ∀ stack n err,
       (Machine.run true (n+1) (.raise err, frame :: stack) : M w Ret) =
         Machine.run true n (.raise err, stack)) :
@@ -89,19 +87,23 @@ private theorem finishArray (ret : Returns w k l) (frame : Frame) (build : List 
     | zero => rfl
     | succ n =>
       rw [value, value]
-      exact resumeRead (build vs) k l n (ret.value n) (ret.raised n)
+      exact resumeRead (action n vs) k l n (ret.value n) (ret.raised n)
   · intro n err
     cases n with
     | zero => rfl
     | succ n => rw [raised, raised, ret.raised]
 
+/-- [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
+for dense arrays and elisions in the CoreJS lowering, without spread.
+Both array finish frames allocate after the last element. A throw
+bypasses the allocation, even if earlier elements ran user code. -/
 theorem Scoped.array (args : Args es) : Scoped (.arr es) := by
   intro w e e' agree k l ret n
   cases n with
   | zero => rfl
   | succ n =>
     exact args.eval (by simpa only [Expr.free] using agree)
-      (finishArray ret .arrayDone (fun vs => do return .obj (← alloc (arrayObject vs)))
+      (ReturnsArgs.effect ret .arrayDone (fun _ vs => do return .obj (← alloc (arrayObject vs)))
         (by
           intro stack m vs
           match vs with
@@ -115,7 +117,7 @@ theorem Scoped.sparseArray (holes : List Nat) (args : Args es) :
   | zero => rfl
   | succ n =>
     exact args.eval (by simpa only [Expr.free] using agree)
-      (finishArray ret (.primArgs (.sparseArray holes)) (fun vs => Val.obj <$> alloc (sparseArrayObject holes vs))
+      (ReturnsArgs.effect ret (.primArgs (.sparseArray holes)) (fun _ vs => Val.obj <$> alloc (sparseArrayObject holes vs))
         (by
           intro stack m vs
           match vs with

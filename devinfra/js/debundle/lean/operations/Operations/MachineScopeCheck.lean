@@ -2,6 +2,10 @@ module
 
 public import Operations.MachineArguments
 public import Operations.MachineScope
+public import Operations.MachineScopeAssign
+public import Operations.MachineScopeCall
+public import Operations.MachineScopeLogic
+public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
 public import EsmSplit.CoreJS.LiteralValue
 
@@ -46,6 +50,32 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.binary op left right⟩
+  | .unary op a => do
+    let ⟨operand⟩ ← check a
+    return ⟨Scoped.unary op operand⟩
+  | .logical op a b => do
+    let ⟨left⟩ ← check a
+    let ⟨right⟩ ← check b
+    return ⟨Scoped.logical op left right⟩
+  | .cond a b c => do
+    let ⟨test⟩ ← check a
+    let ⟨yes⟩ ← check b
+    let ⟨no⟩ ← check c
+    return ⟨Scoped.cond test yes no⟩
+  | .call f es => do
+    let ⟨callee⟩ ← check f
+    let ⟨args⟩ ← Args.check es
+    return ⟨callee.call args⟩
+  | .callMethod base key es => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    let ⟨args⟩ ← Args.check es
+    return ⟨receiver.callMethod property args⟩
+  | .assign (.member base key) rhs => do
+    let ⟨receiver⟩ ← check base
+    let ⟨property⟩ ← check key
+    let ⟨value⟩ ← check rhs
+    return ⟨receiver.assignMember property value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩
@@ -90,7 +120,19 @@ example (xs : Name) : (Args.check [.num 2, .spreadArg (.var xs)]).isSome = false
 
 example (p : Name) : (Args.check [.num 2, .prim .awaitValue [.var p]]).isSome = false := rfl
 
+/-- An await statement can pause before entering its expression. -/
+def enters : Expr → Bool
+  | .prim (.await _) _ => false
+  | _ => true
+
+private theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (n : Nat) :
+    (Machine.run true (n+1) (.stmt env (.expr a), []) : M w Ret) =
+      Machine.run true n (.expr env a, [.exprStmt]) := by
+  cases a <;> try rfl
+  case prim p es => cases p <;> first | rfl | contradiction
+
 def supported : Stmt → Bool
+  | .expr a => enters a && (check a).isSome
   | .decl _ _ a => (check a).isSome
   | _ => false
 
@@ -99,6 +141,12 @@ theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported s
     (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
   unfold supported at ok
   split at ok
+  · rename_i a
+    obtain ⟨start, hit⟩ := Bool.and_eq_true_iff.mp ok
+    obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp hit
+    unfold Machine.execStmt
+    rw [enterExpr a start, enterExpr a start]
+    exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+1)) (fun _ => rfl)
   · rename_i kind x a
     obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp ok
     apply initializeDecl (agree.vars x (by simp [Stmt.free])) kind n
