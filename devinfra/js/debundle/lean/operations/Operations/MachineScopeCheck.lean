@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineScope
+public import Operations.OrderedObject
 public import EsmSplit.CoreJS.LiteralValue
 
 @[expose] public section
@@ -20,6 +21,7 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
     cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact ret.value n _
 
+mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
   | .var x => some ⟨by
@@ -43,10 +45,25 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check a
     let ⟨right⟩ ← check b
     return ⟨Scoped.binary op left right⟩
+  | .obj ps => do
+    let ⟨fields⟩ ← checkProps ps
+    return ⟨Scoped.obj fields⟩
   | a => do
     match hit : a.literalValue? with
     | some _ => return ⟨Scoped.literal hit⟩
     | none => none
+
+/-- Data property definitions evaluate keys and values in the enclosing scope.
+Prototype setters, spreads and methods require different frame proofs. -/
+def checkProps : (ps : List PropDef) → Option (PLift (Fields ps))
+  | [] => some ⟨.nil⟩
+  | .init key value :: ps => do
+    let ⟨k⟩ ← check key
+    let ⟨v⟩ ← check value
+    let ⟨rest⟩ ← checkProps ps
+    return ⟨.cons k v rest⟩
+  | _ => none
+end
 
 def supported : Stmt → Bool
   | .decl _ _ a => (check a).isSome

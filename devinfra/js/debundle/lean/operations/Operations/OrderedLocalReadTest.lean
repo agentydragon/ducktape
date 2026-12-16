@@ -10,13 +10,18 @@ private def add (input : GraphInput) (name source : String) : Except String Grap
   let parsed ← NativeJs.resolveSource source
   input.push (← GraphModule.fromAST name parsed.program (some parsed.writtenImports.toList))
 
-private def exercise (kind : DeclKind) (computed := false) : IO Unit := do
+private inductive ReadCase where
+  | literal
+  | computed
+  | record
+
+private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let keyword := if kind == .var then "var" else "const"
-  let (imports, initializer, provider) := if computed then
-      ("table, key, offset", "table[key] + offset",
-       "export const table = {value: 7}; export const key = 'value'; export const offset = 5;")
-    else
-      ("alias", "alias['value']", "export const alias = {value: 7};")
+  let provider := "export const table = {value: 7}; export const key = 'value'; export const offset = 5;"
+  let (imports, initializer, provider, expected) := match test with
+    | .literal => ("alias", "alias['value']", "export const alias = {value: 7};", (7 : Float))
+    | .computed => ("table, key, offset", "table[key] + offset", provider, 12)
+    | .record => ("table, key, offset", "({value: 0, [key]: table[key] + offset}).value", provider, 12)
   let entry := "import {" ++ imports ++ "} from './provider.mjs'; " ++ keyword ++
     " cached = " ++ initializer ++ "; export const marker = 1; export {cached};"
   let input ← IO.ofExcept (add {} "entry.mjs" entry)
@@ -35,9 +40,11 @@ private def exercise (kind : DeclKind) (computed := false) : IO Unit := do
   let [v] := vs.filter cached | throw (IO.userError "missing moved read")
   let .decl k x rhs := v.stmt | throw (IO.userError "wrong declaration")
   unless k == kind && u.env != v.env do throw (IO.userError "expected a changed scope")
-  let inputs ← match computed, rhs with
-    | false, .get (.var receiver) (.str (.text "value")) => pure [receiver]
-    | true, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
+  let inputs ← match test, rhs with
+    | .literal, .get (.var receiver) (.str (.text "value")) => pure [receiver]
+    | .computed, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
+    | .record, .get (.obj [_, .init (.var key) (.binary .add (.get (.var table) _) (.var offset))]) _ =>
+      pure [table, key, offset]
     | _, _ => throw (IO.userError "unexpected initializer")
   let .isTrue ok := (inferInstance : Decidable (OrderedMachine.compatible us vs = true))
     | throw (IO.userError "unsupported linked declaration")
@@ -60,9 +67,13 @@ private def exercise (kind : DeclKind) (computed := false) : IO Unit := do
   let .ok () s := Machine.runProgram true World.probe [] 64 next.layout.installed |
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
-  unless result == (if computed then 12 else 7) do throw (IO.userError "wrong cached value")
+  unless result == expected do throw (IO.userError "wrong cached value")
+  let proto : Stmt := .decl kind x (.obj [.proto .null])
+  if OrderedMachine.compatible [(u.id, proto, u.env)] [(v.id, proto, v.env)] then
+    throw (IO.userError "treated a prototype setter as a data field")
 
 public def main : IO Unit := do
-  exercise .var
-  exercise .const
-  exercise .const true
+  exercise .var .literal
+  exercise .const .literal
+  exercise .const .computed
+  exercise .const .record

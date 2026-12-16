@@ -2474,6 +2474,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_scope",
+        ":operations_ordered_object",
         "//devinfra/js/debundle/lean:corejs_literal_value",
     ],
 )
