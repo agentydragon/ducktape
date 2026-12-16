@@ -45,7 +45,7 @@ def test_piraeus_storage_is_confined_to_prepared_nodes(values: dict[str, Any]) -
     }
     for component in ("controller", "csiController", "affinityController"):
         assert cluster[component]["podTemplate"]["spec"]["nodeSelector"] == controller_selector
-    assert cluster["properties"] == [{"name": "TcpPortAutoRange", "value": "7900-7999"}]
+    assert cluster["properties"] == [{"name": "TcpPortAutoRange", "value": "7000-7999"}]
     ha_controller = cluster["highAvailabilityController"]
     assert ha_controller["enabled"] is True
     ha_pod_spec = ha_controller.get("podTemplate", {}).get("spec", {})

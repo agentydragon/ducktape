@@ -1,5 +1,13 @@
 # Agentplane TODOs
 
+- [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
+      Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
+      Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
+      2026-12-16, 87 such volumes filled `wyrm2`'s port range and blocked every new Sandbox there;
+      107 were deleted by hand. Decide which owner deletes the PV when a Volume is deleted (and
+      whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
+      [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
+
 - [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
       with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
       `buf` in the repository first.
