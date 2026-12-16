@@ -133,10 +133,10 @@ Consumers: Ducktape (Excalidraw, e2e fixtures, lean integration proposals) and
 gaffer-private (Tana web, Claude web, Claude CLI; pinned by
 `DUCKTAPE_COMMIT`). Usage per feature: § Census.
 
-1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../rust_pipeline/docs/cli.md>).
+1. **Oracle:** `debundle_resolve_placement --outcomes-out` (<../docs/selector_resolution.md>).
    Equivalence = canonical `resolve_placement` JSON and outcome JSON
    byte-identical before/after for every spec, including the Excalidraw selector
-   oracle. Gaffer's `regen_js` output must also be byte-identical.
+   oracle.
 2. **Expand (Ducktape PR):** parser accepts `ANYTHING_RUN`, `AST_CONTAINS`,
    `@Name`, comment-labels, hole gensym pre-pass,
    alongside old spellings. Implicit references still on.

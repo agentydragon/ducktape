@@ -230,29 +230,12 @@ fn apply_binding_annotations(
     Ok(())
 }
 
-/// Convert one parsed selector into the selector engine's module member.
-pub fn member_from_spec(
-    export_name: String,
-    selector: spec::member_selectors::MemberSelectorSpec,
-) -> Member {
-    member_from_selector(export_name, MemberSelector::Authored(selector))
-}
-
 /// Convert one compiled selector into the selector engine's module member.
 fn member_from_selector(export_name: String, selector: MemberSelector) -> Member {
     Member {
         export_name,
         selector,
     }
-}
-
-/// Convert one expanded source-match binding into the selector engine's module
-/// member.
-pub fn member_from_source_match(
-    export_name: String,
-    selector: ParsedSourceMatchSelector,
-) -> Member {
-    member_from_selector(export_name, MemberSelector::SourceMatch(selector))
 }
 
 /// Parse an anonymous source selector with the shared selector conventions.
@@ -450,30 +433,6 @@ pub fn solve_projected_chunks<'a>(chunks: Vec<ProjectedChunk<'a>>) -> Result<Vec
             },
         )
         .collect::<Result<Vec<_>>>()
-}
-
-/// Resolve a single set of compiled modules through the shared exact solver.
-pub fn resolve_chunk(chunk: &Chunk<'_>, modules: &[SpecModule]) -> Result<Resolution> {
-    let mut resolutions = resolve_chunks(&[(chunk, modules)])?;
-    Ok(resolutions.remove(0))
-}
-
-/// Resolve the same compiled modules against multiple source chunks together.
-pub fn resolve_chunks(chunks: &[(&Chunk<'_>, &[SpecModule])]) -> Result<Vec<Resolution>> {
-    selector_resolve::resolve(chunks)
-}
-
-/// Validate request construction and duplicate claims for one authored module.
-pub fn validate_logical_module_claims(
-    id: &str,
-    members: &[spec::member_selectors::Member],
-    source_matches: &[spec::annotations::SourceMatchClaim],
-    annotations: &BTreeMap<String, spec::annotations::BindingAnnotation>,
-) -> Result<()> {
-    let members = build_members(members, source_matches, annotations, id)?;
-    reject_duplicate_export_names(ClaimOperation::LogicalModule, id, &members)?;
-    reject_duplicate_member_bindings(ClaimOperation::LogicalModule, id, &members)?;
-    Ok(())
 }
 
 /// Reject repeated exported names in one logical-module request.

@@ -2,53 +2,9 @@
 //! loading, import resolution, report generation, and script output.
 
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use relative_path::RelativePath;
-
-/// Whether a source starts with a path prefix recognized by the artifact resolver.
-pub fn is_path_specifier(source: &str) -> bool {
-    source.starts_with('.') || source.starts_with('/')
-}
-
-fn explicit_relative_specifier(path: String) -> String {
-    if path.is_empty() {
-        ".".to_string()
-    } else if matches!(path.as_str(), "." | "..")
-        || path.starts_with("./")
-        || path.starts_with("../")
-    {
-        path
-    } else {
-        format!("./{path}")
-    }
-}
-
-pub fn relative_module_specifier(from_dir: &str, to_path: &str) -> String {
-    explicit_relative_specifier(relative_module_path(from_dir, to_path))
-}
-
-pub fn relative_module_path(from_dir: &str, to_path: &str) -> String {
-    let relative = RelativePath::new(from_dir)
-        .relative(RelativePath::new(to_path))
-        .to_string();
-    if relative.is_empty() {
-        ".".to_string()
-    } else {
-        relative
-    }
-}
-
-/// Normalize a module specifier that may have been built by string
-/// concatenation (e.g. `"../" + "./foo.js"` → `".././foo.js"`). Collapses
-/// `./` segments and resolves interior `..` traversals, returning a
-/// canonical spelling like `"../foo.js"`. Unlike [`normalize_module_path`]
-/// this preserves leading `..` components — they are legal in a relative
-/// import specifier.
-pub fn normalize_relative_module_specifier(value: &str) -> String {
-    explicit_relative_specifier(RelativePath::new(value).normalize().to_string())
-}
 
 pub fn chunk_id_for_js_path(js_path: &str) -> Result<String> {
     let normalized = normalize_asset_path(js_path)?;
@@ -110,34 +66,6 @@ pub fn normalize_module_path(value: &str) -> Result<String> {
         bail!("Invalid relative path: {value}");
     }
     Ok(normalized.to_string())
-}
-
-pub fn path_from_module_path(path: &str) -> PathBuf {
-    RelativePath::new(path).to_path("")
-}
-
-pub fn module_path_from_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-/// Render `target` as a path string for inclusion in a manifest serialized at
-/// `manifest_path`. If `target` is under `manifest_path`'s parent, the result
-/// is relative to that parent (so the manifest tree is portable). Otherwise
-/// `target` is returned verbatim. The two paths must share an anchor —
-/// either both absolute or both relative to the same cwd; mixing the two
-/// produces a degenerate "no common prefix" result and `target` falls
-/// through unchanged.
-pub fn manifest_relative_path(manifest_path: &Path, target: &Path) -> String {
-    let Some(manifest_dir) = manifest_path.parent() else {
-        return module_path_from_path(target);
-    };
-    if let Ok(rel) = target.strip_prefix(manifest_dir) {
-        if rel.as_os_str().is_empty() {
-            return ".".to_string();
-        }
-        return module_path_from_path(rel);
-    }
-    module_path_from_path(target)
 }
 
 pub fn join_module_path(parts: &[&str]) -> String {
@@ -205,22 +133,6 @@ pub fn module_path_child_of<'a>(directory: &str, path: &'a str) -> Option<(&'a s
     let mut rest = RelativePath::new(path).strip_prefix(directory).ok()?.iter();
     let child = rest.next()?;
     Some((child, rest.next().is_some()))
-}
-
-pub fn resolve_chunk_source_path_reference(
-    source: &str,
-    caller_source_path: &str,
-) -> Option<String> {
-    let imported_path = if source.starts_with('/') {
-        normalize_module_path(source.trim_start_matches('/')).ok()?
-    } else {
-        normalize_module_path(&join_module_path(&[
-            module_path_dirname(caller_source_path).as_str(),
-            source,
-        ]))
-        .ok()?
-    };
-    imported_path.ends_with(".js").then_some(imported_path)
 }
 
 #[cfg(test)]

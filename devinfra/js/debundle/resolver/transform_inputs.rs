@@ -3,10 +3,9 @@ use anyhow::{Context, Result, bail};
 use clap::{ArgMatches, Args as ClapArgs, parser::ValueSource};
 use package_args::{PackageRootArgs, collect_package_roots};
 use serde::{Deserialize, Serialize};
-use spec::TransformSpec;
 use spec_modules::read_flat_transform_spec;
-use spec_tree::{CompileSpecTreeOptions, compile_spec_tree_with_roots};
-use std::collections::{BTreeMap, HashMap};
+use spec_tree::CompileSpecTreeOptions;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,33 +20,6 @@ pub struct TransformRequest {
 pub enum TransformSpecSource {
     Flat { path: PathBuf },
     Tree(CompileSpecTreeOptions),
-}
-
-pub fn load_transform_spec_source(source: &TransformSpecSource) -> Result<TransformSpec> {
-    Ok(load_transform_spec_with_roots(source)?.0)
-}
-
-/// Loads a spec for the transform pipeline and rejects Operations import declarations.
-pub fn load_transform_spec_with_roots(
-    source: &TransformSpecSource,
-) -> Result<(TransformSpec, BTreeMap<String, Vec<PathBuf>>)> {
-    let (spec, roots) = match source {
-        TransformSpecSource::Flat { path } => (read_flat_transform_spec(path)?, BTreeMap::new()),
-        TransformSpecSource::Tree(options) => compile_spec_tree_with_roots(options)?,
-    };
-    if let Some(chunk) = spec.chunk_imports.keys().next() {
-        bail!(
-            "{chunk}: `chunk_imports:` lists need the operations CLI; the transform pipeline cannot honour them"
-        );
-    }
-    for (chunk, modules) in &spec.logical_modules {
-        if let Some((module, _)) = modules.iter().find(|(_, module)| module.imports.is_some()) {
-            bail!(
-                "{chunk}::{module}: `imports:` lists need the operations CLI; the transform pipeline cannot honour them"
-            );
-        }
-    }
-    Ok((spec, roots))
 }
 
 /// Spec, source and package inputs shared by runs and assessment-only callers.
@@ -113,28 +85,6 @@ impl TransformContextArgs {
                 .collect(),
             packages_root: self.package_sources.packages_root,
         })
-    }
-
-    pub fn has_explicit_auxiliary_inputs(&self) -> bool {
-        self.source.tree_modules.is_some()
-            || self.source.tree.has_explicit_inputs()
-            || !self.package_sources.package_roots.is_empty()
-            || self.package_sources.packages_root.is_some()
-    }
-}
-
-impl TreePathArgs {
-    fn has_explicit_inputs(&self) -> bool {
-        self.tree_vendor_marks.is_some() || self.out_root.is_some()
-    }
-}
-
-impl TransformContextAuxArgs {
-    pub fn has_any_inputs(&self) -> bool {
-        self.tree.tree_source_root.is_some()
-            || self.tree.has_explicit_inputs()
-            || !self.package_sources.package_roots.is_empty()
-            || self.package_sources.packages_root.is_some()
     }
 }
 
@@ -234,15 +184,6 @@ pub fn validate_transform_arg_matches(matches: &ArgMatches) -> Result<()> {
         validate_transform_arg_matches(selected)?;
     }
     Ok(())
-}
-
-/// Inactive defaults are omitted from invocation projections. Rendering them
-/// as explicit replay flags would conflict with the selected flat mode.
-pub fn is_inactive_transform_default(matches: &ArgMatches, id: &str) -> bool {
-    is_flat_context(matches)
-        && !is_flat_reports_output(matches, id)
-        && TREE_INPUT_FLAGS.iter().any(|&(input, _)| input == id)
-        && matches.value_source(id) != Some(ValueSource::CommandLine)
 }
 
 #[cfg(test)]

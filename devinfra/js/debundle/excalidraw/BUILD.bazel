@@ -68,7 +68,6 @@ esbuild(
         "//devinfra/js/debundle/lean/debug/guarantee_audit:__pkg__",
         "//devinfra/js/debundle/lean/integration/excalidraw:__pkg__",
         "//devinfra/js/debundle/lean/native_js:__pkg__",
-        "//devinfra/js/debundle/rust_pipeline:__pkg__",
     ],
     deps = [":app"],
 )

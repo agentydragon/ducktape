@@ -1,6 +1,6 @@
 # Acorn's location group in the full bundle
 
-The current test reruns the Rust layouts and native consumers using the pinned Acorn bundle.
+Recorded with the retired Rust pipeline (removed after `c9c6b1c577`) and native consumers on the pinned Acorn bundle; no current test reruns it.
 
 All four surviving units of `acorn/src/locutil.js` land together in the Rust
 output for the existing source-files request. A second, two-owner request

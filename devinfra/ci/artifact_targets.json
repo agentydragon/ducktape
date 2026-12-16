@@ -95,16 +95,6 @@
       "filename": "claude_hook",
       "release": "claude-hook"
     },
-    "debundle": {
-      "target": "//devinfra/js/debundle/rust_pipeline:debundle",
-      "filename": "debundle",
-      "release": "debundle"
-    },
-    "debundle-run": {
-      "target": "//devinfra/js/debundle/rust_pipeline:debundle-run",
-      "filename": "debundle-run",
-      "release": "debundle"
-    },
     "aw-importer": {
       "target": "@@ducktape_activitywatch+//importer:aw_importer_bin",
       "filename": "aw_importer_bin",
@@ -197,13 +187,6 @@
     },
     "claude-hook": {
       "tests": "//devinfra/claude/claude_hook/...",
-      "nixPackage": false
-    },
-    "debundle": {
-      "tests": "//devinfra/js/debundle/...",
-      "bazelFlags": "-c opt --@rules_rust//:extra_rustc_flag=-Cdebuginfo=1",
-      "releaseMetadata": true,
-      "metadataPlatform": "linux-amd64",
       "nixPackage": false
     },
     "aw-importer": {

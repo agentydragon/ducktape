@@ -2,10 +2,10 @@
 
 The [full blocker census](FULL_BLOCKER_CENSUS.md) records historical inputs and
 request evidence by exact source digest. The committed source-ownership ledger
-is a separate snapshot of the latest Rust attribution and placements, also
-keyed by digest. For a digest found in the census, this test checks every
-ordinal and UTF-16 span against its recorded unit origins and replays that
-digest's `halves` placement. For a changed input,
+is a separate snapshot keyed by digest; its output fields (`rust.*`) come from
+the retired Rust pipeline and the test no longer produces them. For a digest
+found in the census, this test checks every ordinal and UTF-16 span against its
+recorded unit origins and rebuilds that digest's `halves` placement. For a changed input,
 it checks the current pin and derives fresh unit origins and `fresh_halves` plus
 `source_files` placements from the current parsed bundle. It does not apply a
 historical placement to a different digest. Each placement must assign every
@@ -14,7 +14,7 @@ output; refreshing the committed ledger is a separate step.
 
 `source_files` assigns each single-file unit to its mapped source home and leaves
 the remaining units in entry. Nonentry owner priority follows first appearance
-in the bundle. Rust uses that priority. The older Lean comparison requested
+in the bundle. The older Lean comparison requested
 sequential placement, but the current audit does not rerun Lean strict-placement
 checks. The minified
 bundles, ladder extractions and historical structural previews are outside this
@@ -81,8 +81,8 @@ of its pathname and printing. Import/export rows, rewrites and nonunique
 matches are left unknown. All observed matches landed in the requested owner.
 Artifact bytes count the printed JS files, including imports and exports.
 
-The current ledger records Rust placement results only; this run does not execute
-Lean strict-placement checks, so no strict result is included below.
+The output columns below come from the committed ledger's retired Rust run;
+the test no longer emits output and does not run Lean strict-placement checks.
 
 | Bundle | Halves requested (left; right) | Layout       | Requested owners | Rust files / emitted bytes | Original units / bytes located in Rust output |
 | ------ | ------------------------------ | ------------ | ---------------: | -------------------------: | --------------------------------------------: |
@@ -101,9 +101,8 @@ initialization cycle and both Zod layouts with an atomic-group conflict. The
 earlier Lean comparison [at d6fa1cf3](https://app.buildbuddy.io/invocation/cceda8fa-d96f-4a00-8782-b990203e1db4)
 refused all eight requests before producing a deployment; those outcomes apply
 only to their recorded input digests and do not measure the fresh lodash or Zod
-layouts in this ledger. This current run
-reruns Rust placements and native observations only. Rust smoke results are
-finite observations and do not establish Lean acceptance.
+layouts in this ledger. Rust smoke results are finite observations and do not
+establish Lean acceptance.
 
 Grouping exposes what the halves counts hide. Among units with known source
 and output homes, compare correctly co-located pairs against all known output
@@ -133,20 +132,19 @@ existing census by library variant and source SHA-256; join requests by
 `specSha256`. The `grouping.perFile` records give surviving members,
 destinations, largest recovered group(s), unrelated members, residual members,
 and unknown output owners. `rust.output.matches` gives the observed ordinal and
-file where available. The current ledger contains no strict Lean results.
+file where available (committed ledger only). The ledger contains no strict
+Lean results.
 
-Run the audit at optimized settings, since the full Zod Rust graph can exceed
-the child-process deadline in fastbuild. The target writes
-`source-ownership.json.gz` as an undeclared test output:
+The target writes `source-ownership.json.gz` as an undeclared test output:
 
 ```sh
 p=//devinfra/js/debundle/lean/integration/library_splits
-bbr test -c opt "$p:source_ownership_test" "$p:source_ownership_unit_test" \
+bbr test "$p:source_ownership_test" "$p:source_ownership_unit_test" \
   "$p:eslint_test" \
   --test_output=all --remote_build_event_upload=all
 ```
 
-[Current Rust ownership run on 4606e49b7ecc4e69dfdb02e344e388273bd068aa](https://app.buildbuddy.io/invocation/3e0a401e-32d4-436a-8f14-dca1c6289eee).
+[Rust ownership run that produced the committed ledger, at 4606e49b7ecc4e69dfdb02e344e388273bd068aa](https://app.buildbuddy.io/invocation/3e0a401e-32d4-436a-8f14-dca1c6289eee).
 To refresh the Acorn map, use the release commit above and its locked Rollup
 and Bublé dependency closure with install scripts disabled. Run
 `rollup -c acorn/rollup.config.mjs --sourcemap` from that checkout. Pass the

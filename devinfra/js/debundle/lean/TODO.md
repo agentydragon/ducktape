@@ -25,6 +25,19 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 
 - **Generator construction.** Calling a generator whose parameters are plain identifiers makes a generator object suspended at its start (`Invocation.suspended`); resuming it stops. Still open: parameters whose binding runs code (defaults, destructuring), which need a concrete parameter prologue beside the opaque body, resumption itself, and async generators.
 
+## Retired Rust pipeline
+
+`devinfra/js/debundle/rust_pipeline/` was deleted after [`c9c6b1c577`](https://github.com/agentydragon/ducktape/tree/c9c6b1c577f658b63314dbe25b40a87259d18fe2/devinfra/js/debundle/rust_pipeline); consider porting to the Lean path. Paths are relative to that tree.
+
+- **Placement search + spec writing.** `modules propose` searched a checked placement for residual units; `modules apply` wrote synthesized selectors back into YAML. `cli/module_proposals.rs`, `cli/module_apply.rs`, `cli/source_unit_apply.rs`, `peel/`.
+- **Spec edit commands.** `bindings assign/unassign/rename`, `modules merge/delete/comment`: gated YAML edits carrying selectors and notes. `cli/binding.rs`, `cli/module.rs`, `cli/comment.rs`, `cli/edit_gate.rs`.
+- **Spec queries.** `bindings list`, `modules list`, `spec stats`, `describe`, `inspect-source`: members, homes and source by ID. `cli/bindings_commands.rs`, `cli/modules_commands.rs`, `cli/inspection_commands.rs`; `spec_stats` lived in `devinfra/js/debundle/spec/`.
+- **Selector authoring.** `synthesize-selectors` (codemod name pins → `source_matches`), `selector-debt` (fragile-selector inventory), `match-selector` (test or explain one selector). `cli/spec_commands.rs`, `cli/selector_explanation.rs`; libraries lived in `devinfra/js/debundle/selectors/{authoring,diagnostics}/`.
+- **Residual atomic-group inventory.** `atoms`, `--full-report residual_atomic_groups`: what must move together. `cli/inspection_commands.rs`, `peel/plan`. Operations refuses `per_atomic_group` for unclaimed units.
+- **Gate diagnosis with suggested cuts.** `gate list/describe/cut/diagnose` over saved reports. `cli/gate.rs`.
+- **Spec comment emission.** Rust emitted module, binding and anonymous-statement `comment:` into JS. Confirm whether Operations emits them; it parses module and `claim_statement` comments.
+- **Skills.** `debundle_{architect,explain,intake,integrator,lane_worker,mint_names,orchestrator,plan_work,stabilize}`, built on the commands above. `skills/`.
+
 ## Lean build and runtime wiring
 
 - **Runtime module granularity.** Revisit whether small builtin families read better as one module, such as `Runtime/ECMAScript/Array.lean` or `Runtime/ECMAScript/Function.lean`. Compare which operations callers import and how a representative edit affects Lean rebuilds before consolidating.

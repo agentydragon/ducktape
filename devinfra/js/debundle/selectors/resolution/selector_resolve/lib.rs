@@ -35,7 +35,7 @@ use source_match::chunk_resolver::ChunkResolver;
 use source_unit_census::{SourceUnit, source_unit_census};
 use spec::BindingSourceKind;
 use spec::annotations::AnonymousStatementSelector;
-use spec::member_selectors::{BindingSelector, MemberSelectorSpec};
+use spec::member_selectors::MemberSelectorSpec;
 use swc_ecma_ast::{Module, ModuleDecl, ModuleItem};
 
 use diagnostics::{add_differentiators, add_nearest_unclaimed};
@@ -65,17 +65,6 @@ struct Places {
     /// Every top-level declared and imported name: what a template's free
     /// identifier can refer to in this chunk.
     shadowing: BTreeSet<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DirectBindingSourceEvidence {
-    Local {
-        /// All sites remain available because a kind pin is satisfied when
-        /// any site has the requested kind.
-        declaration_sites: Vec<(SourceUnitOrdinal, StatementKind)>,
-    },
-    Import,
-    Missing,
 }
 
 /// One logical module's entities.
@@ -306,38 +295,6 @@ impl<'m> Chunk<'m> {
                 .collect();
             places
         })
-    }
-
-    /// Source evidence for a typed direct name pin. This uses the same
-    /// declaration table and kind mapping as `pin_places`, including its
-    /// repeated-declaration rule: any site may satisfy the kind, while the
-    /// first site remains the representative place.
-    pub fn direct_binding_source_evidence(
-        &self,
-        binding: &BindingSelector,
-    ) -> DirectBindingSourceEvidence {
-        let places = self.places();
-        if binding.kind == Some(BindingSourceKind::ImportSpecifier) {
-            return if places.imports.contains(&binding.name) {
-                DirectBindingSourceEvidence::Import
-            } else {
-                DirectBindingSourceEvidence::Missing
-            };
-        }
-
-        if let Some(declarations) = places.declarations.get(&binding.name) {
-            let mut declaration_sites = declarations
-                .iter()
-                .map(|(_, ordinal, kind)| (*ordinal, *kind))
-                .collect::<Vec<_>>();
-            declaration_sites.sort_by_key(|(statement_ordinal, _)| *statement_ordinal);
-            return DirectBindingSourceEvidence::Local { declaration_sites };
-        }
-        if places.imports.contains(&binding.name) {
-            DirectBindingSourceEvidence::Import
-        } else {
-            DirectBindingSourceEvidence::Missing
-        }
     }
 
     /// [`resolve`] of this chunk alone.
