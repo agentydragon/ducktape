@@ -201,7 +201,7 @@ private theorem propertyAt_nodes {s : State W} {o : Obj} {key p node}
     exact ownProperty_nodes h edge
   · split at found
     · rename_i view index _ _
-      cases h : index.filter (· < view.length) with
+      cases h : view.validIntegerIndex? index with
       | none => simp [h] at found
       | some i =>
         cases element : W.integerElement view i s.world.state with

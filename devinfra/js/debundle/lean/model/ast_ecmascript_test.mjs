@@ -210,3 +210,65 @@ checkStrict(
   if (target.x !== 1 || target.hasOwnProperty("y")) throw "unexpected write";
 `
 );
+
+// Non-extensibility blocks additions. Existing elements still accept direct
+// writes, and an invalid numeric index has its own rejection rules.
+checkStrict(
+  "non-extensible integer view",
+  `
+  const view = new Uint8Array(1);
+  Reflect.preventExtensions(view);
+  view[0] = 7;
+  if (view[0] !== 7) throw "lost element write";
+  if (Reflect.set(view, "extra", 8) || Reflect.defineProperty(view, "01", {value: 8}))
+    throw "added ordinary property";
+  if (Reflect.defineProperty(view, "1", {value: 8}) || Reflect.defineProperty(view, "-0", {}))
+    throw "defined invalid index";
+  if (!Reflect.set(view, "1", 8) || view[1] !== undefined) throw "invalid index set";
+  const sentinel = {};
+  let caught;
+  try { Reflect.defineProperty(view, "0", { get value() { throw sentinel; } }); }
+  catch (error) { caught = error; }
+  if (caught !== sentinel || view[0] !== 7) throw "lost descriptor getter throw";
+`
+);
+
+// Node can define an existing element. CoreJS stops before assuming either
+// success or refusal, even when descriptor conversion changed extensibility.
+function checkElementDefinition(source) {
+  const script = `"use strict";
+    const view = new Uint8Array(1);
+    const alias = view;
+    const define = Reflect.defineProperty;
+    ${source}`;
+  vm.runInNewContext(script);
+  const result = run("--ast-ecmascript", parse(script));
+  assert.equal(result.end, "unknown", JSON.stringify(result));
+  assert.equal(result.detail, "unsupported array or typed-array property definition");
+}
+
+checkElementDefinition('if (!define(view, "0", {value: 7}) || view[0] !== 7) throw "element refused";');
+for (const write of [
+  'define(alias, "0", {value: 7})',
+  'Object.defineProperty(alias, "0", {value: 7}) === view',
+  'Reflect.set(alias, "0", 7)',
+  'Reflect.set({}, "0", 7, alias)',
+]) {
+  checkElementDefinition(`
+    Reflect.preventExtensions(view);
+    if (!(${write}) || view[0] !== 7) throw "existing element refused";
+  `);
+}
+checkElementDefinition(`
+  const desc = { get value() { Reflect.preventExtensions(alias); return 7; } };
+  if (!define(view, "0", desc) || view[0] !== 7 || Reflect.isExtensible(view))
+    throw "missed descriptor mutation";
+`);
+checkElementDefinition(`
+  Reflect.preventExtensions(alias);
+  const sentinel = {};
+  const value = { valueOf() { throw sentinel; } };
+  let caught;
+  try { define(view, "0", { value }); } catch (error) { caught = error; }
+  if (caught !== sentinel || view[0] !== 0) throw "swallowed conversion error";
+`);

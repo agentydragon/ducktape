@@ -349,6 +349,15 @@ evaluation. A refused ordinary update after conversion also raises a fresh
 `TypeError` for `Object.defineProperty`, while `Reflect.defineProperty` returns
 `false`. Worlds without a native error snapshot still use opaque diagnostics.
 
+For [typed-array definitions](https://tc39.es/ecma262/#sec-typedarray-defineownproperty),
+an in-bounds index remains an own property after `Reflect.preventExtensions`.
+The standalone test checks that direct assignment still writes the element
+and that ordinary additions fail. CoreJS stops on an in-bounds indexed
+definition through `Object.defineProperty`, `Reflect.defineProperty` or
+`Reflect.set`. Node controls exercise both a successful update and a throw
+during element conversion. A throwing descriptor getter precedes this
+boundary and propagates in both runtimes.
+
 [`test262_object_integrity_test`](BUILD.bazel) checks
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and
 `Reflect.{preventExtensions,isExtensible}` on ordinary objects and arrays. A

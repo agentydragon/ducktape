@@ -911,6 +911,7 @@ lean_proof_test(
     name = "integer_view_read_axioms_test",
     modules = ["EsmSplit.CoreJS.IntegerViewRead"],
     required_theorems = [
+        "CoreJS.defineOwnWith_integerView_inBounds",
         "CoreJS.getProp_integerView",
         "CoreJS.getProp_integerView_missingStorage",
     ],
