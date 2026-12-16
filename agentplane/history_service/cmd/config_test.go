@@ -1,14 +1,20 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -254,10 +260,59 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 	}
 }
 
-func TestSecondsConvertToADuration(t *testing.T) {
-	if got := seconds(0.2); got != 200*time.Millisecond {
-		t.Errorf("seconds(0.2) = %v, want 200ms", got)
+// CLEANUP(added 2026-12-16): drop the legacy column once the *_s fields are removed.
+func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
+	for _, tc := range []struct {
+		legacy, duration, outOfRange, rule string
+		read                               func(config) time.Duration
+	}{
+		{"request_timeout_s: 1.5\n", "request_timeout: 1.5s\n", "request_timeout: 61s\n", "duration.gt_lte", config.requestTimeout},
+		{"migration_timeout_s: 1.5\n", "migration_timeout: 1.5s\n", "migration_timeout: 0.0005s\n", "duration.gte_lte", config.migrationTimeout},
+		{"fold_interval_s: 1.5\n", "fold_interval: 1.5s\n", "fold_interval: 0s\n", "duration.gte_lte", config.foldInterval},
+		{"watch_lease_s: 1.5\n", "watch_lease: 1.5s\n", "watch_lease: -1s\n", "duration.gt", config.watchLease},
+		{"  http_body_gc_interval_s: 1.5\n", "  http_body_gc_interval: 1.5s\n", "  http_body_gc_interval: 86401s\n", "duration.gte_lte", config.httpBodyGCInterval},
+	} {
+		t.Run(strings.TrimSpace(tc.duration), func(t *testing.T) {
+			for _, form := range []string{tc.legacy, tc.duration} {
+				c, err := loadTestConfig(t, requiredFile+form)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := tc.read(c); got != 1500*time.Millisecond {
+					t.Errorf("%q read as %s, want 1.5s", strings.TrimSpace(form), got)
+				}
+			}
+			for file, rule := range map[string]string{
+				requiredFile + tc.legacy + tc.duration: "message.oneof",
+				requiredFile + tc.outOfRange:           tc.rule,
+			} {
+				if got := violatedRules(t, file); !slices.Equal(got, []string{rule}) {
+					t.Errorf("violated rules %v, want [%s]", got, rule)
+				}
+			}
+		})
 	}
+}
+
+func violatedRules(t *testing.T, file string) []string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "settings.yaml")
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings := &historyconfig.Settings{}
+	if err := protosettings.Decode(path, settings); err != nil {
+		t.Fatal(err)
+	}
+	var invalid *protovalidate.ValidationError
+	if err := protosettings.Validate(settings); !errors.As(err, &invalid) {
+		t.Fatalf("Validate = %v, want a protovalidate.ValidationError", err)
+	}
+	var rules []string
+	for _, violation := range invalid.Violations {
+		rules = append(rules, violation.Proto.GetRuleId())
+	}
+	return rules
 }
 
 func TestEventBlockProfileFromYAML(t *testing.T) {

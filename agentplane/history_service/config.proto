@@ -8,6 +8,7 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/history_service/historyconfig";
 
@@ -17,6 +18,10 @@ message Settings {
     message: "policy_service.tls.client_uri must be the History Service's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
   };
+  option (buf.validate.message).oneof = {fields: ["request_timeout", "request_timeout_s"]};
+  option (buf.validate.message).oneof = {fields: ["migration_timeout", "migration_timeout_s"]};
+  option (buf.validate.message).oneof = {fields: ["fold_interval", "fold_interval_s"]};
+  option (buf.validate.message).oneof = {fields: ["watch_lease", "watch_lease_s"]};
 
   // Exact component SVIDs granted backend-wide History read access.
   repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
@@ -27,15 +32,28 @@ message Settings {
   }];
   // Independent exact service actors allowed to read History as a live effective Identity.
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 2;
-  // Bounds a call's backend work and each write to a watch stream.
+  // Bounds a call's backend work and each write to a watch stream. Defaults to 15s.
+  google.protobuf.Duration request_timeout = 17 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 60}
+  }];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 3 [
+    deprecated = true,
     default = 15,
     (buf.validate.field).double = {
       gt: 0
       lte: 60
     }
   ];
+  // Defaults to 600s.
+  google.protobuf.Duration migration_timeout = 18 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 86400}
+  }];
+  // Deprecated: use migration_timeout. CLEANUP(added 2026-12-16): remove after producers write migration_timeout (contract PRs).
   double migration_timeout_s = 4 [
+    deprecated = true,
     default = 600,
     (buf.validate.field).double = {
       gte: 0.001
@@ -64,8 +82,14 @@ message Settings {
       lte: 1000
     }
   ];
-  // At most the longest time.Duration, in whole seconds.
+  // At most the longest time.Duration, in whole seconds. Defaults to 2s.
+  google.protobuf.Duration fold_interval = 19 [(buf.validate.field).duration = {
+    gte: {nanos: 1}
+    lte: {seconds: 9223372036}
+  }];
+  // Deprecated: use fold_interval. CLEANUP(added 2026-12-16): remove after producers write fold_interval (contract PRs).
   double fold_interval_s = 11 [
+    deprecated = true,
     default = 2,
     (buf.validate.field).double = {
       gte: 1e-9
@@ -77,8 +101,11 @@ message Settings {
     default = 200,
     (buf.validate.field).int32.gte = 1
   ];
-  // Seconds a watch or follow stream lasts before planned renewal.
+  // How long a watch or follow stream lasts before planned renewal. Defaults to 300s.
+  google.protobuf.Duration watch_lease = 20 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use watch_lease. CLEANUP(added 2026-12-16): remove after producers write watch_lease (contract PRs).
   double watch_lease_s = 13 [
+    deprecated = true,
     default = 300,
     (buf.validate.field).double.gt = 0
   ];
@@ -95,6 +122,7 @@ message Ingress {
     message: "allow_sampler_protection requires sampler_service_actor"
     expression: "!this.allow_sampler_protection || has(this.sampler_service_actor)"
   };
+  option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
 
   int32 commit_entry_limit = 1 [
     (buf.validate.field).required = true,
@@ -146,11 +174,19 @@ message Ingress {
     gte: 1
     lte: 1000
   }];
-  // Seconds between expired-body scans when caught up. Defaults to fold_interval_s.
-  double http_body_gc_interval_s = 13 [(buf.validate.field).double = {
-    gte: 0.001
-    lte: 86400
+  // Time between expired-body scans when caught up. Defaults to the fold interval.
+  google.protobuf.Duration http_body_gc_interval = 14 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 86400}
   }];
+  // Deprecated: use http_body_gc_interval. CLEANUP(added 2026-12-16): remove after producers write http_body_gc_interval (contract PRs).
+  double http_body_gc_interval_s = 13 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gte: 0.001
+      lte: 86400
+    }
+  ];
 }
 
 // APB packing policy; an unset field takes the History default.

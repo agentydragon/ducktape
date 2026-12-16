@@ -22,6 +22,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -241,6 +243,12 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"direct target without localtest mode", func(c *samplerconfig.Settings) { c.DirectExecutorInsecureLocaltest = nil }, "", "settings.direct_executor_insecure_localtest"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) { c.ProviderRetryInitialBackoffSeconds = proto.Int32(31) }, "", "settings.provider_retry_backoff"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) { c.ShutdownDrainSeconds = proto.Int32(41) }, "", "settings.shutdown_cleanup"},
+		{"initial backoff above maximum, as Durations", func(c *samplerconfig.Settings) {
+			c.ProviderRetryInitialBackoff, c.ProviderRetryMaxBackoff = durationpb.New(1500*time.Millisecond), durationpb.New(time.Second)
+		}, "", "settings.provider_retry_backoff"},
+		{"drain leaves no cleanup, mixing forms", func(c *samplerconfig.Settings) {
+			c.ShutdownDrain, c.ShutdownBudgetSeconds = durationpb.New(40500*time.Millisecond), proto.Int32(55)
+		}, "", "settings.shutdown_cleanup"},
 
 		{"TLS on plain HTTP", func(c *samplerconfig.Settings) {
 			ingressConnection(c).BaseUrl = proto.String("http://model.invalid")
@@ -728,4 +736,125 @@ func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
 			t.Fatalf("keep_http_bodies_after_export present=%v value=%v", got.KeepHttpBodiesAfterExport != nil, got.GetKeepHttpBodiesAfterExport())
 		}
 	})
+}
+
+// CLEANUP(added 2026-12-16): drop the legacy form once the bare-number duration fields are removed.
+func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
+	releaseBodies := func(s Settings) time.Duration {
+		s.HistoryTarget, s.KeepHttpBodiesAfterExport = proto.String("history.fixture.invalid:8080"), proto.Bool(false)
+		return s.HTTPBodyGCInterval()
+	}
+	turnTimeout := func(s Settings) time.Duration {
+		timeout, _ := s.TurnTimeout()
+		return timeout
+	}
+	routeHeader := func(s Settings) time.Duration { return s.ProviderResponseHeaderTimeout(s.Models["test-model"]) }
+	for _, tc := range []struct {
+		legacy, duration string
+		unit, want       time.Duration
+		invalid          time.Duration
+		rule             string
+		read             func(Settings) time.Duration
+	}{
+		{"http_body_gc_interval_s", "http_body_gc_interval", time.Second, 7 * time.Second, 0, "duration.gte_lte", releaseBodies},
+		{"history_export_coalesce_window_ms", "history_export_coalesce_window", time.Millisecond, 450 * time.Millisecond, 2 * time.Second, "duration.gte_lte", Settings.ExportCoalesceWindow},
+		{"provider_response_header_timeout_seconds", "provider_response_header_timeout", time.Second, 7 * time.Second, 0, "duration.gt", func(s Settings) time.Duration { return s.ProviderResponseHeaderTimeout(nil) }},
+		{"provider_idle_timeout_seconds", "provider_idle_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ProviderIdleTimeout},
+		{"provider_progress_lease_coalescing_seconds", "provider_progress_lease_coalescing", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ProviderProgressLeaseCoalescing},
+		{"provider_retry_initial_backoff_seconds", "provider_retry_initial_backoff", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ProviderRetryInitialBackoff},
+		{"provider_retry_max_backoff_seconds", "provider_retry_max_backoff", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ProviderRetryMaxBackoff},
+		{"provider_retry_window_seconds", "provider_retry_window", time.Second, 7 * time.Second, -time.Second, "duration.gte", Settings.ProviderRetryWindow},
+		{"turn_timeout_seconds", "turn_timeout", time.Second, 7 * time.Second, 0, "duration.gt", turnTimeout},
+		{"setup_timeout_seconds", "setup_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.SetupTimeout},
+		{"rpc_timeout_seconds", "rpc_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.RPCTimeout},
+		{"effect_journal_timeout_seconds", "effect_journal_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.EffectJournalTimeout},
+		{"database_operation_timeout_seconds", "database_operation_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.DatabaseOperationTimeout},
+		{"executor_cleanup_timeout_seconds", "executor_cleanup_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ExecutorCleanupTimeout},
+		{"interrupt_cleanup_timeout_seconds", "interrupt_cleanup_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.InterruptCleanupTimeout},
+		{"history_export_timeout_seconds", "history_export_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.HistoryExportTimeout},
+		{"code_mode_observation_timeout_seconds", "code_mode_observation_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.CodeModeObservationTimeout},
+		{"executor_initialize_timeout_seconds", "executor_initialize_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ExecutorInitializeTimeout},
+		{"executor_reconnect_timeout_seconds", "executor_reconnect_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ExecutorReconnectTimeout},
+		{"shutdown_drain_seconds", "shutdown_drain", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ShutdownDrainTimeout},
+		{"shutdown_budget_seconds", "shutdown_budget", time.Second, 60 * time.Second, 0, "duration.gt", Settings.ShutdownBudgetTimeout},
+		{"lease_seconds", "lease", time.Second, 45 * time.Second, 30 * time.Second, "duration.gt", Settings.Lease},
+		{"models.response_header_timeout_seconds", "models.response_header_timeout", time.Second, 7 * time.Second, 0, "duration.gt", routeHeader},
+	} {
+		t.Run(tc.duration, func(t *testing.T) {
+			// set clears both forms on the message that holds them, then sets those given.
+			set := func(legacy *int32, duration *time.Duration) func(*samplerconfig.Settings) {
+				return func(c *samplerconfig.Settings) {
+					message, legacyName, durationName := c.ProtoReflect(), tc.legacy, tc.duration
+					if route, ok := strings.CutPrefix(legacyName, "models."); ok {
+						message, legacyName, durationName = c.Models["test-model"].ProtoReflect(), route, strings.TrimPrefix(durationName, "models.")
+					}
+					fields := message.Descriptor().Fields()
+					legacyField, durationField := fields.ByName(protoreflect.Name(legacyName)), fields.ByName(protoreflect.Name(durationName))
+					message.Clear(legacyField)
+					message.Clear(durationField)
+					if legacy != nil {
+						message.Set(legacyField, protoreflect.ValueOfInt32(*legacy))
+					}
+					if duration != nil {
+						message.Set(durationField, protoreflect.ValueOfMessage(durationpb.New(*duration).ProtoReflect()))
+					}
+				}
+			}
+			units := int32(tc.want / tc.unit)
+			for form, mutate := range map[string]func(*samplerconfig.Settings){
+				"legacy": set(&units, nil), "duration": set(nil, &tc.want),
+			} {
+				s, err := newSettings(mutate)
+				if err != nil {
+					t.Fatalf("%s form: %v", form, err)
+				}
+				if got := tc.read(s); got != tc.want {
+					t.Errorf("%s form read as %s, want %s", form, got, tc.want)
+				}
+			}
+			for _, refused := range []struct {
+				mutate func(*samplerconfig.Settings)
+				rule   string
+			}{{set(&units, &tc.want), "message.oneof"}, {set(nil, &tc.invalid), tc.rule}} {
+				_, err := newSettings(refused.mutate)
+				if _, rules := validationError(t, err); !slices.Contains(rules, refused.rule) {
+					t.Errorf("violated rules %v, want %s", rules, refused.rule)
+				}
+			}
+		})
+	}
+	_, err := newSettings(func(c *samplerconfig.Settings) { c.RpcTimeoutSeconds = nil })
+	if _, rules := validationError(t, err); !slices.Equal(rules, []string{"message.oneof"}) {
+		t.Errorf("settings without an RPC timeout violated %v, want [message.oneof]", rules)
+	}
+}
+
+func TestDurationSettingsDecodeFromTheFile(t *testing.T) {
+	config := fixtureConfig()
+	config.RpcTimeoutSeconds, config.LeaseSeconds = nil, nil
+	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	document["rpc_timeout"], document["lease"] = "1.5s", "45s"
+	document["models"].(map[string]any)["test-model"].(map[string]any)["response_header_timeout"] = "90s"
+	encoded, err = json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.RPCTimeout() != 1500*time.Millisecond || s.Lease() != 45*time.Second || s.ProviderResponseHeaderTimeout(s.Models["test-model"]) != 90*time.Second {
+		t.Fatalf("rpc timeout %s, lease %s, route header timeout %s", s.RPCTimeout(), s.Lease(), s.ProviderResponseHeaderTimeout(s.Models["test-model"]))
+	}
 }

@@ -104,12 +104,29 @@ func (c config) httpBodyGCBatchSize() int {
 	return int(c.settings.GetFoldPageSize())
 }
 
+func (c config) requestTimeout() time.Duration {
+	return protosettings.Duration(c.settings.GetRequestTimeout(), c.settings.GetRequestTimeoutS(), time.Second)
+}
+
+func (c config) migrationTimeout() time.Duration {
+	return protosettings.Duration(c.settings.GetMigrationTimeout(), c.settings.GetMigrationTimeoutS(), time.Second)
+}
+
+func (c config) foldInterval() time.Duration {
+	return protosettings.Duration(c.settings.GetFoldInterval(), c.settings.GetFoldIntervalS(), time.Second)
+}
+
+func (c config) watchLease() time.Duration {
+	return protosettings.Duration(c.settings.GetWatchLease(), c.settings.GetWatchLeaseS(), time.Second)
+}
+
 // httpBodyGCInterval defaults to the fold interval.
 func (c config) httpBodyGCInterval() time.Duration {
-	if interval := c.settings.GetIngress().HttpBodyGcIntervalS; interval != nil {
-		return seconds(*interval)
+	ingress := c.settings.GetIngress()
+	if interval, ok := protosettings.OptionalDuration(ingress.GetHttpBodyGcInterval(), ingress.HttpBodyGcIntervalS, time.Second); ok {
+		return interval
 	}
-	return seconds(c.settings.GetFoldIntervalS())
+	return c.foldInterval()
 }
 
 func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
@@ -150,5 +167,3 @@ func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eve
 	}
 	return result, nil
 }
-
-func seconds(value float64) time.Duration { return time.Duration(value * float64(time.Second)) }

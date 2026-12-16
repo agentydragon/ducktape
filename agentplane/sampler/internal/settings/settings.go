@@ -45,7 +45,7 @@ func (s Settings) HTTPBodyGCInterval() time.Duration {
 	if s.HTTPBodyReleaseTarget() == "" {
 		return 0
 	}
-	return time.Duration(s.GetHttpBodyGcIntervalS()) * time.Second
+	return protosettings.Duration(s.GetHttpBodyGcInterval(), s.GetHttpBodyGcIntervalS(), time.Second)
 }
 
 func (s Settings) SkipHTTPBodyCapture() bool {
@@ -61,7 +61,7 @@ func (s Settings) ExportPagesPerTurn() int {
 }
 
 func (s Settings) ExportCoalesceWindow() time.Duration {
-	return time.Duration(s.GetHistoryExportCoalesceWindowMs()) * time.Millisecond
+	return protosettings.Duration(s.GetHistoryExportCoalesceWindow(), s.GetHistoryExportCoalesceWindowMs(), time.Millisecond)
 }
 
 func (s Settings) ExportCoalesceEntries() int {

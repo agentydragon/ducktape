@@ -70,11 +70,14 @@ go_test(
     embed = [":main_lib"],
     deps = [
         "//agentplane/eventblock",
+        "//agentplane/history_service:config_go_proto",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/backfill",
         "//agentplane/history_service/internal/storage",
         "//agentplane/net/peertls",
+        "//agentplane/protosettings",
         "//agentplane/testing/configtest",
+        "@build_buf_go_protovalidate//:protovalidate",
     ],
 )
 

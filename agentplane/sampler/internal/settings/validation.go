@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"math"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -10,13 +11,11 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/types/known/structpb"
 )
-
-// maxDurationSeconds is the most whole seconds a time.Duration holds.
-const maxDurationSeconds = int64((1<<63 - 1) / int64(time.Second))
 
 // ValidationError identifies a setting and a static validation rule through Field and Rule. Its
 // wrapped cause may retain configured values for callers and must not be logged.
@@ -84,13 +83,17 @@ func (s Settings) validate() error {
 			return invalidSetting("direct_executor_target", "must use a loopback IP address")
 		}
 	}
-	// Every timeout is an int32 count of seconds, so only this sum of five can overflow a time.Duration.
-	headerSeconds := int64(s.ProviderResponseHeaderTimeout(nil) / time.Second)
+	// The provider attempt lease sums five positive timeouts; each alone fits a time.Duration (a larger Duration
+	// saturates), the sum need not.
+	lease := s.ProviderResponseHeaderTimeout(nil)
 	for _, model := range s.GetModels() {
-		headerSeconds = max(headerSeconds, int64(s.ProviderResponseHeaderTimeout(model)/time.Second))
+		lease = max(lease, s.ProviderResponseHeaderTimeout(model))
 	}
-	if headerSeconds+int64(s.ProviderIdleTimeout()/time.Second)+3*int64(s.rpcSlack()/time.Second) > maxDurationSeconds {
-		return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC or database slack intervals must fit together in time.Duration")
+	for _, term := range []time.Duration{s.ProviderIdleTimeout(), s.rpcSlack(), s.rpcSlack(), s.rpcSlack()} {
+		if term > math.MaxInt64-lease {
+			return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC or database slack intervals must fit together in time.Duration")
+		}
+		lease += term
 	}
 	return nil
 }
@@ -175,32 +178,28 @@ func (s Settings) Connection(model string) (*samplerconfig.Connection, error) {
 	return connection, nil
 }
 
-func seconds(value int32) time.Duration {
-	return time.Duration(value) * time.Second
-}
-
 func (s Settings) RPCTimeout() time.Duration {
-	return seconds(s.GetRpcTimeoutSeconds())
+	return protosettings.Duration(s.GetRpcTimeout(), s.GetRpcTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) Lease() time.Duration {
-	return seconds(s.GetLeaseSeconds())
+	return protosettings.Duration(s.GetLease(), s.GetLeaseSeconds(), time.Second)
 }
 
 func (s Settings) SetupTimeout() time.Duration {
-	return seconds(s.GetSetupTimeoutSeconds())
+	return protosettings.Duration(s.GetSetupTimeout(), s.GetSetupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) EffectJournalTimeout() time.Duration {
-	return seconds(s.GetEffectJournalTimeoutSeconds())
+	return protosettings.Duration(s.GetEffectJournalTimeout(), s.GetEffectJournalTimeoutSeconds(), time.Second)
 }
 
 // DatabaseOperationTimeout retains the existing RPC budget when unset.
 func (s Settings) DatabaseOperationTimeout() time.Duration {
-	if s.DatabaseOperationTimeoutSeconds == nil {
-		return s.RPCTimeout()
+	if timeout, ok := protosettings.OptionalDuration(s.GetDatabaseOperationTimeout(), s.DatabaseOperationTimeoutSeconds, time.Second); ok {
+		return timeout
 	}
-	return seconds(s.GetDatabaseOperationTimeoutSeconds())
+	return s.RPCTimeout()
 }
 
 // rpcSlack is the longer of the RPC and database deadlines, the headroom a provider lease keeps for durable writes.
@@ -209,39 +208,41 @@ func (s Settings) rpcSlack() time.Duration {
 }
 
 func (s Settings) ExecutorCleanupTimeout() time.Duration {
-	return seconds(s.GetExecutorCleanupTimeoutSeconds())
+	return protosettings.Duration(s.GetExecutorCleanupTimeout(), s.GetExecutorCleanupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) InterruptCleanupTimeout() time.Duration {
-	return seconds(s.GetInterruptCleanupTimeoutSeconds())
+	return protosettings.Duration(s.GetInterruptCleanupTimeout(), s.GetInterruptCleanupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) HistoryExportTimeout() time.Duration {
-	return seconds(s.GetHistoryExportTimeoutSeconds())
+	return protosettings.Duration(s.GetHistoryExportTimeout(), s.GetHistoryExportTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) CodeModeObservationTimeout() time.Duration {
-	return seconds(s.GetCodeModeObservationTimeoutSeconds())
+	return protosettings.Duration(s.GetCodeModeObservationTimeout(), s.GetCodeModeObservationTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ExecutorInitializeTimeout() time.Duration {
-	return seconds(s.GetExecutorInitializeTimeoutSeconds())
+	return protosettings.Duration(s.GetExecutorInitializeTimeout(), s.GetExecutorInitializeTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ExecutorReconnectTimeout() time.Duration {
-	return seconds(s.GetExecutorReconnectTimeoutSeconds())
+	return protosettings.Duration(s.GetExecutorReconnectTimeout(), s.GetExecutorReconnectTimeoutSeconds(), time.Second)
 }
 
 // ProviderResponseHeaderTimeout is the route's override, or the service-wide value; a nil model takes the latter.
 func (s Settings) ProviderResponseHeaderTimeout(model *samplerconfig.Model) time.Duration {
-	if model != nil && model.ResponseHeaderTimeoutSeconds != nil {
-		return seconds(model.GetResponseHeaderTimeoutSeconds())
+	if model != nil {
+		if timeout, ok := protosettings.OptionalDuration(model.GetResponseHeaderTimeout(), model.ResponseHeaderTimeoutSeconds, time.Second); ok {
+			return timeout
+		}
 	}
-	return seconds(s.GetProviderResponseHeaderTimeoutSeconds())
+	return protosettings.Duration(s.GetProviderResponseHeaderTimeout(), s.GetProviderResponseHeaderTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ProviderIdleTimeout() time.Duration {
-	return seconds(s.GetProviderIdleTimeoutSeconds())
+	return protosettings.Duration(s.GetProviderIdleTimeout(), s.GetProviderIdleTimeoutSeconds(), time.Second)
 }
 
 // ProviderAttemptLease covers response-header setup, one full semantic-idle interval, and three
@@ -256,26 +257,31 @@ func (s Settings) ProviderProgressLease() time.Duration {
 }
 
 func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
-	return seconds(s.GetProviderProgressLeaseCoalescingSeconds())
+	return protosettings.Duration(s.GetProviderProgressLeaseCoalescing(), s.GetProviderProgressLeaseCoalescingSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryInitialBackoff() time.Duration {
-	return seconds(s.GetProviderRetryInitialBackoffSeconds())
+	return protosettings.Duration(s.GetProviderRetryInitialBackoff(), s.GetProviderRetryInitialBackoffSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryMaxBackoff() time.Duration {
-	return seconds(s.GetProviderRetryMaxBackoffSeconds())
+	return protosettings.Duration(s.GetProviderRetryMaxBackoff(), s.GetProviderRetryMaxBackoffSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryWindow() time.Duration {
-	if s.ProviderRetryWindowSeconds != nil {
-		return seconds(s.GetProviderRetryWindowSeconds())
+	if window, ok := protosettings.OptionalDuration(s.GetProviderRetryWindow(), s.ProviderRetryWindowSeconds, time.Second); ok {
+		return window
 	}
 	// Older deployed configurations use this key until their accepting images roll out.
 	if s.ProviderCapacityRetryWindowSeconds != nil {
-		return seconds(s.GetProviderCapacityRetryWindowSeconds())
+		return time.Duration(s.GetProviderCapacityRetryWindowSeconds()) * time.Second
 	}
 	return 10 * time.Minute
+}
+
+// TurnTimeout is the optional elapsed turn limit; ok is false when there is no maximum.
+func (s Settings) TurnTimeout() (time.Duration, bool) {
+	return protosettings.OptionalDuration(s.GetTurnTimeout(), s.TurnTimeoutSeconds, time.Second)
 }
 
 func (s Settings) ProviderAttemptLimit() int {
@@ -283,9 +289,9 @@ func (s Settings) ProviderAttemptLimit() int {
 }
 
 func (s Settings) ShutdownDrainTimeout() time.Duration {
-	return seconds(s.GetShutdownDrainSeconds())
+	return protosettings.Duration(s.GetShutdownDrain(), s.GetShutdownDrainSeconds(), time.Second)
 }
 
 func (s Settings) ShutdownBudgetTimeout() time.Duration {
-	return seconds(s.GetShutdownBudgetSeconds())
+	return protosettings.Duration(s.GetShutdownBudget(), s.GetShutdownBudgetSeconds(), time.Second)
 }
