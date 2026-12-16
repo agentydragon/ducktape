@@ -144,7 +144,6 @@ private structure ReportSink where
   frameMap : Option (IO.Ref (Option Json)) := none
   placementOnly : Bool
   reportExchanges : Bool
-  startup : IO.Ref (Option Json)
   deployment : Deployment
   callback : Option RegistrationConfig.Config
   authored : Bool
@@ -154,11 +153,8 @@ private def ReportSink.worldName (sink : ReportSink) : String :=
   if sink.callback.isSome then "callback-registration"
   else if sink.deployment.json?.isSome then "deployment" else "reference"
 
-private def ReportSink.recordStartup {ps before after display} (sink : ReportSink)
-    (_ : sink.placementOnly = false → MatchedStartup ps before after display) : IO Unit := do
-  unless sink.placementOnly do
-    sink.startup.set (some (Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"),
-      ("candidateCertifiedNormal", .bool true)]))
+private def ReportSink.normalStartup (sink : ReportSink) : Json :=
+  Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
 private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
@@ -331,9 +327,12 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
       pure verified
   IO.ofExcept result
 
+private abbrev OutputLayout.For (state : GraphState) :=
+  { layout : OutputLayout // layout.program = state.checked.program }
+
 private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
     (parsed : Option NativeJs.ResolvedProgram := none) :
-    IO { layout : OutputLayout // layout.program = state.checked.program } := do
+    IO (OutputLayout.For state) := do
   let graph := state.checked
   let mut parts := #[]
   for part in graph.parts do
@@ -371,6 +370,31 @@ private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
     pinned := graph.parts.map (·.file.name)
     standIns := graph.parts.filterMap fun part => if part.standIn then some part.original else none }, rfl⟩
 
+/-- The AST route has no files to reread. A physical result must retain
+the readback of the same checked graph, including for a deployment replay. -/
+private inductive StartupEntry (sink : ReportSink) : Bool → CoreJS.Program → Json → Prop where
+  | ast (graph : ReportedGraph sink) (matched : MatchedStartup graph.val.promises graph.val.installed
+      graph.val.layout.installed graph.val.startupDisplay) :
+      StartupEntry sink false graph.val.checked.program sink.normalStartup
+  | staged (graph : ReportedGraph sink) (selected : sink.deployment.startup? = none)
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
+      (read : ∃ files, graph.val.Readback false (output.val.decode keys emptyMap files)) :
+      StartupEntry sink true output.val.program sink.normalStartup
+  | replay (graph : ReportedGraph sink) {d : WindowDeployment} (selected : sink.deployment.startup? = some d)
+      (startup : DeploymentStartup graph.val.promises d graph.val.installed graph.val.checked.program
+        graph.val.templates graph.val.startupDisplay)
+      (output : OutputLayout.For graph.val) (keys : List String) (emptyMap : Bool)
+      (both : ∃ files, let actual := output.val.decode keys emptyMap files
+        graph.val.Readback false actual ∧ startup.Verified actual) :
+      StartupEntry sink true output.val.program (startup.report (output.val.decode keys emptyMap) (by
+        obtain ⟨files, _, verified⟩ := both
+        exact ⟨files, verified⟩))
+
+/-- Strict success requires its certificate. Preview has no way to request one. -/
+private structure Completion (sink : ReportSink) (physical : Bool) where
+  program : CoreJS.Program
+  startup : sink.placementOnly = false → { json : Json // StartupEntry sink physical program json }
+
 /-- Both request logs and authored placements stage the very state whose
 installed layout passed the publication gate. -/
 private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
@@ -385,49 +409,52 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
     (delivery : ∀ {spec}, RegistrationConfig.Checked checked.val spec → Except String CoreJS.Program → Prop :=
       fun _ _ => True)
     (delivered : ∀ {spec} (v : RegistrationConfig.Checked checked.val spec) {actual},
-      checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO CoreJS.Program := do
+      checked.val.Readback false actual → delivery v actual := by intros; trivial) : IO (Completion sink true) := do
   let state := checked.val
   let report := checked.property
-  let ⟨layout, prepared⟩ ← graphOutput state sink.deployment.profile parsed
+  let output ← graphOutput state sink.deployment.profile parsed
+  let layout := output.val
   let stage (post : Except String CoreJS.Program → Prop)
       (verify : ∀ {actual}, state.Readback sink.placementOnly actual → post actual) :
-      IO (PLift (∃ files, post (layout.decode absentKeys emptyMap files))) := do
+      IO (PLift (∃ files, let actual := layout.decode absentKeys emptyMap files
+        state.Readback sink.placementOnly actual ∧ post actual)) := do
     let ⟨both⟩ ← publish layout out work maxImportDepth absentKeys emptyMap sink.frameMap
-      (fun tree actual => post actual ∧ selection tree actual) fun tree actual read => do
-        let same := read.trans (congrArg Except.ok prepared)
+      (fun tree actual => (state.Readback sink.placementOnly actual ∧ post actual) ∧ selection tree actual)
+      fun tree actual read => do
+        let same := read.trans (congrArg Except.ok output.property)
         let ⟨agreed, verified⟩ ← selected tree actual same report
-        return ⟨verify verified, agreed⟩
+        return ⟨⟨verified, verify verified⟩, agreed⟩
     return ⟨by
       obtain ⟨_, files, evidence, _⟩ := both
       exact ⟨files, evidence⟩⟩
-  if let some d := sink.deployment.startup? then
+  match selectedDeployment : sink.deployment.startup? with
+  | some d =>
     let startup ← state.boundedDeploymentStartup d sink.budgetMs
-    let ⟨published⟩ ← stage startup.Verified fun read =>
-      startup.readback read.decoded
-    sink.startup.set (some (startup.report (layout.decode absentKeys emptyMap) published))
-  else
-    -- The stage conjoins this evidence with the selector proof on the
-    -- same decoded files, before promoting the output directory.
-    let post := fun actual => state.Readback sink.placementOnly actual ∧
-      (sink.placementOnly = false → ∀ config, sink.callback = some config → config.propagate = false →
-        ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual)
-    let ⟨published⟩ ← stage post fun verified =>
-      ⟨verified, by
-        intro certified config selectedConfig _
-        obtain ⟨v, _⟩ := report.registered config selectedConfig
-        exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩⟩
-    sink.recordStartup (ps := state.promises) (before := state.installed) (after := state.layout.installed)
-      (display := state.startupDisplay) fun certified => by
-        obtain ⟨_, verified, _⟩ := published
-        exact verified.startup certified _ verified.installed
-  return layout.program
+    let ⟨published⟩ ← stage startup.Verified fun read => startup.readback read.decoded
+    return ⟨layout.program, fun strict =>
+      ⟨startup.report (layout.decode absentKeys emptyMap) (by
+        obtain ⟨files, _, verified⟩ := published
+        exact ⟨files, verified⟩),
+        .replay checked selectedDeployment startup output absentKeys emptyMap (by
+          simpa only [strict] using published)⟩⟩
+  | none =>
+    let post := fun actual => sink.placementOnly = false → ∀ config, sink.callback = some config →
+      config.propagate = false → ∃ v : RegistrationConfig.Checked state config, v.Output actual ∧ delivery v actual
+    let ⟨published⟩ ← stage post fun verified => by
+      intro certified config selectedConfig _
+      obtain ⟨v, _⟩ := report.registered config selectedConfig
+      exact ⟨v, v.readback (certified ▸ verified), delivered v (certified ▸ verified)⟩
+    return ⟨layout.program, fun strict =>
+      ⟨sink.normalStartup, .staged checked selectedDeployment output absentKeys emptyMap (by
+        obtain ⟨files, read, _⟩ := published
+        exact ⟨files, strict ▸ read⟩)⟩⟩
 
 /-- `record` receives the refused operations once all are checked, before
 anything is published. Without `keepGoing`, `refusal` receives the refusal. -/
 private def runSource (promises : List CoreJS.HostPromise) (emptyMap : Bool) (path out work : System.FilePath)
     (requests : List Operation) (standIns keepGoing : Bool) (maxImportDepth : Option Nat)
     (refusal : IO.Ref (Option LogRefusal)) (guarantees : ReportSink)
-    (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO CoreJS.Program := do
+    (record : List LogRefusal → IO Unit) (expected : Option (List Nat)) : IO (Completion guarantees true) := do
   let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let entry ← IO.ofExcept
@@ -508,7 +535,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (guarantees : ReportSink) : IO CoreJS.Program := do
+    (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let chunks := authored.map (·.chunk)
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let index := Receipt.index steps
@@ -661,7 +688,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     (tree : AuthoredSpec.Tree) (chunkModules : List Resolved.ChunkModule) (options : ResolvedArgs)
     (standIns keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
-    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO CoreJS.Program := do
+    (selectorFailure : IO.Ref (Option Json)) (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let some name := path.fileName | throw (IO.userError "expected an input filename")
   let parsed ← loadModule path (collectConstructorOffsets := guarantees.frameMap.isSome)
     (identifierSpans := renameMembers)
@@ -846,7 +873,6 @@ An authored placement with a `startup` deployment section also requires
 normal startup and matching observations in that deployment before publication.
 Its evidence is reported only after the output passes readback. -/
 def main (args : List String) : IO UInt32 := do
-  let startup ← IO.mkRef (none : Option Json)
   let kept ← IO.mkRef ({} : Receipt.History)
   let refusal ← IO.mkRef (none : Option LogRefusal)
   let selectorFailure ← IO.mkRef (none : Option Json)
@@ -900,7 +926,7 @@ def main (args : List String) : IO UInt32 := do
   let guarantees : ReportSink :=
     { budgetMs := flagged.referenceBudgetMs, report := reported
       frameMap := if flagged.frameMap then some frameMap else none
-      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, startup, deployment, callback,
+      placementOnly := flagged.placementOnly, reportExchanges := flagged.reportExchanges, deployment, callback,
       authored, expected }
   let promises := host.given
   let report (fields : List (String × Json)) : IO (List (String × Json)) := do
@@ -937,11 +963,12 @@ def main (args : List String) : IO UInt32 := do
           ("reference", reference)] ++ allOutcomesFailure.toList.map fun failure =>
           ("allOutcomesFailure", failure.toJson flagged.reportExchanges)
     return fields
-  let finish (fields : List (String × Json)) : IO UInt32 := do
+  let finish {physical} (done : Completion guarantees physical) (extra : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    -- A deployment replay can succeed for a weaker placement preview.
-    let certificate ← if flagged.placementOnly then pure none else startup.get
-    let evidence := certificate.toList.map fun result => ("certificateStartup", result)
+    let fields := extra ++ [("modules", Lean.toJson (done.program.modules.map (·.name)))]
+    let evidence := if strict : guarantees.placementOnly = false then
+        [("certificateStartup", (done.startup strict).val)]
+      else []
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0
@@ -982,11 +1009,11 @@ def main (args : List String) : IO UInt32 := do
       -- A chunk binding names its module for authored `chunk:` import entries.
       let outDir ← IO.ofExcept (outputDirectory out)
       let renameMembers := flagged.renames.getD keepGoing
-      let program ← IO.FS.withTempDir fun work => do
+      let done ← IO.FS.withTempDir fun work => do
         let tree ← AuthoredSpec.loadTree options.config options.modulesRoot options.modulesManifest
         runAuthored promises emptyMap entry outDir work tree chunkModules options standIns keepGoing
           flagged.maxImportDepth renameMembers kept refusal selectorFailure guarantees
-      return ← finish [("modules", Lean.toJson (program.modules.map (·.name)))]
+      return ← finish done []
     if deployment.startup?.isSome then
       throw (IO.userError "deployment startup replay requires an authored selector spec")
     if flagged.renames.isSome then throw (IO.userError "--renames requires --spec-config")
@@ -1005,9 +1032,9 @@ def main (args : List String) : IO UInt32 := do
         checks := (requests.zipIdx 1).filterMap fun (request, n) =>
           if refused.any (·.operation == n) then none else some ⟨[n], request⟩
         refused := refused.map fun r => refusalJson r rows[r.operation - 1]! }
-    let program ← IO.FS.withTempDir fun work => do
-      match output with
-      | none =>
+    let done ← IO.FS.withTempDir fun work =>
+      match (motive := (path : Option String) → IO (Completion guarantees path.isSome)) output with
+      | none => do
         if flagged.frameMap then throw (IO.userError "--frame-map needs an output directory")
         if keepGoing then throw (IO.userError "--keep-going needs an output directory")
         let ast ← readProgram sourcePath
@@ -1020,17 +1047,17 @@ def main (args : List String) : IO UInt32 := do
           emptyMap
           profile := deployment.profile }
         let input ← IO.ofExcept (graph.push file)
-        let ⟨(⟨state, evidence⟩, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
-        guarantees.recordStartup evidence.matched
-        return state.checked.program
-      | some path =>
+        let ⟨(graph, _), _⟩ ← checkedGraphLog promises module input requests [] false refusal guarantees record
+        return ⟨graph.val.checked.program, fun strict =>
+          ⟨guarantees.normalStartup, .ast graph (graph.property.matched strict)⟩⟩
+      | some path => do
         let out ← IO.ofExcept (outputDirectory path)
         runSource promises emptyMap sourcePath out work requests standIns keepGoing flagged.maxImportDepth refusal guarantees
           record expected
     let single := match requests with
       | [.move request] => [("source", Json.str request.source), ("target", Json.str request.target)]
       | _ => []
-    finish (single ++ [("modules", Lean.toJson (program.modules.map (·.name)))])
+    finish done single
   catch e =>
     IO.println (verdict "rejected" (← report [("reason", .str e.toString)])).compress
     pure 1
