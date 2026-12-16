@@ -97,7 +97,8 @@ func toolDefinitions(surface protocol.ToolSurface, encoding protocol.ExecEncodin
 
 func BuildCompactionRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
 	if dialect != DialectLite {
-		return Request{}, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "compaction requires a Responses Lite route; standard Responses compaction is not supported"}}
+		reason := "compaction requires a Responses Lite route; standard Responses compaction is not supported"
+		return Request{}, &protocol.KnownFailureError{Message: "Responses " + reason + ".", Evidence: map[string]any{"reason": reason}}
 	}
 	body, err := BuildRequest(params, dialect, encoding)
 	if err != nil {
@@ -186,7 +187,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= http.StatusBadRequest {
-		return nil, providerio.ProviderStatusError(ctx, response, "provider", "x-request-id", protocol.MaxProviderStreamBytes)
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleResponses, "x-request-id", protocol.MaxProviderStreamBytes)
 	}
 	result, err := readStream(ctx, response.Body, evidence, hooks)
 	if err != nil {

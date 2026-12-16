@@ -207,7 +207,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 	defer response.Body.Close()
 	requestID := response.Header.Get(requestIDHeader)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, providerio.ProviderStatusError(ctx, response, "Anthropic", requestIDHeader, protocol.MaxProviderStreamBytes)
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleAnthropicMessages, requestIDHeader, protocol.MaxProviderStreamBytes)
 	}
 	result, err := ReadStream(ctx, response.Body, evidence, compaction, hooks)
 	if err != nil {
@@ -279,7 +279,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	started, deltaSeen := false, false
 	var usage map[string]json.RawMessage
 	fail := func(reason string) error {
-		return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "events": result.Events}}
+		return &protocol.KnownFailureError{Message: "invalid Anthropic Messages stream: " + reason, Evidence: map[string]any{"reason": reason, "events": result.Events}}
 	}
 	dispatch := func(data string, batch *providerio.Batch) (eventErr error) {
 		var observations []*eventpb.Event
@@ -291,6 +291,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			ContentBlock map[string]json.RawMessage `json:"content_block"`
 			Delta        map[string]json.RawMessage `json:"delta"`
 			Usage        map[string]json.RawMessage `json:"usage"`
+			Error        json.RawMessage            `json:"error"`
 		}
 		// Even malformed/unsupported events are durable before the parser returns to the runtime.
 		defer func() {
@@ -305,7 +306,11 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			return fmt.Errorf("invalid Anthropic stream event: %w", err)
 		}
 		if event.Type == "error" {
-			return fail("Anthropic stream error")
+			message := "The Anthropic Messages API reported a stream error"
+			if summary := providerio.ErrorSummary(event.Error); summary != "" {
+				message += ": " + summary
+			}
+			return &protocol.KnownFailureError{Message: message, Evidence: map[string]any{"reason": "Anthropic stream error", "events": result.Events}}
 		}
 		if event.Type == "ping" {
 			return nil
