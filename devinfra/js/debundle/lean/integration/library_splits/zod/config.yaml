@@ -5,6 +5,15 @@ inputs:
   root: devinfra/js/debundle/lean/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/lean/integration/library_splits/zod/js-files.txt
 unassigned_mode:
-  main: { kind: inline_in_entry }
+  main: { kind: catchall_file, target: body }
 import_order:
-  main: [runtime, v4/core/util, v4/core/errors, v4/core/regexes]
+  main: [runtime, index, v4/classic/external, v4/core/util, v4/core/errors, v4/core/regexes, body]
+chunk_imports:
+  main:
+    - { module: body }
+    - { module: runtime }
+    - { module: index }
+    - { module: v4/classic/external }
+    - { module: v4/core/util }
+    - { module: v4/core/errors }
+    - { module: v4/core/regexes }

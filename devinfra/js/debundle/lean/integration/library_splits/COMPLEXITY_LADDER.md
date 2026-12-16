@@ -95,19 +95,22 @@ bbr test --test_output=all \
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files        | Render block and inline Markdown               |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: 34 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: 34 functions, 2 namespace registrations, runtime capture and helper | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 
-The [initial Zod source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
-covered 17 functions. We repeated the comparison for all 31 functions in the
-[Zod 4.6.7 layout](zod/MULTIFILE_LAYOUT.md): 21 in `util.js`, eight in
-`errors.js` and two in `regexes.js`. Each minified declaration's identifier
-mapped to a unique declaration with the expected file and name in the
-pinned package. This count excludes the runtime capture. The
-[strict split and consumer test](https://app.buildbuddy.io/invocation/b0b27e87-0687-4110-9e15-94ccec5e290b)
+The [Zod 4.6.7 layout](zod/MULTIFILE_LAYOUT.md) recovers 34 functions:
+24 in `util.js`, eight in `errors.js` and two in `regexes.js`. The
+[initial source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
+covered 17 functions. A second comparison matched 31 declarations to unique
+names and files in the pin. The layout now also includes three prototype
+helpers. Separately, the bundle runtime captures `Object.defineProperty` and
+provides the helper that registers the `index` and `v4/classic/external`
+namespaces. Their getters defer reads across a working import cycle with
+`body`, the catchall for unassigned units. The
+[strict split and consumer test](https://app.buildbuddy.io/invocation/ed851ce0-32bb-4677-ac33-58c7cbe95ac2)
 checks startup and public behavior separately.
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
