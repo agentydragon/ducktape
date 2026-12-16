@@ -4,4 +4,4 @@ configurations:
   - kustomizeconfig
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane
-    newTag: devel-20261216053710-cd85f58 # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
+    newTag: devel-20261216225003-891959a # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
