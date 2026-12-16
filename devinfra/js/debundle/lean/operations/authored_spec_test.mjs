@@ -397,6 +397,18 @@ test("sequential authored steps publish the same modules as one batch", () => {
   assert.deepEqual(tree(sequential.out), tree(batch.out));
 });
 
+test("reject repeated selector inputs before reading their paths", () => {
+  const missing = path.join(tmp, "missing");
+  for (const flag of ["--spec-config", "--modules-root", "--modules-manifest"]) {
+    const selectorFlags = flag === "--modules-manifest" ? [flag, missing, flag, missing] : [flag, missing];
+    const { out, status, verdict } = run(`duplicate${flag}`, { selectorFlags });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.reason, `${flag} can be specified only once`);
+    assert.equal(existsSync(out), false);
+  }
+});
+
 test("explicit exclusions may leave no moves after reading every declared selector", async () => {
   const owners = ["geometry/size", "geometry/area", "text/describe"];
   const manifest = path.join(tmp, "selectors.json");
