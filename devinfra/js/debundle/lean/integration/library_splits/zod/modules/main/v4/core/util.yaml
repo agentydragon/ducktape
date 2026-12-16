@@ -131,3 +131,30 @@ source_matches:
         STMT_LIST;
       }
     bindings: [omit]
+  - match: |
+      function members(proto, table) {
+        for (let key in table) {
+          let desc = Object.getOwnPropertyDescriptor(table, key);
+          desc.get ? Object.defineProperty(proto, key, { ...desc, enumerable: EXPR }) : defineBound(proto, key, desc.value);
+        }
+      }
+    bindings: [members]
+  - match: |
+      function own(inst, key, value, enumerable = EXPR) {
+        return Object.defineProperty(inst, key, {
+          configurable: EXPR,
+          writable: EXPR,
+          enumerable: enumerable,
+          value: value
+        }), value;
+      }
+    bindings: [own]
+  - match: |
+      function defineBound(proto, key, fn) {
+        Object.defineProperty(proto, key, {
+          configurable: EXPR,
+          get() { return this == null ? fn : own(this, key, fn.bind(this)); },
+          set(value) { own(this, key, value); }
+        });
+      }
+    bindings: [defineBound]
