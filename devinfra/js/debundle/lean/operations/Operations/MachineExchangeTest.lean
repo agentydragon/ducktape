@@ -58,6 +58,27 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "noop" || mode == "overwrite" then
+    let [call, pivot] := us | throw (IO.userError "unexpected var/call schedule")
+    let swapped := [pivot, call]
+    for (before, after) in [(us, swapped), (swapped, us)] do
+      unless (MachineExchange.checkSchedule? before after 248 left.ready).isSome == (mode == "noop") do
+        throw (IO.userError "wrong var/call exchange verdict")
+    if mode == "overwrite" then return
+    if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
+      throw (IO.userError "var/call exchange bypassed supplied rows")
+    let .fuel := Machine.runUnits .shared 256 us left.ready
+      | throw (IO.userError "expected suspension to stop the shared machine")
+    let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
+    let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+    let right ← IO.ofExcept (checked next.layout.installed)
+    let vs := OrderedMachine.active right
+    unless vs.map (·.id) == swapped.map (·.id) do
+      throw (IO.userError "expected a var/call exchange")
+    let some _ := transferSchedule [.ecmascript] left right 248
+      | throw (IO.userError "missing direct transfer across suspension")
+    deliveryAlias left us 42
+    return
   if mode == "pair" then
     let [start, first, second, a, b] := us | throw (IO.userError "unexpected alias pair")
     let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3, 5], .exact [entry.name]⟩

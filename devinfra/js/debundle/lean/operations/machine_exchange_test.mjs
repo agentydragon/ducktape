@@ -220,3 +220,28 @@ test("exchange two independent aliases while an async consumer is suspended", as
     assert.deepEqual([api.a, api.b], [32, 8]);
   }
 });
+
+for (const writes of [false, true]) {
+  test(writes ? "refuse a var reset after an async write" : "move a redundant var reset across await", async () => {
+    const source = `
+      export async function start() {
+        ${writes ? "moved = 9;" : ""}
+        const d = await Promise.resolve(2);
+        return 40 + d;
+      }
+      export const result = start();
+      export var moved = undefined;`;
+    const run = stageExchange(source, { units: writes ? [0, 2] : [2], importOrder: [] });
+    const api = await import(pathToFileURL(run.entry));
+    assert.equal(await api.result, 42);
+    assert.equal(api.moved, undefined);
+    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, writes ? "overwrite" : "noop"]);
+    if (writes) {
+      assert.ok(run.refuse().refusal.scheduleFailure);
+    } else {
+      const candidate = await import(pathToFileURL(run.certifiedEntry()));
+      assert.equal(await candidate.result, 42);
+      assert.equal(candidate.moved, undefined);
+    }
+  });
+}
