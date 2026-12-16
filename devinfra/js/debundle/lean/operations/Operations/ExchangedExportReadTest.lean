@@ -42,9 +42,7 @@ def test : IO Unit := do
       let source := pair.before
       let target := pair.after
       let admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds []) graph.installed candidate :=
-        exactRun ▸ checked.proof.holds
-      let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds admitted source target 120 (some ⟨pair, checked.proof⟩))
+      let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admitted source target 120 (some ⟨pair, checked.proof⟩))
       match trace : machineTrace 128 0 (unitsOf source.linked) source.ready with
       | .stopped _ final _ (.threw thrown) =>
         unless thrown matches .obj _ do

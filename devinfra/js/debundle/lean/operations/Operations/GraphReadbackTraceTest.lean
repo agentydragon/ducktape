@@ -649,16 +649,12 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                     { m with exports := m.exports.map fun (publicName, localName) =>
                       (publicName, if publicName == "answer" then "decoy" else localName) } }
                   let target := (← IO.ofExcept (checkLink next.layout.installed)).forWorld world next.startupDisplay
-                  have holds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
-                      graph.installed next.layout.installed := by
-                    have h := exactRun ▸ next.layout.holds
-                    exact GraphState.applyKeepGoing_baseline run ▸ h
                   let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
                     (GraphState.init_promises initialized)
                   let admittedNext : HostPromise.Worlds next.promises world := by
                     rw [promiseBaseline]
                     exact admitted
-                  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds admittedNext source target (fuel - 8))
+                  let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs admittedNext source target (fuel - 8))
                   let publication ← match sourceTraceEq : machineTrace fuel 0 (unitsOf source.linked) source.ready with
                     | .normal count final =>
                       if shouldThrow then throw (IO.userError "expected the source to throw after its effectful prefix")
@@ -677,7 +673,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                         | throw (IO.userError "the candidate did not use the final startup display")
                       unless final.jobs.size == (if rejectHandler then 2 else 1) && candidateFinal.jobs == final.jobs do
                         throw (IO.userError "the synchronous readback did not preserve its pending realm jobs")
-                      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup next.startupDisplay next.layout.holds admittedNext)
+                      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup next.installed next.layout.installed next.startupDisplay admittedNext)
                       let stagedPublication ← printGraph input next fun staged => do
                         let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
                           initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace

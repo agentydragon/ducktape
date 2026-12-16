@@ -78,9 +78,7 @@ private def readback : IO Unit := do
   have allowed : HostPromise.Worlds state.promises host := by
     rw [empty]
     simp [HostPromise.Worlds]
-  have holds : Strength.Holds .allOutcomes (HostPromise.Worlds state.promises)
-      state.installed state.layout.installed := strength ▸ state.layout.holds
-  let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.startupDisplay holds allowed)
+  let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
   let checked := state.checked
   let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do

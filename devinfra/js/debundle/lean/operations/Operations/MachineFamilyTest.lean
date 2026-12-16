@@ -76,7 +76,7 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
   let r := pair.after.forWorld w d
   let some _ := transferSchedule graph.promises l r (referenceFuel - 8)
     | throw (IO.userError "no schedule transfer")
-  let result := checkWorldStartup d graph.layout.holds allowed
+  let result := checkWorldStartup graph.installed graph.layout.installed d allowed
   unless result.isOk == normal do throw (IO.userError "unexpected startup verdict")
   if normal then
     let ⟨source⟩ ← show IO (PLift (StartupCompletes graph.promises graph.installed d w referenceFuel)) from

@@ -51,10 +51,6 @@ private def check (seed : String) : IO Unit := do
     | ((next, _), []) =>
       let .isTrue exactRun := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
         | throw (IO.userError "missing all-outcomes proof")
-      have holds : Strength.Holds .allOutcomes (HostPromise.Worlds next.promises)
-          graph.installed next.layout.installed := by
-        have h := exactRun ▸ next.layout.holds
-        exact GraphState.applyKeepGoing_baseline run ▸ h
       have allowed : HostPromise.Worlds next.promises world := by
         rw [(GraphState.applyKeepGoing_context run).2, GraphState.init_promises initialized]
         exact admitted
@@ -71,7 +67,7 @@ private def check (seed : String) : IO Unit := do
           | some live =>
             observe source live
             observe target live
-            let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds allowed source target 248)
+            let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed source target 248)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>
