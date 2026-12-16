@@ -56,16 +56,37 @@ private theorem argument
     | 0 | 1 => rfl
     | n+2 => exact ret.raised n v
 
-private theorem direct {f : Name} {args : List Expr}
-    (callee : e.vars.lookup f = e'.vars.lookup f)
+/-- A function literal allocates the same closure when its free names
+resolve to the same cells, even if the surrounding scopes differ. -/
+private inductive Callee (e e' : Env) : Expr → Prop where
+  | named {x} : e.vars.lookup x = e'.vars.lookup x → Callee e e' (.var x)
+  | inlineFunc {f : Func} : Agree f.free e e' → Callee e e' (.func f)
+
+private theorem Callee.eval {f : Expr} (same : Callee e e' f) (ret : Returns w k l) (n : Nat) :
+    (Machine.run true n (.expr e f, k) : M w Ret) =
+      Machine.run true n (.expr e' f, l) := by
+  cases same with
+  | named h => exact read h ret n
+  | @inlineFunc fn agree =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      have step (env : Env) (stack : List Frame) :
+          (Machine.run true (n+1) (.expr env (.func fn), stack) : M w Ret) =
+            (Next.over stack <$> guarded (do give (.val (← makeFunc env fn))) >>= Machine.run true n) := rfl
+      rw [step, step, makeFunc_agree agree]
+      exact OrderedGlobalRead.resumeRead _ _ _ n (ret.value n) (ret.raised n)
+
+private theorem direct {f : Expr} {args : List Expr}
+    (callee : Callee e e' f)
     (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
     (ret : Returns w k l) (n : Nat) :
-    (Machine.run true n (.expr e (.call (.var f) args), k) : M w Ret) =
-      Machine.run true n (.expr e' (.call (.var f) args), l) := by
+    (Machine.run true n (.expr e (.call f args), k) : M w Ret) =
+      Machine.run true n (.expr e' (.call f args), l) := by
   cases n with
   | zero => rfl
   | succ n =>
-    apply read (w := w) (k := .callCallee e args :: k) (l := .callCallee e' args :: l) callee _ n
+    apply Callee.eval (w := w) (k := .callCallee e args :: k) (l := .callCallee e' args :: l) callee _ n
     constructor
     · intro m v
       match m with
@@ -137,17 +158,26 @@ private theorem inputs {args : List Expr} (ok : simple args = true)
   · exact .inr ⟨_, rfl, same _ (by simp [freeExprs, Expr.free])⟩
   · contradiction
 
+private theorem initializeCall {x : Name} {f : Expr} {args : List Expr}
+    (dest : e.vars.lookup x = e'.vars.lookup x)
+    (callee : Callee e e' f)
+    (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
+    (kind : DeclKind) (n : Nat) :
+    (Machine.execStmt true (n+2) e (.decl kind x (.call f args)) : M w Flow) =
+      Machine.execStmt true (n+2) e' (.decl kind x (.call f args)) := by
+  unfold Machine.execStmt
+  apply M.bind_congr _ (fun _ => rfl)
+  apply direct (k := [.declStmt e kind x]) (l := [.declStmt e' kind x]) callee argv _ (n+1)
+  exact ⟨OrderedGlobalRead.finish dest kind, fun n v => by cases n <;> rfl⟩
+
 theorem declaration {x f : Name} {args : List Expr}
     (dest : e.vars.lookup x = e'.vars.lookup x)
     (callee : e.vars.lookup f = e'.vars.lookup f)
     (argv : args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x)
     (kind : DeclKind) (n : Nat) :
     (Machine.execStmt true (n+2) e (.decl kind x (.call (.var f) args)) : M w Flow) =
-      Machine.execStmt true (n+2) e' (.decl kind x (.call (.var f) args)) := by
-  unfold Machine.execStmt
-  apply M.bind_congr _ (fun _ => rfl)
-  apply direct (k := [.declStmt e kind x]) (l := [.declStmt e' kind x]) callee argv _ (n+1)
-  exact ⟨OrderedGlobalRead.finish dest kind, fun n v => by cases n <;> rfl⟩
+      Machine.execStmt true (n+2) e' (.decl kind x (.call (.var f) args)) :=
+  initializeCall dest (.named callee) argv kind n
 
 private theorem expression {f : Name} {args : List Expr}
     (callee : e.vars.lookup f = e'.vars.lookup f)
@@ -158,13 +188,13 @@ private theorem expression {f : Name} {args : List Expr}
   cases n with
   | zero => rfl
   | succ n =>
-    apply direct (k := [.exprStmt]) (l := [.exprStmt]) callee argv _ n
+    apply direct (k := [.exprStmt]) (l := [.exprStmt]) (.named callee) argv _ n
     exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
 
 /-- Direct calls consume only the named inputs and, for a declaration,
 the result cell. The guard can skip the call without reading its inputs. -/
 def supported : Stmt → Bool
-  | .decl _ _ (.call (.var _) args) | .expr (.call (.var _) args)
+  | .decl _ _ (.call (.func _) args) | .decl _ _ (.call (.var _) args) | .expr (.call (.var _) args)
   | .ite (.unary .not (.var _)) (.expr (.call (.var _) args)) (.block []) => simple args
   | _ => false
 
@@ -172,6 +202,9 @@ theorem same {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt =
     (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
   unfold supported at ok
   split at ok
+  · exact initializeCall (agree.vars _ (by simp [Stmt.free]))
+      (.inlineFunc (agree.mono fun x hx => by simp [Stmt.free, Expr.free, hx]))
+      (inputs ok fun x hx => agree.vars x (by simp [Stmt.free, Expr.free, hx])) _ n
   · exact declaration (agree.vars _ (by simp [Stmt.free])) (agree.vars _ (by simp [Stmt.free, Expr.free]))
       (inputs ok fun x hx => agree.vars x (by simp [Stmt.free, Expr.free, hx])) _ n
   · unfold Machine.execStmt
