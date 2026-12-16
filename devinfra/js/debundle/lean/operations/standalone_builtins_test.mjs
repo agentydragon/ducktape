@@ -1,45 +1,32 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
+import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 const deployment = { version: 1, profile: "standalone-ecmascript" };
 
 function split(source, units, expected, expectedThrow) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "builtins-"));
-  const input = path.join(root, "entry.mjs");
-  const out = path.join(root, "out");
-  const config = path.join(root, "deployment.json");
-  const log = path.join(root, "move.json");
-  writeFileSync(input, source);
+  const { entry, operation, out } = stageMove(source, units, "tools.mjs");
+  const config = path.join(path.dirname(entry), "deployment.json");
   writeFileSync(config, JSON.stringify(deployment));
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "tools.mjs", units }]));
-  const result = spawnSync(process.env.OPERATIONS, ["--deployment", config, input, log, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, expected ? 0 : 1, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
+  const flags = ["--deployment", config];
   if (!expected) {
-    assert.equal(verdict.status, "rejected");
-    assert.equal(verdict.certificateStartup, undefined);
-    assert.equal(existsSync(out), false);
+    const verdict = strictRefusal([...flags, entry, operation, out]);
     if (expectedThrow !== undefined) {
-      assert.equal(verdict.reference.end, "threw", result.stdout);
+      assert.equal(verdict.reference.end, "threw", JSON.stringify(verdict));
       const observe = "try { await import(process.argv[1]); } catch (value) { console.log(JSON.stringify(value)); }";
-      const actual = execFileSync(process.execPath, ["--input-type=module", "-e", observe, pathToFileURL(input).href]);
+      const actual = execFileSync(process.execPath, ["--input-type=module", "-e", observe, pathToFileURL(entry).href]);
       assert.deepEqual(JSON.parse(actual), expectedThrow);
     }
     return verdict;
   }
-  assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.mode, "certified-startup");
+  const verdict = certifyMove(entry, operation, out, flags);
   assert.deepEqual(verdict.deployment, deployment);
-  assert.equal(verdict.guarantee, "all-outcomes");
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   assert.ok(existsSync(path.join(out, "tools.mjs")));
-  for (const file of [input, path.join(out, "entry.mjs")]) {
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
     const consumer = "const api = await import(process.argv[1]); console.log(JSON.stringify(api.result));";
     const actual = execFileSync(process.execPath, ["--input-type=module", "-e", consumer, pathToFileURL(file).href]);
     assert.deepEqual(JSON.parse(actual), expected);
