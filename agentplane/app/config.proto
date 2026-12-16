@@ -21,7 +21,17 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.sandbox_preset_thread"
     message: "every Sandbox preset names a configured ThreadPreset"
-    expression: "this.sandbox_presets.all(name, this.sandbox_presets[name].thread_preset in this.thread_presets)"
+    expression: "this.sandbox_presets.all(name, this.sandbox_presets[name].thread_preset in this.thread_presets) && this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_shape"
+    message: "set sandbox_preset_list or the deprecated sandbox_presets map, not both"
+    expression: "size(this.sandbox_presets) == 0 || size(this.sandbox_preset_list) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_names"
+    message: "every sandbox_preset_list entry has a unique non-empty name"
+    expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
   };
   // Each caller presents the app SVID or a bearer token file, never both, to the service its TLS block names.
   option (buf.validate.message).cel = {
@@ -90,8 +100,12 @@ message Settings {
   agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
   // App-owned ThreadPreset definitions keyed by stable name.
   map<string, ThreadPreset> thread_presets = 2;
-  // App-owned Sandbox launch-form presets keyed by displayable name. The form lists them by name.
-  map<string, SandboxPreset> sandbox_presets = 3;
+  // CLEANUP(added 2026-12-16): Deprecated shape of sandbox_preset_list; the app lists these by name. Remove it
+  //   (reserve number and name) once the cdk8s producer writes sandbox_preset_list (follow-up to #25139) and that
+  //   release is live in every environment.
+  map<string, SandboxPreset> sandbox_presets = 3 [deprecated = true];
+  // App-owned Sandbox launch-form presets, in the order the form lists them.
+  repeated SandboxPreset sandbox_preset_list = 40;
   // Initial wake and idle suspension values of the new-Sandbox form, whatever the preset.
   NewSandboxDefaults new_sandbox_defaults = 4;
   // The egress proxy's admin endpoint; its host and port serve gRPC.
@@ -231,17 +245,20 @@ message ThreadPreset {
 }
 
 message SandboxPreset {
-  string title = 1 [(buf.validate.field).required = true];
-  string template = 2 [(buf.validate.field).required = true];
+  // Stable, displayable key. Required in sandbox_preset_list; absent in the deprecated map, whose key supplies it
+  // (checked in Go).
+  string name = 1;
+  string title = 2 [(buf.validate.field).required = true];
+  string template = 3 [(buf.validate.field).required = true];
   // PolicySet names every launch is prefilled with.
-  repeated string policy_sets = 3;
+  repeated string policy_sets = 4;
   // Inbox tags every launch is prefilled with.
-  repeated string inbox_tags = 4 [(buf.validate.field).repeated.items.string = {
+  repeated string inbox_tags = 5 [(buf.validate.field).repeated.items.string = {
     min_len: 1
     max_len: 63
   }];
-  string thread_preset = 5 [(buf.validate.field).required = true];
-  string bootstrap = 6 [(buf.validate.field).string.max_len = 65536];
+  string thread_preset = 6 [(buf.validate.field).required = true];
+  string bootstrap = 7 [(buf.validate.field).string.max_len = 65536];
 }
 
 // Initial lifecycle policies the operator may change on the Sandbox creation form.

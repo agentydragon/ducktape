@@ -53,9 +53,9 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 					Instructions: proto.String(""), SetupScript: proto.String(""),
 				},
 			},
-			SandboxPresets: map[string]*appconfig.SandboxPreset{
-				"work": {
-					Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
+			SandboxPresetList: []*appconfig.SandboxPreset{
+				{
+					Name: proto.String("work"), Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
 					ThreadPreset: proto.String("default"),
 				},
 			},

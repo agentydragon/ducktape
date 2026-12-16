@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -41,6 +42,9 @@ func Load() (Config, error) {
 	if err := protosettings.Load(path, &settings); err != nil {
 		return Config{}, fmt.Errorf("app settings: %w", err)
 	}
+	if err := listSandboxPresets(&settings); err != nil {
+		return Config{}, err
+	}
 	models, err := runtimeconfig.ModelCatalogFromConfig(settings.GetModels())
 	if err != nil {
 		return Config{}, fmt.Errorf("models: %w", err)
@@ -51,6 +55,22 @@ func Load() (Config, error) {
 	}
 	c := Config{Settings: &settings, Models: models, OIDC: oidc, DatabaseURL: os.Getenv(databaseURLEnv)}
 	return c, c.validate()
+}
+
+// listSandboxPresets moves the deprecated sandbox_presets map into sandbox_preset_list, by name, so readers see one
+// shape.
+// CLEANUP(added 2026-12-16): Delete with config.proto's sandbox_presets map.
+func listSandboxPresets(settings *appconfig.Settings) error {
+	for _, name := range slices.Sorted(maps.Keys(settings.GetSandboxPresets())) {
+		preset := settings.GetSandboxPresets()[name]
+		if preset.Name != nil {
+			return fmt.Errorf("sandbox_presets[%q].name must be absent: the map key names the preset", name)
+		}
+		preset.Name = &name
+		settings.SandboxPresetList = append(settings.SandboxPresetList, preset)
+	}
+	settings.SandboxPresets = nil
+	return nil
 }
 
 // validate holds the rules config.proto can't state: URL shapes, the presets' references into the catalog's parsed
