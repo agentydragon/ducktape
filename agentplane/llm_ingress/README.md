@@ -46,6 +46,11 @@ attribution:
       source: pod_name
 ```
 
+`attribution.headers` entries set one plain `x-` header per verified claim, for headers LiteLLM reads
+directly. For example, `{key: x-litellm-session-id, source: session_id}` makes the Langfuse exporter report the
+Session on each trace (it writes `session.id` from that header; the JSON and baggage members only become
+`litellm.metadata.*` span attributes). The ingress removes a caller's copy of each configured plain or JSON header, logs a warning naming it, and counts it in `agentplane_llm_ingress_caller_attribution_headers_stripped_total{header}`.
+
 Keys are literal, including dots and case. The ingress removes caller copies of configured
 JSON headers and all caller baggage, then constructs the configured values from its
 authenticated principal. It preserves trace context headers so the request stays linked

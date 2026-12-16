@@ -96,7 +96,23 @@ message Attribution {
   option (buf.validate.message).cel = {
     id: "attribution.output"
     message: "attribution must configure at least one output"
-    expression: "size(this.json_headers) + size(this.baggage) > 0"
+    expression: "size(this.json_headers) + size(this.baggage) + size(this.headers) > 0"
+  };
+  // A plain header is a single `x-` header whose whole value is one claim.
+  option (buf.validate.message).cel = {
+    id: "attribution.header_name"
+    message: "attribution header name is invalid"
+    expression: "this.headers.all(field, field.key.matches('^[Xx]-[!#$%&\\'*+.^_`|~0-9A-Za-z-]*$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.reserved_header_name"
+    message: "attribution has invalid header"
+    expression: "this.headers.all(field, !field.key.matches('(?i)^x-(api-key|litellm-api-key|real-ip|http-method-override|litellm-agent-id|litellm-customer-id|litellm-spend-logs-metadata|forwarded-.*|original-.*)$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_header_names"
+    message: "attribution has duplicate header name"
+    expression: "this.headers.all(field, this.headers.filter(other, other.key.lowerAscii() == field.key.lowerAscii()).size() == 1 && !this.json_headers.exists(json, json.name.lowerAscii() == field.key.lowerAscii()))"
   };
   // An Identity caller has no namespace or service_account claim, so only this field attributes it.
   option (buf.validate.message).cel = {
@@ -107,6 +123,9 @@ message Attribution {
 
   repeated JsonHeader json_headers = 1;
   repeated Field baggage = 2;
+  // Each `key` is an `x-` header name; its value is the claim itself, not a JSON object. LiteLLM reads some of
+  // these directly, such as `x-litellm-session-id`, which the Langfuse exporter reports as the trace's session.
+  repeated Field headers = 3;
 }
 
 message JsonHeader {

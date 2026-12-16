@@ -21,7 +21,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -40,15 +43,17 @@ var (
 type ingressHandler struct {
 	// admission admits every inference request: a workload subject directly, or a configured
 	// central sampler acting for an Identity.
-	admission       auth.Rule
-	transport       *http.Transport
-	roundTripper    http.RoundTripper
-	baseURL         *url.URL
-	key             string
-	attribution     *llmingressconfig.Attribution
-	codex           *codexCatalog
-	logBody         bool
-	logger          *slog.Logger
+	admission    auth.Rule
+	transport    *http.Transport
+	roundTripper http.RoundTripper
+	baseURL      *url.URL
+	key          string
+	attribution  *llmingressconfig.Attribution
+	codex        *codexCatalog
+	logBody      bool
+	logger       *slog.Logger
+	// strippedHeaders counts caller copies of configured attribution headers the ingress removed.
+	strippedHeaders metric.Int64Counter
 	pool            chan struct{}
 	poolWaitTimeout time.Duration
 }
@@ -97,6 +102,13 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 			return nil, err
 		}
 	}
+	strippedHeaders, err := otel.Meter("agentplane/llm_ingress").Int64Counter(
+		"agentplane_llm_ingress_caller_attribution_headers_stripped_total",
+		metric.WithDescription("Caller-sent copies of a configured attribution header, removed before forwarding."),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create stripped-header counter: %w", err)
+	}
 	return &ingressHandler{
 		admission:       admission,
 		transport:       transport,
@@ -107,6 +119,7 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		codex:           codex,
 		logBody:         settings.GetLogLlmRequests(),
 		logger:          logger,
+		strippedHeaders: strippedHeaders,
 		pool:            make(chan struct{}, 100),
 		poolWaitTimeout: 5 * time.Second,
 	}, nil
@@ -270,7 +283,10 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) {
 			out.SetURL(h.baseURL)
-			dropUntrustedRequestHeaders(out.Out.Header, h.attribution)
+			for _, name := range dropUntrustedRequestHeaders(out.Out.Header, h.attribution) {
+				h.logger.Warn("caller sent a header the ingress attributes itself; removed", append(requestLogAttrs(requestID, incoming, caller), "header", name)...)
+				h.strippedHeaders.Add(incoming.Context(), 1, metric.WithAttributes(attribute.String("header", name)))
+			}
 			maps.Copy(out.Out.Header, verified)
 			// A bodyless request has a nil or NoBody Body. Wrapping nil makes the transport's body
 			// probe dereference it on its own goroutine, outside the handler's recovery, and the
@@ -399,8 +415,9 @@ func (b *loggedResponseBody) Close() error {
 }
 
 // dropUntrustedRequestHeaders removes what the caller must not choose. ReverseProxy has already
-// removed hop-by-hop headers and `Connection`-named ones.
-func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingressconfig.Attribution) {
+// removed hop-by-hop headers and `Connection`-named ones. It returns the lowercase names of
+// configured attribution headers the caller sent, which the ingress replaces with its own values.
+func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingressconfig.Attribution) []string {
 	for name := range headers {
 		lower := strings.ToLower(name)
 		_, credential := credentialHeaders[lower]
@@ -410,9 +427,21 @@ func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingresscon
 			delete(headers, name)
 		}
 	}
+	var stripped []string
+	configured := []string{}
 	for _, header := range attribution.GetJsonHeaders() {
-		headers.Del(header.GetName())
+		configured = append(configured, header.GetName())
 	}
+	for _, field := range attribution.GetHeaders() {
+		configured = append(configured, field.GetKey())
+	}
+	for _, name := range configured {
+		if len(headers.Values(name)) > 0 {
+			stripped = append(stripped, strings.ToLower(name))
+		}
+		headers.Del(name)
+	}
+	return stripped
 }
 
 // subjectClaims are the verified claims a caller has. A ServiceAccount caller has no identity
@@ -466,6 +495,11 @@ func verifiedRequestHeaders(
 			return nil, err
 		}
 		forwarded.Set(header.GetName(), string(metadata))
+	}
+	for _, field := range attribution.GetHeaders() {
+		if value, ok := claims[verifiedClaim(field.GetSource())]; ok {
+			forwarded.Set(field.GetKey(), value)
+		}
 	}
 	if fields := attribution.GetBaggage(); len(fields) > 0 {
 		value, err := agentplaneIdentityBaggage(fields, claims)

@@ -1,11 +1,14 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -19,7 +22,10 @@ import (
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/baggage"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 // delegatedHeaders are a central sampler's headers for one inference call it makes for an Identity.
@@ -150,6 +156,7 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 			Fields: []*llmingressconfig.Field{claimField("test.session", verifiedSessionID)},
 		}},
 		Baggage: []*llmingressconfig.Field{claimField("test.baggage.session", verifiedSessionID)},
+		Headers: []*llmingressconfig.Field{claimField("x-test-session", verifiedSessionID)},
 	}
 	const sessionID = "00000000-0000-4000-8000-000000000088"
 	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, sessionID)
@@ -158,6 +165,9 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 	}
 	if got := withSession.Get("x-test-verified"); got != `{"test.session":"`+sessionID+`"}` {
 		t.Fatalf("JSON header = %q", got)
+	}
+	if got := withSession.Get("x-test-session"); got != sessionID {
+		t.Fatalf("plain header = %q", got)
 	}
 	parsed, err := baggage.Parse(withSession.Get("baggage"))
 	if err != nil {
@@ -172,5 +182,67 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 	}
 	if got := withoutSession.Get("x-test-verified"); got != "{}" {
 		t.Fatalf("JSON header without Session = %q", got)
+	}
+	if _, present := withoutSession["X-Test-Session"]; present {
+		t.Fatalf("plain header without Session = %v", withoutSession)
+	}
+	forged := http.Header{"X-Test-Session": {"forged"}, "X-Other": {"kept"}}
+	dropUntrustedRequestHeaders(forged, attribution)
+	if forged.Get("x-test-session") != "" || forged.Get("x-other") != "kept" {
+		t.Fatalf("caller copy of a configured plain header survived: %v", forged)
+	}
+}
+
+// The ingress sets a configured plain header from the Session, and removes, warns about and counts the
+// caller's own copy.
+func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	backend := newFakeLiteLLM(t)
+	const policyNamespace = "test-plain-header-policies"
+	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, policyNamespace, peertls.SessionsURI), testNamespace, "plain-header-owner")
+	identities := identityViewOf(t, policyNamespace)
+	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
+	c := testConfig(backend.URL)
+	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
+	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
+	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)}
+	var logs bytes.Buffer
+	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := serveIngressTestHandler(t, handler)
+	const sessionID = "00000000-0000-4000-8000-000000000099"
+	headers := delegatedHeaders(t, named.Identity, sessionProvenance(sessionID))
+	headers.Set("x-litellm-session-id", "forged")
+	response, _ := request(t, server.client(t, peertls.CentralSamplerURI), http.MethodPost, server.URL+"/v1/responses", `{"model":"test"}`, headers)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", response.StatusCode)
+	}
+	forwarded := backend.snapshotRequests()
+	if len(forwarded) != 1 || forwarded[0].headers.Get("x-litellm-session-id") != sessionID {
+		t.Fatalf("forwarded session header: %v", forwarded)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "header=x-litellm-session-id") {
+		t.Fatalf("no warning naming the header: %s", logs.String())
+	}
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, scope := range collected.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "agentplane_llm_ingress_caller_attribution_headers_stripped_total" {
+				continue
+			}
+			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				total += point.Value
+			}
+		}
+	}
+	if total != 1 {
+		t.Fatalf("stripped-header count = %d, want 1", total)
 	}
 }
