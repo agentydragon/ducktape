@@ -99,7 +99,7 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
 | Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
-| Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
+| Lower public library bundles and check their splits | [Bundle commands](x/experiments/README.md#6-lower-the-ast-into-lean)                  |
 
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
 
@@ -113,8 +113,8 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 
 - [Proof glossary: source IDs, linked schedules and frames](docs/proof_glossary.md)
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
-- [Structural checker commands and Node comparisons](experiments/README.md)
-- [Historical scale measurements](experiments/README.md#5-how-far-does-the-check-scale)
+- [Structural checker commands and Node comparisons](x/experiments/README.md)
+- [Historical scale measurements](x/experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)

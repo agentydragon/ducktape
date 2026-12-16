@@ -10,5 +10,5 @@ Revisit ESMeta as a second runtime check when it can load, link and evaluate
 a closed ES module graph with live imports. At the tested revision,
 `HostLoadImportedModule` was a no-op; [upstream issue #372](https://github.com/es-meta/esmeta/issues/372)
 tracks module support. Successful execution would provide evidence for that
-example. Extending the [CoreJS semantics](../model/README.md) to ESMeta
+example. Extending the [CoreJS semantics](../../model/README.md) to ESMeta
 would also require a checked correspondence between their semantics.
