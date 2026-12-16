@@ -21,6 +21,7 @@ import (
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
@@ -114,7 +115,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
 	sessionDispatcher := s.GetSessionDispatcher()
 	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(), sessionDispatcher.GetTokenFile(),
-		seconds(sessionDispatcher.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
+		durations.DispatcherRequestTimeout(sessionDispatcher), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
 	if err != nil {
 		return err
 	}
@@ -130,7 +131,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		actionDialOptions = append(actionDialOptions,
 			grpc.WithTransportCredentials(credentials.NewClientTLSFromCert(nil, actionEndpoint.tlsServerName)))
 	}
-	actionsConnection, err := bearer.Dial(actionEndpoint.target, actionsSettings.GetTokenFile(), seconds(actionsSettings.GetRequestTimeoutS()),
+	actionsConnection, err := bearer.Dial(actionEndpoint.target, actionsSettings.GetTokenFile(), durations.ActionsRequestTimeout(actionsSettings),
 		peertls.ClientTLSFromConfig(actionsSettings.GetTls()), actionDialOptions...)
 	if err != nil {
 		return err
@@ -172,7 +173,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		Actions:                actionsSource,
 		Sessions:               dispatcher,
 		OperatorReaderServices: s.GetOperatorReaderServices(),
-		RequestTimeout:         seconds(s.GetRequestTimeoutS()),
+		RequestTimeout:         durations.RequestTimeout(s),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: githubSettings}
@@ -188,7 +189,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, time.Duration(githubSettings.GetFreshnessSeconds())*time.Second, publisher)
+		sharedState := githubstate.New(db, runner, durations.Freshness(githubSettings), publisher)
 		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, githubSettings)
 		if err != nil {
 			return err

@@ -8,6 +8,7 @@ package agentplane.notification_service;
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig";
 
@@ -21,6 +22,11 @@ message Settings {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the Notification Service's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/notifications'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
   };
 
   // Workload credential, Identity and destination Sandbox namespace.
@@ -56,14 +62,17 @@ message Settings {
   // Exact service SVIDs admitted to read-only Session diagnostics; they do not assert an agent Identity.
   repeated string operator_reader_services = 9 [(buf.validate.field).repeated.unique = true];
   Quotas quotas = 10;
-  // Bounds a call's backend work and each write to a watch stream.
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 11 [
     default = 15,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  // Bounds a call's backend work and each write to a watch stream.
+  google.protobuf.Duration request_timeout = 17 [(buf.validate.field).duration.gt = {}];
   string host = 12 [
     default = "0.0.0.0",
     (buf.validate.field).string.min_len = 1
@@ -98,19 +107,27 @@ message Actions {
     message: "actions.tls.server_uri must be spiffe://agentplane/actions"
     expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/actions'"
   };
+  option (buf.validate.message).cel = {
+    id: "actions.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
 
   agentplane.net.peertls.ClientTLS tls = 1;
   // An http or https origin; URL rules live in the service's Go validation.
   string url = 2 [(buf.validate.field).required = true];
   // The rotating projected token used when caller SVID TLS is not configured.
   string token_file = 3 [(buf.validate.field).string.min_len = 1];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 4 [
     default = 5,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
 }
 
 message SessionDispatcher {
@@ -124,6 +141,11 @@ message SessionDispatcher {
     message: "session_dispatcher.tls.server_uri must be spiffe://agentplane/session-dispatcher"
     expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
   };
+  option (buf.validate.message).cel = {
+    id: "session_dispatcher.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
 
   agentplane.net.peertls.ClientTLS tls = 1;
   // Session Dispatcher gRPC host:port for queued runner notices.
@@ -131,13 +153,16 @@ message SessionDispatcher {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 3 [
     default = 15,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
   // The rotating projected token used when caller SVID TLS is not configured.
   string token_file = 4 [(buf.validate.field).string.min_len = 1];
 }
@@ -162,52 +187,99 @@ message GitHub {
   option (buf.validate.message).cel = {
     id: "github.app_id"
     message: "GitHub App settings require app_id"
-    expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms))"
+    expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms) || has(this.request_timeout) || has(this.freshness) || has(this.pr_repair_interval) || has(this.webhook_queue_wait) || has(this.webhook_timeout))"
   };
   option (buf.validate.message).cel = {
     id: "github.fact_retention"
-    message: "fact_retention_hours and retain_facts_indefinitely are mutually exclusive"
-    expression: "!(this.retain_facts_indefinitely && has(this.fact_retention_hours))"
+    message: "fact_retention and retain_facts_indefinitely are mutually exclusive"
+    expression: "!(this.retain_facts_indefinitely && (has(this.fact_retention) || has(this.fact_retention_hours)))"
   };
   option (buf.validate.message).cel = {
     id: "github.raw_body_retention"
-    message: "raw_body_retention_hours and retain_raw_bodies_indefinitely are mutually exclusive"
-    expression: "!(this.retain_raw_bodies_indefinitely && has(this.raw_body_retention_hours))"
+    message: "raw_body_retention and retain_raw_bodies_indefinitely are mutually exclusive"
+    expression: "!(this.retain_raw_bodies_indefinitely && (has(this.raw_body_retention) || has(this.raw_body_retention_hours)))"
   };
   option (buf.validate.message).cel = {
     id: "github.raw_bodies_within_facts"
     message: "raw body retention cannot exceed fact retention"
-    expression: "this.retain_facts_indefinitely || !this.retain_raw_bodies_indefinitely && this.raw_body_retention_hours <= this.fact_retention_hours"
+    expression: "this.retain_facts_indefinitely || !this.retain_raw_bodies_indefinitely && (has(this.raw_body_retention) ? this.raw_body_retention : duration(string(this.raw_body_retention_hours) + 'h')) <= (has(this.fact_retention) ? this.fact_retention : duration(string(this.fact_retention_hours) + 'h'))"
   };
   option (buf.validate.message).cel = {
     id: "github.pr_repair_interval"
-    message: "pr_repair_interval_seconds must be at least freshness_seconds"
-    expression: "!has(this.pr_repair_interval_seconds) || this.pr_repair_interval_seconds >= this.freshness_seconds"
+    message: "pr_repair_interval must be at least freshness"
+    expression: "!(has(this.pr_repair_interval) || has(this.pr_repair_interval_seconds)) || (has(this.pr_repair_interval) ? this.pr_repair_interval : duration(string(this.pr_repair_interval_seconds) + 's')) >= (has(this.freshness) ? this.freshness : duration(string(this.freshness_seconds) + 's'))"
   };
   option (buf.validate.message).cel = {
     id: "github.webhook_deadlines"
-    message: "webhook_queue_wait_ms must leave time for ingestion"
-    expression: "this.webhook_queue_wait_ms < this.webhook_timeout_ms"
+    message: "webhook_queue_wait must leave time for ingestion"
+    expression: "(has(this.webhook_queue_wait) ? this.webhook_queue_wait : duration(string(this.webhook_queue_wait_ms) + 'ms')) < (has(this.webhook_timeout) ? this.webhook_timeout : duration(string(this.webhook_timeout_ms) + 'ms'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.fact_retention.one_form"
+    message: "set fact_retention or fact_retention_hours, not both"
+    expression: "!(has(this.fact_retention) && has(this.fact_retention_hours))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.raw_body_retention.one_form"
+    message: "set raw_body_retention or raw_body_retention_hours, not both"
+    expression: "!(has(this.raw_body_retention) && has(this.raw_body_retention_hours))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.freshness.one_form"
+    message: "set freshness or freshness_seconds, not both"
+    expression: "!(has(this.freshness) && has(this.freshness_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.pr_repair_interval.one_form"
+    message: "set pr_repair_interval or pr_repair_interval_seconds, not both"
+    expression: "!(has(this.pr_repair_interval) && has(this.pr_repair_interval_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.webhook_queue_wait.one_form"
+    message: "set webhook_queue_wait or webhook_queue_wait_ms, not both"
+    expression: "!(has(this.webhook_queue_wait) && has(this.webhook_queue_wait_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.webhook_timeout.one_form"
+    message: "set webhook_timeout or webhook_timeout_ms, not both"
+    expression: "!(has(this.webhook_timeout) && has(this.webhook_timeout_ms))"
   };
 
-  // Hours to retain GitHub delivery facts (including IDs, digests and subject links) and generated mergeability
-  // transitions. This bounds replay and deduplication. Raw webhook bodies and inbox payloads have separate lifetimes.
+  // Deprecated: use fact_retention. CLEANUP(added 2026-12-16): remove after producers write fact_retention (contract PRs).
   int32 fact_retention_hours = 1 [
     default = 168,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 87600
     }
   ];
-  // Hours to retain raw GitHub webhook bodies; zero stores no new body and expires existing bodies on the next
-  // maintenance pass.
+  // How long to retain GitHub delivery facts (including IDs, digests and subject links) and generated mergeability
+  // transitions. This bounds replay and deduplication. Raw webhook bodies and inbox payloads have separate lifetimes.
+  google.protobuf.Duration fact_retention = 20 [(buf.validate.field).duration = {
+    gte: {seconds: 3600}
+    lte: {seconds: 315360000}
+  }];
+  // Deprecated: use raw_body_retention. CLEANUP(added 2026-12-16): remove after producers write raw_body_retention (contract PRs).
   int32 raw_body_retention_hours = 2 [
     default = 72,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 0
       lte: 87600
     }
   ];
+  // How long to retain raw GitHub webhook bodies; zero stores no new body and expires existing bodies on the next
+  // maintenance pass.
+  google.protobuf.Duration raw_body_retention = 21 [(buf.validate.field).duration = {
+    gte: {}
+    lte: {seconds: 315360000}
+  }];
   bool async_receipts = 3;
   string wake_mode = 4 [
     default = "app",
@@ -222,29 +294,46 @@ message GitHub {
   // Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix (GitHub
   // Enterprise's /api/v3).
   string api_url = 5 [default = "https://api.github.com"];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 6 [
     default = 5,
+    deprecated = true,
     (buf.validate.field).double = {
       gt: 0
       finite: true
     }
   ];
+  google.protobuf.Duration request_timeout = 22 [(buf.validate.field).duration.gt = {}];
   // The X-GitHub-Api-Version date, YYYY-MM-DD. YAML needs it quoted, or it reads as a timestamp.
   string api_version = 7 [default = "2022-11-28"];
   // Public numeric GitHub App ID; not a secret.
   int32 app_id = 8 [(buf.validate.field).int32.gt = 0];
-  // Maximum age of shared GitHub access validation and subject repair, in seconds.
+  // Deprecated: use freshness. CLEANUP(added 2026-12-16): remove after producers write freshness (contract PRs).
   int32 freshness_seconds = 9 [
     default = 600,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 60
       lte: 3600
     }
   ];
-  // Base interval between periodic PR repairs, before adding up to 20% jitter. Absent means freshness_seconds.
-  int32 pr_repair_interval_seconds = 10 [(buf.validate.field).int32 = {
-    gte: 60
-    lte: 86400
+  // Maximum age of shared GitHub access validation and subject repair.
+  google.protobuf.Duration freshness = 23 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 3600}
+  }];
+  // Deprecated: use pr_repair_interval. CLEANUP(added 2026-12-16): remove after producers write pr_repair_interval (contract PRs).
+  int32 pr_repair_interval_seconds = 10 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 60
+      lte: 86400
+    }
+  ];
+  // Base interval between periodic PR repairs, before adding up to 20% jitter. Absent means freshness.
+  google.protobuf.Duration pr_repair_interval = 24 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 86400}
   }];
   // Sustained HTTP requests per hour per installation for PR reconciliation.
   int32 pr_api_requests_per_hour = 11 [
@@ -283,23 +372,35 @@ message GitHub {
     gte: 0
     lte: 1024
   }];
+  // Deprecated: use webhook_queue_wait. CLEANUP(added 2026-12-16): remove after producers write webhook_queue_wait (contract PRs).
   int32 webhook_queue_wait_ms = 16 [
     default = 250,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 10000
     }
   ];
-  // Includes admission, body read and commit.
+  google.protobuf.Duration webhook_queue_wait = 25 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 10}
+  }];
+  // Deprecated: use webhook_timeout. CLEANUP(added 2026-12-16): remove after producers write webhook_timeout (contract PRs).
   int32 webhook_timeout_ms = 17 [
     default = 10000,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 60000
     }
   ];
-  // Keep delivery facts and mergeability transitions forever; replaces fact_retention_hours.
+  // Includes admission, body read and commit.
+  google.protobuf.Duration webhook_timeout = 26 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 60}
+  }];
+  // Keep delivery facts and mergeability transitions forever; replaces fact_retention.
   bool retain_facts_indefinitely = 18;
-  // Keep raw webhook bodies forever; replaces raw_body_retention_hours and requires retain_facts_indefinitely.
+  // Keep raw webhook bodies forever; replaces raw_body_retention and requires retain_facts_indefinitely.
   bool retain_raw_bodies_indefinitely = 19;
 }

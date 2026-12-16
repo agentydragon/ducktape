@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"net/url"
 	"os"
@@ -152,9 +151,4 @@ func actionsEndpoint(raw string) (actionGRPCEndpoint, error) {
 		endpoint.tlsServerName = parsed.Hostname()
 	}
 	return endpoint, nil
-}
-
-// seconds saturates a huge setting instead of overflowing time.Duration.
-func seconds(value float64) time.Duration {
-	return time.Duration(min(value, math.MaxInt32) * float64(time.Second))
 }

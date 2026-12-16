@@ -17,6 +17,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
@@ -71,12 +72,12 @@ func New(settings *notificationconfig.GitHub, secret string, database *fanout.Co
 		appID:           int64(settings.GetAppId()),
 		secret:          []byte(secret),
 		maxBodyBytes:    int64(settings.GetMaxBodyBytes()),
-		discardPayloads: !settings.GetRetainRawBodiesIndefinitely() && settings.GetRawBodyRetentionHours() == 0,
+		discardPayloads: !settings.GetRetainRawBodiesIndefinitely() && durations.RawBodyRetention(settings) == 0,
 		slots:           make(chan struct{}, settings.GetWebhookConcurrency()),
 		waiting:         make(chan struct{}, settings.GetWebhookQueueSize()),
-		queueWait:       time.Duration(settings.GetWebhookQueueWaitMs()) * time.Millisecond,
+		queueWait:       durations.WebhookQueueWait(settings),
 		database:        database,
-		bound:           time.Duration(settings.GetWebhookTimeoutMs()) * time.Millisecond,
+		bound:           durations.WebhookTimeout(settings),
 	}
 }
 
