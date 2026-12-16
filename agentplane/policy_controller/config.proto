@@ -1,0 +1,177 @@
+// The Policy Controller's settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.policy_controller;
+
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.service_client_trust"
+    message: "PolicyService service allowlists require grpc_tls.client_ca_file"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owners) + size(this.workload_reader_namespaces) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.kubernetes_mode"
+    message: "Kubernetes mode requires subject_namespaces, accounts_namespace and environment_service"
+    expression: "!this.kubernetes_enabled || size(this.subject_namespaces) > 0 && has(this.accounts_namespace) && has(this.environment_service)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.kubernetes_settings"
+    message: "Kubernetes settings require kubernetes_enabled"
+    expression: "this.kubernetes_enabled || size(this.subject_namespaces) == 0 && !has(this.accounts_namespace) && !has(this.workload_issuer) && size(this.workload_namespaces) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.workload_issuance"
+    message: "workload_issuer and workload_namespaces are set together"
+    expression: "has(this.workload_issuer) == (size(this.workload_namespaces) > 0)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.workload_writer_scope"
+    message: "workload writer scopes require issuer namespaces"
+    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.workload_namespaces)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.distinct_listeners"
+    message: "grpc_tls.listen must differ from metrics and health listeners"
+    expression: "this.grpc_tls.listen != this.metrics_bind_address && this.grpc_tls.listen != this.health_probe_bind_address"
+  };
+
+  // Run Kubernetes reconciliation and live target reads.
+  bool kubernetes_enabled = 1 [default = true];
+  // Policy catalog namespace returned by the API.
+  string policy_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
+  // Namespaces whose ServiceAccounts a PolicyBinding may bind.
+  repeated string subject_namespaces = 3 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
+  }];
+  // Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.
+  string accounts_namespace = 4 [(buf.validate.field).string = {
+    max_len: 63
+    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  }];
+  // Where Prometheus metrics are served; "0" disables them.
+  string metrics_bind_address = 5 [
+    default = ":8080",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Where /healthz and /readyz are served: a TCP address, or "fd:N" for an inherited listener.
+  string health_probe_bind_address = 6 [
+    default = ":8081",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Server-authenticated TLS listener for PolicyService.
+  agentplane.net.peertls.ServerTLSListener grpc_tls = 7 [(buf.validate.field).required = true];
+  // Exact service SPIFFE IDs allowed to read all policy resources.
+  repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.
+  repeated string writer_services = 9 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.
+  repeated string policy_manager_services = 10 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns. A claim's owner
+  // kind is derived from the caller's entry, never from a request.
+  map<string, string> claim_owners = 11 [(buf.validate.field).map.values.string = {
+    in: [
+      "sandbox",
+      "session",
+      "connection"
+    ]
+  }];
+  // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. A ListValue keeps the
+  // file's `caller: [namespace, ...]` shape, which a map of a wrapper message would nest one level deeper. The Policy
+  // Controller checks the scopes at startup: protovalidate-py's CEL misreads ListValue items.
+  map<string, google.protobuf.ListValue> workload_reader_namespaces = 12;
+  WorkloadWriterNamespaces workload_writer_namespaces = 13;
+  // cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.
+  string workload_issuer = 14 [(buf.validate.field).string.min_len = 1];
+  // Namespaces whose workload registrations this controller issues; empty issues none.
+  repeated string workload_namespaces = 15 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
+  }];
+  // EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, and
+  // Kubernetes mode's owner checks; required in Kubernetes mode. Without it the Sandbox checks fail Unavailable.
+  EnvironmentServicePeer environment_service = 16;
+  // Upper bound of the Policy Controller's database connection pool.
+  int32 database_max_connections = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+  // How often to sweep policies for expiry and, in Kubernetes mode, check their owners.
+  int32 binding_sweep_interval_seconds = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 3600
+    }
+  ];
+
+  // Retired; a file still carrying them gets the unknown-key warning.
+  reserved identity_store, workload_reader_services;
+}
+
+message WorkloadWriterNamespaces {
+  // Namespaces the Sandbox Controller may manage workload registrations in.
+  repeated string sandbox_controller = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+  // Namespaces in which Actions may manage Action-box registrations.
+  repeated string actions = 2 [(buf.validate.field).repeated.unique = true];
+  // Namespaces in which the Crossplane provider may manage standing registrations.
+  repeated string standing = 3 [(buf.validate.field).repeated.unique = true];
+}
+
+// EnvironmentService over mutual TLS with the Policy Controller's SVID.
+message EnvironmentServicePeer {
+  option (buf.validate.message).cel = {
+    id: "environment_service.server_uri"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.caller_svid"
+    message: "environment_service.tls.client_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/policy-controller'"
+  };
+
+  // Environments gRPC host:port for EnvironmentService.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  double request_timeout_s = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Verify the Environments SVID and present the Policy Controller SVID.
+  agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+}

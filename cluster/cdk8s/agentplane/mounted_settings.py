@@ -9,7 +9,9 @@ from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.environments.settings import Settings as EnvironmentSettings
 from agentplane.history_service.settings import Settings as HistorySettings
 from agentplane.notification_service.settings import Settings as NotificationSettings
-from agentplane.policy_controller.settings import Settings as PolicySettings
+
+# Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
 from agentplane.sampler.settings import Settings as SamplerSettings
 from agentplane.session_dispatcher.settings import Settings as SessionSettings
 
@@ -58,7 +60,7 @@ def notifications(docs: Sequence[Document]) -> Document:
 
 
 def policy_controller(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "policy-controller", "policy-controller", PolicySettings.config_file_env)
+    return mounted_config_yaml(docs, "policy-controller", "policy-controller", POLICY_CONTROLLER_CONFIG_FILE_ENV)
 
 
 def sessions(docs: Sequence[Document]) -> Document:

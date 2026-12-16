@@ -54,9 +54,9 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.KubernetesEnabled || c.PolicyNamespace != "policies" || !slices.Equal(c.SubjectNamespaces, []string{"agents", "tools"}) || c.AccountsNamespace != "accounts" ||
-		c.MetricsBindAddress != ":9090" || c.HealthProbeBindAddress != ":9091" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":9092" {
-		t.Fatalf("settings were not read: %+v", c)
+	if s := c.settings; !s.GetKubernetesEnabled() || s.GetPolicyNamespace() != "policies" || !slices.Equal(s.GetSubjectNamespaces(), []string{"agents", "tools"}) || s.GetAccountsNamespace() != "accounts" ||
+		s.GetMetricsBindAddress() != ":9090" || s.GetHealthProbeBindAddress() != ":9091" || s.GetGrpcTls().GetListen() != ":9092" {
+		t.Fatalf("settings were not read: %v", s)
 	}
 }
 
@@ -83,8 +83,8 @@ func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *t
 			if (err == nil) != test.ok {
 				t.Fatalf("loadConfig() error = %v, want accepted %t", err, test.ok)
 			}
-			if test.ok && (c.EnvironmentService == nil || c.EnvironmentService.Target != "environments.test.invalid:8082") {
-				t.Fatalf("environment_service = %+v", c.EnvironmentService)
+			if test.ok && c.settings.GetEnvironmentService().GetTarget() != "environments.test.invalid:8082" {
+				t.Fatalf("environment_service = %v", c.settings.GetEnvironmentService())
 			}
 		})
 	}
@@ -96,8 +96,8 @@ func TestNonGRPCBindAddressesDefaultWhenOmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.MetricsBindAddress != ":8080" || c.HealthProbeBindAddress != ":8081" || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":8083" {
-		t.Fatalf("defaults were lost: %+v", c)
+	if s := c.settings; s.GetMetricsBindAddress() != ":8080" || s.GetHealthProbeBindAddress() != ":8081" || s.GetGrpcTls().GetListen() != ":8083" {
+		t.Fatalf("defaults were lost: %v", s)
 	}
 }
 
@@ -115,8 +115,8 @@ func TestRequiredGRPCTLSListenerUsesAbsoluteFiles(t *testing.T) {
 	}
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.GRPCTLS == nil || c.GRPCTLS.Listen != ":8083" {
-		t.Fatalf("TLS listener settings = %+v, error %v", c.GRPCTLS, err)
+	if err != nil || c.settings.GetGrpcTls().GetListen() != ":8083" {
+		t.Fatalf("TLS listener settings = %v, error %v", c.settings.GetGrpcTls(), err)
 	}
 
 	for name, tlsSettings := range map[string]map[string]any{
@@ -161,8 +161,8 @@ func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
 	}
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.GRPCTLS == nil || c.GRPCTLS.ClientCAFile != "/run/client-ca/ca.crt" {
-		t.Fatalf("service caller settings = %+v, error %v", c, err)
+	if err != nil || c.settings.GetGrpcTls().GetClientCaFile() != "/run/client-ca/ca.crt" {
+		t.Fatalf("service caller settings = %v, error %v", c.settings, err)
 	}
 
 	settings["reader_services"] = []string{"spiffe://agentplane/agents/worker"}
@@ -176,28 +176,29 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
 	for _, tc := range []struct {
 		name, caller  string
-		namespaces    []string
+		namespaces    []any
 		trust, accept bool
 	}{
-		{"valid scope", scopedCaller, []string{"agents"}, true, true},
-		{"missing client CA", scopedCaller, []string{"agents"}, false, false},
-		{"empty scope", scopedCaller, nil, true, false},
-		{"unknown namespace", scopedCaller, []string{"other"}, true, false},
-		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []string{"agents"}, true, false},
+		{"valid scope", scopedCaller, []any{"agents"}, true, true},
+		{"missing client CA", scopedCaller, []any{"agents"}, false, false},
+		{"empty scope", scopedCaller, []any{}, true, false},
+		{"unknown namespace", scopedCaller, []any{"other"}, true, false},
+		{"non-string namespace", scopedCaller, []any{7}, true, false},
+		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []any{"agents"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := requiredSettings()
 			settings["workload_issuer"] = "test-issuer"
 			settings["workload_namespaces"] = []string{"agents", "tools"}
-			settings["workload_reader_namespaces"] = map[string][]string{tc.caller: tc.namespaces}
+			settings["workload_reader_namespaces"] = map[string][]any{tc.caller: tc.namespaces}
 			if tc.trust {
 				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if tc.accept {
-				if err != nil || !slices.Equal(c.WorkloadReaderNamespaces[tc.caller], tc.namespaces) {
-					t.Fatalf("scoped readers = %v, %v", c.WorkloadReaderNamespaces, err)
+				if err != nil || !slices.Equal(c.workloadReaderNamespaces()[tc.caller], []string{"agents"}) {
+					t.Fatalf("scoped readers = %v, %v", c.workloadReaderNamespaces(), err)
 				}
 			} else if err == nil {
 				t.Fatal("accepted an invalid workload reader scope")
@@ -289,8 +290,8 @@ func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.WorkloadIssuer != "test-workload-issuer" || !slices.Equal(c.WorkloadNamespaces, []string{"agents", "tools"}) {
-		t.Fatalf("workload issuance settings were not read: %+v", c)
+	if c.settings.GetWorkloadIssuer() != "test-workload-issuer" || !slices.Equal(c.settings.GetWorkloadNamespaces(), []string{"agents", "tools"}) {
+		t.Fatalf("workload issuance settings were not read: %v", c.settings)
 	}
 }
 
@@ -323,6 +324,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 func TestSettingsIgnoreAdditions(t *testing.T) {
 	settings := requiredSettings()
 	settings["unknown"] = "value"
+	settings["identity_store"] = "database"
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err != nil {
 		t.Fatal(err)
@@ -330,7 +332,7 @@ func TestSettingsIgnoreAdditions(t *testing.T) {
 }
 
 func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
-	for _, connections := range []int{0, -1, maxDatabaseConnections + 1} {
+	for _, connections := range []int{0, -1, 101} {
 		settings := requiredSettings()
 		settings["database_max_connections"] = connections
 		writeSettings(t, settings)
@@ -345,13 +347,13 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 	}
 	writeSettings(t, requiredSettings())
 	c, err := loadConfig()
-	if err != nil || c.DatabaseURL == "" || c.DatabaseMaxConnections != 8 {
-		t.Fatalf("database settings = %+v, error %v", c, err)
+	if err != nil || c.databaseURL == "" || c.settings.GetDatabaseMaxConnections() != 8 {
+		t.Fatalf("database settings = %v, error %v", c.settings, err)
 	}
 }
 
 func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
-	for _, seconds := range []int{0, -1, maxBindingSweepIntervalSeconds + 1} {
+	for _, seconds := range []int{0, -1, 3601} {
 		settings := requiredSettings()
 		settings["binding_sweep_interval_seconds"] = seconds
 		writeSettings(t, settings)
@@ -375,8 +377,8 @@ func TestAPIOnlySettings(t *testing.T) {
 	// Without EnvironmentService its Sandbox checks fail.
 	delete(settings, "environment_service")
 	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || c.KubernetesEnabled {
-		t.Fatalf("API-only settings = %+v, error %v", c, err)
+	if c, err := loadConfig(); err != nil || c.settings.GetKubernetesEnabled() {
+		t.Fatalf("API-only settings = %v, error %v", c.settings, err)
 	}
 	for setting, value := range map[string]any{
 		"subject_namespaces":  []string{"agents"},
@@ -393,6 +395,34 @@ func TestAPIOnlySettings(t *testing.T) {
 			writeSettings(t, withKubernetesSetting)
 			if _, err := loadConfig(); err == nil {
 				t.Fatalf("accepted %s with Kubernetes disabled", setting)
+			}
+		})
+	}
+}
+
+func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
+	for name, test := range map[string]struct {
+		writers map[string]any
+		ok      bool
+	}{
+		"inside":             {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"tools"}}, true},
+		"actions outside":    {map[string]any{"sandbox_controller": []string{"agents"}, "actions": []string{"other"}}, false},
+		"standing outside":   {map[string]any{"sandbox_controller": []string{"agents"}, "standing": []string{"other"}}, false},
+		"no Sandbox writers": {map[string]any{"actions": []string{"agents"}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			settings["workload_issuer"] = "test-issuer"
+			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings["workload_writer_namespaces"] = test.writers
+			settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+			writeSettings(t, settings)
+			c, err := loadConfig()
+			if (err == nil) != test.ok {
+				t.Fatalf("loadConfig() error = %v, want accepted %t", err, test.ok)
+			}
+			if test.ok && !slices.Equal(c.workloadWriterNamespaces().Standing, []string{"tools"}) {
+				t.Fatalf("workload writers = %+v", c.workloadWriterNamespaces())
 			}
 		})
 	}
