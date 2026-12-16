@@ -150,8 +150,8 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
         assert inbox.mailbox.session_id == str(recipient_agent.thread_id), inbox.mailbox
         entry = one(entry for entry in inbox.entries if entry.message.message_id == sent.message.message_id)
         message = entry.message
-        assert message.sender_sandbox == sender.name, entry
-        assert message.sender_sandbox_uid == str(sender.uid), entry
+        assert message.sender_environment_name == sender.name, entry
+        assert message.sender_environment_uid == str(sender.uid), entry
         assert message.sender.name == sender.identity_name, entry
         assert message.sender.uid == sender_identity_uid, entry
         assert message.body == BODY, entry

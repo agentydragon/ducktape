@@ -262,8 +262,7 @@ export class LocalCommands {
     const raw = localStorage.getItem(key);
     if (
       receipt.commandId !== id ||
-      !receipt.sandbox ||
-      !receipt.sandboxUid ||
+      !receipt.environmentUid ||
       receipt.sessionId !== this.threadId ||
       !receipt.command ||
       receipt.command.commandId !== id ||
@@ -294,8 +293,7 @@ export class LocalCommands {
     if (
       !existing.attempted ||
       !sameCommand(existing.command, receipt.command) ||
-      (existing.dispatch?.sandboxUid &&
-        (existing.dispatch.sandboxUid !== receipt.sandboxUid || existing.dispatch.sandbox !== receipt.sandbox))
+      (existing.dispatch?.environmentUid && existing.dispatch.environmentUid !== receipt.environmentUid)
     )
       return false;
     if (!this.acknowledgeDispatch(existing.command, receipt)) return false;
@@ -338,10 +336,8 @@ export class LocalCommands {
     const record = parseRecord(stored);
     const existing = decode(record);
     if (!sameCommand(existing.command, command)) throw new Error("Local command payload changed");
-    const hasSandbox = normalizedDispatch.sandbox !== "";
-    const hasSandboxUid = normalizedDispatch.sandboxUid !== "";
-    if (normalizedDispatch.sessionId !== this.threadId || hasSandbox !== hasSandboxUid) {
-      throw new Error("Dispatcher receipt has a different Sandbox destination");
+    if (normalizedDispatch.sessionId !== this.threadId) {
+      throw new Error("Dispatcher receipt has a different Session");
     }
     const previousUpdate = existing.dispatch?.updatedAt;
     const nextUpdate = normalizedDispatch.updatedAt;
