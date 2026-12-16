@@ -197,7 +197,7 @@
     "agentplane-action-service": {
       "target": "//agentplane/action_service:service_image",
       "test": "//agentplane/action_service/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-central-sampler": {
       "target": "//agentplane/sampler/cmd:service_image",

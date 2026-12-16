@@ -27,7 +27,7 @@ images:
     newTag: devel-20261216053851-cd85f58 # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
     newTag: devel-20261216053717-cd85f58 # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-action-service
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service
     newTag: devel-20261216054001-cd85f58 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service
     newTag: devel-20261216053911-cd85f58 # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
