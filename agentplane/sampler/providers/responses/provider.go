@@ -284,10 +284,22 @@ func responseFailureError(event Event, evidence map[string]any) error {
 	message := responseFailureMessage(event)
 	if code == "request_timeout" || code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
 		message == "Our servers are currently overloaded. Please try again later." ||
-		message == "Selected model is at capacity. Please try a different model." {
+		message == "Selected model is at capacity. Please try a different model." ||
+		requestBlocked(code, message) {
 		return &protocol.ProviderTransientError{Cause: errors.New(message)}
 	}
 	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
+}
+
+// The ChatGPT subscription route can fail a stream with a bare "Request blocked." before any
+// output. The block is not tied to the request content. On 2026-12-16 it ended three staging
+// Sessions within about 45 minutes on gpt-6.3-astra: 9fd3b9e0-c338-4b76-8f0f-64e440a45106,
+// 1f62672c-88a6-4af5-8dc0-3f78a4f416e2 (intent b575f7a6-5bcc-4e8c-a56b-8143cc6b435a, response
+// resp_pbjPcNco…) and ff2ea48a-5ae4-4c94-85e6-e4f544d15366. The rebuilt b575f7a6 request,
+// resent through LiteLLM with the same key and headers, completed 3 of 3 times. Other
+// invalid_request_error failures stay permanent.
+func requestBlocked(code, message string) bool {
+	return code == "invalid_request_error" && message == "Request blocked. (invalid_request_error)"
 }
 
 // Only read diagnostic fields from the terminal event. Other fields can contain the request,
