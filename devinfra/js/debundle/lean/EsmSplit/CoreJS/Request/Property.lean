@@ -402,17 +402,20 @@ theorem reachFrame_hasProp {r R cells A} (away : Away r R A) (root : A (.obj obj
     | str text => exact reachFrame_observeHostIn r R cells A name text
     | _ => exact reachFrame_hasHostSymbol away root name _
 
+theorem reachFrame_checkOwnDataMethod {r R cells A} (away : Away r R A)
+    {proto : Addr} (root : A (.obj proto)) (key : PropertyKey) (expected : Addr) (why : String) :
+    ReachFrame G r R cells A (fun _ => True) (checkOwnDataMethod proto key expected why : M W Unit) := by
+  unfold checkOwnDataMethod
+  apply (reachFrame_getNonProxyObj away root).bind
+  intro obj _
+  split
+  · split <;> first | exact reachFrame_pure r R cells A _ trivial | exact reachFrame_unknown r R cells A _ _
+  · exact reachFrame_unknown r R cells A _ _
+
 theorem reachFrame_checkArrayIteratorNext {r R cells A} (away : Away r R A)
     (root : A (.obj arrayIteratorProto)) :
     ReachFrame G r R cells A (fun _ => True) (checkArrayIteratorNext : M W Unit) := by
-  unfold checkArrayIteratorNext
-  refine (reachFrame_getNonProxyObj away root).bind fun obj _ => ?_
-  split
-  · split <;>
-      first
-      | exact reachFrame_pure r R cells A () trivial
-      | exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_unknown r R cells A _ _
+  exact reachFrame_checkOwnDataMethod away root _ _ _
 
 theorem reachFrame_readDenseArrayWith_result {r R cells A α} (away : Away r R A) {P : α → Prop}
     (root : A (.obj arrayIteratorProto)) (read : Val → M W α) (bound : Nat) (why : String)

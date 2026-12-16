@@ -5,6 +5,26 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: distinguish iterator receivers from results
+
+With `Object.prototype[Symbol.iterator] = [].values`, spreading `1`
+succeeds and produces an empty array. [Array.prototype.values](https://tc39.es/ecma262/#sec-array.prototype.values)
+applies `ToObject` to its receiver. The evaluator used to require an
+object as it does for the iterator result. This invented a catchable
+TypeError and [certified a normal exit](https://app.buildbuddy.io/invocation/c3bd16eb-cb56-4b50-ab7d-0354d43acb29)
+when the real program threw after a successful spread.
+[Saved calls and implicit iteration](https://github.com/agentydragon/ducktape/pull/25206)
+now share the receiver check. Unmodeled boxing stops certification.
+
+Before skipping a method call, check its live identity. Array iteration,
+string snapshots and `super(...arguments)` share
+[`checkOwnDataMethod`](../EsmSplit/CoreJS/Runtime/Object/Properties.lean).
+The [frame proof](../EsmSplit/CoreJS/Request/Property.lean) applies to
+any reachable prototype, property key and expected method. The
+[forwarding control](https://app.buildbuddy.io/invocation/54652328-6a04-4017-bc87-b7cf10497297)
+passes 42 to the base constructor. When a replacement `next` throws,
+the shortcut must stop before forwarding the arguments.
+
 ## 2026-12-16: consuming an iterable without callbacks
 
 The [yaml trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)

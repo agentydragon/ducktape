@@ -30,6 +30,24 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("super(...arguments) checks the live array iterator next method", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    class Base { constructor(value) { this.value = value; } }
+    class Child extends Base { constructor() { super(...arguments); } }
+    if (new Child(42).value !== 42) throw "lost argument";`;
+  runInNewContext(body);
+  run(exact + body, { flags, status: 0 });
+
+  const changed = `Object.getPrototypeOf([].values()).next = () => { throw "changed"; };` + body;
+  assert.throws(
+    () => runInNewContext(changed),
+    (error) => error === "changed"
+  );
+  const refused = run(exact + changed, { flags, status: 1 });
+  assert.equal(refused.reference.reason, "arguments spread uses a modified array iterator");
+});
+
 test("inherited Array.prototype.values boxes a primitive receiver", () => {
   const body = `
     Object.prototype[Symbol.iterator] = [].values;

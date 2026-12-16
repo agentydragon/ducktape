@@ -715,16 +715,6 @@ private theorem reachFrame_guardCollectionInput {r R cells A α} (away : Away r 
     split <;> dsimp only <;> try exact reachFrame_unknown r R cells A _ _
     split <;> first | exact framed | exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_checkIteratorMethod {r R cells A} (away : Away r R A)
-    {proto : Addr} (root : A (.obj proto)) (key : PropertyKey) (expected : Addr) :
-    ReachFrame G r R cells A (fun _ => True) (checkIteratorMethod proto key expected : M W Unit) := by
-  unfold checkIteratorMethod
-  apply (reachFrame_getNonProxyObj away root).bind
-  intro obj _
-  split
-  · split <;> first | exact reachFrame_pure r R cells A _ trivial | exact reachFrame_unknown r R cells A _ _
-  · exact reachFrame_unknown r R cells A _ _
-
 private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R A)
     (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
     (setRoot : A (.obj (collectionProto .set))) (iteratorRoot : A (.obj arrayIteratorProto))
@@ -740,9 +730,9 @@ private theorem reachFrame_constructPrimitiveSet {r R cells A} (away : Away r R 
     split
     · unfold readStringIterator
       refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A _ trivial
-      apply (reachFrame_checkIteratorMethod away (intrinsic _) _ _).bind
+      apply (reachFrame_checkOwnDataMethod away (intrinsic _) _ _ _).bind
       intro _ _
-      apply (reachFrame_checkIteratorMethod away (intrinsic _) _ _).bind
+      apply (reachFrame_checkOwnDataMethod away (intrinsic _) _ _ _).bind
       exact fun _ _ => reachFrame_pure r R cells A _ trivial
     · exact reachFrame_readDenseArray away iteratorRoot _ _ _ iterable safe
   · refine (allocate _ ?_).bind ?_
@@ -1138,14 +1128,9 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
                 · exact evalArgsFrame env no he
                 · exact evalArgsFrame env yes he
             | forward =>
-              apply (reachFrame_getNonProxyObj away iteratorRoot).bind
-              intro proto _
-              split
-              · split <;>
-                  first
-                  | exact reachFrame_pure r R cells A args safeArgs
-                  | exact reachFrame_unknown r R cells A _ _
-              · exact reachFrame_unknown r R cells A _ _
+              unfold evalSuperArguments forwardFreshArguments
+              apply (reachFrame_checkOwnDataMethod away iteratorRoot _ _ _).bind
+              exact fun _ _ => reachFrame_pure r R cells A args safeArgs
           apply argvFrame.bind
           intro argv hargv
           apply active.bind
