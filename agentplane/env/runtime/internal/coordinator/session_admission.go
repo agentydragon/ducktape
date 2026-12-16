@@ -205,67 +205,148 @@ func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.Fence
 // Runtime; the durable seals exclude an unclean exit.
 func (h *harnessHost) InspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
 	r := h.runtime
-	if _, err := r.authorizeSession(ctx, true); err != nil {
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	_, seal, err := r.inspectHandoff(ctx, req)
+	if err != nil {
 		return nil, err
 	}
+	return &harnesshostpb.InspectHandoffResponse{Seal: seal}, nil
+}
+
+func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.RestoreHandoffRequest) (_ *harnesshostpb.RestoreHandoffResponse, resultErr error) {
+	r := h.runtime
+	handoff := req.GetHandoff()
+	expected, err := r.authorizeSession(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	id := handoff.GetSessionId()
+	if _, err := retained.ValidateSessionID(id); err != nil || req.GetSeal().GetIncarnationUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Session ID and seal required")
+	}
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	exists, err := r.store.Exists(id)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	if exists {
+		record, err := r.store.Read(id)
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		if record.AdmissionFenced || !proto.Equal(handoff, record.GetHandoff()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
+		}
+		if _, err := r.sessions.Wait(ctx, id); err != nil {
+			return nil, rpcError(err)
+		}
+		return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: record.PlacementGeneration}, nil
+	}
+	next, seal, err := r.inspectHandoff(ctx, handoff)
+	if err != nil {
+		return nil, err
+	}
+	if !proto.Equal(seal, req.Seal) {
+		return nil, status.Error(codes.FailedPrecondition, "handoff seal changed")
+	}
+	if _, err := workspace.Resolve(next.Cwd, r.config.WorkspaceRoot); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "destination workspace unavailable")
+	}
+	next.Handoff = proto.CloneOf(handoff)
+	next.HandoffSeal = seal
+	admitted := false
+	err = r.withSessionAdmission(ctx, true, &expected, func() error {
+		if err := r.changeAdmissionsLocked(1); err != nil {
+			return err
+		}
+		admitted = true
+		if err := r.store.WriteAcknowledgement(id, retained.Acknowledgement{Cursor: seal.Cursor, Sealed: true}); err != nil {
+			r.failLocked(fmt.Errorf("restore acknowledgement: %w", err))
+			return err
+		}
+		if err := r.store.Write(id, next); err != nil {
+			r.failLocked(fmt.Errorf("restore Session: %w", err))
+			return err
+		}
+		return nil
+	})
+	if admitted {
+		defer r.finishAdmission(&resultErr)
+	}
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	// Let the retained-record controller reopen the journal and recover
+	// interrupted work; a fresh reservation would skip recovery.
+	if _, err := r.sessions.Wait(ctx, id); err != nil {
+		return nil, rpcError(err)
+	}
+	r.changed()
+	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
+}
+
+func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, error) {
+	if _, err := r.authorizeSession(ctx, true); err != nil {
+		return nil, nil, err
+	}
 	if _, err := retained.ValidateSessionID(req.GetSessionId()); err != nil {
-		return nil, status.Error(codes.InvalidArgument, err.Error())
+		return nil, nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	launch := r.config.Launch
 	target := req.GetDestination()
 	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
 		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
-		return nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
+		return nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
 	}
 	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
 	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
-		return nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
+		return nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
 	}
-	r.createMu.Lock()
-	defer r.createMu.Unlock()
 	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
 	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
 	}
 	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
 	if err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
 	}
 	defer backing.Close()
 	envSeal, found, err := cosistate.ReadEnvironmentSeal(ctx, source)
 	if err != nil || !found {
-		return nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
+		return nil, nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
 	}
 	store, err := retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), source, r.config.HarnessStoreUID)
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, nil, rpcError(err)
 	}
 	record, err := store.Read(req.SessionId)
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, nil, rpcError(err)
 	}
 	ack, err := store.ReadAcknowledgement(req.SessionId)
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, nil, rpcError(err)
 	}
-	_, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
+	next, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	path := filepath.Join(r.config.StateDir, "sessions", req.SessionId, "journal.sqlite")
 	if _, err := os.Stat(path); err != nil {
-		return nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
+		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
 	}
 	log, err := journal.Open(ctx, path, record.EventSourceId)
 	if err != nil {
-		return nil, rpcError(err)
+		return nil, nil, rpcError(err)
 	}
 	defer log.Close()
 	end := log.SealState()
 	if end == nil || end.IncarnationUID != envSeal.IncarnationUID || end.Cursor != seal.Cursor || log.LastCursor() != end.Cursor {
-		return nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
+		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
 	}
-	return &harnesshostpb.InspectHandoffResponse{Seal: seal}, nil
+	return next, seal, nil
 }
 
 // prepareSuccessor verifies the source records while the destination holds

@@ -15,6 +15,9 @@ service HarnessHost {
   rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse);
   // Destination-side verification only, with no Session admission.
   rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse);
+  // Dispatcher-only commit after History transfer. An exact retry observes
+  // the existing generation instead of reconstructing another reservation.
+  rpc RestoreHandoff(RestoreHandoffRequest) returns (RestoreHandoffResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
@@ -51,6 +54,15 @@ message InspectHandoffRequest {
 
 message InspectHandoffResponse {
   agentplane.proto.Sealed seal = 1;
+}
+
+message RestoreHandoffRequest {
+  InspectHandoffRequest handoff = 1;
+  agentplane.proto.Sealed seal = 2;
+}
+
+message RestoreHandoffResponse {
+  int64 placement_generation = 1;
 }
 
 message CreateSessionRequest {

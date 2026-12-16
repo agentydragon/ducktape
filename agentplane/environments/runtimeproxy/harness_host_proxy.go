@@ -31,6 +31,10 @@ func (p *harnessHostProxy) CreateSession(ctx context.Context, request *harnessho
 	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.CreateSession)
 }
 
+func (p *harnessHostProxy) RestoreHandoff(ctx context.Context, request *harnesshostpb.RestoreHandoffRequest) (*harnesshostpb.RestoreHandoffResponse, error) {
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.RestoreHandoff)
+}
+
 func (p *harnessHostProxy) InspectHandoff(ctx context.Context, request *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
 	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.InspectHandoff)
 }
