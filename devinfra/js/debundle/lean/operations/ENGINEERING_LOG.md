@@ -1,0 +1,74 @@
+# Debundle engineering log
+
+Keep the [plan](PLAN.md) current and record dated evidence here. For a
+proof, name the production caller and the property the caller consumes.
+For a regression, record the smallest failing case, the control and the
+remaining limitation. Link the library evaluation separately.
+
+## 2026-12-15: publication and proof boundaries
+
+Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080e1c33415d3b626b194b216ef97f11385e9787).
+
+- **Production.** In [Main](Operations/Main.lean), both the operation log
+  and the authored route check the final graph. `ReportSink.check` requires
+  a normal [source run](Operations/Reference.lean), the final layout's
+  [all-outcomes proof](../EsmSplit/CoreJS/ThrowEquivalent.lean) and
+  [startup transfer](Operations/StartupTransfer.lean). Matching unknown
+  outcomes alone cannot supply the first premise. File publication checks
+  the staged decode. With `--keep-going`, inspect the retained operations:
+  exit 2 covers a subset. [Gate tests](https://app.buildbuddy.io/invocation/34153410-3274-469c-a15f-356a82485a7c).
+- **Reporting gap.** A [deployment replay](https://app.buildbuddy.io/invocation/6abd403b-64eb-4d15-8077-4e2fccba63d4)
+  with `--placement-only` could report `candidateCertifiedNormal` for an
+  `up-to-stop` layout that strict publication rejected. One concrete
+  replay can finish normally even when the stronger claim fails. Reserve
+  the certificate field for strict publication. Make preview and certified
+  results distinct types so a reporter cannot confuse them.
+- **Reachability.** [MachineStartup](Operations/MachineStartup.lean) and
+  [OrderedPublication](Operations/OrderedPublication.lean) have test clients.
+  Do not count a theorem there as a CLI feature without tracing its use
+  through the publication decision. Remove the unused private `checkLog`
+  and `applyOperations` path in Main after checking its callers.
+- **Composition.** [Array exchange](https://github.com/agentydragon/ducktape/pull/25121)
+  checks one successful order at the reached prefix and derives the other
+  from region isolation. The continuation resumes to 42. Reading the first
+  array while initializing the second blocks the move. Share allocation
+  proofs across dense and sparse arrays. Keep the synchronous fallback for
+  cases the machine cannot yet transfer. Different fuel accounts need a
+  bridge, not an assumption that two counters agree.
+
+## 2026-12-15: authoring and recovery
+
+- The [Zod trial](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
+  resolved 13 additional declarations. The [three utility helpers](https://github.com/agentydragon/ducktape/pull/25136)
+  passed separately. The executable order remained a distinct obstacle.
+  In a [small example](https://app.buildbuddy.io/invocation/5f8b8826-ce0a-48b9-ab38-19a169e54c06)
+  a lazy getter can refer to a later binding. Requesting the private body
+  first preserves registration order; requesting the registration module
+  first exposes an early read. Test order by changing only the request list.
+- [Catchall control](https://app.buildbuddy.io/invocation/5d1546b1-62f4-45c0-bbcd-9202cb664f4b):
+  Lean parsed the policy but routed unclaimed code to the entry. Matching
+  the set of owner names is too weak: for `const a=1,b=2,c=3`, pinning
+  only `a` to A should produce A,R,R. An incorrect A,A,R has the same
+  owner set. Prove membership by split ordinal before exclusions and retries.
+
+## 2026-12-15: JavaScript model audit
+
+These are coverage gaps found in small comparisons with native JavaScript,
+not evidence of wrong normal results. [Model checks](https://app.buildbuddy.io/invocation/84d999bb-46bc-47f2-bcb8-f9b1b715baf6).
+Use the ECMA-262 abstract operation as the unit of reuse. Each new rule
+needs a native comparison, a nearby adverse case and a production caller.
+
+- [RegExpExec](https://tc39.es/ecma262/#sec-regexpexec): for `/a+/g`
+  starting at index 1 in `"aaa"`, `exec` advances to 3 while the Boolean
+  matcher for `test` stops. Share dispatch and the intrinsic transition
+  for supported patterns. Preserve replaced methods and observable writes.
+- [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve):
+  assigning `p.constructor = Promise` can leave `Promise.resolve(p)`
+  supported but stop `await p`. Share the observable constructor lookup
+  and identity test. Keep internal await reactions distinct from invoking
+  a user-visible `then` property. Test getters, throws and FIFO order.
+- [ArraySetLength](https://tc39.es/ecma262/#sec-arraysetlength):
+  shrinking past a non-configurable index can delete a higher element
+  before failing. Preserve those partial effects across assignment,
+  property definition and reflection. Reject unsupported cases until
+  the common operation accounts for them.

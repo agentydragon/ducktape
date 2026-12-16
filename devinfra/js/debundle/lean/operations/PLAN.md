@@ -6,6 +6,91 @@ the intended files, and the emitted program preserves observable behavior
 under the stated host and loader assumptions. Check both on the files we
 actually write. A re-export alone earns no credit for placing an implementation.
 
+## Algorithm and proof architecture
+
+This is the target design. See the [acceptance contract](../SPEC.md) for
+what a run guarantees today and the [engineering log](ENGINEERING_LOG.md)
+for evidence, limitations and decisions. Update this plan when a milestone
+or its prerequisites change. Record the lesson from a failed approach
+before moving on. The older progress sections below are dated snapshots.
+
+The production decision takes a deployment, source graph and handwritten
+spec. It returns either a refusal with the first unmet obligation or a
+checked plan that can be staged. Search may be heuristic. Each successful
+decision should carry its own evidence in Lean. Compose those decisions;
+avoid implementing the analysis a second time as a verifier.
+
+1. **Resolve intent.** Parse once and index split statements, declaration
+   identities, references, scopes and source ranges. Resolve structural
+   matches and direct pins against that index. Record the exact targets and
+   binding witnesses, including references under shadowing. Ambiguity is
+   a refusal. [Selector resolution](Operations/SelectorResolution.lean)
+   supplies the witnesses to placement.
+2. **Assign ownership.** Use the original executable units as the domain.
+   Check explicit claims and then apply the configured policy to exactly
+   the unclaimed units. Preserve imports, exports and immovable sites.
+   Compute this before exclusions or retries. Account for every request
+   as excluded, refused or retained. Carry the resulting partition and
+   spelling map into [coverage](Operations/SelectorCoverage.lean) and
+   [placement](Operations/PlacementIntent.lean).
+3. **Link and schedule.** Build the requested module graph. Resolve every
+   read, write and capture to the corresponding live cell. Preserve public
+   names, aliasing, initialization state and observable identities. Respect
+   manual import order. Try to preserve executable order first, including
+   cycles and noncontiguous owners. Compute the actual evaluation order
+   from the entry, not from file order. For a changed order supply a
+   sequence of justified local exchanges. See [planning a move](#planning-a-move).
+4. **Prove behavior.** Lift a local fact through the reached prefix and the
+   continuation, then compose exchanges. A useful reusable fact is that a
+   statement allocates in its own region and cannot read a region the
+   other statement writes. Check exceptional exits and queued work too.
+   A syntactic read set alone cannot justify moving a getter or a call.
+   Reuse [machine exchange](Operations/MachineExchange.lean) and
+   [startup transfer](Operations/StartupTransfer.lean) across move shapes.
+   Relate each accepted layout to the original, including after a retry.
+5. **Realize the plan.** Stage the files, parse them again and prove their
+   decoded graph realizes the accepted assignment, names, requests and
+   linked program. This readback checks a different object: the bytes the
+   user receives. Compose [graph realization](Operations/GraphRealization.lean)
+   with [selector realization](Operations/SelectorRealization.lean) and
+   the behavioral result before publishing. A partial run must describe
+   exactly the retained requests.
+
+### What the top-level theorem should say
+
+For every successful certified publication, the decoded output realizes
+the retained intent **and** has the same observable behavior as the source
+under the stated contract and accepted naming policy. Parameterize the
+claim by permitted entries, worlds, observations and client actions.
+The [interaction theorem](#the-first-theorem) below is the longer-term
+target. A startup certificate covers a smaller contract.
+
+Use a relation between states rooted at public live bindings, pending
+jobs, the continuations and values the client can reach. Preserve sharing
+and identity via a growing correspondence between addresses. Permit
+different private allocations only while neither side can observe them;
+an escaping closure can make a cell observable. Exact state equality is
+a sufficient special case. Require progress across internal steps so a
+diverging run cannot match a terminating one by stuttering forever.
+
+For each related pair, let either machine take an observable step. The
+other must reach the same observation after finitely many internal steps,
+and the successors must be related. At a request, require this for every
+admissible reply. At an exit, compare the completion and retain the
+relation for later client actions. A simulation needs a progress argument
+for internal steps as well. An unsupported operation is a failed proof
+obligation, never an exit or an empty set of behaviors.
+
+The Lean claim concerns the decoded CoreJS programs. State separately why
+the parser and lowering, the modeled ECMAScript operations, the loader,
+the host premises and the files served to the client correspond to that
+claim. A proof audit alone cannot establish those correspondences.
+
+Keep the [strict startup gate](#publication-gates) while developing this
+relation. Equality of two stopped runs does not establish completion.
+Neither a successful replay on one input nor tests of later API calls
+establish equivalence for all clients.
+
 ## Browser-free milestone
 
 Start with an ordinary ESM bundle, move related definitions into modules,
@@ -31,8 +116,11 @@ count as a successful split.
 - [x] [Exchange independent literal arrays](machine_exchange_test.mjs)
       while a continuation is pending. Preserve distinct identities and
       sparse holes, resume to 42, and refuse a read of the earlier array.
-- [ ] Exercise live bindings and captured state across a matrix of safe
-      and unsafe schedules. Track unsupported operations separately.
+- [x] [Public aliases and a captured write](selector_gate_test.mjs):
+      observe the same cell before and after the write and refuse an early
+      read caused by changing the import order.
+- [ ] Extend the schedule matrix to lazy registration and a later call.
+      Track unsupported operations separately.
 
 The decision procedure should establish preservation when it succeeds.
 Exact state equality suffices for some exchanges. Other proofs can use
@@ -50,8 +138,8 @@ On a pin change, recheck the two rule selectors that rely on neighboring
 declarations.
 
 **Zod: recover a whole module.** The [current split](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-recovers the error formatters. In a [trial on 4.6.7](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
-the handwritten selectors found all 13 additional declarations needed for
+recovers 34 functions, including the error formatters. In a [trial on 4.6.7](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
+starting from 31, the selectors found all 13 additional declarations needed for
 the error constructors. The utility chain `members` → `defineBound` → `own`
 is read later. The `Error` probe in `core.js` runs during initialization.
 Moving it ahead of earlier calls failed the startup order check.
@@ -60,8 +148,8 @@ The early namespace registrations install getters for hundreds of later
 bindings. Preserve their order without asking the author to name each
 private binding. Work through these checks in order:
 
-1. Move the three utility helpers on their own. Compare their file and
-   name with upstream and rerun the full consumer.
+1. [Three utility helpers landed](https://github.com/agentydragon/ducktape/pull/25136)
+   with the full consumer. Ten declarations from the trial remain.
 2. Honor [`catchall_file`](../../SPEC.md#unassigned-source) in the Lean YAML
    path. Give the private module exactly the unclaimed movable units.
    Excluding an explicit owner or refusing its move must leave its units
@@ -93,8 +181,9 @@ workarounds. Reduce those cases before proposing changes to the YAML.
   schedule and the reread output.
 - **One execution model.** [Direct machine exchanges](Operations/MachineExchange.lean)
   now cover a redundant variable reset across a suspending call and pairs
-  of closed literal arrays. Next, share the array argument proof and check
-  a lexical input against an initialized cell. Retain the synchronous
+  of closed literal arrays. [Dense and sparse arrays](https://github.com/agentydragon/ducktape/pull/25134)
+  share allocation facts. Next, check a lexical input against an initialized
+  cell. Retain the synchronous
   fallback until every caller has equivalent coverage.
 
 ## Progress and next steps (2026-12-14)
