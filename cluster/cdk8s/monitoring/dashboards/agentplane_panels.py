@@ -9,6 +9,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import HeaderLink, line_pane
 
 _PAGES = {
     "agentplane-services": "Services",
+    "agentplane-environments": "Environments",
     "agentplane": "Sampler",
     "agentplane-history": "History",
     "agentplane-postgres": "PostgreSQL",
