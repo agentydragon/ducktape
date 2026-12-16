@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/matrix-user-provisioner
-    newTag: devel-20261203095802-c98dd4c # {"$imagepolicy": "flux-system:matrix-user-provisioner:tag"}
+    newTag: devel-20261216025756-9e6bab8 # {"$imagepolicy": "flux-system:matrix-user-provisioner:tag"}

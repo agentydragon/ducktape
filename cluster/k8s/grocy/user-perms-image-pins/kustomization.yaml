@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-user-perms-provisioner
-    newTag: devel-20261203095958-c98dd4c # {"$imagepolicy": "flux-system:grocy-user-perms-provisioner:tag"}
+    newTag: devel-20261216025631-9e6bab8 # {"$imagepolicy": "flux-system:grocy-user-perms-provisioner:tag"}
