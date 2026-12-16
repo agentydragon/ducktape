@@ -1,6 +1,5 @@
 module
 
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -24,7 +23,7 @@ private def expect (label : String) (actual expected : Expr) : Stmt :=
   .ite (.binary .strictEq actual expected) (.block []) (.throw (.str label))
 
 private def check (label : String) (body : List Stmt) : IO Unit := do
-  match runProgram world [] 1000 (.single body) with
+  match Machine.runProgram true world [] 1000 (.single body) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{label}: {reason}")
   | .unknown reason _ => throw (IO.userError s!"{label}: {reason.message}")
@@ -107,7 +106,7 @@ private def checkUnobservedMethod : IO Unit := do
     { World.probe with hostRef := fun
         | .binding "Object", state => some (.identity IntrinsicName.object, state)
         | _, _ => none }
-  match runProgram objectOnly [] 1000 (.single [.expr defineAll]) with
+  match Machine.runProgram true objectOnly [] 1000 (.single [.expr defineAll]) with
   | .unknown (.unansweredHostRef (.property IntrinsicName.object "defineProperties")) _ => pure ()
   | _ => throw (IO.userError "the intrinsic method was assumed without a host observation")
 

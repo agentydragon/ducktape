@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Eval
 
@@ -40,7 +41,7 @@ private def checkOwnSymbols : IO Unit := do
     expect "result is an array" (.callMethod (.prim (.globalRef "Array") []) (.str "isArray") [result]) (.bool true),
     expect "result is freshly allocated"
       (.binary .strictEq result (.callMethod objectCtor (.str "getOwnPropertySymbols") [source])) (.bool false)]
-  match runProgram world [] 1000 (.single body) with
+  match Machine.runProgram true world [] 1000 (.single body) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError reason.message)
@@ -73,7 +74,7 @@ private def checkProxyReflection : IO Unit := do
       Stmt.decl .const "symbols" (.call query [proxy (.obj [])]),
       expect "wrong key count" (.get result (.str "length")) (.num count),
       expect "wrong first key" (.get result (.str "0")) (if count == 0 then .undef else .str "ordinary")]
-    match runProgram world [] 1000 (.single body) with
+    match Machine.runProgram true world [] 1000 (.single body) with
     | .ok .. => pure ()
     | _ => throw (IO.userError "key reflection did not forward through an empty handler")
     let custom := proxy (.obj [.init (.str "ownKeys") trap])
@@ -81,7 +82,7 @@ private def checkProxyReflection : IO Unit := do
       Stmt.decl .const "symbols" (.call query [custom]),
       expect "filtered count" (.get result (.str "length")) (.num activeCount),
       expect "filtered key" (.get result (.str "0")) first]
-    match runProgram world [] 1000 (.single active) with
+    match Machine.runProgram true world [] 1000 (.single active) with
     | .ok .. => pure ()
     | _ => throw (IO.userError "key reflection did not call the custom ownKeys trap")
   let frozen : Obj := { proto := none, props := [("locked", .data .undef false false false)], extensible := false }

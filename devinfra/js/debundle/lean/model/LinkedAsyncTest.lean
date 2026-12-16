@@ -2,7 +2,9 @@ module
 
 public import EsmSplit.ESTree.Decode
 public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Scope
 public import Lean.Data.Json
 
@@ -13,7 +15,7 @@ open CoreJS Lean
 private def observe (program : Program) : M World.probe Json := do
   let modules ← link program
   let [(_, env)] := modules | unknown "expected one linked module"
-  runUnits 100 (unitsOf modules)
+  Machine.runUnits true 100 (unitsOf modules)
   let read (name : String) := readVar env name (W := World.probe)
   let .obj first ← read "first" | unknown "expected first promise"
   let .obj second ← read "second" | unknown "expected second promise"
@@ -40,7 +42,7 @@ private def observe (program : Program) : M World.probe Json := do
 private def observeArrows (program : Program) : M World.probe Json := do
   let linked ← link program
   let [(_, env)] := linked | unknown "expected one linked module"
-  runUnits 120 (unitsOf linked)
+  Machine.runUnits true 120 (unitsOf linked)
   let read := readVar env (W := World.probe)
   let .obj fn ← read "run" | unknown "expected arrow closure"
   let callee ← getNonProxyObj fn
@@ -122,15 +124,23 @@ private def probe (input : Json) : Except String Json := do
     | .violated promise =>
       throw s!"violated {promise}"
   else if mode == "suspended" then
-    match runProgram World.probe [] 100 program with
+    -- Observe the queue before runProgram drains it.
+    let pause : M World.probe Unit := do
+      Machine.runUnits true 100 (unitsOf (← link program))
+    match pause (initialState World.probe program.regions []) with
     | .ok _ after => return Json.mkObj [("jobs", toJson after.jobs.size)]
     | _ => throw "expected a normal end with pending jobs"
   else
-    match runProgram World.probe [] 100 program with
-    | .unknown msg _ =>
-      return Json.mkObj [("unknown", toJson msg.message)]
-    | _ =>
-      throw "expected unsupported execution"
+    match Machine.runProgram true World.probe [] 100 program with
+    | .ok _ after =>
+      let some exports := LinkedBehavior.exports World.probe program | throw "missing exports"
+      let some cell := exports.lookup "pending" | throw "missing pending export"
+      let .ok (.obj a) _ := readCell cell after | throw "missing pending promise"
+      let some (.fulfilled (.str result)) := (after.objAt a).bind (·.promise)
+        | throw "expected the resumed function to fulfill"
+      return Json.mkObj [("result", toJson result)]
+    | .unknown msg _ => return Json.mkObj [("unknown", toJson msg.message)]
+    | _ => throw "linked async program did not complete"
 
 def main : IO Unit := do
   let input ← (← IO.getStdin).getLine

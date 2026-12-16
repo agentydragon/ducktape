@@ -5525,6 +5525,7 @@ test_runner(
     deps = [
         ":corejs_linked_behavior",
         ":corejs_linked_input",
+        ":corejs_machine",
         ":estree_units",
         ":module_files",
     ],

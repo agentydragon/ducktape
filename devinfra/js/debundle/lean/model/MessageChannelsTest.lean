@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 
 public section
@@ -36,7 +36,7 @@ private def assertEq (label : String) (actual expected : Expr) : Stmt :=
 private def assertNe (label : String) (actual expected : Expr) : Stmt :=
   assertEq label (.binary .strictEq actual expected) (.bool false)
 
-private def run (body : List Stmt) := runProgram host [] 1000 (.single body)
+private def run (body : List Stmt) := Machine.runProgram true host [] 1000 (.single body)
 
 private def checkInitialPorts : IO Unit := do
   let first := port "a" "port1"

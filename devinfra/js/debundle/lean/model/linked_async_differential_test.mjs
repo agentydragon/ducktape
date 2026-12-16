@@ -49,11 +49,17 @@ for (const source of [
 ]) {
   assert.match(model(source, "unknown").unknown, /deferred function run: async invocation requires Promise semantics/);
 }
-// Any other `await` lowers, and only a machine that suspends runs past it.
-assert.match(
-  model("async function run() { if (true) { await 0; } } run();", "unknown").unknown,
-  /await outside a top-level await statement needs a machine that suspends/
-);
+// A nested await resumes after the caller, during the job drain.
+const nested = `
+  let trace = "";
+  async function run() { if (true) { await 0; return trace + "resumed"; } }
+  export const pending = run();
+  trace = "caller ";`;
+const { pending } = await import(`data:text/javascript,${encodeURIComponent(nested)}`);
+assert.equal(await pending, "caller resumed");
+assert.deepEqual(model(nested, "suspended"), { jobs: 1 });
+assert.deepEqual(model(nested, "drained"), { result: await pending });
+
 for (const source of [
   "async function run() { return { then() {} }; } run();",
   "async function run() { await { then() {} }; } run();",
