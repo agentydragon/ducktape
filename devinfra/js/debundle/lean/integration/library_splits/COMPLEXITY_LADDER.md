@@ -95,7 +95,7 @@ bbr test --test_output=all \
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files        | Render block and inline Markdown               |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: 31 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: 34 functions across three core files and a separate runtime capture | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
