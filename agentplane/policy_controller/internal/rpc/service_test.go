@@ -355,7 +355,7 @@ func TestPolicyWritesAreDeniedToCallersOutsideTheWriterAllowlist(t *testing.T) {
 			if _, err := api[tc.caller].GrantIdentityPolicyBinding(testContext(t), grant); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("grant: %v", err)
 			}
-			revoke := &policypb.RevokeSandboxPolicyBindingRequest{SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", BindingName: "grant", BindingUid: "binding-uid"}
+			revoke := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "sandbox-uid", BindingName: "grant", BindingUid: "binding-uid"}
 			if _, err := api[tc.caller].RevokeSandboxPolicyBinding(testContext(t), revoke); status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("revoke: %v", err)
 			}
@@ -377,11 +377,11 @@ func operatorBinding(sandboxUID string) *policyapi.PolicyBinding {
 func TestRevokeSandboxGrantByUID(t *testing.T) {
 	seed := operatorBinding("sandbox-uid")
 	api, _ := fixture(t, testSandbox("worker", "sandbox-uid"), testIdentity("agent-worker"), seed)
-	req := &policypb.RevokeSandboxPolicyBindingRequest{SandboxUid: "other-uid", BindingUid: string(seed.UID)}
+	req := &policypb.RevokeSandboxPolicyBindingRequest{EnvironmentUid: "other-uid", BindingUid: string(seed.UID)}
 	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); status.Code(err) != codes.Aborted {
 		t.Fatalf("wrong owner: %v", err)
 	}
-	req.SandboxUid = "sandbox-uid"
+	req.EnvironmentUid = "sandbox-uid"
 	if _, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), req); err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestRevokeRejectsStaleOrOwnedBindings(t *testing.T) {
 				bindingUID = string(seed.UID)
 			}
 			_, err := api["app"].RevokeSandboxPolicyBinding(testContext(t), &policypb.RevokeSandboxPolicyBindingRequest{
-				SandboxNamespace: "policies", SandboxName: "worker", SandboxUid: "sandbox-uid", BindingName: "operator-grant", BindingUid: bindingUID,
+				EnvironmentUid: "sandbox-uid", BindingName: "operator-grant", BindingUid: bindingUID,
 			})
 			if status.Code(err) != codes.Aborted {
 				t.Fatalf("revoke result = %v", err)
@@ -1082,11 +1082,11 @@ func TestWorkloadWritersUseLiveOwnerAndFenceActionRevocation(t *testing.T) {
 	standingWriter := forCaller(peertls.CrossplaneProviderAgentplaneURI)
 	identity := &identitypb.Identity{Name: subject.Name, Uid: subject.UID}
 	spec := &policypb.EnsureWorkloadRegistrationRequest{Owner: &policypb.WorkloadRegistrationOwner{
-		Namespace: sandbox.namespace, Name: sandbox.name, SandboxUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
+		Namespace: sandbox.namespace, Name: sandbox.name, EnvironmentUid: oldUID, Subject: &identitypb.Identity{Uid: identity.Uid},
 	}}
 	_, err = provisioner.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "replaced Sandbox cannot register", err, codes.NotFound)
-	spec.Owner.SandboxUid = sandboxUID
+	spec.Owner.EnvironmentUid = sandboxUID
 	_, err = boxes.EnsureWorkloadRegistration(ctx, spec)
 	wantCode(t, "Actions cannot write Sandbox namespace", err, codes.PermissionDenied)
 	_, err = proxy.EnsureWorkloadRegistration(ctx, spec)

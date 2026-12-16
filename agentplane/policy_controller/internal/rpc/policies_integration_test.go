@@ -336,8 +336,8 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: sandbox.name, SandboxUid: sandbox.uid,
-		Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
+		EnvironmentUid: sandbox.uid,
+		Subject:        &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "launcher"}}, IdentityUid: f.launcherIdentity(t, "launcher"), Grants: []string{"run_arbitrary_action"},
 	}
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "unsupported launcher grant", err, codes.InvalidArgument)
@@ -373,7 +373,7 @@ func TestLauncherGrantPinsTargetAndSubject(t *testing.T) {
 	if _, err := f.actions.PutSandboxLauncherGrant(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	request.SandboxUid = uuid.NewString()
+	request.EnvironmentUid = uuid.NewString()
 	_, err = f.actions.PutSandboxLauncherGrant(ctx, request)
 	wantCode(t, "replacement Sandbox cannot reuse launcher grant", err, codes.NotFound)
 }
@@ -651,7 +651,7 @@ func TestLauncherSessionGrantsVerifyExecutionIdentity(t *testing.T) {
 	sandbox := &sandboxRecord{namespace: policyNS, name: "target", uid: uuid.NewString(), identity: "child"}
 	f := openPolicyFixture(t, sandbox)
 	ctx := testContext(t)
-	req := &policypb.PutSandboxLauncherGrantRequest{SandboxName: sandbox.name, SandboxUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
+	req := &policypb.PutSandboxLauncherGrantRequest{EnvironmentUid: sandbox.uid, Subject: &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: "parent"}}, IdentityUid: f.launcherIdentity(t, "parent"), ExecutionIdentityUid: uuid.NewString(), Grants: []string{"session_control", "session_create"}}
 	child := f.launcherIdentity(t, "child")
 	_, err := f.actions.PutSandboxLauncherGrant(ctx, req)
 	wantCode(t, "wrong execution Identity", err, codes.NotFound)

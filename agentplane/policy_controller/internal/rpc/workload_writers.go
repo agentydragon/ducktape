@@ -97,12 +97,12 @@ func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, exp
 	}
 	switch caller {
 	case peertls.SandboxControllerURI:
-		if !canonicaluuid.Valid(owner.GetSandboxUid()) {
-			return result, status.Error(codes.InvalidArgument, "exact Sandbox UID is required")
+		if !canonicaluuid.Valid(owner.GetEnvironmentUid()) {
+			return result, status.Error(codes.InvalidArgument, "exact Environment UID is required")
 		}
-		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetSandboxUid())}
+		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetEnvironmentUid())}
 	case peertls.ActionsURI:
-		if owner.GetSandboxUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
+		if owner.GetEnvironmentUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
 			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
 			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
 		}
@@ -172,9 +172,12 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 		return nil, status.Error(codes.InvalidArgument, "a valid Identity UID and optional valid name are required")
 	}
 	if caller == peertls.SandboxControllerURI {
-		sandbox, err := s.sandbox(ctx, resolved.Namespace, resolved.Name, owner.GetSandboxUid())
+		sandbox, err := s.sandbox(ctx, owner.GetEnvironmentUid())
 		if err != nil {
 			return nil, err
+		}
+		if sandbox.name != resolved.Name {
+			return nil, errSandboxNotFound
 		}
 		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.

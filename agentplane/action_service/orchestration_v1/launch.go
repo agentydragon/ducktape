@@ -238,7 +238,7 @@ func (e *Executor) grant(ctx context.Context, caller *identitypb.Identity, targe
 		return nil
 	}
 	request := &policypb.PutSandboxLauncherGrantRequest{
-		SandboxName: target.GetName(), SandboxUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
+		SandboxName: target.GetName(), EnvironmentUid: target.GetUid(), Grants: grants, ExecutionIdentityUid: executionUID,
 		Subject:     &resourcepb.Subject{Identity: &resourcepb.IdentityRef{Name: caller.GetName()}},
 		IdentityUid: caller.GetUid(),
 	}

@@ -88,7 +88,7 @@ class SandboxCluster:
     def registration_owner(self) -> policy_service_pb2.WorkloadRegistrationOwner:
         """The runner's workload registration, as the Sandbox Controller names it."""
         return policy_service_pb2.WorkloadRegistrationOwner(
-            namespace=self.namespace, name=self.name, sandbox_uid=self.uid, subject=self.execution_identity
+            namespace=self.namespace, name=self.name, environment_uid=self.uid, subject=self.execution_identity
         )
 
     async def replace_runner_pod(self) -> SandboxCluster:
@@ -121,7 +121,7 @@ async def _start_runner_pod(
                 labels={
                     _RUNNER_CREDENTIAL_LABEL: credential_id,
                     sandbox_resource.SANDBOX_LABEL: owner.name,
-                    sandbox_resource.SANDBOX_UID_LABEL: owner.sandbox_uid,
+                    sandbox_resource.SANDBOX_UID_LABEL: owner.environment_uid,
                 },
             ),
             spec=k8s_client.V1PodSpec(
@@ -177,7 +177,7 @@ async def sandbox_cluster(
         namespace, k8s_client.V1ServiceAccount(metadata=k8s_client.V1ObjectMeta(name=name))
     )
     owner = policy_service_pb2.WorkloadRegistrationOwner(
-        namespace=namespace, name=name, sandbox_uid=uid, subject=Identity(name=identity_name, uid=identity_uid)
+        namespace=namespace, name=name, environment_uid=uid, subject=Identity(name=identity_name, uid=identity_uid)
     )
     unbound = await request_registration(
         policy, server, policy_service_pb2.EnsureWorkloadRegistrationRequest(owner=owner)

@@ -105,10 +105,10 @@ func (s *Service) removeBinding(ctx context.Context, binding *policyapi.PolicyBi
 }
 
 func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *policypb.RevokeSandboxPolicyBindingRequest) (*policypb.RevokeSandboxPolicyBindingResponse, error) {
-	target, err := s.requestTarget(request.GetSandboxNamespace(), request.GetSandboxName(), request.GetSandboxUid())
-	if err != nil {
-		return nil, err
+	if request.GetEnvironmentUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Environment UID is required")
 	}
+	target := &identitypb.EnvironmentTarget{Namespace: s.namespace, Uid: request.GetEnvironmentUid()}
 	if request.GetBindingUid() == "" {
 		return nil, status.Error(codes.InvalidArgument, "PolicyBinding UID is required")
 	}
@@ -167,16 +167,6 @@ func (s *Service) RevokeSandboxPolicyBinding(ctx context.Context, request *polic
 	return &policypb.RevokeSandboxPolicyBindingResponse{}, nil
 }
 
-func (s *Service) requestTarget(namespace, name, uid string) (*identitypb.EnvironmentTarget, error) {
-	if uid == "" {
-		return nil, status.Error(codes.InvalidArgument, "Sandbox UID is required")
-	}
-	if namespace != "" && namespace != s.namespace {
-		return nil, status.Error(codes.NotFound, "Sandbox not found")
-	}
-	return &identitypb.EnvironmentTarget{Namespace: s.namespace, Name: name, Uid: uid}, nil
-}
-
 func validSandboxName(name string) error {
 	if !reference.IsValidSandboxName(name) {
 		return status.Error(codes.InvalidArgument, "invalid Sandbox name")
@@ -187,9 +177,12 @@ func validSandboxName(name string) error {
 // sandboxIdentity is the live Identity the exact Sandbox incarnation acts as: the one its
 // spec.identity names. An operator grant on a Sandbox binds that Identity.
 func (s *Service) sandboxIdentity(ctx context.Context, target *identitypb.EnvironmentTarget) (identitystore.Record, error) {
-	sandbox, err := s.sandbox(ctx, target.GetNamespace(), target.GetName(), target.GetUid())
+	sandbox, err := s.sandbox(ctx, target.GetUid())
 	if err != nil {
 		return identitystore.Record{}, err
+	}
+	if sandbox.name != target.GetName() {
+		return identitystore.Record{}, errSandboxNotFound
 	}
 	if sandbox.deleting {
 		return identitystore.Record{}, errSandboxNotFound
