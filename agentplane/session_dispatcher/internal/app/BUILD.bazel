@@ -13,6 +13,7 @@ go_library(
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/bearer",
         "//agentplane/grpc/graceful",
+        "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",
         "//agentplane/net/listener",

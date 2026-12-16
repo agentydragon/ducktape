@@ -87,6 +87,8 @@ type SessionCommandDelivery interface {
 type Service struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
 	Store              *store.Store
+	Host               *HarnessHostClient
+	History            NativeHistory
 	DispatcherServices sets.Set[string]
 	Sandboxes          SandboxReader
 	EnvironmentRules   *reader.Index[access.Rule]
@@ -140,6 +142,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
 		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcher_AttachSession_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
 		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
@@ -342,6 +345,8 @@ func apiError(err error) error {
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
 	case errors.Is(err, store.ErrThreadIDInUse):
 		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, store.ErrHandoff):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
 	case errors.Is(err, store.ErrSandboxDeleted):
