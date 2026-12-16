@@ -709,6 +709,9 @@ def add_backend_services(
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+        handoff_history_target=history_service.service(env.namespace).authority
+        if include_history_and_notifications
+        else None,
         registry_secret_name=None,
         placement=None,
         container_env=database_env,

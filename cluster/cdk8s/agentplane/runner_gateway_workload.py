@@ -28,6 +28,7 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
@@ -150,6 +151,7 @@ class RunnerGateway(Construct):
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
+        handoff_history_target: str | None = None,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         super().__init__(scope, id)
@@ -264,6 +266,12 @@ class RunnerGateway(Construct):
             unacknowledged_mailbox_messages_per_sender=128,
             runner_request_timeout_seconds=10,
             central_sampler=central_sampler_target,
+            handoff_history=config_pb2.HandoffHistory(
+                target=handoff_history_target,
+                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
+            )
+            if handoff_history_target
+            else None,
         )
         SettingsFile(
             sessions,
