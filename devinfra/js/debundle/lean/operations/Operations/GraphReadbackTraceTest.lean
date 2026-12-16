@@ -9,7 +9,6 @@ import Operations.GraphReadbackContinuation
 import Operations.GraphReadbackDelivery
 import Operations.GraphReadbackCompletion
 import EsmSplit.CoreJS.ConstructedOutput
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles

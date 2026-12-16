@@ -1,7 +1,7 @@
 module
 
 import Operations.OrderedPublication
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
 public section
@@ -11,7 +11,7 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 /-- The original startup returns. A later choice of dispatch can throw
 after the initializer's callee writes an export and before its result is set. -/
 private def dispatch (raises : Bool) (fuel : Nat) : Call World.probe := fun callee receiver args => do
-  let result ← callFn fuel callee receiver args
+  let result ← Machine.call true fuel callee receiver args
   modifyState fun s => { s with out := s.out.push "called" }
   if raises then throwVal result else pure result
 
