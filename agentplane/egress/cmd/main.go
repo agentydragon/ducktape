@@ -115,8 +115,6 @@ func kubernetesConfig(kubeconfig string) (*rest.Config, error) {
 	return base, nil
 }
 
-func seconds(value int32) time.Duration { return time.Duration(value) * time.Second }
-
 // tokenFile reads a kubelet-rotated token file each time it is called.
 func tokenFile(path string) func() (string, error) {
 	return func() (string, error) {
@@ -288,7 +286,7 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		return err
 	}
 	defer db.Close()
-	store, err := history.NewStore(db, time.Duration(c.settings.GetDecisionRetentionDays())*24*time.Hour, int(c.settings.GetDecisionHistorySize()))
+	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()))
 	if err != nil {
 		return err
 	}
@@ -301,9 +299,9 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 	defer decisions.Close()
 	var postgresCancels *pgcancel.Bus
 	if postgres := c.settings.GetPostgres(); postgres != nil {
-		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, seconds(postgres.GetSetupTimeoutSeconds()))
+		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, c.durations.postgresSetupTimeout)
 		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.databaseURL, ca.PrivateKey, int(postgres.GetCancelCapacity()), int(postgres.GetCancelWorkers()),
-			seconds(postgres.GetCancelTimeoutSeconds()))
+			c.durations.postgresCancelTimeout)
 		cancelListenerStartup()
 		if err != nil {
 			return err
@@ -326,15 +324,15 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		FeatureGates: proxy.FeatureGates{
 			GitSmartHTTP: c.settings.GetFeatureGates().GetGitSmartHttp(), GitHubAPI: c.settings.GetFeatureGates().GetGithubApi(),
 		},
-		GitHubAuthorTimeout:            seconds(c.settings.GetGithubAuthorTimeoutSeconds()),
+		GitHubAuthorTimeout:            c.durations.githubAuthorTimeout,
 		GitHubStackPRLookupParallelism: int(c.settings.GetGithubStackPrLookupParallelism()),
-		IdleTimeout:                    seconds(c.settings.GetIdleTimeoutSeconds()),
-		ReadHeaderTimeout:              seconds(c.settings.GetReadHeaderTimeoutSeconds()),
+		IdleTimeout:                    c.durations.idleTimeout,
+		ReadHeaderTimeout:              c.durations.readHeaderTimeout,
 	}
-	if postgres := c.settings.GetPostgres(); postgres != nil {
+	if c.settings.GetPostgres() != nil {
 		proxyOptions.PostgresCancels = postgresCancels
-		proxyOptions.PostgresSetupTimeout = seconds(postgres.GetSetupTimeoutSeconds())
-		proxyOptions.PostgresDrainGrace = seconds(postgres.GetDrainGraceSeconds())
+		proxyOptions.PostgresSetupTimeout = c.durations.postgresSetupTimeout
+		proxyOptions.PostgresDrainGrace = c.durations.postgresDrainGrace
 	}
 	egress, err := proxy.New(proxyOptions)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -193,6 +194,55 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+const postgresLegacy = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 6\n  drain_grace_seconds: 3\n"
+
+const postgresDurations = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: \"6s\"\n  drain_grace: 3.0s\n"
+
+func TestDurationSettingsMatchLegacyNumbers(t *testing.T) {
+	legacy := validSettings + postgresLegacy + "github_author_timeout_seconds: 4\ndecision_retention_days: 2\n"
+	current := strings.NewReplacer(
+		"idle_timeout_seconds: 173\n", "idle_timeout: 173s\n",
+		"read_header_timeout_seconds: 19\n", "read_header_timeout: 19s\n",
+	).Replace(validSettings) + postgresDurations + "github_author_timeout: 4s\ndecision_retention: 172800s\n"
+	want := durations{
+		githubAuthorTimeout: 4 * time.Second, idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
+		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,
+		postgresDrainGrace: 3 * time.Second,
+	}
+	for name, contents := range map[string]string{"legacy": legacy, "Duration": current} {
+		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.durations != want {
+			t.Fatalf("%s: durations %+v, want %+v", name, c.durations, want)
+		}
+	}
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
+	if err != nil || c.durations.decisionRetention != 7*24*time.Hour || c.durations.githubAuthorTimeout != 0 {
+		t.Fatalf("defaults: %+v, %v", c.durations, err)
+	}
+}
+
+func TestDurationSettingsRejectInvalidForms(t *testing.T) {
+	for _, tc := range []struct {
+		name, contents, rule string
+	}{
+		{"both forms", validSettings + "idle_timeout: 173s\n", "settings.idle_timeout_required"},
+		{"neither form", strings.Replace(validSettings, "read_header_timeout_seconds: 19\n", "", 1), "settings.read_header_timeout_required"},
+		{"both optional forms", validSettings + "decision_retention: 172800s\ndecision_retention_days: 2\n", "settings.decision_retention_once"},
+		{"both postgres forms", validSettings + postgresLegacy + "  drain_grace: 3s\n", "postgres.drain_grace_required"},
+		{"below range", validSettings + "decision_retention: 3600s\n", "duration.gte"},
+		{"zero", validSettings + "github_author_timeout: 0s\n", "duration.gt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, tc.contents)); err == nil || !strings.Contains(err.Error(), tc.rule) {
+				t.Fatalf("error %v, want rule %s", err, tc.rule)
+			}
+		})
 	}
 }
 

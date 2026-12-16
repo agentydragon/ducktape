@@ -64,7 +64,7 @@ def test_policy_service_caller_is_the_proxy() -> None:
 def test_proxy_timeouts_are_required_and_positive(field: str) -> None:
     settings = _settings()
     settings.ClearField(field)
-    assert _rule_ids(settings) == {"required"}
+    assert _rule_ids(settings) == {f"settings.{field.removesuffix('_seconds')}_required"}
     setattr(settings, field, 0)
     assert _rule_ids(settings) == {"int32.gt"}
 

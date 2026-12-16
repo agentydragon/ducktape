@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -21,11 +23,35 @@ const (
 )
 
 // config is the settings file (config.proto) with its defaults applied, plus what the file doesn't hold: the
-// history database URL, which a Secret supplies through the environment, and the parsed exempt networks.
+// history database URL, which a Secret supplies through the environment, the parsed exempt networks and the resolved
+// durations.
 type config struct {
 	settings       *egressconfig.Settings
 	databaseURL    string
 	exemptNetworks []netip.Prefix
+	durations      durations
+}
+
+// durations are the settings' Duration-or-legacy-number fields, resolved once. Zero GitHub author timeout means unset;
+// zero PostgreSQL durations mean no postgres block.
+type durations struct {
+	githubAuthorTimeout, idleTimeout, readHeaderTimeout, decisionRetention time.Duration
+	postgresCancelTimeout, postgresSetupTimeout, postgresDrainGrace        time.Duration
+}
+
+func resolveDurations(s *egressconfig.Settings) durations {
+	postgres := s.GetPostgres()
+	return durations{
+		githubAuthorTimeout: protosettings.Duration(s.GetGithubAuthorTimeout(), s.GetGithubAuthorTimeoutSeconds(), time.Second),
+		idleTimeout:         protosettings.Duration(s.GetIdleTimeout(), s.GetIdleTimeoutSeconds(), time.Second),
+		readHeaderTimeout:   protosettings.Duration(s.GetReadHeaderTimeout(), s.GetReadHeaderTimeoutSeconds(), time.Second),
+		decisionRetention: cmp.Or(
+			protosettings.Duration(s.GetDecisionRetention(), s.GetDecisionRetentionDays(), 24*time.Hour), 7*24*time.Hour,
+		),
+		postgresCancelTimeout: protosettings.Duration(postgres.GetCancelTimeout(), postgres.GetCancelTimeoutSeconds(), time.Second),
+		postgresSetupTimeout:  protosettings.Duration(postgres.GetSetupTimeout(), postgres.GetSetupTimeoutSeconds(), time.Second),
+		postgresDrainGrace:    protosettings.Duration(postgres.GetDrainGrace(), postgres.GetDrainGraceSeconds(), time.Second),
+	}
 }
 
 func applyDefaults(s *egressconfig.Settings) {
@@ -34,9 +60,6 @@ func applyDefaults(s *egressconfig.Settings) {
 	}
 	if s.DecisionHistorySize == nil {
 		s.DecisionHistorySize = proto.Int32(200)
-	}
-	if s.DecisionRetentionDays == nil {
-		s.DecisionRetentionDays = proto.Int32(7)
 	}
 	if s.DecisionQueueSize == nil {
 		s.DecisionQueueSize = proto.Int32(2000)
@@ -56,7 +79,7 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("decode egress settings file: %w", err)
 	}
 	applyDefaults(settings)
-	c := config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
+	c := config{settings: settings, databaseURL: os.Getenv(databaseURLEnv), durations: resolveDurations(settings)}
 	for _, network := range settings.GetExemptNetworks() {
 		// The schema's ip_prefix rule already holds; this only converts.
 		prefix, err := netip.ParsePrefix(network)
