@@ -2349,7 +2349,10 @@ lean_library(
 assert_no_deps(
     name = "ordered_scope_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_ordered_global_read"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_global_read",
+    ],
 )
 
 lean_proof_test(
@@ -2899,9 +2902,9 @@ lean_library(
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         ":operations_ordered_global_read",
-        "//devinfra/js/debundle/lean:corejs_literal_value",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
 )
@@ -3029,9 +3032,15 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:bundle",
-        "//devinfra/js/debundle/lean:corejs_literal_value",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_program_link",
     ],
+)
+
+assert_no_deps(
+    name = "operations_effect_bridge_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_effect_bridge"],
 )
 
 lean_proof_test(
