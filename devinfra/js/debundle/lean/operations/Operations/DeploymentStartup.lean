@@ -122,23 +122,13 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     | none => do
       let ⟨evidence⟩ ← HostPromise.admitStartup (premises.satisfied_startupWorld deployment.world)
         link.ready state.promises
-      match trace : machineTrace referenceFuel 0 (unitsOf link.linked) link.ready with
-      | .stopped _ _ unit stop =>
+      match traceStartup link referenceFuel with
+      | .stopped _ unit stop =>
         let source ← state.locateUnitSource (GraphUnitId.ofNat unit.id)
         throw s!"startup did not certify normal completion at {source.module}#{source.ordinal.toNat}: {traceStopText stop}"
-      | .normal units paused => do
-        let ⟨final, ⟨drain⟩⟩ ← (show Except String ((s : State world) ×'
-            PLift (Machine.drainJobs referenceFuel referenceFuel paused = .ok () s)) from
-          match Machine.drainJobs referenceFuel referenceFuel paused with
-          | .ok () s => .ok ⟨s, ⟨rfl⟩⟩
-          | _ => .error "deployment job drain did not complete normally")
-        return {
-          admitted := evidence.admitted
-          units
-          final
-          completed := by
-            rw [← machineTrace_program link, trace]
-            exact drain }
+      | .drain _ => throw "deployment job drain did not complete normally"
+      | .normal units final completed =>
+        return ⟨evidence.admitted, units, final, completed⟩
   let execution ← executionResult
   let originalSites ← collectionSites premises (unitsOf link.linked)
   checkConsumed deployment.replay execution.final.world.state

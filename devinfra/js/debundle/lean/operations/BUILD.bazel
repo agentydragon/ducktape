@@ -4178,13 +4178,30 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_trace",
+    testonly = False,
+    srcs = ["Operations/MachineTrace.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_unit_trace",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_trace_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_trace"],
+)
+
+lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_checkpoint",
-        ":operations_unit_trace",
+        ":operations_machine_trace",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_prefix_projection",
