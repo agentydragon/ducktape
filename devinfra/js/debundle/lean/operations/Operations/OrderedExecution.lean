@@ -85,6 +85,13 @@ def elements? : List Expr → Option (List Val)
   | [] => some []
   | e :: es => do return (← e.literalValue?) :: (← elements? es)
 
+/-- Consume the head literal without evaluating the remaining elements. -/
+theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
+    (env : Env) (tail : List Expr) (k : List Frame) (n : Nat) :
+    (Machine.run true (n+3) (.args env (e :: tail), k) : M w Ret) =
+      Machine.run true n (.args env tail, .argTail [v] :: k) := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
+
 /-- Literal arguments use four transitions each and one for the empty tail.
 Truncated subtraction also captures exhaustion on the way to the frame. -/
 private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es = some vs)
@@ -104,10 +111,7 @@ private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es =
       rw [List.length_cons, Nat.sub_eq_zero_of_le (by omega)]
       cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at lit <;> rfl
     | n + 3 =>
-      have head : (Machine.run true (n+3) (.args env (e :: es), k) : M w Ret) =
-          Machine.run true n (.args env es, .argTail [v] :: k) := by
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst lit <;> rfl
-      rw [head, ih rest, List.length_cons,
+      rw [literalHead lit env es k n, ih rest, List.length_cons,
         show n + 3 - (4 * (tail.length + 1) + 1) = n - (4 * tail.length + 1) - 1 by omega]
       cases n - (4 * tail.length + 1) with
       | zero => rfl
@@ -130,6 +134,15 @@ def arrayRun (env : Env) (kind : DeclKind) (x : Name) (o : Obj) : Nat → M w Re
     let a ← alloc o
     Machine.run true n (.ret (.val (.obj a)), [.declStmt env kind x])
 
+private theorem arrayStep (env : Env) (kind : DeclKind) (x : Name) (m : Nat)
+    (obj : Obj) (next : M w Machine.Next)
+    (eq : next = do Machine.give (.val (.obj (← alloc obj)))) :
+    (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run true m) =
+      arrayRun env kind x obj (m+1) := by
+  funext s
+  simp only [eq, map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
+  cases s.heap[s.region]? <;> rfl
+
 theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost, o))
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
     (Machine.execStmt true (n+2) env (.decl kind x e) : M w Flow) =
@@ -150,19 +163,19 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
     cases n - (4 * vs.length + 1) with
     | zero => rfl
     | succ m =>
-      have step (obj : Obj) (next : M w Machine.Next)
-          (eq : next = do Machine.give (.val (.obj (← alloc obj)))) :
-          (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run true m) =
-            arrayRun env kind x obj (m+1) := by
-        funext s
-        simp only [eq, map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
-        cases s.heap[s.region]? <;> rfl
       have sparse (obj : Obj) :
           (do Machine.give (.val (← Val.obj <$> alloc obj)) : M w Machine.Next) =
             (do Machine.give (.val (.obj (← alloc obj)))) := by
         simp only [map_eq_pure_bind, bind_assoc, pure_bind]
       match vs with
-      | [] | [_] | _ :: _ :: _ => first | exact step _ _ rfl | exact step _ _ (sparse _)
+      | [] | [_] | _ :: _ :: _ => first | exact arrayStep env kind x m _ _ rfl | exact arrayStep env kind x m _ _ (sparse _)
+
+/-- Allocate only once all dense elements have returned. -/
+theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
+    (Machine.run true (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) : M w Ret) =
+      arrayRun env .const x (arrayObject vs) (n+1) := by
+  match vs with
+  | [] | [_] | _ :: _ :: _ => exact arrayStep env .const x n _ _ rfl
 
 /-- A singleton lexical element reads its live cell before allocating.
 A throw unwinds the argument, array and declaration frames. -/
@@ -177,11 +190,7 @@ theorem readArray (env : Env) (x source : Name) (n : Nat) :
   funext s
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases readVar env source s with
-  | ok v t =>
-    change (Next.over [.declStmt env .const x] <$> guarded
-      (do give (.val (.obj (← alloc (arrayObject [v]))))) >>= Machine.run true n) t = _
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, arrayRun, alloc]
-    cases t.heap[t.region]? <;> rfl
+  | ok v t => exact congrFun (arrayValues env x [v] n) t
   | _ => rfl
 
 /-- The machine keeps whole environments on its stack. Where an

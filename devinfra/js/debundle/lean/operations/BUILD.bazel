@@ -2944,6 +2944,7 @@ lean_proof_test(
         "Operations.OrderedMachine",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.OrderedMachine.arrayValues",
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
@@ -2951,6 +2952,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
         "EsmSplit.Approaches.Operations.OrderedMachine.literal",
+        "EsmSplit.Approaches.Operations.OrderedMachine.literalHead",
         "EsmSplit.Approaches.Operations.OrderedMachine.observed_success",
         "EsmSplit.Approaches.Operations.OrderedMachine.ordered",
         "EsmSplit.Approaches.Operations.OrderedMachine.run_same",
@@ -3212,6 +3214,26 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_dense_spread",
+    testonly = False,
+    srcs = ["Operations/MachineDenseSpread.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_projection",
+        ":operations_machine_reduction",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+    ],
+)
+
+executable_test(
+    name = "operations_machine_dense_spread_test",
+    src = "Operations/MachineDenseSpreadTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
@@ -3219,6 +3241,7 @@ lean_library(
     deps = [
         ":operations_effect_bridge",
         ":operations_machine_construction",
+        ":operations_machine_dense_spread",
         ":operations_machine_local_call",
         ":operations_machine_projection",
         ":operations_machine_reduction",
@@ -3249,10 +3272,12 @@ executable_test(
 lean_proof_test(
     name = "operations_machine_exchange_axioms_test",
     modules = [
+        "Operations.MachineDenseSpread",
         "Operations.MachineReduction",
         "Operations.MachineExchange",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.check?",
@@ -3269,6 +3294,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
     ],
     deps = [
+        ":operations_machine_dense_spread",
         ":operations_machine_exchange",
         ":operations_machine_reduction",
     ],
