@@ -592,6 +592,8 @@ spec:
                   value: "false"
                 - name: BORG_BASE_DIR
                   value: /var/lib/llm-archive/borg-home
+                - name: USER
+                  value: langfuse-archive
                 - name: TMPDIR
                   value: /tmp
                 - name: AWS_ACCESS_KEY_ID
