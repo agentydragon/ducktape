@@ -206,7 +206,7 @@ func (w *DeliveryWorker) reconcileSandbox(ctx context.Context, key SandboxKey) e
 	return nil
 }
 
-// endSandbox ends the Sandbox's Sessions, which stops them being open, then releases their Identity claims. A crash
+// endSandbox releases only claims no longer needed after detachment. A crash
 // or failure between the two leaves the claims for the next claim sync.
 func (w *DeliveryWorker) endSandbox(ctx context.Context, sandboxUID string) error {
 	if err := w.Store.EndSandbox(ctx, sandboxUID); err != nil {
