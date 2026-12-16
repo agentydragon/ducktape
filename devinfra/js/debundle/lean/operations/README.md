@@ -1458,6 +1458,14 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+Use lowercase owner paths for portability. The YAML reader lowercases ASCII
+letters in owner paths, including `import_order` and `imports`. For example,
+`Core/Base.yaml` under a module root for chunk `main` defines `core/base`.
+Use `--exclude main::core/base` on the CLI. The emitted file is
+`main/core/base.mjs`; a sibling owner `view/widget` imports it as
+`../core/base.mjs`. Two files in the same chunk cannot define both
+`Core/Base` and `core/base`, even on a case-sensitive filesystem.
+
 With `unassigned_mode: {main: {kind: catchall_file, target: rest}}`, list
 `rest` in `main`'s `import_order` when it receives units. The target defaults
 to `residual/unhandled`. It can have its own selectors or no YAML file at all.
