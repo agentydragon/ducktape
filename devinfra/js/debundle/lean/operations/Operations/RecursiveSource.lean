@@ -187,7 +187,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
     exact AsyncPrefix.invokeBody_reachFrame away promiseProto (roots _) object resolve fun promise hp =>
       enter.bind fun env henv =>
         runAsyncBody_reachFrame away (nativeErrorsFramed object roots) object (roots _) (roots _)
-          resolve (stock.stmts cells) hp henv f.body
+          (stock.call cells) resolve (stock.stmts cells) hp henv f.body
   · unfold ordinaryCallBody
     apply enter.bind
     intro env henv
