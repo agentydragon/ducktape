@@ -93,7 +93,9 @@ from agentplane.policy_controller import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
-from agentplane.sampler.settings import ActionsConfig, AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
+
+# Aliased: the Policy Controller schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
@@ -351,31 +353,31 @@ def central_sampler_props(
         keep_http_bodies_after_export=False,
         http_body_gc_batch_size=64,
         http_body_gc_interval_s=60,
-        actions=ActionsConfig(
+        actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
             tls=TLS(
                 cert_file="/run/agentplane/workload-tls/tls.crt",
                 key_file="/run/agentplane/workload-tls/tls.key",
                 ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            ),
+            ).config(),
         ),
         models={
-            model.id: ModelConfig(
+            model.id: sampler_config.Model(
                 connection="llm-ingress",
                 provider_model=model.id,
                 response_header_timeout_seconds=360,
-                reasoning_efforts={"", *model.reasoning_efforts},
+                reasoning_efforts=sorted({"", *model.reasoning_efforts}),
                 api="responses",
-                responses=ResponsesConfig(dialect="lite"),
+                responses=sampler_config.Responses(dialect="lite"),
                 exec_encoding="freeform",
             )
             for model in models
         },
         connections={
-            "llm-ingress": ConnectionConfig(
+            "llm-ingress": sampler_config.Connection(
                 base_url=f"https://{llm_ingress.service(NAMESPACE).authority}",
-                auth=AuthConfig(type="agentplane_ingress"),
-                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                auth=sampler_config.Auth(type="agentplane_ingress"),
+                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
             )
         },
         max_live_sessions=2,

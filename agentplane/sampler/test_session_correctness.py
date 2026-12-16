@@ -25,9 +25,17 @@ from agentplane.grpc.serving import serving
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
 from agentplane.native.testing.model_endpoint import JsonResponse, SseEvent
 from agentplane.proto import event_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.settings import Settings
-from agentplane.sampler.testing import Endpoint, create_request, recorded_events, service, submit_input, turn_completed
+from agentplane.sampler.testing import (
+    Endpoint,
+    create_request,
+    recorded_events,
+    service,
+    submit_input,
+    turn_completed,
+    with_fields,
+)
 from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -235,7 +243,7 @@ async def assert_lost_start_ack_settled(proxy: ExecutorProxy, store: Store, mark
 
 @pytest.mark.parametrize("failure", ["permanent", "failed", "429", "503", "partial", "invalid_wait"])
 async def test_turn_outcomes_preserve_safe_continuation(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, failure: str
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, failure: str
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
@@ -338,7 +346,7 @@ async def test_turn_outcomes_preserve_safe_continuation(
 
 
 async def test_lost_process_read_reply_resumes_same_process_and_cursor(
-    endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     output = "RECOVERED_PROCESS_OUTPUT"
     async with faulting_executor_proxy(execution_target, drop="read", marker=output) as proxy:
@@ -378,7 +386,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
 
 
 async def test_lost_process_read_after_observed_output_is_catchable_without_replay(
-    endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     observed_output = "OBSERVED_BEFORE_FAILURE"
     lost_output = "FAULT_PAGE_MARKER"
@@ -490,7 +498,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
 
 
 async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
-    endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     output = "START_EFFECT_OBSERVED"
     async with faulting_executor_proxy(execution_target, drop="start", marker=output) as proxy:
@@ -536,7 +544,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
 
 
 async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
-    endpoint: Endpoint, config: Settings, store: Store, execution_target: str, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
 ) -> None:
     marker = "APPLY_PATCH_EFFECT_OBSERVED"
     patch = "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
@@ -591,12 +599,12 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
 
 
 async def test_host_loss_settles_and_resets_javascript_session(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     host_logs = undeclared_outputs_dir() / "recovery-host-loss"
     # Isolate this service's host so the test can deliberately terminate it without
     # affecting another test's shared fixture or host process.
-    config.logs = host_logs
+    config.logs = str(host_logs)
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)
@@ -670,7 +678,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
 
 
 async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     release = tmp_path / "release-background-process"
     sampled_inputs: list[list[dict[str, Any]]] = []
@@ -686,9 +694,7 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
         assert isinstance(output, str)
         return output
 
-    config = config.model_copy(
-        update={"models": {"test-model": config.models["test-model"].model_copy(update={"exec_encoding": "json"})}}
-    )
+    config = with_fields(config, models={"test-model": with_fields(config.models["test-model"], exec_encoding="json")})
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)

@@ -14,21 +14,10 @@ from uuid import uuid4
 
 import pytest
 import pytest_bazel
-from pydantic import SecretStr
 
 from agentplane.proto import event_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.settings import (
-    AnthropicBlockBindingConfig,
-    AnthropicCompactionConfig,
-    AnthropicMessagesConfig,
-    AnthropicPromptCacheConfig,
-    AnthropicThinkingConfig,
-    AuthConfig,
-    ConnectionConfig,
-    ModelConfig,
-    Settings,
-)
 from agentplane.sampler.testing import (
     change_reasoning_effort,
     create_request,
@@ -37,6 +26,7 @@ from agentplane.sampler.testing import (
     settings,
     submit,
     submit_input,
+    with_fields,
 )
 from agentplane.sampler.testing_store import IntentSnapshot, Store
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -64,48 +54,47 @@ async def wait_applied(store: Store, session_id: str, command_id: str) -> None:
 
 
 def anthropic_settings(
-    base: Settings,
+    base: config_pb2.Settings,
     model: str,
     *,
     max_tokens: int,
-    compaction: AnthropicCompactionConfig | None = None,
+    compaction: config_pb2.AnthropicCompaction | None = None,
     auto_compact_tokens: int | None = None,
     prompt_cache: bool = False,
     per_message_effort: bool = False,
     cache_diagnostics: bool = False,
-) -> Settings:
-    provider_config = AnthropicMessagesConfig(
+) -> config_pb2.Settings:
+    provider_config = config_pb2.AnthropicMessages(
         max_tokens=max_tokens,
-        thinking=AnthropicThinkingConfig(
-            type="adaptive", block_binding=AnthropicBlockBindingConfig(prefix_mismatch_behavior="error")
+        thinking=config_pb2.AnthropicThinking(
+            type="adaptive", block_binding=config_pb2.AnthropicBlockBinding(prefix_mismatch_behavior="error")
         ),
-        prompt_cache=AnthropicPromptCacheConfig(ttl="5m") if prompt_cache else None,
+        prompt_cache=config_pb2.AnthropicPromptCache(ttl="5m") if prompt_cache else None,
         cache_diagnostics=prompt_cache or cache_diagnostics,
         per_message_effort=per_message_effort,
         strict_tool_input=True,
         eager_input_streaming=True,
         compaction=compaction,
     )
-    return base.model_copy(
-        update={
-            "connections": {
-                "anthropic": ConnectionConfig(
-                    base_url=BASE_URL,
-                    auth=AuthConfig(type="anthropic_api_key", credential=SecretStr(os.environ["ANTHROPIC_API_KEY"])),
-                )
-            },
-            "models": {
-                ROUTE: ModelConfig(
-                    connection="anthropic",
-                    provider_model=model,
-                    api="anthropic_messages",
-                    exec_encoding="json",
-                    reasoning_efforts={"low", "high"},
-                    anthropic_messages=provider_config,
-                    auto_compact_tokens=auto_compact_tokens,
-                )
-            },
-        }
+    return with_fields(
+        base,
+        connections={
+            "anthropic": config_pb2.Connection(
+                base_url=BASE_URL,
+                auth=config_pb2.Auth(type="anthropic_api_key", credential=os.environ["ANTHROPIC_API_KEY"]),
+            )
+        },
+        models={
+            ROUTE: config_pb2.Model(
+                connection="anthropic",
+                provider_model=model,
+                api="anthropic_messages",
+                exec_encoding="json",
+                reasoning_efforts=["high", "low"],
+                anthropic_messages=provider_config,
+                auto_compact_tokens=auto_compact_tokens,
+            )
+        },
     )
 
 
@@ -191,7 +180,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         base,
         model,
         max_tokens=4096,
-        compaction=AnthropicCompactionConfig(max_tokens=2048, keep_recent_turns=1),
+        compaction=config_pb2.AnthropicCompaction(max_tokens=2048, keep_recent_turns=1),
         per_message_effort=True,
         cache_diagnostics=True,
     )
@@ -493,7 +482,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
         base,
         model,
         max_tokens=1200,
-        compaction=AnthropicCompactionConfig(max_tokens=1200, keep_recent_turns=0),
+        compaction=config_pb2.AnthropicCompaction(max_tokens=1200, keep_recent_turns=0),
         auto_compact_tokens=1,
     )
     request = create_request(tmp_path)

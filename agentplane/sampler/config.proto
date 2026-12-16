@@ -1,0 +1,606 @@
+// The central Sampler's settings file (JSON). AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL overrides database_url.
+// URL shapes, the direct executor address, context compatibility groups, extra headers, chat compaction templates,
+// peer TLS details and time.Duration overflow are checked in Go (settings.Load).
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.sampler.config;
+
+import "agentplane/history_service/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.listeners"
+    message: "listen_tls.listen must differ from health_listen"
+    expression: "this.listen_tls.listen != this.health_listen"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.service_callers_client_ca"
+    message: "service_callers and admin_service_callers require listen_tls.client_ca_file"
+    expression: "size(this.service_callers) == 0 && size(this.admin_service_callers) == 0 || has(this.listen_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.model_connection"
+    message: "every model names a configured connection"
+    expression: "this.models.all(route, this.models[route].connection in this.connections)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.model_auth"
+    message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
+    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || (this.models[route].api == 'anthropic_messages' ? this.connections[this.models[route].connection].auth.type == 'anthropic_api_key' : this.connections[this.models[route].connection].auth.type in ['bearer', 'agentplane_ingress']))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.omit_http_body_capture"
+    message: "omit_http_body_capture requires keep_http_bodies_after_export=false"
+    expression: "!this.omit_http_body_capture || has(this.keep_http_bodies_after_export) && !this.keep_http_bodies_after_export"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_target"
+    message: "history_token_file and history_tls require history_target"
+    expression: "has(this.history_target) || !(has(this.history_token_file) || has(this.history_tls))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_caller"
+    message: "history_target needs either history_tls with the central Sampler SVID or history_token_file"
+    expression: "!has(this.history_target) || (has(this.history_tls.client_uri) ? this.history_tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.history_token_file) : has(this.history_token_file))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_server"
+    message: "history_tls.server_uri must be spiffe://agentplane/history-ingress"
+    expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_target"
+    message: "gateway_token_file and gateway_tls require gateway_target"
+    expression: "has(this.gateway_target) || !(has(this.gateway_token_file) || has(this.gateway_tls))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_caller"
+    message: "gateway_target needs either gateway_tls with the central Sampler SVID or gateway_token_file"
+    expression: "!has(this.gateway_target) || (has(this.gateway_tls.client_uri) ? this.gateway_tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.gateway_token_file) : has(this.gateway_token_file))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_server"
+    message: "gateway_tls.server_uri must name the Gateway or Environments Runtime proxy listener"
+    expression: "!has(this.gateway_tls) || this.gateway_tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.execution_target"
+    message: "configure exactly one of gateway_target and direct_executor_target"
+    expression: "has(this.gateway_target) != has(this.direct_executor_target)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.direct_executor_insecure_localtest"
+    message: "direct_executor_target and direct_executor_insecure_localtest must be configured together"
+    expression: "has(this.direct_executor_target) == this.direct_executor_insecure_localtest"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.provider_retry_backoff"
+    message: "provider_retry_initial_backoff_seconds must not exceed provider_retry_max_backoff_seconds"
+    expression: "this.provider_retry_initial_backoff_seconds <= this.provider_retry_max_backoff_seconds"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.shutdown_cleanup"
+    message: "shutdown_budget_seconds must leave at least 15 seconds after shutdown_drain_seconds for cleanup"
+    expression: "this.shutdown_budget_seconds - this.shutdown_drain_seconds >= 15"
+  };
+
+  // Namespace of executor environments.
+  string environment_namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+    }
+  ];
+  agentplane.net.peertls.ClientTLS history_tls = 2;
+  agentplane.net.peertls.ClientTLS gateway_tls = 3;
+  Actions actions = 4;
+  // From this file or the environment, which wins.
+  string database_url = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // gRPC health-only plaintext listener.
+  string health_listen = 6 [
+    default = ":8081",
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs.
+  agentplane.net.peertls.ServerTLSListener listen_tls = 7 [(buf.validate.field).required = true];
+  map<string, Connection> connections = 8 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {
+      string: {min_len: 1}
+    }
+  }];
+  // Keyed by model route.
+  // TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
+  map<string, Model> models = 9 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {
+      string: {min_len: 1}
+    }
+  }];
+  // Groups of routes whose provider contexts are interchangeable; each value is a list of route names. A ListValue
+  // keeps the file's `group: [route, ...]` shape.
+  map<string, google.protobuf.ListValue> context_compatibility_groups = 10;
+  string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
+  // Exact service SPIFFE IDs admitted on the mTLS listener.
+  repeated string service_callers = 12 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  // Exact service SPIFFE IDs admitted to SamplerAdmin RPCs.
+  repeated string admin_service_callers = 13 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  string code_mode_host = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string executor_codex = 15 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string logs = 16 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Keep raw provider bodies locally; unset keeps them. False releases them on History handoff, or skips capture
+  // without export.
+  bool keep_http_bodies_after_export = 17;
+  // Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.
+  int32 http_body_gc_batch_size = 18 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4096
+  }];
+  // Periodically rescan pending History exports for a missed notification while body release is enabled.
+  int32 http_body_gc_interval_s = 19 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 86400
+  }];
+  // Skip raw capture when both the sampler and History explicitly discard bodies.
+  bool omit_http_body_capture = 20;
+  string history_target = 21 [(buf.validate.field).string.min_len = 1];
+  string history_token_file = 22 [(buf.validate.field).string.min_len = 1];
+  // A fixed address; placeholders are not supported.
+  string gateway_target = 23 [(buf.validate.field).string.pattern = "^[^{}]+$"];
+  string gateway_token_file = 24 [(buf.validate.field).string.min_len = 1];
+  string direct_executor_target = 25 [(buf.validate.field).string.min_len = 1];
+  bool direct_executor_insecure_localtest = 26;
+  int32 max_live_sessions = 27 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Persist source references on sampler context records after all replicas can read them.
+  bool context_source_writes = 28;
+  // Write APB v1 zstd blocks after all replicas can read them.
+  bool event_block_v2_writes = 29;
+  int32 history_export_page_entries = 30 [
+    default = 16,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  int32 history_export_pages_per_turn = 31 [
+    default = 16,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum collection time before queueing fresh active-turn exports. Zero disables it.
+  int32 history_export_coalesce_window_ms = 32 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1000
+  }];
+  // Pending entries that end a collection window, capped by the export page size.
+  int32 history_export_coalesce_entries = 33 [
+    default = 64,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  // An unset target_entries takes the Sampler's default, 128, not the History default.
+  agentplane.history_service.EventBlockProfile event_block_profile = 34;
+  // Time allowed for provider request transmission through response headers.
+  int32 provider_response_header_timeout_seconds = 35 [
+    default = 120,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.
+  int32 provider_idle_timeout_seconds = 36 [
+    default = 600,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 provider_batch_events = 37 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4096
+  }];
+  int32 provider_read_buffer_bytes = 38 [(buf.validate.field).int32 = {
+    gte: 16
+    lte: 1048576
+  }];
+  // Round progress lease expiry up to this interval.
+  int32 provider_progress_lease_coalescing_seconds = 39 [
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Initial delay for a transient provider failure.
+  int32 provider_retry_initial_backoff_seconds = 40 [
+    default = 1,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum provider retry delay, including Retry-After.
+  int32 provider_retry_max_backoff_seconds = 41 [
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Legacy retry window for rolling upgrades; used for all transient errors when provider_retry_window_seconds is
+  // unset.
+  int32 provider_capacity_retry_window_seconds = 42 [(buf.validate.field).int32.gte = 0];
+  // Retry transient provider failures for this many seconds after the first failure; zero disables retries. Defaults
+  // to 600 when neither window is set.
+  int32 provider_retry_window_seconds = 43 [(buf.validate.field).int32.gte = 0];
+  // Attempt budget for host-loss recovery, including the first; transient errors use the retry window.
+  int32 provider_attempt_budget = 44 [
+    default = 3,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 16
+    }
+  ];
+  // Optional elapsed turn limit; unset means no maximum.
+  int32 turn_timeout_seconds = 45 [(buf.validate.field).int32.gt = 0];
+  // Maximum setup script duration.
+  int32 setup_timeout_seconds = 46 [
+    default = 3600,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 rpc_timeout_seconds = 47 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed to record executor outcomes and native evidence.
+  int32 effect_journal_timeout_seconds = 48 [
+    default = 5,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Database operation deadline; defaults to rpc_timeout_seconds.
+  int32 database_operation_timeout_seconds = 49 [(buf.validate.field).int32.gt = 0];
+  // Per-operation process and cell termination and close deadline.
+  int32 executor_cleanup_timeout_seconds = 50 [
+    default = 5,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Overall interrupt cleanup deadline.
+  int32 interrupt_cleanup_timeout_seconds = 51 [
+    default = 15,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deadline for a History export push, including connection establishment.
+  int32 history_export_timeout_seconds = 52 [
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum requested wait for a JavaScript observation; execution can continue after yielding.
+  int32 code_mode_observation_timeout_seconds = 53 [
+    default = 300,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed for the executor OpenSession initialization handshake.
+  int32 executor_initialize_timeout_seconds = 54 [
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed to resume a retained executor session during a connection outage.
+  int32 executor_reconnect_timeout_seconds = 55 [
+    default = 120,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Wait for active effects to settle before canceling them during shutdown.
+  int32 shutdown_drain_seconds = 56 [
+    default = 40,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
+  int32 shutdown_budget_seconds = 57 [
+    default = 55,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 lease_seconds = 58 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 30
+  ];
+}
+
+message Actions {
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  agentplane.net.peertls.TLS tls = 2 [(buf.validate.field).required = true];
+}
+
+message Connection {
+  option (buf.validate.message).cel = {
+    id: "connection.tls_https"
+    message: "connection tls requires an https base_url"
+    expression: "!has(this.tls) || this.base_url.startsWith('https://')"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.credential"
+    message: "bearer and anthropic_api_key auth need exactly one of credential and credential_file; agentplane_ingress at most one"
+    expression: "this.auth.type == 'agentplane_ingress' ? !(has(this.auth.credential) && has(this.auth.credential_file)) : has(this.auth.credential) != has(this.auth.credential_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.service_svid"
+    message: "service SVID authentication is only supported for agentplane_ingress connections"
+    expression: "this.auth.type == 'agentplane_ingress' || !has(this.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.ingress_server"
+    message: "agentplane_ingress connections must verify the LLM ingress service"
+    expression: "this.auth.type != 'agentplane_ingress' || !has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/llm-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.ingress_caller"
+    message: "agentplane_ingress needs either the central Sampler SVID or a credential, not both"
+    expression: "this.auth.type != 'agentplane_ingress' || (has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.auth.credential) && !has(this.auth.credential_file) : has(this.auth.credential) || has(this.auth.credential_file))"
+  };
+
+  agentplane.net.peertls.ClientTLS tls = 1;
+  string base_url = 2 [(buf.validate.field).required = true];
+  Auth auth = 3 [(buf.validate.field).required = true];
+}
+
+message Auth {
+  // `agentplane_ingress` uses a projected workload token or the sampler's service SVID; a Session executing as an
+  // Identity is sampled as a delegating actor for it (SPEC.md).
+  string type = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "bearer",
+        "agentplane_ingress",
+        "anthropic_api_key"
+      ]
+    }
+  ];
+  string credential = 2 [(buf.validate.field).string.min_len = 1];
+  string credential_file = 3 [(buf.validate.field).string.min_len = 1];
+}
+
+// One model route: the provider settings and sampler policy for it.
+message Model {
+  option (buf.validate.message).cel = {
+    id: "model.chat_compaction_api"
+    message: "chat_compaction requires the chat_completions API"
+    expression: "!has(this.chat_compaction) || this.api == 'chat_completions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.chat_sampling_api"
+    message: "chat_sampling requires the chat_completions API"
+    expression: "!has(this.chat_sampling) || this.api == 'chat_completions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.responses_api"
+    message: "responses settings are required for, and only valid with, the responses API"
+    expression: "has(this.responses) == (this.api == 'responses')"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.anthropic_messages_api"
+    message: "anthropic_messages settings are required for, and only valid with, the anthropic_messages API"
+    expression: "has(this.anthropic_messages) == (this.api == 'anthropic_messages')"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.json_exec_encoding"
+    message: "anthropic_messages and chat_completions require exec_encoding json"
+    expression: "this.api == 'responses' || this.exec_encoding == 'json'"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.anthropic_reasoning_efforts"
+    message: "anthropic_messages reasoning efforts must be low, medium, high, xhigh or max"
+    expression: "this.api != 'anthropic_messages' || this.reasoning_efforts.all(effort, effort in ['low', 'medium', 'high', 'xhigh', 'max'])"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.auto_compact_tokens"
+    message: "auto_compact_tokens requires compaction support"
+    expression: "!has(this.auto_compact_tokens) || this.responses.dialect == 'lite' || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+  };
+
+  string connection = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string provider_model = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Public HTTP request headers retained in provider evidence. Never put credentials here.
+  map<string, string> extra_headers = 3;
+  // Overrides provider_response_header_timeout_seconds for this route.
+  int32 response_header_timeout_seconds = 4 [(buf.validate.field).int32.gt = 0];
+  int32 auto_compact_tokens = 5 [(buf.validate.field).int32.gt = 0];
+  string api = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "responses",
+        "anthropic_messages",
+        "chat_completions"
+      ]
+    }
+  ];
+  Responses responses = 7;
+  AnthropicMessages anthropic_messages = 8;
+  ChatCompaction chat_compaction = 9;
+  ChatSampling chat_sampling = 10;
+  string exec_encoding = 11 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "freeform",
+        "json"
+      ]
+    }
+  ];
+  repeated string reasoning_efforts = 12 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+}
+
+message Responses {
+  string dialect = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "lite",
+        "standard"
+      ]
+    }
+  ];
+}
+
+message AnthropicMessages {
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.thinking_budget"
+    message: "thinking.budget_tokens must be less than max_tokens"
+    expression: "!has(this.thinking.budget_tokens) || this.thinking.budget_tokens < this.max_tokens"
+  };
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.block_binding"
+    message: "thinking.block_binding requires thinking.type adaptive"
+    expression: "!has(this.thinking.block_binding) || this.thinking.type == 'adaptive'"
+  };
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.per_message_effort"
+    message: "per_message_effort requires thinking.type adaptive"
+    expression: "!this.per_message_effort || this.thinking.type == 'adaptive'"
+  };
+
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  AnthropicThinking thinking = 2;
+  AnthropicPromptCache prompt_cache = 3;
+  bool cache_diagnostics = 4;
+  bool per_message_effort = 5;
+  bool strict_tool_input = 6;
+  bool eager_input_streaming = 7;
+  AnthropicCompaction compaction = 8;
+}
+
+message AnthropicThinking {
+  option (buf.validate.message).cel = {
+    id: "anthropic_thinking.budget_tokens"
+    message: "budget_tokens is required with, and only valid with, thinking.type enabled"
+    expression: "has(this.budget_tokens) == (this.type == 'enabled')"
+  };
+
+  string type = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "adaptive",
+        "disabled",
+        "enabled"
+      ]
+    }
+  ];
+  int32 budget_tokens = 2 [(buf.validate.field).int32.gt = 0];
+  AnthropicBlockBinding block_binding = 3;
+}
+
+message AnthropicBlockBinding {
+  string prefix_mismatch_behavior = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "error",
+        "drop_block"
+      ]
+    }
+  ];
+}
+
+message AnthropicPromptCache {
+  string ttl = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "5m",
+        "1h"
+      ]
+    }
+  ];
+}
+
+message AnthropicCompaction {
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 keep_recent_turns = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// Go templates; settings.Load checks that they render.
+message ChatCompaction {
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // At least 9: a truncated user message must fit.
+  int32 keep_recent_tokens = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 9
+  ];
+  string summary_prompt_template = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  ChatCompactionReplacement replacement = 4 [(buf.validate.field).required = true];
+}
+
+message ChatCompactionReplacement {
+  string role = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "assistant",
+        "user"
+      ]
+    }
+  ];
+  string template = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Only explicit tuning parameters belong here; neutral provider defaults are omitted.
+message ChatSampling {
+  option (buf.validate.message).cel = {
+    id: "chat_sampling.parameter"
+    message: "at least one sampling parameter is required"
+    expression: "has(this.top_p) || has(this.top_k)"
+  };
+
+  double top_p = 1 [(buf.validate.field).double = {
+    gte: 0
+    lte: 1
+  }];
+  int32 top_k = 2 [(buf.validate.field).int32.gt = 0];
+}

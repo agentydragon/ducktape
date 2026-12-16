@@ -5681,6 +5681,13 @@ data:
         "client_ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
       },
       "connections": {
+        "anthropic-api": {
+          "base_url": "https://api.anthropic.com",
+          "auth": {
+            "type": "anthropic_api_key",
+            "credential_file": "/var/run/secrets/central-sampler-anthropic/api-key"
+          }
+        },
         "llm-ingress": {
           "tls": {
             "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
@@ -5693,135 +5700,36 @@ data:
           "auth": {
             "type": "agentplane_ingress"
           }
-        },
-        "anthropic-api": {
-          "base_url": "https://api.anthropic.com",
-          "auth": {
-            "type": "anthropic_api_key",
-            "credential_file": "/var/run/secrets/central-sampler-anthropic/api-key"
-          }
         }
       },
       "models": {
-        "chatgpt-sub/oai-responses/gpt-6.2-astra": {
-          "connection": "llm-ingress",
-          "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-astra",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 244800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
-          },
-          "exec_encoding": "freeform",
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "chatgpt-sub/oai-responses/gpt-6-luna": {
-          "connection": "llm-ingress",
-          "provider_model": "chatgpt-sub/oai-responses/gpt-6-luna",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 244800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
-          },
-          "exec_encoding": "freeform",
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "chatgpt-sub/oai-responses/gpt-6.2-sol": {
-          "connection": "llm-ingress",
-          "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-sol",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 450000,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
-          },
-          "exec_encoding": "freeform",
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "chatgpt-sub/oai-responses/gpt-6.1-terra": {
-          "connection": "llm-ingress",
-          "provider_model": "chatgpt-sub/oai-responses/gpt-6.1-terra",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 450000,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
-          },
-          "exec_encoding": "freeform",
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "chatgpt-sub/oai-responses/gpt-6.3-astra": {
-          "connection": "llm-ingress",
-          "provider_model": "chatgpt-sub/oai-responses/gpt-6.3-astra",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 244800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
-          },
-          "exec_encoding": "freeform",
-          "reasoning_efforts": [
-            "",
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "openai/oai-responses/gpt-6.2-astra": {
-          "connection": "llm-ingress",
-          "provider_model": "openai/oai-responses/gpt-6.2-astra",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 829800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
+        "anthropic-api/ant-messages/claude-fable-5-2": {
+          "connection": "anthropic-api",
+          "provider_model": "claude-fable-5-2",
+          "auto_compact_tokens": 900000,
+          "api": "anthropic_messages",
+          "anthropic_messages": {
+            "max_tokens": 32768,
+            "thinking": {
+              "type": "adaptive",
+              "block_binding": {
+                "prefix_mismatch_behavior": "error"
+              }
+            },
+            "prompt_cache": {
+              "ttl": "5m"
+            },
+            "cache_diagnostics": true,
+            "per_message_effort": true,
+            "strict_tool_input": true,
+            "eager_input_streaming": true,
+            "compaction": {
+              "max_tokens": 8192,
+              "keep_recent_turns": 0
+            }
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
-            "",
             "high",
             "low",
             "max",
@@ -5829,20 +5737,33 @@ data:
             "xhigh"
           ]
         },
-        "openai/oai-responses/gpt-6.2-sol": {
-          "connection": "llm-ingress",
-          "provider_model": "openai/oai-responses/gpt-6.2-sol",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 829800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
+        "anthropic-api/ant-messages/claude-haiku-5-5": {
+          "connection": "anthropic-api",
+          "provider_model": "claude-haiku-5-5",
+          "auto_compact_tokens": 900000,
+          "api": "anthropic_messages",
+          "anthropic_messages": {
+            "max_tokens": 32768,
+            "thinking": {
+              "type": "adaptive",
+              "block_binding": {
+                "prefix_mismatch_behavior": "error"
+              }
+            },
+            "prompt_cache": {
+              "ttl": "5m"
+            },
+            "cache_diagnostics": true,
+            "per_message_effort": true,
+            "strict_tool_input": true,
+            "eager_input_streaming": true,
+            "compaction": {
+              "max_tokens": 8192,
+              "keep_recent_turns": 0
+            }
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
-            "",
             "high",
             "low",
             "max",
@@ -5850,47 +5771,71 @@ data:
             "xhigh"
           ]
         },
-        "openai/oai-responses/gpt-6.1-terra": {
-          "connection": "llm-ingress",
-          "provider_model": "openai/oai-responses/gpt-6.1-terra",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 829800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
+        "anthropic-api/ant-messages/claude-opus-5-5": {
+          "connection": "anthropic-api",
+          "provider_model": "claude-opus-5-5",
+          "auto_compact_tokens": 900000,
+          "api": "anthropic_messages",
+          "anthropic_messages": {
+            "max_tokens": 32768,
+            "thinking": {
+              "type": "adaptive",
+              "block_binding": {
+                "prefix_mismatch_behavior": "error"
+              }
+            },
+            "prompt_cache": {
+              "ttl": "5m"
+            },
+            "cache_diagnostics": true,
+            "per_message_effort": true,
+            "strict_tool_input": true,
+            "eager_input_streaming": true,
+            "compaction": {
+              "max_tokens": 8192,
+              "keep_recent_turns": 0
+            }
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
-            "",
             "high",
             "low",
             "max",
             "medium",
-            "none",
             "xhigh"
           ]
         },
-        "openai/oai-responses/gpt-6-luna": {
-          "connection": "llm-ingress",
-          "provider_model": "openai/oai-responses/gpt-6-luna",
-          "extra_headers": {
-            "x-codex-exclude": "tools,usage.attribution"
-          },
-          "auto_compact_tokens": 829800,
-          "api": "responses",
-          "responses": {
-            "dialect": "lite"
+        "anthropic-api/ant-messages/claude-sonnet-5-5": {
+          "connection": "anthropic-api",
+          "provider_model": "claude-sonnet-5-5",
+          "auto_compact_tokens": 900000,
+          "api": "anthropic_messages",
+          "anthropic_messages": {
+            "max_tokens": 32768,
+            "thinking": {
+              "type": "adaptive",
+              "block_binding": {
+                "prefix_mismatch_behavior": "error"
+              }
+            },
+            "prompt_cache": {
+              "ttl": "5m"
+            },
+            "cache_diagnostics": true,
+            "per_message_effort": true,
+            "strict_tool_input": true,
+            "eager_input_streaming": true,
+            "compaction": {
+              "max_tokens": 8192,
+              "keep_recent_turns": 0
+            }
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
-            "",
             "high",
             "low",
             "max",
             "medium",
-            "none",
             "xhigh"
           ]
         },
@@ -5973,142 +5918,6 @@ data:
             "medium"
           ]
         },
-        "anthropic-api/ant-messages/claude-opus-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-opus-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            }
-          },
-          "exec_encoding": "json",
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "anthropic-api/ant-messages/claude-sonnet-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-sonnet-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            }
-          },
-          "exec_encoding": "json",
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "anthropic-api/ant-messages/claude-haiku-5-5": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-haiku-5-5",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            }
-          },
-          "exec_encoding": "json",
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
-        "anthropic-api/ant-messages/claude-fable-5-2": {
-          "connection": "anthropic-api",
-          "provider_model": "claude-fable-5-2",
-          "auto_compact_tokens": 900000,
-          "api": "anthropic_messages",
-          "anthropic_messages": {
-            "max_tokens": 32768,
-            "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
-              }
-            },
-            "prompt_cache": {
-              "ttl": "5m"
-            },
-            "cache_diagnostics": true,
-            "per_message_effort": true,
-            "strict_tool_input": true,
-            "eager_input_streaming": true,
-            "compaction": {
-              "max_tokens": 8192,
-              "keep_recent_turns": 0
-            }
-          },
-          "exec_encoding": "json",
-          "reasoning_efforts": [
-            "high",
-            "low",
-            "max",
-            "medium",
-            "xhigh"
-          ]
-        },
         "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m": {
           "connection": "llm-ingress",
           "provider_model": "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m",
@@ -6132,6 +5941,197 @@ data:
           "reasoning_efforts": [
             "",
             "high"
+          ]
+        },
+        "chatgpt-sub/oai-responses/gpt-6-luna": {
+          "connection": "llm-ingress",
+          "provider_model": "chatgpt-sub/oai-responses/gpt-6-luna",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 244800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "freeform",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "chatgpt-sub/oai-responses/gpt-6.1-terra": {
+          "connection": "llm-ingress",
+          "provider_model": "chatgpt-sub/oai-responses/gpt-6.1-terra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 450000,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "freeform",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "chatgpt-sub/oai-responses/gpt-6.2-astra": {
+          "connection": "llm-ingress",
+          "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 244800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "freeform",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "chatgpt-sub/oai-responses/gpt-6.2-sol": {
+          "connection": "llm-ingress",
+          "provider_model": "chatgpt-sub/oai-responses/gpt-6.2-sol",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 450000,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "freeform",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "chatgpt-sub/oai-responses/gpt-6.3-astra": {
+          "connection": "llm-ingress",
+          "provider_model": "chatgpt-sub/oai-responses/gpt-6.3-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 244800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "freeform",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai/oai-responses/gpt-6-luna": {
+          "connection": "llm-ingress",
+          "provider_model": "openai/oai-responses/gpt-6-luna",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 829800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "json",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "none",
+            "xhigh"
+          ]
+        },
+        "openai/oai-responses/gpt-6.1-terra": {
+          "connection": "llm-ingress",
+          "provider_model": "openai/oai-responses/gpt-6.1-terra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 829800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "json",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "none",
+            "xhigh"
+          ]
+        },
+        "openai/oai-responses/gpt-6.2-astra": {
+          "connection": "llm-ingress",
+          "provider_model": "openai/oai-responses/gpt-6.2-astra",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 829800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "json",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
+          ]
+        },
+        "openai/oai-responses/gpt-6.2-sol": {
+          "connection": "llm-ingress",
+          "provider_model": "openai/oai-responses/gpt-6.2-sol",
+          "extra_headers": {
+            "x-codex-exclude": "tools,usage.attribution"
+          },
+          "auto_compact_tokens": 829800,
+          "api": "responses",
+          "responses": {
+            "dialect": "lite"
+          },
+          "exec_encoding": "json",
+          "reasoning_efforts": [
+            "",
+            "high",
+            "low",
+            "max",
+            "medium",
+            "xhigh"
           ]
         }
       },

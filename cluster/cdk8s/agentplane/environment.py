@@ -27,11 +27,13 @@ from agentplane.egress.config_pb2 import FeatureGates
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.env import config_pb2 as env_config
-from agentplane.eventblock.settings import EventBlockProfile
+from agentplane.history_service import config_pb2 as history_config
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
-from agentplane.sampler import settings
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
@@ -62,8 +64,8 @@ class LlmIngressProps:
 class CentralSamplerProps:
     """The opt-in central code-mode service's model contracts and runtime limits."""
 
-    models: Mapping[str, settings.ModelConfig]
-    connections: Mapping[str, settings.ConnectionConfig]
+    models: Mapping[str, sampler_config.Model]
+    connections: Mapping[str, sampler_config.Connection]
     max_live_sessions: int
     rpc_timeout_seconds: int
     lease_seconds: int
@@ -72,7 +74,7 @@ class CentralSamplerProps:
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
-    executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
+    executor_initialize_timeout_seconds: int = 30
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
     database_operation_timeout_seconds: int | None = None
@@ -90,7 +92,7 @@ class CentralSamplerProps:
     provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
-    actions: settings.ActionsConfig | None = None
+    actions: sampler_config.Actions | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
     keep_http_bodies_after_export: bool | None = None
@@ -100,7 +102,7 @@ class CentralSamplerProps:
     history_export_pages_per_turn: int | None = None
     history_export_coalesce_window_ms: int | None = None
     history_export_coalesce_entries: int | None = None
-    event_block_profile: EventBlockProfile | None = None
+    event_block_profile: history_config.EventBlockProfile | None = None
 
 
 @dataclass(frozen=True)

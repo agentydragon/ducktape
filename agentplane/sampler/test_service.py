@@ -27,14 +27,8 @@ from agentplane.native.codex.testing.responses_sse import (
 )
 from agentplane.native.testing.model_endpoint import JsonResponse, SseEvent
 from agentplane.proto import event_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.settings import (
-    ChatCompactionConfig,
-    ChatCompactionReplacement,
-    ModelConfig,
-    ResponsesConfig,
-    Settings,
-)
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
@@ -46,6 +40,7 @@ from agentplane.sampler.testing import (
     submit_input,
     turn_completed,
     wait_for_command,
+    with_fields,
 )
 from agentplane.sampler.testing_store import Store
 from agentplane.testing.codex_fixtures import ExecutorServer
@@ -54,29 +49,30 @@ from agentplane.testing.codex_fixtures import ExecutorServer
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
 
 
-def with_json_exec(config: Settings, dialect: Literal["lite", "standard"]) -> Settings:
+def with_json_exec(config: config_pb2.Settings, dialect: Literal["lite", "standard"]) -> config_pb2.Settings:
     """`config` routing only `test-model`, over the Responses `dialect` with JSON exec."""
-    model = config.models["test-model"].model_copy(
-        update={"responses": ResponsesConfig(dialect=dialect), "exec_encoding": "json"}
+    model = with_fields(
+        config.models["test-model"], responses=config_pb2.Responses(dialect=dialect), exec_encoding="json"
     )
-    return config.model_copy(update={"models": {"test-model": model}})
+    return with_fields(config, models={"test-model": model})
 
 
 async def test_flat_model_routes_enforce_effort_and_session_contract(
-    endpoint: Endpoint, config: Settings, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
-    config.models["restricted-model"] = config.models["test-model"].model_copy(update={"reasoning_efforts": {"high"}})
-    config.models["compatible-model"] = config.models["test-model"].model_copy(update={"reasoning_efforts": {""}})
-    config.models["other-provider-model"] = config.models["test-model"].model_copy(
-        update={"provider_model": "other-test-model"}
-    )
-    config.models["standard-model"] = ModelConfig(
-        connection="provider",
-        provider_model="standard-provider-model",
-        reasoning_efforts={"", "high"},
-        api="responses",
-        responses=ResponsesConfig(dialect="standard"),
-        exec_encoding="json",
+    test_model = config.models["test-model"]
+    config.models["restricted-model"].CopyFrom(with_fields(test_model, reasoning_efforts=["high"]))
+    config.models["compatible-model"].CopyFrom(with_fields(test_model, reasoning_efforts=[""]))
+    config.models["other-provider-model"].CopyFrom(with_fields(test_model, provider_model="other-test-model"))
+    config.models["standard-model"].CopyFrom(
+        config_pb2.Model(
+            connection="provider",
+            provider_model="standard-provider-model",
+            reasoning_efforts=["", "high"],
+            api="responses",
+            responses=config_pb2.Responses(dialect="standard"),
+            exec_encoding="json",
+        )
     )
     async with service(config) as stub:
         request = create_request(tmp_path)
@@ -145,7 +141,7 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
 
 
 async def test_session_store_survives_idle_turns_and_is_separate_between_sessions(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
         first = create_request(tmp_path)
@@ -183,7 +179,7 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
 
 @pytest.mark.parametrize("capture", [True, False])
 async def test_api_wait_stdin_queue_compaction_and_restart(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, capture: bool
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, capture: bool
 ) -> None:
     # This fixture has no exporter. An explicit opt-out must preserve continuation,
     # including encrypted reasoning, compaction and request reconstruction.
@@ -348,7 +344,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
 
 
 async def test_interrupt_streaming_evidence_and_service_svid_admission(
-    endpoint: Endpoint, config: Settings, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
         await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
@@ -381,7 +377,7 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
 
 
 async def test_nested_command_inherits_executor_environment(
-    endpoint: Endpoint, config: Settings, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
@@ -407,7 +403,7 @@ async def test_nested_command_inherits_executor_environment(
 
 
 async def test_reasoning_summaries_are_requested_and_reach_history(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
@@ -439,10 +435,10 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
 
 
 async def test_extra_headers_reach_provider_and_persist_in_request(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     extra = {"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
-    config.models["test-model"].extra_headers = extra
+    config.models["test-model"].extra_headers.update(extra)
     async with service(config) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
@@ -464,7 +460,7 @@ async def test_extra_headers_reach_provider_and_persist_in_request(
 
 
 async def test_restart_abandons_cut_provider_request_and_resamples(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     # Exercise the forced drain deadline; 16 seconds is the smallest budget a 1-second drain allows.
     config.shutdown_drain_seconds = 1
@@ -483,7 +479,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
             assert intents[0].result is None
             intent_id = intents[0].id
             await active.aclose()
-    config.models["test-model"].extra_headers = {"x-codex-exclude": "tools,usage.attribution"}
+    config.models["test-model"].extra_headers["x-codex-exclude"] = "tools,usage.attribution"
     async with service(config) as stub:
         # The successor abandons the cut request without committing its stream and samples
         # again; the abandoned request itself is never re-sent.
@@ -505,7 +501,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
 
 
 async def test_interrupt_admission_survives_unavailable_executor(
-    endpoint: Endpoint, config: Settings, store: Store, executor_server: ExecutorServer, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, executor_server: ExecutorServer, tmp_path: Path
 ) -> None:
     async with service(config) as stub:
         request = create_request(tmp_path)
@@ -561,7 +557,7 @@ async def test_interrupt_admission_survives_unavailable_executor(
 
 
 async def test_restart_settles_live_javascript_and_continues(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
@@ -606,7 +602,7 @@ async def test_restart_settles_live_javascript_and_continues(
 
 
 async def test_exited_process_with_open_output_yields_and_preserves_late_output(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     release = tmp_path / "release-late-output"
     request = create_request(tmp_path)
@@ -677,7 +673,7 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
 
 
 async def test_unpolled_process_exit_releases_capacity_and_retains_output(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     config.max_live_sessions = 1
     release = tmp_path / "release-process"
@@ -764,7 +760,7 @@ def tool_outputs(body: dict[str, Any]) -> list[tuple[str, list[str]]]:
 
 
 async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     release = tmp_path / "release-unknown-custom-process"
@@ -866,7 +862,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
 @pytest.mark.parametrize("function_name", ["missing_function", "wait"])
 async def test_unknown_json_function_call_returns_function_output(
     endpoint: Endpoint,
-    config: Settings,
+    config: config_pb2.Settings,
     store: Store,
     tmp_path: Path,
     dialect: Literal["lite", "standard"],
@@ -932,28 +928,30 @@ def chat_completion(reply: str, *, tokens: int = 12, reasoning: str = "") -> tup
 
 @pytest.mark.parametrize("compact", [False, True])
 async def test_chat_completions_tool_round_trip(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, compact: bool
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
 ) -> None:
-    config.models["test-model"] = ModelConfig(
-        connection="provider",
-        provider_model="chat-test-model",
-        reasoning_efforts={"", "medium", "low"},
-        api="chat_completions",
-        exec_encoding="json",
-        auto_compact_tokens=256 if compact else None,
-        chat_compaction=ChatCompactionConfig(
-            max_tokens=1024,
-            keep_recent_tokens=128,
-            summary_prompt_template="Write a handoff.",
-            replacement=ChatCompactionReplacement(
-                role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
-            ),
+    config.models["test-model"].CopyFrom(
+        config_pb2.Model(
+            connection="provider",
+            provider_model="chat-test-model",
+            reasoning_efforts=["", "low", "medium"],
+            api="chat_completions",
+            exec_encoding="json",
+            auto_compact_tokens=256 if compact else None,
+            chat_compaction=config_pb2.ChatCompaction(
+                max_tokens=1024,
+                keep_recent_tokens=128,
+                summary_prompt_template="Write a handoff.",
+                replacement=config_pb2.ChatCompactionReplacement(
+                    role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                ),
+            )
+            if compact
+            else None,
         )
-        if compact
-        else None,
     )
-    config.models["replacement"] = config.models["test-model"].model_copy(update={"provider_model": "replacement-chat"})
-    config.context_compatibility_groups = {"fixture-chat": ["test-model", "replacement"]}
+    config.models["replacement"].CopyFrom(with_fields(config.models["test-model"], provider_model="replacement-chat"))
+    config.context_compatibility_groups["fixture-chat"].extend(["test-model", "replacement"])
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
     user_text = "Use the tool. " * 100 if compact else "Use the tool."
@@ -1121,7 +1119,7 @@ async def test_chat_completions_tool_round_trip(
 @pytest.mark.parametrize("case", ["manual", "automatic", "overlong_input", "context_limit"])
 async def test_chat_completions_compaction(
     endpoint: Endpoint,
-    config: Settings,
+    config: config_pb2.Settings,
     store: Store,
     tmp_path: Path,
     case: Literal["manual", "automatic", "overlong_input", "context_limit"],
@@ -1129,23 +1127,25 @@ async def test_chat_completions_compaction(
     config.context_source_writes = True
     automatic = case in {"automatic", "overlong_input"}
     overlong = case in {"overlong_input", "context_limit"}
-    config.models["test-model"] = ModelConfig(
-        connection="provider",
-        provider_model="chat-test-model",
-        reasoning_efforts={"", "medium", "low"},
-        api="chat_completions",
-        exec_encoding="json",
-        auto_compact_tokens=256 if automatic else None,
-        chat_compaction=ChatCompactionConfig(
-            max_tokens=8192,
-            keep_recent_tokens=12,
-            summary_prompt_template="Write a handoff. The user message budget is {{.KeepRecentTokens}} tokens.",
-            replacement=ChatCompactionReplacement(
-                role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
-            )
-            if automatic
-            else ChatCompactionReplacement(role="user", template="<handoff>{{.Summary}}</handoff>"),
-        ),
+    config.models["test-model"].CopyFrom(
+        config_pb2.Model(
+            connection="provider",
+            provider_model="chat-test-model",
+            reasoning_efforts=["", "low", "medium"],
+            api="chat_completions",
+            exec_encoding="json",
+            auto_compact_tokens=256 if automatic else None,
+            chat_compaction=config_pb2.ChatCompaction(
+                max_tokens=8192,
+                keep_recent_tokens=12,
+                summary_prompt_template="Write a handoff. The user message budget is {{.KeepRecentTokens}} tokens.",
+                replacement=config_pb2.ChatCompactionReplacement(
+                    role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                )
+                if automatic
+                else config_pb2.ChatCompactionReplacement(role="user", template="<handoff>{{.Summary}}</handoff>"),
+            ),
+        )
     )
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
@@ -1245,7 +1245,7 @@ async def test_chat_completions_compaction(
 
 @pytest.mark.parametrize("dialect", ["lite", "standard"])
 async def test_json_exec_runs_shell_resumes_and_recovers(
-    endpoint: Endpoint, config: Settings, tmp_path: Path, dialect: Literal["lite", "standard"]
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path, dialect: Literal["lite", "standard"]
 ) -> None:
     config = with_json_exec(config, dialect)
     Image.new("RGB", (1, 1), (255, 0, 0)).save(tmp_path / "small.png")
@@ -1431,7 +1431,7 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
 
 
 async def test_notify_outputs_follow_the_step_that_emitted_them(
-    endpoint: Endpoint, config: Settings, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
@@ -1483,7 +1483,7 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
 
 
 async def test_interrupt_discards_queued_notify_output(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
@@ -1527,7 +1527,7 @@ async def test_interrupt_discards_queued_notify_output(
 
 
 async def test_view_image_reads_executor_file_and_prepares_cell_image(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     oversized = io.BytesIO()
     Image.new("RGB", (3000, 1000), (255, 0, 0)).save(oversized, format="PNG")
@@ -1573,7 +1573,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
 
 
 async def test_input_yields_a_running_cell_and_joins_the_turn(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     async with service(config) as stub:
