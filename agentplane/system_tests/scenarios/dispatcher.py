@@ -690,6 +690,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 "old_identity": identity["name"],
                 "new_identity": next_identity["name"],
             }
+        await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
         evidence.update(
             {
                 "runner_admitted": True,
@@ -882,6 +883,7 @@ async def _wakes_only_opted_in_sandbox(
                             f"Session did not reach owner acceptance: {materialization}"
                         )
 
+                await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
                 capture_id = uuid4().hex
                 archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{sandbox}-{capture_id}"
                 archive_dir.mkdir(parents=True)
