@@ -46,8 +46,8 @@ def _chart(panel_id: int, title: str, unit: str, description: str) -> timeseries
 
 
 def build_dashboard() -> dashboard.Dashboard:
-    # Basalt v0.7.3 shares request counters and histograms across engines. The live running count
-    # and prefill speed come from one replica, so neither measures the pool.
+    # Basalt v0.8.0 shares request counters and histograms across engines. Live prefill speed comes
+    # from one replica, so it does not measure the pool.
     first = f"sum by (le) (rate(basalt_time_to_first_token_seconds_bucket{_TARGET}[5m]))"
     hits = _rate("prefix_cache_hit_tokens")
     inputs = _rate("prefix_cache_query_tokens")

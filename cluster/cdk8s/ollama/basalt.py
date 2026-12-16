@@ -60,7 +60,7 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             # Each engine shares one KV pool across its four slots.
             "--max-running",
             "4",
-            # Limit the host copy of experts already in VRAM. Each engine also holds a 10.7 GiB n-gram table.
+            # Limit the host copy of experts already in VRAM. The engines share one 10.7 GiB n-gram table.
             "--resident-budget-gib",
             "2",
             "--max-context",
