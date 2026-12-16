@@ -379,45 +379,6 @@ theorem swapVarUndefinedAcrossCalls {ready : State World.probe} {pre calls suffi
       simpa [List.append_assoc, pivot, callUnit] using rest w display fuel
     simpa [List.append_assoc, pivot, callUnit] using firstStep.trans restStep
 
-/-- Recognize the deliberately narrow idempotent-var/call exchange. The
-whole pre-prefix and call must be isolated from the binding in the actual
-linked state, so callback reentry cannot observe it. -/
-private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
-    : (a b : LinkedUnit) →
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
-  | (id, .decl .var name .undef, env),
-      (callId, .decl callKind callName (.call callee args), callEnv) => do
-    let call := (callId, .decl callKind callName (.call callee args), callEnv)
-    if root : ready.region = 0 then
-      match linked : env.vars.lookup name with
-      | none => none
-      | some cell => do
-        if cellRegion : cell.region = id + 1 then
-          if initialized : ready.cellAt cell = some ⟨some .undef, true⟩ then
-            let prepared := PreparedUnit.ofUnits (pre ++ [call])
-            let some ⟨isolation⟩ := checkIsolated? ready (id + 1) prepared | none
-            let ⟨_, access, isolated⟩ := isolation
-            have units : prepared.map PreparedUnit.unit = pre ++ [call] :=
-              PreparedUnit.ofUnits_units (pre ++ [call])
-            have safe : ∀ u ∈ pre ++ [call], IsolatedUnit (id + 1) u := by
-              intro u member
-              have preparedMember : u ∈ prepared.map PreparedUnit.unit := by
-                rw [units]
-                exact member
-              exact isolated u preparedMember
-            have directCalls : ∀ u ∈ [call], IsDirectCallInitializer u := by
-              intro u member
-              simp only [List.mem_singleton] at member
-              subst u
-              exact ⟨callId, callKind, callName, callEnv, callee, args, rfl⟩
-            have exchanged := swapVarUndefinedAcrossCalls linked cellRegion initialized root access
-              directCalls safe
-            return ⟨by simpa using exchanged⟩
-          else none
-        else none
-    else none
-  | _, _ => none
-
 private structure GroupedVarCallExchange (ready : State World.probe)
     (units : List LinkedUnit) (indices : List Nat) where
   remaining : List Nat
@@ -488,6 +449,15 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
         else none
     else none
   | _ => none
+
+/-- Reject unrelated pairs before preparing the prefix for the isolation check. -/
+private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
+    (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl .var _ .undef := a.stmt | none
+  let .decl _ _ (.call ..) := b.stmt | none
+  let ⟨runs⟩ ← checkVarUndefinedCallGroup ready pre [b] [] a
+  return ⟨by simpa [List.append_assoc] using runs⟩
 
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
     (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
