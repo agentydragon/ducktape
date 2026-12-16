@@ -19,10 +19,10 @@ count as a successful split.
 - [x] [Standalone ledger](examples/ledger/): move the state and the factory
       into different files. Check a captured write, a live export, a rejected
       sale and the unchanged opening snapshot through the public entry.
-- [x] [Full package layouts](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
-      exercise Acorn, SemVer and D3 Shape. The [baseline](https://app.buildbuddy.io/invocation/331d4594-fc96-4f57-9b7c-5eff47f04044)
-      loaded 26, 49 and 53 modules respectively. These counts measure the
-      layouts; the consumer checks decide whether they work.
+- [x] [Strict checks on complete minified bundles](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
+      exercise Acorn, SemVer, D3 Shape, D3 Array and Zod. The
+      [Zod layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+      still leaves most implementations in the entry.
 - [x] [Recover minified SemVer](README.md#recover-minified-semver) from
       hand-written YAML. Compare version and range queries through the
       split entry with the original in an isolated realm.
@@ -38,6 +38,46 @@ Exact state equality suffices for some exchanges. Other proofs can use
 reachability to hide an unobservable private write. Track those rules as
 research until the production CLI can use them. Keep later API calls in
 the consumer tests distinct from what the startup certificate proves.
+
+### Next evidence for the browser-free milestone
+
+Use two complete minified inputs to measure different failures:
+
+- **Marked: can startup finish?** Its parser constructs patterns from
+  strings and other regular expressions. Reduce the first unsupported
+  operation to a small example, fix it and run the full input again.
+  The target is a certified split with the rules, tokenizer and parser in
+  their upstream files and a consumer that renders Markdown through the
+  public entry.
+- **Zod: can we recover a whole module?** Pick a contributing core file
+  and account for every surviving implementation, including local helpers.
+  Check the emitted owners against the upstream file separately from the
+  consumer. Record any definitions left inline and the reason. Prefer
+  preserving initialization order when an early export registration reads
+  later declarations through closures.
+
+Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
+After these changes, try another minified library with the same CLI.
+Record where writing short selectors or expressing import order required
+workarounds. Reduce those cases before proposing changes to the YAML.
+
+### Reducing the cost of the next split
+
+- **Built-ins.** Share syntax validation and substitution between supported
+  matchers. Keep construction, matching and observable method dispatch
+  separate: a valid pattern may be printable even when execution must stop.
+  Test against native JavaScript, including a replaced method and a saved
+  reference. Report resource limits at the failing operation.
+- **Scheduling.** Prove the local decision on the actual linked prefix.
+  Reuse facts about initialized cells, reads, writes and fresh allocations
+  across move shapes. Exercise both a safe exchange and a similar one that
+  exposes an earlier read or write. Carry the result through the accepted
+  schedule and the reread output.
+- **One execution model.** Port a rule that needs the synchronous fallback
+  to [direct machine exchanges](Operations/MachineExchange.lean).
+  Check that the production path accepts it with a suspended continuation
+  and preserves queued work. Remove the old path once all its callers
+  have equivalent coverage. See the [migration](#next-milestone) below.
 
 ## Progress and next steps (2026-12-14)
 
