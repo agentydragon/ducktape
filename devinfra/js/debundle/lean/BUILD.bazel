@@ -846,12 +846,42 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_scope_kernel",
+    srcs = ["EsmSplit/CoreJS/ScopeKernel.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_class_ops",
+        ":corejs_runtime_function_ops",
+        ":corejs_unit_agreement",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_scope_kernel_axioms_test",
+    modules = ["EsmSplit.CoreJS.ScopeKernel"],
+    required_theorems = [
+        "CoreJS.M.bind_congr",
+        "CoreJS.copyBindings_congr",
+        "CoreJS.derivedCtorCode_agree",
+        "CoreJS.enterBlock_congr",
+        "CoreJS.getRef_agree",
+        "CoreJS.initVar_agree",
+        "CoreJS.makeClassMethod_agree",
+        "CoreJS.makeFunc_agree",
+        "CoreJS.putRef_agree",
+        "CoreJS.readVar_agree",
+        "CoreJS.writeVar_agree",
+    ],
+    deps = [":corejs_scope_kernel"],
+)
+
+lean_library(
     name = "corejs_scope",
     srcs = ["EsmSplit/CoreJS/Scope.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
-        ":corejs_unit_agreement",
+        ":corejs_scope_kernel",
     ],
 )
 

@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
 
