@@ -1,4 +1,4 @@
-// Service actors delegated to act on behalf of an Identity for the RPCs a receiving service names.
+// Service actors delegated to act on behalf of an Identity for named RPCs, as service settings files configure them.
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
@@ -9,26 +9,22 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
 
 message ServiceDelegation {
-  option (buf.validate.message).cel = {
-    id: "service_delegation.unique_actors"
-    message: "service_delegation repeats an actor"
-    expression: "this.actors.all(actor, this.actors.filter(other, other.spiffe_id == actor.spiffe_id).size() == 1)"
-  };
-
   repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
-  // Full gRPC method names; the receiving service limits them to its delegatable methods.
+  // Full gRPC method names the actors may call as an Identity.
   repeated string methods = 2 [(buf.validate.field).repeated = {
     min_items: 1
-    unique: true
+    items: {
+      string: {min_len: 1}
+    }
   }];
 }
 
-// A method-scoped grant to assert Identities. Connection provenance needs its own grant.
 message ServiceDelegator {
   // A service SPIFFE ID: service IDs never use the agent Identity workload grammar.
   string spiffe_id = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
   ];
-  bool connection_provenance = 2;
+  // Connection provenance needs its own grant, which no settings file gives.
+  bool connection_provenance = 2 [(buf.validate.field).bool.const = false];
 }

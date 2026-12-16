@@ -156,7 +156,7 @@ func New(
 		return nil, err
 	}
 	if d := settings.GetServiceDelegation(); d != nil {
-		methods, err = methods.WithServiceDelegation(d.GetMethods(), auth.ServiceDelegatorsFromConfig(d), identities)
+		methods, err = methods.WithServiceDelegation(d.GetMethods(), auth.ServiceDelegationFromConfig(d).Actors, identities)
 		if err != nil {
 			return nil, err
 		}

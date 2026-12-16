@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 )
@@ -15,6 +16,12 @@ func Validate(settings *environmentsconfig.EnvironmentService) error {
 	if metrics := settings.GetResourceMetrics(); metrics != nil {
 		if err := resourcemetrics.ValidateURL(metrics.GetUrl()); err != nil {
 			return fmt.Errorf("resource_metrics: %w", err)
+		}
+	}
+	if delegation := settings.GetServiceDelegation(); delegation != nil {
+		// delegation.proto leaves repeated actors to the shared Go check.
+		if err := auth.ServiceDelegationFromConfig(delegation).Validate(); err != nil {
+			return fmt.Errorf("service_delegation: %w", err)
 		}
 	}
 	if proxy := settings.GetRuntimeProxy(); proxy != nil {
