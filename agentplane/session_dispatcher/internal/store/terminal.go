@@ -6,6 +6,7 @@ import (
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // EndSandbox settles delivery for an exact Sandbox UID. Retained Sessions own
@@ -27,10 +28,47 @@ func (s *Store) EndSandbox(ctx context.Context, sandboxUID string) error {
 			ORDER BY session_id ON CONFLICT (session_id) DO UPDATE SET session_id=EXCLUDED.session_id`, sandboxUID, uuid.Nil); err != nil {
 			return err
 		}
+		// Only previously materialized native Sessions have an owner to resume.
+		// Decode the immutable spec rather than guessing from the presence of a
+		// continuation: the watch can lag the materialization receipt.
+		rows, err := tx.QueryContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE sandbox_uid=$1 AND environment_deleted_at IS NULL AND state_value=$2 AND closed_at IS NULL ORDER BY session_id FOR UPDATE", sandboxUID, SessionAcceptedState)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var retained []string
+		for rows.Next() {
+			session, err := scanSession(rows)
+			if err != nil {
+				return err
+			}
+			if session.Spec.GetPlacement().GetEnvironmentHosted() != nil {
+				retained = append(retained, session.SessionID)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session SET environment_deleted_at=now(),
+			retain_detached_input=true,updated_at=now() WHERE session_id=ANY($1)`, pq.Array(retained)); err != nil {
+			return err
+		}
+		// The sticky forwarding marker distinguishes an interrupted claim
+		// from an input that might already have reached the old Runtime.
+		if _, err := tx.ExecContext(ctx, `UPDATE dispatch SET state_value=$2,reason=NULL,
+			wake_from_incarnation=NULL,wake_requested_at=NULL,delivery_blocker=NULL,
+			wake_assessment=DEFAULT,updated_at=now()
+			WHERE sandbox_uid=$1 AND state_value IN ($2,$3) AND NOT delivery_attempted
+			AND operation_value=$4 AND session_id=ANY($5)`,
+			sandboxUID, QueueState, DeliveringState, commandpb.Operation_OPERATION_SUBMIT_INPUT, pq.Array(retained)); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `WITH settled AS (UPDATE dispatch SET
 			state_value=CASE WHEN delivery_attempted OR state_value=$4 THEN $5::integer ELSE $6::integer END,
 			reason='sandbox_deleted',updated_at=now()
 			WHERE sandbox_uid=$1 AND (state_value IN ($2,$3) OR (state_value=$4 AND operation_value=$8))
+			AND NOT (state_value=$2 AND operation_value=$8 AND NOT delivery_attempted
+				AND EXISTS (SELECT FROM session s WHERE s.session_id=dispatch.session_id AND s.retain_detached_input))
 			RETURNING session_id)
 			SELECT pg_notify($7, session_id) FROM (SELECT DISTINCT session_id FROM settled) s`,
 			sandboxUID, QueueState, DeliveringState, AdmittedState, UnknownState, FailedState, NotifyChannel, commandpb.Operation_OPERATION_SUBMIT_INPUT); err != nil {
