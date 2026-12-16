@@ -58,6 +58,12 @@ def integerIndex (key : PropertyKey) : Option (Option Nat) := do
   let i := n.toUInt64.toNat
   return if Float.ofNat i == n then some i else none
 
+/-- [IsValidIntegerIndex](https://tc39.es/ecma262/#sec-isvalidintegerindex)
+for a modeled fixed-length view, after `integerIndex` has classified a
+canonical numeric key. Storage availability is checked separately. -/
+def IntegerView.validIntegerIndex? (view : IntegerView) (index : Option Nat) : Option Nat :=
+  index.filter (· < view.length)
+
 /-- A terminal prototype-walk result. A missing backing store is not a
 JavaScript property miss: the world could not supply the value. -/
 inductive PropertyResult where
@@ -75,7 +81,7 @@ def propertyAt (s : State W) (o : Obj) (key : PropertyKey) : Option PropertyResu
   | none =>
     match o.integerView, integerIndex key with
     | some view, some index =>
-      match index.filter (· < view.length) with
+      match view.validIntegerIndex? index with
       | none => some (.known none)
       | some i =>
         match W.integerElement view i s.world.state with
@@ -273,12 +279,19 @@ def ownIndexWrite (o : Obj) (k : PropertyKey) : Option (Option Nat) :=
   else if o.array && o.extensible && (k.string?.bind arrayIndex?).isSome then arrayIndexWrite o k
   else some none
 
-/-- Ordinary [[DefineOwnProperty]]. A refusal is separate from an abrupt
-completion. Only a successful validation reaches the supplied write. -/
+/-- [TypedArray [[DefineOwnProperty]]](https://tc39.es/ecma262/#sec-typedarray-defineownproperty)
+handles indexed elements independently of extensibility. They live outside
+`props`, so an ordinary property miss alone cannot establish an addition. -/
+def Obj.hasOwnIntegerIndex (o : Obj) (k : PropertyKey) : Bool :=
+  o.integerView.any fun view => ((integerIndex k).bind view.validIntegerIndex?).isSome
+
+/-- Ordinary [[DefineOwnProperty]] with partial array support. A refusal is
+separate from an abrupt completion. An existing typed-array element reaches
+the unsupported definition guard even on a non-extensible view. -/
 def defineOwnWith {α : Type} (a : Addr) (k : PropertyKey) (d : Desc)
     (reject : String → M W α) (commit : (Obj → Obj) → M W α) : M W α := do
   let original ← getNonProxyObj a
-  if !original.extensible && (original.props.lookup k).isNone then
+  if !original.extensible && (original.props.lookup k).isNone && !original.hasOwnIntegerIndex k then
     reject "cannot add property to a non-extensible object"
   else if original.array && k == .str "length" && d.value.isSome then
     unknown "array length value is changed"

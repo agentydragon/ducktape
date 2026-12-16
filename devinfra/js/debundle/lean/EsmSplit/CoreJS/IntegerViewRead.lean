@@ -32,7 +32,7 @@ theorem getProp_integerView {s : State W} {a : Addr} {o : Obj} {view : IntegerVi
       | some n => .known (some (.data (.num n) true true true))
   have terminal : propertyAt s o (.str key) = some result := by
     unfold propertyAt
-    simp only [noOwn, typed, numeric]
+    simp only [noOwn, typed, numeric, IntegerView.validIntegerIndex?]
     unfold result
     cases index.filter (· < view.length) with
     | none => rfl
@@ -73,6 +73,19 @@ theorem getProp_integerView_missingStorage {config : ECMAScriptStartup.Config}
   unfold attempt
   rw [getProp_integerView call record plain typed noOwn numeric]
   by_cases bounds : i < view.length <;> simp [Option.filter, bounds, unavailable]
+
+/-- An in-bounds element is already an own property. For either extensibility
+state, defining it stops before the ordinary rejection or commit continuation.
+This holds in the state left by any preceding descriptor getters. -/
+theorem defineOwnWith_integerView_inBounds {α : Type} {s : State W} {a : Addr} {o : Obj}
+    {view : IntegerView} {k : PropertyKey} {i : Nat}
+    (d : Desc) (reject : String → M W α) (commit : (Obj → Obj) → M W α)
+    (target : getNonProxyObj a s = .ok o s) (kind : o.kind = .integerView view)
+    (numeric : integerIndex k = some (some i)) (inBounds : i < view.length) :
+    defineOwnWith a k d reject commit s =
+      .unknown (.model "unsupported array or typed-array property definition") s := by
+  simp [defineOwnWith, M.bind_apply, target, Obj.hasOwnIntegerIndex, Obj.integerView, kind,
+    numeric, IntegerView.validIntegerIndex?, Option.filter, inBounds, Obj.array, ownIndexWrite, unknown]
 
 end CoreJS
 
