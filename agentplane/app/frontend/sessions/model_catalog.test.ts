@@ -13,14 +13,12 @@ describe("defaultReasoningEffort", () => {
   });
 
   it("keeps the low fallback for models without a configured default", () => {
-    expect(defaultReasoningEffort({ defaultReasoningEffort: undefined, reasoningEfforts: ["low", "high"] })).toBe(
-      "low"
-    );
+    expect(defaultReasoningEffort({ defaultReasoningEffort: "", reasoningEfforts: ["low", "high"] })).toBe("low");
   });
 
   it("uses the first available effort when low is not offered", () => {
-    expect(defaultReasoningEffort({ defaultReasoningEffort: undefined, reasoningEfforts: ["medium"] })).toBe("medium");
-    expect(defaultReasoningEffort({ defaultReasoningEffort: undefined, reasoningEfforts: [] })).toBe("");
+    expect(defaultReasoningEffort({ defaultReasoningEffort: "", reasoningEfforts: ["medium"] })).toBe("medium");
+    expect(defaultReasoningEffort({ defaultReasoningEffort: "", reasoningEfforts: [] })).toBe("");
   });
 
   it("uses a model's default when switching from another model", () => {
@@ -42,7 +40,7 @@ describe("defaultReasoningEffort", () => {
     });
     expect(
       effortSelectionForModel(
-        { defaultReasoningEffort: undefined, reasoningEfforts: ["low", "high"] },
+        { defaultReasoningEffort: "", reasoningEfforts: ["low", "high"] },
         "high",
         "qwen4",
         "legacy-model"

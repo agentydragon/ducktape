@@ -4,6 +4,7 @@ package agentplane.app;
 
 import "agentplane/proto/journal_stats.proto";
 import "agentplane/proto/session.proto";
+import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
@@ -111,17 +112,11 @@ service AppService {
 }
 
 message ListModelsResponse {
-  repeated ModelOption models = 1;
+  repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
 }
 
-message ModelOption {
-  string model = 1;
-  string display_name = 2;
-  repeated string reasoning_efforts = 3;
-  optional string default_reasoning_effort = 4;
-}
-
+// The settings hold these as map<string, google.protobuf.ListValue>, which would reach the browser untyped.
 message HarnessModelOffers {
   agentplane.proto.Harness harness = 1;
   repeated string models = 2;
