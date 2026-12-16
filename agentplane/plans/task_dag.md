@@ -2715,7 +2715,7 @@ flowchart TD
     PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
     PROVIDER_EVIDENCE_INVENTORY -->|readers and trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
     PROVIDER_EVIDENCE_INVENTORY -->|required fields per API| SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
-    SAMPLER_CONTEXT_RETENTION[Measure what Sampler still needs after compaction]
+    SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
@@ -2778,11 +2778,13 @@ distinct. Any change to promised evidence or expiry waits for `PROVIDER_DIAGNOST
 
 ### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
 
-**Ready, read-only.** Trace the [full transcript and active context](../sampler/SPEC.md#implementation-and-database-ownership)
-through compaction. Measure unique bytes pinned by superseded items, frozen requests and
-completed intents. Account for shared content once. Report which references can expire
-and which support retry, model changes, inspection or recovery with History unavailable.
-Keep this separate from reclaiming exported journal entries.
+**Ready, read-only.** For [minimal Sampler retention](service_and_storage_boundaries.md#minimal-sampler-retention),
+identify what each hosted Session needs to resume with History offline. Trace the
+[full transcript and active context](../sampler/SPEC.md#implementation-and-database-ownership)
+through compaction. Compare like-sized contexts with different histories, counting shared
+content once. Report unique bytes pinned by old items, frozen requests and completed intents.
+Identify which references retry, model changes, inspection and recovery need and when each can
+expire. Measure optional diagnostics and the exported journal tail separately.
 
 ### `JOURNAL_TOOL_CATALOG_DEDUP` — compare shared tool catalogs with packed events
 
@@ -2833,7 +2835,9 @@ and recovery state local. Review independent restores, export-disabled deploymen
 Session deletion and rollback before transferring ownership.
 
 Use the exact audit to decide whether to [trial one idle Session](../sampler/README.md#reclaim-one-protected-journal-page)
-with at least 4,096 entries kept locally. A checkpoint alone cannot justify deletion.
+with at least 4,096 entries kept locally. That minimum applies to the trial. Identify what
+would allow zero local tail after verified handoff in the minimal deployment.
+A checkpoint alone cannot justify deletion.
 The audit authorizes neither protection nor reclamation.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
