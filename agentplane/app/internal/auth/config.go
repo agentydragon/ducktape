@@ -103,7 +103,7 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 
 // wholeSeconds resolves an oidc duration from its Duration field or the deprecated seconds field beside it.
 func wholeSeconds(value *durationpb.Duration, legacySeconds int32) int {
-	return int(protosettings.Duration(value, time.Duration(legacySeconds)*time.Second) / time.Second)
+	return int(protosettings.Duration(value, legacySeconds, time.Second) / time.Second)
 }
 
 // staticKeys decodes keys pinned for a test issuer. Only an issuer under the reserved `.test` domain
