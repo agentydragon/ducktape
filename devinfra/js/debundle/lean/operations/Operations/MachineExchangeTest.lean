@@ -38,6 +38,8 @@ private def deliveryAlias {p : Program} {w : World} {d : Display}
     | throw (IO.userError "failed to run the remaining initializers")
   unless SuspendExchange.waiting paused result promise false do
     throw (IO.userError "the alias exchange changed the pending activation")
+  let .fuel := Machine.drainJobs 256 0 paused
+    | throw (IO.userError "resumed the pending activation without a job budget")
   let .ok () final := Machine.drainJobs 256 256 paused
     | throw (IO.userError "failed to resume the async function")
   unless (final.objAt promise).bind Obj.promise == some (.fulfilled (.num answer)) do
@@ -97,8 +99,6 @@ public def main (args : List String) : IO Unit := do
     if mode == "overwrite" then return
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "var/call exchange bypassed supplied rows")
-    let .fuel := Machine.runUnits .shared 256 us left.ready
-      | throw (IO.userError "expected suspension to stop the shared machine")
     let op := Operation.move ⟨entry.name, "values.mjs", [2], .exact []⟩
     let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
     let right ← IO.ofExcept (checked next.layout.installed)
