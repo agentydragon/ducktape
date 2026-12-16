@@ -26,7 +26,7 @@ mutual
     | containsString (value : String)
     | containsBindingPending (anchor : String)
     | stringRegex (compiled : Debundle.SelectorRegex.Compiled)
-    | identifier (role : IdentifierRole) (name : String)
+    | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
     | node (category : Category) (kind : String) (labels : List String)
         (frame : Option Alpha.FrameKind) (varDeclaration : Option Bool) (resetVar : Bool)
         (children : Array TreePart)
@@ -91,13 +91,18 @@ def isReservedHole (name : String) : Bool := (holeKeyword? name).isSome
 def invalidHole {α : Type} (name position : String) : Except String α :=
   .error s!"selector hole {name} is not supported in {position}"
 
+def referenceIdentifier (id : Identifier) : Tree :=
+  .identifier .reference id.name (match id.binding with
+    | some .module | some .imported | some .global => true
+    | some .nested | none => false)
+
 def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern then
     match holeKeyword? id.name with
     | some "ANYTHING" | some "EXPR" => return .any .expression
     | some keyword => invalidHole keyword "expression position"
     | none => pure ()
-  return .identifier .reference id.name
+  return referenceIdentifier id
 
 def bindingIdentifier (mode : Mode) (id : Identifier) (position : String) : Except String Tree := do
   if mode == .pattern && isKeyword id.name "ANYTHING" then invalidHole id.name position
@@ -213,7 +218,7 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
     if mode == .pattern && role == .binding && isKeyword id.name "ANYTHING" then return .any .pattern
     if mode == .pattern && role == .reference && isKeyword id.name "ANYTHING" then
       return ← invalidHole id.name "assignment target"
-    return .identifier role id.name
+    return if role == .reference then referenceIdentifier id else .identifier role id.name
   | .array elements =>
     let mut children := #[]
     for element in elements do
@@ -656,7 +661,7 @@ partial def treeToSubject : Tree → Except String Subject
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
   | .containsBindingPending _ => throw "cannot project a selector predicate into a subject tree"
   | .stringRegex _ => throw "cannot project a selector predicate into a subject tree"
-  | .identifier role name => pure (.identifier role name)
+  | .identifier role name anchorEligible => pure (.identifier role name anchorEligible)
   | .node category kind labels _ _ _ children => do
     let mut result := #[]
     for child in children do
@@ -676,7 +681,7 @@ partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .containsString value => pure (.containsString value)
   | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
-  | .identifier role name => pure (.identifier role name)
+  | .identifier role name _ => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
     let mut result := #[]
     let mut bindingAnchors := #[]

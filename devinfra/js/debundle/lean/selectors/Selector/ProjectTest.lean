@@ -1,6 +1,7 @@
 module
 
 import NativeJs.Parser
+import NativeJs.Resolve
 import Selector.Match
 import Selector.Project
 
@@ -25,6 +26,10 @@ private def firstTop (program : Program) : IO TopLevel := do
   | some topLevel => pure topLevel
   | none => throw (IO.userError "expected a top-level item")
 
+private def resolvedSubject (program : Program) : IO Subject := do
+  let resolved ← IO.ofExcept (NativeJs.resolve program)
+  IO.ofExcept (Selector.Project.subject (← firstTop resolved.program))
+
 private def projectMatch (patternSource subjectSource : String) : IO (Option Selector.Alpha.State) := do
   let patternProgram ← parseProgram patternSource
   let subjectProgram ← parseProgram subjectSource
@@ -34,7 +39,7 @@ private def projectMatch (patternSource subjectSource : String) : IO (Option Sel
 
 private partial def hasReference (subject : Subject) (name : String) : Bool :=
   match subject with
-  | .identifier .reference actual => actual == name
+  | .identifier .reference actual _ => actual == name
   | .node _ _ _ children => children.any (hasReference · name)
   | _ => false
 
@@ -180,13 +185,19 @@ def main : IO Unit := do
     "matcher treated an unresolved binding guard as a normal match"
   let boundPattern ← IO.ofExcept (Selector.Project.bindAnchors bindingPattern [("Anchor", "q")])
   let referencedProgram ← parseProgram "const actual = wrap(() => q, r);"
-  let referenced ← IO.ofExcept (Selector.Project.subject (← firstTop referencedProgram))
+  let unresolved ← IO.ofExcept (Selector.Project.subject (← firstTop referencedProgram))
+  let unchecked ← IO.ofExcept (Selector.Match.matchTree boundPattern unresolved .alpha { free := ["Anchor"] })
+  check unchecked.isNone "a spelling with no resolution metadata satisfied the binding guard"
+  let shadow ← resolvedSubject (← parseProgram "const actual = wrap(q => q);")
+  let localOnly ← IO.ofExcept (Selector.Match.matchTree boundPattern shadow .alpha { free := ["Anchor"] })
+  check localOnly.isNone "a parameter satisfied a guard for an outer binding"
+  let referenced ← resolvedSubject referencedProgram
   let some boundResult ← IO.ofExcept (Selector.Match.matchTree boundPattern referenced .alpha
       { free := ["Anchor"] }) | throw (IO.userError "settled binding did not match its reference")
   check (boundResult.seen.lookup "Anchor" == some (some "q"))
     "settled AST_CONTAINS_BINDING did not retain the anchor binding"
   let unrelatedProgram ← parseProgram "const actual = wrap(() => r);"
-  let unrelated ← IO.ofExcept (Selector.Project.subject (← firstTop unrelatedProgram))
+  let unrelated ← resolvedSubject unrelatedProgram
   let mismatch ← IO.ofExcept (Selector.Match.matchTree boundPattern unrelated .alpha
     { free := ["Anchor"] })
   check mismatch.isNone "settled binding guard chose an unrelated subject reference"
@@ -207,13 +218,13 @@ def main : IO Unit := do
   let listPattern ← IO.ofExcept (Selector.Project.pattern (← firstTop listSource))
   let listBound ← IO.ofExcept (Selector.Project.bindAnchors listPattern [("Anchor", "q")])
   let listSubjectProgram ← parseProgram "function actual() { setup(); call(() => q); tail(); }"
-  let listSubject ← IO.ofExcept (Selector.Project.subject (← firstTop listSubjectProgram))
+  let listSubject ← resolvedSubject listSubjectProgram
   let some listResult ← IO.ofExcept (Selector.Match.matchTree listBound listSubject .alpha
       { free := ["Anchor"] }) | throw (IO.userError "settled statement-list binding guard did not match")
   check (listResult.seen.lookup "Anchor" == some (some "q"))
     "statement-list guard did not preserve the anchor correspondence"
   let listMismatchProgram ← parseProgram "function actual() { setup(); call(() => r); tail(); }"
-  let listMismatchSubject ← IO.ofExcept (Selector.Project.subject (← firstTop listMismatchProgram))
+  let listMismatchSubject ← resolvedSubject listMismatchProgram
   let listMismatch ← IO.ofExcept (Selector.Match.matchTree listBound listMismatchSubject .alpha
     { free := ["Anchor"] })
   check listMismatch.isNone "statement-list guard accepted a different free binding"

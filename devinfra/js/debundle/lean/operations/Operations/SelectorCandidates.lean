@@ -176,7 +176,7 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
       result := result.insert .stringLiteral
     | .templateQuasi _ => pure ()
     | _ => pure ()
-  | .identifier role name =>
+  | .identifier role name _ =>
     result := result.insert (.role role)
     match role with
     | .reference => result := result.insert (.reference name)

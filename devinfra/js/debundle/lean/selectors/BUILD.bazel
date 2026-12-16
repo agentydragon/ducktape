@@ -123,6 +123,7 @@ executable_test(
         ":match",
         ":project",
         "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/native_js:resolve",
     ],
 )
 

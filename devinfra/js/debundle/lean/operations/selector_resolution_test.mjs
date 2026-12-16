@@ -172,6 +172,28 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+test("a binding guard skips a shadowing local and finds a captured module binding", async () => {
+  const reader = `source_matches:
+  - match: 'function reader() { AST_CONTAINS_BINDING(first); }'
+    bindings: [reader]
+`;
+  const source = "const a = 5; function local() { const a = 9; return a; }";
+  const members = [
+    ["base", structural],
+    ["read", reader],
+  ];
+  const attempt = (label, rest) => runSpec(label, source + rest, members, []);
+  rejected(await attempt("shadow-only", "export const result = local() + a;"), /noMatch/);
+
+  const { out, status, verdict } = await attempt(
+    "captured",
+    "function capture() { return a; } export const result = local() + capture();"
+  );
+  assert.equal(status, 0, verdict.reason);
+  assert.equal((await import(pathToFileURL(path.join(out, "main/read.mjs")))).reader(), 5);
+  assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+});
+
 test("interleaved owners keep a checked exchange when exact startup order is impossible", async () => {
   const source = "const a = 2; const b = 3; const c = 9; export const result = a + b + c;";
   const pair = `members:

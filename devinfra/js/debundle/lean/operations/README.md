@@ -1458,6 +1458,13 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+In a [binding guard](../../docs/selectors.md#syntactic-holes) such as
+`AST_CONTAINS_BINDING(value)`, Operations checks the resolved reference in
+the source chunk. Given `const a = 5` selected as `value`, `() => a` captures
+that binding. The parameter in `a => a` shadows it, so the guard fails there.
+This applies to expression and statement-list guards. Ordinary template
+identifiers still use the existing alpha-renaming rules.
+
 `Resolved.lean` converts each placement produced by the authored selector
 resolver before a move runs:
 

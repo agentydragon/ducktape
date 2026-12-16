@@ -5162,7 +5162,7 @@ executable_test(
     deps = [
         ":operations_selector_candidates",
         ":operations_selector_spec",
-        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
@@ -5173,6 +5173,7 @@ executable_test(
     deps = [
         ":operations_selector_output",
         ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
@@ -5192,7 +5193,7 @@ lean_library(
         ":operations_selector_candidates",
         ":operations_selector_output",
         ":operations_selector_spec_tree",
-        "//devinfra/js/debundle/lean/native_js:parser",
+        "//devinfra/js/debundle/lean/native_js:input",
         "//devinfra/js/debundle/lean/selectors:export",
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
