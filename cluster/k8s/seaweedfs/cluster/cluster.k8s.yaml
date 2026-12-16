@@ -175,7 +175,7 @@ spec:
       requests:
         cpu: 100m
         memory: 512Mi
-        storage: 2500Gi
+        storage: 2756Gi
       storageClassName: piraeus-hdd-local
       tolerations:
         - effect: NoSchedule
