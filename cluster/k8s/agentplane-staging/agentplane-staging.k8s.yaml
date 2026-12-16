@@ -9232,8 +9232,7 @@ data:
        `subscriptionIds` it matched and the provider's own `payload`, kept as the bytes the provider produced:
        interpret it by provider, and rely only on the facts the provider documents. A message from another agent
        has a `messageId`, the `sender` Identity the Dispatcher authenticated, the `senderEnvironmentName`,
-       its `senderEnvironmentUid` when recorded (never infer it from a reused name; older CLIs print these as
-       `senderSandbox` and `senderSandboxUid`), its
+       its `senderEnvironmentUid` when recorded (never infer it from a reused name), its
        `body` and, when the sender gave one, `fromSession`, an unverified label for the Session it wrote from. Reply
        only through a send of your own ([messages](/notifications/messages.md)).
     4. Page after the last returned cursor until caught up, including beyond `through_at_preparation`.
