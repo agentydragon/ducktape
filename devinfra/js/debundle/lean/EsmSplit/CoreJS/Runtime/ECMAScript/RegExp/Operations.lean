@@ -15,8 +15,8 @@ def regexpObject (data : RegExpData) : Obj :=
   { proto := some regexpProto, kind := .regexp data,
     props := [("lastIndex", .data (.num 0) true false false)] }
 
-/-- Validate the source and flags before allocating the instance. Restrict the
-constructor to patterns whose stored spelling is already their observable source. -/
+/-- Validate the source and flags before allocating the instance. Store the
+observable source spelling, just as for a regular expression literal. -/
 def regexpConstructorData (args : List Val) : Except String RegExpData := do
   let (input, flags) ← match args with
     | [.str input] | [.str input, .undef] => pure (input, "")
@@ -25,9 +25,10 @@ def regexpConstructorData (args : List Val) : Except String RegExpData := do
       pure (input, flags)
     | _ => throw "RegExp constructor requires a primitive source string and optional flags string"
   let some source := input.toString? | throw "ill-formed RegExp source"
-  unless flags.isEmpty || flags == "g" || flags == "i" do throw "unsupported RegExp constructor flags"
+  let flags := if flags == "ug" then "gu" else flags
+  unless ["", "g", "i", "u", "gu"].contains flags do throw "unsupported RegExp constructor flags"
   unless validConstructedSource source flags do throw "unsupported or invalid RegExp constructor pattern"
-  return ⟨source, flags⟩
+  return ⟨String.ofList (quoteDelimiters false source.toList), flags⟩
 
 /-- Allocate a RegExp only after its supported constructor arguments pass validation. -/
 def constructRegExp (args : List Val) : M W Val := do

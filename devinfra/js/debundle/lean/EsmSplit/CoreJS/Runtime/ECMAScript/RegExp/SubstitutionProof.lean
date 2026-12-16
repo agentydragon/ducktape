@@ -12,6 +12,10 @@ the supported templates. Each rule consumes original template text, never output
 inductive Expansion (hasCapture : Bool) (matched : List UInt16) (slot : Option (List UInt16)) :
     List UInt16 → List UInt16 → Prop where
   | nil : Expansion hasCapture matched slot [] []
+  | terminal : Expansion hasCapture matched slot [36] [36]
+  | literalPair {t raw out} (plain : literalFollower t = true)
+      (rest : Expansion hasCapture matched slot raw out) :
+      Expansion hasCapture matched slot (36 :: t :: raw) (36 :: t :: out)
   | text {c raw out} (plain : c ≠ 36) (rest : Expansion hasCapture matched slot raw out) :
       Expansion hasCapture matched slot (c :: raw) (c :: out)
   | dollar {raw out} (rest : Expansion hasCapture matched slot raw out) :
@@ -35,7 +39,10 @@ theorem expand_correct {hasCapture raw parts} (parsed : parse hasCapture raw = s
     by_cases dollar : c = 36
     · subst c
       cases rest with
-      | nil => simp [parse] at parsed
+      | nil =>
+        simp [parse] at parsed
+        subst parts
+        exact .terminal
       | cons t tail =>
         by_cases escaped : t = 36
         · subst t
@@ -55,7 +62,11 @@ theorem expand_correct {hasCapture raw parts} (parsed : parse hasCapture raw = s
               exact .first rfl single (expand_correct h matched slot)
             · simp only [parse, BEq.rfl, beq_eq_false_iff_ne.mpr escaped, beq_eq_false_iff_ne.mpr whole,
                 Bool.false_eq_true, first, ↓reduceIte] at parsed
-              contradiction
+              split at parsed
+              · rename_i plain
+                obtain ⟨_, h, rfl⟩ := Option.map_eq_some_iff.mp parsed
+                exact .literalPair plain (expand_correct h matched slot)
+              · contradiction
     · unfold parse at parsed
       simp [dollar, Option.map_eq_some_iff] at parsed
       obtain ⟨_, h, rfl⟩ := parsed

@@ -13,33 +13,82 @@ namespace CoreJS
 private def lineTerminator (c : Char) : Bool :=
   ['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c
 
-/-- EscapeRegExpPattern leaves a slash inside a character class unchanged.
-In the supported non-v grammar classes do not nest. Escapes consume the
-following character, including brackets, without changing class state. -/
-private def sourceSafe (inClass : Bool) : List Char → Bool
-  | [] => !inClass
-  | '\\' :: c :: rest => !lineTerminator c && sourceSafe inClass rest
-  | '[' :: rest => sourceSafe true rest
-  | ']' :: rest => sourceSafe false rest
-  | '/' :: rest => inClass && sourceSafe inClass rest
-  | c :: rest => !lineTerminator c && sourceSafe inClass rest
+/-- EscapeRegExpPattern for the constructor's supported non-v grammar.
+A slash needs a backslash only outside a character class. Copy an escape
+as a pair: a quoted bracket cannot open or close a class, and a quoted
+backslash does not protect the following slash. -/
+def quoteDelimiters (inClass : Bool) : List Char → List Char
+  | [] => []
+  | '\\' :: c :: rest => '\\' :: c :: quoteDelimiters inClass rest
+  | '[' :: rest => '[' :: quoteDelimiters true rest
+  | ']' :: rest => ']' :: quoteDelimiters false rest
+  | '/' :: rest =>
+    if inClass then '/' :: quoteDelimiters true rest
+    else '\\' :: '/' :: quoteDelimiters false rest
+  | c :: rest => c :: quoteDelimiters inClass rest
 
-/-- Validate construction independently of whether the evaluator can execute a
-match. Restrict to source text whose observable spelling is unchanged. -/
+/-- The pinned Node runtime lacks modifier groups and rejects duplicate
+named captures even in disjoint alternatives. Names are already decoded. -/
+def constructorGroupsSupported (names : List String) (hasModifiers : Bool) : Bool :=
+  !hasModifiers && decide names.Nodup
+
+/-- Bound the source length for Unicode construction. Two script aliases
+accepted by the literal parser have no matching Unicode script in Node;
+conservatively exclude their spellings even when escaped. -/
+def constructorSyntax (source flags : String) : Bool :=
+  (!flags.contains 'u' ||
+    (source.length ≤ 4096 && !source.contains "=Hrkt}" && !source.contains "=Katakana_Or_Hiragana}")) &&
+    match NativeJs.RegExp.validateGroups source flags with
+    | .ok (names, modified) => constructorGroupsSupported names modified
+    | .error _ => false
+
+/-- A successful check implies ordinary grammar validation under the same
+flags and excludes duplicate names and modifiers in the parsed pattern. -/
+theorem constructor_validation {source flags : String}
+    (valid : constructorSyntax source flags = true) :
+    (NativeJs.RegExp.validate source flags).isOk = true ∧
+      ∃ names, NativeJs.RegExp.validateGroups source flags = .ok (names, false) ∧ names.Nodup := by
+  unfold constructorSyntax at valid
+  cases parsed : NativeJs.RegExp.validateGroups source flags with
+  | error why => simp [parsed] at valid
+  | ok result =>
+    obtain ⟨names, modified⟩ := result
+    simp only [parsed, Bool.and_eq_true, constructorGroupsSupported, Bool.not_eq_true',
+      decide_eq_true_eq] at valid
+    obtain ⟨_, rfl, unique⟩ := valid
+    exact ⟨by unfold NativeJs.RegExp.validate; rw [parsed]; rfl, names, rfl, unique⟩
+
+/-- Check the original grammar before quoting. Empty patterns and line
+terminators require other spelling changes. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && sourceSafe false source.toList && (NativeJs.RegExp.validate source flags).isOk
+  !source.isEmpty && !source.toList.any lineTerminator && constructorSyntax source flags
 
-/-- The class slash passes the spelling check; validity still comes from
-the same grammar as every other constructor pattern. -/
 theorem classSlash_validation (flags : String) :
-    validConstructedSource "[/]" flags = (NativeJs.RegExp.validate "[/]" flags).isOk := by
+    validConstructedSource "[/]" flags = constructorSyntax "[/]" flags := by
   rfl
 
-/-- A slash after a class closes must be escaped, whatever follows. -/
-theorem outsideSlash_rejected (source flags : String) (rest : List Char)
-    (starts : source.toList = '[' :: '/' :: ']' :: '/' :: rest) :
-    validConstructedSource source flags = false := by
-  simp [validConstructedSource, starts, sourceSafe]
+theorem outsideSlash_escaped (rest : List Char) :
+    quoteDelimiters false ('[' :: '/' :: ']' :: '/' :: rest) =
+      '[' :: '/' :: ']' :: '\\' :: '/' :: quoteDelimiters false rest := by
+  rfl
+
+theorem quotedEscape_preserved (inside : Bool) (c : Char) (rest : List Char) :
+    quoteDelimiters inside ('\\' :: c :: rest) = '\\' :: c :: quoteDelimiters inside rest := by
+  rfl
+
+/-- Reusing the observable source in another constructor cannot accumulate
+backslashes. The invariant holds even for a suffix inside a class. -/
+theorem quoteDelimiters_idempotent (inside : Bool) (cs : List Char) :
+    quoteDelimiters inside (quoteDelimiters inside cs) = quoteDelimiters inside cs := by
+  fun_induction quoteDelimiters inside cs <;> simp_all [quoteDelimiters]
+  case case7 =>
+    rename_i inClass c rest noPair _ _ _ ih
+    by_cases slash : c = '\\'
+    · subst c
+      cases rest with
+      | nil => rfl
+      | cons a tail => exact (noPair a tail rfl rfl).elim
+    · simp_all [quoteDelimiters]
 
 private def classEndpoint (unit : UInt16) : Bool :=
   let n := unit.toNat

@@ -3734,7 +3734,10 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Pattern"],
     required_theorems = [
         "CoreJS.classSlash_validation",
-        "CoreJS.outsideSlash_rejected",
+        "CoreJS.constructor_validation",
+        "CoreJS.outsideSlash_escaped",
+        "CoreJS.quoteDelimiters_idempotent",
+        "CoreJS.quotedEscape_preserved",
     ],
     deps = [":corejs_runtime_ecmascript_regexp"],
 )
