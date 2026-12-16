@@ -731,9 +731,15 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)
   | "--sequential" :: rest => resolvedArgs { acc with sequential := true } rest
-  | "--spec-config" :: file :: rest => resolvedArgs { acc with specConfig := some file } rest
-  | "--modules-root" :: dir :: rest => resolvedArgs { acc with modulesRoot := some dir } rest
-  | "--modules-manifest" :: file :: rest => resolvedArgs { acc with modulesManifest := some file } rest
+  | "--spec-config" :: file :: rest => do
+    if acc.specConfig.isSome then throw "--spec-config can be specified only once"
+    resolvedArgs { acc with specConfig := some file } rest
+  | "--modules-root" :: dir :: rest => do
+    if acc.modulesRoot.isSome then throw "--modules-root can be specified only once"
+    resolvedArgs { acc with modulesRoot := some dir } rest
+  | "--modules-manifest" :: file :: rest => do
+    if acc.modulesManifest.isSome then throw "--modules-manifest can be specified only once"
+    resolvedArgs { acc with modulesManifest := some file } rest
   | "--chunk" :: id :: rest => resolvedArgs { acc with chunks := acc.chunks.push id } rest
   | "--exclude" :: pair :: rest =>
     match pair.splitOn "::" with
