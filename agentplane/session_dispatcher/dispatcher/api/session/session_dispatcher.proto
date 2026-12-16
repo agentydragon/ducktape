@@ -459,6 +459,9 @@ message SessionStatus {
   Admission admission = 7;
   // An archived Session is always closed; unarchive does not reopen it.
   bool archived = 8;
+  // Latest live native attachment observation, independent of command admission.
+  // Absent for central Sessions, lost watches and unknown host state.
+  optional bool harness_ready = 9;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;
