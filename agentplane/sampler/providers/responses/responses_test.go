@@ -139,6 +139,11 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 			want:     "Invalid input. (invalid_request)",
 		},
 		{
+			name:     "other invalid request stays permanent",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Invalid input."}}}`,
+			want:     "Invalid input. (invalid_request_error)",
+		},
+		{
 			name:     "incomplete",
 			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
 			want:     "The Responses API returned an incomplete response (max_output_tokens).",
@@ -169,6 +174,8 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
 		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
 		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+		// Observed terminal of staging response resp_pbjPcNco… on 2026-12-16; see requestBlocked.
+		`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`,
 	} {
 		stream := "data: " + terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
