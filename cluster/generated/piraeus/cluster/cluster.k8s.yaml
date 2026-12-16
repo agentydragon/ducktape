@@ -4175,7 +4175,7 @@ spec:
             version: v1
       properties:
         - name: TcpPortAutoRange
-          value: 7900-7999
+          value: 7000-7999
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
