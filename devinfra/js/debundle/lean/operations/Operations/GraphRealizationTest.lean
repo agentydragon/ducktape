@@ -59,7 +59,7 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
     match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
     | .error why => throw (IO.userError (toString why))
     | .ok final =>
-      let .behavioral .allOutcomes _ := final.layout.proof |
+      let .behavioral .allOutcomes .. := final.layout.proof |
         throw (IO.userError "expected an all-outcomes exchange")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       have _installed := (checked.down.strict start accepted).installed

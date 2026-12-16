@@ -29,7 +29,7 @@ theorem sharedEnd (l : CheckedLink p w d) {r : Res w Unit}
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
 def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) :
+    (n : Nat) (plan : Option (List Nat)) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
   let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
@@ -37,7 +37,7 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
   let us := active pair.before
   let vs := active pair.after
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial
+  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial plan
   have rootBefore : initial.region = 0 := root
   return ⟨by
     rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
@@ -71,13 +71,16 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     let checked ← (checkMoveNaming ps pair).toOption
     ordered checked.orderedLinks
   else
+    let plan := match layout with
+      | some ⟨_, .behavioral _ _ plan⟩ => plan
+      | _ => ExactProjectedSwap.scriptFor (active pair.before) (active pair.after)
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count then
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
-          ((active pair.before).take count) ((active pair.after).take count) then
+          ((active pair.before).take count) ((active pair.after).take count) plan then
         return ⟨by
           have same := checked.before prefixRuns w d
           simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
-    reachedFrom pair l r n
+    reachedFrom pair l r n plan
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :

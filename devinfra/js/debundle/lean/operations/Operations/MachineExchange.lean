@@ -417,8 +417,7 @@ private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
     (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
     (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
       Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
-    (us vs : List LinkedUnit) : Option (PLift (observe us = observe vs)) := do
-  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
+    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (observe us = observe vs)) :=
   go us script
 where
   go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
@@ -463,11 +462,12 @@ private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : Stat
         append (n+8) [b, a] tail, pair]⟩
   | _ => none
 
-private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
+private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
-      Machine.runUnits true (n+8) vs initial)) :=
+      Machine.runUnits true (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits true (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs
+    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -479,8 +479,9 @@ def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
 
 /-- Infer summaries for reached lexical exchanges within a common scope.
 Retain the universal literal fast path and concrete cross-scope/call proofs. -/
-def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
-  schedule? none us vs n initial
+def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :=
+  schedule? none us vs n initial plan
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
@@ -488,13 +489,14 @@ def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
 
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
-def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
+    Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
     (Machine.runUnits true (n+8) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail
-      return ⟨funext fun w => funext (step w)⟩) us vs
+      return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
   return ⟨fun w n => congrFun (congrFun same w) n⟩
 
 /-- Backward-compatible name for the universal literal checker. -/
