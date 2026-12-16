@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -18,11 +18,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/workspace"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/cosi-project/runtime/pkg/state"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/proto"
 )
 
 const lifecycleTestTimeout = 10 * time.Second
@@ -57,7 +59,7 @@ type runtimeTestConfig struct {
 func lifecycleConfig(t *testing.T, workspace string, bootstrap *string, binary string) runtimeTestConfig {
 	t.Helper()
 	root := t.TempDir()
-	launch := configuration.SandboxLaunch{Sandbox: configuration.SandboxIdentity{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}, Bootstrap: bootstrap}
+	launch := &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}, Bootstrap: bootstrap}
 	config := Config{
 		StateDir: root, Launch: launch, Supervision: "pid1", Control: insecureControl(),
 		InitializationCwd: workspace, WorkspaceRoot: workspace,
@@ -67,8 +69,15 @@ func lifecycleConfig(t *testing.T, workspace string, bootstrap *string, binary s
 	return runtimeTestConfig{Config: config}
 }
 
-func insecureControl() configuration.EnvironmentRuntimeControlConfiguration {
-	return configuration.EnvironmentRuntimeControlConfiguration{ListenAddress: "127.0.0.1:0", Security: environmentruntimetransport.Security{Mode: environmentruntimetransport.Insecure}}
+// mtlsSecurity is the settings form of mTLS control security with a test certificate.
+func mtlsSecurity(tls environmentruntimetransport.Config) *peertlsconfig.Security {
+	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+		CertFile: proto.String(tls.CertFile), KeyFile: proto.String(tls.KeyFile), CaFile: proto.String(tls.CAFile),
+	}}
+}
+
+func insecureControl() *envconfig.EnvironmentRuntimeControl {
+	return &envconfig.EnvironmentRuntimeControl{ListenAddress: proto.String("127.0.0.1:0"), Security: &peertlsconfig.Security{Mode: proto.String("insecure")}}
 }
 
 // The fixture exercises the production Runtime and its shared component controllers.
@@ -79,8 +88,8 @@ func newLifecycleRuntime(t *testing.T, config runtimeTestConfig) *Runtime {
 
 func newLifecycleRuntimeWithState(t *testing.T, config runtimeTestConfig, store state.State) *Runtime {
 	t.Helper()
-	if config.Config.HistoryIngress.Target == "" {
-		config.Config.HistoryIngress.Target = startAcknowledgingHistory(t)
+	if config.Config.HistoryIngress.GetTarget() == "" {
+		config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	}
 	var r *Runtime
 	var err error

@@ -22,7 +22,9 @@ from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
 from agentplane.app.settings import Settings
 from agentplane.egress.config_pb2 import FeatureGates
-from agentplane.env.config import Executor, GuestResources
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.env import config_pb2 as env_config
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress import config_pb2
@@ -285,8 +287,8 @@ class Environment:
     # template's state claim class.
     vm_storage_class: str | None = None
     # Guest sizing and Runner cgroup budgets shared by the VM template and guest config seed.
-    vm_resources: GuestResources | None = None
-    vm_executor: Executor | None = None
+    vm_resources: env_config.GuestResources | None = None
+    vm_executor: env_config.Executor | None = None
     # Opt-in: trusted KVM launcher with same-Pod RAM checkpoints.
     firecracker_sandboxes: bool = False
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.

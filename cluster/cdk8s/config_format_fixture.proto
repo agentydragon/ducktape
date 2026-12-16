@@ -1,5 +1,5 @@
-// Test messages for config_format's map rendering: maps at nested depth, inside repeated messages, and of a
-// well-known type that renders as a JSON value.
+// Test messages for config_format's rendering: maps at nested depth, inside repeated messages, and of a well-known
+// type that renders as a JSON value; 64-bit integers.
 edition = "2023";
 
 package cluster.cdk8s.config_format_fixture;
@@ -10,6 +10,9 @@ message Outer {
   map<string, Inner> inners = 1;
   map<string, google.protobuf.ListValue> lists = 2;
   repeated Inner items = 3;
+  int64 size = 4;
+  repeated uint64 sizes = 5;
+  map<string, google.protobuf.Value> values = 6;
 }
 
 message Inner {

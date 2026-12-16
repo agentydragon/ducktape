@@ -1,19 +1,18 @@
 package configuration
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
@@ -21,156 +20,52 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+	"google.golang.org/protobuf/encoding/protojson"
 )
-
-// Configuration is the file contract used by every Environment Runtime deployment. Sandbox
-// identity/bootstrap are supplied separately by the Sandbox Controller.
-type Configuration struct {
-	LogLevel                      *string                                `json:"log_level"`
-	Version                       int                                    `json:"version"`
-	SessionReconcileConcurrency   *int                                   `json:"session_reconcile_concurrency"`
-	StateDir                      string                                 `json:"state_dir"`
-	WorkspaceRoot                 *string                                `json:"workspace_root"`
-	InitializationCwd             string                                 `json:"initialization_cwd"`
-	Control                       EnvironmentRuntimeControlConfiguration `json:"control"`
-	Ingress                       Endpoint                               `json:"ingress"`
-	ModelConfigTarget             *string                                `json:"model_config_target"`
-	PlatformInstructions          string                                 `json:"platform_instructions"`
-	EnvironmentRuntimeEnvironment EnvironmentVariables                   `json:"environment_runtime_environment"`
-	HarnessEnvironment            *EnvironmentVariables                  `json:"harness_environment"`
-	Claude                        *HarnessConfiguration                  `json:"claude"`
-	Codex                         *CodexConfiguration                    `json:"codex"`
-	Environment                   json.RawMessage                        `json:"environment"`
-	CodexReadiness                *CodexReadinessConfiguration           `json:"codex_readiness"`
-	DebugCheckpoint               *DebugCheckpointConfiguration          `json:"debug_checkpoint"`
-}
 
 const DefaultSessionReconcileConcurrency = 16
 
-type DebugCheckpointConfiguration struct {
-	Name      string `json:"name"`
-	CommandID string `json:"command_id"`
-}
+// Zero (an omitted window) keeps the component's default.
+func milliseconds(value int32) time.Duration { return time.Duration(value) * time.Millisecond }
 
-type CodexReadinessConfiguration struct {
-	ExecServerReadyTimeoutMS      *int64 `json:"exec_server_ready_timeout_ms"`
-	ExecServerProbeTimeoutMS      *int64 `json:"exec_server_probe_timeout_ms"`
-	ExecServerProbeIntervalMS     *int64 `json:"exec_server_probe_interval_ms"`
-	ExecServerDependencyTimeoutMS *int64 `json:"exec_server_dependency_timeout_ms"`
-	AppServerStartTimeoutMS       *int64 `json:"app_server_start_timeout_ms"`
-	AppServerInitializeTimeoutMS  *int64 `json:"app_server_initialize_timeout_ms"`
-}
-
-const maxGoDurationMilliseconds = int64(1<<63-1) / int64(time.Millisecond)
-
-func durationMilliseconds(name string, value *int64) (time.Duration, error) {
-	if value == nil {
-		return 0, nil
-	}
-	if *value <= 0 || *value > maxGoDurationMilliseconds {
-		return 0, fmt.Errorf("codex_readiness.%s must be a positive millisecond value representable by time.Duration", name)
-	}
-	return time.Duration(*value) * time.Millisecond, nil
-}
-
-func (c *CodexReadinessConfiguration) resolve() (backend.Readiness, codexappserver.Readiness, error) {
-	if c == nil {
-		c = &CodexReadinessConfiguration{}
-	}
-	execReadiness := backend.Readiness{}
-	appReadiness := codexappserver.Readiness{}
-	var err error
-	if execReadiness.Timeout, err = durationMilliseconds("exec_server_ready_timeout_ms", c.ExecServerReadyTimeoutMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	if execReadiness.ProbeTimeout, err = durationMilliseconds("exec_server_probe_timeout_ms", c.ExecServerProbeTimeoutMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	if execReadiness.ProbeInterval, err = durationMilliseconds("exec_server_probe_interval_ms", c.ExecServerProbeIntervalMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	if appReadiness.ExecServerDependencyTimeout, err = durationMilliseconds("exec_server_dependency_timeout_ms", c.ExecServerDependencyTimeoutMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	if appReadiness.StartupTimeout, err = durationMilliseconds("app_server_start_timeout_ms", c.AppServerStartTimeoutMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	if appReadiness.InitializeTimeout, err = durationMilliseconds("app_server_initialize_timeout_ms", c.AppServerInitializeTimeoutMS); err != nil {
-		return backend.Readiness{}, codexappserver.Readiness{}, err
-	}
-	execReadiness, err = execReadiness.Resolve()
+func resolveReadiness(c *envconfig.CodexReadiness) (backend.Readiness, codexappserver.Readiness, error) {
+	execReadiness, err := backend.Readiness{
+		Timeout:       milliseconds(c.GetExecServerReadyTimeoutMs()),
+		ProbeTimeout:  milliseconds(c.GetExecServerProbeTimeoutMs()),
+		ProbeInterval: milliseconds(c.GetExecServerProbeIntervalMs()),
+	}.Resolve()
 	if err != nil {
 		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
-	appReadiness, err = appReadiness.Resolve()
+	appReadiness, err := codexappserver.Readiness{
+		ExecServerDependencyTimeout: milliseconds(c.GetExecServerDependencyTimeoutMs()),
+		StartupTimeout:              milliseconds(c.GetAppServerStartTimeoutMs()),
+		InitializeTimeout:           milliseconds(c.GetAppServerInitializeTimeoutMs()),
+	}.Resolve()
 	if err != nil {
 		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	return execReadiness, appReadiness, nil
 }
 
-type EnvironmentVariables struct {
-	Inherit []string          `json:"inherit"`
-	Values  map[string]string `json:"values"`
-}
-
-func (e EnvironmentVariables) resolve(environ map[string]string) (map[string]string, error) {
+func resolveVariables(e *envconfig.EnvironmentVariables, environ map[string]string) map[string]string {
 	child := map[string]string{}
-	for _, name := range e.Inherit {
-		if err := validateEnvironmentName(name); err != nil {
-			return nil, err
-		}
+	for _, name := range e.GetInherit() {
 		if value, ok := environ[name]; ok {
 			child[name] = value
 		} else {
 			zap.L().Warn("inherited variable is absent from Environment Runtime environment", zap.String("name", name))
 		}
 	}
-	for name, value := range e.Values {
-		if err := validateEnvironmentName(name); err != nil {
-			return nil, err
-		}
-		if strings.ContainsRune(value, 0) {
-			return nil, fmt.Errorf("environment value %s contains NUL", name)
-		}
-		child[name] = value
-	}
-	return child, nil
+	maps.Copy(child, e.GetValues())
+	return child
 }
 
-func validateEnvironmentName(name string) error {
-	if name == "" || strings.ContainsAny(name, "=\x00") {
-		return errors.New("environment names must be nonempty and contain neither '=' nor NUL")
-	}
-	return nil
-}
-
-type CodexConfiguration struct {
-	HarnessConfiguration
-	// TODO: Consider folding this into `Config`. It is not a Codex config key but an `initialize` handshake
-	// capability (`optOutNotificationMethods`), so `Config` would need Agentplane-owned keys for it.
-	TurnDiffNotifications bool `json:"turn_diff_notifications"`
-	// Config holds Codex config keys, dotted paths to scalars or arrays of scalars, passed to the shared
-	// app-server as `-c` overrides. Keys Agentplane sets itself are rejected.
-	Config map[string]any `json:"config"`
-}
-
-type HarnessConfiguration struct {
-	Binary   string `json:"binary"`
-	BaseURL  string `json:"base_url"`
-	TokenEnv string `json:"token_env"`
-}
-
-func (h *HarnessConfiguration) resolve(environ map[string]string) (*harness.LaunchConfig, error) {
-	if h == nil {
-		return nil, nil
-	}
-	if !filepath.IsAbs(h.Binary) {
-		return nil, errors.New("harness executable must be absolute")
-	}
-	u, err := url.Parse(h.BaseURL)
+func resolveHarness(binary, baseURL, tokenEnv string, environ map[string]string) (*harness.LaunchConfig, error) {
+	u, err := url.Parse(baseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -183,216 +78,117 @@ func (h *HarnessConfiguration) resolve(environ map[string]string) (*harness.Laun
 			return nil, errors.New("invalid provider URL port")
 		}
 	}
-	if err := validateEnvironmentName(h.TokenEnv); err != nil {
-		return nil, err
-	}
-	token := environ[h.TokenEnv]
+	token := environ[tokenEnv]
 	if token == "" {
-		return nil, fmt.Errorf("provider token environment %s is required", h.TokenEnv)
+		return nil, fmt.Errorf("provider token environment %s is required", tokenEnv)
 	}
-	return &harness.LaunchConfig{Binary: h.Binary, BaseURL: strings.TrimRight(h.BaseURL, "/"), Token: token}, nil
+	return &harness.LaunchConfig{Binary: binary, BaseURL: strings.TrimRight(baseURL, "/"), Token: token}, nil
 }
 
-type ExecutorConfiguration struct {
-	Shell          *backend.Shell             `json:"shell"`
-	URL            string                     `json:"url"`
-	Owner          executorOwnerConfiguration `json:"owner"`
-	Implementation string                     `json:"implementation"`
-	Placement      string                     `json:"placement"`
-	Limits         json.RawMessage            `json:"limits"`
+func launcher(vm *envconfig.Environment, slice string, aggregate, process supervision.ResourceLimits) *supervision.SystemdLauncher {
+	return &supervision.SystemdLauncher{Slice: slice, AgentUID: vm.GetAgentUid(), AgentGID: vm.GetAgentGid(), BlockDevices: vm.GetBlockDevices(), AggregateLimits: aggregate, ProcessLimits: process}
 }
 
-type executorOwnerConfiguration struct {
-	Kind   backend.Owner   `json:"kind"`
-	Socket json.RawMessage `json:"socket"`
-}
-
-type PID1EnvironmentConfiguration struct {
-	Supervision string                 `json:"supervision"`
-	Executor    *ExecutorConfiguration `json:"executor"`
-}
-
-type SystemdEnvironmentConfiguration struct {
-	Supervision      string                 `json:"supervision"`
-	Resources        guestResources         `json:"resources"`
-	ConsoleAutologin bool                   `json:"console_autologin"`
-	AgentUID         uint32                 `json:"agent_uid"`
-	AgentGID         uint32                 `json:"agent_gid"`
-	BlockDevices     []string               `json:"block_devices"`
-	Executor         *ExecutorConfiguration `json:"executor"`
-}
-
-func (v SystemdEnvironmentConfiguration) launcher(slice string, aggregate, process supervision.ResourceLimits) *supervision.SystemdLauncher {
-	return &supervision.SystemdLauncher{Slice: slice, AgentUID: v.AgentUID, AgentGID: v.AgentGID, BlockDevices: v.BlockDevices, AggregateLimits: aggregate, ProcessLimits: process}
-}
-
-func configureExecutionLimits(executor *backend.Config, raw json.RawMessage) error {
-	if len(raw) == 0 || string(raw) == "null" {
-		return nil
+// resourceLimits is a budget in the systemd launcher's type.
+func resourceLimits(limits *envconfig.ResourceLimits) supervision.ResourceLimits {
+	return supervision.ResourceLimits{
+		CPUQuotaMicros: int64(limits.GetCpuQuotaMicros()), MemoryMaxBytes: limits.GetMemoryMaxBytes(), PidsMax: int64(limits.GetPidsMax()),
+		ReadBPS: uint64(limits.GetReadBps()), WriteBPS: uint64(limits.GetWriteBps()),
+		ReadIOPS: uint64(limits.GetReadIops()), WriteIOPS: uint64(limits.GetWriteIops()),
 	}
-	if executor.Implementation == "codex" {
-		return errors.New("execution limits require the native implementation")
-	}
-	if _, err := settings.Parse(string(raw)); err != nil {
-		return fmt.Errorf("execution limits: %w", err)
-	}
-	executor.LimitsJSON = string(raw)
-	return nil
 }
 
-func (config *ExecutorConfiguration) resolve(vm *SystemdEnvironmentConfiguration) (*backend.Config, error) {
+// resolveExecutor composes the executor backend; vm is nil under PID 1 supervision. The schema already pairs each
+// owner with its supervision and each placement with its owner and budget.
+func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*backend.Config, error) {
 	if config == nil {
 		return nil, nil
 	}
-	implementation, err := backend.ResolveImplementation(config.Implementation)
-	if err != nil {
-		return nil, err
-	}
-	if implementation == backend.ImplementationNative && config.Shell == nil {
-		return nil, errors.New("executor shell is required for the native implementation")
-	}
-	if implementation == backend.ImplementationCodex && config.Shell != nil {
-		return nil, errors.New("executor shell is configurable only for the native implementation")
-	}
 	out := &backend.Config{
-		URL: config.URL, Owner: config.Owner.Kind, Implementation: config.Implementation, Placement: config.Placement, Shell: config.Shell,
+		URL: config.GetUrl(), Owner: backend.Owner(config.GetOwner().GetKind()), Implementation: config.GetImplementation(),
+		Placement: config.GetPlacement(), ContainerSocket: config.GetOwner().GetSocket(),
 	}
-	switch out.Owner {
-	case backend.OwnerCompanion:
-		if vm != nil {
-			return nil, errors.New("systemd environment supervision requires a systemd executor owner")
-		}
-		if err := json.Unmarshal(config.Owner.Socket, &out.ContainerSocket); err != nil || !filepath.IsAbs(out.ContainerSocket) {
-			return nil, errors.New("companion executor owner requires an absolute ownership socket")
-		}
-	case backend.OwnerSystemd:
-		if vm == nil {
-			return nil, errors.New("PID 1 environment supervision requires a companion executor owner")
-		}
-		if len(config.Owner.Socket) != 0 {
-			return nil, errors.New("a systemd executor owner cannot specify a companion socket")
-		}
-		out.Launcher = vm.launcher(supervision.ExecutorSlice, *vm.Resources.Executor, *vm.Resources.Executor)
-	default:
-		return nil, errors.New("executor owner must explicitly select companion or systemd")
+	if shell := config.GetShell(); shell != nil {
+		out.Shell = &backend.Shell{Name: shell.GetName(), Path: shell.GetPath()}
 	}
-	switch out.Placement {
-	case backend.PlacementDirect:
-	case backend.PlacementSystemd:
-		if out.Owner != backend.OwnerSystemd || out.Implementation == backend.ImplementationCodex {
-			return nil, errors.New("systemd executor placement requires a native executor with a systemd owner")
+	if vm != nil {
+		budget := resourceLimits(vm.GetResources().GetExecutor())
+		out.Launcher = launcher(vm, supervision.ExecutorSlice, budget, budget)
+		if out.Placement == backend.PlacementSystemd {
+			out.WorkloadLauncher = launcher(vm, supervision.CommandSlice, resourceLimits(vm.GetResources().GetExecutorWorkload()), supervision.ResourceLimits{})
 		}
-		out.WorkloadLauncher = vm.launcher(supervision.CommandSlice, *vm.Resources.ExecutorWorkload, supervision.ResourceLimits{})
-	default:
-		return nil, errors.New("executor placement must explicitly select direct or systemd")
 	}
-	if err := configureExecutionLimits(out, config.Limits); err != nil {
-		return nil, err
+	if limits := config.GetLimits(); limits != nil {
+		// The execution service decodes the block with its own JSON types.
+		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(limits)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := settings.Parse(string(raw)); err != nil {
+			return nil, fmt.Errorf("execution limits: %w", err)
+		}
+		out.LimitsJSON = string(raw)
 	}
 	return out, nil
 }
 
-// The environment selects supervision and supplies the resources an executor owner can use.
-func (f Configuration) resolveEnvironment() (*supervision.SystemdLauncher, *backend.Config, *SystemdEnvironmentConfiguration, string, error) {
-	var tag struct {
-		Supervision string `json:"supervision"`
+// resolveEnvironment selects supervision and supplies the resources an executor owner can use. The returned
+// environment is the VM's, nil under PID 1 supervision.
+func resolveEnvironment(f *envconfig.Configuration) (*supervision.SystemdLauncher, *backend.Config, *envconfig.Environment, error) {
+	var systemdLauncher *supervision.SystemdLauncher
+	var vm *envconfig.Environment
+	if f.GetEnvironment().GetSupervision() == "systemd" {
+		vm = f.GetEnvironment()
+		if err := validateGuestResources(vm.GetResources()); err != nil {
+			return nil, nil, nil, err
+		}
+		systemdLauncher = launcher(vm, supervision.WorkloadSlice, resourceLimits(vm.GetResources().GetAggregate()), resourceLimits(vm.GetResources().GetProcess()))
 	}
-	if err := json.Unmarshal(f.Environment, &tag); err != nil {
-		return nil, nil, nil, "", fmt.Errorf("environment is required: %w", err)
-	}
-	var launcher *supervision.SystemdLauncher
-	var executorConfig *ExecutorConfiguration
-	var vm *SystemdEnvironmentConfiguration
-	switch tag.Supervision {
-	case "pid1":
-		var pod PID1EnvironmentConfiguration
-		if err := decodeStrict(f.Environment, &pod); err != nil {
-			return nil, nil, nil, "", err
-		}
-		executorConfig = pod.Executor
-	case "systemd":
-		vm = &SystemdEnvironmentConfiguration{}
-		if err := decodeStrict(f.Environment, vm); err != nil {
-			return nil, nil, nil, "", err
-		}
-		if err := vm.Resources.Validate(); err != nil {
-			return nil, nil, nil, "", err
-		}
-		if vm.AgentUID == 0 || vm.AgentGID == 0 || len(vm.BlockDevices) == 0 {
-			return nil, nil, nil, "", errors.New("systemd supervision requires non-root UID/GID and block devices")
-		}
-		for _, path := range vm.BlockDevices {
-			if !filepath.IsAbs(path) {
-				return nil, nil, nil, "", errors.New("block device path must be absolute")
-			}
-		}
-		launcher = vm.launcher(supervision.WorkloadSlice, vm.Resources.Aggregate, vm.Resources.Process)
-		if (vm.Executor == nil) != (vm.Resources.Executor == nil) {
-			return nil, nil, nil, "", errors.New("executor endpoint and resource budget must be supplied together")
-		}
-		systemdPlacement := vm.Executor != nil && vm.Executor.Placement == backend.PlacementSystemd
-		if systemdPlacement != (vm.Resources.ExecutorWorkload != nil) {
-			return nil, nil, nil, "", errors.New("systemd executor placement and executor workload budget must be supplied together")
-		}
-		executorConfig = vm.Executor
-	default:
-		return nil, nil, nil, "", fmt.Errorf("environment supervision must explicitly select pid1 or systemd, got %q", tag.Supervision)
-	}
-	executor, err := executorConfig.resolve(vm)
+	executor, err := resolveExecutor(f.GetEnvironment().GetExecutor(), vm)
 	if err != nil {
-		return nil, nil, nil, "", err
+		return nil, nil, nil, err
 	}
 	if executor != nil {
-		if f.Codex == nil {
-			return nil, nil, nil, "", errors.New("executor requires Codex")
-		}
-		if err := executor.Validate(launcher); err != nil {
-			return nil, nil, nil, "", err
+		if err := executor.Validate(systemdLauncher); err != nil {
+			return nil, nil, nil, err
 		}
 	}
-	return launcher, executor, vm, tag.Supervision, nil
+	return systemdLauncher, executor, vm, nil
 }
 
-func readConfiguration(path string) (Configuration, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Configuration{}, err
-	}
-	var file Configuration
-	if err := decodeStrict(data, &file); err != nil {
-		return Configuration{}, fmt.Errorf("invalid Environment Runtime configuration: %w", err)
-	}
-	if file.Version != 3 {
-		return Configuration{}, errors.New("Environment Runtime configuration version must be 3")
+func readConfiguration(path string) (*envconfig.Configuration, error) {
+	file := &envconfig.Configuration{}
+	if err := protosettings.Load(path, file); err != nil {
+		return nil, fmt.Errorf("invalid Environment Runtime configuration: %w", err)
 	}
 	return file, nil
 }
 
 // Load validates and composes template policy, the image's explicitly
 // inherited environment, and controller-owned launch data before opening state.
-func Load(path, launchPath string) (Resolved, Endpoint, error) {
+func Load(path, launchPath string) (Resolved, *envconfig.Endpoint, error) {
 	config, ingress, environment, err := load(path, launchPath)
 	if err != nil {
-		return Resolved{}, Endpoint{}, err
+		return Resolved{}, nil, err
 	}
-	if err := ValidateControlIdentity(config.Control, config.Launch.Sandbox); err != nil {
-		return Resolved{}, Endpoint{}, err
+	if err := ValidateControlIdentity(config.Control, config.Launch.GetSandbox()); err != nil {
+		return Resolved{}, nil, err
 	}
 	for name, value := range environment {
 		if err := os.Setenv(name, value); err != nil {
-			return Resolved{}, Endpoint{}, err
+			return Resolved{}, nil, err
 		}
 	}
 	return config, ingress, nil
 }
 
-func load(path, launchPath string) (Resolved, Endpoint, map[string]string, error) {
+func load(path, launchPath string) (Resolved, *envconfig.Endpoint, map[string]string, error) {
 	file, err := readConfiguration(path)
 	if err != nil {
-		return Resolved{}, Endpoint{}, nil, err
+		return Resolved{}, nil, nil, err
 	}
-	config, environment, err := file.compose(launchPath)
-	return config, file.Ingress, environment, err
+	config, environment, err := compose(file, launchPath)
+	return config, file.GetIngress(), environment, err
 }
 
 func validHostPort(address string) bool {
@@ -401,58 +197,36 @@ func validHostPort(address string) bool {
 	return err == nil && host != "" && portErr == nil && number >= 1 && number <= 65535
 }
 
-func (f Configuration) compose(launchPath string) (Resolved, map[string]string, error) {
+func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[string]string, error) {
 	logLevel := zapcore.InfoLevel
 	if f.LogLevel != nil {
-		switch *f.LogLevel {
-		case "debug", "info", "warn", "error":
-			if err := logLevel.UnmarshalText([]byte(*f.LogLevel)); err != nil {
-				return Resolved{}, nil, err
-			}
-		default:
-			return Resolved{}, nil, errors.New("log_level must be debug, info, warn or error")
+		if err := logLevel.UnmarshalText([]byte(f.GetLogLevel())); err != nil {
+			return Resolved{}, nil, err
 		}
 	}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
-		if *f.SessionReconcileConcurrency <= 0 {
-			return Resolved{}, nil, errors.New("session_reconcile_concurrency must be positive")
-		}
-		sessionReconcileConcurrency = *f.SessionReconcileConcurrency
+		sessionReconcileConcurrency = int(f.GetSessionReconcileConcurrency())
 	}
-	if !filepath.IsAbs(f.StateDir) || !filepath.IsAbs(f.InitializationCwd) || (f.WorkspaceRoot != nil && !filepath.IsAbs(*f.WorkspaceRoot)) {
-		return Resolved{}, nil, errors.New("state, initialization and configured workspace paths must be absolute")
-	}
-	if err := f.Control.Security.Validate(); err != nil {
+	if err := environmentruntimetransport.SecurityFromConfig(f.GetControl().GetSecurity()).Validate(); err != nil {
 		return Resolved{}, nil, fmt.Errorf("control.security: %w", err)
 	}
-	if !validHostPort(f.Control.ListenAddress) {
+	if !validHostPort(f.GetControl().GetListenAddress()) {
 		return Resolved{}, nil, errors.New("control.listen_address must be a valid host:port")
 	}
-	if f.Ingress.Target == "" || (f.Ingress.SVID == nil && f.Ingress.Bearer == "") {
-		return Resolved{}, nil, errors.New("invalid ingress endpoint")
+	if secured := f.GetIngress().GetSvid(); secured != nil && !validHostPort(secured.GetProxyAddress()) {
+		return Resolved{}, nil, errors.New("SVID ingress proxy_address must be host:port")
 	}
-	if secured := f.Ingress.SVID; secured != nil {
-		if f.Ingress.Bearer != "" || secured.ServerURI != environmentruntimetransport.HistoryIngressURI {
-			return Resolved{}, nil, errors.New("SVID ingress requires the History ingress URI and no bearer")
-		}
-		if !validHostPort(secured.ProxyAddress) {
-			return Resolved{}, nil, errors.New("SVID ingress proxy_address must be host:port")
-		}
-		if f.Control.Security.Mode != environmentruntimetransport.MutualTLS {
-			return Resolved{}, nil, errors.New("SVID ingress requires Runtime mTLS credentials")
-		}
-	}
-	endpoints := map[string]string{"ingress": f.Ingress.Target}
+	endpoints := map[string]string{"ingress": f.GetIngress().GetTarget()}
 	if f.ModelConfigTarget != nil {
-		endpoints["model_config_target"] = *f.ModelConfigTarget
+		endpoints["model_config_target"] = f.GetModelConfigTarget()
 	}
 	for name, target := range endpoints {
 		if !validHostPort(target) {
 			return Resolved{}, nil, fmt.Errorf("invalid %s endpoint", name)
 		}
 	}
-	platformInstructions := strings.TrimSpace(f.PlatformInstructions)
+	platformInstructions := strings.TrimSpace(f.GetPlatformInstructions())
 	if platformInstructions == "" {
 		return Resolved{}, nil, errors.New("platform instructions must be nonempty")
 	}
@@ -461,97 +235,82 @@ func (f Configuration) compose(launchPath string) (Resolved, map[string]string, 
 		key, value, _ := strings.Cut(entry, "=")
 		environ[key] = value
 	}
-	environment, err := f.EnvironmentRuntimeEnvironment.resolve(environ)
-	if err != nil {
-		return Resolved{}, nil, err
-	}
+	environment := resolveVariables(f.GetEnvironmentRuntimeEnvironment(), environ)
 	maps.Copy(environ, environment)
-	if f.HarnessEnvironment == nil {
-		return Resolved{}, nil, errors.New("harness_environment is required")
-	}
-	child, err := f.HarnessEnvironment.resolve(environ)
-	if err != nil {
-		return Resolved{}, nil, err
-	}
+	child := resolveVariables(f.GetHarnessEnvironment(), environ)
 	if _, ok := child["CODEX_EXEC_SERVER_URL"]; ok {
 		return Resolved{}, nil, errors.New("CODEX_EXEC_SERVER_URL is owned by Environment Runtime executor configuration")
 	}
-	claude, err := f.Claude.resolve(environ)
-	if err != nil {
-		return Resolved{}, nil, err
+	var claude, codex *harness.LaunchConfig
+	var err error
+	if c := f.GetClaude(); c != nil {
+		if claude, err = resolveHarness(c.GetBinary(), c.GetBaseUrl(), c.GetTokenEnv(), environ); err != nil {
+			return Resolved{}, nil, err
+		}
 	}
-	var codex *harness.LaunchConfig
-	var turnDiffNotifications bool
 	var codexConfig map[string]any
-	if f.Codex != nil {
-		codex, err = f.Codex.HarnessConfiguration.resolve(environ)
-		if err != nil {
+	if c := f.GetCodex(); c != nil {
+		if codex, err = resolveHarness(c.GetBinary(), c.GetBaseUrl(), c.GetTokenEnv(), environ); err != nil {
 			return Resolved{}, nil, err
 		}
-		if err := codexappserver.ValidateConfig(f.Codex.Config); err != nil {
+		if len(c.GetConfig()) != 0 {
+			codexConfig = make(map[string]any, len(c.GetConfig()))
+			for key, value := range c.GetConfig() {
+				codexConfig[key] = value.AsInterface()
+			}
+		}
+		if err := codexappserver.ValidateConfig(codexConfig); err != nil {
 			return Resolved{}, nil, err
 		}
-		codexConfig = f.Codex.Config
-		turnDiffNotifications = f.Codex.TurnDiffNotifications
 	}
-	launcher, executor, _, supervisionMode, err := f.resolveEnvironment()
+	systemdLauncher, executor, _, err := resolveEnvironment(f)
 	if err != nil {
 		return Resolved{}, nil, err
 	}
-	execReadiness, appReadiness, err := f.CodexReadiness.resolve()
+	execReadiness, appReadiness, err := resolveReadiness(f.GetCodexReadiness())
 	if err != nil {
 		return Resolved{}, nil, err
 	}
 	if executor != nil {
 		executor.Readiness = execReadiness
 	}
-	launchBytes, err := os.ReadFile(launchPath)
-	if err != nil {
-		return Resolved{}, nil, err
+	launch := &envconfig.Launch{}
+	if err := protosettings.Load(launchPath, launch); err != nil {
+		return Resolved{}, nil, fmt.Errorf("invalid Sandbox launch file: %w", err)
 	}
-	var launch SandboxLaunch
-	if err := decodeStrict(launchBytes, &launch); err != nil {
-		return Resolved{}, nil, err
-	}
-	if launch.Sandbox.Namespace == "" || launch.Sandbox.Name == "" || launch.Sandbox.UID == "" || (launch.Bootstrap != nil && *launch.Bootstrap == "") {
-		return Resolved{}, nil, errors.New("Sandbox namespace, name, UID and nonempty optional bootstrap are required")
-	}
+	var harnessStoreUID string
 	storeUID, err := os.ReadFile(launchPath + ".harness-store-uid")
 	if err == nil {
 		if !canonicaluuid.Valid(string(storeUID)) {
 			return Resolved{}, nil, errors.New("invalid HarnessStore Volume UID")
 		}
-		launch.HarnessStoreUID = string(storeUID)
+		harnessStoreUID = string(storeUID)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Resolved{}, nil, err
 	}
-	launch.PlatformInstructions = platformInstructions
 	config := Resolved{
 		LogLevel:                    logLevel,
-		Control:                     f.Control,
-		StateDir:                    f.StateDir,
+		Control:                     f.GetControl(),
+		StateDir:                    f.GetStateDir(),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
-		InitializationCwd:           f.InitializationCwd,
+		InitializationCwd:           f.GetInitializationCwd(),
+		WorkspaceRoot:               f.GetWorkspaceRoot(),
 		Launch:                      launch,
+		HarnessStoreUID:             harnessStoreUID,
+		PlatformInstructions:        platformInstructions,
 		HarnessEnvironment:          child,
 		ModelConfigTarget:           f.ModelConfigTarget,
 		Claude:                      claude,
 		Codex:                       codex,
-		CodexTurnDiffNotifications:  turnDiffNotifications,
+		CodexTurnDiffNotifications:  f.GetCodex().GetTurnDiffNotifications(),
 		CodexConfig:                 codexConfig,
-		SystemdLauncher:             launcher,
-		Supervision:                 supervisionMode,
+		SystemdLauncher:             systemdLauncher,
+		Supervision:                 f.GetEnvironment().GetSupervision(),
 		ExecutionBackend:            executor,
 		CodexAppServerReadiness:     appReadiness,
 	}
-	if f.WorkspaceRoot != nil {
-		config.WorkspaceRoot = *f.WorkspaceRoot
-	}
-	if f.DebugCheckpoint != nil {
-		if f.DebugCheckpoint.Name == "" || f.DebugCheckpoint.CommandID == "" {
-			return Resolved{}, nil, errors.New("checkpoint name and command ID must be nonempty")
-		}
-		config.DebugCheckpoint = &session.DebugCheckpointConfig{Name: f.DebugCheckpoint.Name, CommandID: f.DebugCheckpoint.CommandID}
+	if checkpoint := f.GetDebugCheckpoint(); checkpoint != nil {
+		config.DebugCheckpoint = &session.DebugCheckpointConfig{Name: checkpoint.GetName(), CommandID: checkpoint.GetCommandId()}
 	}
 	return config, environment, nil
 }

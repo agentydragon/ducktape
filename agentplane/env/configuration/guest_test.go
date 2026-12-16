@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/bazelbuild/rules_go/go/runfiles"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 var environmentRuntimeRlocation string
@@ -42,7 +45,6 @@ func TestGuestResourcePropertiesModeValidatesSeedBeforeOutput(t *testing.T) {
 			v["environment"].(map[string]any)["resources"].(map[string]any)["service_memory_max_bytes"] = 0
 		},
 		func(v map[string]any) { v["environment"] = map[string]any{"supervision": "pid1"} },
-		func(v map[string]any) { v["unexpected"] = true },
 		func(v map[string]any) {
 			env := v["environment"].(map[string]any)
 			configurationVMExecutor(env)
@@ -69,24 +71,21 @@ func TestGuestResourcePropertiesModeValidatesSeedBeforeOutput(t *testing.T) {
 }
 
 func TestGuestMemoryCapacityRequiresLiveAllocationToMatchSeed(t *testing.T) {
-	resources, err := guestResourcesFromMap(validGuestResources())
-	if err != nil {
-		t.Fatal(err)
-	}
-	staleTemplateResources := resources
-	staleTemplateResources.GuestMemoryBytes = 3 * 1024 * 1024 * 1024
-	staleTemplateResources.OSReserveBytes = 512 * 1024 * 1024
-	staleTemplateResources.ServiceMemoryHighBytes = 2304 * 1024 * 1024
-	staleTemplateResources.ServiceMemoryMaxBytes = 2560 * 1024 * 1024
+	resources := guestResourcesFromMap(t, validGuestResources())
+	staleTemplateResources := proto.CloneOf(resources)
+	staleTemplateResources.GuestMemoryBytes = proto.Int64(3 * 1024 * 1024 * 1024)
+	staleTemplateResources.OsReserveBytes = proto.Int64(512 * 1024 * 1024)
+	staleTemplateResources.ServiceMemoryHighBytes = proto.Int64(2304 * 1024 * 1024)
+	staleTemplateResources.ServiceMemoryMaxBytes = proto.Int64(2560 * 1024 * 1024)
 	for _, test := range []struct {
 		name      string
-		resources guestResources
+		resources *envconfig.GuestResources
 		actual    int64
 		wantErr   bool
 	}{
 		{name: "service cap fits live memory", resources: resources, actual: 1500 * 1024 * 1024},
 		{name: "stale smaller VM template", resources: staleTemplateResources, actual: 1536 * 1024 * 1024, wantErr: true},
-		{name: "service cap consumes all memory", resources: resources, actual: resources.ServiceMemoryMaxBytes, wantErr: true},
+		{name: "service cap consumes all memory", resources: resources, actual: resources.GetServiceMemoryMaxBytes(), wantErr: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			err := validateGuestMemoryCapacity(test.resources, test.actual)
@@ -114,16 +113,17 @@ func TestGuestMemoryBytesFromProcfsRejectsMissingOrZero(t *testing.T) {
 	}
 }
 
-func guestResourcesFromMap(value map[string]any) (guestResources, error) {
+func guestResourcesFromMap(t *testing.T, value map[string]any) *envconfig.GuestResources {
+	t.Helper()
 	data, err := json.Marshal(value)
 	if err != nil {
-		return guestResources{}, err
+		t.Fatal(err)
 	}
-	var resources guestResources
-	if err := decodeStrict(data, &resources); err != nil {
-		return guestResources{}, err
+	resources := &envconfig.GuestResources{}
+	if err := protojson.Unmarshal(data, resources); err != nil {
+		t.Fatal(err)
 	}
-	return resources, nil
+	return resources
 }
 
 func writeJSONFixture(t *testing.T, path string, value any) {

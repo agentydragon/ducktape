@@ -32,6 +32,7 @@ go_library(
         "//agentplane/environments/internal/runtimecontrol:__pkg__",
     ],
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/runtimecredentials",
@@ -73,6 +74,8 @@ go_library(
         "@io_kubevirt_api//core/v1:core",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -103,6 +106,7 @@ go_test(
     tags = ["requires_docker"],
     x_defs = {"github.com/agentydragon/ducktape/agentplane/environments/internal/controller.vmGuestContractRlocation": "$(rlocationpath //agentplane/env/images:vm_guest_contract.json)"},
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/recordstore/testing",
@@ -153,6 +157,8 @@ go_test(
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_google_protobuf//types/known/timestamppb",
     ],

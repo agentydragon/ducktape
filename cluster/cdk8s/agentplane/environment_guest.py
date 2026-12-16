@@ -5,26 +5,19 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
-from agentplane.env import config as configuration
-from agentplane.env.config import (
-    CA_BUNDLE,
-    JAVA_TRUST_STORE,
-    CodexConfigValue,
-    CodexReadiness,
-    Configuration,
-    Endpoint,
-    EnvironmentRuntimeControl,
-    Harness,
-    SVIDEndpoint,
-    SystemdEnvironment,
-)
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
+from agentplane.env import config_pb2
+from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
+
+# Aliased: the Environment Runtime's schema module is also `config_pb2`.
+from agentplane.net.peertls import config_pb2 as peertls_config
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s.agentplane import history_service, llm_ingress, platform_routes, sandbox_pod, telemetry
-from cluster.cdk8s.agentplane.codex_config import codex_config
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.guest_contract import GuestContract
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.config_format import compact_json_config
 
 _ENVIRONMENT_RUNTIME_PORT = 9090
 
@@ -36,7 +29,7 @@ def guest_config_data(
     guest_contract: GuestContract,
     workload_api_socket: str | None = None,
     session_reconcile_concurrency: int | None = None,
-    codex_readiness: CodexReadiness | None = None,
+    codex_readiness: config_pb2.CodexReadiness | None = None,
     codex_config_values: Mapping[str, CodexConfigValue],
 ) -> dict[str, str]:
     resources = env.vm_resources
@@ -60,19 +53,20 @@ def guest_config_data(
         **dict.fromkeys((*sandbox_pod.CA_BUNDLE_VAR_NAMES, "NIX_SSL_CERT_FILE", "PIP_CERT"), str(CA_BUNDLE)),
     }
     llm_url = llm_ingress.proxied_url(namespace)
-    config = Configuration(
+    config = config_pb2.Configuration(
         version=3,
         session_reconcile_concurrency=session_reconcile_concurrency,
         codex_readiness=codex_readiness,
         state_dir=state["mount"],
         workspace_root=disks["workspace"]["mount"],
         initialization_cwd=disks["workspace"]["mount"],
-        control=EnvironmentRuntimeControl(
+        control=config_pb2.EnvironmentRuntimeControl(
             listen_address=f"0.0.0.0:{_ENVIRONMENT_RUNTIME_PORT}",
-            security=MTLS(
-                tls=TLS(workload_api_socket=workload_api_socket)
+            security=peertls_config.Security(
+                mode="mtls",
+                tls=peertls_config.TLS(workload_api_socket=workload_api_socket)
                 if workload_api_socket
-                else TLS(
+                else peertls_config.TLS(
                     cert_file=f"{runtime_tls['runtime_path']}/tls.crt",
                     key_file=f"{runtime_tls['runtime_path']}/tls.key",
                     ca_file=f"{runtime_trust['mount']}/{runtime_trust['key']}",
@@ -80,12 +74,12 @@ def guest_config_data(
                         f"{guest_contract['environment_runtime_workload_trust']['mount']}/"
                         f"{guest_contract['environment_runtime_workload_trust']['key']}"
                     ),
-                )
+                ),
             ),
         ),
-        ingress=Endpoint(
+        ingress=config_pb2.Endpoint(
             target=history_service.service(namespace).authority,
-            svid=SVIDEndpoint(
+            svid=config_pb2.SVIDEndpoint(
                 server_uri=HISTORY_SERVICE_URI, proxy_address=guest_address(sandbox_pod.SIDECAR_LISTEN_PORT)
             ),
         ),
@@ -93,8 +87,8 @@ def guest_config_data(
         platform_instructions=platform_instructions(
             env, session_runtime=SessionRuntime.NATIVE_HARNESS, egress_host=gateway
         ),
-        environment_runtime_environment=configuration.EnvironmentVariables(values=network),
-        harness_environment=configuration.EnvironmentVariables(
+        environment_runtime_environment=config_pb2.EnvironmentVariables(values=network),
+        harness_environment=config_pb2.EnvironmentVariables(
             values={
                 **network,
                 **env.sandbox_workload_env,
@@ -107,9 +101,11 @@ def guest_config_data(
                 "JAVA_TOOL_OPTIONS": f"-Djavax.net.ssl.trustStore={JAVA_TRUST_STORE} -Djavax.net.ssl.trustStoreType=PKCS12",
             }
         ),
-        claude=Harness(binary="/run/current-system/sw/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
+        claude=config_pb2.Harness(
+            binary="/run/current-system/sw/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"
+        ),
         codex=codex_config(binary="/run/current-system/sw/bin/codex", llm_url=llm_url, config=codex_config_values),
-        environment=SystemdEnvironment(
+        environment=config_pb2.Environment(
             supervision="systemd",
             resources=resources,
             console_autologin=env.vm_console_autologin,
@@ -120,7 +116,7 @@ def guest_config_data(
         ),
     )
     return {
-        files["runtime_config"]: config.model_dump_json(exclude_none=True),
+        files["runtime_config"]: compact_json_config(config),
         files["runtime_environment"]: "".join(
             f'{name}="{value}"\n'
             for name, value in sorted(

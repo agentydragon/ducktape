@@ -14,7 +14,8 @@ from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar_config import POSTGRES_LISTEN_PORT
-from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE, CodexReadiness, EnvironmentVariables
+from agentplane.env import config_pb2
+from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
 from agentplane.net.peertls.config import LLM_INGRESS_URI
 from cluster.cdk8s.agentplane import llm_ingress, sandbox_pod, staging
 from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
@@ -74,7 +75,7 @@ def test_sandbox_harnesses_inherit_runtime_timezone(staging_manifests: list[dict
         workload = one(container for container in pod["containers"] if container["name"] == "environment-runtime")
         workload_environment = {item["name"] for item in workload["env"]}
         config = _runner_configuration(staging_manifests, pod)
-        inherited_environment = set(EnvironmentVariables.model_validate(config["harness_environment"]).inherit)
+        inherited_environment = set(config["harness_environment"]["inherit"])
 
         assert "TZ" in workload_environment & inherited_environment
         assert "TZDIR" in inherited_environment
@@ -195,7 +196,7 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         name="test-runner",
         image="example.invalid/runner",
         session_reconcile_concurrency=2048,
-        codex_readiness=CodexReadiness(
+        codex_readiness=config_pb2.CodexReadiness(
             exec_server_ready_timeout_ms=60_000,
             exec_server_probe_timeout_ms=5_000,
             exec_server_dependency_timeout_ms=120_000,

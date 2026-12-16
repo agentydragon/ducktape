@@ -18,7 +18,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import ExecutionLimits, NativeExecutionLimits
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
@@ -49,7 +49,7 @@ pytestmark = pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids
 
 
 @pytest.fixture
-def executor_limits() -> ExecutionLimits | None:
+def executor_limits() -> config_pb2.ExecutionLimits | None:
     return None
 
 
@@ -61,7 +61,7 @@ def config(
     executor_companion: ExecutorCompanion,
     sandbox: SandboxCluster,
     executor_implementation: Literal["native", "codex"],
-    executor_limits: ExecutionLimits | None,
+    executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:
     runner_config = launches.config(
         harness,
@@ -371,7 +371,11 @@ async def test_executor_exit_does_not_join_escaped_output_readers(harness: sessi
 @pytest.mark.parametrize(
     ("executor_implementation", "executor_limits"),
     [
-        pytest.param("native", ExecutionLimits(native=NativeExecutionLimits(max_processes_per_session=1)), id="native"),
+        pytest.param(
+            "native",
+            config_pb2.ExecutionLimits(native=config_pb2.NativeExecutionLimits(max_processes_per_session=1)),
+            id="native",
+        ),
         pytest.param("codex", None, id="codex"),
     ],
 )

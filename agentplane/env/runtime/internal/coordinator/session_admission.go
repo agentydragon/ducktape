@@ -18,6 +18,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
@@ -30,7 +31,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		ctx, "Environment Runtime CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.name", r.config.Launch.Sandbox.Name),
+			attribute.String("sandbox.name", r.config.Launch.GetSandbox().GetName()),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()
@@ -51,10 +52,10 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, status.Error(codes.Aborted, "this Sandbox is quiesced")
 	}
 	spec := proto.CloneOf(request.Spec)
-	spec.Instructions = r.config.Launch.Instructions(request.SessionId, spec.Instructions)
+	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		placement.GetEnvironment().GetName() != r.config.Launch.Sandbox.Name || placement.GetEnvironment().GetUid() != r.config.Launch.Sandbox.UID {
+		placement.GetEnvironment().GetName() != r.config.Launch.GetSandbox().GetName() || placement.GetEnvironment().GetUid() != r.config.Launch.GetSandbox().GetUid() {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -111,7 +112,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		}
 		return attached, nil
 	}
-	if guard := request.GetGuard(); guard != nil && (guard.PlacementGeneration != 1 || guard.EnvironmentUid != r.config.Launch.Sandbox.UID) {
+	if guard := request.GetGuard(); guard != nil && (guard.PlacementGeneration != 1 || guard.EnvironmentUid != r.config.Launch.GetSandbox().GetUid()) {
 		return nil, status.Error(codes.FailedPrecondition, "only initial placement can reserve a new Session")
 	}
 	if request.GetGuard().GetContinuation() != nil {

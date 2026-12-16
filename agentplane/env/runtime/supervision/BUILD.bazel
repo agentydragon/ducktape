@@ -80,6 +80,7 @@ go_test(
     pure = "on",
     tags = ["manual"],
     deps = [
+        "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/supervision/internal/systemd",
         "@com_github_coreos_go_systemd_v22//dbus",
         "@com_github_cosi_project_runtime//pkg/controller/runtime",
@@ -88,6 +89,8 @@ go_test(
         "@com_github_cosi_project_runtime//pkg/state/impl/inmem",
         "@com_github_godbus_dbus_v5//:dbus",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//encoding/protojson",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_x_sys//unix",
         "@org_uber_go_zap//:zap",
     ],

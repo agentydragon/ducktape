@@ -199,7 +199,7 @@ py_library(
         ":kubernetes_apiserver",
         ":kubernetes_apiserver_fixtures",
         ":sandbox_fixtures",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
@@ -209,6 +209,7 @@ py_library(
         "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//testing:postgres",
         "//testing:postgres_fixtures",
+        "@pypi//protobuf",
         "@pypi//pytest",
     ],
 )
@@ -242,7 +243,7 @@ py_library(
     deps = [
         ":kubernetes_apiserver",
         ":native_gateway_fixtures",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/env/e2e/testing:config",
         "//agentplane/env/e2e/testing:fixtures",
         "//agentplane/env/e2e/testing:gateway",
@@ -255,6 +256,7 @@ py_library(
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
+        "@pypi//protobuf",
         "@pypi//pytest",
         "@rules_python//python/runfiles",
     ],
