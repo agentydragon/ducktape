@@ -77,19 +77,16 @@ func ProviderStatusError(ctx context.Context, response *http.Response, api proto
 		message += " (request ID " + requestID + ")"
 	}
 	return &protocol.ProviderFailure{
-		Kind: statusFailureKind(status, ErrorCode(envelope.Error)), Message: message,
+		Kind: statusFailureKind(status, envelope.Error), Message: message,
 		RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After")),
 	}
 }
 
-func statusFailureKind(status int, code string) protocol.ProviderFailureKind {
+func statusFailureKind(status int, object json.RawMessage) protocol.ProviderFailureKind {
+	if kind := ErrorKind(object); kind != "" {
+		return kind
+	}
 	switch {
-	case code == "insufficient_quota" || code == "billing_error":
-		return protocol.ProviderFailureQuotaExhausted
-	case code == "context_length_exceeded":
-		return protocol.ProviderFailureContextOverflow
-	case code == "content_filter":
-		return protocol.ProviderFailureContentFilter
 	case status == http.StatusRequestTimeout:
 		return protocol.ProviderFailureRequestTimeout
 	case status == http.StatusTooManyRequests:
@@ -153,22 +150,34 @@ func boundedText(text string, limit int) string {
 	return cut + "…"
 }
 
-// ErrorCode returns the recognized classification of a provider error object
-// (`{"code": ..., "type": ...}`), or "".
-func ErrorCode(object json.RawMessage) string {
+// ErrorKind maps a provider error object (`{"code": ..., "type": ...}`, as in HTTP error bodies
+// and in-stream error events) to the failure kind its code or type names, or "" when neither
+// names one. Callers decide the kind for the rest.
+func ErrorKind(object json.RawMessage) protocol.ProviderFailureKind {
 	var fields struct {
-		Code string `json:"code"`
-		Type string `json:"type"`
+		Code any `json:"code"`
+		Type any `json:"type"`
 	}
 	if json.Unmarshal(object, &fields) != nil {
 		return ""
 	}
-	for _, code := range []string{fields.Code, fields.Type} {
+	for _, value := range []any{fields.Code, fields.Type} {
+		code, _ := value.(string)
 		switch code {
-		case "context_length_exceeded", "invalid_request_error", "invalid_api_key", "model_not_found",
-			"insufficient_quota", "authentication_error", "permission_error", "not_found_error",
-			"request_too_large", "billing_error", "unsupported_parameter", "content_filter":
-			return code
+		case "insufficient_quota", "billing_error":
+			return protocol.ProviderFailureQuotaExhausted
+		case "context_length_exceeded":
+			return protocol.ProviderFailureContextOverflow
+		case "content_filter":
+			return protocol.ProviderFailureContentFilter
+		case "rate_limit_exceeded", "rate_limit_error":
+			return protocol.ProviderFailureRateLimited
+		case "overloaded_error", "server_is_overloaded", "model_at_capacity", "slow_down":
+			return protocol.ProviderFailureOverloaded
+		case "server_error", "api_error":
+			return protocol.ProviderFailureServerError
+		case "request_timeout":
+			return protocol.ProviderFailureRequestTimeout
 		}
 	}
 	return ""
