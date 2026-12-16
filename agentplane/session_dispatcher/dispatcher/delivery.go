@@ -367,6 +367,10 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 	if err != nil {
 		return err
 	}
+	// A delayed enqueue may outlive the Environment, even after a same-name replacement.
+	if stored.EnvironmentDeletedAt != nil {
+		return nil
+	}
 	sandbox, live, err := w.Catalog.GetSandbox(ctx, stored.SandboxName)
 	if err != nil || !live || sandbox.UID != stored.SandboxUID {
 		return err
