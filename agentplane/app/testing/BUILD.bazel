@@ -59,8 +59,8 @@ py_library(
     deps = [
         ":browser_certificate",
         ":model_test_data",
+        "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
-        "//agentplane/app:settings",
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/history_service:client",
         "//agentplane/history_service/testing:go_service",

@@ -39,12 +39,12 @@ from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
-from agentplane.app.action_federation_settings import ExchangeFederationSettings
-from agentplane.egress.config_pb2 import FeatureGates
 
-# Aliased: the LLM ingress schema module is also `config_pb2`.
+# Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
+from agentplane.app import config_pb2 as app_config
+from agentplane.egress.config_pb2 import FeatureGates
 from agentplane.env import config_pb2 as env_config
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.operator.settings import OperatorOidcSettings, OperatorTokenProfile
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import VerifiedClaim
 from agentplane.net.peertls.config import (
@@ -356,12 +356,13 @@ _BUILDBUDDY_KEY = KeyFile(
 _FEDERATION_TARGET = OperatorOidcSettings(
     issuer=f"{_ACTIONS_OIDC_APP}/", audience="agentplane-staging-actions", jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/"
 )
-_ACTION_FEDERATION = ExchangeFederationSettings(
+_ACTION_FEDERATION = app_config.ActionFederation(
     mode="exchange",
-    service_url=AnyHttpUrl(actions.service(STAGING_NAMESPACE).url),
-    token_endpoint=AnyHttpUrl(f"{_AUTHENTIK}/application/o/token/"),
+    service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
+    token_endpoint=f"{_AUTHENTIK}/application/o/token/",
     login_jwks_uri=f"{_AUTHENTIK}/application/o/agentplane-staging/jwks/",
-    target=_FEDERATION_TARGET,
+    login_token_profile=OperatorTokenProfile.AUTHENTIK,
+    target=_FEDERATION_TARGET.config(),
     scope="openid",
 )
 _MCP_SERVERS = {

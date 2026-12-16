@@ -12,7 +12,9 @@ from more_itertools import one
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import ExecutionProfile
-from agentplane.app.settings import Settings as AppSettings
+
+# Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
+from agentplane.app import config_pb2 as app_config
 from agentplane.environments.config_pb2 import Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -300,7 +302,7 @@ def test_orchestration_direct_access_does_not_need_environment_delegation() -> N
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = AppSettings.model_validate(mounted_settings.app(staging_manifests))
+    settings = ParseDict(mounted_settings.app(staging_manifests), app_config.Settings())
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
@@ -312,7 +314,6 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert peer.tls.client_uri in receiver.service_readers
     assert peer.tls.client_uri in receiver.service_managers
     assert peer.tls.client_uri in receiver.service_operators
-    assert settings.session_dispatcher_tls is not None
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target != peer.target
 

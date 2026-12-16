@@ -291,7 +291,7 @@ class SandboxController(Construct):
                 controller_callers=[SANDBOX_CONTROLLER_URI],
                 executor_callers=[CENTRAL_SAMPLER_URI] if env.central_sampler is not None else [],
             ),
-            runtime_catalog=None if env.runtime_catalog is None else env.runtime_catalog.config(),
+            runtime_catalog=env.runtime_catalog,
             resource_metrics=(
                 config_pb2.ResourceMetrics(
                     url=f"{mimir.GATEWAY_URL}/prometheus", request_timeout_seconds=3, max_sample_age_seconds=150

@@ -3,8 +3,10 @@ deployment's own presets, so the scenario never depends on a preset an operator 
 
 from __future__ import annotations
 
-from agentplane.app.presets import SandboxPreset, ThreadPreset
+# gazelle:include_dep @pypi//protobuf
+from agentplane.app import config_pb2
 from agentplane.env.runtime.harness import Harness
+from cluster.cdk8s.agentplane import app_settings
 
 SANDBOX_PRESET = "test-scripted-sandbox-preset"
 THREAD_PRESET = "test-scripted-thread-preset"
@@ -13,8 +15,8 @@ READY_MARKER = "/state/testing/bootstrap/scripted-preset-ready"
 READY_TEXT = "test scripted preset workspace initialized"
 
 
-def thread_preset(*, model: str) -> ThreadPreset:
-    return ThreadPreset(
+def thread_preset(*, model: str) -> config_pb2.ThreadPreset:
+    return app_settings.thread_preset(
         title="Test scripted thread preset",
         harness=Harness.CODEX,
         model=model,
@@ -23,8 +25,8 @@ def thread_preset(*, model: str) -> ThreadPreset:
     )
 
 
-def sandbox_preset(*, template: str, policy_sets: list[str]) -> SandboxPreset:
-    return SandboxPreset(
+def sandbox_preset(*, template: str, policy_sets: list[str]) -> config_pb2.SandboxPreset:
+    return app_settings.sandbox_preset(
         title="Test scripted sandbox preset",
         template=template,
         policy_sets=policy_sets,

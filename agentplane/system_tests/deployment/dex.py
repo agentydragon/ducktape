@@ -28,7 +28,8 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
-from agentplane.app.action_federation_settings import DirectFederationSettings
+# gazelle:include_dep @pypi//protobuf
+from agentplane.app import config_pb2
 from agentplane.identity.operator.settings import OperatorOidcSettings, OperatorTokenProfile
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s import pod_policy
@@ -79,14 +80,14 @@ def operator_oidc(*, issuer: str, app_client_id: str) -> OperatorOidcSettings:
     )
 
 
-def action_federation(target: OperatorOidcSettings) -> DirectFederationSettings:
+def action_federation(target: OperatorOidcSettings) -> config_pb2.ActionFederation:
     """The app hands the Action Service the operator's own Dex token, which `target` verifies."""
-    return DirectFederationSettings(
+    return config_pb2.ActionFederation(
         mode="direct",
-        service_url=AnyHttpUrl(actions.service(NAMESPACE).url),
+        service_url=str(AnyHttpUrl(actions.service(NAMESPACE).url)),
         login_jwks_uri=target.jwks_uri,
         login_token_profile=OperatorTokenProfile.DEX,
-        target=target,
+        target=target.config(),
         scope="openid",
     )
 

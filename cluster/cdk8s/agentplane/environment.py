@@ -20,7 +20,9 @@ from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
 from agentplane.action_service.orchestration_v1.binding import LaunchPreset
-from agentplane.app.settings import Settings
+
+# Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
+from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
@@ -30,7 +32,7 @@ from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
 from agentplane.sampler import settings
-from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 
@@ -128,7 +130,7 @@ class EgressProps:
 
 @dataclass(frozen=True)
 class AppProps:
-    config: Settings
+    config: app_config.Settings
     # Where a browser reaches the app, which OIDC redirects return to.
     origin: str
     oidc_issuer: str
@@ -275,7 +277,7 @@ class Environment:
     history_http_body_gc_batch_size: int | None = None
     history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
-    runtime_catalog: Catalog | None = None
+    runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
     independent_volume_defaults: bool = False
