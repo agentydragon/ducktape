@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/ssh-mcp
-    newTag: devel-20261216025110-9e6bab8 # {"$imagepolicy": "flux-system:ssh-mcp:tag"}
+    newTag: devel-20261216063417-6ec10cc # {"$imagepolicy": "flux-system:ssh-mcp:tag"}
