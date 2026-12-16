@@ -58,7 +58,7 @@ def test : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
-  let units := linkedUnitsOf link
+  let units := unitsOf link.linked
   let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with

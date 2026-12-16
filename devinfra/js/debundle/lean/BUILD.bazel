@@ -3311,6 +3311,12 @@ lean_library(
     ],
 )
 
+assert_no_deps(
+    name = "unit_trace_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_unit_trace"],
+)
+
 # The machine can consume the checked schedule without the recursive evaluator.
 assert_no_deps(
     name = "corejs_ordered_links_no_eval_test",
@@ -3633,12 +3639,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.traceWith_bind",
         "EsmSplit.Approaches.Operations.GraphTrace.normal_iff",
         "EsmSplit.Approaches.Operations.GraphTrace.throw_iff",
-        "EsmSplit.Approaches.Operations.placement_result",
-        "EsmSplit.Approaches.Operations.placement_normal",
-        "EsmSplit.Approaches.Operations.placement_throw",
-        "EsmSplit.Approaches.Operations.normal_link",
-        "EsmSplit.Approaches.Operations.certifiedLinked",
-        "EsmSplit.Approaches.Operations.certified_normal_of_run",
         "EsmSplit.Approaches.Operations.GraphState.apply",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.applyAll_terminalExport",
@@ -3655,8 +3655,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.readback",
         "EsmSplit.Approaches.Operations.Checked.orderedLinks",
-        "EsmSplit.Approaches.Operations.Checked.startupRead",
-        "EsmSplit.Approaches.Operations.Checked.startupTraceRead",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.GraphState.rename_programs",
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",

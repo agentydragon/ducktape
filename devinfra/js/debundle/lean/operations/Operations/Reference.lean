@@ -184,6 +184,24 @@ theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
   rw [bind_pure]
   simp only [beforeJobs, M.bind_apply, l.equation]
 
+/-- Only a normal checkpoint accounts for every linked unit. This is
+before the FIFO drain, which can itself throw or stop. -/
+theorem machineTrace_completed {p w d fuel final} (l : CheckedLink p w d) :
+    beforeJobs w d fuel p = .ok () final ↔
+      machineTrace fuel 0 (unitsOf l.linked) l.ready = .normal (unitsOf l.linked).length final := by
+  rw [← machineTrace_beforeJobs l, GraphTrace.normal_iff]
+  constructor
+  · rintro ⟨n, trace⟩
+    simpa [traceWith_count trace] using trace
+  · exact fun trace => ⟨_, trace⟩
+
+/-- A throw during evaluation identifies a failing unit and retains its
+state, including any jobs still pending. A linking failure has no trace. -/
+theorem machineTrace_threw {p w d fuel value final} (l : CheckedLink p w d) :
+    beforeJobs w d fuel p = .throw value final ↔
+      ∃ n unit, machineTrace fuel 0 (unitsOf l.linked) l.ready = .stopped n final unit (.threw value) := by
+  rw [← machineTrace_beforeJobs l, GraphTrace.throw_iff]
+
 /-- A job is a separate execution phase. A stop there has no failing
 module unit, even when that unit registered the suspended activation. -/
 @[expose]
