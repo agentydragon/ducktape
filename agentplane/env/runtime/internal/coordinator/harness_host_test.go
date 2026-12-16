@@ -82,6 +82,14 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
+	pinned := &harnesshostpb.DeliveryGuard{Continuation: &harnesshostpb.NativeContinuation{
+		HarnessStoreUid: "c806968a-ece4-4cad-a891-62f0ad175de9", NativeSessionId: "original", Harness: request.Spec.GetPlacement().GetEnvironmentHosted().GetHarness(),
+	}}
+	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
+		Guard: pinned, SessionId: request.SessionId, Spec: request.Spec, ExecutionIdentity: request.ExecutionIdentity,
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing original store: %v", err)
+	}
 	created, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
 		SessionId: request.SessionId, Spec: request.Spec, SetupScript: request.SetupScript,
 		ExecutionIdentity: request.ExecutionIdentity,
@@ -137,6 +145,11 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 		break
 	}
 
+	if _, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
+		Guard: pinned, SessionId: request.SessionId, CommandId: "host-input", Text: "wrong store",
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong continuation: %v", err)
+	}
 	input, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
 		SessionId: request.SessionId, CommandId: "host-input", Text: "hello",
 	})

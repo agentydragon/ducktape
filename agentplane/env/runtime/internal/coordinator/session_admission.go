@@ -89,6 +89,9 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		if err != nil {
 			return nil, rpcError(err)
 		}
+		if err := checkContinuation(request.GetGuard(), record); err != nil {
+			return nil, err
+		}
 		if request.SetupScript != nil && !retained.MatchesSetupScript(record, request.GetSetupScript()) {
 			return nil, status.Error(codes.AlreadyExists, "session exists with a different setup script")
 		}
@@ -107,6 +110,9 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 			return nil, status.Errorf(codes.AlreadyExists, "session %s exists with a different spec", request.GetSessionId())
 		}
 		return attached, nil
+	}
+	if request.GetGuard().GetContinuation() != nil {
+		return nil, status.Error(codes.FailedPrecondition, "original Session record unavailable")
 	}
 	if request.GetExecutionIdentity() == nil {
 		return nil, status.Error(codes.InvalidArgument, "execution_identity is required for a new Session")
@@ -148,6 +154,16 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	return s.Attached(), nil
 }
 
+func checkContinuation(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+	pin := guard.GetContinuation()
+	if pin != nil && (pin.HarnessStoreUid == "" || pin.HarnessStoreUid != record.GetHarnessStoreUid() ||
+		pin.Harness != record.GetPlacement().GetHarness() ||
+		(pin.NativeSessionId != "" && pin.NativeSessionId != record.GetNativeSessionId())) {
+		return status.Error(codes.FailedPrecondition, "original native Session unavailable")
+	}
+	return nil
+}
+
 func validateExecutionIdentity(identity *identitypb.Identity) error {
 	if identity != nil && (identity.GetName() == "" || identity.GetUid() == "") {
 		return errors.New("execution_identity must include a name and UID")
@@ -163,7 +179,7 @@ func compatibleExecutionIdentity(retained, incoming *identitypb.Identity) bool {
 	return incoming == nil || proto.Equal(retained, incoming)
 }
 
-func (r *Runtime) admit(ctx context.Context, id string, c *commandpb.Command) (entry *eventlogpb.EventEntry, resultErr error) {
+func (r *Runtime) admit(ctx context.Context, guard *harnesshostpb.DeliveryGuard, id string, c *commandpb.Command) (entry *eventlogpb.EventEntry, resultErr error) {
 	if c.CommandId == "" || c.Operation == nil {
 		return nil, status.Error(codes.InvalidArgument, "command_id and operation required")
 	}
@@ -193,6 +209,15 @@ func (r *Runtime) admit(ctx context.Context, id string, c *commandpb.Command) (e
 	if err != nil {
 		return nil, rpcError(err)
 	}
+	if guard.GetContinuation() != nil {
+		record, err := r.store.Read(id)
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		if err := checkContinuation(guard, record); err != nil {
+			return nil, err
+		}
+	}
 	entry, err = s.Admit(r.lifecycleContext, c, lameduck)
 	return entry, rpcError(err)
 }
@@ -208,20 +233,20 @@ func (r *Runtime) finishAdmission(resultErr *error) {
 	}
 }
 
-func (r *Runtime) submitInput(ctx context.Context, sessionID, commandID, text string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}})
+func (r *Runtime) submitInput(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, text string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}})
 }
 
-func (r *Runtime) changeModel(ctx context.Context, sessionID, commandID, model string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}})
+func (r *Runtime) changeModel(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, model string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}})
 }
 
-func (r *Runtime) changeReasoningEffort(ctx context.Context, sessionID, commandID, effort string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}})
+func (r *Runtime) changeReasoningEffort(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, effort string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}})
 }
 
-func (r *Runtime) interruptTurn(ctx context.Context, sessionID, commandID, turnID string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: turnID}}})
+func (r *Runtime) interruptTurn(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, turnID string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: turnID}}})
 }
 
 func rpcError(err error) error {
