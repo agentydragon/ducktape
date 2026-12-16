@@ -33,3 +33,23 @@ import_order:
     - nodes/YAMLMap
     - schema/common/map
     - nodes/YAMLSeq
+    - schema/common/seq
+    - schema/common/string
+    - schema/common/null
+    - schema/core/bool
+    - stringify/stringifyNumber
+    - schema/core/float
+    - schema/core/int
+    - schema/core/schema
+    - schema/json/schema
+    - schema/yaml_1_1/binary
+    - schema/yaml_1_1/pairs
+    - schema/yaml_1_1/omap
+    - schema/yaml_1_1/bool
+    - schema/yaml_1_1/float
+    - schema/yaml_1_1/int
+    - schema/yaml_1_1/set
+    - schema/yaml_1_1/timestamp
+    - schema/yaml_1_1/schema
+    - schema/tags
+    - schema/Schema
