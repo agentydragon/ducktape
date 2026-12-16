@@ -214,28 +214,79 @@ fails, the class may still consume the first unit at the same position. -/
   replaceWith (prefixChoices excluded fixed)
     (text.units.length * (excluded.length + 2 * fixed.length + 1)) text replacement
 
+namespace RegExpWord
+
+private def word (c : Char) : Bool := c.isAlphanum || c == '_'
+
+/-- A completed token supplies its text, whether a replacement has been
+used, and the emitted UTF-16 width. -/
+abbrev Flush := List Char → Bool → String × Bool × Nat
+
+/-- Charge each emitted token before appending it. The separator, when
+present, is exactly one unit because the subject is ASCII. -/
+def scan (flush : Flush) (part : List Char) (out : String) (used : Bool) (remaining : Nat) :
+    List Char → Option String
+  | [] =>
+    let (piece, _, width) := flush part used
+    if width ≤ remaining then some (out ++ piece) else none
+  | c :: rest =>
+    if word c then scan flush (c :: part) out used remaining rest
+    else
+      let (piece, matched, width) := flush part used
+      if width < remaining then
+        scan flush [] ((out ++ piece).push c) matched (remaining - width - 1) rest
+      else none
+
+/-- Original whole-word scan without the output guard. -/
+def result (flush : Flush) (part : List Char) (out : String) (used : Bool) : List Char → String
+  | [] => out ++ (flush part used).1
+  | c :: rest =>
+    if word c then result flush (c :: part) out used rest
+    else
+      let (piece, matched, _) := flush part used
+      result flush [] ((out ++ piece).push c) matched rest
+
+/-- Charging the output cannot change the token stream or the first-hit
+state, including when the replacement is empty. -/
+theorem scan_erases {flush part out used remaining input value}
+    (ok : scan flush part out used remaining input = some value) :
+    result flush part out used input = value := by
+  induction input generalizing part out used remaining with
+  | nil =>
+    simp only [scan] at ok
+    split at ok
+    · simpa [result] using ok
+    · contradiction
+  | cons c rest ih =>
+    simp only [scan] at ok
+    rw [result]
+    split
+    · next h => simp only [h, ↓reduceIte] at ok; exact ih ok
+    · next h =>
+      simp [h] at ok
+      exact ih ok.2
+
+end RegExpWord
+
 /-- Whole ASCII words support literal replacement only. -/
 def RegExpData.replaceWords (rx : RegExpData) (text replacement : JSString) : Option JSString := do
+  guard (rx.pattern.length ≤ 256 && ["", "i", "g", "gi"].contains rx.flags)
+  let alternatives ← wordPatternAlternatives? rx.pattern
   let input ← text.toString?
   let literal ← replacement.toString?
-  guard (!literal.contains '$' && input.toList.all (·.toNat < 128))
-  guard (["", "i", "g", "gi"].contains rx.flags)
-  let alternatives ← wordPatternAlternatives? rx.pattern
+  -- At most one membership search per separator, plus the final token.
+  guard (input.length ≤ 4096 && literal.length ≤ 4096 &&
+    (input.length + 1) * alternatives.length ≤ 524288)
+  let width := replacement.length
+  let chars := input.toList
+  guard (width ≤ 4096 && !literal.contains '$' && chars.all (·.toNat < 128))
   let foldCase := fun (s : String) => if rx.flags.contains 'i' then s.toLower else s
   let needles := alternatives.map foldCase
-  let word := fun (c : Char) => c.isAlphanum || c == '_'
-  let flush := fun (part : List Char) (used : Bool) =>
+  let flush : RegExpWord.Flush := fun part used =>
     let token := String.ofList part.reverse
-    if (!used || rx.flags.contains 'g') && needles.contains (foldCase token) then (literal, true)
-    else (token, used)
-  let rec scan (part : List Char) (out : String) (used : Bool) : List Char → String
-    | [] => out ++ (flush part used).1
-    | c :: rest =>
-      if word c then scan (c :: part) out used rest
-      else
-        let (piece, matched) := flush part used
-        scan [] ((out ++ piece).push c) matched rest
-  return scan [] "" false input.toList
+    if (!used || rx.flags.contains 'g') && needles.contains (foldCase token) then (literal, true, width)
+    else (token, used, part.length)
+  return ← RegExpWord.scan flush [] "" false RegExpLiteral.outputLimit chars
 
 /-- Try global unit and capture matchers, whole words, then fixed literals. The caller checks
 the instance, prototype, writable lastIndex and initial positive zero. -/

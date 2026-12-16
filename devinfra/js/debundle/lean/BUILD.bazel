@@ -3757,6 +3757,7 @@ lean_proof_test(
     name = "corejs_regexp_source_axioms_test",
     modules = ["EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Pattern"],
     required_theorems = [
+        "CoreJS.RegExpWord.scan_erases",
         "CoreJS.classSlash_validation",
         "CoreJS.constructor_validation",
         "CoreJS.outsideSlash_escaped",

@@ -595,6 +595,32 @@ test("literal dollars survive at the end and before non-substitution characters"
   assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("whole-word replacement charges UTF-16 output including copied separators", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const dense = "x ".repeat(32);
+  const astral = "😀".repeat(2047) + "a";
+  // Each hit and its following space use exactly 4096 UTF-16 units.
+  for (const [pattern, text, replacement, status] of [
+    [/\bx\b/g, dense, astral, 0],
+    [/\bx\b/g, dense + "!", astral, 1],
+    [/\bx\b/g, dense + "x", astral, 1],
+    [/\bx\b/, dense + "x", astral, 0],
+    [/\bx\b/g, " ".repeat(4095) + "x", astral, 0],
+    [/\bx\b/g, " ".repeat(4097), "", 1],
+    [/\bx\b/g, "y", "😀".repeat(2048) + "!", 1],
+    [new RegExp("\\b" + "x".repeat(253) + "\\b", "g"), "y", "", 1],
+  ]) {
+    const length = text.replace(pattern, replacement).length;
+    const body = `if ("${text}".replace(${pattern}, "${replacement}").length !== ${length}) throw 1;`;
+    const verdict = run(exact + body, { flags, status });
+    if (status === 0) assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    else {
+      assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+      assert.equal(verdict.certificateStartup, undefined);
+    }
+  }
+});
+
 test("global capture replacement commits to the first matching alternative and resets the slot", () => {
   const flags = ["--host-promise", "ecmascript"];
   const body = String.raw`
