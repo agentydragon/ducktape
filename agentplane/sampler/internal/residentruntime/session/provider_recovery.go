@@ -97,12 +97,17 @@ func providerFailureRetry(cause error) (bool, time.Duration) {
 	switch {
 	case errors.As(cause, &failure):
 		switch failure.Kind {
-		case protocol.ProviderFailureTransport, protocol.ProviderFailureRequestTimeout, protocol.ProviderFailureRateLimited,
-			protocol.ProviderFailureOverloaded, protocol.ProviderFailureServerError,
+		case protocol.ProviderFailureTransport, protocol.ProviderFailureTruncated, protocol.ProviderFailureRequestTimeout,
+			protocol.ProviderFailureRateLimited, protocol.ProviderFailureOverloaded, protocol.ProviderFailureServerError,
 			// Retried for now, like the other HTTP 429 responses it arrives as.
-			protocol.ProviderFailureQuotaExhausted:
+			protocol.ProviderFailureQuotaExhausted,
+			// Not tied to request content: on 2026-12-16 the same blocked request completed 3 of 3
+			// times when resent (see requestBlocked in providers/responses).
+			protocol.ProviderFailureBlocked:
 			return true, failure.RetryAfter
-		case protocol.ProviderFailureRejected:
+		// The frozen request is resent unchanged, so these would fail the same way again.
+		case protocol.ProviderFailureOutputLimit, protocol.ProviderFailureContentFilter, protocol.ProviderFailureRefusal,
+			protocol.ProviderFailureContextOverflow, protocol.ProviderFailureMalformedOutput, protocol.ProviderFailureRejected:
 			return false, 0
 		}
 		slog.Error("unclassified provider failure kind; treating as permanent", "kind", failure.Kind)

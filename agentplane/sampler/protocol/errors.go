@@ -69,6 +69,19 @@ const (
 	ProviderFailureQuotaExhausted ProviderFailureKind = "quota_exhausted"
 	ProviderFailureOverloaded     ProviderFailureKind = "overloaded"
 	ProviderFailureServerError    ProviderFailureKind = "server_error"
+	// ProviderFailureTruncated is a stream that ended before its terminal event.
+	ProviderFailureTruncated ProviderFailureKind = "truncated"
+	// ProviderFailureBlocked is a provider refusing the request without naming a reason, such as
+	// the ChatGPT subscription route's bare "Request blocked.".
+	ProviderFailureBlocked ProviderFailureKind = "blocked"
+	// ProviderFailureOutputLimit is a sample that reached its output token limit.
+	ProviderFailureOutputLimit     ProviderFailureKind = "output_limit"
+	ProviderFailureContentFilter   ProviderFailureKind = "content_filter"
+	ProviderFailureRefusal         ProviderFailureKind = "refusal"
+	ProviderFailureContextOverflow ProviderFailureKind = "context_overflow"
+	// ProviderFailureMalformedOutput is provider output this sampler cannot accept, such as an
+	// invalid tool call.
+	ProviderFailureMalformedOutput ProviderFailureKind = "malformed_output"
 	// ProviderFailureRejected is a request the provider refused for a reason no listed kind names.
 	ProviderFailureRejected ProviderFailureKind = "rejected"
 )
