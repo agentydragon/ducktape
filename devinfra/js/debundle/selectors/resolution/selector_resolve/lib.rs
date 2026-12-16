@@ -26,9 +26,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use anyhow::Result;
 use js_ast::StatementKind;
 use js_ast::statement_for_source_unit_ordinal;
-use selector_outcome::{
-    Entity, Outcome, Placement, SelectorKind, SelectorOutcome, TemplateIdentifiers,
-};
+use selector_outcome::{Entity, Outcome, Placement, SelectorKind, SelectorOutcome};
 use source_identity::SourceUnitId;
 use source_match::ParsedSourceMatchSelector;
 use source_match::chunk_resolver::ChunkResolver;
@@ -135,9 +133,6 @@ impl MemberSelector {
 #[derive(Debug, Clone, Default)]
 pub struct Resolution {
     pub outcomes: Vec<EntityOutcome>,
-    /// What each matched template's free identifiers mean,
-    /// for templates that have any.
-    pub templates: Vec<TemplateIdentifiers>,
     /// Same-module member references made by projected `source_match`
     /// templates. Authoring tools use these typed relationships to preserve
     /// the local readable-name resolution when proposing module moves.

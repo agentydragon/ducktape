@@ -583,39 +583,6 @@ impl<E: Serialize + std::fmt::Display> Serialize for SelectorOutcome<E> {
     }
 }
 
-/// What one free identifier of a template means (SPEC.md § Matching).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum IdentifierMeaning {
-    /// Matches only where it is `entity`'s own binding.
-    Reference { entity: EntityRef },
-    /// Several other modules export the name: the template is `invalid`.
-    Ambiguous { modules: Vec<String> },
-    /// An unshadowed runtime global: matches only itself.
-    Global,
-    /// Alpha-renamed: matches any identifier.
-    Wildcard,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct FreeIdentifier {
-    pub name: String,
-    #[serde(flatten)]
-    pub meaning: IdentifierMeaning,
-}
-
-/// The free identifiers of one `source_match` template that matched in
-/// `chunk`, with what each means there.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct TemplateIdentifiers {
-    pub chunk: String,
-    pub logical_module: String,
-    /// The entities the template places: its member or anonymous statement,
-    /// or every binding of its `source_matches[]` entry.
-    pub entities: Vec<Entity>,
-    pub identifiers: Vec<FreeIdentifier>,
-}
-
 /// A selector rejection retains its outcome until an error boundary renders it.
 #[derive(Debug)]
 pub struct SelectorFailure(pub Box<SelectorOutcome>);
