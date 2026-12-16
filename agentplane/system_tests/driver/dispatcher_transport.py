@@ -48,13 +48,14 @@ async def forward(
 @asynccontextmanager
 async def native_client(cluster: Cluster) -> AsyncIterator[SessionDispatcherClient]:
     """Own a native channel using the existing backend-authorized test principal."""
-    caller, _, _ = await service_caller(cluster, "app", certificate_secret="app-workload-tls")
+    # Native-only fixtures provision the same test role without an app Pod.
+    credentials = await service_svid_credentials(cluster, "app-workload-tls")
     async with (
         forward(cluster) as target,
         SessionDispatcherClient.connect(
             target,
             request_timeout_s=30,
-            channel_credentials=caller.channel_credentials,
+            channel_credentials=credentials,
             server_name=f"sessions.{cluster.namespace}.svc.cluster.local",
         ) as client,
     ):
