@@ -67,6 +67,7 @@ NAMESPACE_ALLOWLIST = (
     "piraeus-datastore",
     "props",
     "proxmox-proxy",
+    "seaweedfs",
     "study-casino",
     "tana-mcp",
     # keep-sorted end

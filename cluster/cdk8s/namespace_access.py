@@ -53,6 +53,9 @@ NAMESPACE_DIAGNOSTICS = {
     "piraeus-datastore": AgentReadable.LOGS,
     "proxmox-proxy": AgentReadable.LOGS,
     "public-coder-agent": AgentReadable.METADATA,
+    # Checked 2026-12-16 (Loki, 30d): no credentials; paths are bucket names and hashed/ID object
+    # keys. Ad-hoc maintenance Job pods here log whatever their scripts print.
+    "seaweedfs": AgentReadable.LOGS,
     "study-casino": AgentReadable.LOGS,
     "tana-mcp": AgentReadable.LOGS,
 }
