@@ -5,18 +5,63 @@ import Operations.Graph
 import Operations.HostStopCrossing
 import Operations.OperationLog
 import Operations.Reference
+import Operations.TraceObservation
 import EsmSplit.CoreJS.DenseArraySpread
+import EsmSplit.CoreJS.JobObservation
 import NativeJs.Input
 
 open CoreJS EsmSplit.Approaches.Operations
+open CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
+
+private def parseGraph (text source : String) (ps : List HostPromise) : IO GraphState := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST source parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  IO.ofExcept (GraphState.init ps source input)
 
 private def parseMove (text : String) (move : MoveOperation) (ps : List HostPromise) : IO (Program × Program) := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
-  let file ← IO.ofExcept (GraphModule.fromAST move.source parsed.program (some parsed.writtenImports.toList))
-  let input ← IO.ofExcept (({} : GraphInput).push file)
-  let graph ← IO.ofExcept (GraphState.init ps move.source input)
+  let graph ← parseGraph text move.source ps
   let moved ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
   return (graph.installed, moved.layout.installed)
+
+private theorem hidden {w : World} {s : State w} (empty : s.world.handed = #[]) :
+    View s .undef = fun _ => none := by
+  have absent {node} (h : Exposed s .undef node) : False := by
+    induction h with
+    | handed h => simp [empty] at h
+    | thrown h => simp [Val.nodes] at h
+    | edge _ _ ih => exact ih
+  funext node
+  exact ite_eq_right absent
+
+private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
+    IO {s : State w // s.out = #[] ∧ s.world = ⟨w.init, #[]⟩ ∧ View s .undef = fun _ => none} := do
+  let .unknown (.unansweredHostRef (.binding "hook")) s := checkpointRun .completed w [] 128 p
+    | throw (IO.userError "expected the unanswered hook binding")
+  if quiet : s.out = #[] ∧ s.world.handed = #[] then
+    return ⟨s, quiet.1, by
+      change Host.mk s.world.state s.world.handed = _
+      rw [quiet.2, Subsingleton.elim s.world.state w.init], hidden quiet.2⟩
+  throw (IO.userError "unexpected output or handed object before hook")
+
+private def retained {w : World} (s : State w) (cell : Addr) (v : Val) :
+    IO (PLift ((snapshot s .undef).retained (.cell cell) = some (.inr ⟨some v, true⟩))) := do
+  match queue : s.jobs.toList with
+  | [.reaction .fulfill none (some (.obj handler)) arg] =>
+    match found : s.objAt handler with
+    | some obj =>
+      match saved : obj.code with
+      | some (.awaitContinuation frames _ false) =>
+        if capture : HeapNode.cell cell ∈ frames.flatMap Frame.nodes then
+          if live : s.cellAt cell = some ⟨some v, true⟩ then
+            return ⟨by
+              obtain ⟨frame, paused, read⟩ := List.mem_flatMap.mp capture
+              exact snapshot_pendingCell (kind := .fulfill) (capability := none) (arg := arg)
+                (Array.mem_toList_iff.mp (by rw [queue]; simp)) found saved paused read live .undef⟩
+        throw (IO.userError "wrong saved binding")
+      | _ => throw (IO.userError "expected a saved await continuation")
+    | _ => throw (IO.userError "missing reaction handler")
+  | _ => throw (IO.userError "expected one queued fulfillment")
 
 private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w)
     (a b : Program) : IO Unit := do
@@ -26,6 +71,44 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
       | throw (IO.userError "missing native iterator or next descriptor")
   let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz "hook" a b "prefixes" 128
     | throw (IO.userError "expected TDZ versus the spread object at hook")
+
+private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w) [Subsingleton w.σ]
+    (a b : Program) : IO Unit := do
+  checkSpread hw a b
+  let ⟨s, left⟩ ← atHook w a
+  let ⟨t, right⟩ ← atHook w b
+  let some ⟨cell, _⟩ := NormalExport.sharedAddress? w a b "prefixes"
+    | throw (IO.userError "missing prefixes")
+  unless (s.cellAt cell).isSome && NormalExport.value s cell == none &&
+      (NormalExport.value t cell matches some (.obj _)) do
+    throw (IO.userError "expected an uninitialized binding versus an allocation")
+  let .isTrue empty := (inferInstance : Decidable (s.jobs = #[] ∧ t.jobs = #[]))
+    | throw (IO.userError "spread queued work")
+  have _same : snapshot s .undef = snapshot t .undef :=
+    (snapshot_empty.mpr ⟨left.1, left.2.1, empty.1, left.2.2⟩).trans
+      (snapshot_empty.mpr ⟨right.1, right.2.1, empty.2, right.2.2⟩).symm
+
+  -- The host cannot see live directly. Only the saved reaction reaches it.
+  let program (body : String) : IO Program := do
+    let src := "export var live; async function read(){await 0; return live} read(); " ++ body
+    return (← parseGraph src "entry.mjs" [.nativeArrayIteration]).installed
+  let before ← program "hook(); live = 1;"
+  let after ← program "live = 1; hook();"
+  let some ⟨live, _⟩ := NormalExport.sharedAddress? w before after "live"
+    | throw (IO.userError "missing live")
+  let ⟨u, first⟩ ← atHook w before
+  let ⟨v, second⟩ ← atHook w after
+  let .isTrue queue := (inferInstance : Decidable (u.jobs = v.jobs))
+    | throw (IO.userError "different queues at hook")
+  let ⟨old⟩ ← retained u live .undef
+  let ⟨new⟩ ← retained v live (.num 1)
+  have _sameRoots : u.out = v.out ∧ u.world = v.world ∧ u.jobs = v.jobs ∧ View u .undef = View v .undef :=
+    ⟨first.1.trans second.1.symm, first.2.1.trans second.2.1.symm, queue, first.2.2.trans second.2.2.symm⟩
+  have _different : snapshot u .undef ≠ snapshot v .undef := by
+    intro eq
+    rw [eq, new] at old
+    cases Sum.inr.inj (Option.some.inj old)
+  pure ()
 
 public def main (args : List String) : IO Unit := do
   let kind :: entry :: log :: keys := args | throw (IO.userError "expected kind, entry and operations")
@@ -40,4 +123,6 @@ public def main (args : List String) : IO Unit := do
   | "spread", [] =>
     let (a, b) ← programs [.nativeArrayIteration]
     checkSpread (nativeIteration_sealed ECMAScriptStartup.world) a b
+    letI : Subsingleton World.probe.σ := inferInstanceAs (Subsingleton Unit)
+    checkRoots (nativeIteration_sealed World.probe) a b
   | _, _ => throw (IO.userError "expected enum with absent keys or spread")
