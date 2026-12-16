@@ -170,7 +170,7 @@ func TestVersionWatchBoundsDeletionAfterFrontierAndRechecksPruning(t *testing.T)
 		t.Fatalf("batch included a deletion after its frontier: %+v %v", batch, err)
 	}
 	next, err := store.ReadDispatchChanges(ctx, filter, caller, through, true)
-	if err != nil || len(next.Changes) != 1 || next.Changes[0].Dispatch.GetCommandId() != "test-frontier-deletion-command" || next.Changes[0].Dispatch.GetSandboxUid() != "" {
+	if err != nil || len(next.Changes) != 1 || next.Changes[0].Dispatch.GetCommandId() != "test-frontier-deletion-command" || next.Changes[0].Dispatch.GetEnvironmentUid() != "" {
 		t.Fatalf("next batch missed deletion tombstone: %+v %v", next, err)
 	}
 	// Prune between the unlocked frontier and batch transactions. The second

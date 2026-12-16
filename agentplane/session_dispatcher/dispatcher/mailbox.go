@@ -43,10 +43,9 @@ func describeMailboxEntry(entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry
 		}}
 	case store.MailboxMessage:
 		described.Content = &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
-			MessageId:     content.ID.String(),
-			Sender:        &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
-			SenderSandbox: content.SenderSandbox, SenderSandboxUid: content.SenderSandboxUID,
-			SenderEnvironmentName: content.SenderSandbox, SenderEnvironmentUid: content.SenderSandboxUID,
+			MessageId:             content.ID.String(),
+			Sender:                &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
+			SenderEnvironmentName: content.SenderEnvironmentName, SenderEnvironmentUid: content.SenderEnvironmentUID,
 			IdempotencyKey: content.IdempotencyKey, Body: content.Body, FromSession: content.FromSession,
 		}}
 	default:
@@ -176,13 +175,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
 func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	// CLEANUP(added 2026-12-15): Read only the `sender_environment_*` fields with the contract PR
-	//   stacked on this one; no first-party service appends with either pair today.
-	environmentName, environmentUID := message.GetSenderEnvironmentName(), message.GetSenderEnvironmentUid()
-	if environmentName == "" && environmentUID == "" {
-		environmentName, environmentUID = message.GetSenderSandbox(), message.GetSenderSandboxUid()
-	}
-	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), environmentName); err != nil {
+	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderEnvironmentName()); err != nil {
 		return nil, err
 	}
 	caller, err := s.caller(ctx)
@@ -191,7 +184,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
-		SenderSandbox: environmentName, SenderSandboxUID: environmentUID, IdempotencyKey: message.GetIdempotencyKey(),
+		SenderEnvironmentName: message.GetSenderEnvironmentName(), SenderEnvironmentUID: message.GetSenderEnvironmentUid(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, caller)
 }
@@ -203,8 +196,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 // Sandbox it has no grant for.
 func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if message.GetSender() != nil || message.GetSenderSandbox() != "" || message.GetSenderSandboxUid() != "" ||
-		message.GetSenderEnvironmentName() != "" || message.GetSenderEnvironmentUid() != "" {
+	if message.GetSender() != nil || message.GetSenderEnvironmentName() != "" || message.GetSenderEnvironmentUid() != "" {
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
@@ -223,7 +215,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
-		SenderSandbox: owner.Name, SenderSandboxUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
+		SenderEnvironmentName: owner.Name, SenderEnvironmentUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }

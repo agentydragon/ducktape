@@ -76,13 +76,13 @@ func (MailboxEvent) mailboxContent() {}
 // MailboxMessage is a direct message from a verified sender Identity. The sender's idempotency key
 // is unique per sender and mailbox.
 type MailboxMessage struct {
-	ID                 uuid.UUID
-	SenderIdentityName string
-	SenderIdentityUID  string
-	SenderSandbox      string
-	SenderSandboxUID   string
-	IdempotencyKey     string
-	Body               string
+	ID                    uuid.UUID
+	SenderIdentityName    string
+	SenderIdentityUID     string
+	SenderEnvironmentName string
+	SenderEnvironmentUID  string
+	IdempotencyKey        string
+	Body                  string
 	// FromSession is the sender's own unverified label.
 	FromSession *string
 }
@@ -116,7 +116,7 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			ID: messageID.UUID, SenderIdentityName: senderName.String, SenderIdentityUID: senderUID.String,
-			SenderSandbox: senderSandbox.String, SenderSandboxUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
+			SenderEnvironmentName: senderSandbox.String, SenderEnvironmentUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
 		}
 		if fromSession.Valid {
 			message.FromSession = &fromSession.String
@@ -289,7 +289,7 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 	if err := limits.validate(); err != nil {
 		return nil, err
 	}
-	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderSandbox == "" || message.IdempotencyKey == "" {
+	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderEnvironmentName == "" || message.IdempotencyKey == "" {
 		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
 	}
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
@@ -322,8 +322,8 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
 			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
 			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
-			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
-			message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
+			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderEnvironmentName,
+			message.IdempotencyKey, message.Body, message.FromSession, message.SenderEnvironmentUID)
 	})
 }
 
