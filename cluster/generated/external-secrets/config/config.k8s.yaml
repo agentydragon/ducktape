@@ -135,7 +135,6 @@ spec:
         - buildbuddy-executor
         - cpap-sync
         - flux-system
-        - haku-gitlab-ci
         - ollama
         - platform-sessions
         - public-coder-agent

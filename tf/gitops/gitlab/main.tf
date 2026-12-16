@@ -633,6 +633,7 @@ locals {
   # Provider packages. Parked manifests (props, cluster/parked) are not listed.
   ducktape_images_pull_namespaces = join(",", [
     "activitywatch",
+    "agentplane-staging",
     "agents-infra",
     "airlock",
     "claude-session-sync",
@@ -645,7 +646,9 @@ locals {
     "grocy-vallejo",
     "ha-mcp",
     "haku-console",
+    "haku-gitlab-ci",
     "haku-mailbox",
+    "haku-sandbox",
     "home-assistant",
     "langfuse",
     "litellm",

@@ -34,7 +34,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
 from cluster.cdk8s.generation import config_map_chart, write_charts
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, PARKED_ROOT
@@ -323,7 +323,11 @@ def _deployment(scope: Construct) -> None:
                             )
                         )
                     ),
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    # The OpenClaw image is on Forgejo; the egress sidecar is on GitLab.
+                    image_pull_secrets=[
+                        k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME),
+                        k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
+                    ],
                     init_containers=[
                         k8s.Container(
                             name="seed-config",

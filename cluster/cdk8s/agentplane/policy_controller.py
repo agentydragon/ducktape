@@ -35,6 +35,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -42,7 +43,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "policy-controller"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-policy-controller"
 _HEALTH_PORT = 8081
 _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
@@ -86,7 +87,7 @@ class PolicyController(Construct):
         workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
         workload_writer_namespaces: config_pb2.WorkloadWriterNamespaces | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:

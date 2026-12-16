@@ -25,11 +25,13 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import RoleBindingGrant, RoleRef
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-_EGRESS_SIDECAR_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar"
+_EGRESS_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
+# The egress sidecar comes from GitLab; workload images still come from either registry.
+PULL_SECRETS = (pull_credentials.SECRET_NAME, image_automation.GITLAB_PULL_SECRET)
 SIDECAR_LISTEN_PORT = 3128
 # The sidecar's settings file: a ConfigMap per Pod template, mounted on the sidecar alone.
 SIDECAR_SETTINGS_VOLUME_NAME = "egress-sidecar-settings"
@@ -269,7 +271,7 @@ def pod_spec(
     node_selector: Mapping[str, str] | None = None,
     workload_volumes: Sequence[k8s.Volume] = (),
     sidecar_resources: k8s.ResourceRequirements | None = None,
-    image_pull_secret_name: str | None = SECRET_NAME,
+    image_pull_secret_names: Sequence[str] = PULL_SECRETS,
     enable_telemetry: bool = False,
     keep_sidecar_until_workload_exit: bool = False,
     sidecar_mounts: Sequence[k8s.VolumeMount] = (),
@@ -306,7 +308,7 @@ def pod_spec(
         automount_service_account_token=False,
         # Container restarts create a fresh PID namespace for the isolated Codex executor.
         restart_policy=restart_policy,
-        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_names),
         node_selector=dict(node_selector) if node_selector is not None else None,
         # Do not let a runner or command process inspect another container's processes.
         share_process_namespace=False,
@@ -321,7 +323,7 @@ def relay_pod_spec(
     *,
     sidecar_settings: SettingsFile,
     sidecar_resources: k8s.ResourceRequirements | None,
-    image_pull_secret_name: str | None,
+    image_pull_secret_names: Sequence[str],
     enable_telemetry: bool,
 ) -> k8s.PodSpec:
     """The egress sidecar `pod_spec` gives a runner with these arguments, alone, as an ordinary container,
@@ -334,7 +336,7 @@ def relay_pod_spec(
             _egress_sidecar(env, settings, _sidecar_resources(sidecar_resources), telemetry_enabled=enable_telemetry)
         ],
         automount_service_account_token=False,
-        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_names),
         security_context=_pod_security_context(fs_group_change_policy=None),
         volumes=[settings.volume],
     )
@@ -359,8 +361,8 @@ def _pod_security_context(fs_group_change_policy: str | None) -> k8s.PodSecurity
     )
 
 
-def _image_pull_secrets(name: str | None) -> list[k8s.LocalObjectReference] | None:
-    return [k8s.LocalObjectReference(name=name)] if name is not None else None
+def _image_pull_secrets(names: Sequence[str]) -> list[k8s.LocalObjectReference] | None:
+    return [k8s.LocalObjectReference(name=name) for name in names] or None
 
 
 def render_pod_template(labels: Mapping[str, str], spec: k8s.PodSpec) -> dict[str, Any]:

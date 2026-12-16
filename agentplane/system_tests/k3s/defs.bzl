@@ -107,30 +107,30 @@ def k3s_fixture(*, manifests, images, kubevirt = False):
 
 # Each entry is an OCI image target mapped to the reference used when importing it into k3s.
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
-# Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORY: a stack removes
+# Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORIES: a stack removes
 # such images that its manifest does not declare.
 BACKEND_SERVICE_IMAGES = {
     "@nginx_unprivileged_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-docs-base:unset",
     "//agentplane/action_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-action-service:unset",
-    "//agentplane/egress/cmd:image": "git.allegedly.works/ducktape-ci/agentplane-egress-proxy:unset",
-    "//agentplane/egress:sidecar_image": "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset",
-    "//agentplane/history_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-history-service:unset",
-    "//agentplane/llm_ingress:image": "git.allegedly.works/ducktape-ci/agentplane-llm-ingress:unset",
-    "//agentplane/notification_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-notification-service:unset",
-    "//agentplane/policy_controller:image": "git.allegedly.works/ducktape-ci/agentplane-policy-controller:unset",
+    "//agentplane/egress/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy:unset",
+    "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
+    "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
+    "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
+    "//agentplane/notification_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset",
+    "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
     "//agentplane/session_dispatcher:image": "git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
-    "//agentplane/environments:image": "git.allegedly.works/ducktape-ci/agentplane-environments:unset",
+    "//agentplane/environments:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
     "@postgres_18_minimal_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-postgres:unset",
 }
 APP_IMAGES = {
-    "//agentplane/app:image": "git.allegedly.works/ducktape-ci/agentplane-app:unset",
+    "//agentplane/app:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset",
 }
 ENVIRONMENT_TOOLS_REFERENCE = "git.allegedly.works/ducktape-ci/environment-tools:unset"
 HARNESSES_IMAGES = {
     "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }
 CENTRAL_IMAGES = {
-    "//agentplane/sampler/cmd:service_image": "git.allegedly.works/ducktape-ci/agentplane-central-sampler:unset",
+    "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
 }
 MCP_FIXTURE_IMAGES = {
     "@dex_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-dex:unset",
@@ -162,22 +162,22 @@ VM_GUEST_ROOT_PROFILE_IMAGE = {
     "//agentplane/system_tests/vm/guest:root_profile_image": "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root-profile:unset",
 }
 RUNNER_DISK_IMAGE = {
-    "//agentplane/env/images:disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/env/images:disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 DELETION_TEST_DISK_IMAGE = {
-    "//agentplane/system_tests/deployment:deletion_test_disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/system_tests/deployment:deletion_test_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 VM_RUNNER_DISK_IMAGE = {
-    "//agentplane/system_tests/vm:test_runner_disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/system_tests/vm:test_runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 
 FIRECRACKER_GUEST_IMAGES = {
-    "//agentplane/firecracker:image": "git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher:unset",
+    "//agentplane/firecracker:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher:unset",
     "//agentplane/system_tests/firecracker:boot_image": "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset",
 }
 
 MCP_EDGE_IMAGES = {
-    "//agentplane/mcp_edge:service_image": "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset",
+    "//agentplane/mcp_edge:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge:unset",
 }
 GENERIC_DEVICE_PLUGIN_IMAGE = {
     "@generic_device_plugin_linux_amd64": GENERIC_DEVICE_PLUGIN_REFERENCE,

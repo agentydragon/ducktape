@@ -11,7 +11,7 @@ import (
 
 const (
 	session  = "12345678-1234-4321-8000-123456789abc"
-	registry = "git.allegedly.works/ducktape-ci/agentplane-"
+	registry = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-"
 	tag      = ":devel-20260101123456-abcdef0"
 )
 

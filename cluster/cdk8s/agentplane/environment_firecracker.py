@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from agentplane_m_environmenttemplate_crds.works.allegedly.m.agentplane import (
@@ -26,12 +26,13 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_guest import guest_config_data
 from cluster.cdk8s.agentplane.guest_contract import FIRECRACKER
 from cluster.cdk8s.config_format import json_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "environment-firecracker"
 BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset"
-LAUNCHER_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher:unset"
+LAUNCHER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-firecracker-launcher:unset"
 GATEWAY = "192.0.2.1"
 # Settings fields the Sandbox controller sets in the launcher Pod's environment
 # (agentplane/environments/internal/controller/firecracker.go); the rendered file leaves them out.
@@ -50,7 +51,7 @@ class EnvironmentFirecrackerTemplate(Construct):
         labels: Mapping[str, str],
         storage_class: str,
         runner_image: str,
-        image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
+        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
         session_reconcile_concurrency: int | None = None,
         codex_readiness: CodexReadiness | None = None,
         codex_config_values: Mapping[str, CodexConfigValue],
@@ -147,7 +148,7 @@ class EnvironmentFirecrackerTemplate(Construct):
             env,
             workload=launcher,
             sidecar_settings=relay,
-            image_pull_secret_name=image_pull_secret_name,
+            image_pull_secret_names=image_pull_secret_names,
             keep_sidecar_until_workload_exit=True,
             restart_policy="Never",
             security_context=k8s.PodSecurityContext(

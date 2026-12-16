@@ -19,7 +19,7 @@ spec:
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: inventory-history
-          image: git.allegedly.works/ducktape-ci/agentplane-history-service:replace-with-deployed-image
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:replace-with-deployed-image
           args:
             - inventory-history
           env:

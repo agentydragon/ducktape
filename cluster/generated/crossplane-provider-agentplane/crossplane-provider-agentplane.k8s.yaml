@@ -91,9 +91,9 @@ kind: Provider
 metadata:
   name: crossplane-provider-agentplane
 spec:
-  package: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset
+  package: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane:unset
   packagePullSecrets:
-    - name: forgejo-images-creds
+    - name: ducktape-images-gitlab
   revisionActivationPolicy: Automatic
   runtimeConfigRef:
     name: crossplane-provider-agentplane

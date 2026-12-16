@@ -22,6 +22,7 @@ from cluster.cdk8s.agentplane import egress, platform_routes, sandbox_pod
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 
 # The command box's PodTemplate, and both boxes' Pod name label and fence. The egress proxy's
@@ -32,7 +33,7 @@ BUILD_NAME = "sandbox-build"
 CONTAINER = "sandbox"
 # The image's HOME and WorkingDir, writable by its uid 1000 (agentplane/env/images/sandbox.nix).
 HOME = "/home/runner"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-sandbox"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sandbox"
 _BUILD_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-sandbox-build"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _LABELS = {"app.kubernetes.io/name": NAME}
@@ -74,13 +75,13 @@ class CommandSandbox(Construct):
         env: Environment,
         *,
         runner_zone: str | None,
-        image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
+        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
     ) -> None:
         super().__init__(scope, id)
         self.env = env
         self.runner_zone = runner_zone
-        self.image_pull_secret_name = image_pull_secret_name
+        self.image_pull_secret_names = image_pull_secret_names
         mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.sidecar_settings = sandbox_pod.add_sidecar_settings(
             self,
@@ -138,7 +139,7 @@ class CommandSandbox(Construct):
                     sidecar_mounts=[
                         k8s.VolumeMount(name=_SIDECAR_TRUST_VOLUME, mount_path=str(_SIDECAR_TRUST_DIR), read_only=True)
                     ],
-                    image_pull_secret_name=self.image_pull_secret_name,
+                    image_pull_secret_names=self.image_pull_secret_names,
                     node_selector=(
                         {node_scheduling.ZONE_LABEL: self.runner_zone} if self.runner_zone is not None else None
                     ),

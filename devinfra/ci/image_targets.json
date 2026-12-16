@@ -53,7 +53,7 @@
     "crossplane-provider-agentplane": {
       "target": "//cluster/providers/agentplane:image",
       "test": "//cluster/providers/agentplane/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "props-backend": {
       "target": "//props/backend:image",
@@ -187,12 +187,12 @@
     "agentplane-app": {
       "target": "//agentplane/app:image",
       "test": "//agentplane/app/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-frontend": {
       "target": "//agentplane/app/frontend/serving:static_image",
       "test": "//agentplane/app/frontend/serving/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-action-service": {
       "target": "//agentplane/action_service:service_image",
@@ -202,12 +202,12 @@
     "agentplane-central-sampler": {
       "target": "//agentplane/sampler/cmd:service_image",
       "test": "//agentplane/sampler/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-mcp-edge": {
       "target": "//agentplane/mcp_edge:service_image",
       "test": "//agentplane/mcp_edge/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "ssh-mcp": {
       "target": "//ssh_mcp_server:image",
@@ -222,32 +222,32 @@
     "agentplane-egress-proxy": {
       "target": "//agentplane/egress/cmd:image",
       "test": "//agentplane/egress/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-egress-sidecar": {
       "target": "//agentplane/egress:sidecar_image",
       "test": "//agentplane/egress/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-llm-ingress": {
       "target": "//agentplane/llm_ingress:image",
       "test": "//agentplane/llm_ingress/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-history-service": {
       "target": "//agentplane/history_service:service_image",
       "test": "//agentplane/history_service/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-policy-controller": {
       "target": "//agentplane/policy_controller:image",
       "test": "//agentplane/policy_controller/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-environments": {
       "target": "//agentplane/environments:image",
       "test": "//agentplane/environments/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
@@ -257,12 +257,12 @@
     "agentplane-runner-disk": {
       "target": "//agentplane/env/images:disk_image",
       "test": "//agentplane/env/e2e/... //agentplane/env/images:test_disk",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "agentplane-notification-service": {
       "target": "//agentplane/notification_service:service_image",
       "test": "//agentplane/notification_service/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "tf-runner": {
       "target": "//cluster/tf_runner:image",
@@ -271,7 +271,7 @@
     "agentplane-firecracker-launcher": {
       "target": "//agentplane/firecracker:image",
       "test": "//agentplane/firecracker/...",
-      "registries": ["forgejo", "gitlab"]
+      "registries": ["gitlab"]
     },
     "llm-archive": {
       "target": "//llm_archive:image",

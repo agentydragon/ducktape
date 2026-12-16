@@ -747,7 +747,7 @@ def add_backend_services(
         chart,
         "environments",
         env,
-        environments_image="git.allegedly.works/ducktape-ci/agentplane-environments:unset",
+        environments_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
         authority=sandbox_controller.environment_service_authority(
             env,
             launchers=orchestration_caller,
@@ -935,7 +935,7 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
             },
         ),
         sidecar_resources=sandbox_sidecar_resources,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
         codex_config_values=_CODEX_CONFIG,
     )
@@ -1049,7 +1049,7 @@ def add_firecracker_template(
         labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
         storage_class=env.vm_storage_class or runner_template.storage_class,
         runner_image=environment_vm.RUNNER_DISK_IMAGE,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         codex_readiness=_VM_CODEX_READINESS,
         codex_config_values=_CODEX_CONFIG,
     )
@@ -1061,7 +1061,7 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
         "command-sandbox",
         env,
         runner_zone=None,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
     )
 

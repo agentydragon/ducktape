@@ -587,7 +587,7 @@ image_manifest(
             "@postgres_18_minimal_linux_amd64",
         ]
     } | {
-        "//cluster/providers/agentplane:image": "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset",
+        "//cluster/providers/agentplane:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane:unset",
     },
 )
 

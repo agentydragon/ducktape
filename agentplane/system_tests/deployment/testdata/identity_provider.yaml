@@ -36,7 +36,7 @@ spec:
   serviceAccountName: identity-provider
   containers:
     - name: provider
-      image: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset
+      image: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane:unset
       imagePullPolicy: Never
       env:
         - name: CROSSPLANE_PROVIDER_AGENTPLANE_CONFIG_FILE
@@ -70,7 +70,7 @@ spec:
   automountServiceAccountToken: false
   containers:
     - name: policy-controller
-      image: git.allegedly.works/ducktape-ci/agentplane-policy-controller:unset
+      image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset
       imagePullPolicy: Never
       env:
         - name: AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE

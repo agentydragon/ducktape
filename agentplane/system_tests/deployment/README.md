@@ -23,7 +23,8 @@ The `system_test.images.check_usable` span records this check, and each import s
 `image.import.skipped`. This does not infer usability from retained blobs.
 At import-group boundaries, the stack removes untagged, unpinned CRI images
 that no container uses. Named caches stay warm, including k3s's own images. Before importing, it also
-removes unused fixture-local images (`git.allegedly.works/ducktape-ci/…`) the target's manifest does
+removes unused fixture-local images (`git.allegedly.works/ducktape-ci/…`,
+`registry-gitlab.allegedly.works/agentydragon/ducktape/…`) the target's manifest does
 not declare: Pod and MCP suites share a recycling key, while their deployment recipes can select
 different service images. A later MCP suite imports any edge or fixture-server images it needs.
 Cleanup also runs with
