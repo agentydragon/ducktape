@@ -1,9 +1,11 @@
 module
 
 public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.HostObservation
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.Strength
 
 @[expose] public section
 
@@ -27,23 +29,6 @@ check established. -/
 namespace CoreJS.LinkedBehavior
 
 variable {W : World}
-
-/-- What a heap node holds. -/
-def content (s : State W) : HeapNode → Option (Obj ⊕ Binding)
-  | .obj a => (s.objAt a).map .inl
-  | .cell a => (s.cellAt a).map .inr
-
-/-- The nodes the host can reach after an uncaught `v`: the handed objects, the
-thrown value, and everything they point to. -/
-inductive Exposed (s : State W) (v : Val) : HeapNode → Prop where
-  | handed {a} : a ∈ s.world.handed → Exposed s v (.obj a)
-  | thrown {node} : node ∈ v.nodes → Exposed s v node
-  | edge {a b} : Exposed s v a → Edge s a b → Exposed s v b
-
-open Classical in
-/-- The heap as the host can observe it after an uncaught `v`. -/
-noncomputable def View (s : State W) (v : Val) (node : HeapNode) : Option (Obj ⊕ Binding) :=
-  if Exposed s v node then content s node else none
 
 /-- A run of `units` ends with the uncaught `v`, after the output `out`, in
 `world`, with no pending job and the reachable heap `view`. A job holds heap the
@@ -71,16 +56,6 @@ promise the world declares (`World.sealed`); it is outside the declared promises
 relation (nor `StopEquivalent`) constrains it. -/
 def Preserves (worlds : World → Prop) (source candidate : Program) : Prop :=
   NormalEquivalent worlds source candidate ∧ ThrowEquivalent worlds source candidate
-
-/-- The result stops after the output `out`, in `world`, with the handed heap
-`view`: the model stops (`unknown`), or an engine error goes uncaught with no pending job. Neither
-the model text of the reason nor the error's kind and message is an
-observation. -/
-def _root_.CoreJS.Res.StopsWith (r : Res W Unit) (out : Array String) (world : Host W)
-    (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  (∃ why t, r = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view) ∨
-    ∃ kind msg t, r = .throw (.error kind msg) t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧
-      View t (.error kind msg) = view
 
 /-- The program stops (`Res.StopsWith`) after the output `out`, in `world`, with
 the handed heap `view`, under presentation `display`. -/
@@ -154,31 +129,6 @@ theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
     StopEquivalent worlds a b := by
   intro w hw display out world view
   simp only [StopsWith, runs w hw display]
-
-/-- What a check established, strongest first. `label` is the verdict's
-`guarantee` string, and each constructor is named after it. -/
-inductive Strength where
-  /-- Equal runs at every bound, in every outcome and state. -/
-  | allOutcomes
-  /-- `Preserves` and `StopEquivalent`: equal endings, and equal effects up to a stop. -/
-  | upToStop
-  /-- `Preserves` only: nothing is said about runs that stop. -/
-  | endings
-  deriving DecidableEq, Repr
-
-def Strength.label : Strength → String
-  | .allOutcomes => "all-outcomes"
-  | .upToStop => "up-to-stop"
-  | .endings => "endings"
-
-/-- The weaker of two strengths. -/
-def Strength.meet : Strength → Strength → Strength
-  | .endings, _ | _, .endings => .endings
-  | .upToStop, _ | _, .upToStop => .upToStop
-  | .allOutcomes, .allOutcomes => .allOutcomes
-
-theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
-  cases s <;> cases t <;> rfl
 
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
   | .allOutcomes, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b

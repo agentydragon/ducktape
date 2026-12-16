@@ -9,6 +9,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_job_observation",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_reachability",
     ],
 )
 

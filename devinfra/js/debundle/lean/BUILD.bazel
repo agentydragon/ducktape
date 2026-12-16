@@ -707,7 +707,9 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SuspendingEquivalence.lean"],
     module_system = True,
     deps = [
-        ":corejs_job_observation",
+        ":corejs_checked_link",
+        ":corejs_host_observation",
+        ":corejs_strength",
         ":corejs_suspending_fuel",
     ],
 )
@@ -741,7 +743,24 @@ lean_library(
     name = "corejs_suspending_exit",
     srcs = ["EsmSplit/CoreJS/SuspendingExit.lean"],
     module_system = True,
-    deps = [":corejs_suspending_equivalence"],
+    deps = [
+        ":corejs_job_observation",
+        ":corejs_suspending_equivalence",
+    ],
+)
+
+# Abrupt machine exits observe queued work without running the recursive evaluator.
+assert_no_deps(
+    name = "corejs_suspending_equivalence_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_job_observation",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_suspending_exit",
+    ],
 )
 
 lean_proof_test(
@@ -1428,10 +1447,30 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_heap_node",
+    srcs = ["EsmSplit/CoreJS/HeapNode.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
+    name = "corejs_heap_graph",
+    srcs = ["EsmSplit/CoreJS/HeapGraph.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_node",
+        ":corejs_state",
+    ],
+)
+
+lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
-    deps = [":corejs_opaque_frame"],
+    deps = [
+        ":corejs_heap_graph",
+        ":corejs_opaque_frame",
+    ],
 )
 
 lean_library(
@@ -2923,14 +2962,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_strength",
+    srcs = ["EsmSplit/CoreJS/Strength.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "corejs_host_observation",
+    srcs = ["EsmSplit/CoreJS/HostObservation.lean"],
+    module_system = True,
+    deps = [":corejs_heap_graph"],
+)
+
+lean_library(
     name = "corejs_throw_equivalent",
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
     module_system = True,
     deps = [
+        ":corejs_host_observation",
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
         ":corejs_reachability",
         ":corejs_schedule",
+        ":corejs_strength",
     ],
 )
 
@@ -2956,15 +3010,19 @@ lean_library(
     name = "corejs_job_observation",
     srcs = ["EsmSplit/CoreJS/JobObservation.lean"],
     module_system = True,
-    deps = [":corejs_throw_equivalent"],
+    deps = [":corejs_host_observation"],
 )
 
 lean_proof_test(
     name = "job_observation_axioms_test",
-    modules = ["EsmSplit.CoreJS.JobObservation"],
+    modules = [
+        "EsmSplit.CoreJS.HostObservation",
+        "EsmSplit.CoreJS.JobObservation",
+    ],
     required_theorems = [
         "CoreJS.LinkedBehavior.JobObservation.retainedView_empty",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_empty",
+        "CoreJS.LinkedBehavior.JobObservation.observes_user_empty",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_fuel",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_violated",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
@@ -2979,7 +3037,10 @@ lean_library(
     name = "corejs_visible_frame",
     srcs = ["EsmSplit/CoreJS/VisibleFrame.lean"],
     module_system = True,
-    deps = [":corejs_interaction"],
+    deps = [
+        ":corejs_interaction",
+        ":corejs_throw_equivalent",
+    ],
 )
 
 lean_proof_test(
