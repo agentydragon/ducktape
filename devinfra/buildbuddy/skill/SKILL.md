@@ -13,6 +13,24 @@ description: >-
 
 All commands require `BUILDBUDDY_API_KEY` to be set (session hook exports it automatically).
 
+## Is BuildBuddy itself failing?
+
+Infrastructure errors in a log (`UNAVAILABLE: create pubsub channel for execution updates`, `ERR max number of
+clients reached`, `i/o timeout` to `redis-sharded`, `Remote Execution Failure`) with no failing target are
+BuildBuddy's, not the change's. Check its incidents before debugging the change:
+
+```bash
+# Open incidents: status.buildbuddy.io is an Upptime site; each incident is an open issue
+gh api 'repos/buildbuddy-io/buildbuddy-status/issues?state=open&labels=status,build-buddy-cloud' \
+  -q '.[]|[.number,.created_at,.title]|@tsv'
+# Updates on one incident
+gh api repos/buildbuddy-io/buildbuddy-status/issues/NUMBER/comments -q '.[]|[.created_at,.body]|@tsv'
+```
+
+**Gotcha:** the status page's "up" and uptime figures come from a ping of `app.buildbuddy.io` only. They stayed
+green during a remote-execution incident; the open issues did not. `bbr` prints the same open incidents as a
+heads-up on stderr (`BBR_SKIP_INCIDENT_CHECK=1` disables it). Rerun failed CI jobs after the incident closes.
+
 ## Official `bb` CLI
 
 The official BuildBuddy CLI (`bb`) handles build logs and execution details:
