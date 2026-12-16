@@ -10,15 +10,19 @@ public section
 
 namespace CoreJS
 
-private def lineTerminator (c : Char) : Bool :=
-  ['\n', '\r', Char.ofNat 0x2028, Char.ofNat 0x2029].contains c
-
 /-- EscapeRegExpPattern for the constructor's supported non-v grammar.
 A slash needs a backslash only outside a character class. Copy an escape
 as a pair: a quoted bracket cannot open or close a class, and a quoted
-backslash does not protect the following slash. -/
+backslash does not protect the following slash. A line terminator needs
+one escape prefix, reusing the one in a legacy identity escape. -/
 def quoteDelimiters (inClass : Bool) : List Char → List Char
   | [] => []
+  | '\n' :: rest | '\\' :: '\n' :: rest => '\\' :: 'n' :: quoteDelimiters inClass rest
+  | '\r' :: rest | '\\' :: '\r' :: rest => '\\' :: 'r' :: quoteDelimiters inClass rest
+  | '\u2028' :: rest | '\\' :: '\u2028' :: rest =>
+    '\\' :: 'u' :: '2' :: '0' :: '2' :: '8' :: quoteDelimiters inClass rest
+  | '\u2029' :: rest | '\\' :: '\u2029' :: rest =>
+    '\\' :: 'u' :: '2' :: '0' :: '2' :: '9' :: quoteDelimiters inClass rest
   | '\\' :: c :: rest => '\\' :: c :: quoteDelimiters inClass rest
   | '[' :: rest => '[' :: quoteDelimiters true rest
   | ']' :: rest => ']' :: quoteDelimiters false rest
@@ -58,10 +62,10 @@ theorem constructor_validation {source flags : String}
     obtain ⟨_, rfl, unique⟩ := valid
     exact ⟨by unfold NativeJs.RegExp.validate; rw [parsed]; rfl, names, rfl, unique⟩
 
-/-- Check the original grammar before quoting. Empty patterns and line
-terminators require other spelling changes. -/
+/-- Check the original grammar before quoting. Quoting first could turn an
+invalid Unicode escape into a valid one. -/
 def validConstructedSource (source flags : String) : Bool :=
-  !source.isEmpty && !source.toList.any lineTerminator && constructorSyntax source flags
+  !source.isEmpty && constructorSyntax source flags
 
 theorem classSlash_validation (flags : String) :
     validConstructedSource "[/]" flags = constructorSyntax "[/]" flags := by
@@ -72,17 +76,19 @@ theorem outsideSlash_escaped (rest : List Char) :
       '[' :: '/' :: ']' :: '\\' :: '/' :: quoteDelimiters false rest := by
   rfl
 
-theorem quotedEscape_preserved (inside : Bool) (c : Char) (rest : List Char) :
+theorem quotedEscape_preserved (inside : Bool) (c : Char) (rest : List Char)
+    (ordinary : c ∉ ['\n', '\r', '\u2028', '\u2029']) :
     quoteDelimiters inside ('\\' :: c :: rest) = '\\' :: c :: quoteDelimiters inside rest := by
-  rfl
+  simp at ordinary
+  simp [quoteDelimiters, ordinary]
 
 /-- Reusing the observable source in another constructor cannot accumulate
 backslashes. The invariant holds even for a suffix inside a class. -/
 theorem quoteDelimiters_idempotent (inside : Bool) (cs : List Char) :
     quoteDelimiters inside (quoteDelimiters inside cs) = quoteDelimiters inside cs := by
   fun_induction quoteDelimiters inside cs <;> simp_all [quoteDelimiters]
-  case case7 =>
-    rename_i inClass c rest noPair _ _ _ ih
+  case case15 =>
+    rename_i inClass c rest _ _ _ _ noPair _ _ _ ih
     by_cases slash : c = '\\'
     · subst c
       cases rest with
