@@ -154,14 +154,15 @@ that use case, not a general interaction proof.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
-**Next checkpoint.** [Four of six splits](ENGINEERING_LOG.md#2026-12-16-ordered-and-exchanged-controls)
-pass with replay disabled on a development branch. Finish object methods,
-catch and loop continuations. Check these rules on small fixtures with
-shadowing, abrupt completion and exhausted fuel. Repeat the ordered
-CLI controls before removing that fallback. Keep the exchange failures
-separate. Agreement on free cells permits evaluating an expression in
-a changed scope at the same point. Moving it past another effect needs
-a proof at the reached state.
+**Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
+pass on a development branch that refuses ordered startup without a
+machine proof. Finish the CLI controls and remove exchange replay.
+Agreement on free cells permits evaluating an expression in a changed
+scope at the same point. Moving it past another effect needs a proof
+at the reached state. First cover independent allocations and primitive
+computations, then reads through aliases and property descriptors.
+Retain the refusal tests for uninitialized cells, changed receivers and
+abrupt completion. Check the untouched suffix after the last exchange.
 
 **Deletion test.** First exclude `Eval` from the checked links, scope
 laws, checkpoint and machine fuel proofs. Then make the layout checker

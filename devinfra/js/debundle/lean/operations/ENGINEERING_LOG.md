@@ -5,6 +5,35 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: six ordered splits
+
+[The integration run](https://app.buildbuddy.io/invocation/01e12012-4f01-4fe7-a234-540307730bba)
+passed all 58 targets, including minified Acorn, SemVer, D3 Shape,
+D3 Array, Marked and YAML with their existing specs. On this development
+branch, an ordered layout without a machine scope proof fails startup.
+An exchange can still use the shared fragment. All six final layouts
+preserved executable order.
+
+The [CLI report](https://app.buildbuddy.io/invocation/4c3a70bf-3f8c-472e-ab71-21a0702d05d6)
+retains two different facts for a certified ordered layout:
+
+- For every world and display, the pre-drain checkpoints agree at each
+  bound of at least two. This includes pending jobs and saved frames.
+- The original and candidate both finish normally after the drain in
+  the admitted startup world. Equal stops alone cannot prove this.
+
+The [loop controls](https://app.buildbuddy.io/invocation/bb9dccb4-0c53-4dd9-91ea-b9032481361b)
+exercise the same continuation argument for expressions and statements.
+The proof follows an iteration at smaller remaining bounds. A capture
+test distinguishes per-iteration lexical cells from a shared var cell.
+
+The [earlier exchange probe](https://app.buildbuddy.io/invocation/3d9f8fbd-efd2-44a6-b160-d415ab94eac6)
+tested adjacent positions at their requested prefixes, including positions
+after an earlier miss. Of 90 missed crossings, 38 involved local allocation
+and 15 independent scalar computations. These count occurrences, not unique
+programs. A successful swap can still leave an unsupported suffix.
+Re-run the CLI with both fallbacks disabled before deleting the bridge.
+
 ## 2026-12-16: ordered and exchanged controls
 
 A [development build with replay disabled](https://app.buildbuddy.io/invocation/4de80e67-8e1a-47e9-8525-f4727a19baa3)
