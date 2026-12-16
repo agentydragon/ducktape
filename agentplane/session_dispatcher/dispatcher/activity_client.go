@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 )
 
 // WatchActivity owns one connection and never decodes a Session before validating the wire version.
@@ -18,12 +19,12 @@ func (r *HarnessHostClient) WatchActivity(ctx context.Context, sandbox SandboxSn
 }
 
 type CentralActivityClient struct {
-	Target  *CentralTarget
+	Target  *dispatcherconfig.CentralSampler
 	Timeout time.Duration
 }
 
 func (c *CentralActivityClient) WatchActivity(ctx context.Context, apply func(*harnesshostpb.WatchSessionsResponse) error) error {
-	return c.Target.hostTarget(c.Timeout).watchActivity(ctx, apply)
+	return centralHostTarget(c.Target, c.Timeout).watchActivity(ctx, apply)
 }
 
 func (target harnessHostTarget) watchActivity(ctx context.Context, apply func(*harnesshostpb.WatchSessionsResponse) error) error {

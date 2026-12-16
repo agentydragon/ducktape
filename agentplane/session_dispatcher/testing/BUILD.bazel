@@ -12,11 +12,11 @@ py_library(
     deps = [
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/identity/auth:delegation",
-        "//agentplane/identity/auth:listener",
+        "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher:settings",
+        "//agentplane/session_dispatcher:config_pb2",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
@@ -24,7 +24,6 @@ py_library(
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
-        "@pypi//pyyaml",
         "@pypi//types_protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
     ],

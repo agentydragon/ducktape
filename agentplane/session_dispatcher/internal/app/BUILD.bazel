@@ -9,7 +9,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/app",
     visibility = ["//agentplane/session_dispatcher:__subpackages__"],
     deps = [
-        "//agentplane/configfile",
         "//agentplane/environments/access",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/grpc/bearer",
@@ -28,8 +27,9 @@ go_library(
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
-        "//agentplane/sandboxes/environmentruntimeclient",
+        "//agentplane/protosettings",
         "//agentplane/servicecmd",
+        "//agentplane/session_dispatcher:config_go_proto",
         "//agentplane/session_dispatcher/dispatcher",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "//agentplane/session_dispatcher/dispatcher/wake",
@@ -53,7 +53,6 @@ go_test(
     embed = [":app"],
     deps = [
         "//agentplane/net/peertls",
-        "//agentplane/session_dispatcher/dispatcher",
         "//agentplane/testing/configtest",
     ],
 )

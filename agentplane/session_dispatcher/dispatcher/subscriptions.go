@@ -92,7 +92,7 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 		Key: r.IdempotencyKey, Days: days, Provider: provider,
 		ProviderSPIFFEID: peertls.NotificationsURI, Source: data,
 	}
-	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, *s.SubscriptionLimits, owner))
+	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
 }
 
 func (s *Service) subscriptionTarget(ctx context.Context, r *dispatcherpb.SubscriptionRef) (store.IdentityCaller, uuid.UUID, error) {
@@ -135,7 +135,7 @@ func (s *Service) RenewSubscription(ctx context.Context, r *dispatcherpb.RenewSu
 	if r.Version <= 0 {
 		return nil, status.Error(codes.InvalidArgument, "version must be positive")
 	}
-	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: *s.SubscriptionLimits}, owner))
+	return subscriptionResult(s.Store.UpdateSubscription(ctx, r.Subscription.SessionId, id, &store.Renewal{Days: days, Version: r.Version, Limits: s.SubscriptionLimits}, owner))
 }
 
 func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {

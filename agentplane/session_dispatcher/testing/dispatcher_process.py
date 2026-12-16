@@ -13,19 +13,19 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-import yaml
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
 from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.identity.auth import listener as workload_listener
+from agentplane.identity.auth import listener_pb2
 from agentplane.identity.auth.delegation import ServiceDelegation
 from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
+from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, write_ca
@@ -145,7 +145,7 @@ async def run_dispatcher(
     policy_controller: PolicyController,
     *,
     database_url: str,
-    central_sampler: CentralSamplerTarget | None = None,
+    central_sampler: config_pb2.CentralSampler | None = None,
     actions_delegation: ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Run Dispatcher against separately started Environments and sampler peers."""
@@ -166,32 +166,31 @@ async def run_dispatcher(
             rpc_cert, rpc_key = issue_workload_leaf(
                 environment_service.ca, _SESSION_DISPATCHER_URI, rpc_tls_directory, dns_name="localhost"
             )
-            rpc_settings = workload_listener.Listener(
+            rpc_settings = listener_pb2.Listener(
                 listen_address=f"fd:{rpc_listener.socket.fileno()}",
-                tls=workload_listener.TLS(cert_file=rpc_cert, key_file=rpc_key),
-                auth=[workload_listener.SPIFFEAuth(ca_file=environment_runtime_ca_file)],
+                tls=listener_pb2.TLS(cert_file=str(rpc_cert), key_file=str(rpc_key)),
+                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(environment_runtime_ca_file))],
             )
             service_certificates = {}
             for service in (runtime_transport.APP_URI, runtime_transport.CENTRAL_SAMPLER_URI):
                 directory = settings_directory / service.rsplit("/", 1)[-1]
                 directory.mkdir()
                 service_certificates[service] = issue_workload_leaf(environment_service.ca, service, directory)
-            effective_settings = Settings(
+            settings = config_pb2.Settings(
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
-                identity_claims=IdentityClaims.DISABLED,
-                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
+                identity_claims="disabled",
+                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI).config(),
                 rpc=rpc_settings,
-                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
+                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI).config(),
                 runner_control_target_template=environment_service.target,
                 environment_service_target=environment_service.target,
-                dispatcher_service_callers={runtime_transport.APP_URI},
+                dispatcher_service_callers=[runtime_transport.APP_URI],
                 central_sampler=central_sampler,
-                dispatcher_service_delegation=actions_delegation,
+                dispatcher_service_delegation=None if actions_delegation is None else actions_delegation.config(),
             )
-            settings = effective_settings.model_dump(mode="json", exclude_none=True)
             settings_path = settings_directory / "settings.yaml"
-            settings_path.write_text(yaml.safe_dump(settings, sort_keys=False))
+            settings_path.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
             environment = {
                 **os.environ,
                 "AGENTPLANE_SESSIONS_CONFIG_FILE": str(settings_path),

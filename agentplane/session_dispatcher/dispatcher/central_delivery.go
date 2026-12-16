@@ -9,21 +9,18 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// CentralTarget is deployment-owned. The Dispatcher selects the service for new sessions.
-type CentralTarget struct {
-	Target    string             `mapstructure:"target"`
-	TokenFile string             `mapstructure:"token_file"`
-	TLS       *peertls.ClientTLS `mapstructure:"tls"`
-}
-
-func (c *CentralTarget) hostTarget(timeout time.Duration) harnessHostTarget {
-	return harnessHostTarget{address: c.Target, tokenFile: c.TokenFile, tls: c.TLS, timeout: timeout}
+// centralHostTarget dials the deployment-owned Central Sampler; the Dispatcher selects it for new sessions.
+func centralHostTarget(c *dispatcherconfig.CentralSampler, timeout time.Duration) harnessHostTarget {
+	return harnessHostTarget{
+		address: c.GetTarget(), tokenFile: c.GetTokenFile(), tls: peertls.ClientTLSFromConfig(c.GetTls()), timeout: timeout,
+	}
 }
 
 type sessionReader interface {
@@ -36,7 +33,7 @@ type sessionReader interface {
 type SessionDeliveryRouter struct {
 	Host   *HarnessHostClient
 	Store  sessionReader
-	Target *CentralTarget
+	Target *dispatcherconfig.CentralSampler
 }
 
 func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) error {
@@ -49,7 +46,7 @@ func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) er
 	return nil
 }
 
-func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string, target *CentralTarget) error {
+func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string, target *dispatcherconfig.CentralSampler) error {
 	if sessionPlacement != placement.CentralSampler {
 		return nil
 	}
@@ -73,10 +70,10 @@ func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox Sandb
 	if r.Target == nil {
 		return harnessHostTarget{}, status.Error(codes.FailedPrecondition, "central sampler service is not enabled")
 	}
-	if r.Target.Target == "" {
+	if r.Target.GetTarget() == "" {
 		return harnessHostTarget{}, status.Error(codes.Internal, "invalid configured central sampler target")
 	}
-	return r.Target.hostTarget(r.Host.Timeout), nil
+	return centralHostTarget(r.Target, r.Host.Timeout), nil
 }
 
 func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox SandboxSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {

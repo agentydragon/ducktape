@@ -21,7 +21,6 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.session_dispatcher.settings import Settings
 from cluster.cdk8s.agentplane import (
     actions,
     app,
@@ -49,7 +48,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     mounts = {PurePosixPath(mount["mountPath"]): volumes[mount["name"]] for mount in container["volumeMounts"]}
 
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
-    assert env.keys() <= {Settings.config_file_env, Settings.dispatcher_database_url_env}
+    assert env.keys() <= {runner_gateway_workload.CONFIG_FILE_ENV, runner_gateway_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
 
     rpc = settings["rpc"]
