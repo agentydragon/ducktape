@@ -206,8 +206,8 @@ func sse(frames ...string) *strings.Reader {
 func TestStreamingToolCallsAndReplay(t *testing.T) {
 	sink := &observationSink{}
 	result, err := readStream(t.Context(), sse(
-		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"ex","arguments":"{\"code\":"}}]}}]}`,
-		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"name":"ec","arguments":"\"return 3\"}"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{\"code\":"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"arguments":"\"return 3\"}"}}]}}]}`,
 		`{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
@@ -273,52 +273,57 @@ func TestStreamCompletion(t *testing.T) {
 	const callFinish = `{"id":"chat","choices":[{"delta":{},"finish_reason":"tool_calls"}]}`
 	const reasoning = `{"id":"chat","choices":[{"delta":{"reasoning_content":"checking"}}]}`
 	const stop = `{"id":"chat","choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}`
+	// Later fragments of a call repeat its name; some servers resend it with each argument chunk.
+	const nameRepeat = `{"id":"chat","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"exec","arguments":""}}]}}]}`
 	for _, tc := range []struct {
-		name      string
-		frames    []string
-		transient bool
-		fails     bool
+		name   string
+		frames []string
+		// failure is the expected ProviderFailure kind; empty means the stream completes.
+		failure  protocol.ProviderFailureKind
+		toolName string
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
-		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, fails: true},
-		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, fails: true},
-		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, fails: true},
-		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
-		{name: "truncated after finish reason", frames: []string{tool, callFinish}, transient: true, fails: true},
-		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, transient: true, fails: true},
-		{name: "contradictory finish reason", frames: []string{tool, stop, "[DONE]"}, fails: true},
-		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, transient: true, fails: true},
-		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, transient: true, fails: true},
-		{name: "provider error", frames: []string{`{"error":{"message":"completion aborted"}}`}, fails: true},
+		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "repeated name fragment", frames: []string{tool, nameRepeat, callFinish, "[DONE]"}, toolName: "exec"},
+		{name: "changed name fragment", frames: []string{tool, strings.Replace(nameRepeat, `"name":"exec"`, `"name":"other"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "truncated after tool delta", frames: []string{tool}, failure: protocol.ProviderFailureTruncated},
+		{name: "truncated after finish reason", frames: []string{tool, callFinish}, failure: protocol.ProviderFailureTruncated},
+		{name: "done without finish reason", frames: []string{reasoning, "[DONE]"}, failure: protocol.ProviderFailureTruncated},
+		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "contradictory finish reason", frames: []string{tool, stop, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "unsupported finish reason", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, failure: protocol.ProviderFailureOutputLimit},
+		{name: "content filter", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"content_filter"}]}`, "[DONE]"}, failure: protocol.ProviderFailureContentFilter},
+		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "provider error without code", frames: []string{`{"error":{"message":"completion aborted"}}`}, failure: protocol.ProviderFailureRejected},
+		{name: "provider server error", frames: []string{reasoning, `{"error":{"code":"server_error","message":"upstream failed"}}`}, failure: protocol.ProviderFailureServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := readStream(t.Context(), sse(tc.frames...), nil, false, protocol.ProviderHooks{})
-			if tc.fails {
-				var transient *protocol.ProviderTransientError
+			if tc.failure != "" {
 				var failure *protocol.ProviderFailure
-				retryable := errors.As(err, &transient) || errors.As(err, &failure) && failure.Kind == protocol.ProviderFailureTransport
-				if result != nil || err == nil || retryable != tc.transient {
-					t.Fatalf("result=%+v error=%v", result, err)
+				if result != nil || !errors.As(err, &failure) || failure.Kind != tc.failure {
+					t.Fatalf("result=%+v error=%v, want failure kind %q", result, err, tc.failure)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
+			if tc.toolName != "" {
+				var m message
+				if err := json.Unmarshal(result.Record, &m); err != nil || len(m.ToolCalls) != 1 || m.ToolCalls[0].Function.Name != tc.toolName {
+					t.Fatalf("record=%s, want one call named %q: %v", result.Record, tc.toolName, err)
+				}
+				return
+			}
 			c := &Context{}
 			if err := c.AppendRecords([]json.RawMessage{result.Record}); err != nil || !c.TurnComplete() {
 				t.Fatalf("clean stop should complete the turn: %v", err)
 			}
 		})
-	}
-}
-
-func TestUnsupportedFinishReason(t *testing.T) {
-	const frame = `{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`
-	result, err := readStream(t.Context(), sse(frame, "[DONE]"), nil, false, protocol.ProviderHooks{})
-	var failure *protocol.KnownFailureError
-	if result != nil || !errors.As(err, &failure) || failure.Error() != `Chat Completions returned an unsupported finish_reason: "vendor_future_stop"` {
-		t.Fatalf("result=%v error=%v", result, err)
 	}
 }
 
@@ -389,7 +394,7 @@ func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []struct {
-		finish  string
+		finish  FinishReason
 		content string
 	}{
 		{finish: "tool_calls", content: "stray call"},
@@ -653,8 +658,8 @@ func TestStreamErrorChunkReasonIsBoundedProviderError(t *testing.T) {
 	long := "provider-diagnostic " + strings.Repeat("x", 2000)
 	_, err := readStream(t.Context(), sse(`{"id":"chat","choices":[{"delta":{"content":"private-sentinel"}}]}`,
 		`{"error":{"code":"context_length_exceeded","message":"`+long+`"}}`), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) || !strings.Contains(err.Error(), "context_length_exceeded: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
-		t.Fatalf("stream error chunk failure=%q, want a known failure with a bounded provider error and no stream output", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureContextOverflow || !strings.Contains(err.Error(), "context_length_exceeded: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error chunk failure=%q, want a context overflow failure with a bounded provider error and no stream output", err)
 	}
 }
