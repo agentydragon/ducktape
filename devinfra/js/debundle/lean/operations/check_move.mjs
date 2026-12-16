@@ -31,13 +31,18 @@ function invoke(args, status) {
   return verdict;
 }
 
-export function certifyMove(entry, operation, out, flags = []) {
-  const verdict = invoke([...flags, entry, operation, out], 0);
+export function certifyStartup(args) {
+  const verdict = invoke(args, 0);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
-  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return verdict;
+}
+
+export function certifyMove(entry, operation, out, flags = []) {
+  const verdict = certifyStartup([...flags, entry, operation, out]);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   return verdict;
 }
 
@@ -50,7 +55,11 @@ export function strictRefusal(args) {
 
 export function refuseMove(source, units, flags = []) {
   const { entry, operation, out } = stageMove(source, units);
-  const verdict = strictRefusal([...flags, entry, operation, out]);
+  return refuseFirstOperation([...flags, entry, operation, out]);
+}
+
+export function refuseFirstOperation(args) {
+  const verdict = strictRefusal(args);
   assert.equal(verdict.refusal?.operation, 1, verdict.reason);
   return verdict;
 }
@@ -61,8 +70,7 @@ export function refuseSchedule(source, units, flags = [], obligation) {
 }
 
 export function refuseStagedSchedule(args, obligation = "structural_non_local_allocation") {
-  const verdict = strictRefusal(args);
-  assert.equal(verdict.refusal?.operation, 1, verdict.reason);
+  const verdict = refuseFirstOperation(args);
   assert.equal(verdict.refusal.scheduleFailure?.obligationCode, obligation, verdict.reason);
   return verdict;
 }

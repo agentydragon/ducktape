@@ -88,6 +88,7 @@ js_test(
 js_test(
     name = "adjacent_exchange_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
@@ -194,6 +195,7 @@ js_test(
 js_test(
     name = "closure_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
@@ -710,6 +712,7 @@ js_test(
 js_test(
     name = "static_graph_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
@@ -960,7 +963,6 @@ js_test(
     name = "capture_group_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/prefix_and_crossed_capture/consumer.mjs",
         "fixtures/prefix_and_crossed_capture/entry.mjs",
         "fixtures/prefix_and_crossed_capture/operations.json",
@@ -1493,6 +1495,7 @@ js_test(
 js_test(
     name = "retained_requests_test",
     data = [
+        "check_move.mjs",
         "exchange_checks.mjs",
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",

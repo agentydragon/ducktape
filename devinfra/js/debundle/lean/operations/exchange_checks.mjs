@@ -1,22 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-
-function run(source, operations, out, status, flags = []) {
-  const result = spawnSync(process.env.OPERATIONS, [...flags, source, operations, out], { encoding: "utf8" });
-  assert.ifError(result.error);
-  assert.equal(result.status, status, result.stdout + result.stderr);
-  const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
-  assert.equal(existsSync(out), status === 0);
-  if (status === 1) assert.equal(verdict.certificateStartup, undefined);
-  return verdict;
-}
+import { readFileSync, writeFileSync } from "node:fs";
+import { certifyStartup, previewAfterRefusal, refuseFirstOperation } from "./check_move.mjs";
 
 export function certify(source, operations, out, flags = []) {
-  const verdict = run(source, operations, out, 0, flags);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.guarantee, "all-outcomes");
+  const verdict = certifyStartup([...flags, source, operations, out]);
   assert.deepEqual(
     verdict.guarantees,
     JSON.parse(readFileSync(operations)).map((_, i) => ({
@@ -25,8 +12,6 @@ export function certify(source, operations, out, flags = []) {
       level: "all-outcomes",
     }))
   );
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   return verdict;
 }
 
@@ -44,22 +29,11 @@ export function certifyWindow(source, operations, out, flags = []) {
 }
 
 export function refuseExchange(source, operations, out) {
-  const verdict = run(source, operations, out, 1);
-  assert.equal(verdict.refusal.operation, 1);
-  return verdict;
+  return refuseFirstOperation([source, operations, out]);
 }
 
 // Only for Node comparisons that depend on an unmodeled host binding.
 export function previewAfterStop(source, operations, out, binding, level) {
-  const strict = run(source, operations, out + "-strict", 1);
-  assert.equal(strict.reference.end, "stopped");
-  assert.equal(strict.reference.reason, "unsupported host reference " + binding);
-  assert.equal(strict.guarantee, level);
-  assert.match(strict.reason, /^reference startup stopped at schedule position /);
-  assert.ok(strict.reason.endsWith(strict.reference.reason), strict.reason);
-  const verdict = run(source, operations, out, 0, ["--placement-only"]);
-  assert.equal(verdict.mode, "placement-only");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(verdict.guarantee, level);
-  return verdict;
+  assert.ok(binding, "expected an unsupported host binding");
+  return previewAfterRefusal([source, operations, out], { stop: binding, level });
 }
