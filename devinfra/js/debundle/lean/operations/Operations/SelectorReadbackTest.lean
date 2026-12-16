@@ -35,17 +35,21 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
       importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
 
-private def catchallWitness : IO Unit := do
+private def unclaimedWitness : IO Unit := do
   let modules := #[member "left" "a" "first"]
-  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules (.catchallFile "rest"))
-  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt
-  let _ ← IO.ofExcept (certify chunk)
-  -- Both requested owners and the explicit claim survive. Only the unclaimed
-  -- middle declarator has been redirected to the wrong owner.
-  let original := chunk.placement.ownership
-  let ownership := { original with units := original.units.set! 1 ⟨1, some "left"⟩ }
-  if (certify { chunk with placement := { chunk.placement with ownership } }).isOk then
-    throw (IO.userError "accepted an unclaimed declarator stolen from the catchall")
+  for mode in [AuthoredSpec.UnassignedMode.inlineInEntry, .catchallFile "rest"] do
+    let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3; export {c};" modules mode)
+    let certify := fun placement => SelectorResolution.certify input modules { chunk with placement } receipt
+    let original := chunk.placement
+    let checked ← IO.ofExcept (certify original)
+    unless checked.remaining == [1, 2] do throw (IO.userError "wrong unclaimed declarators")
+    -- Preserve the requested owners and pin. Moving b into left would take
+    -- an extra unit. An alias on b alone would disappear in inline mode.
+    let ownership := { original.ownership with units := original.ownership.units.set! 1 ⟨1, some "left"⟩ }
+    let members := original.members.set! 1 [("b", "second")]
+    for wrong in [{ original with ownership }, { original with members }] do
+      let .error why := certify wrong | throw (IO.userError "accepted an extra owner or alias on b")
+      unless why.contains "unclaimed executable unit 1" do throw (IO.userError why)
 
 private def structuralWitness : IO Unit := do
   let pattern : SelectorCandidates.ModuleSpec := {
@@ -261,7 +265,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
-  EsmSplit.Approaches.Operations.catchallWitness
+  EsmSplit.Approaches.Operations.unclaimedWitness
   EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
