@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/testdata/fixture"
 )
 
@@ -70,6 +72,9 @@ func TestLoadReportsViolationPosition(t *testing.T) {
 	err := Load(write(t, "name: current\nchild:\n  port: 0\n"), &fixture.Fixture{})
 	if !errors.Is(err, ErrInvalidSettings) || !strings.Contains(err.Error(), "settings.yaml:3:9") {
 		t.Fatalf("Load() = %v", err)
+	}
+	if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{"int32.gte"}) {
+		t.Fatalf("rule IDs %v, want [int32.gte]", rules)
 	}
 }
 
