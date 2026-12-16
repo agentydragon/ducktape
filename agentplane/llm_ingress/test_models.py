@@ -10,6 +10,7 @@ from agentplane.llm_ingress.models import VerifiedClaim, default_attribution
 _IDENTITY = config_pb2.Field(key="identity", source=VerifiedClaim.IDENTITY)
 _NAMESPACE = config_pb2.Field(key="namespace", source=VerifiedClaim.NAMESPACE)
 _HEADER = config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY])
+_SESSION_HEADER = config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)
 
 
 @pytest.mark.parametrize(
@@ -24,9 +25,15 @@ _HEADER = config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY])
             ),
             id="distinct headers",
         ),
+        pytest.param(config_pb2.Attribution(baggage=[_NAMESPACE]), id="baggage without identity"),
+        pytest.param(
+            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="x-verified", fields=[_NAMESPACE])]),
+            id="JSON header without identity",
+        ),
+        pytest.param(config_pb2.Attribution(headers=[_SESSION_HEADER]), id="plain header only"),
     ],
 )
-def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Attribution) -> None:
+def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
     protovalidate.validate(attribution)
 
 
@@ -35,11 +42,22 @@ def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Att
     [
         pytest.param(config_pb2.Attribution(), id="no output"),
         pytest.param(
-            config_pb2.Attribution(json_headers=[_HEADER], baggage=[_NAMESPACE]), id="baggage without identity"
+            config_pb2.Attribution(headers=[config_pb2.Field(key="session-id", source=VerifiedClaim.SESSION_ID)]),
+            id="plain header without x- prefix",
         ),
         pytest.param(
-            config_pb2.Attribution(json_headers=[config_pb2.JsonHeader(name="x-verified", fields=[_NAMESPACE])]),
-            id="header without identity",
+            config_pb2.Attribution(
+                headers=[config_pb2.Field(key="x-litellm-spend-logs-metadata", source=VerifiedClaim.SESSION_ID)]
+            ),
+            id="plain header with a reserved name",
+        ),
+        pytest.param(config_pb2.Attribution(headers=[_SESSION_HEADER, _SESSION_HEADER]), id="duplicate plain header"),
+        pytest.param(
+            config_pb2.Attribution(
+                json_headers=[config_pb2.JsonHeader(name="x-litellm-session-id", fields=[_IDENTITY])],
+                headers=[_SESSION_HEADER],
+            ),
+            id="plain header named like a JSON header",
         ),
         pytest.param(config_pb2.Attribution(baggage=[_IDENTITY, _IDENTITY]), id="duplicate baggage key"),
         pytest.param(
@@ -70,7 +88,7 @@ def test_attribution_naming_identity_in_every_output(attribution: config_pb2.Att
         ),
     ],
 )
-def test_attribution_must_name_identity_in_every_output(attribution: config_pb2.Attribution) -> None:
+def test_invalid_attribution(attribution: config_pb2.Attribution) -> None:
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(attribution)
 

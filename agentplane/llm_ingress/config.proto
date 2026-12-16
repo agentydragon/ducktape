@@ -98,11 +98,11 @@ message Attribution {
     message: "attribution must configure at least one output"
     expression: "size(this.json_headers) + size(this.baggage) + size(this.headers) > 0"
   };
-  // A plain header is a single `x-` header whose whole value is one claim.
+  // A plain header is a single lowercase `x-` header whose whole value is one claim.
   option (buf.validate.message).cel = {
     id: "attribution.header_name"
     message: "attribution header name is invalid"
-    expression: "this.headers.all(field, field.key.matches('^[Xx]-[!#$%&\\'*+.^_`|~0-9A-Za-z-]*$'))"
+    expression: "this.headers.all(field, field.key.matches('^x-[!#$%&\\'*+.^_`|~0-9a-z-]*$'))"
   };
   option (buf.validate.message).cel = {
     id: "attribution.reserved_header_name"
@@ -112,15 +112,8 @@ message Attribution {
   option (buf.validate.message).cel = {
     id: "attribution.unique_header_names"
     message: "attribution has duplicate header name"
-    expression: "this.headers.all(field, this.headers.filter(other, other.key.lowerAscii() == field.key.lowerAscii()).size() == 1 && !this.json_headers.exists(json, json.name.lowerAscii() == field.key.lowerAscii()))"
+    expression: "this.headers.all(field, this.headers.filter(other, other.key == field.key).size() == 1 && !this.json_headers.exists(json, json.name == field.key))"
   };
-  // An Identity caller has no namespace or service_account claim, so only this field attributes it.
-  option (buf.validate.message).cel = {
-    id: "attribution.identity"
-    message: "every attribution output must carry the identity claim"
-    expression: "this.json_headers.all(header, header.fields.exists(field, field.source == 'identity')) && (size(this.baggage) == 0 || this.baggage.exists(field, field.source == 'identity'))"
-  };
-
   repeated JsonHeader json_headers = 1;
   repeated Field baggage = 2;
   // Each `key` is an `x-` header name; its value is the claim itself, not a JSON object. LiteLLM reads some of
