@@ -307,19 +307,18 @@ def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (l
       | some loc => [("module", .str loc.module), ("ordinal", Lean.toJson loc.ordinal)] ++
           loc.range.toList.map fun pair => ("range", Lean.toJson pair)
       | none => []
+  let stopped (stop : Stop) : List (String × Lean.Json) :=
+    let (cause, reason) := stop.report
+    let detail := match stop with
+      | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
+      | _ => []
+    [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
     | .threw unit position => [("end", .str "threw")] ++ place unit position
-    | .drain stop =>
-      let (cause, reason) := stop.report
-      [("end", .str "stopped"), ("phase", .str "jobs"), ("cause", .str cause), ("reason", .str reason)]
+    | .drain stop => stopped stop ++ [("phase", .str "jobs")]
     | .budget => [("end", .str "budget")]
-    | .stopped stop unit position =>
-      let (cause, reason) := stop.report
-      let detail := match stop with
-        | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
-        | _ => []
-      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail ++ place unit position
+    | .stopped stop unit position => stopped stop ++ place unit position
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations
