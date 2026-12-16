@@ -65,6 +65,11 @@ _BAZEL_COMMANDS = {
 }
 
 
+def _report(message: str) -> None:
+    """Every bbr message to the user goes to stderr under the same prefix."""
+    print(f"bbr: {message}", file=sys.stderr)
+
+
 @dataclass(frozen=True)
 class Incident:
     title: str
@@ -104,12 +109,12 @@ def incident_notice(fetch: Callable[[], list[Incident]] = _fetch_open_incidents)
     try:
         incidents = open_incidents(fetch)
     except (OSError, ValueError, KeyError, TypeError) as error:
-        return f"bbr: could not check BuildBuddy's status for open incidents ({error!r}); set BBR_SKIP_INCIDENT_CHECK=1 to stop checking"
+        return f"could not check BuildBuddy's status for open incidents ({error!r}); set BBR_SKIP_INCIDENT_CHECK=1 to stop checking"
     if not incidents:
         return None
     listed = "; ".join(f"{incident.title} ({incident.url})" for incident in incidents)
     return (
-        f"bbr: BuildBuddy reports an open incident: {listed}. Remote-execution errors (pubsub, Redis, "
+        f"BuildBuddy reports an open incident: {listed}. Remote-execution errors (pubsub, Redis, "
         "'max number of clients', timeouts) may be BuildBuddy's, not your change."
     )
 
@@ -118,7 +123,7 @@ def _find_bb() -> str:
     """Locate the bb binary on PATH."""
     if path := shutil.which("bb"):
         return path
-    print("bbr: 'bb' not found on PATH.", file=sys.stderr)
+    _report("'bb' not found on PATH.")
     sys.exit(1)
 
 
@@ -148,7 +153,7 @@ def check_remote_fetch_url(repo: pygit2.Repository) -> str | None:
     scp_remote = re.fullmatch(r"(?:[^/@:\s]+@)?(?:\[[^\]]+\]|[^/:\s]+):.+", url)
     if parsed.scheme == "file" or (not (parsed.scheme and parsed.netloc) and not scp_remote):
         return (
-            f"bbr: selected remote {remote!r} resolves to a local filesystem path, "
+            f"selected remote {remote!r} resolves to a local filesystem path, "
             "which the hosted runner cannot fetch. Configure an externally reachable "
             "Git remote and select it with git config buildbuddy.remote-bazel-remote-name <name>."
         )
@@ -199,7 +204,7 @@ def check_base_branch_freshness(repo: pygit2.Repository) -> str | None:
         return None
 
     return (
-        f"bbr: HEAD is {ahead} commits ahead of {remote}/{default_branch}, "
+        f"HEAD is {ahead} commits ahead of {remote}/{default_branch}, "
         f"bb remote's likely diff base for this branch — the patchset it generates "
         f"would be huge and likely fail to apply on the runner. Fix: "
         f"git fetch {remote} {default_branch} (also fetch {current_branch} there "
@@ -353,17 +358,17 @@ def main() -> None:
 
     repo = pygit2.Repository(".")
     if message := check_remote_fetch_url(repo):
-        print(message, file=sys.stderr)
+        _report(message)
         raise SystemExit(1)
     if message := check_base_branch_freshness(repo):
-        print(message, file=sys.stderr)
+        _report(message)
         if not os.environ.get("BBR_ALLOW_STALE_BASE"):
             sys.exit(1)
     if not dry_run and not os.environ.get("BBR_SKIP_INCIDENT_CHECK") and (message := incident_notice()):
-        print(message, file=sys.stderr)
+        _report(message)
     cmd, invocation_id = build_command(args)
     if invocation_id is None and invocation_id_file is not None:
-        print("bbr: --invocation-id-file: no bazel verb, so no invocation ID to record", file=sys.stderr)
+        _report("--invocation-id-file: no bazel verb, so no invocation ID to record")
         sys.exit(1)
 
     if dry_run:
@@ -372,7 +377,7 @@ def main() -> None:
 
     if invocation_id is not None:
         # Printed and recorded before exec so interrupted runs still leave the ID.
-        print(f"bbr: invocation {invocation_id}", file=sys.stderr)
+        _report(f"invocation {invocation_id}")
         if invocation_id_file is not None:
             invocation_id_file.parent.mkdir(parents=True, exist_ok=True)
             invocation_id_file.write_text(invocation_id)
@@ -381,10 +386,7 @@ def main() -> None:
     env = _bb_environment()
     result = subprocess.run(cmd, check=False) if env is None else subprocess.run(cmd, check=False, env=env)
     if invocation_id is not None:
-        print(
-            f'bbr: invocation {invocation_id}  (bbapi {{target,"target log",artifact,invocation}} {invocation_id})',
-            file=sys.stderr,
-        )
+        _report(f'invocation {invocation_id}  (bbapi {{target,"target log",artifact,invocation}} {invocation_id})')
     sys.exit(result.returncode)
 
 
