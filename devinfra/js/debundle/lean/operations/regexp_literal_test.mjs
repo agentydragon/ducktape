@@ -19,6 +19,10 @@ for (const [input, pattern, replacement] of [
   ["not here", /absent/g, "$$"],
   ["", /absent/, "x"],
   ["ab".repeat(512), /ab/g, "ab!"],
+  ["x".repeat(4092) + "MARK", /MARK/g, "tag:".repeat(128) + "$&"],
+  ["ab-ab", /ab/g, "x".repeat(512) + "$)"],
+  ["ab".repeat(2048), /ab/, "y".repeat(4096)],
+  ["mark".repeat(1024), /missing/g, "x".repeat(4096)],
 ]) {
   test("fixed replacement: " + pattern, () => {
     const expected = input.replace(pattern, replacement);
@@ -47,8 +51,13 @@ test("unsupported patterns and templates stop even on misses", () => {
     [/ab/, "$1"],
     [/ab/g, "$'"],
     [/absent/g, "$<name>"],
-    [/ab/, "x".repeat(257)],
-    [/ab/g, "x", "a".repeat(1025)],
+    [/ab/, "x".repeat(4097)],
+    [/ab/g, "x", "a".repeat(4097)],
+    // Repeated 129-unit prefix checks exceed the search allowance.
+    [new RegExp("a".repeat(128) + "b", "g"), "x", "a".repeat(4096)],
+    // A single expanded match, or all hits combined, can exceed 128 Ki units.
+    [new RegExp("a".repeat(128)), "$&".repeat(1025), "a".repeat(128)],
+    [/ab/g, "x".repeat(512), "ab".repeat(256) + "!"],
     [new RegExp("a".repeat(257))],
   ]) {
     const source =
