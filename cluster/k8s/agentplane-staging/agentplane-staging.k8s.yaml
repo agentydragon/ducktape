@@ -7415,6 +7415,7 @@ data:
           - packages
           - aiquota-read
           - finance-agent-agentplane
+          - health-insurance-finance-agent
           - plaid-postgres-read
           - github-agentydragon-agent
           - github-clone
@@ -13046,6 +13047,7 @@ data:
                   - packages
                   - aiquota-read
                   - finance-agent-agentplane
+                  - health-insurance-finance-agent
                   - plaid-postgres-read
                   - github-agentydragon-agent
                   - github-clone
@@ -20268,7 +20270,7 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: GitLab project token finance-agent-agentplane for fetching and pushing agentydragon/finance-agent, including direct pushes to main. Use HTTP Basic with username oauth2.
+    description: GitLab project token finance-agent-agentplane for fetching and pushing agentydragon/finance-agent. Use HTTP Basic with username oauth2.
     source:
       secretRef:
         key: password
@@ -20387,7 +20389,7 @@ metadata:
   namespace: agentplane-staging
 spec:
   forProvider:
-    description: GitLab project token finance-agent-haku for fetching and pushing agentydragon/finance-agent, including direct pushes to main. Use HTTP Basic with username oauth2.
+    description: GitLab project token finance-agent-haku for fetching and pushing agentydragon/finance-agent. Use HTTP Basic with username oauth2.
     source:
       secretRef:
         key: password
@@ -20426,6 +20428,126 @@ spec:
   referencePolicies:
     credentials:
       finance-agent-haku:
+        resolve: Always
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agentplane-staging-health-insurance-finance-agent-reader
+  namespace: gitlab
+rules:
+  - apiGroups:
+      - ""
+    resourceNames:
+      - health-insurance-finance-agent
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agentplane-staging-health-insurance-finance-agent-reader
+  namespace: gitlab
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agentplane-staging-health-insurance-finance-agent-reader
+subjects:
+  - apiGroup: ""
+    kind: ServiceAccount
+    name: external-creds-reader
+    namespace: agentplane-staging-egress-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: kubernetes-agentplane-staging-health-insurance-finance-agent-secret-store
+spec:
+  conditions:
+    - namespaces:
+        - agentplane-staging-egress-credentials
+  provider:
+    kubernetes:
+      auth:
+        serviceAccount:
+          name: external-creds-reader
+      remoteNamespace: gitlab
+      server:
+        caProvider:
+          key: ca.crt
+          name: kube-root-ca.crt
+          namespace: default
+          type: ConfigMap
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: health-insurance-finance-agent
+  namespace: agentplane-staging-egress-credentials
+spec:
+  data:
+    - remoteRef:
+        key: health-insurance-finance-agent
+        property: password
+      secretKey: password
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-agentplane-staging-health-insurance-finance-agent-secret-store
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Retain
+    name: health-insurance-finance-agent
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: EgressCredential
+metadata:
+  name: health-insurance-finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    description: GitLab project token health-insurance-finance-agent for reading agentydragon/health-insurance. Use HTTP Basic with username oauth2.
+    source:
+      secretRef:
+        key: password
+        name: health-insurance-finance-agent
+    targets:
+      - header: Authorization
+        method: basicPassword
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: health-insurance-finance-agent
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - credentialRef:
+          name: health-insurance-finance-agent
+        hosts:
+          - gitlab.allegedly.works
+        methods:
+          - GET
+        paths:
+          - /agentydragon/health-insurance.git/info/refs
+          - /agentydragon/health-insurance.git/gitlab-lfs/objects/**
+        type: egress
+      - credentialRef:
+          name: health-insurance-finance-agent
+        hosts:
+          - gitlab.allegedly.works
+        methods:
+          - POST
+        paths:
+          - /agentydragon/health-insurance.git/git-upload-pack
+          - /agentydragon/health-insurance.git/info/lfs/objects/batch
+        type: egress
+  referencePolicies:
+    credentials:
+      health-insurance-finance-agent:
         resolve: Always
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1

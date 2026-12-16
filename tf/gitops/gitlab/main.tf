@@ -165,6 +165,52 @@ resource "kubernetes_secret_v1" "thrive" {
   }
 }
 
+resource "gitlab_project" "health_insurance" {
+  # checkov:skip=CKV_GLB_1:Required approvals are Premium. This private records repository has no MR workflow.
+  # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Insurance records are intentionally private.
+  # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium.
+  name                            = "health-insurance"
+  description                     = "Health insurance explanations of benefits, reimbursements, and checks."
+  namespace_id                    = gitlab_user.agentydragon.namespace_id
+  visibility_level                = "private"
+  initialize_with_readme          = true
+  lfs_enabled                     = true
+  repository_access_level         = "private"
+  merge_requests_access_level     = "disabled"
+  builds_access_level             = "disabled"
+  container_registry_access_level = "disabled"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "gitlab_project_access_token" "health_insurance_finance" {
+  project      = gitlab_project.health_insurance.id
+  name         = "health-insurance-finance-agent"
+  access_level = "reporter"
+  scopes       = ["read_repository"]
+
+  rotation_configuration = {
+    expiration_days    = 90
+    rotate_before_days = 14
+  }
+}
+
+# Agentplane's egress proxy copies only this token; the finance agent sees a placeholder.
+resource "kubernetes_secret_v1" "health_insurance_finance" {
+  metadata {
+    name      = "health-insurance-finance-agent"
+    namespace = "gitlab"
+  }
+
+  data = {
+    username = "oauth2"
+    password = gitlab_project_access_token.health_insurance_finance.token
+    repo_url = gitlab_project.health_insurance.http_url_to_repo
+  }
+}
+
 # Forgejo remains authoritative until the history and consumers move together.
 resource "gitlab_project" "finance_agent" {
   # checkov:skip=CKV_GLB_1:Required approvals are Premium. Agentplane and Haku push directly to protected main.
@@ -535,11 +581,12 @@ resource "gitlab_instance_service_account" "haku" {
 # schedules, while Terraform keeps project settings and deletion.
 locals {
   haku_memberships = {
-    haku-state    = { project = gitlab_project.haku_state.id, role = "maintainer" }
-    finance-agent = { project = gitlab_project.finance_agent.id, role = "developer" }
-    ledger        = { project = gitlab_project.ledger_and_cpap["ledger"].id, role = "reporter" }
-    cpap-data     = { project = gitlab_project.ledger_and_cpap["cpap-data"].id, role = "reporter" }
-    thrive-scrape = { project = gitlab_project.thrive_scrape.id, role = "reporter" }
+    haku-state       = { project = gitlab_project.haku_state.id, role = "maintainer" }
+    finance-agent    = { project = gitlab_project.finance_agent.id, role = "developer" }
+    health-insurance = { project = gitlab_project.health_insurance.id, role = "reporter" }
+    ledger           = { project = gitlab_project.ledger_and_cpap["ledger"].id, role = "reporter" }
+    cpap-data        = { project = gitlab_project.ledger_and_cpap["cpap-data"].id, role = "reporter" }
+    thrive-scrape    = { project = gitlab_project.thrive_scrape.id, role = "reporter" }
   }
 }
 

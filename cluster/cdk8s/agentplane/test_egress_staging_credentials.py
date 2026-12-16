@@ -31,6 +31,7 @@ def credentials(scratch_app_factory: Callable[[], App]) -> list[dict[str, Any]]:
     [
         ("finance-agent-agentplane", "gitlab", "finance-agent-agentplane", "password"),
         ("finance-agent-haku", "gitlab", "finance-agent-haku", "password"),
+        ("health-insurance-finance-agent", "gitlab", "health-insurance-finance-agent", "password"),
         ("haku-gitlab", "gitlab", "haku-gitlab", "token"),
         ("agentplane-postgres-read", "agentplane-staging", "postgres-agentplane-reader", "password"),
         ("plaid-postgres-read", "plaid-mcp", "plaid-mcp-db-readonly", "password"),
@@ -98,6 +99,18 @@ def test_private_archive_token_scope_and_redirect(credentials: list[dict[str, An
             "paths": ["/agentydragon/gaffer-private/legacy.tar.gz/*"],
         },
     ]
+
+
+def test_health_insurance_reader_can_fetch_git_and_lfs_but_not_push(credentials: list[dict[str, Any]]) -> None:
+    name = "health-insurance-finance-agent"
+    rules = find_resource(credentials, "PolicySet", name)["spec"]["forProvider"]["rules"]
+    repo = "/agentydragon/health-insurance.git"
+    assert {method: set(rule["paths"]) for rule in rules for method in rule["methods"]} == {
+        "GET": {f"{repo}/info/refs", f"{repo}/gitlab-lfs/objects/**"},
+        "POST": {f"{repo}/git-upload-pack", f"{repo}/info/lfs/objects/batch"},
+    }
+    assert all(rule["hosts"] == ["gitlab.allegedly.works"] for rule in rules)
+    assert all(rule["credentialRef"] == {"name": name} for rule in rules)
 
 
 def test_ducktape_contributor_is_fenced_to_the_repository_and_agent_branches(
