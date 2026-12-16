@@ -32,6 +32,11 @@ NAME = "environment-firecracker"
 BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset"
 LAUNCHER_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher:unset"
 GATEWAY = "192.0.2.1"
+# Settings fields the Sandbox controller sets in the launcher Pod's environment
+# (agentplane/environments/internal/controller/firecracker.go); the rendered file leaves them out.
+POD_ENVIRONMENT_FIELDS = frozenset(
+    {"pod_uid", "sandbox_uid", "vcpu_count", "memory_mib", "boot_image", "runner_image", "workspace_kind"}
+)
 
 
 class EnvironmentFirecrackerTemplate(Construct):
@@ -90,12 +95,12 @@ class EnvironmentFirecrackerTemplate(Construct):
             "launcher-settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-launcher", namespace=namespace),
             path="/run/agentplane/firecracker/config.json",
-            # The Pod environment supplies the identity, sizing and image fields.
             content=json_config(
                 config_pb2.Config(
                     relay_port=sandbox_pod.SIDECAR_LISTEN_PORT,
                     platform_route_ports=[PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
-                )
+                ),
+                waive_required=POD_ENVIRONMENT_FIELDS,
             ),
         )
         wiring = launcher_settings.pod_wiring(volume_name="firecracker-settings", env="FIRECRACKER_CONFIG_FILE")

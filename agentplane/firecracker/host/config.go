@@ -1,7 +1,6 @@
 package host
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -12,61 +11,34 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-type WorkspaceKind string
-
 const (
-	WorkspaceKindRawDiskImage    WorkspaceKind = "RawDiskImage"
-	WorkspaceKindBlockFilesystem WorkspaceKind = "BlockFilesystem"
+	WorkspaceKindRawDiskImage    = "RawDiskImage"
+	WorkspaceKindBlockFilesystem = "BlockFilesystem"
 )
 
-// Config is the launcher's runtime settings: config.proto merged with the Pod environment.
-type Config struct {
-	PodUID             string
-	SandboxUID         string
-	VCPUCount          int
-	MemoryMiB          int
-	BootImage          string
-	RunnerImage        string
-	BootDirectory      string
-	RunnerDirectory    string
-	WorkspaceKind      WorkspaceKind
-	StateSizeMiB       int
-	WorkspaceSizeMiB   int
-	RelayPort          int
-	PlatformRoutePorts []int
+// LoadConfig reads the launcher's YAML or JSON settings, applies the Pod-owned identity, sizing and image
+// environment overrides, then validates the merged settings against config.proto.
+func LoadConfig(path string) (*firecrackerconfig.Config, error) {
+	settings := &firecrackerconfig.Config{}
+	if err := protosettings.Decode(path, settings); err != nil {
+		return nil, fmt.Errorf("decode launcher configuration: %w", err)
+	}
+	if err := applyConfigEnvironment(settings); err != nil {
+		return nil, err
+	}
+	if err := protosettings.Validate(settings); err != nil {
+		return nil, err
+	}
+	return settings, nil
 }
 
-// LoadConfig reads the launcher's YAML or JSON settings, applies the Pod-owned identity, sizing and image
-// environment overrides, then checks the merged settings.
-func LoadConfig(path string) (Config, error) {
-	var settings firecrackerconfig.Config
-	if err := protosettings.Decode(path, &settings); err != nil {
-		return Config{}, fmt.Errorf("decode launcher configuration: %w", err)
-	}
-	if err := applyConfigEnvironment(&settings); err != nil {
-		return Config{}, err
-	}
-	if err := protosettings.Validate(&settings); err != nil {
-		return Config{}, err
-	}
-	// The file is a fragment, so config.proto can't require what the environment usually supplies.
-	if settings.PodUid == nil || settings.SandboxUid == nil || settings.VcpuCount == nil || settings.MemoryMib == nil ||
-		settings.BootImage == nil || settings.RunnerImage == nil || settings.WorkspaceKind == nil {
-		return Config{}, errors.New("launcher configuration needs Pod and Sandbox UIDs, VCPU count, memory, images and workspace kind")
-	}
-	ports := make([]int, 0, len(settings.GetPlatformRoutePorts()))
-	for _, port := range settings.GetPlatformRoutePorts() {
+// platformRoutePorts is the configured platform route ports in the network setup's type.
+func platformRoutePorts(c *firecrackerconfig.Config) []int {
+	ports := make([]int, 0, len(c.GetPlatformRoutePorts()))
+	for _, port := range c.GetPlatformRoutePorts() {
 		ports = append(ports, int(port))
 	}
-	return Config{
-		PodUID: settings.GetPodUid(), SandboxUID: settings.GetSandboxUid(),
-		VCPUCount: int(settings.GetVcpuCount()), MemoryMiB: int(settings.GetMemoryMib()),
-		BootImage: settings.GetBootImage(), RunnerImage: settings.GetRunnerImage(),
-		BootDirectory: settings.GetBootDirectory(), RunnerDirectory: settings.GetRunnerDirectory(),
-		WorkspaceKind: WorkspaceKind(settings.GetWorkspaceKind()),
-		StateSizeMiB:  int(settings.GetStateSizeMib()), WorkspaceSizeMiB: int(settings.GetWorkspaceSizeMib()),
-		RelayPort: int(settings.GetRelayPort()), PlatformRoutePorts: ports,
-	}, nil
+	return ports
 }
 
 func applyConfigEnvironment(settings *firecrackerconfig.Config) error {

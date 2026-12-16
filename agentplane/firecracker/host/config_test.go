@@ -62,11 +62,11 @@ func TestLoadConfigDefaultsAndEnvironmentOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.PodUID != "pod-from-env" || config.SandboxUID != "sandbox-from-file" || config.VCPUCount != 4 ||
-		config.WorkspaceKind != WorkspaceKindBlockFilesystem || config.BootDirectory != "/images/boot" ||
-		config.RunnerDirectory != "/images/runner" || config.StateSizeMiB != 2048 || config.WorkspaceSizeMiB != 8192 ||
-		config.RelayPort != 3128 || len(config.PlatformRoutePorts) != 0 {
-		t.Fatalf("unexpected loaded config: %+v", config)
+	if config.GetPodUid() != "pod-from-env" || config.GetSandboxUid() != "sandbox-from-file" || config.GetVcpuCount() != 4 ||
+		config.GetWorkspaceKind() != WorkspaceKindBlockFilesystem || config.GetBootDirectory() != "/images/boot" ||
+		config.GetRunnerDirectory() != "/images/runner" || config.GetStateSizeMib() != 2048 ||
+		config.GetWorkspaceSizeMib() != 8192 || config.GetRelayPort() != 3128 || len(config.GetPlatformRoutePorts()) != 0 {
+		t.Fatalf("unexpected loaded config: %v", config)
 	}
 }
 
@@ -102,7 +102,7 @@ func TestLoadConfigAcceptsAdditiveYAMLSettings(t *testing.T) {
 	clearConfigEnvironment(t)
 	yaml := strings.TrimSuffix(validConfigJSON, "}") + `, "future_setting": {"nested": null}}` + "\n# YAML comment\n"
 	config, err := LoadConfig(writeConfig(t, yaml))
-	if err != nil || config.MemoryMiB != 512 {
-		t.Fatalf("YAML launcher settings = %+v, %v", config, err)
+	if err != nil || config.GetMemoryMib() != 512 {
+		t.Fatalf("YAML launcher settings = %v, %v", config, err)
 	}
 }

@@ -22,7 +22,7 @@ type identitySource interface {
 
 // startIdentities follows Identities through PolicyService; stop ends it.
 func startIdentities(ctx context.Context, c config) (identitySource, func(), error) {
-	cache, stop, err := identitycache.Start(ctx, c.PolicyService, identitycache.StandardGrace)
+	cache, stop, err := identitycache.Start(ctx, c.policyService(), identitycache.StandardGrace)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -36,15 +36,15 @@ func secondsDuration(seconds float64) time.Duration {
 // startClaims returns the Claimer the settings select: one over its own connection to PolicyService, authenticated by
 // the edge's SVID (the server derives the `connection` claim kind from it), or ClaimsOff.
 func startClaims(c config) (*connections.Claimer, func(), error) {
-	if !c.IdentityClaims.enabled() {
+	if !c.identityClaimsEnabled() {
 		return connections.ClaimsOff(), func() {}, nil
 	}
-	connection, err := c.PolicyService.Dial()
+	connection, err := c.policyService().Dial()
 	if err != nil {
 		return nil, nil, fmt.Errorf("dial PolicyService for Identity claims: %w", err)
 	}
 	claims := identityclaims.NewClient(policypb.NewPolicyServiceClient(connection))
-	return connections.NewClaimer(claims, secondsDuration(c.IdentityClaims.CallTimeoutSeconds)), func() { _ = connection.Close() }, nil
+	return connections.NewClaimer(claims, secondsDuration(c.settings.GetIdentityClaims().GetCallTimeoutSeconds())), func() { _ = connection.Close() }, nil
 }
 
 // cachedIdentities is the PolicyService-backed view; a stale view lists nothing and is not ready.
