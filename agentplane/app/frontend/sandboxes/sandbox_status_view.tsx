@@ -10,7 +10,10 @@ import {
   EnvironmentPhase,
 } from "../../../environments/v1/environment_service_pb";
 
+import type { HeadlampSettings } from "../../app_service_pb";
 import { displayableError } from "../transport/client";
+import { HeadlampLink } from "./headlamp_link";
+import { headlampUrls } from "./headlamp_links";
 import { SandboxResources } from "./resources";
 import { type EnvironmentRef, getRuntimeDiagnostics } from "./client";
 import { harnessLabel } from "../sessions/model_catalog";
@@ -242,12 +245,15 @@ function Detail({ label, help, children }: { label: string; help?: string; child
 /** The Sandbox as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
+  headlamp,
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
+  headlamp: HeadlampSettings | null;
   onError: (message: string | null) => void;
 }): JSX.Element {
   const pod = sandbox.kubernetesDiagnostics?.pod;
+  const headlampTargets = headlamp ? headlampUrls(headlamp, sandbox) : null;
   const createdAt = sandbox.observedState?.createdAt;
   const startedAt = rawString(pod?.status?.startTime);
   return (
@@ -284,6 +290,18 @@ function SandboxDetails({
                 )}
                 {rawString(pod.status?.qosClass) ? ` · QoS ${rawString(pod.status?.qosClass)}` : ""}
               </Text>
+              {headlampTargets && (
+                <Group gap={4} mt={2}>
+                  {headlampTargets.virtualMachine && (
+                    <HeadlampLink url={headlampTargets.virtualMachine} object="VirtualMachine" />
+                  )}
+                  {headlampTargets.virtualMachineInstance && (
+                    <HeadlampLink url={headlampTargets.virtualMachineInstance} object="VirtualMachineInstance" />
+                  )}
+                  <HeadlampLink url={headlampTargets.pod} object="Pod" />
+                  {headlampTargets.node && <HeadlampLink url={headlampTargets.node} object="Node" />}
+                </Group>
+              )}
             </>
           ) : (
             "None"
@@ -588,10 +606,12 @@ function EnvironmentRuntimeDiagnostics({
 /** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. */
 export function StatusView({
   sandbox,
+  headlamp,
   active,
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
+  headlamp: HeadlampSettings | null;
   active: boolean;
   onError: (message: string | null) => void;
 }): JSX.Element {
@@ -606,7 +626,7 @@ export function StatusView({
       ) : (
         <>
           {active && <SandboxResources target={sandbox} active={active} />}
-          <SandboxDetails sandbox={sandbox} onError={onError} />
+          <SandboxDetails sandbox={sandbox} headlamp={headlamp} onError={onError} />
           <KubernetesStatus sandbox={sandbox} />
         </>
       )}

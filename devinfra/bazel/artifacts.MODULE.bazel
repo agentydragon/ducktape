@@ -780,6 +780,16 @@ http_file(
     urls = ["https://fonts.gstatic.com/s/i/productlogos/calendar_2020q4/v11/192px.svg"],
 )
 
+# Headlamp's own icon mark, pinned to the release tag of the Helm chart cluster/cdk8s/headlamp.py
+# installs. Agentplane's Sandbox page embeds it (as a build-time-generated data URI; see
+# agentplane/app/frontend/ui/BUILD.bazel) on links that open Headlamp. Bump the tag, with the chart.
+http_file(
+    name = "headlamp_icon_svg",
+    downloaded_file_path = "headlamp.svg",
+    sha256 = "b38c906874ff58da665aa04abb62bb36a1ef14f8a28edd3e3bc4cdd125e6e681",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/headlamp/v0.46.0/frontend/src/resources/icon-light.svg"],
+)
+
 # FreeCAD 1.2.dev from conda.
 # Lockfile generated with pixi (not bazel run lockfile.update — rules_conda's
 # lock_environments target has a Python version conflict with our 3.13 toolchain).

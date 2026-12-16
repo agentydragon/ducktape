@@ -647,6 +647,31 @@ function kubernetesItem(title: string): HTMLButtonElement {
   return found;
 }
 
+function headlampIcon(object: string): HTMLAnchorElement | null {
+  return container.querySelector<HTMLAnchorElement>(`a[aria-label="Open ${object} in Headlamp"]`);
+}
+
+it("puts Headlamp icons on the Pod row of the Status tab", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => Promise.resolve());
+  await act(async () => tab("Status").click());
+
+  expect(headlampIcon("Pod")?.href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
+  );
+  expect(headlampIcon("Node")?.href).toBe("https://headlamp.test.invalid/c/test-cluster/nodes/test-node");
+  expect(headlampIcon("VirtualMachine")).toBeNull();
+});
+
+it("shows no Headlamp icons on the Status tab when Headlamp is unconfigured", async () => {
+  headlampSettings = null;
+  await render(async () => Response.json([]));
+  await act(async () => Promise.resolve());
+  await act(async () => tab("Status").click());
+
+  expect(headlampIcon("Pod")).toBeNull();
+});
+
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
   readySandbox.kubernetesDiagnostics!.recordStatus = {
     conditions: [{ type: "Ready", status: "False", reason: "TestNotReady" }],

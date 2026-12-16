@@ -3211,6 +3211,7 @@ const visualHarness = {
       <div style={{ width, marginInline: "auto" }}>
         <StatusView
           sandbox={sandbox}
+          headlamp={null}
           active
           onError={(message) => {
             if (message) throw new Error(message);

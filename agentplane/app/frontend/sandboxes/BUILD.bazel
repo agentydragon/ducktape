@@ -109,6 +109,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        ":headlamp_link",
+        ":headlamp_links",
         ":idle_suspend",
         ":lifecycle",
         ":resources",
@@ -117,6 +119,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:model_catalog",
@@ -384,6 +387,18 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+ts_library(
+    name = "headlamp_link",
+    srcs = ["headlamp_link.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/ui:brand_icons",
     ],
 )
 

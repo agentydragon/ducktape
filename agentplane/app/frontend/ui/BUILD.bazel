@@ -26,14 +26,15 @@ ts_library(
     ],
 )
 
-# Gmail's and Google Calendar's official multicolor product icons (MODULE.bazel's `gmail_icon_svg` /
-# `google_calendar_icon_svg` http_files), turned into TS data-URI constants at build time: not
+# Gmail's, Google Calendar's and Headlamp's official icons (`gmail_icon_svg` / `google_calendar_icon_svg` /
+# `headlamp_icon_svg`, http_files in devinfra/bazel/artifacts.MODULE.bazel), turned into TS data-URI constants at build time: not
 # checked in as base64 source, and not a runtime fetch to google.com either.
 data_uri_module(
     name = "brand_icon_data",
     consts = {
         "GMAIL_ICON_DATA_URI": "@gmail_icon_svg//file",
         "GOOGLE_CALENDAR_ICON_DATA_URI": "@google_calendar_icon_svg//file",
+        "HEADLAMP_ICON_DATA_URI": "@headlamp_icon_svg//file",
     },
     tsconfig = "//agentplane/app/frontend:tsconfig",
 )
