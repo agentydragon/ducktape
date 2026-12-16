@@ -530,7 +530,7 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: 200Gi
+      storage: 400Gi
   storageClassName: piraeus-hdd-2
 ---
 apiVersion: batch/v1
@@ -593,7 +593,7 @@ spec:
               resources:
                 limits:
                   cpu: "2"
-                  memory: 4Gi
+                  memory: 8Gi
                 requests:
                   cpu: 500m
                   memory: 1Gi

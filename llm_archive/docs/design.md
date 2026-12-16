@@ -96,7 +96,7 @@ There is no S3 lifecycle rule. Deleting a day older than the live window require
 
 ### Storage: Piraeus PVC, not S3
 
-- **Where:** PVC `langfuse/langfuse-archive`, 200 Gi, `piraeus-hdd-2` (two replicas on HDD nodes). It holds the repository and `BORG_BASE_DIR`.
+- **Where:** PVC `langfuse/langfuse-archive`, 400 Gi, `piraeus-hdd-2` (two replicas on HDD nodes). It holds the repository and `BORG_BASE_DIR`.
 - **Why not S3:** Borg 1.x writes only to a filesystem or over SSH. Mounting S3 with FUSE suits Borg's segment writes badly.
 - **Why not the archived bucket:** keeping the archive off the bucket it shrinks also keeps it ~10× smaller than the data it replaces.
 - **Later:** atlas, once it joins the cluster.

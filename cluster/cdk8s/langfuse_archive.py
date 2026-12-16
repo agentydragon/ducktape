@@ -55,7 +55,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         spec=k8s.PersistentVolumeClaimSpec(
             access_modes=["ReadWriteOnce"],
             storage_class_name=piraeus_storage.HDD_REPLICATED,
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("200Gi")}),
+            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("400Gi")}),
         ),
     )
     settings = {
@@ -132,9 +132,10 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                                         k8s.VolumeMount(name="data", mount_path=str(_DATA)),
                                         k8s.VolumeMount(name="tmp", mount_path="/tmp"),
                                     ],
-                                    # Borg holds its chunk and repository indexes in memory.
+                                    # Borg holds its chunk index in memory, ~100 B per unique chunk: tens of
+                                    # millions of ~5 KiB chunks once the backlog is archived.
                                     resources=container_resources(
-                                        cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"
+                                        cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="8Gi"
                                     ),
                                     # The Aspect launcher materializes its runtime venv under runfiles at startup.
                                     security_context=k8s.SecurityContext(read_only_root_filesystem=False),
