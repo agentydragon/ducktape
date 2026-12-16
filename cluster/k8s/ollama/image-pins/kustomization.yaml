@@ -4,4 +4,4 @@ images:
   - name: git.allegedly.works/ducktape-ci/basalt
     newTag: devel-20261216022730-be3d532 # {"$imagepolicy": "flux-system:basalt:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi
-    newTag: devel-20261216022725-be3d532 # {"$imagepolicy": "flux-system:tabbyapi:tag"}
+    newTag: devel-20261216053325-ccafb59 # {"$imagepolicy": "flux-system:tabbyapi:tag"}
