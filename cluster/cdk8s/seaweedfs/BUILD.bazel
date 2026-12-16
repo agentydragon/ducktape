@@ -85,6 +85,7 @@ py_library(
         "s3-gateway-metrics-missing.promql",
         "s3-gateway-target-count-low.promql",
         "s3-request-errors-high.promql",
+        "sparse-replicas.promql",
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [

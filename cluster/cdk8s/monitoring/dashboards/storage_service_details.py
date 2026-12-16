@@ -41,6 +41,13 @@ _LOGICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_size_bytes{namespa
 
 _PHYSICAL_BUCKET_BYTES = 'max by (bucket) (SeaweedFS_s3_bucket_physical_size_bytes{namespace="seaweedfs",bucket!=""})'
 
+_SMALL_REPLICAS = "seaweedfs:small_volume_replicas:lower_bound"
+_SMALL_DESCRIPTION = (
+    "Minimum number of physical replicas under 1 MiB per named collection across all machines. "
+    "Each server can have at most one replica at or above 1 MiB per full MiB of reported data. "
+    "Large volumes can hide small ones. Tiny replicas may hold live data. The warning threshold is 36 for one hour."
+)
+
 _CLICKHOUSE_DESCRIPTION = (
     "MergeTree bytes reported by ClickHouse pods on the selected machine, including the existing system-table "
     "metric. This per-pod collector detail is separate from host filesystem and Piraeus pool use."
@@ -192,7 +199,29 @@ def build_dashboard() -> dashboard.Dashboard:
                 position=dashboard.GridPos(x=12, y=65),
             ),
             dashboard.RowPanel(
-                title="ClickHouse MergeTree detail", grid_pos=dashboard.GridPos(h=1, w=24, y=74), id_val=42
+                title="SeaweedFS sparse volumes · cluster-wide", grid_pos=dashboard.GridPos(h=1, w=24, y=74), id_val=43
+            ),
+            storage_panel(
+                21,
+                "Minimum replicas under 1 MiB by collection now",
+                f"sort_desc({_SMALL_REPLICAS})",
+                legend="{{collection}}",
+                description=_SMALL_DESCRIPTION,
+                position=dashboard.GridPos(y=75),
+                field=dashboard.FieldConfig(unit="short", decimals=0),
+                table_view=True,
+            ),
+            storage_panel(
+                22,
+                "Minimum replicas under 1 MiB over time · top 10 at range end",
+                f"{_SMALL_REPLICAS} and on (collection) topk(10, {_SMALL_REPLICAS} @ end())",
+                legend="{{collection}}",
+                description=_SMALL_DESCRIPTION,
+                position=dashboard.GridPos(x=12, y=75),
+                field=dashboard.FieldConfig(unit="short", decimals=0, min_val=0),
+            ),
+            dashboard.RowPanel(
+                title="ClickHouse MergeTree detail", grid_pos=dashboard.GridPos(h=1, w=24, y=84), id_val=42
             ),
             storage_panel(
                 16,
@@ -200,7 +229,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 f"sort_desc({_CLICKHOUSE_BYTES})",
                 legend="{{node}} {{pod}}",
                 description=_CLICKHOUSE_DESCRIPTION,
-                position=dashboard.GridPos(y=75),
+                position=dashboard.GridPos(y=85),
                 table_view=True,
             ),
             storage_panel(
@@ -209,7 +238,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 _CLICKHOUSE_BYTES,
                 legend="{{node}} {{pod}}",
                 description=_CLICKHOUSE_DESCRIPTION,
-                position=dashboard.GridPos(x=12, y=75),
+                position=dashboard.GridPos(x=12, y=85),
             ),
         ],
         templating=dashboard.DashboardDashboardTemplating(
