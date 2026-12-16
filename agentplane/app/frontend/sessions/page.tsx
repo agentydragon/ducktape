@@ -118,13 +118,19 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
   const notice = thread?.historical
     ? null
-    : !materializationUnconfirmed && !commandsRequireReadySandbox && sandbox && inventoryFresh && !sandboxReady(sandbox)
-      ? "Execution Sandbox is unavailable. Central sampling controls remain available."
-      : thread &&
-        environment.snapshot &&
-        (target?.uid
-          ? sandboxNotice(sandbox, inventoryFresh)
-          : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
+    : thread?.session?.status?.detached
+      ? "Session detached. The previous Environment was deleted. You can still read the conversation."
+      : !materializationUnconfirmed &&
+          !commandsRequireReadySandbox &&
+          sandbox &&
+          inventoryFresh &&
+          !sandboxReady(sandbox)
+        ? "Execution Sandbox is unavailable. Central sampling controls remain available."
+        : thread &&
+          environment.snapshot &&
+          (target?.uid
+            ? sandboxNotice(sandbox, inventoryFresh)
+            : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
   const suspended = sandboxSuspended(sandbox);
   const composerPlaceholder = !commandsRequireReadySandbox
     ? DEFAULT_COMPOSER_PLACEHOLDER
