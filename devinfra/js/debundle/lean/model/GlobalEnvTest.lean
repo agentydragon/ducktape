@@ -1,7 +1,8 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.Web.Window.Bindings
+import ModelMachineExpr
 
 public section
 
@@ -14,7 +15,7 @@ private def env : Env :=
   ⟨[], .undef, none⟩
 
 private def call : Call World.probe :=
-  callFn 30
+  Machine.call true 30
 
 private def showVal : Val → String
   | .str s => toString s
@@ -71,7 +72,7 @@ private def scenario : M World.probe (List String) := do
   let stale ← resolveGlobal env global "accessor"
   let _ ← deleteGlobal "accessor" stale
   let l ← outcome (writeGlobal call "accessor" stale (.str "late") *> pure .undef)
-  let original ← evalExpr 10 env (.obj [])
+  let original ← ModelTest.runValue 10 env (.obj [])
   createData globalObject (.str "service") original
   let saved ← read "service"
   let replace ← makeFunc env (.mk (.fixed "replace") .normal false []
@@ -82,7 +83,7 @@ private def scenario : M World.probe (List String) := do
   let setter ← makeFunc env (.mk (.fixed "set") .method false ["value"]
     [.expr (.assign (.member .this (.str "service")) (.var "value")), .throw (.str "changed")])
   defineOwn globalObject (.str "install") { set := some setter, configurable := some true }
-  let next ← evalExpr 10 env (.obj [])
+  let next ← ModelTest.runValue 10 env (.obj [])
   let completion ← attempt (write "install" next)
   let after ← read "service"
   -- Assignment shadows an inherited property on the global object. Deleting
