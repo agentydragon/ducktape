@@ -294,7 +294,8 @@ test("two legal declarations of one spelling cannot pin the first ordinal", asyn
 
 test("a stale pin cannot fall back to the equal-valued replacement at its old ordinal", async () => {
   const result = await run("stale", "const c = 7, b = 7; export const result = c + b;");
-  rejected(result, /left: members\[0\] binding .a. has no source place/);
+  rejected(result, /main::left: members\[0\] found no match for exact binding `a`/);
+  assert.match(result.verdict.reason, /selector\.binding\.name.*source_matches/);
   assert.equal(result.verdict.moves, undefined);
 });
 
