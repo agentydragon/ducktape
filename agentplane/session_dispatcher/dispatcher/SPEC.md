@@ -211,16 +211,16 @@ PolicyService, keyed by Session ID, so PolicyService refuses to delete that Iden
 required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
 PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
 
-- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
-  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
-  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
-  `store.ListOpenSessionClaims` must exclude the Session.
+- **Open.** Live placements hold claims. A detached Session that retains input keeps its claim
+  until closed or archived. Closing a detached Session is irreversible. Older deletions do not
+  regain claims. Roll out this claim reader to all replicas before enabling retained input;
+  an older sync would release a detached Session's claim.
 - **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
   recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
   registers the same claim again, which is idempotent.
-- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+- **Release.** After `EndSandbox` commits, release only the claims no longer needed. A failed release is logged and
   left to the sync.
 - **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
