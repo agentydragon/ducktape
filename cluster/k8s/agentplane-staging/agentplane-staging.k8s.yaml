@@ -9842,11 +9842,11 @@ spec:
                 name: env-runtime
             resources:
               limits:
-                cpu: "2"
-                memory: 4Gi
+                cpu: "1"
+                memory: 2Gi
               requests:
-                cpu: 500m
-                memory: 1Gi
+                cpu: 50m
+                memory: 256Mi
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -9945,9 +9945,10 @@ spec:
             resources:
               limits:
                 cpu: "2"
-                memory: 4Gi
+                memory: 8Gi
               requests:
                 cpu: 250m
+                ephemeral-storage: 2Gi
                 memory: 1Gi
             securityContext:
               allowPrivilegeEscalation: false
@@ -10060,11 +10061,14 @@ spec:
           - configMap:
               name: environment-tools-config
             name: environment-runtime-config
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 5Gi
             name: home
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 20Gi
             name: tmp
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 1Gi
             name: codex-executor
           - name: buildbuddy-api-key
             secret:
@@ -10076,7 +10080,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 5Gi
         storageClassName: piraeus-hdd-local
       layout:
         type: DirectoryTree
@@ -10087,7 +10091,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 50Gi
         storageClassName: piraeus-hdd-local
         volumeMode: Filesystem
       layout:
@@ -10528,7 +10532,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 5Gi
         storageClassName: piraeus-ssd-local
         volumeMode: Filesystem
       layout:
@@ -10605,7 +10609,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 50Gi
         storageClassName: piraeus-ssd-local
         volumeMode: Block
       layout:
@@ -10982,7 +10986,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 50Gi
         storageClassName: piraeus-ssd-local
         volumeMode: Filesystem
       layout:
@@ -15441,11 +15445,11 @@ spec:
                 name: env-runtime
             resources:
               limits:
-                cpu: "2"
-                memory: 4Gi
+                cpu: "1"
+                memory: 2Gi
               requests:
-                cpu: 500m
-                memory: 1Gi
+                cpu: 50m
+                memory: 256Mi
             securityContext:
               allowPrivilegeEscalation: false
               capabilities:
@@ -15544,9 +15548,10 @@ spec:
             resources:
               limits:
                 cpu: "2"
-                memory: 4Gi
+                memory: 8Gi
               requests:
                 cpu: 250m
+                ephemeral-storage: 2Gi
                 memory: 1Gi
             securityContext:
               allowPrivilegeEscalation: false
@@ -15659,11 +15664,14 @@ spec:
           - configMap:
               name: environment-tools-ssd-config
             name: environment-runtime-config
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 5Gi
             name: home
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 20Gi
             name: tmp
-          - emptyDir: {}
+          - emptyDir:
+              sizeLimit: 1Gi
             name: codex-executor
           - name: buildbuddy-api-key
             secret:
@@ -15675,7 +15683,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 5Gi
         storageClassName: piraeus-ssd-local
       layout:
         type: DirectoryTree
@@ -15686,7 +15694,7 @@ spec:
           - ReadWriteOnce
         resources:
           requests:
-            storage: 10Gi
+            storage: 50Gi
         storageClassName: piraeus-ssd-local
         volumeMode: Filesystem
       layout:
