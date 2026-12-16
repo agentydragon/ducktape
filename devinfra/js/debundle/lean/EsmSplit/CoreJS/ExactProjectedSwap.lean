@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -656,9 +657,8 @@ private def checkSwap (ready : State World.probe) (before after : List LinkedUni
     Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
       runUnits n after (linkState w display ready))) := do
   let index ← (before.zip after).findIdx? fun (u, v) => u.id != v.id
-  let pre := before.take index
-  match rest : before.drop index with
-  | (i, .decl kindX x e, envX) :: (j, .decl kindY y f, envY) :: tail =>
+  match ExchangeScript.position? before index with
+  | some ⟨pre, (i, .decl kindX x e, envX), (j, .decl kindY y f, envY), tail, split⟩ =>
     let a ← checkClosed e
     let b ← checkClosed f
     match hx : envX.vars.lookup x, hy : envY.vars.lookup y with
@@ -670,11 +670,9 @@ private def checkSwap (ready : State World.probe) (before after : List LinkedUni
           (pre ++ (j, .decl kindY y f, envY) :: (i, .decl kindX x e, envX) :: tail) after
         return ⟨by
           intro w display fuel
-          have split := List.take_append_drop index before
-          rw [rest] at split
           have wx : kindX = .var → Writable (linkState w display ready) cx := writableX
           have wy : kindY = .var → Writable (linkState w display ready) cy := writableY
-          rw [← split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
+          rw [split, commute a b hx hy distinct i j fuel pre tail wx wy, runUnits_same fuel same]⟩
       else none
     | _, _ => none
   | _ => none
@@ -689,19 +687,7 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
   let ⟨swap⟩ ← checkSwap ready left right
   return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
 
-/-- Insertion into the requested order. Each inversion contributes exactly
-one adjacent exchange. Positions refer to the schedule after prior exchanges. -/
-def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List Nat)
-  | [] => if remaining.isEmpty then some [] else none
-  | id :: ids => do
-    let width ← remaining.findIdx? (· == id)
-    let more ← exchanges (remaining.erase id) (start + 1) ids
-    return ((List.range width).reverse.map (start + ·)) ++ more
-
-/-- Plan once on the active units. The indices are only a proposal:
-each consumer proves its own swaps and checks the resulting target. -/
-def scriptFor (before after : List LinkedUnit) : Option (List Nat) :=
-  exchanges (before.map (·.id)) 0 (after.map (·.id))
+export ExchangeScript (exchanges scriptFor)
 
 /-- Why a schedule was refused, and the units it names. -/
 structure ExchangeRefusal where
@@ -1415,17 +1401,8 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
 /-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
 The result supplies no proof about the requested schedule. -/
 def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
-    Option (Nat × Array (Nat × Nat)) := do
-  let mut current := before.toArray
-  let mut failures := #[]
-  for index in script do
-    let a ← current[index]?
-    let b ← current[index + 1]?
-    let pre := (current.extract 0 index).toList
-    if (checkExchange ready pre a b).isNone then
-      failures := failures.push (a.id, b.id)
-    current := (current.set! index b).set! (index + 1) a
-  return (script.length, failures)
+    Option (Nat × Array (Nat × Nat)) :=
+  ExchangeScript.diagnoseWith (fun pre a b => (checkExchange ready pre a b).isSome) before script
 
 /-- Each step and the full schedule use the same class of admitted worlds. -/
 abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=
@@ -1452,9 +1429,8 @@ private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World
         intro w hw display n
         exact (grouped.runs w display n).trans (more w hw display n)⟩⟩
     | none => do
-      match restEq : units.drop index with
-      | a :: b :: tail =>
-        let pre := units.take index
+      match ExchangeScript.position? units index with
+      | some ⟨pre, a, b, tail, cut⟩ =>
         match extra ready pre a b <|> liftRule P checkExchange ready pre a b with
         | some ⟨step⟩ => do
           let next := pre ++ b :: a :: tail
@@ -1462,10 +1438,7 @@ private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World
           return ⟨out, steps + 1, ⟨by
             intro w hw display n
             refine Eq.trans ?_ (more w hw display n)
-            have h := List.take_append_drop index units
-            -- Expose the common suffix so the checked prefix equality rewrites the bind.
-            rw [restEq] at h
-            have split : units = (pre ++ [a, b]) ++ tail := by simpa [pre] using h.symm
+            have split : units = (pre ++ [a, b]) ++ tail := by simpa using cut
             have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
             rw [split, moved]
             rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
