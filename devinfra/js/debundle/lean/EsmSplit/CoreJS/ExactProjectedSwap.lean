@@ -492,12 +492,12 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
     (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
   let indices := first :: rest
-  let (_, .decl .var _ .undef, _) :: following := units.drop first | none
-  let count := callRun true first indices following
-  if countEnough : 2 ≤ count then
-    let pre := units.take first
-    match dropEq : units.drop first with
-    | pivot :: afterPivot => do
+  match dropEq : units.drop first with
+  | pivot :: afterPivot => do
+    let (_, .decl .var _ .undef, _) := pivot | none
+    let count := callRun true first indices afterPivot
+    if countEnough : 2 ≤ count then
+      let pre := units.take first
       let calls := afterPivot.take count
       if callsLength : calls.length = count then
         let suffix := afterPivot.drop count
@@ -523,8 +523,8 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
             exact groupRuns w display fuel
         }
       else none
-    | [] => none
-  else none
+    else none
+  | [] => none
 
 private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
     (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
@@ -1350,16 +1350,13 @@ def checkAliasPair (ready : State World.probe) (pre : List LinkedUnit) (a b : Li
         (fun _ equal => equal ▸ disjoint.2.1) (fun _ equal => equal ▸ disjoint.2.2.1)⟩
   else none
 
-/-- A computed record may cross a literal write if the suppliers give
-the same projected keys on both sides. The independent-unit check still
-requires disjoint regions, writable targets and completion or exhaustion. -/
-private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+/-- Project both orders and check that the same two independent units
+remain in opposite order after a common projected prefix. -/
+private def checkProjectedIndep (pivots : Std.HashSet Nat) (ready : State World.probe)
+    (pre : List LinkedUnit) (a b : LinkedUnit) :
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  let .decl _ _ value := a.stmt | none
-  let .decl _ _ (.obj ps) := b.stmt | none
-  guard (value.isLiteral && ps.any fun | .init (.var _) _ => true | _ => false)
-  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [a, b])
-  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {b.id} ready (pre ++ [b, a])
+  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact pivots ready (pre ++ [a, b])
+  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact pivots ready (pre ++ [b, a])
   let start := left.take pre.length
   let [x, y] := left.drop pre.length | none
   let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
@@ -1369,6 +1366,16 @@ private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) 
     intro w display n
     rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
       runUnits_same n after]⟩
+
+/-- A computed record may cross a literal write if the suppliers give
+the same projected keys on both sides. The independent-unit check still
+requires disjoint regions, writable targets and completion or exhaustion. -/
+private def checkKeyedWrite (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+  let .decl _ _ value := a.stmt | none
+  let .decl _ _ (.obj ps) := b.stmt | none
+  guard (value.isLiteral && ps.any fun | .init (.var _) _ => true | _ => false)
+  checkProjectedIndep {b.id} ready pre a b
 
 /-- The exact projection pass preserves the outer form of these initializers.
 Skip the scalar fallback when it cannot produce a closed primitive. -/
@@ -1388,17 +1395,7 @@ private def checkMemberArrays (ready : State World.probe) (pre : List LinkedUnit
   let .decl .const _ (.arr ys) := b.stmt | none
   guard ((xs.all Expr.isLiteral && ys.any PrefixProjection.memberRead) ||
          (ys.all Expr.isLiteral && xs.any PrefixProjection.memberRead))
-  let ⟨left, ⟨source⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [a, b])
-  let ⟨right, ⟨candidate⟩⟩ := PrefixProjection.prepareExact {} ready (pre ++ [b, a])
-  let start := left.take pre.length
-  let [x, y] := left.drop pre.length | none
-  let ⟨before⟩ ← sameUnits? left (start ++ [x, y])
-  let ⟨after⟩ ← sameUnits? (start ++ [y, x]) right
-  let ⟨swap⟩ ← checkIndepSwap ready start x y
-  return ⟨by
-    intro w display n
-    rw [source w display n, candidate w display n, runUnits_same n before, swap w display n,
-      runUnits_same n after]⟩
+  checkProjectedIndep {} ready pre a b
 
 /-- A client rule must prove the entire exchange, including its current
 prefix, for every world, display and fuel. -/
