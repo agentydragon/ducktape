@@ -589,7 +589,8 @@ executable_test(
     src = "InheritedNativeApplyTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
     ],
 )
@@ -897,7 +898,8 @@ test_runner(
     src = "GlobalEnvTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",
     ],
 )
