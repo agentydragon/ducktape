@@ -30,6 +30,25 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 
 ### Modeling an ECMAScript algorithm
 
+Start with the operation that explains the example. Use the spec's names
+for its inputs, records and internal slots. Share the operation and prove
+its laws over those inputs. A built-in name can select an initial binding
+or intrinsic implementation. After lookup, dispatch on the resolved value
+and receiver. A special case needs a specific rule from the standard or
+host contract. Check it through an alias and check a different value
+under the original name.
+
+For example, in `Math.max(1, (Math = other, 4))`, evaluate the reference
+and perform [GetValue](https://tc39.es/ecma262/#sec-getvalue) once.
+[EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) uses the function
+already obtained and the original receiver. Evaluating the arguments can
+redirect the _next_ lookup. If an argument throws, its writes persist and
+the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
+also obtains the constructor before evaluating arguments. This ordering
+applies to user functions too. Compare the [evaluator](EsmSplit/CoreJS/Eval.lean)
+and the [machine's](EsmSplit/CoreJS/Machine.lean) saved call frames with
+the [standalone controls](operations/standalone_builtins_test.mjs).
+
 Document a semantic shortcut beside the Lean definition that implements it.
 
 - **Algorithm.** Name the ECMA-262 abstract operation, internal method, or syntax-directed algorithm and link its stable section anchor. Use the specification's name when the Lean operation has the same contract.
