@@ -166,8 +166,6 @@ spec:
         - -maintenanceMBps=50
       limits:
         memory: 1536Mi
-      livenessProbe:
-        initialDelaySeconds: 2700
       maxVolumeCounts: 2000
       metricsPort: 9325
       minFreeSpacePercent: 10
@@ -177,6 +175,8 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -217,6 +217,8 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -257,6 +259,8 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -295,6 +299,8 @@ spec:
         kubernetes.io/hostname: ovh-ns1001419
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -334,6 +340,8 @@ spec:
         storage.allegedly.works/piraeus-ready: "true"
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -373,6 +381,8 @@ spec:
         storage.allegedly.works/piraeus-ready: "true"
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
