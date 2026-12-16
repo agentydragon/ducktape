@@ -26,7 +26,9 @@ private def scenario : M World.probe (List Val) := do
   let input := Val.str "cat catapult cat"
   let method ← getProp (callFn 80) input (.str "replace")
   let constructed ← callFn 80 method input [regexp, .str "x"]
-  pure [label.1, label.2, names.1, constructed]
+  let deleted ← replaceWith "\\b(cat|dog)\\b" "gi" "cat,dog!CAT" ""
+  let first ← replaceWith "\\bcat\\b" "" "cat.cat" "🐾"
+  pure [label.1, label.2, names.1, constructed, deleted.1, first.1]
 
 private def literalClass : M World.probe (Val × Val) :=
   replaceWith "[a|_\\[\\]]" "g" "🙂a|b_[Q]" "-"
