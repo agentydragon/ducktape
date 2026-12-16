@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.UnitAgreement
 
 @[expose] public section
 
@@ -45,53 +46,6 @@ theorem forM_congr {f g : α → M W PUnit} :
     exact
       M.bind_congr (h a (List.mem_cons_self ..)) fun _ =>
         forM_congr l fun b hb => h b (List.mem_cons_of_mem _ hb)
-
-theorem filterMap_congr {f g : α → Option β} :
-    ∀ (l : List α), (∀ a ∈ l, f a = g a) → l.filterMap f = l.filterMap g
-  | [], _ => rfl
-  | a :: l, h => by
-    rw [List.filterMap_cons, List.filterMap_cons, h a (List.mem_cons_self ..),
-      filterMap_congr l fun b hb => h b (List.mem_cons_of_mem _ hb)]
-
-/-! ## Scopes that agree on some names -/
-
-/-- The environments share a receiver and home object and resolve each name of `N` to the same binding. -/
-structure Agree (N : List Name) (env env' : Env) : Prop where
-  this : env.this = env'.this
-  home : env.home = env'.home
-  vars : ∀ x ∈ N, env.vars.lookup x = env'.vars.lookup x
-
-theorem Agree.mono {N N' : List Name} {env env' : Env} (h : Agree N env env')
-    (sub : ∀ x ∈ N', x ∈ N) : Agree N' env env' :=
-  ⟨h.this, h.home, fun x hx => h.vars x (sub x hx)⟩
-
-/-- A new innermost frame, the same in both scopes: they then also agree on the names of the frame. -/
-theorem Agree.push {N N' : List Name} {env env' : Env} (h : Agree N env env')
-    (frame : List (Name × Addr)) (sub : ∀ x ∈ N', x ∈ N ∨ x ∈ frame.map (·.1)) :
-    Agree N' { env with vars := frame ++ env.vars } { env' with vars := frame ++ env'.vars } := by
-  refine ⟨h.this, h.home, fun x hx => ?_⟩
-  simp only [List.lookup_append]
-  cases hf : frame.lookup x with
-  | some a => rfl
-  | none =>
-    rcases sub x hx with hN | hframe
-    · simp [h.vars x hN]
-    · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hframe
-      have := List.lookup_eq_none_iff.1 hf p hp
-      simp at this
-
-theorem Agree.withThis {N : List Name} {env env' : Env} (h : Agree N env env') (v : Val) :
-    Agree N { env with this := v } { env' with this := v } :=
-  ⟨rfl, h.home, h.vars⟩
-
-theorem Agree.withHome {N : List Name} {env env' : Env} (h : Agree N env env')
-    (home : Option Addr) : Agree N { env with home } { env' with home } :=
-  ⟨h.this, rfl, h.vars⟩
-
-theorem capture_agree {N : List Name} {env env' : Env} (h : Agree N env env') :
-    env.capture N = env'.capture N := by
-  unfold Env.capture
-  rw [h.this, h.home, filterMap_congr _ fun x hx => by rw [h.vars x (List.mem_eraseDups.1 hx)]]
 
 theorem readVar_agree {env env' : Env} {x : Name} (h : env.vars.lookup x = env'.vars.lookup x) :
     (readVar env x : M W Val) = readVar env' x := by

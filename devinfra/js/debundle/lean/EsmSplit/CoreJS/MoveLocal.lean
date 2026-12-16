@@ -791,18 +791,6 @@ theorem bind_of_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State
       _
   rw [h]
 
-theorem inRegion_ok_state {α : Type} {id : Nat} {m : M W α} {s s' : State W} {f : α}
-    (h : inRegion id m s = .ok f s') :
-    ∃ u, m { s with region := id + 1 } = .ok f u ∧ s' = { u with region := 0 } := by
-  unfold inRegion at h
-  obtain ⟨_, t0, h0, h⟩ := bind_ok h
-  cases h0
-  obtain ⟨f', t1, h1, h⟩ := bind_ok h
-  obtain ⟨_, t2, h2, h⟩ := bind_ok h
-  cases h2
-  cases h
-  exact ⟨t1, h1, rfl⟩
-
 theorem inRegion_of {α : Type} {id : Nat} {m : M W α} {s u : State W} {f : α}
     (h : m { s with region := id + 1 } = .ok f u) :
     inRegion id m s = .ok f { u with region := 0 } := by
