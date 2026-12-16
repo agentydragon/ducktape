@@ -130,6 +130,13 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     ):
         await expect(row).to_be_visible()
     await expect(dispatcher_cancelled).to_have_count(0)
+    # Provider status joins onto the accepted watch; the provider has not picked up the pending one.
+    provider_access = page.get_by_text(
+        "Shared GitHub access · repository 201 · installation 12: GitHub App access unavailable (HTTP 403)", exact=False
+    )
+    await expect(provider_access).to_be_visible()
+    await expect(page.get_by_text("Provider has not picked this up yet")).to_have_count(1)
+    await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
 
     await page.get_by_role("combobox", name="Show subscriptions").click()
     await page.get_by_role("option", name="All", exact=True).click()
@@ -137,6 +144,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await dispatcher_cancelled.scroll_into_view_if_needed()
     await expect(dispatcher_cancelled).to_be_in_viewport()
     await expect(dispatcher_accepted).to_be_in_viewport()
+    await expect(provider_access).to_be_in_viewport()
     await view.capture(name="notification_dispatcher_subscriptions_all")
     await expect(page.get_by_text("owner/repo · pull request 1 · rate limited")).to_be_visible()
     await expect(page.get_by_text("owner/repo · pull request 2 · access denied")).to_be_visible()
