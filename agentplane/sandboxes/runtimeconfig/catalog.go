@@ -2,7 +2,14 @@
 // the app and existing-environment discovery.
 package runtimeconfig
 
-import "strings"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
+	"google.golang.org/protobuf/types/known/structpb"
+)
 
 type Provenance string
 
@@ -42,7 +49,46 @@ type TemplateRuntimeConfig struct {
 
 // Catalog is emitted by deployment config and read by the app and discovery
 // service; it is not loaded from the app database.
+//
+// CLEANUP(added 2026-12-16): Drop the struct tags and NormalizeHarnessNames once the app decodes its settings file
+// through a config.proto (agentplane/protosettings); CatalogFromConfig is then the only source.
 type Catalog struct {
 	Models    ModelCatalog                     `mapstructure:"models" json:"models"`
 	Templates map[string]TemplateRuntimeConfig `mapstructure:"templates" json:"templates"`
+}
+
+// CatalogFromConfig is the runtime form of a `runtime_catalog` settings block; absent is the empty catalog. It checks
+// the harness lists, which protovalidate-py cannot (it has no ListValue-to-list conversion): each names models.
+func CatalogFromConfig(settings *catalogconfig.Catalog) (Catalog, error) {
+	if settings == nil {
+		return Catalog{}, nil
+	}
+	catalog := Catalog{Models: ModelCatalog{Harnesses: map[string][]string{}}, Templates: map[string]TemplateRuntimeConfig{}}
+	for _, option := range settings.GetModels().GetModels() {
+		catalog.Models.Models = append(catalog.Models.Models, ModelOption{
+			Model: option.GetModel(), DisplayName: option.GetDisplayName(), ReasoningEfforts: option.GetReasoningEfforts(),
+			DefaultReasoningEffort: option.DefaultReasoningEffort,
+		})
+	}
+	for harness, list := range settings.GetModels().GetHarnesses() {
+		models := []string{}
+		for _, value := range list.GetValues() {
+			model, ok := value.GetKind().(*structpb.Value_StringValue)
+			if !ok {
+				return Catalog{}, fmt.Errorf("runtime_catalog harness %s lists a non-string model", harness)
+			}
+			if !slices.ContainsFunc(catalog.Models.Models, func(option ModelOption) bool { return option.Model == model.StringValue }) {
+				return Catalog{}, fmt.Errorf("runtime_catalog harness %s references unknown model %q", harness, model.StringValue)
+			}
+			models = append(models, model.StringValue)
+		}
+		catalog.Models.Harnesses[harness] = models
+	}
+	for name, template := range settings.GetTemplates() {
+		catalog.Templates[name] = TemplateRuntimeConfig{
+			WorkspaceRoot: template.GetWorkspaceRoot(), WorkspaceProvenance: Provenance(template.GetWorkspaceProvenance()),
+			WorkspaceRootEnforced: template.GetWorkspaceRootEnforced(), CreatesMissingCWD: template.GetCreatesMissingCwd(),
+		}
+	}
+	return catalog, nil
 }

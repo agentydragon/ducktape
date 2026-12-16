@@ -147,6 +147,16 @@ func listenerFiles(settings *listenerconfig.Listener) peertls.Config {
 	}
 }
 
+// ServerCredentialsWithServices is Config.ServerCredentialsWithServices for a settings block protovalidate has checked
+// against listener.proto.
+func ServerCredentialsWithServices(settings *listenerconfig.Listener, localURI string) (credentials.TransportCredentials, error) {
+	config, err := TLSConfigWithServices(settings, localURI)
+	if err != nil {
+		return nil, err
+	}
+	return peertls.ServerCredentials(config)
+}
+
 func serverTLSConfig(files peertls.Config, localURI string, publicRPCs, serviceClients bool) (*tls.Config, error) {
 	if serviceClients {
 		return files.WorkloadServerTLSConfigWithServices(localURI, publicRPCs)

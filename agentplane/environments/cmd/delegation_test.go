@@ -23,9 +23,9 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EnvironmentService.ServiceDelegation == nil || len(c.EnvironmentService.ServiceDelegation.Actors) != 1 ||
-		c.EnvironmentService.ServiceDelegation.Actors[0].SPIFFEID != peertls.ActionsURI {
-		t.Fatalf("EnvironmentService service delegation = %+v", c.EnvironmentService.ServiceDelegation)
+	delegation := c.settings.GetEnvironmentService().GetServiceDelegation()
+	if actors := delegation.GetActors(); len(actors) != 1 || actors[0].GetSpiffeId() != peertls.ActionsURI {
+		t.Fatalf("EnvironmentService service delegation = %v", delegation)
 	}
 
 	for name, settings := range map[string]string{

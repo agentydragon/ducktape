@@ -11614,7 +11614,6 @@ data:
             cert_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.crt
             key_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.key
             ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        readers: []
         session_callers:
           - spiffe://agentplane/sessions
         controller_callers:
@@ -11770,6 +11769,26 @@ data:
                 - high
               default_reasoning_effort: high
           harnesses:
+            HARNESS_CENTRAL_SAMPLER:
+              - chatgpt-sub/oai-responses/gpt-6.2-astra
+              - chatgpt-sub/oai-responses/gpt-6-luna
+              - chatgpt-sub/oai-responses/gpt-6.2-sol
+              - chatgpt-sub/oai-responses/gpt-6.1-terra
+              - chatgpt-sub/oai-responses/gpt-6.3-astra
+              - openai/oai-responses/gpt-6.2-astra
+              - openai/oai-responses/gpt-6.2-sol
+              - openai/oai-responses/gpt-6.1-terra
+              - openai/oai-responses/gpt-6-luna
+              - antigravity/ant-messages/claude-opus-4-6-thinking
+              - antigravity/ant-messages/claude-sonnet-4-6
+              - antigravity/ant-messages/gemini-3-flash
+              - antigravity/ant-messages/gemini-3.5-flash-lite
+              - antigravity/ant-messages/gemini-3.8-flash-high
+              - anthropic-api/ant-messages/claude-opus-5-5
+              - anthropic-api/ant-messages/claude-sonnet-5-5
+              - anthropic-api/ant-messages/claude-haiku-5-5
+              - anthropic-api/ant-messages/claude-fable-5-2
+              - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
             HARNESS_CLAUDE:
               - antigravity/ant-messages/claude-opus-4-6-thinking
               - antigravity/ant-messages/claude-sonnet-4-6
@@ -11791,27 +11810,12 @@ data:
               - antigravity/ant-messages/gemini-3-flash
               - antigravity/ant-messages/gemini-3.5-flash-lite
               - antigravity/ant-messages/gemini-3.8-flash-high
-            HARNESS_CENTRAL_SAMPLER:
-              - chatgpt-sub/oai-responses/gpt-6.2-astra
-              - chatgpt-sub/oai-responses/gpt-6-luna
-              - chatgpt-sub/oai-responses/gpt-6.2-sol
-              - chatgpt-sub/oai-responses/gpt-6.1-terra
-              - chatgpt-sub/oai-responses/gpt-6.3-astra
-              - openai/oai-responses/gpt-6.2-astra
-              - openai/oai-responses/gpt-6.2-sol
-              - openai/oai-responses/gpt-6.1-terra
-              - openai/oai-responses/gpt-6-luna
-              - antigravity/ant-messages/claude-opus-4-6-thinking
-              - antigravity/ant-messages/claude-sonnet-4-6
-              - antigravity/ant-messages/gemini-3-flash
-              - antigravity/ant-messages/gemini-3.5-flash-lite
-              - antigravity/ant-messages/gemini-3.8-flash-high
-              - anthropic-api/ant-messages/claude-opus-5-5
-              - anthropic-api/ant-messages/claude-sonnet-5-5
-              - anthropic-api/ant-messages/claude-haiku-5-5
-              - anthropic-api/ant-messages/claude-fable-5-2
-              - basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m
         templates:
+          environment-firecracker:
+            workspace_root: /state/workspaces
+            workspace_provenance: DEPLOYMENT_CONFIG
+            workspace_root_enforced: true
+            creates_missing_cwd: true
           environment-tools:
             workspace_root: /state/workspaces
             workspace_provenance: DEPLOYMENT_CONFIG
@@ -11823,11 +11827,6 @@ data:
             workspace_root_enforced: false
             creates_missing_cwd: true
           environment-vm:
-            workspace_root: /state/workspaces
-            workspace_provenance: DEPLOYMENT_CONFIG
-            workspace_root_enforced: true
-            creates_missing_cwd: true
-          environment-firecracker:
             workspace_root: /state/workspaces
             workspace_provenance: DEPLOYMENT_CONFIG
             workspace_root_enforced: true

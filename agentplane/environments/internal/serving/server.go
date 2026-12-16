@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -20,6 +21,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -28,6 +30,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -40,7 +44,7 @@ import (
 )
 
 type Server struct {
-	config       Config
+	settings     *environmentsconfig.EnvironmentService
 	server       *grpc.Server
 	watches      *reader.Watches
 	policyHealth *watchhealth.Health
@@ -53,13 +57,14 @@ type Server struct {
 	serving bool
 }
 
-// New validates local credentials before the manager starts. All API reads used by RPCs bypass
+// New validates settings and local credentials before the manager starts. All API reads used by RPCs bypass
 // the manager's leader-scoped caches, including watch streams and authorization conflict retries.
 // Every Identity reader resolves Identities from the PolicyService view identities, which the caller runs.
 // records holds the Sandbox records and the templates, and must be listening.
 func New(
-	c Config, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, policy policypb.PolicyServiceClient,
-	identities *identitycache.Cache, claims *sandboxclaims.Owner, inspector requester.Inspector, records *recordstore.Store,
+	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
+	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner,
+	inspector requester.Inspector, records *recordstore.Store,
 ) (*Server, error) {
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
@@ -67,10 +72,17 @@ func New(
 	if records == nil {
 		return nil, errors.New("EnvironmentService needs the Sandbox record store")
 	}
-	if err := c.Validate(); err != nil {
+	if err := protosettings.Validate(settings); err != nil {
 		return nil, err
 	}
-	credentials, err := c.RPC.ServerCredentialsWithServices(peertls.SandboxControllerURI)
+	if err := Validate(settings); err != nil {
+		return nil, err
+	}
+	catalog, err := runtimeconfig.CatalogFromConfig(settings.GetRuntimeCatalog())
+	if err != nil {
+		return nil, err
+	}
+	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.SandboxControllerURI)
 	if err != nil {
 		return nil, fmt.Errorf("EnvironmentService listener TLS: %w", err)
 	}
@@ -84,7 +96,7 @@ func New(
 	}
 	policyHealth := watchhealth.New()
 	watches := reader.NewWatches(policyHealth)
-	policyWatches, err := reader.WatchPolicy(watches, policy, c.PolicyNamespace, identities)
+	policyWatches, err := reader.WatchPolicy(watches, policy, settings.GetPolicyNamespace(), identities)
 	if err != nil {
 		return nil, err
 	}
@@ -98,51 +110,53 @@ func New(
 			}
 			return nil
 		},
-		WakeServiceCallers:     c.WakeServiceCallers,
-		OperatorServiceCallers: c.ServiceOperators,
+		WakeServiceCallers:     settings.GetWakeServiceCallers(),
+		OperatorServiceCallers: settings.GetServiceOperators(),
 		Records:                recordstore.Records{Objects: objects, Store: records},
 	})
 	if err != nil {
 		return nil, err
 	}
 	var proxy *runtimeProxy
-	if c.RuntimeProxy != nil {
-		proxy, err = newRuntimeProxy(*c.RuntimeProxy, namespace, apiConfig, scheme, identities, records)
+	if settings.RuntimeProxy != nil {
+		proxy, err = newRuntimeProxy(settings.GetRuntimeProxy(), namespace, apiConfig, scheme, identities, records)
 		if err != nil {
 			return nil, fmt.Errorf("Runtime proxy: %w", err)
 		}
 	}
 	serviceOptions := environmentservice.Options{
 		Claims: claims, Records: records, WorkloadInspector: inspector,
-		ServiceReaders: sets.New(c.ServiceReaders...), ServiceManagers: sets.New(c.ServiceManagers...),
-		ServiceLaunchers: sets.New(c.ServiceLaunchers...), WakeExecutors: sets.New(c.WakeExecutors...),
-		IndependentVolumeDefaults: c.IndependentVolumeDefaults,
-		TemplateWriters:           sets.New(c.TemplateWriters...),
+		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
+		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
+		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
+		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
+		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
+		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server
 		serviceOptions.GuestResources = proxy.server
 	}
-	if c.ResourceMetrics != nil {
-		serviceOptions.ResourceMetrics = resourcemetrics.New(*c.ResourceMetrics)
+	if settings.ResourceMetrics != nil {
+		serviceOptions.ResourceMetrics = resourcemetrics.New(settings.GetResourceMetrics())
 	}
-	service, err := environmentservice.New(namespace, objects, identities, c.RuntimeCatalog, manager, serviceOptions)
+	service, err := environmentservice.New(namespace, objects, identities, catalog, manager, serviceOptions)
 	if err != nil {
 		return nil, err
 	}
 	methods, err := environmentservice.Callers{
-		Readers:         c.ServiceReaders,
-		Managers:        c.ServiceManagers,
-		Launchers:       c.ServiceLaunchers,
-		Operators:       c.ServiceOperators,
-		WakeExecutors:   c.WakeExecutors,
-		TemplateWriters: c.TemplateWriters,
+		Readers:         settings.GetServiceReaders(),
+		Managers:        settings.GetServiceManagers(),
+		Launchers:       settings.GetServiceLaunchers(),
+		Operators:       settings.GetServiceOperators(),
+		WakeExecutors:   settings.GetWakeExecutors(),
+		TemplateWriters: settings.GetTemplateWriters(),
 	}.Methods(svids)
 	if err != nil {
 		return nil, err
 	}
-	if d := c.ServiceDelegation; d != nil {
-		methods, err = methods.WithServiceDelegation(d.Methods, d.Actors, identities)
+	if d := settings.GetServiceDelegation(); d != nil {
+		methods, err = methods.WithServiceDelegation(d.GetMethods(), auth.ServiceDelegatorsFromConfig(d), identities)
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +182,7 @@ func New(
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	return &Server{
-		config: c, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
+		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
 	}, nil
 }
 
@@ -194,7 +208,7 @@ func (s *Server) Check(*http.Request) error {
 }
 
 func (s *Server) Start(ctx context.Context) error {
-	listener, err := netlistener.Open(s.config.RPC.ListenAddress)
+	listener, err := netlistener.Open(s.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("EnvironmentService listen: %w", err)
 	}

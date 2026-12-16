@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	"google.golang.org/grpc/codes"
@@ -42,9 +43,22 @@ type ServiceDelegator struct {
 }
 
 // ServiceDelegationConfig scopes certificate actors to methods selected by the receiving service.
+//
+// CLEANUP(added 2026-12-16): Delete ServiceDelegationConfig and ServiceDelegator's struct tags once every service
+// decodes its settings file through agentplane/protosettings (schema: agentplane/identity/auth/delegation.proto);
+// ServiceDelegatorsFromConfig is then the only source.
 type ServiceDelegationConfig struct {
 	Actors  []ServiceDelegator `mapstructure:"actors"`
 	Methods []string           `mapstructure:"methods"`
+}
+
+// ServiceDelegatorsFromConfig is the runtime form of a `service_delegation` settings block's actors.
+func ServiceDelegatorsFromConfig(settings *delegationconfig.ServiceDelegation) []ServiceDelegator {
+	actors := make([]ServiceDelegator, 0, len(settings.GetActors()))
+	for _, actor := range settings.GetActors() {
+		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId(), ConnectionProvenance: actor.GetConnectionProvenance()})
+	}
+	return actors
 }
 
 func (c ServiceDelegationConfig) Validate() error {

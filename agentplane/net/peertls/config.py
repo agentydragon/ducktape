@@ -80,6 +80,15 @@ class TLS(BaseModel):
             raise ValueError("cert_file, key_file, and ca_file are all required without workload_api_socket")
         return self
 
+    def config(self) -> config_pb2.TLS:
+        return config_pb2.TLS(
+            cert_file=self.cert_file,
+            key_file=self.key_file,
+            ca_file=self.ca_file,
+            client_ca_file=self.client_ca_file,
+            workload_api_socket=self.workload_api_socket,
+        )
+
 
 class MTLS(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -87,11 +96,17 @@ class MTLS(BaseModel):
     mode: Literal["mtls"] = "mtls"
     tls: TLS
 
+    def config(self) -> config_pb2.Security:
+        return config_pb2.Security(mode=self.mode, tls=self.tls.config())
+
 
 class Insecure(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     mode: Literal["insecure"] = "insecure"
+
+    def config(self) -> config_pb2.Security:
+        return config_pb2.Security(mode=self.mode)
 
 
 Security = Annotated[MTLS | Insecure, Field(discriminator="mode")]

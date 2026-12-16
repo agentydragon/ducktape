@@ -10,18 +10,21 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -58,15 +61,15 @@ func run() error {
 	}
 	namespace := os.Getenv("ENVIRONMENTS_TEST_NAMESPACE")
 	callers := split(os.Getenv("ENVIRONMENTS_TEST_CALLERS"))
-	var runtimeProxy *serving.RuntimeProxyConfig
+	var runtimeProxy *environmentsconfig.RuntimeProxy
 	if certFile := os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT"); certFile != "" {
-		runtimeProxy = &serving.RuntimeProxyConfig{
-			RunnerSecurity: peertls.Security{
-				Mode: peertls.MutualTLS,
-				TLS: &peertls.Config{
-					CertFile: certFile,
-					KeyFile:  os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY"),
-					CAFile:   os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CA"),
+		runtimeProxy = &environmentsconfig.RuntimeProxy{
+			RunnerSecurity: &peertlsconfig.Security{
+				Mode: proto.String("mtls"),
+				Tls: &peertlsconfig.TLS{
+					CertFile: proto.String(certFile),
+					KeyFile:  proto.String(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY")),
+					CaFile:   proto.String(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CA")),
 				},
 			},
 			Readers:           split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_READERS")),
@@ -101,19 +104,21 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	var delegation *auth.ServiceDelegationConfig
+	var delegation *delegationconfig.ServiceDelegation
 	if os.Getenv("ENVIRONMENTS_TEST_ACTIONS_DELEGATION") == "1" {
-		delegation = &auth.ServiceDelegationConfig{
-			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
+		delegation = &delegationconfig.ServiceDelegation{
+			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{"/agentplane.environments.v1.EnvironmentService/GetEnvironment"},
 		}
 	}
-	server, err := serving.New(serving.Config{
-		PolicyNamespace: namespace,
-		RPC: listener.Config{
-			ListenAddress: os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS"),
-			TLS:           &listener.TLS{CertFile: os.Getenv("ENVIRONMENTS_TEST_CERT"), KeyFile: os.Getenv("ENVIRONMENTS_TEST_KEY")},
-			Auth:          []*listener.SPIFFEAuth{{CAFile: os.Getenv("ENVIRONMENTS_TEST_CA")}},
+	server, err := serving.New(&environmentsconfig.EnvironmentService{
+		PolicyNamespace: proto.String(namespace),
+		Rpc: &listenerconfig.Listener{
+			ListenAddress: proto.String(os.Getenv("ENVIRONMENTS_TEST_LISTEN_ADDRESS")),
+			Tls: &listenerconfig.TLS{
+				CertFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CERT")), KeyFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_KEY")),
+			},
+			Auth: []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CA"))}},
 		},
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),

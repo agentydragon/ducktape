@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -26,10 +27,12 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -48,6 +51,7 @@ import (
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -173,25 +177,17 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
 	runtimeProxyCertificate := ca.Issue(t, peertls.RuntimeProxyURI)
-	c := Config{
-		RPC: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth: []*listener.SPIFFEAuth{
-				{CAFile: ca.RootFile},
-			},
-		},
-		PolicyNamespace:  servingTestNamespace,
+	c := &environmentsconfig.EnvironmentService{
+		Rpc:              rpcListener(serverCertificate, ca.RootFile),
+		PolicyNamespace:  proto.String(servingTestNamespace),
 		ServiceReaders:   []string{peertls.CentralSamplerURI},
 		ServiceOperators: []string{peertls.ActionsURI},
-		ServiceDelegation: &auth.ServiceDelegationConfig{
-			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
+		ServiceDelegation: &delegationconfig.ServiceDelegation{
+			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 		},
-		RuntimeProxy: &RuntimeProxyConfig{
-			RunnerSecurity: peertls.Security{
-				Mode: peertls.MutualTLS, TLS: &runtimeProxyCertificate,
-			},
+		RuntimeProxy: &environmentsconfig.RuntimeProxy{
+			RunnerSecurity:    mutualTLS(runtimeProxyCertificate),
 			Readers:           []string{peertls.AppURI},
 			SessionCallers:    []string{peertls.SessionsURI},
 			ControllerCallers: []string{peertls.SandboxControllerURI},
@@ -557,13 +553,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
-	server, err := New(Config{
-		RPC: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-		},
-		PolicyNamespace: servingTestNamespace,
+	server, err := New(&environmentsconfig.EnvironmentService{
+		Rpc: rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows)
 	if err != nil {
 		t.Fatal(err)
@@ -906,11 +897,25 @@ func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.SandboxControllerURI, peertls.GatewayURI} {
 		t.Run(uri, func(t *testing.T) {
 			leaf := ca.Issue(t, uri)
-			c := RuntimeProxyConfig{RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &leaf}}
-			err := c.ValidateCredentials()
+			err := validateRuntimeProxyCredentials(peertls.SecurityFromConfig(mutualTLS(leaf)))
 			if (err == nil) != (uri == peertls.RuntimeProxyURI) {
 				t.Fatalf("Runtime proxy credentials %s: %v", uri, err)
 			}
 		})
 	}
+}
+
+// rpcListener serves the EnvironmentService RPC port on loopback with certificate's SVID, admitting SVIDs from root.
+func rpcListener(certificate peertls.Config, root string) *listenerconfig.Listener {
+	return &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(root)}},
+	}
+}
+
+func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
+	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+		CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile), CaFile: proto.String(certificate.CAFile),
+	}}
 }

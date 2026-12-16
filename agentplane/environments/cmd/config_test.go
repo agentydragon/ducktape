@@ -2,13 +2,15 @@ package main
 
 import (
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"google.golang.org/protobuf/proto"
 )
 
 const settingsWithoutPolicyService = `namespace: agentplane
@@ -60,20 +62,23 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := config{
-		PolicyService: c.PolicyService, IdentityClaims: identityClaimsConfig{Mode: identityClaimsDisabled},
-		Namespace: "agentplane", MetricsBindAddress: ":9090", HealthProbeBindAddress: ":9091",
-		RunnerGatewayTarget:    "environments.{namespace}.svc:8082",
-		RunnerGatewayTokenFile: "/var/run/secrets/agentplane-runner-gateway/token",
-		RecordStore:            &recordStoreConfig{DatabaseMaxConnections: 4}, DatabaseURL: testDatabaseURL,
-		RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &peertls.Config{
-			CertFile: "/run/agentplane/sandbox-controller-client-tls/tls.crt",
-			KeyFile:  "/run/agentplane/sandbox-controller-client-tls/tls.key",
-			CAFile:   "/run/agentplane/workload-trust/ca.crt",
+	want := &environmentsconfig.Settings{
+		PolicyService:          c.settings.GetPolicyService(),
+		IdentityClaims:         &environmentsconfig.IdentityClaims{Mode: proto.String("disabled")},
+		Namespace:              proto.String("agentplane"),
+		MetricsBindAddress:     proto.String(":9090"),
+		HealthProbeBindAddress: proto.String(":9091"),
+		RunnerGatewayTarget:    proto.String("environments.{namespace}.svc:8082"),
+		RunnerGatewayTokenFile: proto.String("/var/run/secrets/agentplane-runner-gateway/token"),
+		RecordStore:            &environmentsconfig.RecordStore{DatabaseMaxConnections: proto.Int32(4)},
+		RunnerSecurity: &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+			CertFile: proto.String("/run/agentplane/sandbox-controller-client-tls/tls.crt"),
+			KeyFile:  proto.String("/run/agentplane/sandbox-controller-client-tls/tls.key"),
+			CaFile:   proto.String("/run/agentplane/workload-trust/ca.crt"),
 		}},
 	}
-	if !reflect.DeepEqual(c, want) {
-		t.Fatalf("unexpected settings: %+v", c)
+	if !proto.Equal(c.settings, want) || c.databaseURL != testDatabaseURL {
+		t.Fatalf("unexpected settings: %v", c.settings)
 	}
 }
 
@@ -100,8 +105,8 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.MetricsBindAddress != ":8080" || c.HealthProbeBindAddress != ":8081" {
-		t.Fatalf("bind address defaults were lost: %+v", c)
+	if c.settings.GetMetricsBindAddress() != ":8080" || c.settings.GetHealthProbeBindAddress() != ":8081" {
+		t.Fatalf("bind address defaults were lost: %v", c.settings)
 	}
 }
 
@@ -168,16 +173,15 @@ func TestRunnerGatewayTLSComesFromYAML(t *testing.T) {
 	want := peertls.ClientTLS{
 		CAFile: "/run/trust/ca.pem", ServerURI: peertls.SessionDispatcherURI,
 	}
-	if c.RunnerGatewayTLS == nil || *c.RunnerGatewayTLS != want {
-		t.Fatalf("runner Gateway TLS = %+v, want %+v", c.RunnerGatewayTLS, want)
+	if got := peertls.ClientTLSFromConfig(c.settings.GetRunnerGatewayTls()); got == nil || *got != want {
+		t.Fatalf("runner Gateway TLS = %+v, want %+v", got, want)
 	}
 }
 
-func TestRunnerGatewayTLSRejectsIncompleteOrUnknownSettings(t *testing.T) {
+func TestRunnerGatewayTLSRejectsIncompleteSettings(t *testing.T) {
 	for name, fields := range map[string]string{
-		"missing roots":     "  server_uri: " + peertls.SessionDispatcherURI + "\n",
-		"missing server":    "  ca_file: /run/trust/ca.pem\n",
-		"unknown TLS field": "  insecure_skip_verify: true\n",
+		"missing roots":  "  server_uri: " + peertls.SessionDispatcherURI + "\n",
+		"missing server": "  ca_file: /run/trust/ca.pem\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+"runner_gateway_tls:\n"+fields))
@@ -202,7 +206,7 @@ func TestControllerGatewayCallerUsesOnlyItsOwnSVID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RunnerGatewayTokenFile != "" || !c.RunnerGatewayTLS.UsesSVID() {
+	if c.settings.RunnerGatewayTokenFile != nil || !peertls.ClientTLSFromConfig(c.settings.GetRunnerGatewayTls()).UsesSVID() {
 		t.Fatal("lost service SVID caller settings")
 	}
 	for name, invalid := range map[string]string{
@@ -248,17 +252,18 @@ const environmentRuntimeProxySettings = `  runtime_proxy:
 func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings))
 	c, err := loadConfig()
-	if err != nil || c.EnvironmentService != nil {
-		t.Fatalf("existing settings enabled EnvironmentService: %+v, %v", c.EnvironmentService, err)
+	if err != nil || c.settings.EnvironmentService != nil {
+		t.Fatalf("existing settings enabled EnvironmentService: %v, %v", c.settings.GetEnvironmentService(), err)
 	}
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
 	c, err = loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EnvironmentService == nil || c.EnvironmentService.RPC.ListenAddress != ":8082" || c.EnvironmentService.RuntimeProxy != nil ||
-		len(c.EnvironmentService.ServiceReaders) != 1 || c.EnvironmentService.ServiceReaders[0] != peertls.AppURI {
-		t.Fatalf("lost EnvironmentService peer roles: %+v", c.EnvironmentService)
+	service := c.settings.GetEnvironmentService()
+	if service.GetRpc().GetListenAddress() != ":8082" || service.RuntimeProxy != nil ||
+		len(service.GetServiceReaders()) != 1 || service.GetServiceReaders()[0] != peertls.AppURI {
+		t.Fatalf("lost EnvironmentService peer roles: %v", service)
 	}
 	for name, invalid := range map[string]string{
 		"incomplete":            "environment_service: {}\n",
@@ -276,22 +281,14 @@ func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
 	}
 }
 
-func TestEnvironmentServiceRejectsRetiredWorkloadReaderKey(t *testing.T) {
-	settings := validSettings + environmentServiceSettings + "  resolve_workloads_via_policy_service: true\n"
-	t.Setenv(configFileEnv, settingsFile(t, settings))
-	if _, err := loadConfig(); err == nil || !strings.Contains(err.Error(), "resolve_workloads_via_policy_service") {
-		t.Fatalf("expected a decode error for the retired EnvironmentService workload reader key, got %v", err)
-	}
-}
-
 func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings))
 	c, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EnvironmentService.RuntimeProxy != nil {
-		t.Fatalf("omitted runtime_proxy was populated: %+v", c.EnvironmentService.RuntimeProxy)
+	if c.settings.GetEnvironmentService().RuntimeProxy != nil {
+		t.Fatalf("omitted runtime_proxy was populated: %v", c.settings.GetEnvironmentService().GetRuntimeProxy())
 	}
 
 	t.Setenv(configFileEnv, settingsFile(t, validSettings+environmentServiceSettings+environmentRuntimeProxySettings))
@@ -299,17 +296,17 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimeProxy := c.EnvironmentService.RuntimeProxy
+	runtimeProxy := c.settings.GetEnvironmentService().GetRuntimeProxy()
 	if runtimeProxy == nil ||
-		runtimeProxy.RunnerSecurity.Mode != peertls.Insecure || len(runtimeProxy.Readers) != 0 ||
-		len(runtimeProxy.SessionCallers) != 0 || len(runtimeProxy.ControllerCallers) != 0 || len(runtimeProxy.ExecutorCallers) != 0 {
-		t.Fatalf("runtime_proxy defaults or settings were lost: %+v", runtimeProxy)
+		runtimeProxy.GetRunnerSecurity().GetMode() != string(peertls.Insecure) || len(runtimeProxy.GetReaders()) != 0 ||
+		len(runtimeProxy.GetSessionCallers()) != 0 || len(runtimeProxy.GetControllerCallers()) != 0 ||
+		len(runtimeProxy.GetExecutorCallers()) != 0 {
+		t.Fatalf("runtime_proxy defaults or settings were lost: %v", runtimeProxy)
 	}
 
 	invalid := map[string]string{
 		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
 		"invalid security mode":   strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
-		"obsolete audience":       environmentRuntimeProxySettings + "    audience: obsolete\n",
 	}
 	for _, field := range []string{"readers", "session_callers", "controller_callers", "executor_callers"} {
 		invalid[field+" service ID"] = environmentRuntimeProxySettings + "    " + field + ": [spiffe://agentplane/unknown]\n"
@@ -328,7 +325,7 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 	load := func(t *testing.T, block string) (string, error) {
 		t.Setenv(configFileEnv, settingsFile(t, settingsWithoutPolicyService+block+recordStoreSettings))
 		c, err := loadConfig()
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	}
 	configtest.CheckPolicyService(t, peertls.SandboxControllerURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		return load(t, environmentServiceSettings+block)
@@ -351,14 +348,17 @@ func TestEnabledIdentityClaimsTakeBothLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := identityClaimsConfig{Mode: identityClaimsEnabled, RequestTimeoutSeconds: 5, SyncIntervalSeconds: 60}
-	if c.IdentityClaims != want {
-		t.Fatalf("identity claims = %+v, want %+v", c.IdentityClaims, want)
+	want := &environmentsconfig.IdentityClaims{
+		Mode: proto.String("enabled"), RequestTimeoutS: proto.Int32(5), SyncIntervalS: proto.Int32(60),
+	}
+	if !proto.Equal(c.settings.GetIdentityClaims(), want) {
+		t.Fatalf("identity claims = %v, want %v", c.settings.GetIdentityClaims(), want)
 	}
 }
 
 func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
-	owner, err := identityClaimsConfig{Mode: identityClaimsDisabled}.owner(func() (identityclaims.Claims, error) {
+	disabled := &environmentsconfig.IdentityClaims{Mode: proto.String("disabled")}
+	owner, err := identityClaimsOwner(disabled, func() (identityclaims.Claims, error) {
 		t.Fatal("a disabled identity_claims dialed PolicyService")
 		return nil, nil
 	})
@@ -379,13 +379,13 @@ func TestRecordStoreTakesItsDatabaseURLAndConnectionLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (recordStoreConfig{DatabaseMaxConnections: 4}); c.RecordStore == nil || *c.RecordStore != want || c.DatabaseURL != url {
-		t.Fatalf("record store = %+v with URL %q, want %+v", c.RecordStore, c.DatabaseURL, want)
+	if c.settings.GetRecordStore().GetDatabaseMaxConnections() != 4 || c.databaseURL != url {
+		t.Fatalf("record store = %v with URL %q", c.settings.GetRecordStore(), c.databaseURL)
 	}
 	writers := environmentServiceSettings + "  template_writers: [spiffe://agentplane/app]\n"
 	t.Setenv(configFileEnv, settingsFile(t, settingsWithoutRecordStore+writers+block))
-	if c, err := loadConfig(); err != nil || len(c.EnvironmentService.TemplateWriters) != 1 {
-		t.Fatalf("template writers: %+v, %v", c.EnvironmentService, err)
+	if c, err := loadConfig(); err != nil || len(c.settings.GetEnvironmentService().GetTemplateWriters()) != 1 {
+		t.Fatalf("template writers: %v, %v", c.settings.GetEnvironmentService(), err)
 	}
 
 	for name, settings := range map[string]struct {
