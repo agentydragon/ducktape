@@ -32,18 +32,13 @@ private def expect (values : List Expr) (expected : Float) : IO Unit := do
     .throw (.binary .add (.var "sum") (.num 100))]
   expectResult p expected
 
--- A reader closes over both the loop index and a body-local binding.
--- The var variant shares the final index, but still has fresh body cells.
-private def readers (kind : DeclKind) : Stmt :=
-  let read := Expr.func (.mk (.fixed "") .normal false [] [
-    .ret (.binary .add (.var "i") (.var "local"))])
-  .loop [.decl kind "i" (.num 0)] (.binary .lt (.var "i") (.num 2))
-    (.assignOp (.var "i") .add (.num 1)) (.block [
-      .decl .let_ "local" (.binary .add (.var "i") (.num 10)),
-      .expr (.assign (.member (.var "readers") (.var "i")) read)]) false
+private def saveReader (value : Expr) : Stmt :=
+  let read := Expr.func (.mk (.fixed "") .normal false [] [.ret value])
+  .expr (.assign (.member (.var "readers") (.var "i")) read)
 
-private def captures (kind : DeclKind) (first second outer : Float) : IO Unit := do
-  let stmt := readers kind
+private def captures (body : List Stmt) (kind : DeclKind) (first second outer : Float) : IO Unit := do
+  let stmt := Stmt.loop [.decl kind "i" (.num 0)] (.binary .lt (.var "i") (.num 2))
+    (.assignOp (.var "i") .add (.num 1)) (.block body) false
   unless supported stmt do throw (IO.userError "rejected scoped loop")
   let start := [Stmt.decl .var "i" (.num 7), .decl .const "readers" (.arr []), stmt]
   let read := fun index => Expr.call (.get (.var "readers") (.num index)) []
@@ -80,8 +75,15 @@ private def retainedLoop : IO Unit := do
 
 public def main : IO Unit := do
   retainedLoop
-  captures .let_ 10 12 7
-  captures .var 12 13 2
+  -- Body-local cells are fresh even when the loop index is shared.
+  let locals := [Stmt.decl .let_ "local" (.binary .add (.var "i") (.num 10)),
+    saveReader (.binary .add (.var "i") (.var "local"))]
+  captures locals .let_ 10 12 7
+  captures locals .var 12 13 2
+  -- Continue skips the throw but still copies the let cell before the update.
+  let skip := [saveReader (.var "i"), .cont, .throw (.num 99)]
+  captures skip .let_ 0 1 7
+  captures skip .var 2 2 2
   -- The initializer's closure keeps the original cell even on turn one.
   let initial := Expr.func (.mk (.fixed "") .normal false [] [.ret (.var "i")])
   let first := Stmt.loop [.decl .let_ "i" (.num 0), .decl .let_ "read" initial] (.bool true) .undef

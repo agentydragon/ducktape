@@ -201,9 +201,9 @@ theorem enterBlock_congr {N N' : List Name} {env env' : Env} (ss : List Stmt) {k
     · exact hk _ _ (h1.mono fun x hx => List.mem_append_left _ hx)
 
 theorem fresh_lex (ss : List Stmt) :
-    ∀ x ∈ (lexDecls ss).filterMap (fun (x, mutable) => if mutable then some x else none),
-      x ∈ lexNames ss := by
+    ∀ x ∈ perIterationBindings ss, x ∈ lexNames ss := by
   intro x hx
+  unfold perIterationBindings at hx
   obtain ⟨⟨y, m⟩, hp, h⟩ := List.mem_filterMap.1 hx
   cases m <;> simp at h
   subst h

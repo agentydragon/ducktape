@@ -99,6 +99,14 @@ def boundCells (s : State W) (env : Env) (names : List Name) : List (Name × Bin
     let b ← s.cellAt (← env.vars.lookup x)
     pure (x, b)
 
+/-- For a lowered [for statement](https://tc39.es/ecma262/#sec-for-statement),
+the mutable lexical names of the initializer are the `perIterationBindings`
+passed to [CreatePerIterationEnvironment](https://tc39.es/ecma262/#sec-createperiterationenvironment).
+This copies `let` bindings before the first test and before each update.
+Hoisted `var` cells are shared and `const` bindings are not copied. -/
+def perIterationBindings (init : List Stmt) : List Name :=
+  (lexDecls init).filterMap fun (x, mutable) => if mutable then some x else none
+
 /-- A copy of the innermost bindings of `names`: each turn of a `for` loop has its own (`CreatePerIterationEnvironment`). -/
 def copyBindings (env : Env) (names : List Name) : M W Env := do
   let s ← getState
