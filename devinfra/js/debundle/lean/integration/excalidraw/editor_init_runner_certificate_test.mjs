@@ -59,7 +59,6 @@ import_order:
       [
         "--deployment",
         deployment,
-        "--placement-only",
         "--lower-all",
         ...promises.flatMap((id) => ["--host-promise", id]),
         "--spec-config",
@@ -133,7 +132,7 @@ export { answer };`
     pagePromises.filter((id) => id !== "typeof-require-undefined")
   );
   assert.equal(rejected.status, 1, rejected.stderr || rejected.stdout);
-  assert.match(JSON.parse(rejected.stdout).reason, /startup did not certify normal completion/);
+  assert.match(JSON.parse(rejected.stdout).reason, /reference startup stopped.*typeof require/);
   assert.equal(existsSync(rejectedOutput), false);
 
   writeFileSync(
