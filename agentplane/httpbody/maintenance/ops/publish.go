@@ -34,6 +34,7 @@ func operator(contextName string) kubectl {
 
 type publisher struct {
 	kube                     kubectl
+	diskMaxAge               time.Duration
 	pod, primary, postmaster string
 }
 
@@ -58,11 +59,8 @@ func (p *publisher) sample(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Disks are scraped once a minute. Accept at most one interval of lag
-	// at the start of a round. The Job expires the entire round after 30s,
-	// bounding disk age at 90s even if the publisher disappears.
 	slog.InfoContext(ctx, "oldest disk scrape", "observed_at", c.Observed)
-	if started.Sub(c.Observed) > time.Minute {
+	if started.Sub(c.Observed) > p.diskMaxAge {
 		return []byte(`{"pause":true}`), nil
 	}
 	// Use a single connection to pin the server identity and read replication
@@ -146,6 +144,7 @@ func monitor(ctx context.Context, command string, args []string) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	contextName := flags.String("context", "", "staging kubectl context")
 	p := publisher{}
+	diskMaxAge := maintenance.DiskMaxAgeFlag(flags)
 	if command == "publish" {
 		flags.StringVar(&p.pod, "pod", "", "running http-body-prune Pod name")
 	}
@@ -156,6 +155,10 @@ func monitor(ctx context.Context, command string, args []string) error {
 	if flags.NArg() != 0 || *contextName == "" || (p.primary != "postgres-1" && p.primary != "postgres-3") {
 		return errors.New("provide --context and --primary postgres-N")
 	}
+	if *diskMaxAge <= 0 {
+		return errors.New("--disk-max-age must be positive")
+	}
+	p.diskMaxAge = *diskMaxAge
 	p.kube = operator(*contextName)
 	if command == "sample" {
 		data, err := p.sample(ctx)

@@ -114,6 +114,7 @@ func TestPublish(t *testing.T) {
 		steps   []step
 	}{
 		{"completed", true, []step{running, disks, sql, put, done}},
+		{"scrape jitter", true, []step{running, {command: get, output: "jitter"}, sql, put, done}},
 		{"stale then fresh", true, []step{running, {command: get, output: "stale"}, {command: put.command, input: `{"pause":true}`}, running, disks, sql, put, done}},
 		{"missing series", false, []step{running, {command: get, output: "missing"}, revoke}},
 		{"standby", false, []step{running, disks, {command: postgres, output: "standby\n" + unhealthy}, revoke}},
@@ -130,7 +131,7 @@ func TestPublish(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				steps := tc.steps
-				p := publisher{pod: "http-body-prune-abcde", primary: "postgres-3"}
+				p := publisher{diskMaxAge: 75 * time.Second, pod: "http-body-prune-abcde", primary: "postgres-3"}
 				p.kube = func(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 					command := strings.Join(args, " ")
 					if ctx.Err() != nil || len(steps) == 0 || !strings.HasPrefix(command, steps[0].command) {
@@ -152,8 +153,10 @@ func TestPublish(t *testing.T) {
 					if call.command == get {
 						rows := diskReadings(time.Now())
 						switch call.output {
+						case "jitter":
+							rows[19].Value[1] = strconv.FormatInt(time.Now().Unix()-65, 10)
 						case "stale":
-							rows[19].Value[1] = strconv.FormatInt(time.Now().Unix()-61, 10)
+							rows[19].Value[1] = strconv.FormatInt(time.Now().Unix()-76, 10)
 						case "missing":
 							rows = rows[1:]
 						}

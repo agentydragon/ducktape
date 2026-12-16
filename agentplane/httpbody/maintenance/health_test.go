@@ -52,12 +52,12 @@ func TestHealthWithoutReplicationOrArchiving(t *testing.T) {
 		{http.StatusServiceUnavailable, 0}, {http.StatusOK, 61 * time.Second}, {http.StatusOK, -time.Minute},
 	} {
 		client.Transport = mimirResponse(t, tc.status, time.Now().Add(-tc.age))
-		if _, err := measure(ctx, client, monitor); err == nil {
+		if _, err := measure(ctx, client, monitor, time.Minute); err == nil {
 			t.Fatalf("accepted unavailable or invalid metrics: %+v", tc)
 		}
 	}
-	client.Transport = mimirResponse(t, http.StatusOK, time.Now())
-	raw, err := measure(ctx, client, monitor)
+	client.Transport = mimirResponse(t, http.StatusOK, time.Now().Add(-65*time.Second))
+	raw, err := measure(ctx, client, monitor, 75*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
