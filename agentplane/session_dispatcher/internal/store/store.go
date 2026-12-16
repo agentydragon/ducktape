@@ -444,11 +444,21 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	}
 	var result *Dispatch
 	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
-			return err
+		fence := lockLiveSandbox(ctx, tx, sandboxUID)
+		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
+			return fence
 		}
 		if err := sessionLock(ctx, tx, sessionID); err != nil {
 			return err
+		}
+		if fence != nil {
+			var retained bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM session WHERE session_id=$1 AND sandbox_uid=$2 AND retain_detached_input)", sessionID, sandboxUID).Scan(&retained); err != nil {
+				return err
+			}
+			if !retained {
+				return fence
+			}
 		}
 		var err error
 		result, err = s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
@@ -457,7 +467,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	return result, err
 }
 
-// enqueueLocked stores the command in tx, which already holds the live-Sandbox and Session locks.
+// enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
 func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
 	query, arguments := sessionForCaller(sessionID, caller)
 	session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
