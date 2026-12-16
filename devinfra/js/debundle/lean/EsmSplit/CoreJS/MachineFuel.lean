@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Fuel
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.OperationFuel
 
 @[expose] public section
 
@@ -28,10 +28,8 @@ structure Hooks.le (h h' : Hooks W) : Prop where
 theorem Hooks.le.callLe {h h' : Hooks W} (hh : Hooks.le h h') : Call.le h.call h'.call := hh.call
 
 theorem optionElim_le {α β : Type} (a : Option α) (fallback : M W β) {f f' : α → M W β}
-    (h : ∀ x, f x ⊑ f' x) : a.elim fallback f ⊑ a.elim fallback f' := by
-  cases a
-  · exact M.le_refl _
-  · exact h _
+    (h : ∀ x, f x ⊑ f' x) : a.elim fallback f ⊑ a.elim fallback f' :=
+  CoreJS.optionElim_le a fallback h
 
 /-- A part of a step: an operation that takes the hooks. -/
 syntax "machine_part " ident : tactic
@@ -143,56 +141,6 @@ theorem Mono.run_succ {mode : Mode} (sim : Mono W n m mode mode) (hnm : n ≤ m)
   split
   · exact M.le_refl _
   · exact M.le_bind (step_le (sim.hooks hnm) c) sim.run
-
-omit ih in
-private theorem withArgumentsTag_le {call call' : Call W} (h : Call.le call call')
-    (callee this : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
-    withArgumentsTag call callee this fallback ⊑ withArgumentsTag call' callee this fallback' := by
-  unfold withArgumentsTag
-  split
-  · refine M.le_bind (M.le_refl _) ?_
-    intro result
-    cases result with
-    | none => exact regular
-    | some a => exact M.le_bind (getFrom_le h a this _) fun _ => M.le_refl _
-  · exact regular
-
-omit ih in
-private theorem readProxyKeys_le {call call' : Call W} (h : Call.le call call')
-    (source : Addr) (count index : Nat) :
-    readProxyKeys call source count index ⊑ readProxyKeys call' source count index := by
-  induction count generalizing index with
-  | zero => exact M.le_refl _
-  | succ count next =>
-    simp only [readProxyKeys]
-    repeat' first | exact getFrom_le h _ _ _ | exact next _ | mono_step
-
-omit ih in
-private theorem activeProxyKeys_le {call call' : Call W} (h : Call.le call call')
-    (target : Addr) (result : Val) :
-    activeProxyKeys call target result ⊑ activeProxyKeys call' target result := by
-  unfold activeProxyKeys
-  repeat' first | exact getFrom_le h _ _ _ | exact readProxyKeys_le h _ _ _ | mono_step
-
-omit ih in
-private theorem withKeyReflection_le {call call' : Call W} (h : Call.le call call')
-    (callee target : Val) {fallback fallback' : M W Val} (regular : fallback ⊑ fallback') :
-    withKeyReflection call callee target fallback ⊑ withKeyReflection call' callee target fallback' := by
-  cases callee <;> simp only [withKeyReflection] <;> try exact regular
-  split
-  · refine M.le_bind (M.le_refl _) ?_
-    intro slot
-    cases slot with
-    | none => exact regular
-    | some proxy =>
-      refine M.le_bind ?_ (fun _ => M.le_refl _)
-      unfold proxyOwnKeys
-      refine M.le_bind (getFrom_le h _ _ _) ?_
-      intro trap
-      split <;> first
-        | exact M.le_refl _
-        | exact M.le_bind (h _ _ _) (activeProxyKeys_le h _)
-  · exact regular
 
 omit ih in
 theorem Mono.call_of_dispatch {a b : Mode} (sim : Mono W n m a b) (callee this : Val) (args : List Val)
