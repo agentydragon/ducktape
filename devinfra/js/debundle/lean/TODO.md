@@ -35,7 +35,6 @@ These bounds come from the implementation, not ECMAScript. Reaching a model boun
 - **Selector authoring.** `synthesize-selectors` (codemod name pins → `source_matches`), `selector-debt` (fragile-selector inventory), `match-selector` (test or explain one selector). `cli/spec_commands.rs`, `cli/selector_explanation.rs`; libraries lived in `devinfra/js/debundle/selectors/{authoring,diagnostics}/`. A port keeps candidates as suggestions: each repair or synthesized selector names its target, evidence and skip reason, passes the shared resolver on the same source and spec before it is written, and is re-resolved if either changed since review.
 - **Residual atomic-group inventory.** `atoms`, `--full-report residual_atomic_groups`: what must move together. `cli/inspection_commands.rs`, `peel/plan`. Operations refuses `per_atomic_group` for unclaimed units.
 - **Gate diagnosis with suggested cuts.** `gate list/describe/cut/diagnose` over saved reports. `cli/gate.rs`.
-- **Spec comment emission.** Rust emitted module, binding and anonymous-statement `comment:` into JS. Confirm whether Operations emits them; it parses module and `claim_statement` comments.
 - **Skills.** `debundle_{architect,explain,intake,integrator,lane_worker,mint_names,orchestrator,plan_work,stabilize}`, built on the commands above. `skills/`.
 
 ## Lean build and runtime wiring

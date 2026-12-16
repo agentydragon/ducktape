@@ -203,6 +203,25 @@ An original chunk's public export names do not change: the printer writes
 unique within its module YAML; duplicate keys are rejected while loading the
 spec. An annotation takes only `comment:` and `note:`.
 
+## Comments
+
+Operations prints authored `comment:` text into rewritten modules as `//` lines:
+
+- module `comment:` at the top of the module's file, then a blank line;
+- `annotations.<name>.comment` directly above the declaration of the member published as `<name>`;
+- `source_matches[].comment` (`claim_statement: true`) directly above the claimed statement.
+
+Each line terminator (`\n`, `\r`, U+2028, U+2029) starts a new `//` line, so comment text
+never becomes code; `*/` needs no escape. Trailing whitespace and trailing blank lines are
+dropped; an interior blank line prints as `//`. `note:` is never emitted. A module published
+byte for byte (no move, rename or import change) carries no comments.
+
+Comments do not change the parse, so the syntax comparison cannot see them. Rereading each
+printed module therefore also checks the text between its top-level items: exactly the planned
+comment lines before each item, and whitespace elsewhere. An injected, altered or dropped
+comment refuses publication like any other mismatch. The text sits outside every callable's
+source range, so `Function.prototype.toString` and the callable-text check are unaffected.
+
 ## Retired keys
 
 The config blocks `host_behavior`, `program_premises`, `chunk_analysis_options`,

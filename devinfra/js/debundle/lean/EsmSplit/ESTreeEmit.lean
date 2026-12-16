@@ -198,7 +198,7 @@ def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :
 others follow `display`; other modules keep their public names. -/
 private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Option String)
     (hashbang : Option String) (display : String → String) (worker : String → Bool) :
-    Except String Program := do
+    Except String (Program × List (Nat × Nat)) := do
   let imports ←
     m.imports.mapM fun req => do
         let specs ←
@@ -224,9 +224,25 @@ private def coreModule (m : CoreJS.Module) (nodes : Array TopLevel) (origin : Op
     let _ :: after := rest | throw s!"{m.name}: default expression has no default export"
     pure (before, after)
   else pure ([], m.exports)
-  return {
-    body := ((imports ++ (← exportList before)).map unit ++ body ++ (← exportList after).map unit).toArray,
-    sourceType := .module, hashbang }
+  let header := (imports ++ (← exportList before)).map unit
+  let placed := m.body.zipIdx.map fun ((id, _), k) => (id, header.length + k)
+  return ({
+    body := (header ++ body ++ (← exportList after).map unit).toArray,
+    sourceType := .module, hashbang }, placed)
+
+/-- `corePrograms`, with the body index each module prints each source unit at, as `(unit, index)`. -/
+def coreProgramsPlaced (program : CoreJS.Program) (nodes : Array TopLevel) (source : String)
+    (origin : Option String) (display : String → String := id) :
+    Except String (Files × Std.TreeMap String (List (Nat × Nat))) := do
+  let names := program.modules.map (·.name)
+  validateModulePaths names
+  unless names.Nodup && names.contains program.entry do
+    throw "invalid CoreJS output module paths"
+  let worker (name : String) := names.contains name && some name != origin
+  program.modules.foldlM (init := ({}, {})) fun (files, placed) m => do
+    let (ast, units) ←
+      coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker
+    return (files.insert m.name ast, placed.insert m.name units)
 
 /-- Adapt the constructor's actual CoreJS modules to the existing ESTree
 printer. No plan is reconstructed here. With `origin`, every unit comes from the original module at that path,
@@ -234,15 +250,8 @@ and a moved unit's `import()` specifiers are rewritten to request the same modul
 their specifiers. `display` spells the bindings of the original module's lexical scope
 (`Approaches.Operations.Renames`). -/
 def corePrograms (program : CoreJS.Program) (nodes : Array TopLevel) (source : String) (origin : Option String)
-    (display : String → String := id) : Except String Files := do
-  let names := program.modules.map (·.name)
-  validateModulePaths names
-  unless names.Nodup && names.contains program.entry do
-    throw "invalid CoreJS output module paths"
-  let worker (name : String) := names.contains name && some name != origin
-  program.modules.foldlM (init := {}) fun files m => do
-    return files.insert m.name
-      (← coreModule m nodes origin (if m.name == program.entry then hashbangOf source else none) display worker)
+    (display : String → String := id) : Except String Files :=
+  (·.1) <$> coreProgramsPlaced program nodes source origin display
 
 end EsmSplit.ESTreeEmit
 

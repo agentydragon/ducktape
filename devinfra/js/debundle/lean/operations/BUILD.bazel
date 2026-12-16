@@ -53,6 +53,27 @@ lean_debundle(
     spec_config = "fixtures/strict_action/config.yaml",
 )
 
+lean_debundle(
+    name = "spec_comments_split",
+    srcs = ["fixtures/spec_comments/js-files.txt"],
+    chunk_modules = {"main": "entry.mjs"},
+    entry = "fixtures/spec_comments/entry.mjs",
+    modules = glob(["fixtures/spec_comments/modules/**/*.yaml"]),
+    modules_root = "fixtures/spec_comments/modules",
+    report = "spec_comments_split.json",
+    spec_config = "fixtures/spec_comments/config.yaml",
+)
+
+js_test(
+    name = "spec_comments_test",
+    data = [
+        "fixtures/spec_comments/entry.mjs",
+        ":spec_comments_split",
+        ":spec_comments_split.json",
+    ],
+    entry_point = "spec_comments_test.mjs",
+)
+
 js_test(
     name = "materialize_action_test",
     data = [
@@ -3884,6 +3905,17 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_spec_comments",
+    testonly = False,
+    srcs = ["Operations/SpecComments.lean"],
+    module_system = True,
+    deps = [
+        ":operations_selector_resolution",
+        "//devinfra/js/debundle/lean:estree_print",
+    ],
+)
+
 lean_proof_test(
     name = "selector_resolution_axioms_test",
     modules = ["Operations.SelectorResolution"],
@@ -4217,6 +4249,7 @@ lean_library(
         ":operations_selector_realization",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
+        ":operations_spec_comments",
         ":operations_startup_transfer",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_constructed_output",

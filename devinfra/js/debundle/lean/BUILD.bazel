@@ -259,6 +259,16 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "estree_spec_comment_test",
+    src = "ESTreeSpecCommentTest.lean",
+    module_system = True,
+    deps = [
+        ":estree_print",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 test_runner(
     name = "estree_round_trip_test_runner",
     src = "ESTreeRoundTripTest.lean",
