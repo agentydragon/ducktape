@@ -248,6 +248,23 @@ test("the reference world runs native Promise executors and registers reactions"
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("an unanswered lookup in a chained reaction prevents publication even with a catch", async () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      export const result = Promise.resolve(6).then(x => x + marker).then(x => Math.imul(x, 6)).catch(() => 0);`,
+  };
+  const { root, verdict } = runSplit(files, [0], ["--host-promise", "ecmascript"], 1);
+  const api = await import(pathToFileURL(path.join(root, "entry.mjs")));
+  assert.equal(await api.result, 42);
+  assert.equal(existsSync(path.join(root, "out")), false);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.phase, "jobs");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key: "imul" });
+});
+
 test("thenable job stops on an unsupported opaque resolution", () => {
   const files = {
     "entry.mjs": `const marker = 1;
