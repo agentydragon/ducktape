@@ -163,10 +163,11 @@ a constructor as an argument needs its value at initialization.
    Trace the cycle through the locales and recover the intervening
    namespace and implementations. Check ownership against upstream.
 2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
-   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/305857cb-0e87-48f9-85c3-89914cad0c13)
-   with the ECMAScript promise alone. The split recovers six of 73
-   contributing files and separates the bundler namespace. Recover the
-   `NodeBase` hierarchy from the 209 units left in the public entry.
+   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/dba64c41-854f-44af-9ad6-afccacc6adf5)
+   with the ECMAScript promise alone. The split recovers 11 of 73
+   contributing files, including `NodeBase` and its three direct subclasses.
+   Next, move `Pair`, `YAMLMap` and `YAMLSeq` with their dependencies.
+   Check that the [namespace still registers before the visitors](https://app.buildbuddy.io/invocation/e95aeb3f-26d5-43b4-9283-9797471a474b).
 
 ### Reducing the cost of the next split
 

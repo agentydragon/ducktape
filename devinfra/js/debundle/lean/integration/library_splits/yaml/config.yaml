@@ -15,3 +15,8 @@ import_order:
     - doc/anchors
     - doc/applyReviver
     - nodes/toJS
+    - nodes/Node
+    - nodes/Alias
+    - nodes/Scalar
+    - doc/createNode
+    - nodes/Collection
