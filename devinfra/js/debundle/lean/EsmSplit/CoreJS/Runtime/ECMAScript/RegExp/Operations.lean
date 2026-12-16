@@ -43,20 +43,21 @@ def guardedWordReplacement (obj proto : Obj) (text literal : JSString) :
   guard (index.toBits == 0 && obj.proto == some regexpProto && proto.props == regexpPrototype.props)
   return (rx.flags.contains 'g', ← rx.replaceString text literal)
 
-/-- Handle the intrinsic String replacement path only for an ordinary, untouched RegExp,
-a primitive replacement string, and patterns accepted by `RegExpData.replaceString`. -/
-def regexpWordReplace (receiver search replacement : Val) : M W Val :=
-  match search, receiver, replacement with
-  | .obj a, .str text, .str literal => do
-    let obj ← getNonProxyObj a
-    let proto ← getNonProxyObj regexpProto
-    match guardedWordReplacement obj proto text literal with
+/-- [RegExp.prototype @@replace](https://tc39.es/ecma262/#sec-regexp.prototype-@@replace)
+for the guarded string result. Check both objects before committing the global
+lastIndex reset (already +0), including any write restriction. -/
+def regexpWordReplace (search : Val) (prepared : Option (Bool × JSString)) : M W Val :=
+  match search with
+  | .obj a => do
+    let _ ← getNonProxyObj a
+    let _ ← getNonProxyObj regexpProto
+    match prepared with
     | some (true, result) =>
       writeObj a id
       pure (.str result)
     | some (false, result) => pure (.str result)
     | none => unknown "unsupported RegExp replacement pattern, descriptor or substitution"
-  | _, _, _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
+  | _ => unknown "RegExp replacement needs primitive strings and a modeled RegExp"
 
 def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool :=
   name == "String.prototype.replace" &&
@@ -64,16 +65,20 @@ def regexpWordReplaceCall (name : String) (this : Val) (args : List Val) : Bool 
     | .str _, .obj _ :: .str _ :: _ => true
     | _, _ => false)
 
-def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
-    (args : List Val) : Bool :=
+def regexpWordReplacement? (state : State W) (name : String) (this : Val)
+    (args : List Val) : Option (Bool × JSString) :=
   match this, args with
   | .str text, .obj a :: .str literal :: _ =>
-    if !regexpWordReplaceCall name this args then false
+    if !regexpWordReplaceCall name this args then none
     else
       match state.objAt a, state.objAt regexpProto with
-      | some obj, some proto => (guardedWordReplacement obj proto text literal).isSome
-      | _, _ => false
-  | _, _ => false
+      | some obj, some proto => guardedWordReplacement obj proto text literal
+      | _, _ => none
+  | _, _ => none
+
+def regexpWordReplaceEligible (state : State W) (name : String) (this : Val)
+    (args : List Val) : Bool :=
+  (regexpWordReplacement? state name this args).isSome
 
 /-- The generic flags getter performs observable property reads in ECMAScript order. -/
 def regexpFlagOrder : List (String × String) :=

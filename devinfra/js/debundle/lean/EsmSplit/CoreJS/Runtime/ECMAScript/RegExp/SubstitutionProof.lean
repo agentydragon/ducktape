@@ -213,7 +213,7 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     split
     · simp [guard, no]
     · rfl
-  cases root : s.objAt regexpProto <;> simp [regexpWordReplaceEligible, atObj, root, refused]
+  cases root : s.objAt regexpProto <;> simp [regexpWordReplaceEligible, regexpWordReplacement?, atObj, root, refused]
 
 /-- Even if the input has no hits, an unsupported template cannot select
 the internal replacement path. Dispatch remains with the existing world

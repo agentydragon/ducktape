@@ -45,6 +45,7 @@ private theorem dispatch_le (ih : Mono W n m true true) (callee receiver : Val) 
   refine M.le_bind (M.le_refl (continuation? callee)) ?_
   rintro (_ | ⟨frames, promise, rejected⟩)
   · unfold dispatchCall dispatchCallWithDeferred hostInvoke
+    dsimp only
     repeat' first | with_reducible exact localCall_le ih _ _ _ _ | machine_mono_part ih | mono_step
   · exact activation_le ih promise _
 

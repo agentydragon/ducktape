@@ -61,26 +61,32 @@ theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
       (guardedWordReplacement obj proto text replacement).isSome := by
     unfold hostAnswers
     rw [other, primitive]
-    simp only [args, regexpWordReplaceEligible, found, root]
+    simp only [args, regexpWordReplacement?, found, root]
     cases guardedWordReplacement obj proto text replacement <;> rfl
   change (if hostAnswers s "String.prototype.replace" (.str text) args then
-      hostCall "String.prototype.replace" (.str text) args
+      hostCallWith "String.prototype.replace" (.str text) args
+        (regexpWordReplacement? s "String.prototype.replace" (.str text) args)
     else (do
       let receiver ← toW (.str text)
       let inputs ← args.mapM toW
       body hostCode [] (.host "String.prototype.replace" receiver inputs false))) s = _
   rw [answered]
+  have prepared : regexpWordReplacement? s "String.prototype.replace" (.str text) args =
+      guardedWordReplacement obj proto text replacement := by
+    simp only [args, regexpWordReplacement?, found, root]
+    rfl
+  rw [prepared]
   cases guard : guardedWordReplacement obj proto text replacement with
   | none => rfl
   | some pair =>
     have notGetter : "String.prototype.replace".dropPrefix? "get TypedArray.prototype." = none := by
       rw [String.dropPrefix?_eq_dropPrefix?_toSlice, String.Slice.dropPrefix?_eq_none_iff,
         String.startsWith_toSlice, other]
-    change hostCallRemaining "String.prototype.replace" (.str text) args s = _
+    change hostCallRemaining "String.prototype.replace" (.str text) args (some pair) s = _
     simp only [hostCallRemaining, notGetter]
-    change regexpWordReplace (.str text) (.obj a) (.str replacement) s = _
+    change regexpWordReplace (.obj a) (some pair) s = _
     simp only [regexpWordReplace, M.bind_apply, getNonProxyObj, found, plain, root, ordinary,
-      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, guard]
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rcases pair with ⟨_ | _, result⟩ <;> rfl
 
 end CoreJS.StringReplace

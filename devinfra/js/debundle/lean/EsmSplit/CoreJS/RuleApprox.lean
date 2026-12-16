@@ -292,6 +292,7 @@ theorem Rule.call_approx (callee this : Val) (args : List Val) :
       Approx (dispatchCall (fun run => run) (runLocalCall S.call S.stmts) S.converse callee this args : M W Val)
         fun k => dispatchCall (fun run => run) (runLocalCall (F k).call (F k).stmts) (F k).converse callee this args := by
     unfold dispatchCall dispatchCallWithDeferred runLocalCall hostInvoke
+    dsimp only
     rule_approx h
     apply invokeBody_approx h.call
     intro promise

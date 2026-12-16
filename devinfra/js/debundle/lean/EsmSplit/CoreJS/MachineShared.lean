@@ -27,6 +27,7 @@ private theorem shared_dispatch (ih : Mono W n n .shared suspends) (callee this 
       dispatchCall (fun x => x) localBody (converse .shared n) callee this args ⊑
         dispatchCall (fun x => x) body (converse suspends n) callee this args := by
     unfold dispatchCall dispatchCallWithDeferred hostInvoke
+    dsimp only
     repeat' first | with_reducible exact agree _ _ _ _ | machine_mono_part ih | mono_step
   cases suspends with
   | true =>
