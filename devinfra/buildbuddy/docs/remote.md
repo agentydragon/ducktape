@@ -208,7 +208,7 @@ working tree.
   `devel` ref, and `bazel-ci.yml` avoids the fallback with `run_from_commit`. A stale `origin/devel` puts the diff base hundreds of
   commits behind HEAD: a huge patchset — on `bb` < 5.0.445, possibly an
   unappliable one (next bullet) — instead of the small diff you expect.
-  `devinfra/buildbuddy/bbr.py`'s `check_base_branch_freshness()` **refuses to run** when
+  `devinfra/buildbuddy/bbr/bbr.py`'s `check_base_branch_freshness()` **refuses to run** when
   the tracked base looks stale (`BBR_ALLOW_STALE_BASE=1` overrides); it
   deliberately never fetches (the incident heads-up in the next bullet is its only network call), so on
   that error run `git fetch <buildbuddy-remote> <default-branch>` (and the

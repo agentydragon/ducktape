@@ -31,7 +31,7 @@
       "release": "ws"
     },
     "bbr": {
-      "target": "//devinfra/buildbuddy:bbr_wheel",
+      "target": "//devinfra/buildbuddy/bbr:bbr_wheel",
       "filename": "bbr-0.1.0-py3-none-any.whl",
       "release": "bbr"
     },
@@ -156,7 +156,7 @@
       "nixPackage": true
     },
     "bbr": {
-      "tests": "//devinfra/buildbuddy:test_bbr",
+      "tests": "//devinfra/buildbuddy/bbr:test_bbr",
       "nixPackage": true
     },
     "claude-statusline": {

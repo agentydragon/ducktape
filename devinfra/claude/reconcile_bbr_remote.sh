@@ -23,7 +23,7 @@
 # a real remote ref: `bb remote` falls back to `<default-branch>@{upstream}` as
 # its diff base when the current branch isn't tracked on the BuildBuddy remote,
 # and a stale local tracking ref there produces a huge or unappliable patchset.
-# `devinfra/buildbuddy/bbr.py`'s `check_base_branch_freshness` warns about this on every
+# `devinfra/buildbuddy/bbr/bbr.py`'s `check_base_branch_freshness` warns about this on every
 # `bbr` call without ever fetching (surprise network calls on every command
 # would be worse); this setup-time step is the one place that *does* fetch,
 # since session setup already does other one-time network installs.
@@ -60,7 +60,7 @@ _ensure_bbr_base_branch() {
   fi
 
   # Ask the remote for its actual default branch rather than assuming a name
-  # — this is a one-time setup-time network call (unlike bbr.py, which never
+  # — this is a one-time setup-time network call (unlike bbr/bbr.py, which never
   # fetches on its own), so the small extra round-trip is fine here.
   local default_branch=""
   default_branch="$(git -C "$repo_dir" ls-remote --symref "$preferred_remote" HEAD 2>/dev/null \
