@@ -1,5 +1,6 @@
 module
 
+public import Operations.Schedule
 public import Operations.ScheduleReport
 public import Operations.Move
 public import Operations.PlacementIntent

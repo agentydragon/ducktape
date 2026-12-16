@@ -1,10 +1,10 @@
 module
 
-public import Operations.Schedule
-public import EsmSplit.CoreJS.OrderPreservingSplit
-public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.ModuleLocation
 public import EsmSplit.CoreJS.PrimitiveRhs
+public import EsmSplit.CoreJS.StatementSummary
+public import EsmSplit.CoreJS.Strength
 public import EsmSplit.Lower
 public import EsmSplit.ModulePath
 

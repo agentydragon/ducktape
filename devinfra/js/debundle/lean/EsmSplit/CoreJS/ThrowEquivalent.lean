@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.Strength
 
 @[expose] public section
 
@@ -154,31 +155,6 @@ theorem stopEquivalent_of_runs {worlds : World → Prop} {a b : Program}
     StopEquivalent worlds a b := by
   intro w hw display out world view
   simp only [StopsWith, runs w hw display]
-
-/-- What a check established, strongest first. `label` is the verdict's
-`guarantee` string, and each constructor is named after it. -/
-inductive Strength where
-  /-- Equal runs at every bound, in every outcome and state. -/
-  | allOutcomes
-  /-- `Preserves` and `StopEquivalent`: equal endings, and equal effects up to a stop. -/
-  | upToStop
-  /-- `Preserves` only: nothing is said about runs that stop. -/
-  | endings
-  deriving DecidableEq, Repr
-
-def Strength.label : Strength → String
-  | .allOutcomes => "all-outcomes"
-  | .upToStop => "up-to-stop"
-  | .endings => "endings"
-
-/-- The weaker of two strengths. -/
-def Strength.meet : Strength → Strength → Strength
-  | .endings, _ | _, .endings => .endings
-  | .upToStop, _ | _, .upToStop => .upToStop
-  | .allOutcomes, .allOutcomes => .allOutcomes
-
-theorem Strength.meet_comm (s t : Strength) : s.meet t = t.meet s := by
-  cases s <;> cases t <;> rfl
 
 def Strength.Holds : Strength → (World → Prop) → Program → Program → Prop
   | .allOutcomes, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b

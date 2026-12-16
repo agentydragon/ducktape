@@ -708,6 +708,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_job_observation",
+        ":corejs_strength",
         ":corejs_suspending_fuel",
     ],
 )
@@ -2951,6 +2952,12 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_strength",
+    srcs = ["EsmSplit/CoreJS/Strength.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "corejs_throw_equivalent",
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
     module_system = True,
@@ -2959,6 +2966,7 @@ lean_library(
         ":corejs_opaque_frame",
         ":corejs_reachability",
         ":corejs_schedule",
+        ":corejs_strength",
     ],
 )
 
@@ -3292,6 +3300,16 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_statement_summary",
+    srcs = ["EsmSplit/CoreJS/StatementSummary.lean"],
+    module_system = True,
+    deps = [
+        ":bundle",
+        ":corejs_program_link",
+    ],
+)
+
+lean_library(
     name = "corejs_single_module",
     srcs = ["EsmSplit/CoreJS/SingleModule.lean"],
     module_system = True,
@@ -3300,6 +3318,7 @@ lean_library(
         ":corejs_move",
         ":corejs_reachability",
         ":corejs_split",
+        ":corejs_statement_summary",
     ],
 )
 
@@ -3320,6 +3339,7 @@ lean_library(
         ":corejs_link_world",
         ":corejs_primitive_rhs",
         ":corejs_single_module",
+        ":corejs_statement_summary",
         ":corejs_syntax_match",
         ":split",
     ],
@@ -5333,6 +5353,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Split",
         "EsmSplit.CoreJS.StateMatch",
         "EsmSplit.CoreJS.StatementFrame",
+        "EsmSplit.CoreJS.Strength",
         "EsmSplit.CoreJS.ThrowEquivalent",
         "EsmSplit.CoreJS.ThrowPivot",
     ],
@@ -5481,6 +5502,7 @@ lean_proof_test(
         "CoreJS.runUnits_reachFrame_pivot",
         "CoreJS.LinkedBehavior.link_from_probe",
         "CoreJS.LinkedBehavior.runUnits_pivot_normal",
+        "CoreJS.LinkedBehavior.Strength.meet_comm",
         "CoreJS.LinkedBehavior.localPivotOk_sound",
         "CoreJS.LinkedBehavior.checkPivot",
         "CoreJS.local_frame_units_commute",
@@ -5607,6 +5629,7 @@ lean_proof_test(
         ":corejs_split",
         ":corejs_state_match",
         ":corejs_statement_frame",
+        ":corejs_strength",
         ":corejs_throw_equivalent",
         ":corejs_throw_pivot",
     ],
