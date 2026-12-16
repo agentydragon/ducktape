@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"go.uber.org/zap/zapcore"
 )
 
@@ -703,8 +705,9 @@ func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 			value, path, launchPath := configurationFixture(t)
 			value["codex_readiness"] = test.readiness
 			writeJSONFixture(t, path, value)
-			if _, _, _, err := load(path, launchPath); err == nil || !strings.Contains(err.Error(), test.rule) {
-				t.Fatalf("error %v, want rule %s", err, test.rule)
+			_, _, _, err := load(path, launchPath)
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, test.rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, test.rule)
 			}
 		})
 	}
@@ -814,12 +817,13 @@ func TestVMExecutionLimits(t *testing.T) {
 	}{
 		{map[string]any{"session_retention": "90s", "session_retention_seconds": 90}, "native_execution_limits.session_retention_once"},
 		{map[string]any{"process_retention": "1.5s"}, "native_execution_limits.process_retention_whole_seconds"},
-		{map[string]any{"session_retention": "0s"}, "duration.gt"},
+		{map[string]any{"session_retention": "0s"}, "duration.gt_lte"},
 	} {
 		executor["limits"] = map[string]any{"native": invalid.native}
 		writeJSONFixture(t, path, value)
-		if _, _, _, err := load(path, launch); err == nil || !strings.Contains(err.Error(), invalid.rule) {
-			t.Fatalf("limits %v: error %v, want rule %s", invalid.native, err, invalid.rule)
+		_, _, _, err := load(path, launch)
+		if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, invalid.rule) {
+			t.Fatalf("limits %v: rule IDs %v, want %s", invalid.native, rules, invalid.rule)
 		}
 	}
 	shell := executor["shell"]
