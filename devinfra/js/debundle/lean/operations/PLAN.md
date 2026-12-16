@@ -158,11 +158,11 @@ that use case, not a general interaction proof.
 has reached trunk. The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
 [reached-state rules](https://github.com/agentydragon/ducktape/pull/25313)
-cover declarations, local calls and allocation. Carry the admitted
-world into startup exchanges so intrinsic reads use the same evidence
-as the reference run. Finish the array and constructor rules, then
-remove the shared-fragment startup fallback. Check effects at the state
-left by the common prefix. In particular, distinguish capturing a binding
+cover declarations, local calls and allocation. Startup now carries
+[host evidence](https://github.com/agentydragon/ducktape/pull/25333)
+into reached reads, including [RegExp construction](https://github.com/agentydragon/ducktape/pull/25337).
+Finish the array rules, then remove the shared-fragment startup fallback.
+Check effects at the state left by the common prefix. In particular, distinguish capturing a binding
 from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
@@ -174,6 +174,45 @@ Finally move the remaining preview pivot proofs onto the same machine.
 A throw may expose different private state after a reorder: compare
 the thrown value, retained roots and pending jobs before claiming an
 observational equivalence. Do not promote it to an exact placement.
+
+**Factor by language operation.** Track known limits and duplicated
+derivations in the [shared proof inventory](PROOF_INVENTORY.md).
+Before extending a syntax pattern, find the common machine steps and
+name the side conditions for the particular use. Prove these steps once.
+Keep different conclusions explicit: scope agreement, stable reads under
+a peer write and confinement of effects to a region.
+
+Start with evaluation of references, arguments and conversions. Use
+those proofs for source-defined functions as well as builtin operations.
+Compute the effects of a known function from its actual closure, ordered
+argument effects and body. Combine per-action evidence at the reached
+prefix. This should reduce the number of special cases for pairs of
+initializers in [the exchange checker](Operations/MachineExchange.lean).
+
+**Share the proof for independent constructors.** A recognized
+`new RegExp("x")` initializer already uses the same
+[commutation theorem](Operations/MachineReduction.lean) as other local
+actions. The step from `new` to a local action is still
+[RegExp-specific](Operations/MachineConstruction.lean), including the
+[constructor binding evidence](Operations/MachineProjection.lean).
+
+1. Factor the machine proof of [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
+   through [Construct](https://tc39.es/ecma262/#sec-construct). Check the
+   actual callee and `newTarget`, argument evaluation in order, the step
+   budget and the destination write once. Reuse that proof inside a
+   factory while accounting for its parameter cells.
+2. Each constructor supplies the conditions under which its existing
+   runtime operation reduces to a local action. Prove that the action
+   writes only its own region and stays valid when the peer region
+   changes. Use the reached state for reads of bindings, prototypes
+   and arguments. Feed both actions to `MachineReduction.commute`.
+3. Port `RegExp` first. Exercise the same rule with modeled forms of
+   `new Array(2)`, including mixed pairs in both orders. Require a
+   boxed result model before extending it to `new String("x")`. Check
+   distinct identities and contents. Add small refusal
+   cases for a replaced constructor, a peer-dependent argument, effectful
+   coercion and an invalid array length. A familiar name alone never
+   proves independence.
 
 **Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
 passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
