@@ -89,15 +89,15 @@ bbr test --test_output=all \
   "$p:operations_yaml_test"
 ```
 
-| Hand-written spec           | Input bytes | Recovered grouping                                                        | Public consumer                                |
-| --------------------------- | ----------: | ------------------------------------------------------------------------- | ---------------------------------------------- |
-| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                   | Parse a declaration and inspect its expression |
-| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                              | Parse versions and evaluate ranges             |
-| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                    | Draw curves, arcs and symbols and stack data   |
-| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                              | Sort, group, bin and intersect data            |
-| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files     | Render block and inline Markdown               |
-| [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules  | Parse and stringify a configuration            |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: ten core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
+| Hand-written spec           | Input bytes | Recovered grouping                                                       | Public consumer                                |
+| --------------------------- | ----------: | ------------------------------------------------------------------------ | ---------------------------------------------- |
+| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                  | Parse a declaration and inspect its expression |
+| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                             | Parse versions and evaluate ranges             |
+| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                   | Draw curves, arcs and symbols and stack data   |
+| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                             | Sort, group, bin and intersect data            |
+| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files    | Render block and inline Markdown               |
+| [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules | Parse and stringify a configuration            |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: ten core files, three locales, four namespaces and two helpers  | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
@@ -110,11 +110,11 @@ can share a statement. [Pin the intended binding by a use site](../../operations
 such as a public getter.
 
 The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
-`v4/core/{util,core,errors,parse,regexes,checks,doc,versions,schemas,memoizer}.js`.
-The [emitted graph](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
-also has three namespace registrations and the two bundle helpers in
-their own modules. Of 1,070 executable units, 661 still share the `body`
-catchall. The [strict test](https://app.buildbuddy.io/invocation/413fd1bd-c030-4681-ba4b-2e6da003a48f)
+`v4/core/{util,core,errors,parse,regexes,checks,doc,versions,schemas,memoizer}.js`
+and `v4/locales/{ar,az,be}.js`. Four namespace registrations and two
+bundle helpers also have their own modules. Of 1,070 executable units,
+652 still share the `body` catchall.
+The [strict test](https://app.buildbuddy.io/invocation/c88db9f0-7dc2-421a-90cf-c6359389dd93)
 checks startup and compares public behavior through the original and split
 entries.
 
