@@ -1042,6 +1042,7 @@ spec:
             bucket: gitlab-registry
             pathstyle: true
             checksum_disabled: true
+            multipartcopymaxconcurrency: 4
             objectownership: true
           redirect:
             disable: true
