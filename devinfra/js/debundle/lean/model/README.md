@@ -243,6 +243,16 @@ through that Proxy, a throwing setter, and target validation before key
 conversion. The Node control also checks that strict assignment throws a
 `TypeError`.
 
+For a Proxy receiver, [OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+chooses a value-only update for an existing writable property and a full
+[CreateDataProperty](https://tc39.es/ecma262/#sec-createdataproperty) descriptor
+for a missing one. The test changes the target while looking up the Proxy's
+`defineProperty` trap. Default forwarding validates the chosen descriptor
+against the changed target. The test checks the resulting flags, refusal on a
+locked or non-extensible target, and deletion surviving a thrown getter.
+Custom descriptor traps and integer-indexed definitions through a Proxy
+remain unsupported.
+
 The modeled path follows the `Reflect.set` target check, key conversion,
 receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
 property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque

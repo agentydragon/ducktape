@@ -458,24 +458,36 @@ def SetOutcome.requireSuccess : SetOutcome → M W Unit
   | .applied => pure ()
   | .rejected reason => throwErr .type reason
 
-/-- Receiver steps of OrdinarySetWithOwnDescriptor. For an ordinary receiver,
-an own accessor or read-only data descriptor rejects the write without calling a
-getter. A missing property can be created only on an extensible receiver. -/
+/-- [OrdinaryDefineOwnProperty](https://tc39.es/ecma262/#sec-ordinarydefineownproperty)
+for a set. Preserve a normal refusal for Reflect.set and let strict assignment
+turn it into a TypeError. Validate against the object at definition time. -/
+def defineOwnForSet (a : Addr) (k : PropertyKey) (d : Desc) : M W SetOutcome :=
+  defineOwnWith a k d (fun reason => pure (.rejected reason)) fun update => do
+    writeObj a update
+    return .applied
+
+/-- The writable-data branch of
+[OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+after the receiver's own lookup. Choose the value-only update or
+[CreateDataProperty](https://tc39.es/ecma262/#sec-createdataproperty) descriptor
+before invoking the receiver's possibly effectful `[[DefineOwnProperty]]`. -/
+def ordinarySetWithOwnDescriptorReceiver (existing : Option Property) (k : PropertyKey) (v : Val)
+    (define : Desc → M W SetOutcome) : M W SetOutcome :=
+  match existing with
+  | some (.accessor ..) =>
+    pure (.rejected s!"cannot set property {k}, which is an accessor of the receiver")
+  | some (.data _ false ..) | some (.named _ false ..) =>
+    pure (.rejected s!"cannot assign to read only property {k}")
+  | some .unobserved => unknown "defining an unobserved own property"
+  | some _ => define { value := some v }
+  | none =>
+    define { value := some v, writable := some true, enumerable := some true, configurable := some true }
+
 def setOnReceiverOutcome (receiver : Val) (k : PropertyKey) (v : Val) : M W SetOutcome := do
   match receiver with
   | .obj r =>
     let obj ← getNonProxyObj r
-    match obj.props.lookup k with
-    | some (.accessor ..) =>
-      return .rejected s!"cannot set property {k}, which is an accessor of the receiver"
-    | some (.data _ false ..) | some (.named _ false ..) =>
-      return .rejected s!"cannot assign to read only property {k}"
-    | some _ => defineOwn r k { value := some v }
-    | none =>
-      if !obj.extensible then return .rejected "cannot add property to a non-extensible object"
-      defineOwn r k
-        { value := some v, writable := some true, enumerable := some true, configurable := some true }
-    return .applied
+    ordinarySetWithOwnDescriptorReceiver (obj.props.lookup k) k v (defineOwnForSet r k)
   | .host _ | .error .. => unknown "property assignment inspects an opaque receiver"
   | _ => return .rejected "cannot create a property on a primitive receiver"
 
@@ -545,15 +557,11 @@ def proxyCheckSet (target : Addr) (key : PropertyKey) (value : Val) : M W Unit :
     let allowed ← lift (checkProxySetInvariant desc shown value)
     if !allowed then throwErr .type "Proxy set violates target property invariants"
 
-/-- OrdinarySetWithOwnDescriptor rejects these receiver properties before
-it requests [[DefineOwnProperty]], even when an accessor has a setter. -/
-def blocksReceiverWrite : Option Property → Bool
-  | some (.accessor ..) | some (.data _ false ..) | some (.named _ false ..) => true
-  | _ => false
-
-/-- OrdinarySet's receiver step when the receiver is a Proxy. Its default
-`[[GetOwnProperty]]` and `[[DefineOwnProperty]]` forward to the target; custom
-descriptor traps remain outside this model. -/
+/-- A Proxy receiver with default descriptor traps. Looking up the
+[Proxy [[DefineOwnProperty]]](https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots-defineownproperty-p-desc)
+trap may mutate the target or throw. Forward the chosen descriptor unchanged
+when the trap is absent. Custom descriptor traps and integer-indexed definitions
+through a Proxy remain unsupported. -/
 def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey) (value : Val) :
     M W SetOutcome := do
   match receiver with
@@ -564,16 +572,16 @@ def setOnReceiverWithOutcome (call : Call W) (receiver : Val) (key : PropertyKey
       let ownTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "getOwnPropertyDescriptor")
       match ownTrap with
       | .null | .undef =>
-        if blocksReceiverWrite (← readOwnProperty proxy.target key) then
-          return .rejected s!"cannot write property {key} on the Proxy receiver"
-        let defineTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "defineProperty")
-        match defineTrap with
-        | .null | .undef =>
-          let object ← getNonProxyObj proxy.target
-          if object.integerView.isSome && (integerIndex key).isSome then
-            unknown "an integer-indexed property is defined through a Proxy receiver"
-          else setOnReceiverOutcome (.obj proxy.target) key value
-        | _ => unknown "unsupported Proxy defineProperty trap"
+        let existing ← readOwnProperty proxy.target key
+        ordinarySetWithOwnDescriptorReceiver existing key value fun desc => do
+          let defineTrap ← getFrom call proxy.handler (.obj proxy.handler) (.str "defineProperty")
+          match defineTrap with
+          | .null | .undef =>
+            let object ← getNonProxyObj proxy.target
+            if object.integerView.isSome && (integerIndex key).isSome then
+              unknown "an integer-indexed property is defined through a Proxy receiver"
+            else defineOwnForSet proxy.target key desc
+          | _ => unknown "unsupported Proxy defineProperty trap"
       | _ => unknown "unsupported Proxy getOwnPropertyDescriptor trap"
   | _ => setOnReceiverOutcome receiver key value
 

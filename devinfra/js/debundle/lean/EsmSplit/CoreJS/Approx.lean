@@ -307,7 +307,7 @@ theorem ordinarySetOutcome_approx (a : Addr) (receiver : Val) (key : PropertyKey
 private theorem setOnReceiverWithOutcome_approx (receiver : Val) (key : PropertyKey) (value : Val) :
     Approx (setOnReceiverWithOutcome call receiver key value)
       fun n => setOnReceiverWithOutcome (F n) receiver key value := by
-  unfold setOnReceiverWithOutcome
+  unfold setOnReceiverWithOutcome ordinarySetWithOwnDescriptorReceiver
   repeat'
     first
     | exact getFrom_approx h _ _ _
