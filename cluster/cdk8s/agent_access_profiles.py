@@ -239,8 +239,23 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
     The master and volume HTTP servers have no authentication, and these exact GET paths are the
     whole fence: the master serves `/col/delete`, `/vol/grow`, `/vol/vacuum` and `/dir/assign` on
     any method, and a volume server's `/` returns any object's bytes and deletes on DELETE.
-    Routes as of SeaweedFS 4.58 (`weed/server/{master,volume}_server.go`); recheck on upgrade.
-    A rule does not constrain the port, so the metrics ports share the HTTP hosts.
+    Routes and handlers as of SeaweedFS 4.58 (`weed/server/{master,volume}_server*.go`); recheck
+    on upgrade. A rule does not constrain the port, so the metrics ports share the HTTP hosts.
+    `/dir/lookup` is left out: once a JWT signing key is configured it mints a volume-server write
+    token for `fileId` unless `read=yes`, and a rule cannot pin a query value.
+
+    TODO: Read-only gRPC calls (`weed shell` `volume.list`, `cluster.ps`, `volume.check.disk`
+    without `-apply`) are POSTs to method paths such as `/master_pb.Seaweed/VolumeList`. The proxy
+    parses prior-knowledge h2c in tunnels and relays it upstream, so an exact-path POST rule may
+    already express them. Before adding one, verify end to end that `weed shell` reaches the master
+    through the proxy, list every RPC each command makes (the shell also takes the cluster lock and
+    reads filer configuration), and open the gRPC ports (master 19333, volume 18444) in the proxy
+    CNP. Remaining SeaweedFS execs are writes or Python audits that read volume files directly;
+    those stay on `kubernetes_admin`.
+
+    TODO: Go stacks and profiles. SeaweedFS serves `net/http/pprof` only with `-debug`, which this
+    cluster does not set. Once enabled, `GET /debug/pprof/goroutine` on its `-debug.port` is
+    expressible here, with that port added to the proxy CNP.
     """
 
     def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderRules:
@@ -254,7 +269,6 @@ def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
             [
                 # keep-sorted start
                 "/collection/info",
-                "/dir/lookup",
                 "/dir/status",
                 "/healthz",
                 "/metrics",
