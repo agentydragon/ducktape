@@ -88,12 +88,35 @@ async function load(dir, file) {
   return import(pathToFileURL(path.join(dir, file)));
 }
 
-test("enter the catchall first so registration captures its later live binding", async () => {
-  const root = path.join(tmp, "lazy-facade");
+function moduleImports(names) {
+  return JSON.stringify(names.map((module) => ({ module })));
+}
+
+function registrationCycle(label, order) {
+  const root = path.join(tmp, label);
   const entry = path.join(root, "main.js");
   const owners = path.join(root, "modules");
   const spec = path.join(root, "config.yaml");
   mkdirSync(path.join(owners, "main"), { recursive: true });
+  function split(name, ...imports) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: body}}
+import_order: {main: [${order.join(", ")}]}
+chunk_imports:
+  main: ${moduleImports(imports)}
+`
+    );
+    return run(name, { entry, spec, owners, flags: ["--host-promise", "ecmascript"] });
+  }
+  return { root, entry, owners, split };
+}
+
+test("enter the catchall first so registration captures its later live binding", async () => {
+  const { root, entry, owners, split } = registrationCycle("lazy-facade", ["reg", "mid", "body"]);
   writeFileSync(
     entry,
     `const register = get => get;
@@ -120,22 +143,7 @@ members:
 `
   );
   writeFileSync(path.join(owners, "main/body.yaml"), "imports: [{module: reg}, {module: mid}]\n");
-  function split(name, first, second) {
-    writeFileSync(
-      spec,
-      `main_chunk_id: main
-module_roots: {main: main}
-inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: body}}
-import_order: {main: [reg, mid, body]}
-chunk_imports:
-  main: [{module: ${first}}, {module: ${second}}, {module: mid}]
-`
-    );
-    return run(name, { entry, spec, owners, flags: ["--host-promise", "ecmascript"] });
-  }
-
-  const good = split("body-first", "body", "reg");
+  const good = split("body-first", "body", "reg", "mid");
   certified(good);
   for (const dir of [root, good.out]) {
     const api = await load(dir, "main.js");
@@ -147,10 +155,67 @@ chunk_imports:
   }
 
   // Entering through reg would call read in body before registration runs.
-  const bad = split("reg-first", "reg", "body");
+  const bad = split("reg-first", "reg", "body", "mid");
   assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
   assert.match(bad.verdict.reason, /cannot exchange units 1 and 2/);
   assert.equal(existsSync(bad.out), false);
+});
+
+test("a side-effect import orders two registrations before their getters run", async () => {
+  const { root, entry, owners, split } = registrationCycle("two-getters", ["helper", "root", "external", "body"]);
+  writeFileSync(
+    entry,
+    `const install = (target, get) => Object.defineProperty(target, "v", {get, enumerable: true});
+     export const root = {};
+     install(root, () => late + external.v);
+     export const external = {};
+     install(external, () => other);
+     let late = 1;
+     let other = 2;
+     export const ready = root.v + external.v;
+     export function replace(x) { late = x; other = x + 1; }`
+  );
+  const owner = (name, text) => writeFileSync(path.join(owners, "main", name + ".yaml"), text);
+  owner("helper", "members: [{selector: {binding: {name: install}}}]\n");
+  owner(
+    "root",
+    `imports: [{module: helper}, {module: external}, {module: body}]
+members: [{selector: {binding: {name: root}}}]
+source_matches:
+  - match: 'install(root, () => late + external.v);'
+    claim_statement: true
+`
+  );
+  function attempt(name, bodyImports, externalImports) {
+    owner("body", `imports: ${moduleImports(bodyImports)}\n`);
+    owner(
+      "external",
+      `imports: ${moduleImports(externalImports)}
+members: [{selector: {binding: {name: external}}}]
+source_matches:
+  - match: 'install(external, () => other);'
+    claim_statement: true
+`
+    );
+    return split(name, "body", "helper", "root", "external");
+  }
+  const good = attempt("ordered-getters", ["external", "root"], ["helper", "root", "body"]);
+  certified(good);
+  assert.match(readFileSync(path.join(good.out, "main/external.mjs"), "utf8"), /import ["']\.\/root\.mjs["']/);
+  for (const dir of [root, good.out]) {
+    const api = await load(dir, "main.js");
+    assert.deepEqual([api.ready, api.root.v, api.external.v], [5, 3, 2]);
+    api.replace(20);
+    assert.deepEqual([api.root.v, api.external.v], [41, 21]);
+  }
+  for (const bad of [
+    attempt("missing-edge", ["external", "root"], ["helper", "body"]),
+    attempt("reversed-visits", ["root", "external"], ["helper", "root", "body"]),
+  ]) {
+    assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+    assert.match(bad.verdict.reason, /cannot exchange units 2 and 3; unit 4 may throw/);
+    assert.equal(existsSync(bad.out), false);
+  }
 });
 
 test("an import priority cannot silently lose a selector before resolution", async () => {
