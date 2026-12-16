@@ -49,8 +49,8 @@
       "sha256": "s6OAJPBXyHX8sFJFWXrowgv/C8e5vi16NHEaABsERrA="
     },
     "claude-hook": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-e04107cf640b/claude_hook",
-      "sha256": "4EEHz2QLWv4E08sU53kYLu/kg9J5VKzs+J0V8CTs1oM="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fclaude-hook%2Fsha256-f2842801fc03/claude_hook",
+      "sha256": "8oQoAfwDu/OzQd61fnZqy4RAJYOwuTESA2qgDAVipoA="
     },
     "aiquota-extension": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Faiquota%2Fsha256-66d0b616a7e1/aiquota.zip",
@@ -169,8 +169,8 @@
       "sha256": "4RS15tyTd1O4/fDjnq4dlDaS0tt9P+bu2w52P4pOtjU="
     },
     "skill-update_deps": {
-      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_deps%2Fsha256-c4720393ad8a/update_deps.skill",
-      "sha256": "xHIDk62Kpdfjx2hVQbkIotyUro09Tf1Q8pmq4o/2J24="
+      "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-update_deps%2Fsha256-041809ae57b2/update_deps.skill",
+      "sha256": "BBgJrleyJqEyOwr9e+ohhO9puSs4pizEJWR27y96XLA="
     },
     "skill-verify_docs": {
       "url": "https://github.com/agentydragon/ducktape/releases/download/release%2Fskill-verify_docs%2Fsha256-24ed68425cdd/verify_docs.skill",
