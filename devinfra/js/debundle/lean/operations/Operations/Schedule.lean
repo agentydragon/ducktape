@@ -1,5 +1,6 @@
 module
 
+public import Operations.OrderedExecution
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
@@ -38,6 +39,21 @@ inductive MoveProof (promises : List HostPromise) (source candidate : Program) w
   | ordered (links : HoistedFunctionLink.OrderedLinks source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
       (plan : Option (List Nat))
+
+/-- Both probe links and the decision about their order survive layout
+checking. Only standalone transfers start without a layout. -/
+structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
+  pair : CheckedProbePair p q
+  proof : MoveProof ps p q
+
+/-- Specialize only a final layout. The checked pair fixes the linked
+scopes for every world and display. A structural order proof alone does
+not establish that the machine respects a changed scope. -/
+def CheckedSchedule.ordered? {ps p q} (schedule : CheckedSchedule ps p q) :
+    Option (PLift (OrderedMachine.Evidence p q)) :=
+  match schedule.proof with
+  | .ordered links => OrderedMachine.certify links schedule.pair.before schedule.pair.after
+  | .behavioral .. => none
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 

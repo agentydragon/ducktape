@@ -46,22 +46,18 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
       filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
     exact runs⟩
 
-/-- Both probe links and the decision about their order survive layout
-checking. Only standalone transfers start without a layout. -/
-structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
-  pair : CheckedProbePair p q
-  proof : MoveProof ps p q
-
 /-- Try a world-independent rule through the last reordered unit first.
 Conditional reads and calls instead need the state reached in this world. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
     Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
-  let ordered (links : HoistedFunctionLink.OrderedLinks p q) := do
-    let .isTrue ok := (inferInstance : Decidable (compatible (active l) (active r) = true)) | none
-    return PLift.up (beforeDrain links l r ok n)
-  if let some ⟨_, .ordered links⟩ := layout then return ← ordered links
+  let ordered (ev : OrderedMachine.Evidence p q) :=
+    PLift.up (ev.units l r (n+8) (.inl (by omega)))
+  if let some schedule := layout then
+    if schedule.proof matches .ordered _ then
+      let ⟨ev⟩ ← schedule.ordered?
+      return ordered ev
   let pair ← match layout with
     | some checked => some checked.pair
     | none => (checkProbePair p q).toOption
@@ -69,7 +65,8 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
     let checked ← (checkMoveNaming ps pair).toOption
-    ordered checked.orderedLinks
+    let ⟨ev⟩ ← OrderedMachine.certify checked.orderedLinks pair.before pair.after
+    return ordered ev
   else
     let plan := match layout with
       | some ⟨_, .behavioral _ _ plan⟩ => plan
