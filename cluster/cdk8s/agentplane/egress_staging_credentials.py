@@ -66,8 +66,9 @@ from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
+from cluster.cdk8s.seaweedfs import endpoints as seaweedfs
 from cluster.cdk8s.service_ref import ServiceRef
 
 # Written by tf/gitops/agent-machine-access/grocy-sf.tf into agents-infra, named after the Authentik
@@ -216,6 +217,13 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             plaid_pgweb.SERVICE.egress(),  # _plaid_pgweb.
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
             mimir.GATEWAY.egress(),  # `mimir-reads` (actions_staging_policies.py): credentialless metric reads.
+            # `cluster-diagnostics-identity` (agent_access_profiles.seaweedfs_status_egress_rules): GET status reads.
+            EgressRule.to_endpoints(
+                seaweedfs.MASTER_PODS.cilium, seaweedfs.MASTER.pod_port, seaweedfs.MASTER_METRICS_PORT
+            ),
+            EgressRule.to_endpoints(
+                seaweedfs.VOLUME_PODS.cilium, seaweedfs.VOLUME_HTTP_PORT, seaweedfs.VOLUME_METRICS_PORT
+            ),
         ],
     )
 

@@ -36,6 +36,9 @@ from cluster.cdk8s.plaid_mcp import db, pgweb as plaid_pgweb, spend
 from cluster.cdk8s.providers.agentplane.kubernetes_role_set import KubernetesRule
 from cluster.cdk8s.providers.agentplane.policy_set import Rule
 
+# Aliased: a bare `cluster` would shadow the top-level `cluster` package name.
+from cluster.cdk8s.seaweedfs import cluster as seaweedfs_cluster, endpoints as seaweedfs_endpoints
+
 RBAC_GROUP = "rbac.authorization.k8s.io"
 COINBASE_POLICY = "coinbase"
 OVH_BILLING_POLICY = "ovh-billing"
@@ -227,6 +230,56 @@ def plaid_pgweb_egress_rules(*, credential: str) -> list[PolicySetSpecForProvide
     return [
         egress_rule(PolicySetSpecForProviderRulesMethods.GET, reads),
         egress_rule(PolicySetSpecForProviderRulesMethods.POST, ["/api/query"]),
+    ]
+
+
+def seaweedfs_status_egress_rules() -> list[PolicySetSpecForProviderRules]:
+    """SeaweedFS topology, volume status and metrics reads; part of the cluster diagnostics PolicySet.
+
+    The master and volume HTTP servers have no authentication, and these exact GET paths are the
+    whole fence: the master serves `/col/delete`, `/vol/grow`, `/vol/vacuum` and `/dir/assign` on
+    any method, and a volume server's `/` returns any object's bytes and deletes on DELETE.
+    Routes as of SeaweedFS 4.58 (`weed/server/{master,volume}_server.go`); recheck on upgrade.
+    A rule does not constrain the port, so the metrics ports share the HTTP hosts.
+    """
+
+    def get(hosts: Sequence[str], paths: Sequence[str]) -> PolicySetSpecForProviderRules:
+        return Rule.egress(
+            hosts=hosts, methods=[PolicySetSpecForProviderRulesMethods.GET], paths=paths, cluster_internal=True
+        )
+
+    return [
+        get(
+            [seaweedfs_endpoints.MASTER.fqdn],
+            [
+                # keep-sorted start
+                "/collection/info",
+                "/dir/lookup",
+                "/dir/status",
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/health",
+                "/stats/memory",
+                "/vol/status",
+                # keep-sorted end
+            ],
+        ),
+        get(
+            [seaweedfs_endpoints.volume_service_fqdn(group) for group in seaweedfs_cluster.VOLUME_TOPOLOGY],
+            [
+                # keep-sorted start
+                "/healthz",
+                "/metrics",
+                "/readyz",
+                "/stats/counter",
+                "/stats/disk",
+                "/stats/memory",
+                "/status",
+                # keep-sorted end
+            ],
+        ),
     ]
 
 

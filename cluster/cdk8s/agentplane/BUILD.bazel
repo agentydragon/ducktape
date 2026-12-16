@@ -1374,6 +1374,7 @@ py_library(
         "//cluster/cdk8s/providers/crossplane:egress_credential",
         "//cluster/cdk8s/providers/crossplane:policy_set",
         "//cluster/cdk8s/public_coder:egress",
+        "//cluster/cdk8s/seaweedfs:endpoints",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
