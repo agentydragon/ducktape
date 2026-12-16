@@ -30,9 +30,8 @@ message ThreadPreset {
 }
 
 message SandboxPreset {
-  // Stable, displayable key. Required in sandbox_preset_list; absent in the deprecated map, whose key supplies it
-  // (checked in Go).
-  string name = 1;
+  // Stable, displayable key.
+  string name = 1 [(buf.validate.field).required = true];
   string title = 2 [(buf.validate.field).required = true];
   string template = 3 [(buf.validate.field).required = true];
   // PolicySet names every launch is prefilled with.
