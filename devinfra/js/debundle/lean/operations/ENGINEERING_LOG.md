@@ -5,6 +5,35 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-15: which proof does the CLI use?
+
+- [ReportSink.check](Operations/Main.lean) passes the normal reference
+  certificate and the final layout's `all-outcomes` proof into
+  [checkStartup](Operations/StartupTransfer.lean). The transfer compares
+  machine results before the job drain, then carries that equality
+  through the queued work. The schedule alone does not imply completion.
+- For reordered units, `transferUnits` first tries a prefix proof via
+  [SuspendExchange.checkPrefix](Operations/SuspendExchange.lean).
+  Failing that, `reachedFrom` calls
+  [MachineExchange.checkSchedule?](Operations/MachineExchange.lean).
+  It checks each conditional exchange in the state reached by the
+  current prefix and composes the results. The CLI infers the effects;
+  [explicit summary rows](Operations/EffectBridgeTest.lean) exercise a
+  separate test interface. If both schedule routes fail, `beforeTransfer`
+  requires both runs to stay in the shared synchronous fragment.
+- **Test the claim the proof needs.** In the
+  [array test](machine_exchange_test.mjs), a suspended reader resumes to
+  42 after an independent exchange. Changing `[seed]` to `[a]` reads the
+  crossed binding and blocks the exchange. For a
+  [retained reader](https://app.buildbuddy.io/invocation/8f831ff8-673f-40bc-8d02-c821f3f835e0),
+  redirecting the capture can leave the result at 42. Check the linked
+  cell and call the reader after a write.
+- **Check compatible assumptions at composition.** A
+  [negative presence claim](https://github.com/agentydragon/ducktape/pull/25166)
+  could coexist with a callable method in the initial world. The shared
+  check rejects a recorded value other than `undefined` for an absent
+  property. Neither an unanswered read nor `undefined` proves absence.
+
 ## 2026-12-15: find the shared operation
 
 - A [Math replacement](https://github.com/agentydragon/ducktape/pull/25153)

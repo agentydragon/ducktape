@@ -115,10 +115,10 @@ count as a successful split.
       writable global during argument evaluation. Compare the current
       call or construction, a fresh lookup and a saved reference. Check
       lexical shadowing separately.
-- [ ] Share [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall)
-      between the evaluator and its rules. Preserve the receiver and
-      the effects of GetValue across argument evaluation. Check agreement
-      with the suspending machine even if an argument throws.
+- [x] Share [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall)
+      between the [evaluator and its rules](https://github.com/agentydragon/ducktape/pull/25163).
+      Direct, method and super calls save the callee and receiver before
+      argument evaluation. Check abrupt arguments against the machine.
 - [x] [Exchange independent literal arrays](machine_exchange_test.mjs)
       while a continuation is pending. Preserve distinct identities and
       sparse holes, resume to 42, and refuse a read of the earlier array.
@@ -194,9 +194,16 @@ workarounds. Reduce those cases before proposing changes to the YAML.
   now cover a redundant variable reset across a suspending call and pairs
   of closed literal arrays. [Dense and sparse arrays](https://github.com/agentydragon/ducktape/pull/25134)
   share allocation facts. A [lexical element](https://github.com/agentydragon/ducktape/pull/25150)
-  can read an initialized cell across an independent numeric initializer.
-  The layout proof still blocks an array peer. Retain the synchronous
-  fallback until every caller has equivalent coverage.
+  can read an initialized cell across an independent numeric initializer
+  or [literal array](https://github.com/agentydragon/ducktape/pull/25162).
+  Reading the crossed binding instead blocks the move. Retain the
+  synchronous fallback until every caller has equivalent coverage.
+- **Live captures.** Share [call transfer](https://github.com/agentydragon/ducktape/pull/25161)
+  with closure initializers. Carry the identity of every free cell through
+  linking and scope changes. Redirect an uncalled reader to a different
+  cell with the same initial value: startup should still finish, but the
+  checker must refuse the changed capture. Compare the two readers after
+  a write in a resumed job.
 
 ## Progress and next steps (2026-12-14)
 
