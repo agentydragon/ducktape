@@ -5,6 +5,7 @@ import { SessionStatus_Materialization } from "../../../session_dispatcher/dispa
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
+import { HeadlampIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -400,8 +401,15 @@ export function SandboxPage({
               )}
               {headlamp &&
                 headlampLinks(headlamp, sandbox).map((link) => (
-                  <Menu.Item key={link.url} component="a" href={link.url} target="_blank" rel="noreferrer">
-                    Open {link.label} in Headlamp
+                  <Menu.Item
+                    key={link.url}
+                    component="a"
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    leftSection={<HeadlampIcon size={15} />}
+                  >
+                    {link.label} Headlamp
                   </Menu.Item>
                 ))}
               <Menu.Item
