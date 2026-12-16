@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineScope
+public import Operations.MachineScopeReference
 
 @[expose] public section
 
@@ -9,70 +9,82 @@ namespace EsmSplit.Approaches.Operations.MachineScope
 open CoreJS CoreJS.Machine
 open OrderedGlobalRead (Returns)
 
-variable {w : World} {e e' : Env} {k l : List Frame} {base key rhs : Expr}
+variable {w : World} {e e' : Env} {k l : List Frame} {rhs : Expr}
 
-/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) on an ordinary
-property reference uses the saved receiver and key, not the saved scope.
-Return the assigned value on success, even if a setter returns another
-value. On a throw, unwind with the post-write state. -/
-private theorem put (ret : Returns w k l) (receiver name : Val) :
-    Returns w (.assignPut e (.prop receiver name) :: k)
-      (.assignPut e' (.prop receiver name) :: l) := by
+/-- [PutValue](https://tc39.es/ecma262/#sec-putvalue) uses the saved
+Reference Record. Return the assigned value even if a setter returns
+another value. A throw unwinds with the post-write state. -/
+private theorem put {ref : Ref} (same : Agree ref.names e e') (ret : Returns w k l)
+    (frame : Env → Frame) (compute : Nat → Val → M w Val)
+    (value : ∀ env stack n v,
+      (Machine.run true (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
+        (Next.over stack <$> guarded (do
+          let result ← compute n v
+          putRef (Machine.call true n) env ref result
+          give (.val result)) >>= Machine.run true n))
+    (raised : ∀ env stack n err,
+      (Machine.run true (n+1) (.raise err, frame env :: stack) : M w Ret) =
+        Machine.run true n (.raise err, stack)) :
+    Returns w (frame e :: k) (frame e' :: l) := by
   constructor
   · intro n v
     cases n with
     | zero => rfl
     | succ n =>
-      let m : M w Unit := setProp (Machine.call true n) receiver name v
-      let run (stack : List Frame) : M w Ret :=
-        Next.over stack <$> guarded (do m; give (.val v)) >>= Machine.run true n
-      change run k = run l
-      funext s
-      simp only [run, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases m s with
-      | ok _ next => exact congrFun (ret.value n v) next
-      | throw t next => exact congrFun (ret.raised n t) next
-      | _ => rfl
-  · intro n v
+      rw [value, value]
+      apply Resumes.bind ret
+      intro result
+      rw [putRef_agree _ same]
+      apply Resumes.bind ret
+      intro _
+      exact ret.value n result
+  · intro n err
     cases n with
     | zero => rfl
-    | succ n => exact ret.raised n v
+    | succ n => rw [raised, raised, ret.raised]
 
-/-- [EvaluatePropertyAccessWithExpressionKey](https://tc39.es/ecma262/#sec-evaluate-property-access-with-expression-key)
-and simple [assignment](https://tc39.es/ecma262/#sec-assignment-operators-runtime-semantics-evaluation).
-[GetValue](https://tc39.es/ecma262/#sec-getvalue) supplies the base and
-key, never the old property value. The machine saves both in a Reference
-Record before evaluating the RHS; its modeled key conversion is in setProp.
-This covers member targets, excluding super and compound assignment. -/
-theorem Scoped.assignMember (receiver : Scoped base) (property : Scoped key) (value : Scoped rhs) :
-    Scoped (.assign (.member base key) rhs) := by
+private theorem assignPut {ref : Ref} (same : Agree ref.names e e') (ret : Returns w k l) :
+    Returns w (.assignPut e ref :: k) (.assignPut e' ref :: l) :=
+  put same ret (fun env => .assignPut env ref) (fun _ v => pure v)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+
+private theorem putOp {ref : Ref} (same : Agree ref.names e e') (ret : Returns w k l)
+    (op : BinOp) (old : Val) :
+    Returns w (.assignOpRhs e ref op old :: k) (.assignOpRhs e' ref op old :: l) := by
+  exact put same ret (fun env => .assignOpRhs env ref op old)
+    (fun n v => applyBinary (Machine.call true n) op old v)
+    (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
+
+/-- Simple [assignment](https://tc39.es/ecma262/#sec-assignment-operators-runtime-semantics-evaluation)
+evaluates the RHS before testing writability, without reading the old value. -/
+theorem Scoped.assign {t : Target} (target : ScopedTarget t) (value : Scoped rhs) :
+    Scoped (.assign t rhs) := by
   intro w e e' agree k l ret n
-  match n with
-  | 0 | 1 => rfl
-  | n+2 =>
-    have target : Agree (base.free ++ key.free) e e' :=
-      agree.mono fun x hx => List.mem_append_left _ hx
-    have right : Agree rhs.free e e' := agree.mono fun x hx => List.mem_append_right _ hx
-    have pending : Returns w (.assignTarget e rhs :: k) (.assignTarget e' rhs :: l) := by
-      constructor
-      · intro m v
-        cases m <;> rfl
-      · intro m t
-        cases m with
-        | zero => rfl
-        | succ m => exact ret.raised m t
-    refine operands receiver property target pending (fun env => .targetBase env key)
-      Frame.targetKey ?_ (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
-    intro obj
-    constructor
-    · intro m name
-      match m with
-      | 0 | 1 => rfl
-      | m+2 => exact value right (put ret obj name) m
-    · intro m t
-      cases m with
-      | zero => rfl
-      | succ m => exact pending.raised m t
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine target.consume (agree.mono fun _ hx => List.mem_append_left _ hx) ret
+      (fun env => .assignTarget env rhs) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) ?_ n
+    intro r same m
+    exact value (agree.mono fun _ hx => List.mem_append_right _ hx) (assignPut same ret) m
+
+/-- Compound [assignment](https://tc39.es/ecma262/#sec-assignment-operators-runtime-semantics-evaluation).
+[GetValue](https://tc39.es/ecma262/#sec-getvalue) saves the old value
+before the RHS can overwrite it. An abrupt read skips the RHS; an abrupt
+RHS or binary operation skips PutValue. -/
+theorem Scoped.assignOp {t : Target} (target : ScopedTarget t) (op : BinOp) (value : Scoped rhs) :
+    Scoped (.assignOp t op rhs) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine target.consume (agree.mono fun _ hx => List.mem_append_left _ hx) ret
+      (fun env => .assignOpTarget env op rhs) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) ?_ n
+    intro r same m
+    simp only [resume, Ret.ref?, pure_bind, getRef_agree _ same]
+    apply Resumes.bind ret
+    intro old
+    exact value (agree.mono fun _ hx => List.mem_append_right _ hx) (putOp same ret op old) m
 
 end EsmSplit.Approaches.Operations.MachineScope
 

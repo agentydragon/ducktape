@@ -2496,11 +2496,165 @@ js_test(
 )
 
 lean_library(
+    name = "operations_machine_scope_statements",
+    testonly = False,
+    srcs = ["Operations/MachineScopeStatements.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_logic"],
+)
+
+lean_proof_test(
+    name = "machine_scope_statements_axioms_test",
+    modules = ["Operations.MachineScopeStatements"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.ite",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelContinue",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.labelScope",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryCatch",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.tryFinally",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmts.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.jump",
+    ],
+    deps = [":operations_machine_scope_statements"],
+)
+
+lean_library(
+    name = "operations_machine_scope_loop",
+    testonly = False,
+    srcs = ["Operations/MachineScopeLoop.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_statements"],
+)
+
+executable_test(
+    name = "machine_scope_loop_test",
+    src = "Operations/MachineScopeLoopTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_scope_check",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_scope_chain",
+    testonly = False,
+    srcs = ["Operations/MachineScopeChain.lean"],
+    module_system = True,
+    deps = [":operations_machine_arguments"],
+)
+
+lean_proof_test(
+    name = "machine_scope_chain_axioms_test",
+    modules = ["Operations.MachineScopeChain"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Chain.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Chain.call",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.chain",
+    ],
+    deps = [":operations_machine_scope_chain"],
+)
+
+lean_library(
+    name = "operations_machine_scope_binding",
+    testonly = False,
+    srcs = ["Operations/MachineScopeBinding.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_statements"],
+)
+
+lean_proof_test(
+    name = "machine_scope_binding_axioms_test",
+    modules = ["Operations.MachineScopeBinding"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bind",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.array",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedElements.cons",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedRest.collect",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedRest.close",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.name",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.defaultValue",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.object",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedProperties.cons",
+    ],
+    deps = [":operations_machine_scope_binding"],
+)
+
+executable_test(
+    name = "machine_scope_chain_test",
+    src = "Operations/MachineScopeChainTest.lean",
+    module_system = True,
+    deps = [":operations_machine_scope_check"],
+)
+
+executable_test(
+    name = "machine_scope_binding_test",
+    src = "Operations/MachineScopeBindingTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
+)
+
+executable_test(
+    name = "machine_scope_statements_test",
+    src = "Operations/MachineScopeStatementsTest.lean",
+    module_system = True,
+    deps = [":operations_machine_scope_check"],
+)
+
+lean_library(
+    name = "operations_machine_scope_reference",
+    testonly = False,
+    srcs = ["Operations/MachineScopeReference.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "machine_scope_reference_axioms_test",
+    modules = ["Operations.MachineScopeReference"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
+    ],
+    deps = [":operations_machine_scope_reference"],
+)
+
+lean_library(
+    name = "operations_machine_scope_class",
+    testonly = False,
+    srcs = ["Operations/MachineScopeClass.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope_call"],
+)
+
+lean_proof_test(
+    name = "machine_scope_class_axioms_test",
+    modules = ["Operations.MachineScopeClass"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.cls",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.derived",
+    ],
+    deps = [":operations_machine_scope_class"],
+)
+
+lean_library(
     name = "operations_machine_scope",
     testonly = False,
     srcs = ["Operations/MachineScope.lean"],
     module_system = True,
-    deps = [":operations_ordered_global_read"],
+    deps = [
+        ":operations_ordered_global_read",
+        "//devinfra/js/debundle/lean:corejs_machine_compose",
+    ],
 )
 
 lean_library(
@@ -2512,28 +2666,45 @@ lean_library(
         ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_machine_scope_assign",
+        ":operations_machine_scope_binding",
         ":operations_machine_scope_call",
+        ":operations_machine_scope_chain",
+        ":operations_machine_scope_class",
         ":operations_machine_scope_logic",
+        ":operations_machine_scope_loop",
         ":operations_machine_scope_method",
+        ":operations_machine_scope_reference",
+        ":operations_machine_scope_statements",
         ":operations_ordered_object",
-        "//devinfra/js/debundle/lean:corejs_literal_value",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
 )
 
 lean_proof_test(
     name = "machine_scope_axioms_test",
     modules = [
+        "Operations.MachineArguments",
         "Operations.MachineScope",
         "Operations.MachineScopeCheck",
+        "Operations.MachineScopeLoop",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.ResultKind.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
+        "EsmSplit.Approaches.Operations.MachineScope.loop",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [
+        ":operations_machine_arguments",
         ":operations_machine_scope",
         ":operations_machine_scope_check",
+        ":operations_machine_scope_loop",
     ],
 )
 
@@ -2556,7 +2727,7 @@ executable_test(
     name = "ordered_object_test",
     src = "Operations/OrderedObjectTest.lean",
     module_system = True,
-    deps = [":operations_ordered_object"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
@@ -2591,7 +2762,9 @@ lean_proof_test(
     modules = ["Operations.MachineScopeCall"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.call",
+        "EsmSplit.Approaches.Operations.MachineScope.ReturnsArgs.construct",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.call",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.new",
     ],
     deps = [":operations_machine_scope_call"],
 )
@@ -2600,7 +2773,7 @@ executable_test(
     name = "machine_scope_call_test",
     src = "Operations/MachineScopeCallTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_call"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
@@ -2608,13 +2781,16 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineScopeAssign.lean"],
     module_system = True,
-    deps = [":operations_machine_scope"],
+    deps = [":operations_machine_scope_reference"],
 )
 
 lean_proof_test(
     name = "machine_scope_assign_axioms_test",
     modules = ["Operations.MachineScopeAssign"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.assignMember"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOp",
+    ],
     deps = [":operations_machine_scope_assign"],
 )
 
@@ -2622,7 +2798,11 @@ executable_test(
     name = "machine_scope_assign_test",
     src = "Operations/MachineScopeAssignTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_assign"],
+    deps = [
+        ":operations_machine_scope_assign",
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+    ],
 )
 
 lean_library(
@@ -2661,6 +2841,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.cond",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.logical",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.seq",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.unary",
     ],
     deps = [":operations_machine_scope_logic"],
@@ -2670,7 +2851,7 @@ executable_test(
     name = "machine_scope_logic_test",
     src = "Operations/MachineScopeLogicTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_logic"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(

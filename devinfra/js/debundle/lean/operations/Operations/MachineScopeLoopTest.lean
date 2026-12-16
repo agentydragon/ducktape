@@ -1,0 +1,103 @@
+module
+
+import Operations.MachineScopeCheck
+import Operations.StartupTransfer
+import NativeJs.Input
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open MachineScope
+
+private def visit (values : List Expr) (body : Expr) : Stmt :=
+  .loop [.expr (.seq (.assign (.var "i") (.num 0)) (.assign (.var "rows") (.arr values)))]
+    (.binary .lt (.var "i") (.get (.var "rows") (.str "length")))
+    (.assignOp (.var "i") .add (.num 1)) (.expr body) false
+
+private def expectResult (ss : List Stmt) (expected : Float) : IO Unit := do
+  let .throw (.num n) _ := Machine.runProgram true World.probe [] 512 (.single ss)
+    | throw (IO.userError "expected loop result")
+  unless n == expected do throw (IO.userError s!"expected {expected}, got {n}")
+
+private def expect (values : List Expr) (expected : Float) : IO Unit := do
+  -- The parameter shadows the loop index; the sum is a live capture.
+  let add := Expr.func (.mk (.fixed "") .normal false ["i"]
+    [.ite (.binary .lt (.var "i") (.num 0)) (.throw (.var "sum"))
+      (.expr (.assignOp (.var "sum") .add (.var "i")))])
+  let step := Expr.seq (.assign (.var "item") (.get (.var "rows") (.var "i")))
+    (.call (.var "add") [.var "item"])
+  let stmt := visit values step
+  unless supported stmt do throw (IO.userError "rejected expression loop")
+  let p : List Stmt := [
+    .decl .let_ "i" .undef, .decl .let_ "rows" .undef, .decl .let_ "item" .undef,
+    .decl .let_ "sum" (.num 0), .decl .const "add" add, stmt,
+    .throw (.binary .add (.var "sum") (.num 100))]
+  expectResult p expected
+
+-- A reader closes over both the loop index and a body-local binding.
+-- The var variant shares the final index, but still has fresh body cells.
+private def readers (kind : DeclKind) : Stmt :=
+  let read := Expr.func (.mk (.fixed "") .normal false [] [
+    .ret (.binary .add (.var "i") (.var "local"))])
+  .loop [.decl kind "i" (.num 0)] (.binary .lt (.var "i") (.num 2))
+    (.assignOp (.var "i") .add (.num 1)) (.block [
+      .decl .let_ "local" (.binary .add (.var "i") (.num 10)),
+      .expr (.assign (.member (.var "readers") (.var "i")) read)]) false
+
+private def captures (kind : DeclKind) (first second outer : Float) : IO Unit := do
+  let stmt := readers kind
+  unless supported stmt do throw (IO.userError "rejected scoped loop")
+  let start := [Stmt.decl .var "i" (.num 7), .decl .const "readers" (.arr []), stmt]
+  let read := fun index => Expr.call (.get (.var "readers") (.num index)) []
+  expectResult (start ++ [.throw (read 0)]) first
+  expectResult (start ++ [.throw (read 1)]) second
+  expectResult (start ++ [.throw (.var "i")]) outer
+
+-- The first two declarations exchange. The retained loop has the same
+-- free cells but a different enclosing scope in the split module.
+private def retainedLoop : IO Unit := do
+  let source := "var i = 5; const n = 2; for (var i = 0; i < n; i += 1) {} export { i };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] file.name input)
+  let move := Operation.move ⟨"entry.mjs", "limit.mjs", [1], .exact []⟩
+  let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
+  let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+  let [before] := (OrderedMachine.active pair.before).drop 2 | throw (IO.userError "expected loop suffix")
+  let [after] := (OrderedMachine.active pair.after).drop 2 | throw (IO.userError "lost loop suffix")
+  unless (before.stmt matches .loop ..) && before.env != after.env do
+    throw (IO.userError "expected a changed loop scope")
+  let _ ← IO.ofExcept (MachineFamily.schedule pair 2)
+  let some _ := transferUnits [] pair.before pair.after 248
+    | throw (IO.userError "loop suffix required a shared run")
+  let some i := after.env.vars.lookup "i" | throw (IO.userError "missing loop variable")
+  let .ok () final := Machine.runProgram true World.probe [] 256 next.layout.installed
+    | throw (IO.userError "loop did not complete")
+  unless (final.cellAt i).bind Binding.value == some (.num 2) do
+    throw (IO.userError "wrong final loop index")
+  let wrong : LinkedUnit := (after.id, after.stmt, { after.env with vars := ("n", i) :: after.env.vars })
+  if (sameUnits? [before] [wrong]).isSome then
+    throw (IO.userError "accepted the loop index in place of its bound")
+
+public def main : IO Unit := do
+  retainedLoop
+  captures .let_ 10 12 7
+  captures .var 12 13 2
+  -- The initializer's closure keeps the original cell even on turn one.
+  let initial := Expr.func (.mk (.fixed "") .normal false [] [.ret (.var "i")])
+  let first := Stmt.loop [.decl .let_ "i" (.num 0), .decl .let_ "read" initial] (.bool true) .undef
+    (.block [.expr (.assign (.var "i") (.num 1)), .throw (.call (.var "read") [])]) false
+  unless supported first do throw (IO.userError "rejected capturing initializer")
+  expectResult [first] 0
+  let once := Stmt.loop [] (.bool false) .undef (.block [
+    .varDecl "x", .expr (.assignOp (.var "x") .add (.num 1))]) true
+  unless supported once do throw (IO.userError "rejected post-test loop with a bare var")
+  expectResult [.expr (.assign (.var "x") (.num 3)), once, .throw (.var "x")] 4
+  expect [] 100
+  expect [.num 7, .num 3] 110
+  expect [.num 7, .num (-1), .num 3] 7
+  if supported (visit [.num 1] (.prim .awaitValue [.var "i"])) then
+    throw (IO.userError "accepted a loop with a suspending body")
+  let pause := Stmt.expr (.prim (.await .discard) [.var "pending"])
+  if supported (.loop [.decl .let_ "i" (.num 0)] (.bool false) .undef (.block [pause]) false) ||
+      supported (.loop [pause] (.bool false) .undef (.block []) false) then
+    throw (IO.userError "accepted an initializer or body that can save the stack")

@@ -40,7 +40,7 @@ private theorem methodKey (args : Args es) (agree : Agree (freeExprs es) e e')
     | succ n => exact ret.raised n err
 
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for ordinary
-property references without spread. The evaluated base is thisValue, even
+property references. The evaluated base is thisValue, even
 when the method comes from a prototype. -/
 theorem Scoped.callMethod (base : Scoped o) (property : Scoped key) (args : Args es) :
     Scoped (.callMethod o key es) := by
