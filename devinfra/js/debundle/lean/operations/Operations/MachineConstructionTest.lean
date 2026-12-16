@@ -33,6 +33,7 @@ public def main : IO Unit := do
   let direct := "var aux = new RegExp('x'); "
   let invoke := "var aux = build('x'); "
   let marker := "var item = /tag/; export {box, aux, item};"
+  check (direct ++ "var item = new RegExp('tag'); export {aux, item};") true
   check (reader ++ direct ++ marker) true
   for value in ["/tag/", "7", "{tag: 1}"] do
     check (factory ++ reader ++ invoke ++ "var item = " ++ value ++ "; export {box, aux, item};") true
