@@ -139,6 +139,11 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 			want:     "Invalid input. (invalid_request)",
 		},
 		{
+			name:     "retry code comes from the shown diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"message":"Input too long."},"provider_error":{"code":"server_error"}}}`,
+			want:     "Input too long.",
+		},
+		{
 			name:     "other invalid request stays permanent",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Invalid input."}}}`,
 			want:     "Invalid input. (invalid_request_error)",

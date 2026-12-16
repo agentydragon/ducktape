@@ -306,9 +306,8 @@ type failureDiagnostic struct {
 // request, including its instructions. The journal retains the full event for inspection.
 type failure struct {
 	eventType EventType
-	// code is the first code in diagnostic precedence order. It decides retry.
-	code failureCode
-	// detail is the first diagnostic with a code or message. It is shown to the user.
+	// detail is the first diagnostic with a code or message. Its code decides retry and it is
+	// shown to the user, so both always describe the same error object.
 	detail           failureDiagnostic
 	incompleteReason string
 }
@@ -331,9 +330,6 @@ func parseFailure(event Event) failure {
 	}
 	for _, detail := range []failureDiagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.failureDiagnostic} {
 		detail = failureDiagnostic{Code: failureCode(strings.TrimSpace(string(detail.Code))), Message: strings.TrimSpace(detail.Message)}
-		if parsed.code == "" {
-			parsed.code = detail.Code
-		}
 		if parsed.detail == (failureDiagnostic{}) {
 			parsed.detail = detail
 		}
@@ -343,7 +339,7 @@ func parseFailure(event Event) failure {
 }
 
 func (f failure) transient() bool {
-	switch f.code {
+	switch f.detail.Code {
 	case failureRequestTimeout, failureServerError, failureServerOverloaded, failureModelAtCapacity:
 		return true
 	}
@@ -359,7 +355,7 @@ func (f failure) transient() bool {
 // resent through LiteLLM with the same key and headers, completed 3 of 3 times. Other
 // invalid_request_error failures stay permanent.
 func (f failure) requestBlocked() bool {
-	return f.code == failureInvalidRequest && f.detail.Message == "Request blocked."
+	return f.detail.Code == failureInvalidRequest && f.detail.Message == "Request blocked."
 }
 
 func (f failure) message() string {
