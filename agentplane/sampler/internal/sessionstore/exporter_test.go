@@ -852,7 +852,14 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	ingresspb.RegisterSamplerJournalRetentionServer(server, protectionServer{get: func(b *ingresspb.SamplerJournalBinding) (*ingresspb.SamplerJournalProtection, error) {
 		history.mu.Lock()
 		defer history.mu.Unlock()
-		return &ingresspb.SamplerJournalProtection{StoreId: storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b, LastCursor: history.cursor, ProtectedThrough: protected.Load()}, nil
+		var snapshotCursor uint64
+		if n := len(history.snapshots); n > 0 {
+			snapshotCursor = history.snapshots[n-1].GetLastCursor()
+		}
+		return &ingresspb.SamplerJournalProtection{
+			StoreId: storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b,
+			LastCursor: history.cursor, ProtectedThrough: protected.Load(), SnapshotCursor: snapshotCursor,
+		}, nil
 	}})
 	target := grpcserver.Serve(t, server)
 	tls := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.HistoryIngressURI)
@@ -896,9 +903,27 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	if len(history.snapshots) != 1 {
 		t.Error("idle reconciliation pushed a new snapshot")
 	}
+	history.mu.Unlock()
+	for _, snapshotCursor := range []uint64{0, 2} {
+		// A reply from an older History omits the snapshot cursor. A restore
+		// can also leave it stale while keeping the entire data tail.
+		history.mu.Lock()
+		history.snapshots = []*sessionpb.Attached{{LastCursor: snapshotCursor}}
+		history.mu.Unlock()
+		if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+			t.Fatal(err)
+		}
+		history.mu.Lock()
+		if len(history.snapshots) != 2 || history.snapshots[1].GetLastCursor() != 6 || len(history.entries) != 4 {
+			t.Errorf("snapshot cursor %d did not trigger metadata-only catch-up", snapshotCursor)
+		}
+		history.mu.Unlock()
+	}
+	history.mu.Lock()
 	// A receiver restored to the protected floor needs the local suffix
 	// even when the completed checkpoint still covers the entire Session.
 	history.cursor = 2
+	history.snapshots = []*sessionpb.Attached{{LastCursor: 2}}
 	clear(history.entries)
 	history.mu.Unlock()
 	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {

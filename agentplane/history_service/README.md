@@ -139,9 +139,11 @@ Sampler service SVID directly. History matches the existing Session, writer, sou
 execution Identity name and UID, and executor namespace, name and UID. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
 
-1. `GetProtection` returns this History database's UUID, the binding, committed cursor,
-   seal status and durable `protected_through` cursor. A new database gets a fresh UUID.
-   A restore retains it, so check both cursors after a restore.
+1. `GetProtection` returns this History database's UUID, the binding, committed data and
+   announcement cursors, seal status and durable `protected_through` cursor. A new database
+   gets a fresh UUID. A restore keeps its UUID. A backup can contain the full data tail while
+   the committed announcement still describes an earlier cursor. Sampler reannounces if the
+   returned announcement cursor lags or an older receiver omits it.
 2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
    prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
    History rejects sealed Sessions. Under the Session append lock it compares original entries

@@ -45,25 +45,26 @@ type JournalPin struct {
 }
 
 // The initial data ACK cannot distinguish a restore from before protection.
-// GetProtection authenticates as Sampler, without a delegated Session identity.
-func (s Snapshot) checkProtection(ctx context.Context, target, token string, tls *peertls.ClientTLS, timeout time.Duration) (uint64, error) {
+// GetProtection uses the Sampler service identity and reports whether History
+// still has both the announced snapshot and its committed entries.
+func (s Snapshot) checkProtection(ctx context.Context, target, token string, tls *peertls.ClientTLS, timeout time.Duration) (bool, error) {
 	if s.Pin == nil || s.Pin.Destination != target {
-		return 0, errors.New("reclaimed journal requires its original History destination")
+		return false, errors.New("reclaimed journal requires its original History destination")
 	}
 	conn, err := OpenJournalMaintenanceConn(target, token, tls, timeout)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	defer conn.Close()
 	p, err := ingresspb.NewSamplerJournalRetentionClient(conn).GetProtection(ctx, s.Pin.Binding)
 	if err != nil {
-		return 0, fmt.Errorf("verify reclaimed journal protection: %w", err)
+		return false, fmt.Errorf("verify reclaimed journal protection: %w", err)
 	}
 	if p.GetStoreId() != s.Pin.StoreID || p.GetWriterServiceUri() != peertls.CentralSamplerURI || !proto.Equal(p.GetBinding(), s.Pin.Binding) ||
 		p.GetSealed() || p.GetProtectedThrough() < s.ReclaimedThrough || p.GetProtectedThrough() > p.GetLastCursor() {
-		return 0, fmt.Errorf("History conflicts with reclaimed journal: last=%d protected=%d floor=%d", p.GetLastCursor(), p.GetProtectedThrough(), s.ReclaimedThrough)
+		return false, fmt.Errorf("History conflicts with reclaimed journal: last=%d protected=%d floor=%d", p.GetLastCursor(), p.GetProtectedThrough(), s.ReclaimedThrough)
 	}
-	return p.GetLastCursor(), nil
+	return p.GetLastCursor() == s.Cursor && p.GetSnapshotCursor() == s.Cursor, nil
 }
 
 type samplerJournal interface {
@@ -157,12 +158,13 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			return exportTurn{}, err
 		}
 		if session.ReclaimedThrough > 0 {
-			last, err := session.checkProtection(ctx, target, tokenFile, tls, paging.timeout())
+			snapshotCovered, err := session.checkProtection(ctx, target, tokenFile, tls, paging.timeout())
 			if err != nil {
 				return exportTurn{}, err
 			}
-			// A restore can retain protection but lose some of the local suffix.
-			if session.ProtectionOnly && last == session.Cursor {
+			// A restore can retain protection but lose the local suffix or its
+			// metadata. Older History replies omit snapshot_cursor and replay.
+			if session.ProtectionOnly && snapshotCovered {
 				return exportTurn{caughtUp: true}, nil
 			}
 		}

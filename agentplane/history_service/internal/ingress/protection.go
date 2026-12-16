@@ -102,7 +102,7 @@ func maintenanceError(ctx context.Context, id uuid.UUID, err error) error {
 func protection(binding *ingresspb.SamplerJournalBinding, writer storage.ServiceWriter, p storage.Protection) *ingresspb.SamplerJournalProtection {
 	return &ingresspb.SamplerJournalProtection{
 		StoreId: p.StoreID.String(), WriterServiceUri: writer.SPIFFEID, Binding: binding,
-		LastCursor: p.Cursor, Sealed: p.Seal != nil, ProtectedThrough: p.ProtectedThrough,
+		LastCursor: p.Cursor, Sealed: p.Seal != nil, ProtectedThrough: p.ProtectedThrough, SnapshotCursor: p.SnapshotCursor,
 	}
 }
 
