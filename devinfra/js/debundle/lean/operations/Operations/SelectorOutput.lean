@@ -119,7 +119,11 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
     Except String (Selector.Resolution.Entity × Selector.Export.EntityInfo) := do
   let place ← match pin.place with
     | some place => pure place
-    | none => throw s!"{pin.modulePath}: members[{pin.memberIndex}] binding `{pin.binding}` has no source place"
+    | none =>
+      let hint := match pin.requestedKind with
+        | some .import_specifier => "If this is an imported local, select the declaration that uses it instead."
+        | _ => "Check selector.binding.name and kind. If the name changes between builds, use source_matches."
+      throw s!"{chunk.chunk}::{pin.modulePath}: members[{pin.memberIndex}] found no match for exact binding `{pin.binding}`. {hint}"
   return (
     { exports := #[pin.exportName], rows := #[{ places := #[place] }], distinct := false },
     {
