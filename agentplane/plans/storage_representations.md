@@ -142,20 +142,25 @@ holds or exact event content. HTTP body migration can change the encoded size. V
 the original entries and every recovery dependency before choosing a retention policy.
 No prefix has durable History protection or approval for deletion.
 
-#### Verify the Sampler audit rollout
+#### Sampler audit rollout
 
 **Staging, December 15 at 22:20 UTC.** A read-only `LIMIT 0` query against `session_history`
 accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` and
 `sandbox_uid` failed on the first column. [History migration 36](../history_service/internal/migrations/history/00036_drop_sandbox_columns.sql)
-dropped all three. Use a Sampler image whose [binding query](../sampler/internal/sessionstore/journal_audit.go)
-matches `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
+dropped all three. [#25031](https://github.com/agentydragon/ducktape/pull/25031) changed
+the [binding query](../sampler/internal/sessionstore/journal_audit.go) to match
+`environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
 This affects `audit-journal` and the [former writer comparison](../sampler/internal/sessionstore/prune_legacy_writer.go).
 The ordinary [HTTP handoff RPC](../history_service/internal/ingress/http_body_maintenance.go) is independent.
 
-Run a [bounded read-only audit](../sampler/docs/journal_audit.md) on one exported Session
-with the new image. Confirm it reads History entries under the expected binding. Stop on
-a mismatch. The former writer still requires its original ServiceAccount namespace, name
-and UID. A successful comparison alone grants no permission to delete.
+**December 15 at 23:29 UTC.** Both staging replicas ran the image built from `7db404d`.
+A [read-only audit](../sampler/docs/journal_audit.md) pinned to their image digest checked
+one idle Session. Sampler, its export checkpoint and History agreed at cursor 998.
+All 256 inspected entries matched exactly across four Sampler blocks. The audit stopped
+at its entry limit before cursor 257. It found no History protection and reported zero
+reclaimable bytes. This verified the shared query for the current writer. The former
+writer still requires a separate comparison with its original ServiceAccount namespace,
+name and UID.
 
 ### Avoid writing History events twice
 
@@ -236,7 +241,7 @@ the failed Session still existed in Sampler. Both stores recorded cursor 970.
 The current service URI could not confirm the old binding, leaving 134 fragments
 pending and zero replacements for that Session. Equal cursors do not prove receipt.
 Recheck the overlap. The [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
-needs the [updated Sampler image](#verify-the-sampler-audit-rollout) even for preview.
+needs the [verified Sampler image](#sampler-audit-rollout) even for preview.
 Wait for the current Job to end and the [archive guard](#restore-archive-headroom) to clear
 before starting another Job.
 
