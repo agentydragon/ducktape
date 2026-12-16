@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var Parser = class Self { ANYTHING; textRenderer; ANYTHING; };
+    bindings: [Parser]

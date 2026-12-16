@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      var Marked = class { ANYTHING; parseInline = this.parseMarkdown(EXPR); ANYTHING; };
+    bindings: [Marked]
+  - match: |
+      function pushValues(values, value) {
+        if (Array.isArray(value)) STMT; else values.push(value);
+      }
+    bindings: [pushValues]
