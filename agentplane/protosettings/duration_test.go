@@ -1,0 +1,26 @@
+package protosettings
+
+import (
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
+)
+
+func TestDuration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{"current wins", Duration(durationpb.New(1500*time.Millisecond), int32(9), time.Second), 1500 * time.Millisecond},
+		{"legacy int32", Duration(nil, int32(250), time.Millisecond), 250 * time.Millisecond},
+		{"legacy days", Duration(nil, int32(7), 24*time.Hour), 7 * 24 * time.Hour},
+		{"legacy fractional seconds", Duration(nil, 0.3, time.Second), 300 * time.Millisecond},
+		{"neither", Duration(nil, int32(0), time.Second), 0},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.name, tc.got, tc.want)
+		}
+	}
+}
