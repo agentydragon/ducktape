@@ -55,12 +55,13 @@ func (s *Store) EndSandbox(ctx context.Context, sandboxUID string) error {
 		}
 		// The sticky forwarding marker distinguishes an interrupted claim
 		// from an input that might already have reached the old Runtime.
-		if _, err := tx.ExecContext(ctx, `UPDATE dispatch SET state_value=$2,reason=NULL,
+		if _, err := tx.ExecContext(ctx, `WITH held AS (UPDATE dispatch SET state_value=$2,reason=NULL,
 			wake_from_incarnation=NULL,wake_requested_at=NULL,delivery_blocker=NULL,
 			wake_assessment=DEFAULT,updated_at=now()
 			WHERE sandbox_uid=$1 AND state_value IN ($2,$3) AND NOT delivery_attempted
-			AND operation_value=$4 AND session_id=ANY($5)`,
-			sandboxUID, QueueState, DeliveringState, commandpb.Operation_OPERATION_SUBMIT_INPUT, pq.Array(retained)); err != nil {
+			AND operation_value=$4 AND session_id=ANY($5) RETURNING session_id)
+			SELECT pg_notify($6, session_id) FROM (SELECT DISTINCT session_id FROM held) s`,
+			sandboxUID, QueueState, DeliveringState, commandpb.Operation_OPERATION_SUBMIT_INPUT, pq.Array(retained), NotifyChannel); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `WITH settled AS (UPDATE dispatch SET

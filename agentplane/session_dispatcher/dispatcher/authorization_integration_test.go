@@ -696,7 +696,7 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 		t.Fatalf("retained command read: %v", err)
 	}
 	row := result.Results[0].GetDispatch()
-	if row.GetSessionId() != id || row.GetSandboxUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED {
+	if row.GetSessionId() != id || row.GetSandboxUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatal("did not recover the original and final delivery outcome")
 	}
 }
