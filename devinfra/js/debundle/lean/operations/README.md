@@ -1448,8 +1448,8 @@ resolver before a move runs:
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
   owner's claimed units in the chunk. An owner with no claims has no units to
-  move. Such an owner cannot declare `imports:` because there is no output
-  module to carry those requests.
+  move. Operations rejects a nonempty `imports:` list for such an owner
+  because there is no output module to carry those requests.
 - **Steps.** Owners in an import cycle (a strongly connected component of
   the reads) move in one step; every other owner is a step of its own. Steps
   are ordered so that each follows the steps it reads, earlier `import_order`
