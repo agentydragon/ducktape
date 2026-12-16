@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      register(root, {ANYTHING, z: () => external});
+    bindings: [root]
+  - match: |
+      register(root, EXPR);
+    claim_statement: true
