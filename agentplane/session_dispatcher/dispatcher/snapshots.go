@@ -40,6 +40,18 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_AVAILABLE
 	if row.EnvironmentDeletedAt != nil {
 		result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED
+		if row.Placement == placement.EnvironmentHosted {
+			result.Status.Detached = true
+			result.Status.HarnessReady = nil
+			result.Status.Activity = &dispatcherpb.SessionActivity{
+				RecordedAt: timestamppb.New(*row.EnvironmentDeletedAt),
+				Kind: &dispatcherpb.SessionActivity_EnvironmentDown_{EnvironmentDown: &dispatcherpb.SessionActivity_EnvironmentDown{
+					Cause: dispatcherpb.SessionActivity_EnvironmentDown_DELETED,
+				}},
+			}
+			result.Status.DeliveryBlocker = nil
+			result.Status.WakeAssessment = nil
+		}
 	}
 	if !row.Placement.MatchesSpec(row.Spec) {
 		return nil, fmt.Errorf("stored Session placement disagrees with its spec")
