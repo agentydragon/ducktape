@@ -823,3 +823,16 @@ for (const [name, mutation, spreadUnit] of [
     assert.deepEqual(result.after, { output: "", exports: { formats: ["example-format"] } });
   });
 }
+
+test("a valueOf write is observable even when multiplication gives the same number", () => {
+  const prefix = "let seen = 0; const spacing = { valueOf() { seen++; return 3; } };";
+  const observe = "export const snapshot = seen;";
+  const scale = "export const threshold = 2 * spacing;";
+  const { before, after } = checkReordering({
+    source: [prefix, observe, scale].join("\n"),
+    candidate: [prefix, scale, observe].join("\n"),
+    units: [0, 1, 3],
+  });
+  assert.deepEqual(before.exports, { snapshot: 0, threshold: 6 });
+  assert.deepEqual(after.exports, { snapshot: 1, threshold: 6 });
+});

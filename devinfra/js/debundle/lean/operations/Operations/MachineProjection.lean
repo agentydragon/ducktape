@@ -40,11 +40,27 @@ theorem Reads.member {key : String} (base : Reads s env a i x)
   rw [base]
   exact resumeValue (get n) k n
 
+/-- The direct branch of [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
+and comparisons. Prove success for any call implementation. An object
+can be compared by identity, but addition can invoke ToPrimitive. -/
+def directBinary? (w : World) (op : BinOp) (x y : Val) :
+    Option {v : Val // ∀ call : Call w, applyBinary call op x y = pure v} :=
+  if direct : objectAddition op x y = false then
+    match hit : binop op x y w.hostObject with
+    | .ok value => some ⟨value, by
+        intro call
+        simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, hit]
+        rfl⟩
+    | .error _ => none
+  else none
+
+/-- Evaluate the left operand before the right. Entering the expression
+and returning through the two operand frames cost three transitions. -/
 theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
     (operation : ∀ n, applyBinary (Machine.call true n) op x y s = .ok v s) :
-    Reads s env (.binary op a b) (1 + j + 1 + i + 1) v := by
+    Reads s env (.binary op a b) (i + j + 3) v := by
   intro k n
-  simp only [← Nat.add_assoc]
+  rw [show n + (i + j + 3) = n + 1 + j + 1 + i + 1 by omega]
   change Machine.run true (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
   rw [left]
   change Machine.run true (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
@@ -174,17 +190,12 @@ def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → O
   | .binary op left right => do
     let a ← atom s env left
     let b ← atom s env right
-    if plain : objectAddition op a.value b.value = false then
-      match hit : binop op a.value b.value w.hostObject with
-      | .ok value =>
-        return ⟨a.cells ++ b.cells, value, 1 + b.cost + 1 + a.cost + 1, by
-          intro t agree heap
-          exact Reads.binary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
-            (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap) fun n => by
-              simp only [applyBinary, plain, Bool.false_eq_true, ↓reduceIte, hit]
-              rfl⟩
-      | .error _ => none
-    else none
+    let ⟨value, ok⟩ ← directBinary? w op a.value b.value
+    return ⟨a.cells ++ b.cells, value, a.cost + b.cost + 3, by
+      intro t agree heap
+      exact Reads.binary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
+        (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
+        fun n => congrFun (ok (Machine.call true n)) t⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineProjection

@@ -38,6 +38,21 @@ cross without evidence or with insufficient fuel. Keep the library
 workflows as end-to-end checks: they cannot identify which proof a
 particular initializer needs.
 
+## 2026-12-16 — binary expressions on the suspending machine
+
+For [E2](PROOF_INVENTORY.md#expressions-and-references), `MachineProjection.directBinary?`
+certifies a successful operation independent of the call implementation.
+`Reads.binary` evaluates the operands left to right and adds three transitions
+to their costs. `MachineExchange.Scalar.check?` still requires literal arithmetic.
+`MachineWriter.stable?` excludes reads of the binding being written.
+`MachineProjection.project` requires agreement on both operands' cells and the heap.
+
+[The machine test](Operations/MachineProjectionTest.lean) checks the fuel
+boundary for `2 * spacing` with `spacing = 3`. In the [Node control](initializer_effects_test.mjs),
+`valueOf` returns 3 and increments a counter. Moving the multiplication
+changes the saved counter even though both products are 6. CoreJS still
+stops on object multiplication.
+
 ## 2026-12-16: removing exchange replay
 
 The [baseline](https://app.buildbuddy.io/invocation/8df9f0ac-760a-4793-b9ef-502916874b60)

@@ -94,7 +94,7 @@ structure Scalar (w : World) (e : Expr) where
 
 namespace Scalar
 
-variable {e a b : Expr}
+variable {e a : Expr}
 
 private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
   ⟨v, 1, by
@@ -121,23 +121,9 @@ private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = tru
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
     rfl⟩
 
-/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator):
-evaluate the left then right operand. Only use the direct primitive path;
-object addition can call user code in ToPrimitive. -/
-private def binary (op : BinOp) (x : Scalar w a) (y : Scalar w b)
-    (direct : objectAddition op x.value y.value = false) {v : Val}
-    (ok : binop op x.value y.value w.hostObject = .ok v) : Scalar w (.binary op a b) :=
-  ⟨v, x.cost + y.cost + 3, by
-    intro env k n
-    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
-    change Machine.run true (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) = _
-    rw [x.run]
-    change Machine.run true (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) = _
-    rw [y.run]
-    change (Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call true n)
-      op x.value y.value)))) >>= Machine.run true n = _
-    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
-    rfl⟩
+private theorem reads (x : Scalar w e) (t : State w) (env : Env) :
+    MachineProjection.Reads t env e x.cost x.value :=
+  fun k n => congrFun (x.run env k n) t
 
 def check? (s : State w) : (e : Expr) → Option (Scalar w e)
   | .unary op a => do
@@ -151,11 +137,12 @@ def check? (s : State w) : (e : Expr) → Option (Scalar w e)
     guard (Expr.binary op a b).literalArithmetic
     let x ← check? s a
     let y ← check? s b
-    if direct : objectAddition op x.value y.value = false then
-      match ok : binop op x.value y.value w.hostObject with
-      | .ok _ => return binary op x y direct ok
-      | _ => none
-    else none
+    let ⟨v, ok⟩ ← MachineProjection.directBinary? w op x.value y.value
+    return ⟨v, x.cost + y.cost + 3, by
+      intro env k n
+      funext t
+      exact MachineProjection.Reads.binary (x.reads t env) (y.reads t env)
+        (fun m => congrFun (ok (Machine.call true m)) t) k n⟩
   | e => match hit : e.literalValue? with
     | some _ => some (literal hit)
     | none => none
