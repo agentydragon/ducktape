@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

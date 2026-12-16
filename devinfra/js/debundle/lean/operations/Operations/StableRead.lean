@@ -3,6 +3,7 @@ module
 public import Operations.LexicalExchange
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.RegExpFactory
+public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

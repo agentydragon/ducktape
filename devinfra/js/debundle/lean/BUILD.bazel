@@ -5,6 +5,7 @@ load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@npm_split_proof//:defs.bzl", "npm_link_all_packages")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 load(":executable_test.bzl", "executable_test", "test_runner")
 
@@ -1353,9 +1354,9 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_host_profile",
-        ":corejs_move",
         ":corejs_runtime_ecmascript_object_prototype",
         ":corejs_runtime_host_properties",
+        ":corejs_syntax",
     ],
 )
 
@@ -1709,6 +1710,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_host_premises",
+        ":corejs_move",
         ":corejs_stable_intrinsic_descriptor",
     ],
 )
@@ -1797,8 +1799,14 @@ lean_library(
     deps = [
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_web_window_premises",
-        ":corejs_stable_intrinsic",
+        ":corejs_stable_intrinsic_descriptor",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_host_promise_no_eval_test",
+    forbidden = [":corejs_eval"],
+    targets = [":corejs_host_promise"],
 )
 
 lean_library(
@@ -1826,7 +1834,10 @@ executable_test(
     name = "corejs_host_promise_test",
     src = "EsmSplit/CoreJS/HostPromiseTest.lean",
     module_system = True,
-    deps = [":corejs_host_promise"],
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_stable_intrinsic",
+    ],
 )
 
 lean_library(
@@ -2124,7 +2135,10 @@ lean_library(
     name = "corejs_freeze_initializer",
     srcs = ["EsmSplit/CoreJS/FreezeInitializer.lean"],
     module_system = True,
-    deps = [":corejs_allocating_initializer"],
+    deps = [
+        ":corejs_allocating_initializer",
+        ":corejs_stable_intrinsic",
+    ],
 )
 
 lean_library(
