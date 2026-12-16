@@ -44,7 +44,7 @@ func startClaims(c config) (*connections.Claimer, func(), error) {
 		return nil, nil, fmt.Errorf("dial PolicyService for Identity claims: %w", err)
 	}
 	claims := identityclaims.NewClient(policypb.NewPolicyServiceClient(connection))
-	return connections.NewClaimer(claims, secondsDuration(c.settings.GetIdentityClaims().GetCallTimeoutSeconds())), func() { _ = connection.Close() }, nil
+	return connections.NewClaimer(claims, c.claimCallTimeout()), func() { _ = connection.Close() }, nil
 }
 
 // cachedIdentities is the PolicyService-backed view; a stale view lists nothing and is not ready.

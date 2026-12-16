@@ -97,7 +97,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 		synced := make(chan struct{})
 		go func() {
 			defer close(synced)
-			connectionStore.RunClaimSync(syncing, secondsDuration(c.settings.GetIdentityClaims().GetSyncPeriodSeconds()))
+			connectionStore.RunClaimSync(syncing, c.claimSyncPeriod())
 		}()
 		defer func() { stopSync(); <-synced }()
 	}
@@ -194,7 +194,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		return nil, err
 	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
-		MaxWaitSeconds: c.settings.GetMaxWaitSeconds(), DirectWaitSeconds: c.settings.GetDirectWaitSeconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: secondsDuration(c.settings.GetDocsTimeoutSeconds()),
+		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: c.docsTimeout(),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})
 	routes.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
