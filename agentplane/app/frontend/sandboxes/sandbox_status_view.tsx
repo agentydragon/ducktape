@@ -1,4 +1,4 @@
-import { Accordion, Anchor, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
+import { Accordion, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -280,9 +280,7 @@ function SandboxDetails({
                 <>
                   {" on "}
                   {headlampTargets?.node ? (
-                    <Anchor href={headlampTargets.node} target="_blank" rel="noreferrer">
-                      {pod.nodeName}
-                    </Anchor>
+                    <HeadlampLink url={headlampTargets.node}>{pod.nodeName}</HeadlampLink>
                   ) : (
                     pod.nodeName
                   )}
@@ -295,9 +293,9 @@ function SandboxDetails({
               {rawString(pod.status?.message) ? ` (${rawString(pod.status?.message)})` : ""}
               <Text size="xs" c="dimmed">
                 {headlampTargets ? (
-                  <Anchor href={headlampTargets.pod} target="_blank" rel="noreferrer" inherit>
+                  <HeadlampLink url={headlampTargets.pod}>
                     {pod.namespace}/{pod.name}
-                  </Anchor>
+                  </HeadlampLink>
                 ) : (
                   `${pod.namespace}/${pod.name}`
                 )}{" "}
@@ -310,17 +308,12 @@ function SandboxDetails({
                 )}
                 {rawString(pod.status?.qosClass) ? ` · QoS ${rawString(pod.status?.qosClass)}` : ""}
               </Text>
-              {headlampTargets && (
-                <Group gap={4} mt={2}>
-                  {headlampTargets.virtualMachine && (
-                    <HeadlampLink url={headlampTargets.virtualMachine} object="VirtualMachine" />
-                  )}
-                  {headlampTargets.virtualMachineInstance && (
-                    <HeadlampLink url={headlampTargets.virtualMachineInstance} object="VirtualMachineInstance" />
-                  )}
-                  <HeadlampLink url={headlampTargets.pod} object="Pod" />
-                  {headlampTargets.node && <HeadlampLink url={headlampTargets.node} object="Node" />}
-                </Group>
+              {headlampTargets?.virtualMachine && headlampTargets.virtualMachineInstance && (
+                <Text size="xs" c="dimmed">
+                  <HeadlampLink url={headlampTargets.virtualMachine}>VirtualMachine</HeadlampLink>
+                  {" · "}
+                  <HeadlampLink url={headlampTargets.virtualMachineInstance}>VirtualMachineInstance</HeadlampLink>
+                </Text>
               )}
             </>
           ) : (

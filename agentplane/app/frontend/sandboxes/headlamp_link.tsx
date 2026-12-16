@@ -1,24 +1,20 @@
-import { ActionIcon } from "@mantine/core";
-import type { JSX } from "react";
+import { Anchor } from "@mantine/core";
+import type { JSX, ReactNode } from "react";
 
 import { HeadlampIcon } from "../ui/brand_icons";
 
-/** A small icon that opens one Kubernetes object in Headlamp. */
-export function HeadlampLink({ url, object }: { url: string; object: string }): JSX.Element {
-  const label = `Open ${object} in Headlamp`;
+/** A link into Headlamp, led by Headlamp's icon. */
+export function HeadlampLink({ url, children }: { url: string; children: ReactNode }): JSX.Element {
   return (
-    <ActionIcon
-      component="a"
+    <Anchor
       href={url}
       target="_blank"
       rel="noreferrer"
-      size="xs"
-      variant="subtle"
-      color="gray"
-      aria-label={label}
-      title={label}
+      inherit
+      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
     >
       <HeadlampIcon size={12} />
-    </ActionIcon>
+      {children}
+    </Anchor>
   );
 }

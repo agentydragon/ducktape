@@ -518,7 +518,7 @@ async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFi
     await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
     page = view.page
     pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
-    icons = pod_row.get_by_role("link", name=re.compile(r"^Open (Pod|Node) in Headlamp$")).locator("img")
+    icons = pod_row.get_by_role("link").filter(has=page.locator("img")).locator("img")
     await expect(icons).to_have_count(2)
     # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
     for icon in await icons.all():

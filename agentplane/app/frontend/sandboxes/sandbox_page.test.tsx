@@ -647,33 +647,55 @@ function kubernetesItem(title: string): HTMLButtonElement {
   return found;
 }
 
-function headlampIcon(object: string): HTMLAnchorElement | null {
-  return container.querySelector<HTMLAnchorElement>(`a[aria-label="Open ${object} in Headlamp"]`);
+function headlampLink(text: string): HTMLAnchorElement | undefined {
+  return [...container.querySelectorAll("a")].find((a) => a.textContent === text);
 }
 
-it("puts Headlamp icons on the Pod row of the Status tab", async () => {
+it("links the Pod and Node on the Pod row of the Status tab into Headlamp", async () => {
   await render(async () => Response.json([]));
   await act(async () => Promise.resolve());
   await act(async () => tab("Status").click());
 
-  expect(headlampIcon("Pod")?.href).toBe(
+  expect(headlampLink("agentplane-test/startup-test")?.href).toBe(
     "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
   );
-  expect(headlampIcon("Node")?.href).toBe("https://headlamp.test.invalid/c/test-cluster/nodes/test-node");
-  expect(headlampIcon("VirtualMachine")).toBeNull();
-  const nameLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "agentplane-test/startup-test");
-  expect(nameLink?.href).toBe(headlampIcon("Pod")?.href);
-  const nodeLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "test-node");
-  expect(nodeLink?.href).toBe(headlampIcon("Node")?.href);
+  expect(headlampLink("test-node")?.href).toBe("https://headlamp.test.invalid/c/test-cluster/nodes/test-node");
+  expect(headlampLink("VirtualMachine")).toBeUndefined();
 });
 
-it("shows no Headlamp icons on the Status tab when Headlamp is unconfigured", async () => {
+it("links a VM Sandbox's VirtualMachine and VirtualMachineInstance on the Pod row", async () => {
+  const pod = readySandbox.kubernetesDiagnostics!.pod!;
+  const owners = pod.ownerReferences;
+  pod.ownerReferences = [
+    {
+      apiVersion: "kubevirt.io/v1",
+      kind: "VirtualMachineInstance",
+      name: "startup-test",
+      uid: "vmi",
+      controller: true,
+    },
+  ] as typeof owners;
+  try {
+    await render(async () => Response.json([]));
+    await act(async () => Promise.resolve());
+    await act(async () => tab("Status").click());
+
+    expect(headlampLink("VirtualMachine")?.href).toBe(
+      "https://headlamp.test.invalid/c/test-cluster/customresources/virtualmachines.kubevirt.io/agentplane-test/startup-test"
+    );
+    expect(headlampLink("VirtualMachineInstance")?.href).toContain("virtualmachineinstances.kubevirt.io");
+  } finally {
+    pod.ownerReferences = owners;
+  }
+});
+
+it("shows no Headlamp links on the Status tab when Headlamp is unconfigured", async () => {
   headlampSettings = null;
   await render(async () => Response.json([]));
   await act(async () => Promise.resolve());
   await act(async () => tab("Status").click());
 
-  expect(headlampIcon("Pod")).toBeNull();
+  expect(headlampLink("agentplane-test/startup-test")).toBeUndefined();
 });
 
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
