@@ -2,6 +2,6 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: git.allegedly.works/ducktape-ci/basalt
-    newTag: devel-20261215092950-7c990d7 # {"$imagepolicy": "flux-system:basalt:tag"}
+    newTag: devel-20261216002834-4510389 # {"$imagepolicy": "flux-system:basalt:tag"}
   - name: git.allegedly.works/ducktape-ci/tabbyapi
     newTag: devel-20261215072819-5c4f90d # {"$imagepolicy": "flux-system:tabbyapi:tag"}
