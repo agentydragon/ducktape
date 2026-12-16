@@ -61,24 +61,9 @@ private def ofLog (refusal : IO.Ref (Option LogRefusal)) : Except LogRefusal α 
     refusal.set (some refused)
     throw (IO.userError (toString refused))
 
-/-- Apply operations in order. Without `keepGoing` the first refusal refuses
-the log (`applyAll`) and is recorded in `refusal`; with it, refused operations
-are skipped and returned (`applyKeepGoing`). -/
-private def applyOperations {σ α : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (step : σ → α → Except Refusal σ) (init : σ) (operations : List α) : IO (σ × List LogRefusal) :=
-  if keepGoing then pure (applyKeepGoing step init operations)
-  else return (← ofLog refusal (applyAll step init operations), [])
-
 /-- Pair the levels of the accepted operations with their numbers. -/
 private def numberLevels (accepted : List Nat) (levels : Array (Option Level)) : List (Nat × Level) :=
   (accepted.zip levels.toList).filterMap fun (n, level) => level.map (n, ·)
-
-/-- Execute either operation-log backend with the same numbering and keep-going rules. -/
-private def checkLog {σ : Type} (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
-    (strength : σ → Strength) (step : σ → Operation → Except Refusal σ)
-    (init : σ) (requests : List Operation) : IO (σ × List (Nat × Level) × List LogRefusal) := do
-  let ((state, levels), refused) ← applyOperations keepGoing refusal (leveled strength step) (init, #[]) requests
-  return (state, numberLevels (acceptedNumbers requests.length refused) levels, refused)
 
 /-- What an accepted move or batch proved, and how much of it the reference run covers. -/
 private structure Proved where
