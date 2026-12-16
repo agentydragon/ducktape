@@ -28,8 +28,9 @@ count as a successful split.
       split entry with the original in an isolated realm.
 - [ ] Cover ordinary built-in reads and replacements in the standalone
       realm. Check saved references and lexical shadowing.
-- [ ] Extend the production exchange rules for lexical reads and literal
-      allocation. Pair each safe request with a nearby observable conflict.
+- [x] [Exchange independent literal arrays](machine_exchange_test.mjs)
+      while a continuation is pending. Preserve distinct identities and
+      sparse holes, resume to 42, and refuse a read of the earlier array.
 - [ ] Exercise live bindings and captured state across a matrix of safe
       and unsafe schedules. Track unsupported operations separately.
 
@@ -48,13 +49,30 @@ comparison matched all 152 units to the 11 contributing TypeScript files.
 On a pin change, recheck the two rule selectors that rely on neighboring
 declarations.
 
-**Zod: recover a whole module.** Start with the remaining constructors and
-helpers in [`errors.js`](../integration/library_splits/zod/MULTIFILE_LAYOUT.md).
-Move their private dependencies to the corresponding core and utility
-modules. Distinguish reads made by a constructor call during initialization
-from reads deferred inside a closure. Check that the original entry exposes
-the same live bindings. Compare emitted owners with upstream separately from
-the consumer and record any definitions left inline.
+**Zod: recover a whole module.** The [current split](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+recovers the error formatters. In a [trial on 4.6.7](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
+the handwritten selectors found all 13 additional declarations needed for
+the error constructors. The utility chain `members` → `defineBound` → `own`
+is read later. The `Error` probe in `core.js` runs during initialization.
+Moving it ahead of earlier calls failed the startup order check.
+
+The early namespace registrations install getters for hundreds of later
+bindings. Preserve their order without asking the author to name each
+private binding. Work through these checks in order:
+
+1. Move the three utility helpers on their own. Compare their file and
+   name with upstream and rerun the full consumer.
+2. Honor [`catchall_file`](../../SPEC.md#unassigned-source) in the Lean YAML
+   path. Give the private module exactly the unclaimed movable units.
+   Excluding an explicit owner or refusing its move must leave its units
+   out of the catchall. Check this through the emitted files.
+3. Exercise a [facade](README.md#existing-esm-graphs) on a small fixture. The
+   private body requests the registration module before the initializer.
+   The registration stores a getter for a later binding. Verify the
+   public names and live reads. Refuse an order that reads too early.
+4. Try that layout on the complete minified Zod entry. Require certified
+   startup and the public consumer before counting the split. Separately,
+   compare the emitted implementations of `errors.js` with upstream.
 
 Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 After these changes, try another minified library with the same CLI.
@@ -73,11 +91,11 @@ workarounds. Reduce those cases before proposing changes to the YAML.
   across move shapes. Exercise both a safe exchange and a similar one that
   exposes an earlier read or write. Carry the result through the accepted
   schedule and the reread output.
-- **One execution model.** Port a rule that needs the synchronous fallback
-  to [direct machine exchanges](Operations/MachineExchange.lean).
-  Check that the production path accepts it with a suspended continuation
-  and preserves queued work. Remove the old path once all its callers
-  have equivalent coverage. See the [migration](#next-milestone) below.
+- **One execution model.** [Direct machine exchanges](Operations/MachineExchange.lean)
+  now cover a redundant variable reset across a suspending call and pairs
+  of closed literal arrays. Next, share the array argument proof and check
+  a lexical input against an initialized cell. Retain the synchronous
+  fallback until every caller has equivalent coverage.
 
 ## Progress and next steps (2026-12-14)
 
