@@ -44,8 +44,8 @@ what `typeof` gives for host values. `"hostInObjects"` classifies identities who
 The runner applies the standard ECMAScript host premises before replaying recorded observations and calls. This maps
 known built-in references to their modeled identities; other host reads and calls still use the recording.
 
-`corejs --host-names` prints the members the model gives the host's prototypes, and the host functions it asks the
-world about.
+`corejs --host-names` lists the modeled prototype members, the well-known symbols honored by the evaluator
+and the functions it asks the world about.
 -/
 
 open Lean (Json)
@@ -592,6 +592,7 @@ def main (args : List String) : IO UInt32 := do
                     ("String.prototype", strings stringProtoNames),
                     ("Number.prototype", strings numberProtoNames),
                     ("Boolean.prototype", strings booleanProtoNames)]),
+              ("wellKnownSymbols", strings (WellKnownSymbol.all.map (·.member))),
               ("methods", strings (paths worldMethodNames)),
               ("functions", strings (hostFunctions ++ paths hostNamespaces))]).compress
     pure 0

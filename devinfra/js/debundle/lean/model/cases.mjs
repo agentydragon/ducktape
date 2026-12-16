@@ -1127,6 +1127,14 @@ export const cases = [
     `.replace("2 ** 3", "8"),
   },
   {
+    name: "Number and the global bindings share each parser but the two parsers are distinct",
+    source: `
+      if (Number.parseInt !== parseInt || Number.parseFloat !== parseFloat || parseInt === parseFloat) throw 1;
+      console.log(Number.parseInt("ff", 16), parseInt("7"), Number.parseFloat("4.5"), parseFloat("3.7"));
+    `,
+    end: "normal",
+  },
+  {
     name: "the world: a host function throws, caught and not",
     source: `
       try { "x".repeat(-1); } catch (e) { console.log("repeat caught"); }
@@ -1238,6 +1246,16 @@ export const cases = [
   {
     name: "a thrown iterator symbol stays distinct from a string",
     source: `throw Symbol.iterator;`,
+    end: "throw",
+  },
+  {
+    name: "a thrown Symbol.match keeps its well-known identity",
+    source: `throw Symbol.match;`,
+    end: "throw",
+  },
+  {
+    name: "a fresh symbol with the same description as Symbol.match stays distinct",
+    source: `throw Symbol("Symbol.match");`,
     end: "throw",
   },
   {

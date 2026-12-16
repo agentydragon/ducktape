@@ -71,20 +71,6 @@ import { bits, opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_c
 import { hostRequestCases } from "./host_request_cases.mjs";
 import { acorn, dump, eslintScope } from "../frontend/parser.mjs";
 
-/** `WellKnownSymbol.all` of `Syntax.lean`, by member name. */
-const WELL_KNOWN_SYMBOLS = [
-  "iterator",
-  "asyncIterator",
-  "replace",
-  "toStringTag",
-  "hasInstance",
-  "toPrimitive",
-  "split",
-  "isConcatSpreadable",
-  "dispose",
-  "asyncDispose",
-];
-
 const option = (name, fallback) => {
   const i = process.argv.lastIndexOf(`--${name}`);
   return i < 0 ? fallback : Number(process.argv[i + 1]);
@@ -176,7 +162,7 @@ function describe(v) {
   if (v === null || v === undefined) return String(v);
   if (typeof v === "object" || typeof v === "function") return typeof v;
   if (typeof v === "symbol") {
-    const member = WELL_KNOWN_SYMBOLS.find((key) => wellKnownSymbols[key] === v);
+    const member = host.wellKnownSymbols.find((key) => wellKnownSymbols[key] === v);
     return member === undefined ? "symbol" : `symbol:Symbol(Symbol.${member})`;
   }
   return `${typeof v}:${String(v)}`;
@@ -200,7 +186,7 @@ const registryMethods = { for: Symbol.for, keyFor: Symbol.keyFor };
 // Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
 // defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
 const wellKnownSymbols = Object.fromEntries(
-  WELL_KNOWN_SYMBOLS.filter((key) => Symbol[key]?.description === `Symbol.${key}`).map((key) => [key, Symbol[key]])
+  host.wellKnownSymbols.filter((key) => Symbol[key]?.description === `Symbol.${key}`).map((key) => [key, Symbol[key]])
 );
 
 function symbolObservations() {
@@ -218,7 +204,9 @@ function symbolObservations() {
   const stableConstructor = binding?.value === symbolConstructor;
   return {
     symbolConstructor: stableConstructor,
-    ...Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])),
+    ...Object.fromEntries(
+      host.wellKnownSymbols.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])
+    ),
     ...Object.fromEntries(
       Object.entries(registryMethods).map(([key, method]) => [
         `${key}Registry`,
@@ -257,6 +245,11 @@ function calledByProgram(directory) {
   const caller = filename.startsWith("file:") ? fileURLToPath(filename) : filename;
   return caller.startsWith(directory + path.sep);
 }
+
+// A global and a static property can hold the same function (parseInt and Number.parseInt).
+// Share the call proxy, keeping each property's descriptor and observation independent.
+// Decode.recorded resolves both paths to the same intrinsic. Methods also record their receiver.
+const functionProxies = new Map();
 const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.map((name) => [name, false])].map(
   ([name, method]) => {
     const keys = name.split(".");
@@ -264,6 +257,9 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
     const owner = keys.reduce((o, k) => o[k], globalThis);
     const descriptor = Object.getOwnPropertyDescriptor(owner, key);
     assert.equal(typeof descriptor?.value, "function", `${name} is not a function of this Node`);
+    const slot = { owner, key, descriptor, namespace: !method && keys.length === 1 ? keys[0] : undefined };
+    const alias = !method && functionProxies.get(descriptor.value);
+    if (alias) return { ...slot, proxy: alias };
     const proxy = new Proxy(descriptor.value, {
       apply(target, receiver, args) {
         if (recording === null || inHost) return Reflect.apply(target, receiver, args);
@@ -301,7 +297,8 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
         }
       },
     });
-    return { owner, key, descriptor, proxy, namespace: !method && keys.length === 1 ? keys[0] : undefined };
+    if (!method) functionProxies.set(descriptor.value, proxy);
+    return { ...slot, proxy };
   }
 );
 
@@ -505,6 +502,18 @@ function acceptUnits(generatedJobs) {
 // { label, source, entry, ast, node, result, expectEnd, set }: `ast` is what `corejs --ast` reads
 const jobs = [];
 if (broad) {
+  // Replacing one alias must leave the global callable and only withdraw the changed member.
+  const descriptor = Object.getOwnPropertyDescriptor(Number, "parseInt");
+  const changed = await runInNode(`
+    Object.defineProperty(Number, "parseInt", { value: () => -1, writable: false });
+    console.log(Number.parseInt("7"), parseInt("7"));
+  `);
+  assert.equal(changed.end, "normal", changed.detail);
+  assert.deepEqual(changed.out, ["-1 7"]);
+  assert.deepEqual(asked(changed), [["parseInt", ["u"], [["s", "7"]]]]);
+  assert(!changed.nativeMembers.some(([owner, key]) => owner === "Number" && key === "parseInt"));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(Number, "parseInt"), descriptor);
+
   // Release the previous program's callback while the next program is being recorded.
   const releaseKey = "corejsDifferentialRelease";
   const release = `globalThis[${JSON.stringify(releaseKey)}]`;
