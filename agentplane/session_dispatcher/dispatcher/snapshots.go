@@ -42,6 +42,8 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED
 		if row.Placement == placement.EnvironmentHosted {
 			result.Status.Detached = true
+			result.Status.AcceptsDetachedInput = row.RetainDetachedInput && row.ClosedAt == nil
+			result.Status.HasNativeContinuation = row.Continuation.GetNativeSessionId() != "" && row.Continuation.GetHarnessStoreUid() != ""
 			result.Status.HarnessReady = nil
 			result.Status.Activity = &dispatcherpb.SessionActivity{
 				RecordedAt: timestamppb.New(*row.EnvironmentDeletedAt),
