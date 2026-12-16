@@ -66,7 +66,7 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
   if let some path := manifest then
     let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile path))
     let files : Array String ← IO.ofExcept (Lean.fromJson? json)
-    if files.isEmpty && config.chunkImports.isEmpty then
+    if files.isEmpty && config.chunkImports.isEmpty && config.catchalls.isEmpty then
       throw (IO.userError "no declared selector modules or chunk imports")
     let base := if modulesRoot.toString == "." then "" else modulesRoot.toString ++ "/"
     return ← files.mapM fun file => do

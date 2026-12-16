@@ -110,6 +110,8 @@ private def testConfig : IO Unit := do
     "inputs: { root: snapshot, js_list_path: extracted/js-files.txt }",
     "unassigned_mode:",
     "  static/app: { kind: inline_in_entry }",
+    "  vendor: { kind: catchall_file, target: /Shared/Rest/ }",
+    "  extra: { kind: catchall_file }",
     "import_order:",
     "  static/app: [/Modules/Runtime/, Modules/Helpers]",
     "chunk_imports:",
@@ -149,8 +151,10 @@ private def testConfig : IO Unit := do
     ("editor", #["packages/excalidraw/colors", "packages/math/vector"]),
     ("main", #["vendor/jotai/esm/vanilla"])])
     "indentless import_order sequences from the generated config were not read"
-  check (config.inputs != .mapping #[] && config.unassignedMode != .mapping #[])
+  check (config.inputs != .mapping #[] && config.unassignedMode[0]? == some ("static/app", .inlineInEntry))
     "inputs and unassigned mode were not retained"
+  check (config.catchalls == #[("vendor", "shared/rest"), ("extra", "residual/unhandled")])
+    "catchall targets did not follow import_order path rules and defaults"
   let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")
   check (host != .mapping #[]) "unrelated config metadata was dropped"
   let defaultRootsYaml := String.intercalate "\n" [
@@ -200,6 +204,9 @@ private def testFailures : IO Unit := do
   match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: unknown}}\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unknown unassigned_mode kind")
+  match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {main: {kind: catchall_file, target: ../rest}}\n" with
+  | .error _ => pure ()
+  | .ok _ => throw (IO.userError "accepted traversal in a catchall target")
   match parseAuthoringConfig "main_chunk_id: main\ninputs: {root: snapshot, js_list_path: list}\nunassigned_mode: {}\nimport_order: {main: [helpers/../invoke]}\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted traversal in authored import_order")

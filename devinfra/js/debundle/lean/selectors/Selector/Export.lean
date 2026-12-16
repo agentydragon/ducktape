@@ -476,7 +476,8 @@ def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := I
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result)
-    (chunkImports : Option (Array ImportEntry) := none) : Except String Placement := do
+    (chunkImports : Option (Array ImportEntry) := none)
+    (catchall : Option (String × Array Nat) := none) : Except String Placement := do
   unless entities.size == infos.size && entities.size == results.size do
     throw "selector placement entity, metadata, and result counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
@@ -518,6 +519,12 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
         throw s!"{info.describeTarget position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
         throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
+  -- Assign only unclaimed executable slots. A target may already own explicit
+  -- claims, including readable names, and still receives just one move.
+  if let some (owner, slots) := catchall then
+    for i in slots do
+      let some unit := units[i]? | throw s!"{chunkId}: missing catchall source unit {i}"
+      if unit.owner.isNone then units := units.set! i { unit with owner := some owner }
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)

@@ -23,15 +23,30 @@ private def entry := "entry.mjs"
 private def member (path binding readable : String) : SelectorCandidates.ModuleSpec :=
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
-private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
+private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec)
+    (catchall : Option String := none) :
     Except String (GraphInput × ChunkPlacement × SelectorOutput.Receipt) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
-    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
+    { chunk := "main", program, modules, catchall, sourceSha256 := some digest
+      importOrder := modules.map (·.path) ++ catchall.toArray }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
+
+private def catchallWitness : IO Unit := do
+  let modules := #[member "left" "a" "first"]
+  let target := some "rest"
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules target)
+  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt target
+  let _ ← IO.ofExcept (certify chunk)
+  -- Both requested owners and the explicit claim survive. Only the unclaimed
+  -- middle declarator has been redirected to the wrong owner.
+  let original := chunk.placement.ownership
+  let ownership := { original with units := original.units.set! 1 ⟨1, some "left"⟩ }
+  if (certify { chunk with placement := { chunk.placement with ownership } }).isOk then
+    throw (IO.userError "accepted an unclaimed declarator stolen from the catchall")
 
 private def structuralWitness : IO Unit := do
   let pattern : SelectorCandidates.ModuleSpec := {
@@ -244,6 +259,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.catchallWitness
   EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions
