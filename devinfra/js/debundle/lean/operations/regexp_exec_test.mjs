@@ -243,6 +243,27 @@ test("anchored literals cannot overlap and dot excludes all four UTF-16 line ter
   );
 });
 
+test("global test and exec share lastIndex and pattern support", () => {
+  check(
+    "/a+/g",
+    `const first = re.test("aba");
+     const index = re.lastIndex;
+     const second = re.exec("aba");
+     const miss = re.test("aba");
+     export const result = [first, index, second.index, miss, re.lastIndex];
+     if (!first || index !== 1 || second.index !== 2 || miss || re.lastIndex !== 0) throw "wrong cursor";`,
+    { result: [true, 1, 2, false, 0] }
+  );
+  for (const call of ["test", "exec"]) {
+    check(
+      "/^a.*?b/g",
+      `export const result = !!re.${call}("axb");`,
+      { result: true },
+      { refusal: /unsupported RegExp exec pattern/ }
+    );
+  }
+});
+
 test("the Boolean fragment declines unsupported syntax, flags and over-budget matches", () => {
   const refusal = /unsupported regular expression or input to RegExp\.test/;
   for (const pattern of [
@@ -255,7 +276,6 @@ test("the Boolean fragment declines unsupported syntax, flags and over-budget ma
     /^a.*?b/,
     /^a.*?b/i,
     /^a.*?b/s,
-    /^a.*?b/g,
   ]) {
     check(pattern.toString(), 'export const result = re.test("axb");', { result: true }, { refusal });
   }
