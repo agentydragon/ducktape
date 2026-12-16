@@ -1,0 +1,1 @@
+basalt-v080-check --drafter dflash2 --gpu 1,0 --gpu-mode peer --max-running 4 --ple-io ram

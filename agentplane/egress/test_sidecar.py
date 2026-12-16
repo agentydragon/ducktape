@@ -11,7 +11,8 @@ import aiohttp
 import pytest
 import pytest_bazel
 
-from agentplane.egress.sidecar_config import READINESS_PATH, Proxy
+from agentplane.egress.sidecar.config_pb2 import Proxy
+from agentplane.egress.sidecar_config import READINESS_PATH
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.testing.tls import (

@@ -17,7 +17,33 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## Basalt GPU modes on Wyrm2
+
+[Two agents growing toward 1M tokens](runs/2026-12-15_basalt_long_agents/README.md)
+(`local~`) overturn the pool choice below. After two 880K conversations, pool decoded short
+requests at 98–139 tok/s: its busy engine's evicted experts stayed on the CPU. One engine split
+across both cards kept all 10,240 experts in VRAM, recovered to 561–584 tok/s, reached ~1,090
+tok/s on eight short streams and left 7.3/5.5 GiB free. The 2 GiB host cache, adequate for short
+prompts below, is what kept pool from refilling.
+
+[Peer versus pool on Qwen4 NVFP4](runs/2026-12-15_basalt_peer/README.md)
+(`local~`). Across two starts, pool delivered 1,853–1,892 tok/s vs
+1,328–1,491 with peer across eight short streams. Solo rankings reversed
+between starts. On three fresh prompts near 1M, peer reached the first
+delta in a median 27.17 s vs 44.14 s with pool. The
+[host cache sweep](runs/2026-12-15_basalt_peer/README.md#does-a-larger-host-cache-help-pool)
+found little latency benefit above 2 GiB per engine. On the
+[longer sequence](runs/2026-12-15_basalt_peer/README.md#repeated-prompts-and-concurrency),
+even the 2 GiB pool reached its 52 GiB cgroup limit without an OOM.
+
 ## Qwen4 serving on two RTX 5090s
+
+[Basalt concurrency and tool turns](runs/2026-12-15_basalt_slots/README.md)
+(`local~`). Across 84 unrelated requests, 2×6 split each burst evenly
+without a single cached input token. Eight requests reached 1,817–1,881
+tok/s in aggregate and sixteen reached 1,963–2,006. Only 2×6 ran this
+control. With eight 60K tool histories, all two-engine layouts reused
+over 59K tokens on every follow-up. One engine with four slots did so once.
 
 [Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
 (`local~`). On a short coding prompt, the TabbyAPI fork with MTP reached
@@ -27,6 +53,12 @@ of 151,053 tokens on a tool-result turn. With its default reserve it
 retrieved three values from 1,004,870 tokens in 44.85 s. QEngine reached
 478 tok/s on two cards but presented a cutoff midway through a JavaScript
 string as a complete tool call. Each rate is the median of three draws.
+
+[Basalt with four slots per GPU](runs/2026-12-15_basalt_pool/README.md)
+(`local~`) delivered 6,144 reasoning tokens in 5.64 s across eight streams.
+All 16 synthetic tool calls had exact arguments and 14 follow-ups echoed
+the exact value. A 1,004,870-token retrieval succeeded, but four short
+calls waited over 18 s for their first token during prefill.
 
 ## December Agentplane sampling and Qwen4
 

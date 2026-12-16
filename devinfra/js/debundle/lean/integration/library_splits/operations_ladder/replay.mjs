@@ -3,42 +3,43 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { entryGraph } from "../entry_graph.mjs";
 
-async function nodeEntry(file) {
-  return { api: await import(pathToFileURL(file)) };
+export function runSplit(options, spec, entry, out) {
+  const request = [
+    ...options,
+    "--renames=on",
+    "--spec-config",
+    path.join(spec, "config.yaml"),
+    "--modules-root",
+    path.join(spec, "modules"),
+    "--chunk",
+    `main=${path.basename(entry)}`,
+    entry,
+    out,
+  ];
+  const run = spawnSync(process.env.OPERATIONS, request, { encoding: "utf8" });
+  assert.ifError(run.error);
+  const verdict = JSON.parse(run.stdout);
+  if (verdict.selectorFailure) console.error(JSON.stringify(verdict.selectorFailure, null, 2));
+  const rejected = verdict.status === "rejected";
+  assert.equal(run.status, rejected ? 1 : 0, verdict.reason ?? run.stderr);
+  if (rejected) assert.equal(existsSync(out), false);
+  return verdict;
 }
 
-export async function replay(
-  output,
-  name,
-  source,
-  expectedHash,
-  observe,
-  {
-    flags,
-    load = nodeEntry,
-    outputEntry = "entry.mjs",
-    operations = fileURLToPath(new URL(name + ".json", import.meta.url)),
-  }
-) {
-  // A bundle change requires reviewing the ordinal-to-upstream-file mapping.
+export async function replay(output, name, source, expectedHash, observe, spec) {
+  // Revisit the spec and the ownership measurement when the input changes.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
   const dir = path.join(output, name);
   mkdirSync(dir);
   const entry = path.join(dir, "entry.mjs");
   writeFileSync(entry, source);
-  const input = await load(entry);
+  const input = await entryGraph(entry);
   const original = observe(input.api);
   const out = path.join(dir, "split");
-  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  const verdict = JSON.parse(run.stdout);
-  if (verdict.status === "rejected") {
-    assert.equal(run.status, 1, run.stderr);
-    assert.equal(existsSync(out), false);
-    return { verdict, out };
-  }
+  const verdict = runSplit(["--host-promise", "ecmascript"], spec, entry, out);
+  if (verdict.status === "rejected") return { verdict, out };
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
@@ -48,10 +49,9 @@ export async function replay(
     assert.equal(move.level, "all-outcomes");
     assert.equal(move.coverage, "covered");
   }
-  assert.equal(run.status, 0, run.stderr);
   assert.ok(verdict.modules.length > 1, "expected a split");
   console.log(name, verdict.modules.length, "modules");
-  const graph = await load(path.join(out, outputEntry));
+  const graph = await entryGraph(path.join(out, "entry.mjs"));
   assert.deepEqual(observe(graph.api), original);
-  return { verdict, out };
+  return { verdict, out, graph };
 }

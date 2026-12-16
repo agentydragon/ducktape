@@ -15,6 +15,7 @@ import (
 const (
 	GroupSessions = "sessions"
 
+	ActionAttachSession     = "attach"
 	ActionCreateSession     = "create"
 	ActionSubmitInput       = "submit_input"
 	ActionDispatcherSession = "get_session"
@@ -69,6 +70,13 @@ type CreateSessionArgs struct {
 	SetupScript            *string                       `json:"setup_script,omitempty" jsonschema:"maxLength=65536"`
 }
 
+type AttachSessionArgs struct {
+	SessionID  uuid.UUID `json:"session_id"`
+	Generation int64     `json:"expected_generation" jsonschema:"minimum=1"`
+	Name       string    `json:"environment_name" jsonschema:"minLength=1,maxLength=253"`
+	UID        uuid.UUID `json:"environment_uid"`
+}
+
 type SessionCommand struct {
 	SessionID uuid.UUID `json:"session_id"`
 	CommandID uuid.UUID `json:"command_id" jsonschema_description:"Caller-minted UUID. Reuse it only to recover this exact command."`
@@ -113,6 +121,7 @@ type ChangeReasoningEffortArgs struct {
 }
 
 type Inputs struct {
+	AttachSession     catalog.Input[AttachSessionArgs]
 	CreateSession     catalog.Input[CreateSessionArgs]
 	SubmitInput       catalog.Input[SubmitInputArgs]
 	DispatcherSession catalog.Input[DispatcherSessionArgs]
@@ -131,6 +140,11 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 	if inputs.CreateSession, err = catalog.NewServiceInput[CreateSessionArgs](patternBudget, ActionCreateSession,
 		"Request a Session in one exact Environment. Caller Identity requires create on the execution Identity and bind_session on the Environment. Supply execution_identity (UID) to create as another Identity; otherwise it defaults to the caller. Action Service requires its own Dispatcher authority and creates the Session as the target Environment’s live Identity. Supply the target UID, runtime settings, and a caller-minted `session_id`. For a central sampler Session, use `HARNESS_CENTRAL_SAMPLER` and a central model name supplied by the operator; environment discovery lists native configurations. `additional_instructions` only adds standing guidance and never starts a turn. Creation does not submit task input, so call `sessions__submit_input` separately to start work. The result is the typed Dispatcher Session resource; after an uncertain reply, look it up by the same Session ID rather than minting another ID.",
 		"Create session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
+		return Inputs{}, err
+	}
+	if inputs.AttachSession, err = catalog.NewServiceInput[AttachSessionArgs](patternBudget, ActionAttachSession,
+		"Resume a detached native Session on an exact Environment with its original Identity and retained storage. Queued work resumes. Retry only the same generation and destination after an uncertain result.",
+		"Attach native Session", &catalog.ToolAnnotations{ReadOnlyHint: new(false), DestructiveHint: new(false), IdempotentHint: new(true)}); err != nil {
 		return Inputs{}, err
 	}
 	if inputs.SubmitInput, err = catalog.NewServiceInput[SubmitInputArgs](patternBudget, ActionSubmitInput,
@@ -179,6 +193,7 @@ func NewInputs(patternBudget time.Duration) (Inputs, error) {
 
 func (inputs Inputs) SessionActions() map[string]catalog.ActionDefinition {
 	return map[string]catalog.ActionDefinition{
+		inputs.AttachSession.Name():     inputs.AttachSession.Definition(),
 		inputs.CreateSession.Name():     inputs.CreateSession.Definition(),
 		inputs.SubmitInput.Name():       inputs.SubmitInput.Definition(),
 		inputs.DispatcherSession.Name(): inputs.DispatcherSession.Definition(),

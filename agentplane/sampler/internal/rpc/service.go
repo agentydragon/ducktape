@@ -37,11 +37,11 @@ type Sampler struct {
 
 // admitted returns the exact service SPIFFE ID used as the Session owner key.
 func (s *HarnessHost) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
-	return admitted(ctx, s.Settings.RPCTimeoutSeconds, s.Settings.ServiceCallers)
+	return admitted(ctx, s.Settings.RPCTimeout(), s.Settings.GetServiceCallers())
 }
 
-func admitted(ctx context.Context, timeoutSeconds int, serviceCallers []string) (context.Context, context.CancelFunc, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
+func admitted(ctx context.Context, timeout time.Duration, serviceCallers []string) (context.Context, context.CancelFunc, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	rule, err := auth.Services(serviceCallers)
 	if err != nil {
 		return ctx, cancel, "", samplerError(ctx, err)
@@ -145,14 +145,14 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 	if err != nil {
 		return nil, err
 	}
-	modelConfig, modelConfigured := s.Settings.Models[spec.GetModel()]
+	modelConfig, modelConfigured := s.Settings.GetModels()[spec.GetModel()]
 	if !modelConfigured {
 		return nil, status.Error(codes.InvalidArgument, "model is not configured for the central sampler")
 	}
-	if !slices.Contains(modelConfig.ReasoningEfforts, spec.GetReasoningEffort()) {
+	if !slices.Contains(modelConfig.GetReasoningEfforts(), spec.GetReasoningEffort()) {
 		return nil, samplerError(ctx, errEffortUnsupported)
 	}
-	session, err := s.Store.CreateSession(ctx, configuration, principal, modelConfig.API, s.Settings.PlatformInstructions)
+	session, err := s.Store.CreateSession(ctx, configuration, principal, samplersettings.API(modelConfig), s.Settings.PlatformInstructions)
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
@@ -167,7 +167,7 @@ func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 }
 
 func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	configuration, err := sessionstore.NewConfiguration(request, s.Settings.EnvironmentNamespace)
+	configuration, err := sessionstore.NewConfiguration(request, s.Settings.GetEnvironmentNamespace())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
 	}
@@ -200,19 +200,19 @@ func (s *Sampler) commandUsing(
 		if model := command.GetChangeModel(); model != nil {
 			return s.validateModelChange(state, model.GetModel())
 		}
-		currentConfig, currentConfigured := s.Settings.Models[session.Model]
+		currentConfig, currentConfigured := s.Settings.GetModels()[session.Model]
 		if !currentConfigured {
 			return errModelUnavailable
 		}
 		if effort := command.GetChangeReasoningEffort(); effort != nil {
-			if !slices.Contains(currentConfig.ReasoningEfforts, effort.GetEffort()) {
+			if !slices.Contains(currentConfig.GetReasoningEfforts(), effort.GetEffort()) {
 				return errEffortUnsupported
 			}
-			if currentConfig.API == protocol.APIStyleAnthropicMessages && !currentConfig.AnthropicMessages.PerMessageEffort {
+			if samplersettings.API(currentConfig) == protocol.APIStyleAnthropicMessages && !currentConfig.GetAnthropicMessages().GetPerMessageEffort() {
 				return errEffortFixed
 			}
 		}
-		if command.GetCompact() != nil && !currentConfig.SupportsCompaction() {
+		if command.GetCompact() != nil && !samplersettings.SupportsCompaction(currentConfig) {
 			return errCompactionUnavailable
 		}
 		return nil
@@ -226,37 +226,38 @@ func (s *Sampler) commandUsing(
 }
 
 func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetID string) error {
-	target, ok := s.Settings.Models[targetID]
-	if !ok || !slices.Contains(target.ReasoningEfforts, state.Session.Effort) {
+	target, ok := s.Settings.GetModels()[targetID]
+	if !ok || !slices.Contains(target.GetReasoningEfforts(), state.Session.Effort) {
 		return errTargetModelUnavailable
 	}
 	currentID := state.Session.Model
-	current, currentConfigured := s.Settings.Models[currentID]
+	current, currentConfigured := s.Settings.GetModels()[currentID]
 	conversation := state.Conversation
-	if target.API != conversation.API {
+	targetAPI := samplersettings.API(target)
+	if targetAPI != conversation.API {
 		return errModelIncompatible
 	}
-	if currentConfigured && current.Compatible(target, false) {
+	if currentConfigured && samplersettings.Compatible(current, target, false) {
 		return nil
 	}
 	// A removed Chat Completions route can be replaced without reconstructing its wire
 	// contract because the adapter retains ordinary messages and JSON tool calls.
-	if !currentConfigured && target.API == protocol.APIStyleChatCompletions {
+	if !currentConfigured && targetAPI == protocol.APIStyleChatCompletions {
 		return checkModelChangeSettled(state)
 	}
 	refusal := errModelIncompatible
 	if !currentConfigured {
 		refusal = errModelChangeUnavailable
 	}
-	connection := s.Settings.Connections[target.Connection]
+	connection := s.Settings.GetConnections()[target.GetConnection()]
 	// ChatGPT subscription Lite routes also have an established continuation policy for
 	// older catalogs and removed routes whose provider request history identifies the account.
-	subscription := target.API == protocol.APIStyleResponses && target.Responses.Dialect == responses.DialectLite &&
-		connection.Auth.Type == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.ProviderModel) &&
-		(!currentConfigured || isChatGPTResponsesRoute(current.ProviderModel))
+	subscription := samplersettings.Dialect(target) == responses.DialectLite &&
+		connection.GetAuth().GetType() == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.GetProviderModel()) &&
+		(!currentConfigured || isChatGPTResponsesRoute(current.GetProviderModel()))
 	members := s.Settings.ContextCompatibleRoutes(targetID)
 	grouped := currentConfigured && slices.Contains(members, currentID)
-	if (!grouped && !subscription) || (currentConfigured && !current.Compatible(target, true)) {
+	if (!grouped && !subscription) || (currentConfigured && !samplersettings.Compatible(current, target, true)) {
 		return refusal
 	}
 	if err := checkModelChangeSettled(state); err != nil {
@@ -267,7 +268,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if state.HasQueuedCommands {
 		return errModelChangeUnsettled
 	}
-	if target.API == protocol.APIStyleChatCompletions {
+	if targetAPI == protocol.APIStyleChatCompletions {
 		return nil
 	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
@@ -284,9 +285,9 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	groupModels := make(map[string]bool)
 	if grouped {
 		for _, id := range members {
-			member := s.Settings.Models[id]
-			if member.Compatible(target, true) {
-				groupModels[member.ProviderModel] = true
+			member := s.Settings.GetModels()[id]
+			if samplersettings.Compatible(member, target, true) {
+				groupModels[member.GetProviderModel()] = true
 			}
 		}
 	}

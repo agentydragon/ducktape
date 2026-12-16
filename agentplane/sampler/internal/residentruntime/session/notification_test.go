@@ -32,6 +32,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func startTurnForStore(t *testing.T, store *sessionstore.Store, session *sessionstore.Session, owner sessionstore.Owner, commandID string) {
@@ -381,9 +382,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 			defer server.Close()
 			settings := fixtureSettings()
 			settings.Models[session.Model] = settings.Models["test-model"]
-			connection := settings.Connections["provider"]
-			connection.BaseURL = server.URL
-			settings.Connections["provider"] = connection
+			settings.Connections["provider"].BaseUrl = proto.String(server.URL)
 			runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
 			advance := func(want sessionstore.TurnResult) {
 				t.Helper()

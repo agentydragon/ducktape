@@ -1,0 +1,30 @@
+// Service actors delegated to act on behalf of an Identity for named RPCs, as service settings files configure them.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.identity.auth.delegation;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
+
+message ServiceDelegation {
+  repeated ServiceDelegator actors = 1 [(buf.validate.field).repeated.min_items = 1];
+  // Full gRPC method names the actors may call as an Identity.
+  repeated string methods = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    items: {
+      string: {min_len: 1}
+    }
+  }];
+}
+
+message ServiceDelegator {
+  // A service SPIFFE ID: service IDs never use the agent Identity workload grammar.
+  string spiffe_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
+  ];
+  // Connection provenance needs its own grant, which no settings file gives.
+  bool connection_provenance = 2 [(buf.validate.field).bool.const = false];
+}

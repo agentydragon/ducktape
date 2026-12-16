@@ -14,7 +14,7 @@ import pytest_bazel
 from agentplane.harness_host import harness_host_pb2
 from agentplane.native.codex.testing.responses_sse import Message, response_stream
 from agentplane.proto import event_pb2, session_pb2
-from agentplane.sampler.settings import Settings
+from agentplane.sampler import config_pb2
 from agentplane.sampler.testing import (
     Endpoint,
     Request,
@@ -191,7 +191,7 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
             assert endpoint.requests == 0
 
 
-async def test_setup_script_limit_counts_utf8_bytes(config: Settings, tmp_path: Path) -> None:
+async def test_setup_script_limit_counts_utf8_bytes(config: config_pb2.Settings, tmp_path: Path) -> None:
     request = create_request(tmp_path)
     request.setup_script = "#" + "λ" * 32768 + "\n"
     async with service(config) as stub:

@@ -11,7 +11,8 @@ from typing import Any, Self, override
 from uuid import uuid4
 
 import grpc
-from pydantic import SecretStr
+from google.protobuf import json_format
+from google.protobuf.message import Message
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
@@ -19,8 +20,8 @@ from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, ClientTLS, ServerTLSListener
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
-from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig, Settings
 from agentplane.sampler.testing_store import CommandSnapshot, Store
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
@@ -79,8 +80,8 @@ def settings(
     gateway_tls: ClientTLS | None = None,
     history_target: str | None = None,
     history_tls: ClientTLS | None = None,
-) -> Settings:
-    return Settings(
+) -> config_pb2.Settings:
+    return config_pb2.Settings(
         environment_namespace="test",
         database_url=database_url,
         listen_tls=ServerTLSListener(
@@ -88,45 +89,50 @@ def settings(
             cert_file=Path("/fixture/tls.crt"),
             key_file=Path("/fixture/tls.key"),
             client_ca_file=Path("/fixture/ca.crt"),
-        ),
+        ).config(),
         connections={
-            "provider": ConnectionConfig(
-                base_url=endpoint, auth=AuthConfig(type="bearer", credential=SecretStr("test-key"))
+            "provider": config_pb2.Connection(
+                base_url=endpoint, auth=config_pb2.Auth(type="bearer", credential="test-key")
             )
         },
-        models={
-            "test-model": ModelConfig(
-                connection="provider",
-                provider_model="test-model",
-                reasoning_efforts={"", "high"},
-                api="responses",
-                responses=ResponsesConfig(dialect="lite"),
-                exec_encoding="freeform",
-            ),
-            "second-model": ModelConfig(
-                connection="provider",
-                provider_model="second-model",
-                reasoning_efforts={"", "high"},
-                api="responses",
-                responses=ResponsesConfig(dialect="lite"),
-                exec_encoding="freeform",
-            ),
-        },
+        models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
         platform_instructions="Fixture Agentplane guidance.",
         service_callers=[GATEWAY_SESSIONS_URI],
         admin_service_callers=[GATEWAY_SESSIONS_URI],
-        code_mode_host=Path(host),
+        code_mode_host=host,
         executor_codex=codex_binary,
-        logs=logs,
+        logs=str(logs),
         history_target=history_target,
-        history_tls=history_tls,
+        history_tls=history_tls.config() if history_tls is not None else None,
         gateway_target=gateway_target,
-        gateway_tls=gateway_tls,
+        gateway_tls=gateway_tls.config() if gateway_tls is not None else None,
         direct_executor_target=executor_target,
         direct_executor_insecure_localtest=executor_target is not None,
         max_live_sessions=2,
         rpc_timeout_seconds=10,
         lease_seconds=60,
+    )
+
+
+def with_fields[M: Message](message: M, **fields: Any) -> M:
+    """A copy of `message` whose `fields` replace its own; repeated and map fields are replaced whole."""
+    updated = type(message)()
+    updated.CopyFrom(message)
+    for name in fields:
+        updated.ClearField(name)
+    updated.MergeFrom(type(message)(**fields))
+    return updated
+
+
+def responses_model(provider_model: str) -> config_pb2.Model:
+    """A Responses Lite route on the fixture `provider` connection with freeform exec."""
+    return config_pb2.Model(
+        connection="provider",
+        provider_model=provider_model,
+        reasoning_efforts=["", "high"],
+        api="responses",
+        responses=config_pb2.Responses(dialect="lite"),
+        exec_encoding="freeform",
     )
 
 
@@ -147,11 +153,11 @@ def create_request(cwd: Path) -> harness_host_pb2.CreateSessionRequest:
 
 
 @asynccontextmanager
-async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[SamplerTestClient]:
+async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncIterator[SamplerTestClient]:
     """Run the Go binary with a verified service-SVID application listener."""
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/sampler/cmd/main_bin_/main_bin"
-    if config.database_url is None:
+    if not config.database_url:
         raise ValueError("system-test sampler settings require database_url")
     with (
         listen_tcp() as health_listener,
@@ -176,7 +182,7 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
             certificate_chain=client_cert.read_bytes(),
         )
         fd = bound.socket.fileno()
-        values = config.model_dump(mode="json", exclude_none=True)
+        values = json_format.MessageToDict(config, preserving_proto_field_name=True)
         values["database_url"] = go_postgres_url(config.database_url)
         values["health_listen"] = f"fd:{health_fd}"
         values["listen_tls"] = {
@@ -187,11 +193,10 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
         }
         values["service_callers"] = [GATEWAY_SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):
-            credential = connection_config.auth.credential
-            if credential is not None:
+            if connection_config.auth.HasField("credential"):
                 # Configs are undeclared test outputs; credential contents must never be uploaded.
                 token_path = Path(credentials_directory) / f"provider-{index}.token"
-                token_path.write_text(credential.get_secret_value())
+                token_path.write_text(connection_config.auth.credential)
                 token_path.chmod(0o600)
                 auth = values["connections"][connection]["auth"]
                 auth.pop("credential", None)
@@ -230,8 +235,8 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
 
 
 @asynccontextmanager
-async def service(config: Settings) -> AsyncIterator[SamplerTestClient]:
-    async with go_sampler(config, config.logs / ("go-sampler-" + uuid4().hex)) as stub:
+async def service(config: config_pb2.Settings) -> AsyncIterator[SamplerTestClient]:
+    async with go_sampler(config, Path(config.logs) / ("go-sampler-" + uuid4().hex)) as stub:
         yield stub
 
 

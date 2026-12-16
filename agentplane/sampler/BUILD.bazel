@@ -3,11 +3,49 @@
 # gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:exclude test_live_provider.py
 # gazelle:exclude test_live_anthropic_provider.py
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//agentplane/env/e2e:defs.bzl", "runtime_integration_test")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 load("//openai_utils/testing:testing.bzl", "live_openai_py_test")
 
 package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    deps = [
+        "//agentplane/history_service:config_proto",
+        "//agentplane/net/peertls:config_proto",
+        "@protobuf//:struct_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig",
+    proto = ":config_proto",
+    visibility = [
+        "//agentplane/history_service/internal/ingress:__pkg__",
+        "//agentplane/sampler:__subpackages__",
+    ],
+    deps = [
+        "//agentplane/history_service:config_go_proto",
+        "//agentplane/net/peertls:config_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/structpb",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
 
 py_library(
     name = "testing",
@@ -15,7 +53,6 @@ py_library(
     srcs = ["testing.py"],
     data = ["//agentplane/sampler/cmd:main_bin"],
     deps = [
-        ":settings",
         ":testing_store",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
@@ -24,6 +61,7 @@ py_library(
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler/api:sampler_admin_pb2_grpc",
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/testing:go_process",
@@ -33,7 +71,6 @@ py_library(
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
-        "@pypi//pydantic",
         "@pypi//tenacity",
         "@rules_python//python/runfiles",
     ],
@@ -48,7 +85,7 @@ live_openai_py_test(
     requires_docker = True,
     tags = ["manual"],
     deps = [
-        ":settings",
+        ":config_pb2",
         ":testing",
         ":testing_fixtures",
         ":testing_store",
@@ -79,7 +116,7 @@ live_openai_py_test(
     requires_docker = True,
     tags = ["manual"],
     deps = [
-        ":settings",
+        ":config_pb2",
         ":testing",
         ":testing_fixtures",
         ":testing_store",
@@ -106,7 +143,6 @@ py_test(
     srcs = ["test_service.py"],
     requires_docker = True,
     deps = [
-        ":settings",
         ":testing",
         ":testing_store",
         "//:conftest",
@@ -114,6 +150,7 @@ py_test(
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/proto:event_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler:testing_fixtures",
         "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/sampler/api:sampler_pb2",
@@ -136,11 +173,9 @@ py_test(
     ],
     requires_docker = True,
     deps = [
-        ":settings",
         ":testing",
         "//:conftest",
-        "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2_grpc",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
@@ -151,6 +186,7 @@ py_test(
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:event_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler:testing_fixtures",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
@@ -166,7 +202,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
         "@pypi//types_grpcio",
         "@pypi//types_protobuf",
         "@rules_python//python/runfiles",
@@ -179,17 +214,16 @@ py_test(
     srcs = ["test_anthropic_service.py"],
     requires_docker = True,
     deps = [
-        ":settings",
         ":testing",
         ":testing_store",
         "//:conftest",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/proto:event_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler:testing_fixtures",
         "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/sampler/api:sampler_pb2",
         "@pypi//protobuf",
-        "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//types_grpcio",  # keep: mypy follows generated gRPC interfaces
@@ -213,7 +247,7 @@ runtime_integration_test(
         "//:conftest",
         "//agentplane:subjects",
         "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/env/e2e/testing:gateway",
         "//agentplane/env/e2e/testing:history_ingress",
         "//agentplane/env/e2e/testing:launches",
@@ -240,7 +274,7 @@ runtime_integration_test(
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
-        "//agentplane/session_dispatcher:settings",
+        "//agentplane/session_dispatcher:config_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/session_dispatcher/testing:dispatcher_process",
         "//agentplane/system_tests/driver:action_cli",
@@ -266,13 +300,13 @@ py_test(
     srcs = ["test_setup.py"],
     requires_docker = True,
     deps = [
-        ":settings",
         ":testing",
         "//:conftest",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler:testing_fixtures",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
@@ -288,7 +322,6 @@ py_test(
     srcs = ["test_session_correctness.py"],
     requires_docker = True,
     deps = [
-        ":settings",
         ":testing",
         ":testing_store",
         "//:conftest",
@@ -298,6 +331,7 @@ py_test(
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/proto:event_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler:testing_fixtures",
         "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/sampler/api:sampler_pb2",
@@ -307,30 +341,6 @@ py_test(
         "@pypi//pytest",
         "@pypi//pytest_bazel",
         "@pypi//tenacity",
-    ],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    deps = [
-        "//agentplane/eventblock:settings",
-        "//agentplane/net/peertls:config",
-        "@pypi//pydantic",
-        "@pypi//pydantic_settings",
-    ],
-)
-
-py_test(
-    name = "test_settings",
-    size = "small",
-    srcs = ["test_settings.py"],
-    deps = [
-        ":settings",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
@@ -352,13 +362,14 @@ py_library(
     srcs = ["testing_fixtures.py"],
     data = ["//agentplane/env/runtime/execution/testing/typedproxy:typedproxy_bin"],
     deps = [
-        ":settings",
         ":testing",
         ":testing_store",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/testing:codex_fixtures",
         "//devinfra/testing:undeclared_outputs",
         "//testing:postgres_fixtures",
         "//testing:sqlalchemy_engines",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@rules_python//python/runfiles",
     ],
@@ -370,8 +381,8 @@ py_library(
     srcs = ["parent_actions_fixture.py"],
     deps = [
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
-        "//agentplane/egress:platform_routes",
+        "//agentplane/action_service:config_pb2",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/env/e2e/testing:history_ingress",
         "//agentplane/history_service/testing:go_service",
@@ -386,7 +397,7 @@ py_library(
         "//testing:postgres",
         "//util:net",
         "@pypi//grpcio",
-        "@pypi//pyyaml",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@rules_python//python/runfiles",
     ],
 )

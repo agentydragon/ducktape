@@ -18,6 +18,7 @@ import (
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
@@ -550,7 +551,7 @@ func TestCloseCannotStartEngineDuringFailedSessionConstruction(t *testing.T) {
 
 func TestCloseDuringSuccessfulSessionConstructionJoinsSharedEngine(t *testing.T) {
 	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
-	config.Config.HistoryIngress.Target = startAcknowledgingHistory(t)
+	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	config.deps.beforeSessionConstruction = func() {

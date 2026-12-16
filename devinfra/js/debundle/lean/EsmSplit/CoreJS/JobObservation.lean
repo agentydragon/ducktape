@@ -5,7 +5,7 @@ public import EsmSplit.CoreJS.ThrowEquivalent
 @[expose] public section
 
 /-!
-Extra observations for synchronous exits with queued jobs. The queue
+Observations at a checkpoint, including abrupt exits during a job. The queue
 records order, multiplicity and scalar arguments. Its pointers also
 retain heap nodes, including binding cells captured by a handler.
 This compares saved work without running it.
@@ -143,84 +143,12 @@ theorem stop_empty {out world view}
   | unknown why s => simp [ObservesAt, Observes, snapshot_empty, Res.StopsWith, empty why s rfl, and_assoc]
   | _ => simp [ObservesAt, Observes, Res.StopsWith]
 
-def Reaches (w : World) (d : Display) (p : Program) (exit : Exit) (obs : Snapshot w) : Prop :=
-  ∃ n, Observes (runProgram w d n p) exit obs
-
-theorem reaches_iff {w : World} {d : Display} {p : Program} {r : Res w Unit}
-    (done : Ends w d p r) {exit obs} :
-    Reaches w d p exit obs ↔ Observes r exit obs := by
-  constructor
-  · rintro ⟨n, seen⟩
-    have nf : runProgram w d n p ≠ .fuel := by
-      intro fuel
-      rw [fuel] at seen
-      exact seen
-    rw [done.unique ⟨n, rfl, nf⟩]
-    exact seen
-  · obtain ⟨n, run, _⟩ := done
-    exact fun seen => ⟨n, by rw [run]; exact seen⟩
-
-/-- Preserve all existing obligations. In particular an unknown with
-pending jobs is still observable as an ordinary stop, whereas an engine
-error with pending jobs is absent from the old stop relation. -/
-def Equivalent (worlds : World → Prop) (a b : Program) : Prop :=
-  Strength.upToStop.Holds worlds a b ∧
-  ∀ w, worlds w → ∀ d exit (obs : Snapshot w), obs.jobs ≠ #[] →
-    (Reaches w d a exit obs ↔ Reaches w d b exit obs)
-
-/-- With an empty FIFO the user observation is exactly the existing one. -/
-theorem user_empty {w : World} {d : Display} {p : Program} {v : Val} {out world view} :
-    Reaches w d p (.user v) ⟨out, world, view, #[], fun _ => none⟩ ↔
-      ThrowsWith w d p v out world view := by
-  constructor
-  · rintro ⟨n, seen⟩
-    cases run : runProgram w d n p with
-    | throw x t =>
-      rw [run] at seen
-      simp only [Observes, snapshot_empty] at seen
-      split at seen
-      · cases seen.1
-      · rename_i user
-        cases seen.1
-        exact ⟨Bool.eq_false_iff.mpr user, n, t, run, seen.2⟩
-    | _ => simp [run, Observes] at seen
-  · rintro ⟨user, n, t, run, effects⟩
-    exact ⟨n, by rw [run]; exact ⟨by simp [user], snapshot_empty.mpr effects⟩⟩
-
 /-- Only the engine-error branch of the original stop observer requires
 an empty queue. A model stop can still have pending jobs. -/
 theorem engine_empty {s : State W} {kind msg out world view} :
     Observes (.throw (.error kind msg) s) .stop ⟨out, world, view, #[], fun _ => none⟩ ↔
       (Res.throw (.error kind msg) s : Res W Unit).StopsWith out world view := by
   simp [Observes, Val.engineError, snapshot_empty, Res.StopsWith, and_assoc]
-
-/-- Only abrupt and unknown results need a queue premise. Normal results
-already compare the full final state. -/
-def EmptyAtExit (worlds : World → Prop) (p : Program) : Prop :=
-  ∀ w, worlds w → ∀ d n, match runProgram w d n p with
-    | .throw _ t | .unknown _ t => t.jobs = #[]
-    | _ => True
-
-private theorem absent {worlds : World → Prop} {p : Program} (empty : EmptyAtExit worlds p)
-    {w : World} (hw : worlds w) {d exit} {obs : Snapshot w} (pending : obs.jobs ≠ #[]) :
-    ¬ Reaches w d p exit obs := by
-  rintro ⟨n, seen⟩
-  have noJobs := empty w hw d n
-  cases run : runProgram w d n p <;> simp only [run, Observes] at seen noJobs
-  all_goals first | contradiction | exact pending ((congrArg Snapshot.jobs seen.2).symm.trans noJobs)
-
-theorem equivalent_of_empty {worlds : World → Prop} {a b : Program}
-    (left : EmptyAtExit worlds a) (right : EmptyAtExit worlds b) :
-    Equivalent worlds a b ↔ Strength.upToStop.Holds worlds a b := by
-  refine ⟨And.left, fun h => ⟨h, ?_⟩⟩
-  intro w hw d exit obs pending
-  exact iff_of_false (absent left hw pending) (absent right hw pending)
-
-theorem of_allOutcomes {worlds : World → Prop} {a b : Program}
-    (h : ScheduleEquivalent .allOutcomes worlds a b) : Equivalent worlds a b := by
-  refine ⟨⟨preserves_of_runs h, stopEquivalent_of_runs h⟩, ?_⟩
-  intro w hw d exit obs _
-  simp only [Reaches, h w hw d]
 
 end LinkedBehavior.JobObservation
 end CoreJS

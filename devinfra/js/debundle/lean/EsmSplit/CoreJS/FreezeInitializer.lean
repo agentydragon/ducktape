@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.StableIntrinsic
 
 @[expose] public section
 
@@ -52,9 +53,9 @@ private theorem createData_keepsBrand {s t : State w} {a : Addr} {o : Obj}
     ∃ next, t.objAt a = some next ∧ next.integerView = o.integerView ∧ next.proxy = o.proxy ∧ Known next.props := by
   unfold createData at ran
   cases ordinary : o.proxy with
-  | some p => simp [defineOwn, M.bind_apply, getNonProxyObj, found, ordinary, unknown] at ran
+  | some p => simp [defineOwn, defineOwnWith, M.bind_apply, getNonProxyObj, found, ordinary, unknown] at ran
   | none =>
-    simp only [defineOwn, M.bind_apply, getNonProxyObj, found, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
+    simp only [defineOwn, defineOwnWith, M.bind_apply, getNonProxyObj, found, ordinary, Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at ran
     split at ran
     · cases ran
     split at ran

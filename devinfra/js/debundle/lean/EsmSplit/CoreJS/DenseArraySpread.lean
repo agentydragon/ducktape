@@ -59,7 +59,7 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
     | _, _ => none
   | _, _ => none
 
-private theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
+theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
     (hObj : s.objAt a = some o) : a.index < s.objectCount := by
   unfold State.objAt at hObj
   obtain ⟨region, hRegion, hLookup⟩ := Option.bind_eq_some_iff.mp hObj
@@ -105,11 +105,11 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     rw [getFrom_of_noProxy call _ noProxy]
     simp only [getOrdinaryFromWith, M.bind_apply, found]
     rfl
-  have next : checkArrayIteratorNext s = .ok () s := by
-    simp [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, hn,
+  have next : (checkArrayIteratorNext : M W Unit) s = .ok () s := by
+    simp [checkArrayIteratorNext, checkOwnDataMethod, M.bind_apply, getNonProxyObj, hq, ordinaryQ, hn,
       arrayIteratorNextValue]
     rfl
-  simp only [getIterator, M.bind_apply, method, requireIteratorObject]
+  simp only [getIterator, M.bind_apply, method, arrayValuesSource]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl
   simp only [addrResult, next]
   rfl

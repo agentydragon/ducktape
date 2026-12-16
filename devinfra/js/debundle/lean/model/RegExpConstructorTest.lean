@@ -34,8 +34,17 @@ private def scenario : M World.probe (List Val) := do
   let composed ← construct 30 regexpConstructor [.str composedSource, .str "i"]
   let slash ← construct 30 regexpConstructor [.str "[/]", .str "g"]
   let escaped ← callFn 30 regexpConstructor .undef [.str "[\\]/]", .str "i"]
+  let path ← construct 30 regexpConstructor [.str "a/b", .str "i"]
+  let letter ← callFn 30 regexpConstructor .undef [.str "^\\p{Letter}+$", .str "u"]
+  let script ← construct 30 regexpConstructor [.str "[\\P{Script=Greek}\\u{1F642}]", .str "gu"]
+  let reversed ← construct 30 regexpConstructor [.str "(?:猫|\\p{S})", .str "ug"]
+  let lines ← construct 30 regexpConstructor [.str "[^/\n]+/\r\n\u2028\u2029", .str "u"]
+  let escapedLines ← construct 30 regexpConstructor [.str "[^\\\n]/\\\r\\\u2028\\\u2029"]
+  let paired ← construct 30 regexpConstructor [.str "\\\\\n/", .str "gu"]
   return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence) ++
-    (← observe composed) ++ (← observe slash) ++ (← observe escaped)
+    (← observe composed) ++ (← observe slash) ++ (← observe escaped) ++ (← observe path) ++
+    (← observe letter) ++ (← observe script) ++ (← observe reversed) ++
+    (← observe lines) ++ (← observe escapedLines) ++ (← observe paired)
 
 private def render : Val → String
   | .str value => value.toString?.getD "ill-formed string"
@@ -65,8 +74,9 @@ def main (args : List String) : IO Unit := do
       [outcomeKind (callFn 30 regexpConstructor .undef [.str "[\\u036f-\\u0300]", .str "g"]),
         outcomeKind (construct 30 regexpConstructor [.str "[\\u0300-\\u036f", .str "g"]),
         outcomeKind (construct 30 regexpConstructor [.str "(?:cat|dog", .str "i"]),
-        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"]),
-        outcomeKind (construct 30 regexpConstructor [.str "a/b", .str "i"])]
+        outcomeKind (construct 30 regexpConstructor [.str "[^/\n", .str "u"]),
+        outcomeKind (construct 30 regexpConstructor [.str "[^\\\n]", .str "u"]),
+        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"])]
     IO.println (String.intercalate "\n" ((values.map render) ++ refused))
   | .throw _ _ => throw (IO.userError "RegExp observations unexpectedly threw")
   | .unknown why _ => throw (IO.userError why.message)

@@ -69,13 +69,13 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
 @pytest.fixture(scope="module")
 def rendering(static_resources: list[dict[str, Any]], staging_manifests: list[dict[str, Any]]) -> Rendering:
     docs = static_resources + staging_manifests
-    presets = mounted_settings.app(docs)["sandbox_presets"]
+    presets = mounted_settings.app(docs)["sandbox_preset_list"]
     bindings = [doc for doc in docs if doc["kind"] == "PolicyBinding"]
     assert len({doc["metadata"]["name"] for doc in bindings}) == len(bindings)
     return Rendering(
         resources=docs,
         rbac=Rbac(docs),
-        launches={name: list(dict.fromkeys(spec["policy_sets"])) for name, spec in presets.items()},
+        launches={spec["name"]: list(dict.fromkeys(spec["policy_sets"])) for spec in presets},
         bindings={doc["metadata"]["name"]: doc["spec"]["forProvider"] for doc in bindings},
     )
 

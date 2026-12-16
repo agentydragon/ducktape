@@ -122,6 +122,7 @@ def main : IO Unit := do
       { places := #[{ unit := 1, binding := some "second" }] }]
   }
   let ambiguousInfo := { info with
+    selectorIndex := 13
     targets := #[{ entity := .export "Ambiguous", targetBinding := some "local" }] }
   let ambiguousResult : Selector.Resolution.Result := .ok {
     rows := #[
@@ -196,10 +197,19 @@ def main : IO Unit := do
     "Rust outcome rows must omit absent selector identity fields"
   let canonical ← pure <| buildPlacement "editor" "0123456789abcdef" #["packages/demo"]
     owners source #[ambiguousEntity] #[ambiguousInfo] #[ambiguousResult]
-  let rejectedCanonical := match canonical with
-    | .error _ => true
-    | .ok _ => false
-  check rejectedCanonical "ambiguous outcomes must not produce a partial canonical placement"
+  let .error ambiguity := canonical
+    | throw (IO.userError "ambiguous outcomes must not produce a partial canonical placement")
+  check (ambiguity.contains "editor" && ambiguity.contains "packages/Demo" &&
+    ambiguity.contains "source_matches[13]" && ambiguity.contains "local" &&
+    ambiguity.contains "Ambiguous" && ambiguity.contains "is ambiguous")
+    s!"missing authored selector context: {ambiguity}"
+
+  let .error collision := buildPlacement "editor" "0123456789abcdef" #["packages/demo"]
+      owners source #[entity, entity] #[info, { info with selectorIndex := 7 }]
+      (Selector.Resolution.settle #[entity, entity])
+    | throw (IO.userError "duplicate ownership produced a placement")
+  check (collision.contains "source_matches[0]" && collision.contains "source_matches[7]")
+    s!"missing one of the colliding selectors: {collision}"
 
   let sharedSiteProgram := diagnosticProgram #[
     callStatement "before" "alpha",

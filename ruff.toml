@@ -164,6 +164,7 @@ known-first-party = [
     "cluster",
     "grafana",
     "haku",
+    "llm_archive",
     "nix",
     "platform_sessions",
     "skills",

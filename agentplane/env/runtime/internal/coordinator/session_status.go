@@ -16,14 +16,19 @@ import (
 
 const autosuspendAdmission = "Admission"
 
-func (r *Runtime) harnessHostSessions(ctx context.Context) ([]*harnesshostpb.Session, error) {
+func (r *Runtime) harnessHostSessions(ctx context.Context, includeContinuation bool) ([]*harnesshostpb.Session, error) {
 	sessions, err := r.sessionInventory(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var result []*harnesshostpb.Session
 	for _, s := range sessions {
-		result = append(result, s.Observe().HarnessHostSession())
+		observation := s.Observe()
+		host := observation.HarnessHostSession()
+		if includeContinuation {
+			host.GetEnvironmentHosted().Continuation = observation.Continuation()
+		}
+		result = append(result, host)
 	}
 	return result, nil
 }
@@ -221,7 +226,7 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 	})
 	facts.AutosuspendBlockers = blockers
 	if r.environment().Quiesced {
-		facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_DRAINING
+		facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING
 		current, _, err := lifecycle.ReadStatus(ctx, r.lifecycleState)
 		if err != nil {
 			return nil, err
@@ -231,9 +236,9 @@ func (r *Runtime) sessionFacts(ctx context.Context) (*environmentruntimestatepb.
 			return nil, err
 		}
 		if current.Generation == desiredState.Generation && current.Stage >= lifecycle.Flushing {
-			facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING
+			facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING
 			if current.Stage == lifecycle.Quiesced {
-				facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_QUIESCED
+				facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED
 			}
 		}
 	}

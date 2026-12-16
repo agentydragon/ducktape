@@ -8,8 +8,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func runCompactJournal(ctx context.Context, args []string) error {
@@ -48,9 +51,12 @@ func runCompactJournal(ctx context.Context, args []string) error {
 		return err
 	}
 	defer db.Close()
-	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{
-		EventBlockProfile: profile,
-	})
+	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockProfile: &historyconfig.EventBlockProfile{
+			TargetBytes: proto.Int32(int32(profile.TargetBytes)), TargetEntries: proto.Int32(int32(profile.TargetEntries)),
+			Codec: proto.String(profile.Codec), Level: proto.Int32(int32(profile.Level)),
+		},
+	}})
 	run := func(id string) error {
 		result, err := store.CompactJournalWithOptions(ctx, id, *apply, options)
 		level := slog.InfoContext

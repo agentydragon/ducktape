@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"google.golang.org/grpc"
@@ -36,7 +37,7 @@ type platformRouteDispatcher struct {
 	byService map[string]*routeForwarder
 }
 
-func (s *sidecar) bindPlatformRoutes(config platformRoutesConfig) (*platformRoutes, error) {
+func (s *sidecar) bindPlatformRoutes(config *sidecarconfig.PlatformRoutes) (*platformRoutes, error) {
 	return s.bindPlatformRoutesWithKeepalive(config, keepalive.ClientParameters{
 		Time:                time.Minute,
 		Timeout:             10 * time.Second,
@@ -45,57 +46,57 @@ func (s *sidecar) bindPlatformRoutes(config platformRoutesConfig) (*platformRout
 }
 
 func (s *sidecar) bindPlatformRoutesWithKeepalive(
-	config platformRoutesConfig,
+	config *sidecarconfig.PlatformRoutes,
 	keepaliveParameters keepalive.ClientParameters,
 ) (*platformRoutes, error) {
-	if len(config.Routes) == 0 {
+	routes := config.GetRoutes()
+	if len(routes) == 0 {
 		return nil, nil
 	}
-	listener, err := netlistener.Open(config.ListenAddress)
+	listener, err := netlistener.Open(config.GetListenAddress())
 	if err != nil {
 		return nil, fmt.Errorf("listen for platform routes: %w", err)
 	}
 	started := &platformRoutes{listen: listener}
 	dispatcher := &platformRouteDispatcher{byService: make(map[string]*routeForwarder)}
-	names := make([]string, 0, len(config.Routes))
-	for name := range config.Routes {
+	names := make([]string, 0, len(routes))
+	for name := range routes {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		route := config.Routes[name]
-		clientTarget := route.Upstream
+		route := routes[name]
+		upstream := route.GetUpstream()
+		clientTarget := upstream
 		var tokenFile string
 		var dialOptions []grpc.DialOption
 		transportCredentials := credentials.TransportCredentials(insecure.NewCredentials())
-		switch configured := route.Transport.(type) {
-		case plaintextRouteTransportConfig:
-			tokenFile = configured.TokenFile
-		case tlsConnectRouteTransportConfig:
+		switch transport := route.GetTransport(); transport.GetMode() {
+		case platformRoutePlaintext:
+			tokenFile = transport.GetTokenFile()
+		case platformRouteTLSConnect:
 			if s.proxyHop == nil {
 				closePlatformRoutes(started)
 				return nil, fmt.Errorf("platform route %q TLS CONNECT requires a proxy hop", name)
 			}
-			serverCredentials, err := s.proxyHop.transport.svid.ClientCredentials(configured.ServerURI)
+			serverCredentials, err := s.proxyHop.transport.svid.ClientCredentials(transport.GetServerUri())
 			if err != nil {
 				closePlatformRoutes(started)
 				return nil, fmt.Errorf("configure platform route %q TLS: %w", name, err)
 			}
 			transportCredentials = serverCredentials
-		default:
-			closePlatformRoutes(started)
-			return nil, fmt.Errorf("platform route %q has unsupported transport %T", name, route.Transport)
-		}
-		if route.Transport.mode() != platformRoutePlaintext {
 			// Keep the configured authority intact: the central proxy resolves it
 			// after applying its hostname policy and destination TLS identity.
-			clientTarget = "passthrough:///" + route.Upstream
+			clientTarget = "passthrough:///" + upstream
 			dialOptions = append(dialOptions, grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
-				if address != route.Upstream {
+				if address != upstream {
 					return nil, fmt.Errorf("unexpected platform route destination %q", address)
 				}
 				return s.dialRouteTunnel(ctx, address)
 			}))
+		default:
+			closePlatformRoutes(started)
+			return nil, fmt.Errorf("platform route %q has unsupported transport mode %q", name, transport.GetMode())
 		}
 
 		clientOptions := observability.GRPCClientOptions(transportCredentials,
@@ -109,7 +110,7 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 		}
 		started.conns = append(started.conns, conn)
 		forwarder := &routeForwarder{conn: conn, tokenFile: tokenFile}
-		for _, prefix := range route.ServicePrefixes {
+		for _, prefix := range route.GetServicePrefixes() {
 			dispatcher.byService[prefix] = forwarder
 		}
 	}
@@ -119,14 +120,6 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 		grpc.ForceServerCodec(rawCodec{}),
 	)
 	return started, nil
-}
-
-func validPlatformServicePrefix(prefix string) bool {
-	if !strings.HasPrefix(prefix, "/") || !strings.HasSuffix(prefix, "/") {
-		return false
-	}
-	service := strings.TrimSuffix(strings.TrimPrefix(prefix, "/"), "/")
-	return service != "" && !strings.ContainsAny(service, "/ \t\r\n")
 }
 
 func (d *platformRouteDispatcher) forward(server any, workload grpc.ServerStream) error {

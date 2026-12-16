@@ -302,7 +302,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 		sandboxUID: string(f.sandbox.UID), incarnationUID: string(f.pod.UID), bootID: "test-runner-boot",
 		facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{
 			Bootstrap:     environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
-			QuiesceStage:  environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING,
+			QuiesceStage:  sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING,
 			SetupsRunning: true,
 		},
 	}

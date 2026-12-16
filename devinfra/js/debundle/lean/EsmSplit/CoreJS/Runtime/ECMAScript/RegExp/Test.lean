@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.Runtime
 import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Anchored
 import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Capture
+import EsmSplit.CoreJS.Runtime.ECMAScript.RegExpMatch
 
 public section
 
@@ -21,10 +22,16 @@ private def literalAlternative (input : List Char) (pattern : String) (ignoreCas
   let text := if body.startsWith "(" && body.endsWith ")" then ((body.drop 1).dropEnd 1).toString else body
   let needle := (if ignoreCase then text.toLower else text).toList
   guard (!needle.isEmpty && needle.all word)
-  let matchesAt := fun i =>
-    needle.isPrefixOf (input.drop i) &&
-      (!boundary || ((i == 0 || !(input[i-1]?).any word) && !(input[i+needle.length]?).any word))
-  return if start then matchesAt 0 else (List.range (input.length + 1)).any matchesAt
+  -- Carry the left boundary along the remaining suffix. Dropping from the
+  -- original list at every position made even a single-letter miss quadratic.
+  let width := needle.length
+  let rec scan (left : Bool) : List Char → Bool
+    | [] => false
+    | c :: rest =>
+      if (!boundary || left) && needle.isPrefixOf (c :: rest) &&
+          (!boundary || !((c :: rest)[width]?).any word) then true
+      else if start then false else scan (!word c) rest
+  return scan true input
 
 /-- Exactly two nonempty printable ASCII literals around one lazy wildcard.
 Escaped syntax characters belong to the literal on their side. -/
@@ -103,6 +110,7 @@ structure Input where
 inductive Pending where
   | exec (input : Input)
   | index (input : Input)
+  | updated (matched : Bool)
   | source (input : Input)
   | flag (input : Input) (flag : Char) (rest : List Char)
 
@@ -122,18 +130,31 @@ private def readFlags (input : Input) : List Char → Next
     (.prim (.regExpGet (.flag flag)) [input.receiver], some (.flag input flag rest))
   | [] => (.get input.receiver (key "lastIndex"), some (.index input))
 
+/-- Reuse intrinsic exec after the observable reads. Only the success bit
+survives the lastIndex write; a throwing Set never reaches `updated`. -/
+private def statefulTest (input : Input) (index : Float) : Next :=
+  let slots : RegExpMatch.Slots :=
+    { receiver := input.receiver, input := input.text, source := input.source, direct := true,
+      global := input.flags.contains 'g', sticky := input.flags.contains 'y' }
+  match RegExpMatch.resume (.lastIndex slots) (.prim (.num index)) with
+  | (write@(.set ..), some (.updated _ hit)) => (write, some (.updated hit.isSome))
+  | (.unknown why, _) => (.unknown why, none)
+  | _ => (.unknown "unexpected stateful RegExp exec result", none)
+
 def resume (pending : Pending) (value : WVal) : Next :=
   match pending, value with
-  | .exec input, .host "RegExp.prototype.exec" =>
+  | .exec input, .host RegExpMatch.execIdentity =>
     -- Intrinsic exec checks the RegExp brand before Get(lastIndex).
     (.prim (.regExpGet .source) [input.receiver], some (.source input))
   | .exec _, _ => (.unknown "RegExp.test with a replaced exec", none)
   | .index input, .prim (.num n) =>
-    if n != 0 then (.unknown "RegExp.test with a nonzero lastIndex", none)
+    if ["g", "y", "gy"].contains input.flags then statefulTest input n
+    else if n != 0 then (.unknown "RegExp.test with a nonzero lastIndex", none)
     else
       match regexpSearch input.source input.flags input.text with
       | some result => (.done (.prim (.bool result)), none)
       | none => (.unknown "unsupported regular expression or input to RegExp.test", none)
+  | .updated matched, _ => (.done (.prim (.bool matched)), none)
   | .source input, .prim (.str source) =>
     match source.toString? with
     | some text => readFlags { input with source := text } "dgimsuvy".toList

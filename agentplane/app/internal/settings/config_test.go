@@ -1,568 +1,319 @@
 package settings
 
 import (
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"gopkg.in/yaml.v3"
 )
 
-const validSettingsYAML = `
-models:
-  models:
-    - model: model-a
-      display_name: Model A
-      reasoning_efforts: [low]
-      default_reasoning_effort: low
-  harnesses:
-    HARNESS_CLAUDE: [model-a]
-    HARNESS_CODEX: []
-thread_presets:
-  DefaultThread:
-    title: Default
-    harness: HARNESS_CLAUDE
-    model: model-a
-sandbox_presets:
-  Work Space:
-    title: Work
-    template: linux
-    thread_preset: DefaultThread
-  Alpha:
-    title: Alpha
-    template: linux
-    thread_preset: DefaultThread
-egress_admin_url: http://egress:8080
-connection_service_url: http://connection:8080
-action_federation:
-  mode: direct
-  service_url: https://actions.example.test
-  login_jwks_uri: https://login.example.test/jwks
-  target:
-    issuer: https://actions.example.test
-    audience: agentplane
-    jwks_uri: https://actions.example.test/jwks
-  scope: actions:operator
-sandbox_namespace: sandboxes
-session_dispatcher_target: session-dispatcher:9090
-policy_service_target: policy-controller:8083
-policy_service_tls:
-  ca_file: /run/agentplane/workload-trust/ca.pem
-  server_uri: spiffe://agentplane/policy-controller
-  cert_file: /run/agentplane/app/tls.crt
-  key_file: /run/agentplane/app/tls.key
-  client_uri: spiffe://agentplane/app
-history_service_target: history:9090
-history_service_token_file: /run/history/token
-environment_service:
-  target: sandbox-controller.agentplane.svc:8082
-  request_timeout_s: 12
-  tls:
-    ca_file: /run/agentplane/workload-trust/ca.pem
-    server_uri: spiffe://agentplane/sandbox-controller
-    cert_file: /run/agentplane/app/tls.crt
-    key_file: /run/agentplane/app/tls.key
-    client_uri: spiffe://agentplane/app
-notifications_url: http://notifications:9090
-notifications_token_file: /run/notifications/token
-egress_admin_token_file: /run/egress/token
-` + dispatcherTokenSetting + `listen_address: 0.0.0.0:8080
-log_levels: {}
-`
+func appSVIDTLS(serverURI string) map[string]any {
+	return map[string]any{
+		"ca_file": "/run/agentplane/workload-trust/ca.pem", "server_uri": serverURI,
+		"cert_file": "/run/agentplane/app/tls.crt", "key_file": "/run/agentplane/app/tls.key", "client_uri": peertls.AppURI,
+	}
+}
 
-// dispatcherTokenSetting is the explicit bearer setting that SVID tests remove.
-const dispatcherTokenSetting = "session_dispatcher_token_file: /run/dispatcher/token\n"
+func requiredSettings() map[string]any {
+	return map[string]any{
+		"models": map[string]any{
+			"models": []any{map[string]any{
+				"model": "model-a", "display_name": "Model A", "reasoning_efforts": []string{"low"},
+				"default_reasoning_effort": "low",
+			}},
+			"harnesses": map[string]any{"HARNESS_CLAUDE": []string{"model-a"}, "HARNESS_CODEX": []string{}},
+		},
+		"thread_presets": map[string]any{
+			"default-thread": map[string]any{"title": "Default", "harness": "HARNESS_CLAUDE", "model": "model-a"},
+		},
+		"sandbox_presets": map[string]any{
+			"work-space": map[string]any{"title": "Work", "template": "linux", "thread_preset": "default-thread"},
+		},
+		"egress_admin_url":       "http://egress.test.invalid:8080",
+		"connection_service_url": "http://connection.test.invalid:8080",
+		"action_federation": map[string]any{
+			"mode": "direct", "service_url": "https://actions.example.test",
+			"login_jwks_uri": "https://login.example.test/jwks", "scope": "actions:operator",
+			"target": map[string]any{
+				"issuer": "https://actions.example.test", "audience": "agentplane",
+				"jwks_uri": "https://actions.example.test/jwks",
+			},
+		},
+		"sandbox_namespace":          "sandboxes",
+		"session_dispatcher_target":  "session-dispatcher.test.invalid:9090",
+		"session_dispatcher_tls":     appSVIDTLS(peertls.SessionDispatcherURI),
+		"policy_service_target":      "policy-controller.test.invalid:8083",
+		"policy_service_tls":         appSVIDTLS(peertls.PolicyControllerURI),
+		"history_service_target":     "history.test.invalid:9090",
+		"history_service_token_file": "/run/history/token",
+		"environment_service": map[string]any{
+			"target": "sandbox-controller.test.invalid:8082", "request_timeout_s": 12,
+			"tls": appSVIDTLS(peertls.SandboxControllerURI),
+		},
+		"notifications_url":        "http://notifications.test.invalid:9090",
+		"notifications_token_file": "/run/notifications/token",
+		"egress_admin_token_file":  "/run/egress/token",
+	}
+}
 
-func writeConfig(t *testing.T, contents string) string {
+func writeSettings(t *testing.T, settings map[string]any) {
 	t.Helper()
-	path := configtest.WriteSettings(t, contents)
-	t.Setenv("AGENTPLANE_CONFIG_FILE", path)
-	t.Setenv("AGENTPLANE_DATABASE_URL", "postgresql://app@postgres/agentplane")
-	return path
-}
-
-func validTestConfig() Config {
-	return Config{
-		Models: runtimeconfig.ModelCatalog{
-			Models:    []runtimeconfig.ModelOption{{Model: "model-a", DisplayName: "Model A", ReasoningEfforts: []string{"low", "high"}}},
-			Harnesses: map[string][]string{"HARNESS_CLAUDE": {"model-a"}, "HARNESS_CODEX": {"model-a"}},
-		},
-		ThreadPresets: map[string]ThreadPreset{
-			"default": {Title: "Default", Harness: "HARNESS_CODEX", Model: "model-a", ReasoningEffort: new("low")},
-		},
-		SandboxPresets: map[string]SandboxPreset{
-			"work": {Title: "Work", Template: "linux", ThreadPreset: "default", InboxTags: []string{"team"}},
-		},
-		SandboxNamespace:        "sandboxes",
-		SessionDispatcherTarget: "session-dispatcher:9090",
-		HistoryServiceTarget:    "history:9090",
-		EnvironmentService: &EnvironmentServicePeer{
-			Target: "sandbox-controller:8082", RequestTimeoutSeconds: 20, TLS: appSVIDTLS(peertls.SandboxControllerURI),
-		},
-		PolicyServiceTarget:                 "policy-controller:8083",
-		PolicyServiceTLS:                    &peertls.ClientTLS{CAFile: "/run/trust/ca.pem", ServerURI: peertls.PolicyControllerURI},
-		PolicyServiceTokenFile:              "/var/run/policy/token",
-		NotificationsURL:                    "http://notifications:9090",
-		NotificationsTokenFile:              "/var/run/notifications/token",
-		NotificationsRequestTimeoutSeconds:  5,
-		SessionDispatcherTokenFile:          "/var/run/dispatcher/token",
-		SessionDispatcherRequestTimeoutSecs: 20,
-		HistoryServiceTokenFile:             "/var/run/history/token",
-		HistoryServiceRequestTimeoutSeconds: 20,
-		SystemStatusTimeoutSeconds:          5,
-		HTTPReadHeaderTimeoutSeconds:        10,
-		DatabaseURL:                         "postgresql://app@postgres/agentplane",
-		EgressAdminURL:                      "http://egress:8080",
-		ConnectionServiceURL:                "http://connection:8080",
-		ActionFederation: ActionFederationConfig{
-			Mode: "direct", ServiceURL: "https://actions.example.test", LoginJWKsURI: "https://login.example.test/jwks",
-			LoginTokenProfile: "authentik", Target: OperatorOIDCConfig{
-				Issuer: "https://actions.example.test", Audience: "agentplane", JWKsURI: "https://actions.example.test/jwks", TokenProfile: "authentik",
-			}, Scope: "actions:operator",
-		},
-		ListenAddress: "127.0.0.1:8080", EgressAdminTokenFile: "/var/run/egress/token", EgressAdminTimeoutSeconds: 5,
-	}
-}
-
-func TestConfigValidateAcceptsExistingSettingsContract(t *testing.T) {
-	if err := validTestConfig().validate(); err != nil {
-		t.Fatalf("valid config rejected: %v", err)
-	}
-}
-
-func TestPolicyServiceTLSRequiresThePolicyControllerIdentity(t *testing.T) {
-	config := validTestConfig()
-	if err := config.validate(); err != nil {
-		t.Fatalf("valid Policy Service TLS rejected: %v", err)
-	}
-	config.PolicyServiceTLS = nil
-	if err := config.validate(); err == nil || !strings.Contains(err.Error(), "policy_service_tls is required") {
-		t.Fatalf("missing Policy Service TLS error = %v", err)
-	}
-	config = validTestConfig()
-	config.PolicyServiceTLS.ServerURI = peertls.CentralSamplerURI
-	if err := config.validate(); err == nil {
-		t.Fatal("accepted TLS for a different service identity")
-	}
-}
-
-func appSVIDTLS(serverURI string) *peertls.ClientTLS {
-	return &peertls.ClientTLS{
-		CAFile: "/run/agentplane/workload-trust/ca.pem", ServerURI: serverURI,
-		CertFile: "/run/agentplane/app/tls.crt", KeyFile: "/run/agentplane/app/tls.key", ClientURI: peertls.AppURI,
-	}
-}
-
-func TestAppServiceCallersCanUseSVIDWithoutProjectedTokens(t *testing.T) {
-	config := validTestConfig()
-	config.SessionDispatcherTLS = appSVIDTLS(peertls.SessionDispatcherURI)
-	config.SessionDispatcherTokenFile = ""
-	config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
-	config.HistoryServiceTokenFile = ""
-	config.PolicyServiceTLS = appSVIDTLS(peertls.PolicyControllerURI)
-	config.PolicyServiceTokenFile = ""
-	config.EgressAdminTLS = appSVIDTLS(peertls.EgressProxyURI)
-	config.EgressAdminTokenFile = ""
-	config.NotificationsTLS = appSVIDTLS(peertls.NotificationsURI)
-	config.NotificationsTokenFile = ""
-	if err := config.validate(); err != nil {
-		t.Fatalf("SVID caller config rejected: %v", err)
-	}
-
-	config.SessionDispatcherTLS = appSVIDTLS(peertls.SandboxControllerURI)
-	if err := config.validate(); err == nil {
-		t.Fatal("accepted Environments as Session Dispatcher")
-	}
-	config.SessionDispatcherTLS = appSVIDTLS(peertls.SessionDispatcherURI)
-
-	config.SessionDispatcherTokenFile = "/run/legacy/token"
-	if err := config.validate(); err == nil || !strings.Contains(err.Error(), "session_dispatcher caller authentication") {
-		t.Fatalf("SVID plus configured bearer error = %v, want caller-authentication error", err)
-	}
-}
-
-func TestAppSVIDSettingsRequireExactCallerIdentityAndPeer(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		change func(*Config)
-		want   string
-	}{
-		{
-			name: "History requires an App caller",
-			change: func(config *Config) {
-				config.HistoryServiceTLS = appSVIDTLS(peertls.HistoryIngressURI)
-				config.HistoryServiceTLS.ClientURI = peertls.NotificationsURI
-				config.HistoryServiceTokenFile = ""
-			},
-			want: "history_service caller authentication",
-		},
-		{
-			name: "History requires the ingress peer",
-			change: func(config *Config) {
-				config.HistoryServiceTLS = appSVIDTLS(peertls.SessionDispatcherURI)
-				config.HistoryServiceTokenFile = ""
-			},
-			want: "history_service_tls.server_uri",
-		},
-		{
-			name: "wrong client identity",
-			change: func(config *Config) {
-				config.SessionDispatcherTLS.ClientURI = peertls.NotificationsURI
-				config.SessionDispatcherTokenFile = ""
-			},
-			want: "session_dispatcher caller authentication",
-		},
-		{
-			name: "wrong server identity",
-			change: func(config *Config) {
-				config.SessionDispatcherTLS.ServerURI = peertls.HistoryIngressURI
-			},
-			want: "session_dispatcher_tls.server_uri",
-		},
-		{
-			name: "server-only TLS still requires token",
-			change: func(config *Config) {
-				config.SessionDispatcherTLS = &peertls.ClientTLS{
-					CAFile: "/run/agentplane/workload-trust/ca.pem", ServerURI: peertls.SessionDispatcherURI,
-				}
-				config.SessionDispatcherTokenFile = ""
-			},
-			want: "session_dispatcher caller authentication",
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			config := validTestConfig()
-			config.SessionDispatcherTLS = appSVIDTLS(peertls.SessionDispatcherURI)
-			config.SessionDispatcherTokenFile = ""
-			test.change(&config)
-			if err := config.validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("validate() error = %v, want substring %q", err, test.want)
-			}
-		})
-	}
-}
-
-func TestLoadConfigRequiresEnvironmentServicePeer(t *testing.T) {
-	start := strings.Index(validSettingsYAML, "environment_service:\n")
-	end := strings.Index(validSettingsYAML, "notifications_url:")
-	writeConfig(t, validSettingsYAML[:start]+validSettingsYAML[end:])
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "environment_service is required") {
-		t.Fatalf("missing environment_service error = %v", err)
-	}
-}
-
-func TestLoadEnvironmentServicePeerUsesControllerTargetAndSVID(t *testing.T) {
-	writeConfig(t, validSettingsYAML)
-	config, err := Load()
+	content, err := yaml.Marshal(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	peer := config.EnvironmentService
-	if peer.Target != "sandbox-controller.agentplane.svc:8082" || peer.RequestTimeoutSeconds != 12 ||
-		peer.TLS == nil || peer.TLS.ServerURI != peertls.SandboxControllerURI || peer.TLS.ClientURI != peertls.AppURI {
-		t.Fatalf("EnvironmentService peer = %+v", peer)
-	}
-	if config.SessionDispatcherTarget != "session-dispatcher:9090" {
-		t.Fatalf("EnvironmentService peer changed dispatcher target: %q", config.SessionDispatcherTarget)
+	t.Setenv(configFileEnv, configtest.WriteSettings(t, string(content)))
+	t.Setenv(databaseURLEnv, "postgresql://test-user@db.test.invalid/agentplane")
+}
+
+// refused writes settings changed by change and requires Load to fail naming want.
+func refused(t *testing.T, change func(map[string]any), want string) {
+	t.Helper()
+	settings := requiredSettings()
+	change(settings)
+	writeSettings(t, settings)
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("Load() error = %v, want substring %q", err, want)
 	}
 }
 
-func TestLoadModelDefaultReasoningEffort(t *testing.T) {
-	writeConfig(t, validSettingsYAML)
-	config, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(config.Models.Models) != 1 || config.Models.Models[0].DefaultReasoningEffort == nil ||
-		*config.Models.Models[0].DefaultReasoningEffort != "low" {
-		t.Fatalf("model default reasoning effort = %+v, want low", config.Models.Models)
-	}
-
-	invalid := strings.Replace(validSettingsYAML, "default_reasoning_effort: low", "default_reasoning_effort: high", 1)
-	writeConfig(t, invalid)
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "default reasoning effort \"high\" is not supported") {
-		t.Fatalf("unsupported model default effort error = %v", err)
-	}
+func section(settings map[string]any, name string) map[string]any {
+	return settings[name].(map[string]any)
 }
 
-func TestLoadConfigRequiresPolicyServiceTargetAndTLS(t *testing.T) {
-	t.Run("target", func(t *testing.T) {
-		writeConfig(t, strings.Replace(validSettingsYAML, "policy_service_target: policy-controller:8083\n", "", 1))
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "policy_service_target is required") {
-			t.Fatalf("missing policy target error = %v", err)
-		}
-	})
-	t.Run("TLS", func(t *testing.T) {
-		settings := strings.Replace(validSettingsYAML, "policy_service_tls:\n  ca_file: /run/agentplane/workload-trust/ca.pem\n  server_uri: spiffe://agentplane/policy-controller\n  cert_file: /run/agentplane/app/tls.crt\n  key_file: /run/agentplane/app/tls.key\n  client_uri: spiffe://agentplane/app\n", "", 1)
-		writeConfig(t, settings)
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "policy_service_tls is required") {
-			t.Fatalf("missing policy TLS error = %v", err)
-		}
-	})
-}
-
-func TestEnvironmentServicePeerRejectsPartialOrWrongAuthentication(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		peer *EnvironmentServicePeer
-		want string
-	}{
-		{name: "missing SVID", peer: &EnvironmentServicePeer{Target: "controller:8082", RequestTimeoutSeconds: 10}, want: "environment_service caller authentication"},
-		{name: "wrong server URI", peer: &EnvironmentServicePeer{Target: "controller:8082", RequestTimeoutSeconds: 10, TLS: appSVIDTLS(peertls.SessionDispatcherURI)}, want: "environment_service_tls.server_uri"},
-		{name: "wrong caller SVID", peer: &EnvironmentServicePeer{Target: "controller:8082", RequestTimeoutSeconds: 10, TLS: &peertls.ClientTLS{CAFile: "/run/ca.pem", ServerURI: peertls.SandboxControllerURI, CertFile: "/run/app.crt", KeyFile: "/run/app.key", ClientURI: peertls.NotificationsURI}}, want: "environment_service caller authentication"},
-		{name: "partial SVID", peer: &EnvironmentServicePeer{Target: "controller:8082", RequestTimeoutSeconds: 10, TLS: &peertls.ClientTLS{CAFile: "/run/ca.pem", ServerURI: peertls.SandboxControllerURI, CertFile: "/run/app.crt"}}, want: "environment_service caller authentication"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			config := validTestConfig()
-			config.EnvironmentService = test.peer
-			if err := config.validate(); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("validate() error = %v, want substring %q", err, test.want)
-			}
-		})
-	}
-}
-
-func TestOperatorFacadesKeepOperatorBearerWhenAppSVIDIsConfigured(t *testing.T) {
-	config := validTestConfig()
-	config.ActionsTLS = appSVIDTLS(peertls.ActionsURI)
-	config.ConnectionServiceTLS = appSVIDTLS(peertls.MCPEdgeURI)
-	if err := config.validate(); err != nil {
-		t.Fatalf("operator facades rejected their transport SVID: %v", err)
-	}
-	config.ConnectionServiceTLS.ClientURI = peertls.NotificationsURI
-	if err := config.validate(); err == nil || !strings.Contains(err.Error(), "connection_service caller authentication") {
-		t.Fatalf("wrong Connection Service client identity error = %v", err)
-	}
-}
-
-func TestLoadConfigUsesOnlyStatedCallerTokens(t *testing.T) {
-	writeConfig(t, validSettingsYAML)
-	config, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.SessionDispatcherTokenFile != "/run/dispatcher/token" ||
-		config.HistoryServiceTokenFile != "/run/history/token" ||
-		config.NotificationsTokenFile != "/run/notifications/token" ||
-		config.EgressAdminTokenFile != "/run/egress/token" {
-		t.Fatalf("stated caller token files changed: %+v", config)
-	}
-	if config.PolicyServiceTokenFile != "" {
-		t.Fatalf("SVID caller gained a bearer token: %q", config.PolicyServiceTokenFile)
-	}
-
-	tlsSettings := `session_dispatcher_tls:
-  ca_file: /run/agentplane/workload-trust/ca.pem
-  server_uri: spiffe://agentplane/session-dispatcher
-  cert_file: /run/agentplane/app/tls.crt
-  key_file: /run/agentplane/app/tls.key
-  client_uri: spiffe://agentplane/app
-`
-	svidSettings := strings.Replace(validSettingsYAML, dispatcherTokenSetting, "", 1) + tlsSettings
-	writeConfig(t, svidSettings)
-	config, err = Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if config.SessionDispatcherTokenFile != "" {
-		t.Fatalf("dispatcher token path = %q, want unset for SVID mode", config.SessionDispatcherTokenFile)
-	}
-
-	writeConfig(t, svidSettings+"session_dispatcher_token_file: /run/legacy/token\n")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "session_dispatcher caller authentication") {
-		t.Fatalf("explicit bearer token with SVID error = %v, want caller-authentication error", err)
-	}
-
-	writeConfig(t, strings.Replace(validSettingsYAML, dispatcherTokenSetting, "", 1))
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "session_dispatcher caller authentication") {
-		t.Fatalf("omitted bearer token error = %v, want caller-authentication error", err)
-	}
-}
-
-func TestLoadConfigRequiresOneYAMLFile(t *testing.T) {
-	t.Run("path required", func(t *testing.T) {
-		t.Setenv("AGENTPLANE_CONFIG_FILE", "")
-		if _, err := Load(); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_CONFIG_FILE is required") {
-			t.Fatalf("missing config path error = %v", err)
-		}
-	})
-	t.Run("server timeout overrides", func(t *testing.T) {
-		writeConfig(t, validSettingsYAML+"system_status_timeout_s: 2\nhttp_read_header_timeout_s: 7\n")
-		c, err := Load()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.SystemStatusTimeoutSeconds != 2 || c.HTTPReadHeaderTimeoutSeconds != 7 {
-			t.Fatalf("status/header timeouts = %d/%d", c.SystemStatusTimeoutSeconds, c.HTTPReadHeaderTimeoutSeconds)
-		}
-	})
-	t.Run("valid file and runtime secret", func(t *testing.T) {
-		writeConfig(t, validSettingsYAML)
-		t.Setenv("AGENTPLANE_LISTEN_ADDRESS", "127.0.0.1:9999")
-		c, err := Load()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.ListenAddress != "0.0.0.0:8080" {
-			t.Fatalf("static environment override was applied: %q", c.ListenAddress)
-		}
-		if c.SystemStatusTimeoutSeconds != 5 || c.HTTPReadHeaderTimeoutSeconds != 10 {
-			t.Fatalf("omitted status/header timeouts = %d/%d", c.SystemStatusTimeoutSeconds, c.HTTPReadHeaderTimeoutSeconds)
-		}
-		if c.DatabaseURL != "postgresql://app@postgres/agentplane" {
-			t.Fatalf("database Secret input = %q", c.DatabaseURL)
-		}
-		if c.NotificationsRequestTimeoutSeconds != 5 || c.SessionDispatcherRequestTimeoutSecs != 20 ||
-			c.HistoryServiceRequestTimeoutSeconds != 20 || c.EgressAdminTimeoutSeconds != 5 || c.ShutdownTimeoutSeconds != 5 {
-			t.Fatalf("omitted timeout defaults changed: notifications=%v dispatcher=%v history=%v egress=%v shutdown=%v",
-				c.NotificationsRequestTimeoutSeconds, c.SessionDispatcherRequestTimeoutSecs,
-				c.HistoryServiceRequestTimeoutSeconds, c.EgressAdminTimeoutSeconds, c.ShutdownTimeoutSeconds)
-		}
-		if names := c.SandboxPresetNames(); len(names) != 2 || names[0] != "Work Space" || names[1] != "Alpha" || c.ThreadPresets["DefaultThread"].CWD != "/state/workspaces/{session_id}" {
-			t.Fatalf("unexpected Sandbox preset order %v or Thread preset defaults %+v", names, c.ThreadPresets)
-		}
-		if c.ActionFederation.LoginTokenProfile != "authentik" || c.ActionFederation.Target.TokenProfile != "authentik" {
-			t.Fatalf("unexpected federation profile defaults: %+v", c.ActionFederation)
-		}
-	})
-	for _, test := range []struct {
-		name string
-		yaml string
-		want string
-	}{
-		{name: "zero header timeout", yaml: validSettingsYAML + "http_read_header_timeout_s: 0\n", want: "http_read_header_timeout_s"},
-		{name: "excessive status timeout", yaml: validSettingsYAML + "system_status_timeout_s: 61\n", want: "system_status_timeout_s"},
-		{name: "retired subjects", yaml: validSettingsYAML + "token_subjects: []\n", want: "token_subjects"},
-		{name: "retired audience", yaml: validSettingsYAML + "token_audience: agentplane\n", want: "token_audience"},
-		{name: "database secret in file", yaml: validSettingsYAML + "database_url: postgresql://app@postgres/agentplane\n", want: "database_url"},
-		{name: "duplicate key", yaml: validSettingsYAML + "sandbox_presets: {}\n", want: "could not decode app settings file"},
-		{name: "second document", yaml: validSettingsYAML + "---\nmodels: {}\n", want: "exactly one YAML document"},
-		{name: "malformed YAML", yaml: validSettingsYAML + "thread_presets: [\n", want: "could not decode app settings file"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			writeConfig(t, test.yaml)
-			if _, err := Load(); err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("load error = %v, want %q", err, test.want)
-			}
-		})
-	}
-}
-
-func TestLoadConfigReadsOIDCStaticSettingsFromFileAndSecretInputs(t *testing.T) {
-	configPath := writeConfig(t, validSettingsYAML+`oidc:
-  issuer: https://auth.example.test/application/o/agentplane/
-  public_base_url: https://app.example.test
-`)
-	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
-	t.Setenv("AGENTPLANE_OIDC_CLIENT_SECRET", "client-secret")
-	t.Setenv("AGENTPLANE_OIDC_SESSION_SECRET", "session-secret")
-	// Former static values are ignored; the file is authoritative.
-	t.Setenv("AGENTPLANE_OIDC_ISSUER", "https://ignored.example.test")
-	t.Setenv("AGENTPLANE_OIDC_TOKEN_RENEW_BEFORE_SECONDS", "0")
+func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
+	writeSettings(t, requiredSettings())
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OIDC == nil || c.OIDC.Issuer != "https://auth.example.test/application/o/agentplane/" ||
-		c.OIDC.SessionMaxSeconds != 604800 || c.OIDC.SessionIdleSeconds != 86400 ||
-		c.OIDC.SessionActivityStepSeconds != 300 || c.OIDC.TokenRenewBeforeSeconds != 30 {
-		t.Fatalf("unexpected OIDC settings: %+v", c.OIDC)
+	s := c.Settings
+	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "sandboxes" ||
+		s.GetEnvironmentService().GetRequestTimeoutS() != 12 || s.GetHistoryServiceTokenFile() != "/run/history/token" {
+		t.Fatalf("settings were not read: %v", s)
 	}
-	if err := os.WriteFile(configPath, []byte(validSettingsYAML+`oidc:
-  issuer: https://auth.example.test/application/o/agentplane/
-  public_base_url: https://app.example.test
-  token_renew_before_seconds: 0
-`), 0600); err != nil {
-		t.Fatal(err)
+	if s.GetListenAddress() != "127.0.0.1:8080" || s.GetSystemStatusTimeoutS() != 5 || s.GetHttpReadHeaderTimeoutS() != 10 ||
+		s.GetNotificationsRequestTimeoutS() != 5 || s.GetSessionDispatcherRequestTimeoutS() != 20 ||
+		s.GetHistoryServiceRequestTimeoutS() != 20 || s.GetEgressAdminTimeout() != 5 || s.GetShutdownTimeout() != 5 {
+		t.Fatalf("omitted defaults changed: %v", s)
 	}
-	c, err = Load()
-	if err != nil {
-		t.Fatal(err)
+	if thread := s.GetThreadPresets()["default-thread"]; thread.GetCwd() != "/state/workspaces/{session_id}" {
+		t.Fatalf("ThreadPreset cwd default = %q", thread.GetCwd())
 	}
-	if c.OIDC == nil || c.OIDC.TokenRenewBeforeSeconds != 0 {
-		t.Fatalf("explicit zero token renew setting was not retained: %+v", c.OIDC)
+	federation := s.GetActionFederation()
+	if federation.GetLoginTokenProfile() != "authentik" || federation.GetTarget().GetTokenProfile() != "authentik" {
+		t.Fatalf("federation profile defaults = %v", federation)
+	}
+	if c.Models.Harnesses["HARNESS_CLAUDE"][0] != "model-a" || *c.Models.Models[0].DefaultReasoningEffort != "low" {
+		t.Fatalf("models = %+v", c.Models)
+	}
+	if c.OIDC != nil {
+		t.Fatalf("OIDC without an oidc section = %+v", c.OIDC)
 	}
 }
 
-func TestLoadConfigMatchesSectionNamesWithoutFoldingPresetNames(t *testing.T) {
-	contents := strings.Replace(validSettingsYAML, "sandbox_presets:", `Sandbox_Presets:
-  <<: {Zulu: {thread_preset: DefaultThread}, Beta: {thread_preset: DefaultThread}}`, 1)
-	contents = strings.Replace(contents, "    title: Default", `    title: Default
-    CWD: ""
-    instructions: keep me
-    setup_script: echo hello`, 1)
-	writeConfig(t, contents)
+func TestLoadRequiresTheFileAndTheDatabaseSecret(t *testing.T) {
+	t.Setenv(configFileEnv, "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), configFileEnv) {
+		t.Fatalf("missing settings path error = %v", err)
+	}
+	writeSettings(t, requiredSettings())
+	t.Setenv(databaseURLEnv, "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), databaseURLEnv) {
+		t.Fatalf("missing database URL error = %v", err)
+	}
+}
+
+func TestUnknownAndRetiredKeysAreIgnored(t *testing.T) {
+	settings := requiredSettings()
+	settings["future_setting"] = map[string]any{"mode": "future"}
+	settings["token_subjects"] = []string{}
+	settings["database_url"] = "postgresql://ignored@db.test.invalid/agentplane"
+	writeSettings(t, settings)
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Explicit presets retain file order. Merged presets follow in alphabetical order.
-	want := []string{"Work Space", "Alpha", "Beta", "Zulu"}
-	if names := c.SandboxPresetNames(); !slices.Equal(names, want) {
-		t.Fatalf("preset order = %v, want %v", names, want)
-	}
-	if preset := c.ThreadPresets["DefaultThread"]; preset.CWD != "" || preset.Instructions != "keep me" || preset.SetupScript != "echo hello" {
-		t.Fatalf("explicit Thread preset settings changed: %+v", preset)
+	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" {
+		t.Fatalf("the file replaced the database Secret: %q", c.DatabaseURL)
 	}
 }
 
-func TestValidateCatalogRequiresBothHarnessesAndAValidPreset(t *testing.T) {
-	tests := []struct {
-		name   string
-		change func(*Config)
+func TestServiceCallersPresentTheAppSVIDOrABearerToTheirService(t *testing.T) {
+	settings := requiredSettings()
+	for _, caller := range []string{"history_service", "notifications", "egress_admin"} {
+		delete(settings, caller+"_token_file")
+	}
+	settings["history_service_tls"] = appSVIDTLS(peertls.HistoryIngressURI)
+	settings["notifications_tls"] = appSVIDTLS(peertls.NotificationsURI)
+	settings["egress_admin_tls"] = appSVIDTLS(peertls.EgressProxyURI)
+	settings["actions_tls"] = appSVIDTLS(peertls.ActionsURI)
+	settings["connection_service_tls"] = appSVIDTLS(peertls.MCPEdgeURI)
+	writeSettings(t, settings)
+	if _, err := Load(); err != nil {
+		t.Fatalf("SVID callers rejected: %v", err)
+	}
+
+	serverOnly := map[string]any{"ca_file": "/run/agentplane/workload-trust/ca.pem", "server_uri": peertls.SessionDispatcherURI}
+	for name, test := range map[string]struct {
+		change func(map[string]any)
 		want   string
 	}{
-		{
-			name:   "missing harness key",
-			change: func(c *Config) { delete(c.Models.Harnesses, "HARNESS_CLAUDE") },
-			want:   "both native harnesses",
+		"SVID and bearer": {
+			func(s map[string]any) { s["session_dispatcher_token_file"] = "/run/dispatcher/token" },
+			"settings.session_dispatcher_caller",
 		},
-		{
-			name: "no offered model",
-			change: func(c *Config) {
-				c.Models.Harnesses["HARNESS_CLAUDE"] = nil
-				c.Models.Harnesses["HARNESS_CODEX"] = nil
+		"neither SVID nor bearer": {func(s map[string]any) { delete(s, "session_dispatcher_tls") }, "settings.session_dispatcher_caller"},
+		"server-only TLS without bearer": {
+			func(s map[string]any) { s["session_dispatcher_tls"] = serverOnly },
+			"settings.session_dispatcher_caller",
+		},
+		"another caller's SVID": {
+			func(s map[string]any) { section(s, "session_dispatcher_tls")["client_uri"] = peertls.NotificationsURI },
+			"settings.session_dispatcher_caller",
+		},
+		"another service": {
+			func(s map[string]any) { s["history_service_tls"] = appSVIDTLS(peertls.SessionDispatcherURI) },
+			"settings.history_service_server",
+		},
+		"missing Policy Service TLS": {func(s map[string]any) { delete(s, "policy_service_tls") }, "policy_service_tls"},
+		"Policy Service TLS for another service": {
+			func(s map[string]any) { s["policy_service_tls"] = appSVIDTLS(peertls.CentralSamplerURI) },
+			"settings.policy_service_server",
+		},
+		"facade presents another caller's SVID": {
+			func(s map[string]any) {
+				s["connection_service_tls"] = appSVIDTLS(peertls.MCPEdgeURI)
+				section(s, "connection_service_tls")["client_uri"] = peertls.NotificationsURI
 			},
-			want: "offer at least one model",
+			"settings.connection_service_peer",
 		},
-		{
-			name: "unknown harness",
-			change: func(c *Config) {
-				c.Models.Harnesses["HARNESS_UNKNOWN"] = []string{"model-a"}
-			},
-			want: "unknown harness",
-		},
-		{
-			name:   "unsupported reasoning effort",
-			change: func(c *Config) { *c.ThreadPresets["default"].ReasoningEffort = "extra-high" },
-			want:   "not supported",
-		},
-		{
-			name: "missing sandbox thread preset",
-			change: func(c *Config) {
-				preset := c.SandboxPresets["work"]
-				preset.ThreadPreset = "missing"
-				c.SandboxPresets["work"] = preset
-			},
-			want: "unknown ThreadPreset",
-		},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
 	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			c := validTestConfig()
-			test.change(&c)
-			err := c.validate()
-			if err == nil || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("validate() error = %v, want substring %q", err, test.want)
+}
+
+func TestOperatorFacadesMayOmitTheAppSVID(t *testing.T) {
+	settings := requiredSettings()
+	settings["actions_tls"] = map[string]any{"ca_file": "/run/agentplane/workload-trust/ca.pem", "server_uri": peertls.ActionsURI}
+	writeSettings(t, settings)
+	if _, err := Load(); err != nil {
+		t.Fatalf("server-only facade TLS rejected: %v", err)
+	}
+}
+
+func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(map[string]any)
+		want   string
+	}{
+		"missing":    {func(s map[string]any) { delete(s, "environment_service") }, "environment_service"},
+		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout_s") }, "request_timeout_s"},
+		"wrong server": {
+			func(s map[string]any) {
+				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
+			},
+			"environment_service.server_uri",
+		},
+		"wrong caller": {
+			func(s map[string]any) {
+				section(section(s, "environment_service"), "tls")["client_uri"] = peertls.NotificationsURI
+			},
+			"environment_service.caller_svid",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
+	}
+}
+
+func TestCatalogAndPresetReferences(t *testing.T) {
+	for name, test := range map[string]struct {
+		change func(map[string]any)
+		want   string
+	}{
+		"missing native harness": {
+			func(s map[string]any) { delete(section(section(s, "models"), "harnesses"), "HARNESS_CLAUDE") },
+			"settings.native_harnesses",
+		},
+		"unknown harness": {
+			func(s map[string]any) { section(section(s, "models"), "harnesses")["HARNESS_UNKNOWN"] = []string{} },
+			"harnesses",
+		},
+		"no offered model": {
+			func(s map[string]any) { section(section(s, "models"), "harnesses")["HARNESS_CLAUDE"] = []string{} },
+			"offer at least one model",
+		},
+		"unknown model": {
+			func(s map[string]any) {
+				section(section(s, "models"), "harnesses")["HARNESS_CODEX"] = []string{"model-z"}
+			},
+			"unknown model",
+		},
+		"unsupported default effort": {
+			func(s map[string]any) {
+				section(s, "models")["models"].([]any)[0].(map[string]any)["default_reasoning_effort"] = "high"
+			},
+			"model_option.default_reasoning_effort",
+		},
+		"ThreadPreset model not offered": {
+			func(s map[string]any) {
+				section(section(s, "thread_presets"), "default-thread")["harness"] = "HARNESS_CODEX"
+			},
+			"is not offered",
+		},
+		"unsupported ThreadPreset effort": {
+			func(s map[string]any) {
+				section(section(s, "thread_presets"), "default-thread")["reasoning_effort"] = "extra-high"
+			},
+			"not supported",
+		},
+		"unknown ThreadPreset": {
+			func(s map[string]any) {
+				section(section(s, "sandbox_presets"), "work-space")["thread_preset"] = "missing"
+			},
+			"settings.sandbox_preset_thread",
+		},
+		"oversized setup script": {
+			func(s map[string]any) {
+				section(section(s, "thread_presets"), "default-thread")["setup_script"] = strings.Repeat("é", 65_537)
+			},
+			"setup_script",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
+	}
+}
+
+func TestActionFederationTokenEndpointFollowsTheMode(t *testing.T) {
+	for name, test := range map[string]struct {
+		mode, endpoint string
+		ok             bool
+	}{
+		"exchange over HTTPS":         {"exchange", "https://login.example.test/token", true},
+		"exchange over loopback HTTP": {"exchange", "http://127.0.0.1:8080/token", true},
+		"exchange over remote HTTP":   {"exchange", "http://login.example.test/token", false},
+		"exchange without endpoint":   {"exchange", "", false},
+		"direct with endpoint":        {"direct", "https://login.example.test/token", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := requiredSettings()
+			federation := section(settings, "action_federation")
+			federation["mode"] = test.mode
+			if test.endpoint != "" {
+				federation["token_endpoint"] = test.endpoint
+			}
+			writeSettings(t, settings)
+			if _, err := Load(); (err == nil) != test.ok {
+				t.Fatalf("Load() error = %v, want accepted %t", err, test.ok)
 			}
 		})
 	}
 }
 
-func TestValidateRejectsUnsafeEndpointForms(t *testing.T) {
+func TestValidateHTTPURLRejectsUnsafeForms(t *testing.T) {
 	for _, endpoint := range []string{
 		"https://user:pass@example.test",
 		"https://example.test/path?token=x",
@@ -571,76 +322,171 @@ func TestValidateRejectsUnsafeEndpointForms(t *testing.T) {
 		"https://example.test/path#",
 		"https://example.test:invalid/path",
 		"https://example.test:65536/path",
+		"relative",
 	} {
-		t.Run(endpoint, func(t *testing.T) {
-			if err := validateHTTPURL("endpoint", endpoint); err == nil {
-				t.Fatalf("validateHTTPURL(%q) unexpectedly passed", endpoint)
-			}
-		})
-	}
-	if err := validateHTTPSOrLoopbackURL("token_endpoint", "http://actions.example.test/token"); err == nil {
-		t.Fatal("non-loopback HTTP token endpoint unexpectedly passed")
-	}
-	if err := validateHTTPSOrLoopbackURL("token_endpoint", "http://127.0.0.1:8080/token"); err != nil {
-		t.Fatalf("loopback HTTP token endpoint rejected: %v", err)
+		if err := validateHTTPURL("endpoint", endpoint); err == nil {
+			t.Errorf("validateHTTPURL(%q) unexpectedly passed", endpoint)
+		}
 	}
 }
 
-func TestFrontendLinksRejectUnsafeEndpoints(t *testing.T) {
-	for _, endpoint := range []string{
-		"http://grafana.example.test/", "https://user:pass@grafana.example.test/",
-		"https://grafana.example.test/?token=secret", "https://grafana.example.test/?",
-		"https://grafana.example.test/#fragment", "https://grafana.example.test/#",
-		"https://grafana.example.test:65536/", "relative",
+func TestFrontendConfig(t *testing.T) {
+	langfuse := func() map[string]any {
+		return map[string]any{"base_url": "https://langfuse.example.test/", "project_id": "fixture-project"}
+	}
+	for name, test := range map[string]struct {
+		frontend map[string]any
+		want     string
+	}{
+		"plain HTTP Grafana": {
+			map[string]any{"trace_search": map[string]any{
+				"grafana_base_url": "http://grafana.example.test/", "tempo_datasource_uid": "tempo", "deployment_environment": "fixture",
+			}},
+			"must use HTTPS",
+		},
+		"trace search without its datasource": {
+			map[string]any{"trace_search": map[string]any{
+				"grafana_base_url": "https://grafana.example.test/", "deployment_environment": "fixture",
+			}},
+			"tempo_datasource_uid",
+		},
+		"one Sandbox Identity key": {
+			map[string]any{"langfuse_search": func() map[string]any {
+				l := langfuse()
+				l["sandbox_identity_metadata_key"] = "identity"
+				return l
+			}()},
+			"langfuse_search.sandbox_identity_keys",
+		},
+		"Headlamp without a cluster": {
+			map[string]any{"headlamp": map[string]any{"base_url": "https://headlamp.example.test/"}},
+			"cluster_name",
+		},
+		"Headlamp URL with a query": {
+			map[string]any{"headlamp": map[string]any{"base_url": "https://headlamp.example.test/?x=1", "cluster_name": "fixture"}},
+			"headlamp.base_url",
+		},
 	} {
-		t.Run(endpoint, func(t *testing.T) {
-			c := validTestConfig()
-			c.FrontendConfig.TraceSearch = &TraceSearchSettings{
-				GrafanaBaseURL: endpoint, TempoDatasourceUID: "tempo", DeploymentEnvironment: "fixture",
-			}
-			if err := c.validate(); err == nil {
-				t.Fatalf("accepted unsafe frontend endpoint: %s", endpoint)
-			}
+		t.Run(name, func(t *testing.T) {
+			refused(t, func(s map[string]any) { s["frontend_config"] = test.frontend }, test.want)
 		})
 	}
-}
 
-func TestLoadAcceptsPreviousLangfuseSettingsDuringIdentityFilterRollout(t *testing.T) {
-	writeConfig(t, validSettingsYAML+`frontend_config:
-  langfuse_search:
-    base_url: https://langfuse.example.test/
-    project_id: fixture-project
-    session_metadata_key: session
-    sandbox_namespace_metadata_key: namespace
-    sandbox_service_account_metadata_key: account
-`)
-	config, err := Load()
+	settings := requiredSettings()
+	settings["frontend_config"] = map[string]any{"langfuse_search": langfuse()}
+	writeSettings(t, settings)
+	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := config.FrontendConfig.LangfuseSearch; got == nil ||
-		got.SandboxIdentityMetadataKey != "" || got.SandboxIdentityUIDMetadataKey != "" {
-		t.Fatalf("previous Langfuse settings = %#v, want Session settings with no Sandbox Identity filter", got)
+	if got := c.Settings.GetFrontendConfig().GetLangfuseSearch(); got.GetSessionMetadataKey() != "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id" ||
+		got.SandboxIdentityMetadataKey != nil {
+		t.Fatalf("Langfuse settings = %v, want the Session key default and no Sandbox Identity filter", got)
 	}
 }
 
-func TestLangfuseIdentityMetadataKeysMustBeConfiguredTogether(t *testing.T) {
-	config := FrontendConfig{LangfuseSearch: &LangfuseSearchSettings{
-		BaseURL: "https://langfuse.example.test/", ProjectID: "fixture-project", SessionMetadataKey: "session",
-		SandboxIdentityMetadataKey: "identity",
-	}}
-	if err := config.validate(); err == nil {
-		t.Fatal("accepted only one Sandbox Identity metadata key")
+func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
+	settings := requiredSettings()
+	settings["oidc"] = map[string]any{
+		"issuer": "https://auth.example.test/application/o/agentplane/", "public_base_url": "https://app.example.test",
+		"token_renew_before_seconds": 0,
 	}
-	config.LangfuseSearch.SandboxIdentityUIDMetadataKey = "identity_uid"
-	if err := config.validate(); err != nil {
-		t.Fatalf("complete Sandbox Identity metadata keys rejected: %v", err)
-	}
-}
-
-func TestSettingsIgnoreAdditions(t *testing.T) {
-	writeConfig(t, validSettingsYAML+"future_setting: {mode: future}\n")
-	if _, err := Load(); err != nil {
+	writeSettings(t, settings)
+	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
+	t.Setenv("AGENTPLANE_OIDC_CLIENT_SECRET", "client-secret")
+	t.Setenv("AGENTPLANE_OIDC_SESSION_SECRET", "session-secret")
+	c, err := Load()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if c.OIDC == nil || c.OIDC.Issuer != "https://auth.example.test/application/o/agentplane/" || c.OIDC.ClientSecret != "client-secret" ||
+		c.OIDC.SessionMaxSeconds != 604800 || c.OIDC.TokenRenewBeforeSeconds != 0 {
+		t.Fatalf("OIDC settings = %+v", c.OIDC)
+	}
+}
+
+func TestInvalidSettingsFilesAreRefused(t *testing.T) {
+	for name, contents := range map[string]string{
+		"second document": "sandbox_namespace: sandboxes\n---\nsandbox_namespace: other\n",
+		"malformed YAML":  "thread_presets: [\n",
+		"wrong type":      "system_status_timeout_s: soon\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, configtest.WriteSettings(t, contents))
+			if _, err := Load(); err == nil {
+				t.Fatal("accepted an invalid settings file")
+			}
+		})
+	}
+	refused(t, func(s map[string]any) { s["http_read_header_timeout_s"] = 61 }, "http_read_header_timeout_s")
+}
+
+func TestSandboxPresetsKeepTheListOrderOrTheMapsNameOrder(t *testing.T) {
+	preset := func(name string) map[string]any {
+		return map[string]any{"name": name, "title": name, "template": "linux", "thread_preset": "default-thread"}
+	}
+	names := func(c Config) []string {
+		var got []string
+		for _, preset := range c.Settings.GetSandboxPresetList() {
+			got = append(got, preset.GetName())
+		}
+		return got
+	}
+	settings := requiredSettings()
+	delete(settings, "sandbox_presets")
+	settings["sandbox_preset_list"] = []any{preset("zeta"), preset("alpha")}
+	writeSettings(t, settings)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(c); !slices.Equal(got, []string{"zeta", "alpha"}) {
+		t.Fatalf("list order = %v", got)
+	}
+
+	settings = requiredSettings()
+	section(settings, "sandbox_presets")["alpha"] = section(settings, "sandbox_presets")["work-space"]
+	writeSettings(t, settings)
+	if c, err = Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := names(c); !slices.Equal(got, []string{"alpha", "work-space"}) || c.Settings.GetSandboxPresets() != nil {
+		t.Fatalf("map presets = %v, map left = %v", got, c.Settings.GetSandboxPresets())
+	}
+
+	for name, test := range map[string]struct {
+		change func(map[string]any)
+		want   string
+	}{
+		"both shapes": {func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("alpha")} }, "settings.sandbox_preset_shape"},
+		"duplicate name": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				s["sandbox_preset_list"] = []any{preset("alpha"), preset("alpha")}
+			},
+			"settings.sandbox_preset_names",
+		},
+		"unnamed list entry": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				s["sandbox_preset_list"] = []any{preset("")}
+			},
+			"settings.sandbox_preset_names",
+		},
+		"named map value": {
+			func(s map[string]any) { section(section(s, "sandbox_presets"), "work-space")["name"] = "other" },
+			"the map key names the preset",
+		},
+		"unknown ThreadPreset in the list": {
+			func(s map[string]any) {
+				delete(s, "sandbox_presets")
+				missing := preset("alpha")
+				missing["thread_preset"] = "missing"
+				s["sandbox_preset_list"] = []any{missing}
+			},
+			"settings.sandbox_preset_thread",
+		},
+	} {
+		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
 	}
 }

@@ -40,8 +40,8 @@ func newDelivery(t *testing.T) *delivery {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
-	settings, applicationServerKey := testSettings(t)
-	identity, err := NewIdentity(settings)
+	settings, key, applicationServerKey := testSettings(t)
+	identity, err := NewIdentity(settings, key)
 	if err != nil {
 		t.Fatal(err)
 	}

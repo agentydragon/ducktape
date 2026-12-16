@@ -4,6 +4,7 @@ import Operations.StartupTransfer
 import Operations.Deployment
 import Operations.DeploymentStartup
 import Operations.Graph
+import Operations.GraphReadbackTrace
 import Operations.GraphTrace
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
@@ -57,8 +58,8 @@ def test : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "trace.mjs" graphInput)
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
-  let units := linkedUnitsOf link
-  let traced := traceUnits 1000 0 units link.ready
+  let units := unitsOf link.linked
+  let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
   | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")
@@ -88,6 +89,38 @@ def test : IO Unit := do
         runProgram w display fuel moved.layout.installed := links.equalRuns
     pure ()
 
+/-- Use the checked schedule at the fixture's bound, including for a
+throw. Require a traced unit ending and its production continuation. -/
+private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Checked [] p q allow)
+    (w : World) (d : Display) (n : Nat) : IO (GraphTrace w) := do
+  if exactRun : checked.proof.strength = .allOutcomes then
+    have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
+    have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) p q := exactRun ▸ checked.proof.holds
+    let source := pair.before.forWorld w d
+    let target := pair.after.forWorld w d
+    let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs runs admitted source target n (some ⟨pair, checked.proof⟩))
+    let trace := machineTrace (n+8) 0 (unitsOf source.linked) source.ready
+    match hit : trace with
+    | .normal _ final =>
+      have normal : StartupTrace source (n+8) final none := (GraphTrace.normal_iff trace final).mpr ⟨_, hit⟩
+      have _drain : Machine.runProgram true w d (n+8) q = Machine.drainJobs (n+8) (n+8) final :=
+        (StartupTrace.transfer checked source target same normal).2.1
+      return trace
+    | .stopped _ final _ (.threw value) =>
+      have thrown : StartupTrace source (n+8) final (some value) :=
+        (GraphTrace.throw_iff trace value final).mpr ⟨_, _, hit⟩
+      have _throw : Machine.runProgram true w d (n+8) q = .throw value final :=
+        (StartupTrace.transfer checked source target same thrown).2.1
+      return trace
+    | _ => throw (IO.userError "source did not reach a machine ending")
+  else throw (IO.userError "lost exact run evidence")
+
+private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let checked ← IO.ofExcept ((checkMoveNaming [] pair true).mapError (·.reason))
+  unless checked matches .exchanged _ _ none _ do throw (IO.userError "expected an exact exchange")
+  checkedTrace pair checked World.probe [] n
+
 /-- The same two providers can keep executable order, exchange independent
 initializers, or supply the wrong cell to an unchanged statement. -/
 private def scheduleTest : IO Unit := do
@@ -108,19 +141,8 @@ private def scheduleTest : IO Unit := do
     unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
       throw (IO.userError "an inert declaration obscured preserved executable order")
   let exchanged := split [second, first]
-  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
-    | throw (IO.userError "expected an exact exchange of the independent initializers")
-  if exactRun : proof.strength = .allOutcomes then
-    match normal : runProgram World.probe [] 16 source with
-    | .ok () final =>
-      have _matched : StartupMatch source exchanged World.probe [] 16 final := by
-        have runs := proof.holds
-        rw [exactRun] at runs
-        have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-        exact certifiedStartup runs admitted normal
-      pure ()
-    | _ => throw (IO.userError "the exchange source did not complete")
-  else throw (IO.userError "the exchange lost equal runs")
+  let .normal .. ← exchangedTrace source exchanged 8
+    | throw (IO.userError "the exchange source did not complete")
   let refuse (candidate : CoreJS.Program) (expected : LinkedScheduleDifference) : IO Unit := do
     let .error refusal := checkMoveSchedule [] source candidate
       | throw (IO.userError "accepted a changed executable schedule without exchanges")
@@ -133,7 +155,7 @@ private def scheduleTest : IO Unit := do
   let retargeted := split [⟨"first", []⟩, ⟨"second", [("b", "a")]⟩]
   for p in [source, retargeted] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
-    let .ok () final := runProgram World.probe [] 16 p | throw (IO.userError "expected normal completion")
+    let .ok () final := Machine.runProgram true World.probe [] 16 p | throw (IO.userError "expected normal completion")
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
@@ -151,20 +173,11 @@ private def throwTest : IO Unit := do
   let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
   let candidate : CoreJS.Program := ⟨"entry", [
     ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
-  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
-    | throw (IO.userError "expected an exchange before the throw")
-  let original ← IO.ofExcept (checkLink source)
-  match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
+  match ← exchangedTrace source candidate 24 with
   | .stopped _ _ _ (.threw value) =>
-    if exactRun : proof.strength = .allOutcomes then
-      have runs : Strength.Holds .allOutcomes (HostPromise.Worlds []) source candidate := exactRun ▸ proof.holds
-      have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-      have _transfer := certifiedThrow runs admitted original trace
-      pure ()
-    else throw (IO.userError "the throwing exchange lost equal runs")
     let .obj token := value | throw (IO.userError "expected a thrown object")
     for p in [source, candidate] do
-      let .throw (.obj thrown) s := runProgram World.probe [] 32 p
+      let .throw (.obj thrown) s := Machine.runProgram true World.probe [] 32 p
         | throw (IO.userError "expected an uncaught object")
       let some cells := exports World.probe p | throw (IO.userError "missing exports")
       let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
@@ -185,28 +198,16 @@ private def endingReadTest (raises : Bool) : IO Unit := do
   let split := fun exports => CoreJS.Program.mk "entry" [
     ⟨"entry", [⟨"first", []⟩], a :: tail, exports⟩, ⟨"first", [], [b], []⟩]
   let candidate := split names
-  let checked ← IO.ofExcept ((checkMoveSchedule [] source candidate true).mapError (·.reason))
-  unless checked matches .exchanged .. do throw (IO.userError "expected a real exchange")
-  let original ← IO.ofExcept (checkLink source)
-  if exactRun : checked.proof.strength = .allOutcomes then
-    have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-    match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with
-    | .normal _ final =>
-      have _transfer := checked.startupTraceRead exactRun admitted original
-        (fuel := 32) (final := final) (ending := .ok ()) ⟨_, trace⟩
-      if raises then throw (IO.userError "source lost the throw")
-    | .stopped _ final _ (.threw value) =>
-      have _transfer := checked.startupTraceRead exactRun admitted original
-        (fuel := 32) (final := final) (ending := .error value) ⟨_, _, trace⟩
-      unless raises do throw (IO.userError "unexpected source throw")
-    | _ => throw (IO.userError "source stopped")
-  else throw (IO.userError "lost exact exchange evidence")
+  match ← exchangedTrace source candidate 24 with
+  | .normal .. => if raises then throw (IO.userError "source lost the throw")
+  | .stopped _ _ _ (.threw _) => unless raises do throw (IO.userError "unexpected source throw")
+  | _ => throw (IO.userError "source stopped")
   for p in [source, candidate] do
     let some cells := exports World.probe p | throw (IO.userError "missing exports")
     let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
     let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
     if early == late then throw (IO.userError "aliased the export cells")
-    let final ← match runProgram World.probe [] 32 p with
+    let final ← match Machine.runProgram true World.probe [] 32 p with
       | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
       | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
       | _ => throw (IO.userError "wrong ending")
@@ -286,7 +287,12 @@ private def installedMoveTest : IO Unit := do
     | .ok next =>
       let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
         | throw (IO.userError "the move lost ordered links")
-      let original ← IO.ofExcept graph.originalLink
+      have _sourceInstallation := GraphState.init_installation initialized
+      have _candidateInstallation := GraphState.applyAll_installation initialized
+        (applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted)
+      let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+      let checked : Checked [] graph.installed next.layout.installed false :=
+        .ordered (GraphState.apply_orderedLinks accepted ordered)
       let output ← IO.ofExcept (LinkedInput.installTemplates next.checked.program next.templates)
       unless (next.checked.program.find templateProviderName).isNone && (output.find templateProviderName).isSome &&
           (output.find move.target).isSome && (SyntaxMatch.programEq output next.layout.installed).isSome do
@@ -303,16 +309,9 @@ private def installedMoveTest : IO Unit := do
         throw (IO.userError refusal.reason)
       for raises in [false, true] do
         let w := requestWorld raises
-        have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-        let source := original.link.forWorld w next.startupDisplay
-        match trace : traceUnits 64 0 (unitsOf source.linked) source.ready with
-        | .normal _ final =>
-          have _transfer := GraphState.apply_startupTraceRead initialized accepted ordered admitted source
-            (fuel := 64) (final := final) (ending := .ok ()) ⟨_, trace⟩
-          if raises then throw (IO.userError "lost the source throw")
-        | .stopped _ final _ (.threw value) =>
-          have _transfer := GraphState.apply_startupTraceRead initialized accepted ordered admitted source
-            (fuel := 64) (final := final) (ending := .error value) ⟨_, _, trace⟩
+        match ← checkedTrace pair checked w next.startupDisplay 56 with
+        | .normal .. => if raises then throw (IO.userError "lost the source throw")
+        | .stopped _ _ _ (.threw value) =>
           unless raises && value == .num 9 do throw (IO.userError "unexpected source throw")
         | _ => throw (IO.userError "source did not reach an ending")
         let some cells := exports w graph.installed | throw (IO.userError "missing source exports")
@@ -321,7 +320,7 @@ private def installedMoveTest : IO Unit := do
         let some moved := exports w output | throw (IO.userError "missing output exports")
         unless seen != result && moved.lookup "seen" == some seen && moved.lookup "result" == some result do
           throw (IO.userError "changed live cells")
-        let final ← match runProgram w next.startupDisplay 64 output with
+        let final ← match Machine.runProgram true w next.startupDisplay 64 output with
           | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
           | .throw (.num 9) s => if raises then pure s else throw (IO.userError "unexpected throw")
           | _ => throw (IO.userError "wrong output ending")
@@ -490,7 +489,8 @@ private def graphReadbackTest : IO Unit := do
   if exactRun : exchanged.layout.strength = .allOutcomes then
     let .ok link := checkLink exchanged.installed | throw (IO.userError "link failed")
     let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link exchanged.promises (display := exchanged.startupDisplay)).certificate
-    let ⟨matched⟩ ← IO.ofExcept (checkStartup completed exchanged.layout.holds exactRun)
+    let target ← IO.ofExcept exchanged.layout.link
+    let ⟨matched⟩ ← IO.ofExcept (checkStartup completed ⟨⟨link, target⟩, exchanged.layout.proof⟩ exactRun)
     have checked := exchanged.readback (placementOnly := false) (actual := raw) rfl installed (fun _ => matched)
     have _startup := checked.startup rfl _ installed
     pure ()
@@ -525,7 +525,7 @@ private def keepGoingTest : IO Unit := do
       let output := next.layout.installed
       unless (output.find stale.target).isNone && exports World.probe output == some [("result", cell)] do
         throw (IO.userError "the refused move changed the graph or the public cell")
-      let .ok () final := runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
+      let .ok () final := Machine.runProgram true World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
       let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
 
 /-- A dependency moves its tag, then its site. The middle request omits
@@ -576,7 +576,7 @@ private def checkedLayoutTest : IO Unit := do
       let actual ← cells output
       unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
         throw (IO.userError "the library lost a public cell")
-      let .ok () final := runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      let .ok () final := Machine.runProgram true World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
       for addr in [answer, twin] do
         let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
       -- Redirect only the unused export. Even ordered links for the entry

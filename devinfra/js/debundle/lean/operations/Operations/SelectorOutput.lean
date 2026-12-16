@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.LinkedInput
 public import Operations.SelectorCandidates
 public import Operations.SelectorPlacement
 public import Lean.Data.Json
@@ -119,7 +120,11 @@ private def pinEntity (chunk : ChunkCandidates) (pin : PinnedMember) :
     Except String (Selector.Resolution.Entity × Selector.Export.EntityInfo) := do
   let place ← match pin.place with
     | some place => pure place
-    | none => throw s!"{pin.modulePath}: members[{pin.memberIndex}] binding `{pin.binding}` has no source place"
+    | none =>
+      let hint := match pin.requestedKind with
+        | some .import_specifier => "If this is an imported local, select the declaration that uses it instead."
+        | _ => "Check selector.binding.name and kind. If the name changes between builds, use source_matches."
+      throw s!"{chunk.chunk}::{pin.modulePath}: members[{pin.memberIndex}] found no match for exact binding `{pin.binding}`. {hint}"
   return (
     { exports := #[pin.exportName], rows := #[{ places := #[place] }], distinct := false },
     {
@@ -358,6 +363,8 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
+    (settled.candidates.mode.catchall.map fun owner =>
+      (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
     Except SelectorRefusal Selector.Export.Placement := do
@@ -480,9 +487,11 @@ structure Receipt where
   hits : List Matched
   chunkId : String
   source : Option String
+  /-- The routing policy of the same generated chunk that supplied the selector decisions. -/
+  mode : UnassignedMode
   settled : ∃ chunk entities results,
     (∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some chunk) ∧
-    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧
+    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧ chunk.mode = mode ∧
     settleWithEntities chunk = .ok (entities, results) ∧
     Projected chunk.entities.toList entities.toList results.toList hits
 
@@ -497,8 +506,8 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) :
   let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList).mapError fun reason => { reason }
   return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
-    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText,
-      settled.candidates, _, _, settled.generated, rfl, rfl, settled.resolved, projected⟩)
+    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
+      settled.candidates, _, _, settled.generated, rfl, rfl, rfl, settled.resolved, projected⟩)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :

@@ -168,7 +168,7 @@ def hostRef (config : Config) : HostRef → State → Option (HostValue × State
     -- World.observeRef gives direct answers priority. Defer replaced slots to
     -- hostGetValue so the old native identity cannot mask a handed object.
     if s.memberWrites[(owner, key)]?.isSome then none
-    else if owner == "Array.prototype.values" && key == "call" then some (.identity IntrinsicName.functionCall, s)
+    else if HostRef.property owner key == HostPremises.arrayValuesCall.1 then some (HostPremises.arrayValuesCall.2, s)
     else
     let value := (referenceMathMember? owner key).orElse fun _ =>
       (s.finalizationRegistries.ref owner key).orElse fun _ => TypedArrays.read s.memory owner key
@@ -203,6 +203,16 @@ def hostGetValue (owner key : String) (s : State) : Option (WVal × State) :=
    if owner == Object.setPrototypeOfHandle && key == "name" then some (.prim (.str "setPrototypeOf"))
    else BoundFunctions.read s.boundFunctions owner key
   ).map (·, s)
+
+/-- Use the fixed realm catalog only for diagnostic names. Both property
+owners and observed values can be receivers. This supplies no observation. -/
+def receiverName? (id : String) : Option String :=
+  HostPremises.ecmascript.refs.findSome? fun (ref, value) => do
+    if let .property owner _ := ref then
+      if owner == id then return owner
+    let .identity name := value | none
+    guard (name == id)
+    return name
 
 /-- Every intrinsic with a known type is an ordinary object or function, never [[IsHTMLDDA]]. -/
 def hostObject (name : String) : Option HostObjectIdentity :=
@@ -460,7 +470,7 @@ the same driver. Neither model supplies the ambient binding premises. -/
   step := fun fn self args s =>
     let (result, js, _) := step Services.empty fn self args s.toState ()
     (result, {s with toState := js})
-  talk := HostDispatch.talk
+  talk := HostDispatch.talk receiverName?
     (bareStart config allowCompilation)
     (fun frame msg s => (resume frame msg s.toState).map (fun js => {s with toState := js}) id)
     (·.pending) (fun s pending => {s with pending})

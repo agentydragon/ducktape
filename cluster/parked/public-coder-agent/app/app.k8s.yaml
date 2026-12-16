@@ -458,7 +458,6 @@ data:
       max_connect_refusal_body_bytes: 65536
     read_header_timeout_seconds: 30
     idle_timeout_seconds: 120
-    workload_routes: {}
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
@@ -609,7 +608,7 @@ spec:
         - env:
             - name: AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE
               value: /etc/agentplane-egress-sidecar/settings.yaml
-          image: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset
           name: egress-sidecar
           readinessProbe:
             failureThreshold: 1
@@ -643,6 +642,7 @@ spec:
               readOnly: true
       imagePullSecrets:
         - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh

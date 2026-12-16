@@ -28,10 +28,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -829,18 +830,18 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 	if call.Name == "wait" {
 		execEncoding = protocol.ExecEncodingFreeform
 	}
-	settings := samplersettings.Settings{
-		Connections: map[string]samplersettings.ConnectionConfig{
-			"provider": {BaseURL: "https://provider.invalid", Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeBearer, Credential: "fixture-credential"}},
+	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
+		Connections: map[string]*samplerconfig.Connection{
+			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
 		},
-		Models: map[string]samplersettings.ModelConfig{
+		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
-				Connection: "provider", ProviderModel: "fixture-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite},
-				ExecEncoding: execEncoding, ReasoningEfforts: []string{""},
+				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
+				ExecEncoding: proto.String(string(execEncoding)), ReasoningEfforts: []string{""},
 			},
 		},
-		RPCTimeoutSeconds: 2,
-	}
+		RpcTimeoutSeconds: proto.Int32(2),
+	}}
 	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: manager, slot: testSlot{}}
 	return store, owner, runtime, &liveHost{code: code, executor: &executor.Executor{}}, code, peers()[0]
 }
@@ -1255,9 +1256,7 @@ func serveToolContinuation(t *testing.T, runtime *Driver, issueCall bool) *atomi
 	}))
 	t.Cleanup(server.Close)
 
-	connection := runtime.settings.Connections["provider"]
-	connection.BaseURL = server.URL
-	runtime.settings.Connections["provider"] = connection
+	runtime.settings.Connections["provider"].BaseUrl = proto.String(server.URL)
 	runtime.providerClients = samplersettings.NewProviderClients(runtime.settings.Connections)
 	return &requests
 }

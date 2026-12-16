@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -11,7 +12,7 @@ import (
 // modelConfigService reads the same immutable configuration as the model ingress.
 type modelConfigService struct {
 	modelconfigpb.UnimplementedModelConfigServiceServer
-	models map[string]modelConfig
+	models map[string]*llmingressconfig.Model
 }
 
 func (s *modelConfigService) GetModelConfig(_ context.Context, request *modelconfigpb.GetModelConfigRequest) (*modelconfigpb.GetModelConfigResponse, error) {
@@ -20,7 +21,7 @@ func (s *modelConfigService) GetModelConfig(_ context.Context, request *modelcon
 	}
 	response := &modelconfigpb.GetModelConfigResponse{}
 	if model, ok := s.models[request.GetModel()]; ok {
-		budget := int64(model.TotalContextBudgetTokens)
+		budget := int64(model.GetTotalContextBudgetTokens())
 		response.TotalContextBudgetTokens = &budget
 	}
 	return response, nil

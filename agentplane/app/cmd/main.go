@@ -36,7 +36,7 @@ func main() {
 		slog.Error("invalid Agentplane app configuration", "error", err)
 		os.Exit(1)
 	}
-	configureLogLevels(config.LogLevels)
+	configureLogLevels(config.Settings.GetLogLevels())
 	if err := server.Run(ctx, config); err != nil && ctx.Err() == nil {
 		slog.Error("Agentplane app stopped", "error", err)
 		os.Exit(1)

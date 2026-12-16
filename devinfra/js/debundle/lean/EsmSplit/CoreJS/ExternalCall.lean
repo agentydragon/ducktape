@@ -8,9 +8,10 @@ namespace CoreJS.ExternalCall
 
 variable {w : World} {s : State w} {name : String} {this : Val} {args : List Val}
 
-/-- Skip the five host patterns matched directly by `callFn` and `Machine.call`. -/
+/-- Skip the host patterns matched directly by `callFn` and `Machine.call`. -/
 def ordinary (name : String) : Bool :=
   name != IntrinsicName.reflectSet && name != IntrinsicName.reflectGet &&
+  name != IntrinsicName.reflectDefineProperty &&
   name != Object.definePropertyHandle && name != IntrinsicName.objectGetOwnPropertyDescriptor &&
   name != Object.definePropertiesHandle
 
@@ -28,11 +29,12 @@ def eligible (s : State w) (name : String) (this : Val) (args : List Val) : Bool
 
 theorem ordinary_of_eligible (route : eligible s name this args) :
     name ≠ IntrinsicName.reflectSet ∧ name ≠ IntrinsicName.reflectGet ∧
+    name ≠ IntrinsicName.reflectDefineProperty ∧
     name ≠ Object.definePropertyHandle ∧ name ≠ IntrinsicName.objectGetOwnPropertyDescriptor ∧
     name ≠ Object.definePropertiesHandle := by
   simp only [eligible, ordinary, Bool.and_eq_true, bne_iff_ne, and_assoc] at route
-  obtain ⟨set, get, one, read, define, _⟩ := route
-  exact ⟨set, get, one, read, define⟩
+  obtain ⟨set, get, reflected, one, read, define, _⟩ := route
+  exact ⟨set, get, reflected, one, read, define⟩
 
 /-- Both evaluators reduce their direct dispatch to `hostInvoke` at the
 entry state. The two surrounding wrappers must preserve that state. -/
@@ -71,7 +73,7 @@ theorem eval (route : eligible s name this args) (n : Nat) :
     (do let receiver ← toW this
         let inputs ← args.mapM toW
         converse n hostCode [] (.host name receiver inputs false)) s := by
-  obtain ⟨set, get, one, read, define⟩ := ordinary_of_eligible route
+  obtain ⟨set, get, reflected, one, read, define⟩ := ordinary_of_eligible route
   simp [callFn]
   apply dispatch route (callFn n) (converse n)
   rfl

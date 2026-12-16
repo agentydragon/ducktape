@@ -7,111 +7,27 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	configFileEnv = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
 	// databaseURLEnv is the runtime Secret input holding the Environments database's URL.
 	databaseURLEnv = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
-
-	maxDatabaseConnections = 100
 )
 
-// config is the Sandbox Controller's deployment contract. Keep its YAML keys in sync with settings.py,
-// which renders the Deployment's required settings file.
+// config is the settings file (config.proto) with its bind-address defaults applied, plus the database URL, which a
+// Secret supplies through the environment.
 type config struct {
-	EnvironmentService *serving.Config `mapstructure:"environment_service"`
-	// PolicyService supplies the reconciler's and EnvironmentService's Identities through PolicyService.WatchIdentities.
-	PolicyService          identitycache.Peer `mapstructure:"policy_service"`
-	RunnerGatewayTLS       *peertls.ClientTLS `mapstructure:"runner_gateway_tls"`
-	RunnerSecurity         peertls.Security   `mapstructure:"runner_security"`
-	Namespace              string             `mapstructure:"namespace"`
-	MetricsBindAddress     string             `mapstructure:"metrics_bind_address"`
-	HealthProbeBindAddress string             `mapstructure:"health_probe_bind_address"`
-	RunnerGatewayTarget    string             `mapstructure:"runner_gateway_target"`
-	RunnerGatewayTokenFile string             `mapstructure:"runner_gateway_token_file"`
-	// IdentityClaims turns the Sandboxes' claims on their Identities on or off; required.
-	IdentityClaims identityClaimsConfig `mapstructure:"identity_claims"`
-	// RecordStore is the Environments database: the templates Sandboxes name, and every Sandbox record in Namespace.
-	// Required.
-	RecordStore *recordStoreConfig `mapstructure:"record_store"`
-	// DatabaseURL is the runtime Secret input for RecordStore; it is never in the settings file.
-	DatabaseURL string `mapstructure:"-"`
-}
-
-// recordStoreConfig is the `record_store` block. The connection limit is required.
-type recordStoreConfig struct {
-	DatabaseMaxConnections int `mapstructure:"database_max_connections"`
-}
-
-// validateRecordStore requires the block, which the controller reads templates and Sandboxes from, with its database
-// URL.
-func (c config) validateRecordStore() error {
-	if c.RecordStore == nil {
-		return errors.New("record_store is required: the Sandbox Controller reads templates and Sandboxes from it")
-	}
-	if c.DatabaseURL == "" {
-		return fmt.Errorf("record_store needs %s", databaseURLEnv)
-	}
-	if c.RecordStore.DatabaseMaxConnections < 1 || c.RecordStore.DatabaseMaxConnections > maxDatabaseConnections {
-		return fmt.Errorf("record_store.database_max_connections must be between 1 and %d", maxDatabaseConnections)
-	}
-	return nil
-}
-
-// Identity claims modes.
-const (
-	identityClaimsEnabled  = "enabled"
-	identityClaimsDisabled = "disabled"
-)
-
-// identityClaimsConfig is the `identity_claims` block. Disabled makes no claim call at all and takes no limits;
-// enabled takes both. A partial block is refused.
-type identityClaimsConfig struct {
-	Mode string `mapstructure:"mode"`
-	// RequestTimeoutSeconds bounds each claim call and a whole sync.
-	RequestTimeoutSeconds int `mapstructure:"request_timeout_s"`
-	// SyncIntervalSeconds is the period of the claim sync that repairs drift.
-	SyncIntervalSeconds int `mapstructure:"sync_interval_s"`
-}
-
-func (c identityClaimsConfig) validate() error {
-	switch c.Mode {
-	case identityClaimsEnabled:
-		if c.RequestTimeoutSeconds <= 0 || c.SyncIntervalSeconds <= 0 {
-			return errors.New("identity_claims: enabled needs positive request_timeout_s and sync_interval_s")
-		}
-	case identityClaimsDisabled:
-		if c.RequestTimeoutSeconds != 0 || c.SyncIntervalSeconds != 0 {
-			return errors.New("identity_claims: disabled takes no request_timeout_s or sync_interval_s")
-		}
-	default:
-		return fmt.Errorf("identity_claims.mode must be %q or %q, got %q", identityClaimsEnabled, identityClaimsDisabled, c.Mode)
-	}
-	return nil
-}
-
-// owner is the Sandbox Controller's claim owner: disabled without ever calling dial, otherwise over the connection
-// dial returns.
-func (c identityClaimsConfig) owner(dial func() (identityclaims.Claims, error)) (*sandboxclaims.Owner, error) {
-	if c.Mode == identityClaimsDisabled {
-		return sandboxclaims.Disabled(), nil
-	}
-	claims, err := dial()
-	if err != nil {
-		return nil, err
-	}
-	return sandboxclaims.New(claims, time.Duration(c.RequestTimeoutSeconds)*time.Second, time.Duration(c.SyncIntervalSeconds)*time.Second)
-}
-
-func defaultConfig() config {
-	return config{MetricsBindAddress: ":8080", HealthProbeBindAddress: ":8081"}
+	settings    *environmentsconfig.Settings
+	databaseURL string
 }
 
 func loadConfig() (config, error) {
@@ -119,53 +35,68 @@ func loadConfig() (config, error) {
 	if strings.TrimSpace(path) == "" {
 		return config{}, fmt.Errorf("%s is required", configFileEnv)
 	}
-	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{
-		IgnoreUnknownFields: true, ForbiddenPaths: []string{"environment_service.resolve_workloads_via_policy_service", "environment_service.runtime_proxy.audience"},
-		ExactFieldNames: true,
-	}); err != nil {
+	settings := &environmentsconfig.Settings{}
+	if err := protosettings.Load(path, settings); err != nil {
 		return config{}, fmt.Errorf("decode Sandbox Controller settings file: %w", err)
 	}
-	if c.EnvironmentService != nil {
-		c.EnvironmentService.RuntimeCatalog.Models.NormalizeHarnessNames()
+	if settings.MetricsBindAddress == nil {
+		settings.MetricsBindAddress = proto.String(":8080")
 	}
-	c.DatabaseURL = os.Getenv(databaseURLEnv)
-	if err := c.validate(); err != nil {
+	if settings.HealthProbeBindAddress == nil {
+		settings.HealthProbeBindAddress = proto.String(":8081")
+	}
+	c := config{settings: settings, databaseURL: os.Getenv(databaseURLEnv)}
+	if err := validateConfig(c); err != nil {
 		return config{}, err
 	}
 	return c, nil
 }
 
-func (c config) validate() error {
-	if c.EnvironmentService != nil {
-		if err := c.EnvironmentService.Validate(); err != nil {
+// validateConfig checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
+func validateConfig(c config) error {
+	s := c.settings
+	if c.databaseURL == "" {
+		return fmt.Errorf("record_store needs %s", databaseURLEnv)
+	}
+	if s.EnvironmentService != nil {
+		if err := serving.Validate(s.GetEnvironmentService()); err != nil {
 			return fmt.Errorf("environment_service: %w", err)
 		}
 	}
-	if err := c.PolicyService.Validate(peertls.SandboxControllerURI); err != nil {
+	if err := identitycache.PeerFromConfig(s.GetPolicyService()).Validate(peertls.SandboxControllerURI); err != nil {
 		return err
 	}
-	if err := c.IdentityClaims.validate(); err != nil {
-		return err
-	}
-	if err := c.validateRecordStore(); err != nil {
-		return err
-	}
-	if err := c.RunnerSecurity.Validate(); err != nil {
+	if err := peertls.SecurityFromConfig(s.GetRunnerSecurity()).Validate(); err != nil {
 		return fmt.Errorf("runner_security: %w", err)
 	}
-	if err := c.RunnerGatewayTLS.ValidateCaller(c.RunnerGatewayTokenFile, peertls.SandboxControllerURI); err != nil {
+	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
+	if err := gatewayTLS.ValidateCaller(s.GetRunnerGatewayTokenFile(), peertls.SandboxControllerURI); err != nil {
 		return fmt.Errorf("runner_gateway caller authentication: %w", err)
 	}
-	for _, required := range []struct{ name, value string }{
-		{"namespace", c.Namespace},
-		{"metrics_bind_address", c.MetricsBindAddress},
-		{"health_probe_bind_address", c.HealthProbeBindAddress},
-		{"runner_gateway_target", c.RunnerGatewayTarget},
-	} {
-		if strings.TrimSpace(required.value) == "" {
-			return fmt.Errorf("%s is required", required.name)
-		}
-	}
 	return nil
+}
+
+// identityClaimsOwner is the Sandbox Controller's claim owner: disabled without ever calling dial, otherwise over the
+// connection dial returns.
+func identityClaimsOwner(
+	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),
+) (*sandboxclaims.Owner, error) {
+	switch settings.GetMode() {
+	case "disabled":
+		return sandboxclaims.Disabled(), nil
+	case "enabled":
+		claims, err := dial()
+		if err != nil {
+			return nil, err
+		}
+		requestTimeout, syncInterval := identityClaimsLimits(settings)
+		return sandboxclaims.New(claims, requestTimeout, syncInterval)
+	default:
+		return nil, errors.New("identity_claims.mode must be enabled or disabled")
+	}
+}
+
+func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestTimeout, syncInterval time.Duration) {
+	return protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutS(), time.Second),
+		protosettings.Duration(settings.GetSyncInterval(), settings.GetSyncIntervalS(), time.Second)
 }

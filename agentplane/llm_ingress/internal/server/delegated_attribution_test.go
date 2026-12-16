@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -50,7 +52,9 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	identity := named.Identity
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
-	c := config{LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution(), CentralSamplerIdentityCallers: true, CentralSamplerServices: []string{peertls.CentralSamplerURI}}
+	c := testConfig(backend.URL)
+	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
+	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -99,8 +103,8 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 		})
 	}
 	// The same verified service receives no delegated grant when it is not configured.
-	c.CentralSamplerIdentityCallers = false
-	c.CentralSamplerServices = nil
+	c.settings.CentralSamplerIdentityCallers = nil
+	c.settings.CentralSamplerServices = nil
 	ungranted, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

@@ -2,7 +2,6 @@ package supervision
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	systemdops "github.com/agentydragon/ducktape/agentplane/env/runtime/supervision/internal/systemd"
 	systemd "github.com/coreos/go-systemd/v22/dbus"
 	"github.com/cosi-project/runtime/pkg/controller/runtime"
@@ -25,6 +25,8 @@ import (
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 	"golang.org/x/sys/unix"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -57,13 +59,14 @@ func TestSystemdKernelFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	config, sandboxUID := loadSystemdProofConfiguration(t)
-	if config.Environment.Supervision != "systemd" {
-		t.Fatalf("systemd proof requires environment.supervision=systemd, got %q", config.Environment.Supervision)
+	environment := config.GetEnvironment()
+	if environment.GetSupervision() != "systemd" {
+		t.Fatalf("systemd proof requires environment.supervision=systemd, got %q", environment.GetSupervision())
 	}
 	launcher := &SystemdLauncher{
-		Slice: WorkloadSlice, AgentUID: config.Environment.AgentUID, AgentGID: config.Environment.AgentGID,
-		BlockDevices: config.Environment.BlockDevices, AggregateLimits: config.Environment.Resources.Aggregate,
-		ProcessLimits: config.Environment.Resources.Process,
+		Slice: WorkloadSlice, AgentUID: environment.GetAgentUid(), AgentGID: environment.GetAgentGid(),
+		BlockDevices: environment.GetBlockDevices(), AggregateLimits: proofResourceLimits(environment.GetResources().GetAggregate()),
+		ProcessLimits: proofResourceLimits(environment.GetResources().GetProcess()),
 	}
 	launcher.startTransient = func(c context.Context, bus *systemd.Conn, name string, props []systemd.Property, completion chan<- string) (int, error) {
 		job, err := bus.StartTransientUnitContext(c, name, "fail", props, completion)
@@ -828,46 +831,36 @@ func proofUnitProperties(executable string, args []string, slice string) []syste
 	return []systemd.Property{property("Type", "exec"), property("ExecStartEx", []systemdExec{{executable, args, []string{"no-env-expand"}}}), property("Slice", slice), property("RemainAfterExit", true), property("CollectMode", "inactive"), property("KillMode", "control-group"), property("TimeoutStopUSec", uint64(fixtureStopGrace/time.Microsecond))}
 }
 
-type systemdProofRuntimeConfig struct {
-	StateDir    string `json:"state_dir"`
-	Environment struct {
-		Supervision  string   `json:"supervision"`
-		AgentUID     uint32   `json:"agent_uid"`
-		AgentGID     uint32   `json:"agent_gid"`
-		BlockDevices []string `json:"block_devices"`
-		Resources    struct {
-			Aggregate ResourceLimits `json:"aggregate"`
-			Process   ResourceLimits `json:"process"`
-		} `json:"resources"`
-	} `json:"environment"`
+func proofResourceLimits(limits *envconfig.ResourceLimits) ResourceLimits {
+	return ResourceLimits{
+		CPUQuotaMicros: int64(limits.GetCpuQuotaMicros()), MemoryMaxBytes: limits.GetMemoryMaxBytes(), PidsMax: int64(limits.GetPidsMax()),
+		ReadBPS: uint64(limits.GetReadBps()), WriteBPS: uint64(limits.GetWriteBps()),
+		ReadIOPS: uint64(limits.GetReadIops()), WriteIOPS: uint64(limits.GetWriteIops()),
+	}
 }
 
-func loadSystemdProofConfiguration(t *testing.T) (systemdProofRuntimeConfig, string) {
+func loadSystemdProofConfiguration(t *testing.T) (*envconfig.Configuration, string) {
 	t.Helper()
-	var config systemdProofRuntimeConfig
-	readSystemdProofJSON(t, "/run/agentplane/config/environment-runtime.json", &config)
-	if config.StateDir == "" {
+	config := &envconfig.Configuration{}
+	readSystemdProofJSON(t, "/run/agentplane/config/environment-runtime.json", config)
+	if config.GetStateDir() == "" {
 		t.Fatal("Environment Runtime configuration has no state_dir")
 	}
-	var launch struct {
-		Sandbox struct {
-			UID string `json:"uid"`
-		} `json:"sandbox"`
-	}
-	readSystemdProofJSON(t, "/run/agentplane/sandbox/launch.json", &launch)
-	if launch.Sandbox.UID == "" {
+	launch := &envconfig.Launch{}
+	readSystemdProofJSON(t, "/run/agentplane/sandbox/launch.json", launch)
+	if launch.GetSandbox().GetUid() == "" {
 		t.Fatal("Sandbox launch has no owner UID")
 	}
-	return config, launch.Sandbox.UID
+	return config, launch.GetSandbox().GetUid()
 }
 
-func readSystemdProofJSON(t *testing.T, path string, target any) {
+func readSystemdProofJSON(t *testing.T, path string, target proto.Message) {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(data, target); err != nil {
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(data, target); err != nil {
 		t.Fatalf("decode %s: %v", path, err)
 	}
 }

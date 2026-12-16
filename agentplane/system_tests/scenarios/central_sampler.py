@@ -227,7 +227,7 @@ async def dispatcher_central_setup_tool_and_retained_answer(
                 ), delivery
                 if delivery.state == session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED:
                     assert delivery.admission.event.command_admitted.command.submit_input.text == prompt
-                    assert delivery.sandbox_uid == deployed.sandbox_uid
+                    assert delivery.environment_uid == deployed.sandbox_uid
                     admission = str(delivery)
                     break
             else:

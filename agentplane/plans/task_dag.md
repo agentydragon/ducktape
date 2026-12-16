@@ -1229,6 +1229,9 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT[Unscheduled: evaluate incremental input for OpenAI Responses]
+    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Unscheduled: evaluate Anthropic Message Threads]
+    BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
     TABBY_REASONING_REPLAY[Verify Tabby reasoning replay after proxy rollout]
@@ -1495,6 +1498,38 @@ dialect and exec encoding; standard mode sends top-level function tools and reje
 Do not silently strip required tool behavior, retry arbitrary HTTP 400s with progressively different
 payloads, or replay already dispatched effects. Independent of the [deployed Anthropic adapter](../sampler/docs/anthropic_acceptance.md);
 no implementation or rollout is scheduled by this entry.
+
+### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — evaluate incremental input for OpenAI Responses
+
+**Unscheduled. No prerequisites.** Compare full input with `previous_response_id` plus new
+items on [direct and subscription routes](storage_representations.md#can-we-send-less-context-on-each-responses-call).
+Evaluate same-connection WebSocket continuation with `store: false`. Keep provider storage deferred.
+
+**Exit.** For each route, report the upstream request bytes for a tool round trip or the
+hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
+resume from local context after connection loss without repeating a tool call.
+
+### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — evaluate Anthropic Message Threads
+
+**Unscheduled. No prerequisites.** Check the [Message Threads beta](storage_representations.md#anthropic-message-threads)
+on Sampler's direct Messages route. Establish model support and provider retention terms
+before proposing an opt-in.
+
+**Exit.** Compare the request bytes for a streamed tool exchange with full history and with
+only the new messages. Record any incompatible beta or route restriction. Check signed
+thinking, tool pairing and safe recovery when the provider loses the thread.
+
+### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
+
+**Unscheduled. No prerequisites.** In [direct Wyrm2 tests](https://github.com/agentydragon/ducktape/pull/24974),
+Basalt sent four agents with a shared prompt prefix to one GPU. Distinct session IDs split them
+evenly. On the Basalt Chat Completions route, send `X-Session-ID` through LiteLLM using the
+Session ID verified by LLM ingress. Keep it stable across turns and tool calls, and give each
+independent agent Session its own value. Basalt can then prefer the GPU with the warm KV cache.
+
+**Exit.** Test that only the Basalt route adds the header. Verify forwarding through ingress and
+LiteLLM with two concurrent Sessions sharing a system prompt and one tool follow-up each.
+Check the IDs received by Basalt, GPU placement and cached tokens on the follow-ups.
 
 ### `CENTRAL_SAMPLER_PROMPT_COMPACTION` — extend sampler-managed compaction
 
@@ -2670,8 +2705,20 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_JOURNAL_AUDIT[Measure exact journal coverage and exclusions]
-    HTTP_BODY_MIGRATION[In progress: guarded HTTP body cleanup]
+    SAMPLER_JOURNAL_AUDIT[Blocked: measure exact journal coverage and exclusions]
+    ARCHIVE_HEADROOM[Decision: restore sustained backup capacity]
+    HTTP_BODY_MIGRATION[In progress: guarded HTTP cleanup and former writer handoff]
+    ARCHIVE_HEADROOM -->|per-disk guard on cleanup Jobs| HTTP_BODY_MIGRATION
+    HTTP_BODY_MIGRATION -->|verified coverage and rollback| HTTP_BODY_LEGACY_RETIREMENT[Blocked: retire temporary HTTP migration paths]
+    HTTP_BODY_MIGRATION -->|clean the candidate Session before rechecking it| SAMPLER_JOURNAL_AUDIT
+    SAMPLER_JOURNAL_AUDIT -->|eligible prefix for a trial| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
+    PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
+    PROVIDER_EVIDENCE_INVENTORY -->|readers and trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
+    PROVIDER_EVIDENCE_INVENTORY -->|required fields per API| SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
+    SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
+    JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
+    HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
+    CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
     HTTP_BODY_MIGRATION -->|collect a clean control| SAMPLER_EXPORT_COALESCING_TRIAL
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
@@ -2690,6 +2737,76 @@ preserve bounded reads and the browser's raw observation detail through the HTTP
 Automatic titles remain deferred under
 [`THREAD_TITLE_GENERATION`](task_freezer.md#thread_title_generation--revisit-automatic-thread-titles).
 
+### `ARCHIVE_HEADROOM` — choose how to sustain backups during cleanup
+
+**Operator decision.** Can expiry and vacuum keep each archive disk above the guard through
+a daily backup and the planned rewrite rate? Prefer waiting if the [per-disk budget](storage_representations.md#restore-archive-headroom)
+supports it. Otherwise estimate the space needed and propose replica moves or expansion.
+Keep the existing guard. Verify the resulting margin over a backup cycle and track
+[restore evidence](storage_representations.md#verify-archive-recoverability) separately.
+
+### `PROVIDER_EVIDENCE_INVENTORY` — measure duplicate provider evidence
+
+**Ready.** For each [provider API](storage_representations.md#inventory-completed-provider-attempts),
+report retained bytes, readers and required lifetimes by representation. Identify what can
+be referenced or omitted safely. Check whether an authorized operator can find one attempt
+in Langfuse, distinguishing retries, broken streams and routes that bypass tracing.
+Account for [trace retention](storage_representations.md#restore-archive-headroom) and
+copies left after HTTP expiry. Independent of the historical cleanup.
+
+### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
+
+**Operator decision.** Which request–response pairs do we need for debugging, if any?
+Prefer no extra body capture by default. Where needed, choose one owner per attempt
+(producer, History or Langfuse) and a debugging window. Keep attempt IDs and
+outcomes usable after expiry. Distinguish reconstructed requests from exact wire bytes.
+
+Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+now. Use the inventory for final review. Record what Claude Code, Codex and central Sampler
+expose, who can inspect each copy, how handoff, expiry and Session deletion work, and which
+records must survive for continuation and recovery. Decide the lifetime of completed intents
+separately from their diagnostic payloads.
+
+### `SAMPLER_RESULT_DEDUP` — evaluate smaller completed provider results
+
+**Unscheduled.** Use each API's inventory to compare a compact outcome plus references
+with the [current result copies](storage_representations.md#minimize-completed-results).
+Start with OpenAI's `response.completed`, the sampling result event and `sampler_intent.result_json`.
+Measure net stored bytes and WAL. Demonstrate equivalent reads, export and crash recovery
+for successful sampling and compaction. Keep failed, interrupted and unknown outcomes
+distinct. Any change to promised evidence or expiry waits for `PROVIDER_DIAGNOSTICS_DESIGN`.
+
+### `SAMPLER_CONTEXT_RETENTION` — measure what Sampler still needs after compaction
+
+**Ready, read-only.** For [minimal Sampler retention](service_and_storage_boundaries.md#minimal-sampler-retention),
+identify what each hosted Session needs to resume with History offline. Trace the
+[full transcript and active context](../sampler/SPEC.md#implementation-and-database-ownership)
+through compaction. Compare like-sized contexts with different histories, counting shared
+content once. Report unique bytes pinned by old items, frozen requests and completed intents.
+Identify which references retry, model changes, inspection and recovery need and when each can
+expire. Measure optional diagnostics and the exported journal tail separately.
+
+### `JOURNAL_TOOL_CATALOG_DEDUP` — compare shared tool catalogs with packed events
+
+**Unscheduled.** Compare [draft #19800](https://github.com/agentydragon/ducktape/pull/19800)
+with current packing on the same `javascript/send` events. Count `enabled_tools`, reference and
+index bytes and WAL in both stores. Recommend whether to pursue sharing after verifying
+byte-exact replay across catalog changes, caller isolation and independent Session deletion.
+
+### `HISTORY_BODY_SHARING` — measure repeated bodies in History
+
+**Ready, read-only.** Follow a [tool output](storage_representations.md#measured-targets)
+from native frame to semantic event and projected chunks. Measure the net savings from
+[one immutable body](storage_representations.md#share-bodies-across-events-and-projections)
+including references and indexes. Preserve distinct calls, source links and revision reads.
+Changing what the fold stores waits for `JOURNAL_REPRESENTATION_DESIGN`.
+
+### `CODEX_EXCLUSIONS_CHECK` — verify response exclusions by route
+
+**Partially verified.** Extend the [staging measurements](storage_representations.md#verify-codex-response-exclusions)
+to the remaining subscription and direct API routes. Record which paths honor the header,
+whether aggregate usage survives and how much wire and stored payload each saves.
+
 ### `JOURNAL_STORAGE_BASELINE` — measure staging journal packing
 
 Both writers now pack events. The [December samples](storage_representations.md#why-ordinary-rows-still-churn)
@@ -2700,23 +2817,47 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-The December 15 04:51 UTC [read-only audit](../sampler/docs/journal_audit.md) found
-46 Sessions with a first differing entry and 62 stopped by inline diagnostics. Classify the
-differences without logging payloads, reconcile the unmatched binding and repeat after HTTP
-cleanup. Report verified bytes separately from metadata estimates and inspection limits.
-The [protection command](../sampler/README.md#protect-a-journal-prefix-in-history) changes
-History retention. Keep it out of the preview. Even a verified prefix needs
-[floor-aware readers and recovery](sampler_journal_retention.md#implementation-and-validation-gates)
-before local deletion.
+The [December 15 replica comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+traced the sampled differences to inline bodies versus matching digests. The 05:48 UTC
+History dry run confirmed eligibility for the candidate Session. After guarded cleanup
+of that Session, repeat the exact audit and report matched bytes, exclusions and
+inspection limits separately. Track the former writer under `HTTP_BODY_MIGRATION`.
+Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history) out of the
+read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
+before issuing the first proof or deleting entries.
+
+### `SAMPLER_JOURNAL_RETENTION_DESIGN` — decide how much exported history Sampler keeps
+
+**Operator decision.** Keep both journals, rely on the producer for old reads, or let
+History own the exported prefix? Prefer a [bounded Sampler tail](sampler_journal_retention.md#implementation-and-validation-gates)
+where History can protect the original entries. Keep unexported work, pending diagnostics
+and recovery state local. Review independent restores, export-disabled deployments,
+Session deletion and rollback before transferring ownership.
+
+Use the exact audit to decide whether to [trial one idle Session](../sampler/README.md#reclaim-one-protected-journal-page)
+with at least 4,096 entries kept locally. That minimum applies to the trial. Identify what
+would allow zero local tail after verified handoff in the minimal deployment.
+A checkpoint alone cannot justify deletion.
+The audit authorizes neither protection nor reclamation.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging Job logs, 2026-12-14 22:52 UTC.** The operator switched from a partial preview
-to the guarded apply at 1 MiB/s. Sampler began committing replacements. History waits for
-Sampler to succeed. Verify former ServiceAccount writers against History before release.
-Review both summaries and skipped ranges, check backup and archive
-health, and verify remaining eligible bodies before retiring any compatibility paths.
+**Staging Job log, December 16 at 08:02 UTC.** Sampler resumed and reached
+38.01 million of 77.89 million opening cursor positions. One failed handoff blocks
+the subsequent History phase. Preserve the Job result
+and logs before replacing it. Recheck the [former writer inventory](storage_representations.md#complete-the-historical-http-body-migration).
+After the Job and Pod stop, recheck archive headroom and use the
+[verified Sampler image](storage_representations.md#sampler-audit-rollout) for the guarded preview.
+Compare the overlapping Session against its original writer, then verify its release
+before expiring History bodies. Finish both ordinary scans and review skipped ranges.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
+
+### `HTTP_BODY_LEGACY_RETIREMENT` — remove temporary HTTP migration paths
+
+**Blocked on migration verification.** Require zero legacy inline bodies, pending legacy
+exports and unresolved skips in both stores. Verify rollback and restore coverage, then
+remove the [temporary readers, commands, RPC and grants](storage_representations.md#complete-the-historical-http-body-migration).
+Verify current capture, handoff, expiry and replay still work.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 

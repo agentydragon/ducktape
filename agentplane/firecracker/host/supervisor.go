@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
 )
 
 const (
@@ -54,7 +56,7 @@ type virtualMachine interface {
 // Supervisor owns exactly one continuation. Any uncertain outcome remains fenced
 // until an operator replaces the Pod; restarting it never starts a second VM.
 type Supervisor struct {
-	config       Config
+	config       *firecrackerconfig.Config
 	storage      *Storage
 	network      networkController
 	mu           sync.RWMutex
@@ -68,19 +70,19 @@ type Supervisor struct {
 	reachable    func(context.Context) bool
 }
 
-func NewSupervisor(config Config) (*Supervisor, error) {
-	network, err := NewNetwork(config.RelayPort, config.PlatformRoutePorts)
+func NewSupervisor(config *firecrackerconfig.Config) (*Supervisor, error) {
+	network, err := NewNetwork(int(config.GetRelayPort()), platformRoutePorts(config))
 	if err != nil {
 		return nil, err
 	}
 	return newSupervisor(config, network), nil
 }
 
-func newSupervisor(config Config, network networkController) *Supervisor {
+func newSupervisor(config *firecrackerconfig.Config, network networkController) *Supervisor {
 	return &Supervisor{
 		config: config, storage: NewStorage(config, vmmBinary),
 		network: network,
-		status:  launcherStatus{PodUID: config.PodUID, Phase: starting},
+		status:  launcherStatus{PodUID: config.GetPodUid(), Phase: starting},
 		intent:  intentPath, apiPath: apiSocket, vsockPath: vsockSocket,
 		start:       func(binary, socket, log string) (virtualMachine, error) { return StartVMM(binary, socket, log) },
 		synchronize: ConnectGuest, reachable: guestReachable,
@@ -270,10 +272,10 @@ func (s *Supervisor) configure(ctx context.Context, api *API) error {
 	if err := api.Request(ctx, "PUT", "/machine-config", struct {
 		VCPUCount int `json:"vcpu_count"`
 		MemoryMiB int `json:"mem_size_mib"`
-	}{s.config.VCPUCount, s.config.MemoryMiB}); err != nil {
+	}{int(s.config.GetVcpuCount()), int(s.config.GetMemoryMib())}); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(s.config.BootDirectory, "init"))
+	data, err := os.ReadFile(filepath.Join(s.config.GetBootDirectory(), "init"))
 	if err != nil {
 		return err
 	}

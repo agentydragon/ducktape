@@ -1,7 +1,14 @@
-"""Basalt serving Qwen4 NVFP4 on one Wyrm2 GPU."""
+"""Basalt serving Qwen4 NVFP4 on both Wyrm2 GPUs."""
 
+from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import k8s
 from constructs import Construct
+from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
+    PodMonitor,
+    PodMonitorSpec,
+    PodMonitorSpecPodMetricsEndpoints,
+    PodMonitorSpecSelector,
+)
 
 from cluster.cdk8s.container_resources import quantities
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
@@ -13,18 +20,19 @@ from model_catalog.catalog import BASALT_QWEN4, QWEN4_CONTEXT_TOKENS
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=Backend.BASALT.value, port=Port(name="http", number=BASALT_PORT))
 _IMAGE = "git.allegedly.works/ducktape-ci/basalt:unset"
 _CHECKPOINT = "basalt-qwen4-nvfp4"
+_GPU_IDS = (0, 1)
 
 
 def add_basalt(scope: Construct, *, enabled: bool) -> None:
     gpu.local_claim(scope, f"{gpu.MODELS_ROOT}/{_CHECKPOINT}", _CHECKPOINT, "33Gi")
     labels = SERVICE.pods.selector
-    # Basalt returns HTTP 200 for /health and /v1/models even before weights are ready.
     loaded = k8s.ExecAction(
         command=[
             "python3",
             "-c",
             "import json, sys, urllib.request as u; "
-            f"sys.exit(not json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/health', timeout=3))['loaded'])",
+            f"live = json.load(u.urlopen('http://127.0.0.1:{BASALT_PORT}/metrics', timeout=3))['live']; "
+            "sys.exit(live['state'] not in ('idle', 'reading', 'generating'))",
         ]
     )
     assert BASALT_QWEN4.upstream_model is not None
@@ -43,16 +51,24 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             SERVICE.host,
             "--allowed-host",
             SERVICE.fqdn,
+            "--gpu",
+            ",".join(map(str, _GPU_IDS)),
+            # One engine, layers split across both cards: every expert stays in VRAM next to a shared KV
+            # pool, so long conversations cannot push experts to the CPU. A pool engine's evicted experts
+            # never came back (x/local_llm/agent_load).
+            "--gpu-mode",
+            "split",
             "--max-running",
-            "1",
+            "4",
             "--max-context",
             str(QWEN4_CONTEXT_TOKENS),
             "--kv",
             "nvfp4",
             "--ple-io",
             "ram",
+            # A layer split runs the MTP drafter, not DFlash 2.
             "--drafter",
-            "dflash2",
+            "mtp",
             # Preserve high reasoning effort across small output caps.
             "--answer-room",
             "0",
@@ -62,8 +78,8 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
             run_as_non_root=True, allow_privilege_escalation=False, capabilities=k8s.Capabilities(drop=["ALL"])
         ),
         resources=k8s.ResourceRequirements(
-            requests=quantities({"cpu": "4", "memory": "20Gi"}),
-            limits=quantities({"memory": "48Gi", "nvidia.com/gpu": "1"}),
+            requests=quantities({"cpu": "8", "memory": "40Gi"}),
+            limits=quantities({"memory": "52Gi", "nvidia.com/gpu": str(len(_GPU_IDS))}),
         ),
         startup_probe=k8s.Probe(exec=loaded, period_seconds=5, timeout_seconds=5, failure_threshold=72),
         readiness_probe=k8s.Probe(exec=loaded, period_seconds=10, timeout_seconds=5, failure_threshold=3),
@@ -114,3 +130,17 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
         spec=k8s.ServiceSpec(selector=labels, ports=[SERVICE.k8s_service_port()]),
     )
     gpu.ingress(scope, SERVICE)
+    PodMonitor(
+        scope,
+        "basalt-monitor",
+        metadata=ApiObjectMetadata(name=SERVICE.name, namespace=NAMESPACE),
+        spec=PodMonitorSpec(
+            selector=PodMonitorSpecSelector(match_labels=labels),
+            # /metrics also serves JSON for the readiness probe.
+            pod_metrics_endpoints=[
+                PodMonitorSpecPodMetricsEndpoints(
+                    port=SERVICE.port.name, path="/metrics", interval="15s", params={"format": ["prometheus"]}
+                )
+            ],
+        ),
+    )

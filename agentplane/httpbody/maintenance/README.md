@@ -66,8 +66,11 @@ cluster-wide statistics. Connections use read-only transactions. The monitor pub
 memory-backed volume mounted read-only by both cleanup phases.
 
 - Both phases pause between batches on unsafe, incomplete or stale measurements. The monitor
-  withdraws the file on probe failure and retries automatically. Disk scrapes must be at most
-  60 seconds old at the start of a round. Each phase rejects rounds older than 30 seconds.
+  withdraws the file on probe failure and retries automatically. Set `--disk-max-age=75s` on `render-bulk`
+  to allow the default one-minute scrape interval plus 15 seconds for ingestion jitter.
+  The monitor checks the oldest disk reading at the start of each round. Each phase still
+  rejects rounds older than 30 seconds, so a disk reading can be up to 105 seconds old
+  by default. Use images that support the new monitor flag when rendering a new Job.
   Inspect `monitor` logs for measurement failures and phase logs for the reason for a pause.
 - The default `--backup-reserve-gib=80` adds 80 GiB to the 8 GiB archive floor on **each**
   archive volume and backing pool. Size it for the next compressed base backup and live writes.
@@ -93,6 +96,42 @@ stopped run, stop that exact Pod and wait for it to disappear before creating th
 
 Check the Job condition, both summaries and skipped ranges. Verify the result with a fresh
 preview. A restart scans from the beginning and leaves completed replacements intact.
+
+## Reclaim selected Sampler journal ranges
+
+The `render-journal` command prepares a guarded Job with the same fixed
+`http-body-prune` name. Finish and remove any HTTP cleanup Job before creating this one because
+the two maintenance paths cannot run together. Follow the Sampler's [preview and reclaim
+multiple journal pages](../../sampler/README.md#preview-and-reclaim-multiple-journal-pages)
+procedure to select and review ranges.
+
+```bash
+sampler_image=$(deployed_image central-sampler)
+session=12345678-1234-4321-8000-123456789abc
+after=0
+through=42
+another_session=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+another_after=10
+another_through=99
+prune_ops render-journal --sampler-image "$sampler_image" --all > "$workdir/journal-all-preview.yaml"
+prune_ops render-journal --sampler-image "$sampler_image" --session "$session" \
+  --session "$another_session" > "$workdir/journal-session-preview.yaml"
+prune_ops render-journal --sampler-image "$sampler_image" \
+  --range "$session:$after:$through" --range "$another_session:$another_after:$another_through" \
+  --apply > "$workdir/journal-apply.yaml"
+```
+
+The default is a dry run. Preview either all Sessions or repeat `--session` for selected
+canonical UUIDs. Apply only accepts repeated `--range=UUID:after:through` values with distinct
+Session IDs and `after < through`. Apply rejects `--all` and `--session`. `--recent-tail`
+defaults to 4096 entries and is bounded to 4096–2147483647. The preview's Sampler container
+uses the existing read-only History credential. Apply uses the Sampler workload certificate
+for live History protection and verification. Its Sampler container receives no direct History
+SQL credential.
+
+Review the image, ranges, backup coverage and headroom as for the HTTP body Job. The journal
+Job uses the same control and monitor sidecars and disk guard. Use the create, inspect, save-log
+and delete procedure above before reusing the fixed Job name.
 
 ## Clean up a former Sampler ServiceAccount
 
@@ -190,8 +229,9 @@ Keep one publisher running. It samples every five seconds and atomically replace
 a memory-backed volume mounted read-only by `prune`. Each round starts a 30-second clock
 before querying Mimir and PostgreSQL. Staging scrapes disk capacity once a minute. The publisher
 checks the oldest source timestamp across both database PVCs, both SSD pools, all three archive
-disks and their HDD pools. If it is over 60 seconds old at the start of the round, the publisher
-sends a pause until fresh readings arrive. This bounds disk age at 90 seconds even on disconnect.
+disks and their HDD pools. The `sample` and `publish` commands accept the same positive
+`--disk-max-age` duration as `render-bulk` (default 75 seconds). Older readings produce a pause
+until fresh readings arrive. The independent 30-second round expiry also applies on disconnect.
 A missing series, a failed query, a primary restart or loss of the primary role stops publication.
 The publisher tries to remove the file on error or interruption. The Job checks expiry independently.
 

@@ -6,19 +6,32 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	"gopkg.in/yaml.v3"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	"google.golang.org/protobuf/proto"
 	"k8s.io/client-go/rest"
 )
 
+// withSettings is c with its own copy of the settings, which change leaves as it wants them.
+func withSettings(c config, change func(*actionconfig.Settings)) config {
+	c.settings = proto.CloneOf(c.settings)
+	change(c.settings)
+	return c
+}
+
+// spiffeAuth is a listener that admits SVIDs, without the files a server would need.
+var spiffeAuth = &listenerconfig.Listener{Auth: []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new("/test/client-ca")}}}
+
 func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 	t.Helper()
-	var settings catalog.Settings
-	if err := yaml.Unmarshal([]byte(source), &settings); err != nil {
+	settings, err := settingstest.ActionGroups(source, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings, nil, time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,8 +39,8 @@ func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 }
 
 func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
-	remoteMCP := defaultConfig()
-	remoteMCP.ActionGroups = groupsFromYAML(t, `test-mcp:
+	remoteMCP := testConfig()
+	remoteMCP.actionGroups = groupsFromYAML(t, `test-mcp:
     title: Test MCP
     description: Remote MCP server
     executor:
@@ -50,7 +63,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		t.Fatal("remote MCP-only configuration needs Kubernetes")
 	}
 	orchestration := remoteMCP
-	orchestration.ActionGroups = groupsFromYAML(t, `test-orchestration:
+	orchestration.actionGroups = groupsFromYAML(t, `test-orchestration:
     title: Test orchestration
     description: EnvironmentService executor
     executor:
@@ -61,16 +74,17 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	if orchestration.needsKubernetes() {
 		t.Fatal("an orchestration_v1 group needs Kubernetes")
 	}
-	serviceOnly := remoteMCP
-	serviceOnly.CallerServiceAccountNamespaces = []string{"test-agentplane"}
-	if serviceOnly.RPC.HasSPIFFE() || serviceOnly.needsKubernetes() {
+	if withSettings(remoteMCP, func(s *actionconfig.Settings) {
+		s.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+	}).needsKubernetes() {
 		t.Fatal("a service-only listener needs Kubernetes for unused workload namespaces")
 	}
 
 	t.Run("workload SVIDs without Kubernetes", func(t *testing.T) {
-		c := remoteMCP
-		c.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
-		c.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+		c := withSettings(remoteMCP, func(s *actionconfig.Settings) {
+			s.Rpc = spiffeAuth
+			s.CallerServiceAccountNamespaces = []string{"test-agentplane"}
+		})
 		loadCalls = 0
 		d, err := runtimeDeps(c, func() (*rest.Config, error) {
 			loadCalls++
@@ -97,7 +111,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := remoteMCP
-			c.ActionGroups = groupsFromYAML(t, source)
+			c.actionGroups = groupsFromYAML(t, source)
 			if !c.needsKubernetes() {
 				t.Fatal("Kubernetes-backed executor did not require Kubernetes")
 			}
@@ -112,8 +126,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
 		})
 	}
 
-	serviceOnly = remoteMCP
-	serviceOnly.RPC.Auth = []*listener.SPIFFEAuth{{CAFile: "/test/client-ca"}}
+	serviceOnly := withSettings(remoteMCP, func(s *actionconfig.Settings) { s.Rpc = spiffeAuth })
 	if _, err := gate(serviceOnly, deps{}, nil, nil, nil); err != nil {
 		t.Fatalf("service-only SVID gate without Kubernetes: %v", err)
 	}

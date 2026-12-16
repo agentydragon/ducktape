@@ -4,16 +4,11 @@ syntax = "proto3";
 package agentplane.proto;
 
 import "agentplane/proto/environment_lifecycle.proto";
+import "agentplane/proto/session.proto";
 import "google/protobuf/timestamp.proto";
 
 // Lifecycle facts consumed directly by the Sandbox Controller.
 message EnvironmentRuntimeFacts {
-  enum QuiesceStage {
-    QUIESCE_STAGE_UNSPECIFIED = 0;  // not quiescing
-    QUIESCE_STAGE_DRAINING = 1;     // refusing new work, stopping harnesses
-    QUIESCE_STAGE_FLUSHING = 2;     // journals final, ingress acknowledgements pending
-    QUIESCE_STAGE_QUIESCED = 3;     // every final cursor acknowledged
-  }
   enum Bootstrap {
     BOOTSTRAP_UNSPECIFIED = 0;  // the Sandbox has none, or it has not started
     BOOTSTRAP_RUNNING = 1;

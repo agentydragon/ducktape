@@ -60,6 +60,7 @@ here or in the owning service's `testing/`.
 - [`postgres`](postgres/) runs a real PostgreSQL container. Use `RunIntegrationTests` with the service migration or
   `NoMigrations` for schema tests. `Clone(t)` snapshots the source on first use and needs it idle then.
   If tests also connect to the source, use `RunIntegrationTestsWithCloneTemplate` to snapshot before tests start.
+  `DumpClone(t, db)` takes a logical backup inside the fixture container and returns a function to restore that clone.
   See `Open`, `Exec`, `Count`, `RejectWrite`, `BackendPID`, `WaitForBlocker` and `EnsureElectricRole`.
 - [`migratetest`](../postgres/migrate/migratetest/) prepares a database at a chosen version with `UpTo`.
 - [`kubefault`](kubefault/) intercepts selected Kubernetes `Get`, `List` or `Watch` calls. Writes pass through.

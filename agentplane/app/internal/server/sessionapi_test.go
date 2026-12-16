@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 
 	"google.golang.org/grpc"
@@ -122,15 +122,14 @@ func sessionTestGateway(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	t.Helper()
 	fixture := testauth.New(t)
 	authentication := fixture.Auth
-	config := settings.Config{
-		SandboxNamespace: "test-sandboxes",
-		SandboxPresets:   map[string]settings.SandboxPreset{"work": {ThreadPreset: "default"}},
-		ThreadPresets:    map[string]settings.ThreadPreset{"default": {Harness: "HARNESS_CODEX", Model: "preset-model", CWD: "/work/{session_id}", ReasoningEffort: new("high"), Instructions: "preset", SetupScript: "setup"}},
-	}
 	server := newHTTPServer(authentication)
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxPresets: config.SandboxPresets,
-		ThreadPresets:  config.ThreadPresets, Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
+		SandboxPresets: map[string]*appconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}},
+		ThreadPresets: map[string]*appconfig.ThreadPreset{"default": {
+			Harness: proto.String("HARNESS_CODEX"), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
+			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
+		}},
+		Environments: peer, Identities: peer, Dispatcher: peer, ThreadOpener: peer,
 	})
 	if err := handler.RegisterRoutes(server); err != nil {
 		t.Fatal(err)

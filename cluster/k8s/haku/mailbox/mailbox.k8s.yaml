@@ -137,25 +137,6 @@ spec:
     name: barman-cloud.cloudnative-pg.io
   schedule: 0 0 1 * * *
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: haku-mailbox
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -204,7 +185,7 @@ spec:
                   name: haku-mailbox-db-app
             - name: STALWART_PUBLIC_URL
               value: https://haku-mailbox.allegedly.works
-          image: git.allegedly.works/ducktape-ci/stalwart:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart:unset
           livenessProbe:
             exec:
               command:
@@ -264,7 +245,7 @@ spec:
             - mountPath: /tmp
               name: tmp
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - /bin/sh
@@ -282,7 +263,7 @@ spec:
                   name: haku-mailbox-admin
             - name: STALWART_PUBLIC_URL
               value: https://haku-mailbox.allegedly.works
-          image: git.allegedly.works/ducktape-ci/stalwart:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart:unset
           name: initialize
           resources:
             limits:

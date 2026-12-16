@@ -86,8 +86,8 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != "postgres://edge" {
-		t.Fatalf("database URL = %q", c.DatabaseURL)
+	if c.databaseURL != "postgres://edge" {
+		t.Fatalf("database URL = %q", c.databaseURL)
 	}
 }
 
@@ -115,12 +115,11 @@ operator_services:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.RPCTLS == nil || c.RPCTLS.ClientCAFile == "" || len(c.OperatorServices) != 1 || c.OperatorServices[0] != "spiffe://agentplane/app" {
-			t.Fatalf("operator TLS settings = %+v / %v", c.RPCTLS, c.OperatorServices)
+		if s := c.settings; s.GetRpcTls().GetClientCaFile() == "" || len(s.GetOperatorServices()) != 1 || s.GetOperatorServices()[0] != "spiffe://agentplane/app" {
+			t.Fatalf("operator TLS settings = %v / %v", s.GetRpcTls(), s.GetOperatorServices())
 		}
 	})
 	for name, settings := range map[string]string{
-		"no TLS listener": baseSettings + "operator_services: [spiffe://agentplane/app]\n",
 		"no client CA": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -134,7 +133,6 @@ operator_services: [spiffe://agentplane/app]
   client_ca_file: /etc/agentplane/tls/client-ca.crt
 operator_services: [spiffe://agentplane/not-a-service]
 `,
-		"duplicate service": baseSettings + validTLS + "  - spiffe://agentplane/app\n",
 		"client CA without allowlist": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -151,32 +149,17 @@ operator_services: [spiffe://agentplane/not-a-service]
 	}
 }
 
-func TestIdentityClaimsSettingsAreRequiredAndValidated(t *testing.T) {
-	claims := func(mode, timeout, period string) string {
-		return fmt.Sprintf("identity_claims:\n  mode: %s\n  call_timeout_seconds: %s\n  sync_period_seconds: %s\n", mode, timeout, period)
-	}
-	for name, tc := range map[string]struct {
-		claims  string
-		enabled bool
-		valid   bool
-	}{
-		"off":              {claims("off", "5", "60"), false, true},
-		"on":               {claims("on", "5", "60"), true, true},
-		"absent":           {"", false, false},
-		"no mode":          {claims(`""`, "5", "60"), false, false},
-		"unknown mode":     {claims("maybe", "5", "60"), false, false},
-		"zero timeout":     {claims("on", "0", "60"), false, false},
-		"negative period":  {claims("on", "5", "-1"), false, false},
-		"unbounded period": {claims("on", "5", ".inf"), false, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, tc.claims, 1))
+func TestIdentityClaimsModeSelectsClaiming(t *testing.T) {
+	for mode, enabled := range map[string]bool{"off": false, "on": true} {
+		t.Run(mode, func(t *testing.T) {
+			claims := fmt.Sprintf("identity_claims:\n  mode: %q\n  call_timeout_seconds: 5\n  sync_period_seconds: 60\n", mode)
+			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, claims, 1))
 			c, err := loadConfig()
-			if tc.valid != (err == nil) {
-				t.Fatalf("loadConfig error = %v, valid = %v", err, tc.valid)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if tc.valid && c.IdentityClaims.enabled() != tc.enabled {
-				t.Fatalf("enabled = %v", c.IdentityClaims.enabled())
+			if c.identityClaimsEnabled() != enabled {
+				t.Fatalf("enabled = %v", c.identityClaimsEnabled())
 			}
 		})
 	}
@@ -235,7 +218,7 @@ func TestStaticEnvironmentDoesNotOverrideFileSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.HTTPPort != 8081 || c.ActionsTarget != "actions:8080" || c.OAuth != nil {
+	if c.settings.GetHost() != "0.0.0.0" || c.settings.GetHttpPort() != 8081 || c.settings.GetActionsTarget() != "actions:8080" || c.oauth != nil {
 		t.Fatalf("static settings were changed by environment variables: %+v", c)
 	}
 }
@@ -248,26 +231,27 @@ func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OAuth == nil || c.OAuth.UpstreamSubject != "SubjectCaseSensitive" || c.OAuth.ApprovingOperator.Subject != "OperatorCaseSensitive" {
-		t.Fatalf("OAuth identity values were not preserved exactly: %+v", c.OAuth)
+	if c.oauth.GetUpstreamSubject() != "SubjectCaseSensitive" || c.oauth.GetApprovingOperator().GetSubject() != "OperatorCaseSensitive" {
+		t.Fatalf("OAuth identity values were not preserved exactly: %v", c.oauth)
 	}
-	if c.OAuth.UpstreamClientSecretFile != "/etc/agentplane-mcp/client-secret" {
-		t.Fatalf("OAuth client secret file = %q", c.OAuth.UpstreamClientSecretFile)
+	if c.oauth.GetUpstreamClientSecretFile() != "/etc/agentplane-mcp/client-secret" {
+		t.Fatalf("OAuth client secret file = %q", c.oauth.GetUpstreamClientSecretFile())
 	}
 }
 
-func TestOAuthSettingsFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
-	for name, oauth := range map[string]string{
-		"unknown key":     testOAuthSettings + "unknown: true\n",
-		"second document": testOAuthSettings + "---\nupstream_subject: another\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, testSettings+oauthFileSetting(t, oauth))
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted an invalid provider-owned OAuth settings file")
-			}
-		})
-	}
+func TestOAuthSettingsFileIgnoresAdditionsAndRejectsAdditionalDocuments(t *testing.T) {
+	t.Run("unknown key", func(t *testing.T) {
+		settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings+"unknown: true\n"))
+		if _, err := loadConfig(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("second document", func(t *testing.T) {
+		settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings+"---\nupstream_subject: another\n"))
+		if _, err := loadConfig(); err == nil {
+			t.Fatal("accepted a second provider-owned OAuth settings document")
+		}
+	})
 }
 
 func TestOAuthSettingsFileMustExist(t *testing.T) {
@@ -332,6 +316,6 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheEdge(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.MCPEdgeURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		settingsFile(t, settingsWithoutPolicyService+block)
 		c, err := loadConfig()
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }

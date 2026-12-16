@@ -82,6 +82,7 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
     SeaweedSpecVolumeTopologyAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector,
     SeaweedSpecVolumeTopologyEnv,
     SeaweedSpecVolumeTopologyLimits,
+    SeaweedSpecVolumeTopologyLivenessProbe,
     SeaweedSpecVolumeTopologyRequests,
     SeaweedSpecVolumeTopologyTolerations,
 )
@@ -133,9 +134,17 @@ def _component_labels(component: str) -> dict[str, str]:
 
 
 def _volume_topology(
-    *, rack: str, storage: str, storage_class: str, disk: str, max_volume_counts: int, node_selector: dict[str, str]
+    *,
+    rack: str,
+    storage: str,
+    storage_class: str,
+    disk: str,
+    max_volume_counts: int,
+    node_selector: dict[str, str],
+    liveness_probe: SeaweedSpecVolumeTopologyLivenessProbe | None = None,
 ) -> SeaweedSpecVolumeTopology:
     return SeaweedSpecVolumeTopology(
+        liveness_probe=liveness_probe,
         replicas=1,
         data_center="hil",
         rack=rack,
@@ -164,7 +173,24 @@ def _volume_topology(
         # and 18444 are already identical across both groups, and separate pods can share a
         # port number freely.
         metrics_port=9325,
-        extra_args=[f"-disk={disk}"],
+        # Upload backpressure and lower baseline memory (2026-12-16, agentydragon/ducktape#25209).
+        # Bulk registry copies put 4.8-15 GiB of uploads in flight on single HDD servers and
+        # OOM-killed one at 08:37 that day. Over the prior 7 days the HDD servers' in-flight
+        # p98 was <=36Mi and their working set p99 ~980Mi against GOMEMLIMIT 1400MiB, so
+        # 256MB keeps 98%+ of samples unaffected and fits under the ~420Mi headroom. Over-limit
+        # writes get a 503 after <=5s, which the filer retries on another volume.
+        # -index=leveldb keeps needle maps on disk instead of in the Go heap (HDD p50 baseline
+        # 230-360Mi); the first start after this change rebuilds the .ldb indexes.
+        # Compaction and replication/balance I/O caps: HDD p50 writes 6-8 MiB/s, p99 ~270 MiB/s
+        # (read and write together, i.e. compaction/copy); 50 MB/s leaves most of the disk
+        # to client traffic and still compacts a 16 GB volume in ~6 min.
+        extra_args=[
+            f"-disk={disk}",
+            "-concurrentUploadLimitMB=256",
+            "-index=leveldb",
+            "-compactionMBps=50",
+            "-maintenanceMBps=50",
+        ],
         # Go read-only before the disk fills rather than trusting the slot cap -- the real
         # safety bound once maxVolumeCounts overcommits. On the ssd group NVMe#2 is one
         # shared XFS pool (this ssd server + forgejo-db + filer-db), so this also keeps a
@@ -345,7 +371,14 @@ def seaweed(scope: Construct) -> Seaweed:
                 ),
                 "hdd-piraeus-102453": _volume_topology(
                     rack="hil-ovh-h109b04",
-                    storage="2500Gi",  # This node has a larger HDD pool.
+                    # TODO: Remove this override when the operator supports a startup probe or
+                    # cold index loading fits the default liveness window. On 2026-12-16 this
+                    # HDD loaded only ~450 of ~1,260 volumes before kubelet restarted it.
+                    # Keep readiness and the steady-state liveness cadence unchanged.
+                    # At cleanup, also clear the live override if it survives Flux reconciliation.
+                    # kubernetes-mcp-server applied it during recovery and may still share ownership.
+                    liveness_probe=SeaweedSpecVolumeTopologyLivenessProbe(initial_delay_seconds=45 * 60),
+                    storage="2756Gi",  # This node has a larger HDD pool.
                     storage_class=piraeus_storage.HDD_LOCAL,
                     disk="hdd",
                     max_volume_counts=2000,
@@ -497,7 +530,13 @@ def seaweed(scope: Construct) -> Seaweed:
                 # weed s3 defaults -ip.bind to localhost -- kubelet's readiness probe from
                 # outside the pod gets "connection refused". Bind to 0.0.0.0 so probes (and
                 # the Service ClusterIP) reach the API.
-                extra_args=["-ip.bind=0.0.0.0"],
+                # -concurrentUploadLimitMB (2026-12-16, agentydragon/ducktape#25209): bounds request
+                # bodies held for upload; over-limit uploads wait, then get S3 SlowDown, which AWS
+                # SDK clients retry with backoff. 7-day working set p99 ~1070Mi against
+                # GOMEMLIMIT 1800MiB leaves ~730Mi; 512MB fits with margin. (The gateway's
+                # in-flight upload metrics read 0 until a limit is set, so they gave no baseline.)
+                # Server-side copies (UploadPartCopy) carry no body and are not bounded by this.
+                extra_args=["-ip.bind=0.0.0.0", "-concurrentUploadLimitMB=512"],
                 node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                 # Allow kimsufi CPs as scheduling targets so s3 can spread across OVH hosts
                 # when desirable. Stateless gateway -- no I/O contention.

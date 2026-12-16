@@ -20,21 +20,23 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
   ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
     Machine.runUnits true (n+8) vs (linkState w d ready)
 
-/-- First try an exchange on the suspending machine itself. Only the
-fallback needs a suspension-free prefix on each side. -/
-def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :
+/-- Try the universal machine rule first. Otherwise check the supplied
+exchanges at the probe link and transport the result to every world and display. -/
+def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Except String (PLift (EqualPrefix ready n us vs)) := do
-  if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs then
+  if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
     return ⟨fun w d => congrFun (direct w n) (linkState w d ready)⟩
-  let some ⟨left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
-  let some ⟨right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
-  let ⟨same⟩ ← (ExactProjectedSwap.checkSchedule ready us vs).mapError (·.reason)
+  let some ⟨_, left⟩ := SharedPrefix.check? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := SharedPrefix.check? ready n vs | throw "unsupported target prefix"
+  let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
+    | throw "unsupported machine exchange"
   return ⟨by
     intro w d
-    have l := left w d []
-    have r := right w d []
-    rw [List.append_nil] at l r
-    rw [l, r, M.bind_apply, M.bind_apply, same w d 6]⟩
+    rw [left, right]
+    rw [left, right] at same
+    have transported := congrArg (linkState w d) (Res.ok.inj same).2
+    exact congrArg (Res.ok ()) transported⟩
 
 /-- A checked nonempty exchange on the actual linked prefix. The rest
 must agree on captures and meet the machine's scope restriction. -/

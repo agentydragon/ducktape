@@ -28,13 +28,14 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
     PolicyServicePeer,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings, SubscriptionLimits
+from agentplane.session_dispatcher import config_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -53,12 +54,16 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-_SESSIONS_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-sessions:unset"
+_SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
+
+CONFIG_FILE_ENV = "AGENTPLANE_SESSIONS_CONFIG_FILE"
+DATABASE_URL_ENV = "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL"
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(256)
 _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
@@ -142,10 +147,11 @@ class RunnerGateway(Construct):
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
+        handoff_history_target: str | None = None,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         super().__init__(scope, id)
@@ -192,7 +198,7 @@ class RunnerGateway(Construct):
             env,
             endpoint=endpoint,
             image=sessions_image,
-            database_env=Settings.dispatcher_database_url_env,
+            database_env=DATABASE_URL_ENV,
             database_url=database_url,
             container_env=container_env,
             registry_secret_name=registry_secret_name,
@@ -206,9 +212,9 @@ class RunnerGateway(Construct):
         )
         client = workload_tls.mount_client_certificate(sessions, container=sessions_workload.container, name="sessions")
         central_sampler_target = (
-            CentralSamplerTarget(
+            config_pb2.CentralSampler(
                 target=central_sampler.service(namespace).authority,
-                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
             )
             if env.central_sampler is not None
             else None
@@ -230,28 +236,42 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
                 ),
-            )
-        sessions_settings = Settings(
-            subscription_limits=SubscriptionLimits(active_per_session=64, sessions_per_identity=64)
+            ).config()
+        sessions_settings = config_pb2.Settings(
+            subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64)
             if env.subscription_rollout != "legacy"
             else None,
             subscription_cutover_before=env.subscription_cutover_before,
             sandbox_namespace=namespace,
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
-            identity_claims=IdentityClaims.ENABLED,
+            identity_claims="enabled",
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
-            ),
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
-            gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
+            ).config(),
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
+            gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=dispatcher_service_callers,
+            dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
+            # The defaults the file has always spelled out.
+            max_queued_per_session=1000,
+            dispatcher_watch_lease_seconds=300,
+            mailbox_message_body_limit_bytes=32 * 1024,
+            mailbox_notice_quiet_seconds=2,
+            mailbox_notice_max_wait_seconds=10,
+            unacknowledged_mailbox_messages_per_sender=128,
+            runner_request_timeout_seconds=10,
             central_sampler=central_sampler_target,
+            handoff_history=config_pb2.HandoffHistory(
+                target=handoff_history_target,
+                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
+            )
+            if handoff_history_target
+            else None,
         )
         SettingsFile(
             sessions,
@@ -259,7 +279,7 @@ class RunnerGateway(Construct):
             metadata=ApiObjectMetadata(name="sessions-settings", namespace=namespace),
             content=yaml_config(sessions_settings),
             path="/etc/agentplane-sessions/settings/settings.yaml",
-        ).mount_into(sessions_workload.container, env=Settings.config_file_env)
+        ).mount_into(sessions_workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add the fleet Cilium fences around the shared Gateway listeners."""

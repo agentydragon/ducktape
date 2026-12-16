@@ -34,6 +34,7 @@ metadata:
   namespace: cpap-sync
 imagePullSecrets:
   - name: forgejo-images-creds
+  - name: ducktape-images-gitlab
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -82,7 +83,7 @@ spec:
                     secretKeyRef:
                       key: password
                       name: cpap-data-gitlab-writer
-              image: git.allegedly.works/ducktape-ci/cpap-sync:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-sync:unset
               name: sync
               resources:
                 limits:
@@ -400,7 +401,7 @@ spec:
               value: cpap-gateway
             - name: STATE_CONFIGMAP_NAME
               value: vm-image-restart-state
-          image: git.allegedly.works/ducktape-ci/vm-image-restart:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/vm-image-restart:unset
           imagePullPolicy: IfNotPresent
           name: vm-image-restart
           resources:
@@ -421,7 +422,7 @@ spec:
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always

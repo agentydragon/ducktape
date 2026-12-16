@@ -17,6 +17,10 @@ from cluster.cdk8s.namespaces import Vpa
 NAME = "headlamp"
 NAMESPACE = "headlamp"
 OUTPUT_DIR = f"{GENERATED_ROOT}/headlamp"
+HOSTNAME = "headlamp.allegedly.works"
+BASE_URL = f"https://{HOSTNAME}"
+# Headlamp's name for the cluster it runs in (the `/c/<name>` URL segment); in-cluster Headlamp calls it `main`.
+CLUSTER_NAME = "main"
 # The chart's Service.
 URL = f"http://{NAME}.{NAMESPACE}.svc.cluster.local:80"
 
@@ -112,7 +116,7 @@ def chart(app: App) -> Chart:
             "httpRoute": {
                 "enabled": True,
                 "parentRefs": [{"name": "cluster-gateway", "namespace": "gateway-system"}],
-                "hostnames": ["headlamp.allegedly.works"],
+                "hostnames": [HOSTNAME],
             },
             "ingress": {"enabled": False},
             "nodeSelector": {"topology.kubernetes.io/region": "hil"},

@@ -47,6 +47,13 @@ func TestSessionActivityReadAndWatch(t *testing.T) {
 		}
 		watched := receiveSessionWatchFrame(t, watch).GetSession()
 		for _, session := range []*dispatcherpb.Session{got.GetSession(), listed.GetSessions()[0], watched} {
+			if want.GetObserved() == nil {
+				if session.Status.HarnessReady != nil {
+					t.Fatalf("unknown activity supplied readiness: %v", session.Status)
+				}
+			} else if !session.Status.GetHarnessReady() {
+				t.Fatalf("attached Session missing readiness: %v", session.Status)
+			}
 			if !proto.Equal(session.GetStatus().GetActivity(), want) {
 				t.Fatalf("activity = %v, want %v", session.GetStatus().GetActivity(), want)
 			}

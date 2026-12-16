@@ -1,7 +1,7 @@
 module
 
 public import Operations.UnitTrace
-public import EsmSplit.CoreJS.Machine
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.PrefixProjection
@@ -123,33 +123,41 @@ def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (pro
         (link.forWorld w []).ready promises
       return ⟨evidence.admitted⟩⟩
 
+/-- One scheduled machine step, with the unit's allocation region. -/
+private def machineUnit (fuel : Nat) (u : LinkedUnit) : M w Flow :=
+  inRegion u.id (Machine.execStmt true fuel u.env u.stmt)
+
 /-- Trace the actual suspending steps. Stop before draining so that failures
 of queued jobs do not get attributed to the last synchronous unit. -/
 def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
-  traceWith (fun u => inRegion u.id (Machine.execStmt true fuel u.env u.stmt)) count units s
+  traceWith (machineUnit fuel) count units s
 
-/-- Continue only after the last unit returns. Preserve the exact state on
-a synchronous throw or model stop, including any jobs still queued. -/
-@[expose]
-def GraphTrace.thenRun (trace : GraphTrace w) (next : M w Unit) : Res w Unit :=
-  match trace with
-  | .normal _ s => next s
-  | .stopped _ s _ (.threw v) => .throw v s
-  | .stopped _ s _ (.unknown why) => .unknown why s
-  | .stopped _ _ _ .fuel => .fuel
-  | .stopped _ _ _ (.violated promise) => .violated promise
+/-- Site checks can refuse or record receipts but cannot change a machine step.
+A successful replay proves the exact pre-drain trace, including abrupt exits. -/
+def replayUnits {α : Type} (fuel : Nat)
+    (check : LinkedUnit → State w → Except String (Option α))
+    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
+    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (machineTrace fuel count units s = r)) := do
+  match us : units with
+  | [] => return ⟨.normal count s, sites, ⟨by simp [us, machineTrace, traceWith]⟩⟩
+  | u :: rest =>
+    let site ← check u s
+    let sites := site.elim sites (fun a => sites.push (count, a))
+    match step : machineUnit fuel u s with
+    | .ok _ t =>
+      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel check (count + 1) rest t sites
+      return ⟨out, receipts, ⟨by simpa only [us, machineTrace, traceWith, step] using done⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
 
 theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUnit) (s : State w)
     (next : M w Unit) :
     (machineTrace fuel start units s).thenRun next =
       (Machine.runUnits true fuel units >>= fun _ => next) s := by
-  induction units generalizing start s with
-  | nil => rfl
-  | cons unit rest ih =>
-    rcases unit with ⟨id, stmt, env⟩
-    simp only [machineTrace, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
-      M.bind_apply]
-    cases inRegion id (Machine.execStmt (W := w) true fuel env stmt) s <;> first | rfl | exact ih _ _
+  exact traceWith_bind (machineUnit fuel) (Machine.runUnits true fuel) rfl
+    (by rintro ⟨id, stmt, env⟩ rest; rfl) start units s next
 
 theorem machineTrace_normal {w fuel start units s count final}
     (h : machineTrace (w := w) fuel start units s = .normal count final) :
@@ -160,14 +168,6 @@ theorem machineTrace_normal {w fuel start units s count final}
   rw [bind_pure] at same
   exact same.symm
 
-/-- Machine checkpoint immediately before the FIFO drain. A throw keeps the
-pending queue; no handler is run by a read of this checkpoint. -/
-@[expose]
-def beforeJobs (w : World) (d : Display) (fuel : Nat) (p : Program) : Res w Unit :=
-  (do
-    let linked ← link p
-    Machine.runUnits true fuel (unitsOf linked)) (initialState w p.regions d)
-
 theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
     (machineTrace fuel 0 (unitsOf l.linked) l.ready).thenRun (pure ()) =
       beforeJobs w d fuel p := by
@@ -175,6 +175,24 @@ theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
   change (Machine.runUnits true fuel (unitsOf l.linked) >>= pure) l.ready = _
   rw [bind_pure]
   simp only [beforeJobs, M.bind_apply, l.equation]
+
+/-- Only a normal checkpoint accounts for every linked unit. This is
+before the FIFO drain, which can itself throw or stop. -/
+theorem machineTrace_completed {p w d fuel final} (l : CheckedLink p w d) :
+    beforeJobs w d fuel p = .ok () final ↔
+      machineTrace fuel 0 (unitsOf l.linked) l.ready = .normal (unitsOf l.linked).length final := by
+  rw [← machineTrace_beforeJobs l, GraphTrace.normal_iff]
+  constructor
+  · rintro ⟨n, trace⟩
+    simpa [traceWith_count trace] using trace
+  · exact fun trace => ⟨_, trace⟩
+
+/-- A throw during evaluation identifies a failing unit and retains its
+state, including any jobs still pending. A linking failure has no trace. -/
+theorem machineTrace_threw {p w d fuel value final} (l : CheckedLink p w d) :
+    beforeJobs w d fuel p = .throw value final ↔
+      ∃ n unit, machineTrace fuel 0 (unitsOf l.linked) l.ready = .stopped n final unit (.threw value) := by
+  rw [← machineTrace_beforeJobs l, GraphTrace.throw_iff]
 
 /-- A job is a separate execution phase. A stop there has no failing
 module unit, even when that unit registered the suspended activation. -/
@@ -290,29 +308,35 @@ private def unansweredRefJson : HostRef → Lean.Json
     .mkObj [("kind", .str "property"), ("receiver", .str receiver), ("key", .str key)]
   | .importMeta key => .mkObj [("kind", .str "import-meta"), ("key", .str key)]
 
-/-- The verdict's `reference` field. `locate` names a linked unit's module and ordinal. -/
-def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (locate : Nat → Option (String × Nat))
+/-- Location in the input, independent of the unit's position in the linked schedule. -/
+structure ReferenceLocation where
+  module : String
+  ordinal : Nat
+  range : Option (Nat × Nat)
+
+/-- The verdict's `reference` field. -/
+def ReferenceRun.toJson (run : ReferenceRun promises original display w fuel) (locate : Nat → Option ReferenceLocation)
     (world : String := "reference") : Lean.Json :=
   let common : List (String × Lean.Json) :=
     [("world", .str world), ("units", Lean.toJson run.units)]
   let place (unit position : Nat) : List (String × Lean.Json) :=
     [("position", Lean.toJson position)] ++
       match locate unit with
-      | some (module, ordinal) => [("module", .str module), ("ordinal", Lean.toJson ordinal)]
+      | some loc => [("module", .str loc.module), ("ordinal", Lean.toJson loc.ordinal)] ++
+          loc.range.toList.map fun pair => ("range", Lean.toJson pair)
       | none => []
+  let stopped (stop : Stop) : List (String × Lean.Json) :=
+    let (cause, reason) := stop.report
+    let detail := match stop with
+      | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
+      | _ => []
+    [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail
   let fields : List (String × Lean.Json) := match run.ending with
     | .normal => [("end", .str "normal")]
     | .threw unit position => [("end", .str "threw")] ++ place unit position
-    | .drain stop =>
-      let (cause, reason) := stop.report
-      [("end", .str "stopped"), ("phase", .str "jobs"), ("cause", .str cause), ("reason", .str reason)]
+    | .drain stop => stopped stop ++ [("phase", .str "jobs")]
     | .budget => [("end", .str "budget")]
-    | .stopped stop unit position =>
-      let (cause, reason) := stop.report
-      let detail := match stop with
-        | .unknown (.unansweredHostRef ref) => [("unansweredHostRef", unansweredRefJson ref)]
-        | _ => []
-      [("end", .str "stopped"), ("cause", .str cause), ("reason", .str reason)] ++ detail ++ place unit position
+    | .stopped stop unit position => stopped stop ++ place unit position
   Lean.Json.mkObj (common ++ fields)
 
 end EsmSplit.Approaches.Operations

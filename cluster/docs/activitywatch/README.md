@@ -29,7 +29,7 @@ deployed capture stack.
 ## Design
 
 One pod (`cluster/k8s/activitywatch/`, namespace `activitywatch`, `Recreate`), pinned
-to the Proxmox region next to its PVC: `aw-server` (`git.allegedly.works/ducktape-ci/aw-server`,
+to the Proxmox region next to its PVC: `aw-server` (`registry-gitlab.allegedly.works/agentydragon/ducktape/aw-server`,
 Bazel-built `@ducktape_activitywatch//:image`) with device id `activitywatch-cluster` and
 SQLite at `/data/db.sqlite3` on `data` (`piraeus-hdd-local` on wyrm2, 10Gi), plus
 two nginx sidecars that are its only auth — aw-server itself has none:

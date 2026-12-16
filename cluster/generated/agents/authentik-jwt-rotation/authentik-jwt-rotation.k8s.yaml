@@ -1,22 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: agents-infra
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -62,7 +43,7 @@ metadata:
   name: authentik-jwt-rotation
   namespace: agents-infra
 imagePullSecrets:
-  - name: forgejo-images-creds
+  - name: ducktape-images-gitlab
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -121,7 +102,7 @@ spec:
                   value: /var/run/public-web-pki/ca-certificates.crt
                 - name: GIT_SSL_CAINFO
                   value: /var/run/public-web-pki/ca-certificates.crt
-              image: git.allegedly.works/ducktape-ci/authentik-jwt-rotation:unset
+              image: registry-gitlab.allegedly.works/agentydragon/ducktape/authentik-jwt-rotation:unset
               name: rotate
               resources:
                 limits:

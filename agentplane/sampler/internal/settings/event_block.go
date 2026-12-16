@@ -2,21 +2,15 @@ package settings
 
 import "github.com/agentydragon/ducktape/agentplane/eventblock"
 
+// samplerTargetEntries replaces History's target_entries default, which the shared EventBlockProfile message carries.
+const samplerTargetEntries = 128
+
 // PackingProfile fills omitted Sampler settings with its 128-entry default.
 func (s Settings) PackingProfile() eventblock.Profile {
-	p := s.EventBlockProfile
-	defaults := eventblock.DefaultProfile(128)
-	if p.TargetBytes == 0 {
-		p.TargetBytes = defaults.TargetBytes
+	file := s.GetEventBlockProfile()
+	entries := samplerTargetEntries
+	if file != nil && file.TargetEntries != nil {
+		entries = int(file.GetTargetEntries())
 	}
-	if p.TargetEntries == 0 {
-		p.TargetEntries = defaults.TargetEntries
-	}
-	if p.Level == 0 {
-		p.Level = defaults.Level
-	}
-	if p.Codec == "" {
-		p.Codec = defaults.Codec
-	}
-	return p
+	return eventblock.Profile{TargetBytes: int(file.GetTargetBytes()), TargetEntries: entries, Codec: file.GetCodec(), Level: int(file.GetLevel())}
 }

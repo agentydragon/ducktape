@@ -15,6 +15,22 @@ service SessionJournalIngress {
   rpc Push(stream PushFrame) returns (stream Acknowledgement);
 }
 
+// The Dispatcher alone may commit a native writer handoff after validating
+// termination and destination storage. Does not itself reopen a journal.
+service NativeJournalPlacement {
+  rpc TransferSealed(TransferSealedRequest) returns (TransferSealedResponse);
+}
+
+message TransferSealedRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string previous_environment_uid = 3;
+  agentplane.proto.ExactEnvironment destination = 4;
+  agentplane.proto.Sealed seal = 5;
+}
+
+message TransferSealedResponse {}
+
 // Temporary, read-only proof for pruning legacy inline Sampler bodies. Only the
 // configured Sampler service can call this method, without Identity delegation.
 service HTTPBodyMaintenance {
@@ -115,6 +131,9 @@ message SamplerJournalProtection {
   bool sealed = 5;
   // Monotone in this database. This alone does not verify the caller's entries.
   uint64 protected_through = 6;
+  // Cursor in the last committed Session announcement, or zero if unavailable.
+  // A backup can contain committed entries ahead of this snapshot.
+  uint64 snapshot_cursor = 7;
 }
 
 message ProtectPrefixRequest {

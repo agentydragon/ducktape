@@ -150,14 +150,11 @@ def Rule.expr (S : Sem W) : Env → Expr → M W Val
         putRef (S.call) env r (.num new)
         pure (.num (if pre then new else old))
     | .call f args => directExprCall (S.call) (S.expr env f) (S.args env args)
-    | .callMethod o k args => do
-      let base ← S.expr env o
-      let key ← S.expr env k
-      let callee ← getProp (S.call) base key
-      S.call callee base (← S.args env args)
+    | .callMethod o k args =>
+      evaluateMethodCall S.call (S.expr env o) (S.expr env k) (S.args env args)
     | .callSuper k args => do
       let callee ← getSuperProp (S.call) env.home env.this (← S.expr env k)
-      S.call callee env.this (← S.args env args)
+      evaluateCall S.call callee env.this (S.args env args)
     | .new f args => do
       let callee ← S.expr env f
       S.construct callee callee (← S.args env args)
@@ -300,6 +297,8 @@ def Rule.call (S : Sem W) : Val → Val → List Val → M W Val
   -- symbols intact and let descriptor getters use the smaller call fuel.
   | .host Object.definePropertyHandle, _, args =>
     prim (S.call) .defineProperty args
+  | .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (S.call) .reflectDefineProperty args
   | .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (S.call) .getOwnPropertyDescriptor args
   | .host Object.definePropertiesHandle, _, args =>
@@ -392,7 +391,10 @@ def Rule.construct (S : Sem W) : Val → Val → List Val → M W Val
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (S.converse) name newTarget args
+        if name == IntrinsicName.object && newTarget == .obj a then constructDirectObject a args
+        else if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
+          constructCollectionParent S.call name newTarget args
+        else hostNew (S.converse) name newTarget args
       | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (S.converse) name newTarget args) name newTarget args
@@ -569,13 +571,15 @@ theorem callFn_succ (callee this : Val) (args : List Val) :
     · subst name; rfl
     by_cases reflectGet : name = IntrinsicName.reflectGet
     · subst name; rfl
+    by_cases reflected : name = IntrinsicName.reflectDefineProperty
+    · subst name; rfl
     by_cases define : name = Object.definePropertyHandle
     · subst name; rfl
     by_cases read : name = IntrinsicName.objectGetOwnPropertyDescriptor
     · subst name; rfl
     by_cases defines : name = Object.definePropertiesHandle
     · subst name; rfl
-    simp [callFn, Rule.call, Sem.at, reflectSet, reflectGet, define, read, defines]
+    simp [callFn, Rule.call, Sem.at, reflectSet, reflectGet, reflected, define, read, defines]
   | _ => rw [callFn.eq_def]; rfl
 
 theorem constructTarget_succ (newTarget callee : Val) (args : List Val) :

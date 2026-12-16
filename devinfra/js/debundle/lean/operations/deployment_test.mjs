@@ -173,6 +173,29 @@ test("a negative document probe cannot hide a profile value", () => {
   }
 });
 
+for (const key of ["createElement", "createTextNode"]) {
+  test(`document presence agrees with the deployed ${key} method`, () => {
+    const check = (present) => {
+      const dom = { documentPresence: { [key]: present } };
+      const source = `
+        const marker = 1;
+        const alias = document;
+        if (("${key}" in alias) !== ${present} || typeof document.${key} !== "function") throw 1;
+        export { marker };
+      `;
+      return split({ version: 1, profile: "window", dom }, [], source);
+    };
+    const consistent = check(true);
+    assert.equal(consistent.status, 0, JSON.stringify(consistent.verdict));
+    const { status, verdict, out } = check(false);
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.ok(verdict.reason.includes(`dom.documentPresence.${key}`), verdict.reason);
+    assert.equal(verdict.reference, undefined);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(out), false);
+  });
+}
+
 test("declared DOM observations supply interfaces and presence probes", () => {
   const deployment = {
     version: 1,

@@ -20,6 +20,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -108,7 +109,7 @@ func TestIdentityCreateRequiresCurrentBindSessionGrant(t *testing.T) {
 	queueStore, dial := serveIdentitySVIDsWithPolicy(t, policy, inventory, rules,
 		func() error { return policyError }, func(s *Service) {
 			s.SessionRules = createRules(ownerIdentity)
-			s.CentralTarget = &CentralTarget{Target: "sampler.example:8080"}
+			s.CentralTarget = &dispatcherconfig.CentralSampler{Target: proto.String("sampler.example:8080")}
 		})
 	client := dial(owner.URI)
 	request := func() *dispatcherpb.CreateSessionRequest {

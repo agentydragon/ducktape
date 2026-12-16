@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.StableIntrinsic
 
 @[expose] public section
 
@@ -16,6 +17,14 @@ private theorem inert_mapM {f : α → M w β} (hf : ∀ x, Inert (f x)) (xs : L
     intro acc
     exact inert_bind (hf x) (fun y => ih (y :: acc))
 
+private theorem inert_checkOwnDataMethod (proto key expected why) :
+    Inert (checkOwnDataMethod proto key expected why : M w _) := by
+  unfold checkOwnDataMethod
+  apply inert_bind (inert_getNonProxyObj _) fun _ => ?_
+  split
+  · split <;> first | exact inert_pure _ | exact inert_unknown _
+  · exact inert_unknown _
+
 private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries input : M w _) := by
   unfold primitiveSetEntries guardCollectionInput
   split
@@ -24,16 +33,17 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
     split <;> dsimp only <;> try exact inert_unknown _
     split
     · apply inert_bind ?_ fun _ => inert_pure _
+      unfold primitiveSetInput
+      split
+      · unfold readStringIterator
+        exact inert_bind (inert_bind (inert_checkOwnDataMethod _ _ _ _) fun _ =>
+          inert_bind (inert_checkOwnDataMethod _ _ _ _) fun _ => inert_pure _) fun _ => inert_pure _
       unfold readDenseArray readDenseArrayWith
       split <;> try exact inert_unknown _
       apply inert_bind (inert_lookupProp _ _) fun _ => ?_
       split <;> try exact inert_unknown _
       apply inert_bind ?_ fun _ => ?_
-      · unfold checkArrayIteratorNext
-        apply inert_bind (inert_getNonProxyObj _) fun _ => ?_
-        split
-        · split <;> first | exact inert_pure _ | exact inert_unknown _
-        · exact inert_unknown _
+      · exact inert_checkOwnDataMethod _ _ _ _
       · apply inert_bind (inert_getNonProxyObj _) fun obj => ?_
         apply inert_bind (inert_lift _) fun indices => ?_
         apply inert_mapM

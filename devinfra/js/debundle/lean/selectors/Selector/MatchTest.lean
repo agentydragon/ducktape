@@ -41,7 +41,8 @@ def main : IO Unit := do
     "regex predicate accepted a different string"
   check ((matchTree (.stringRegex regex) (.literal (.number "42")) .alpha {}).toOption == some none)
     "regex predicate accepted a non-string literal"
-  let reference := Subject.node .expression "call" [] #[.identifier .reference "actual"]
+  let actual := Subject.identifier .reference "actual" (anchorEligible := true)
+  let reference := Subject.node .expression "call" [] #[actual]
   let .ok (some referenced) := matchTree (.containsBinding .expression "Anchor" "actual") reference
       .alpha { free := ["Anchor"] } | throw (IO.userError "binding predicate missed the reference")
   check (referenced.seen.lookup "Anchor" == some (some "actual")) "anchor binding not recorded"
@@ -49,7 +50,7 @@ def main : IO Unit := do
   check ((matchTree (.containsBinding .expression "Anchor" "actual") declaration .alpha {}).toOption == some none)
     "binding predicate counted a declaration as a reference"
   let list := Subject.node .other "statements" [] #[
-    .node .statement "call" [] #[.identifier .reference "actual"],
+    .node .statement "call" [] #[actual],
     .node .statement "empty" [] #[]]
   let rest := Pattern.node .other "statements" [] none none false #[.gap]
   check (((matchTree (.listContainsBinding "Anchor" "actual" rest) list .alpha {}).toOption.bind id).isSome)

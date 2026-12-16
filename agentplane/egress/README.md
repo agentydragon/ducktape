@@ -271,9 +271,9 @@ Also here:
   CLIs receive `AGENTPLANE_ENVIRONMENTS_URL` separately from their Sessions URL. Relay routes
   load at startup. ConfigMap updates can change the mounted file while an existing process
   continues to use its launch-time settings.
-- `sidecar_config.py` and `platform_routes.py`: Python settings and route models cdk8s renders each
-  Sandbox template's shared listener and per-service route settings from. The process entry point and both forwarding
-  paths live in Go; `platform_routes.py` does not serve traffic.
+- `sidecar/config.proto`: the relay's settings schema, with its protovalidate rules. cdk8s builds each Sandbox
+  template's shared listener and per-service routes as these messages; `sidecar_config.py` and `platform_routes.py`
+  hold the shared paths, ports and environment variable name.
 - `../app/internal/httpapi/streams/routes.go`: the integration app's authenticated Egress HTTP facade
   for the generated Egress API.
 - `testing/`: the throwaway CAs and process launchers `test_proxy.py` runs the built binaries with.

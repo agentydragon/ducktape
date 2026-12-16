@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -24,7 +24,13 @@ function run(label, source, members = pins, flags = []) {
   return runSpec(label, source, members.map(pin), flags);
 }
 
-async function runSpec(label, source, members, flags, options = []) {
+async function runSpec(
+  label,
+  source,
+  members,
+  flags,
+  { options = [], mode = { kind: "inline_in_entry" }, order = members.map(([owner]) => owner) } = {}
+) {
   const root = path.join(process.env.TEST_TMPDIR, label);
   const modules = path.join(root, "modules");
   const config = path.join(root, "config.yaml");
@@ -38,8 +44,8 @@ async function runSpec(label, source, members, flags, options = []) {
     `main_chunk_id: main
 module_roots: {library: main}
 inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [${members.map(([owner]) => owner).join(", ")}]}
+unassigned_mode: {main: ${JSON.stringify(mode)}}
+import_order: {main: ${JSON.stringify(order)}}
 `
   );
   for (const [owner, spec] of members) {
@@ -62,6 +68,44 @@ const structural = `source_matches:
     bindings: [first]
 `;
 
+test("pin the declaration that uses an import, not the imported binding", async () => {
+  const source = 'import { helper as h } from "./dep.mjs"; const result = h; export { result };';
+  const attempt = (label, binding) => {
+    const root = path.join(process.env.TEST_TMPDIR, label);
+    mkdirSync(root);
+    writeFileSync(path.join(root, "dep.mjs"), "export const helper = 14;");
+    const spec = `members: [{selector: {binding: {${binding}}}}]\n`;
+    return runSpec(label, source, [["part", spec]], ["--lower-all"]);
+  };
+  const refused = await attempt("import-pin", "name: h, kind: import_specifier");
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /cannot move import binding `h`; select the declaration that uses it/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = await attempt("import-user", "name: result");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual(accepted.verdict.moves[0].units, [1]);
+  assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
+});
+
+test("a module with no claims cannot import a moved owner", async () => {
+  const source = "const a = 5; const b = 9; export const result = a + b;";
+  const attempt = (label, spec) => runSpec(label, source, [pin(pins[0]), ["Empty", spec]], []);
+  const refused = await attempt("empty-importer", "imports: [{module: left}]\n");
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /main::empty: cannot apply imports to a module with no claimed units/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = await attempt("empty-owner", "members: []\n");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual(
+    accepted.verdict.moves.map(({ owner }) => owner),
+    ["left"]
+  );
+  assert.equal(existsSync(path.join(accepted.out, "main", "empty.mjs")), false);
+  assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
+});
+
 for (const scenario of ["publish", "exclude", "refuse"]) {
   test(`structural and direct owners: ${scenario}`, async () => {
     const refusal = scenario === "refuse";
@@ -71,7 +115,7 @@ for (const scenario of ["publish", "exclude", "refuse"]) {
       "const a = 5; const b = 9; export const result = a + b;",
       [["left", left], pin(pins[1])],
       refusal ? ["--keep-going"] : [],
-      scenario === "exclude" ? ["--exclude", "main::left"] : []
+      { options: scenario === "exclude" ? ["--exclude", "main::left"] : [] }
     );
     assert.equal(status, refusal ? 2 : 0, JSON.stringify(verdict));
     assert.equal(verdict.status, refusal ? "partial" : "accepted");
@@ -134,6 +178,220 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+test("import_order rejects two spellings of the same selected owner", async () => {
+  const source = "const a = 5; export const result = a + 9;";
+  const result = await runSpec("case-collision", source, [["Left", structural]], [], { order: ["LEFT", "left"] });
+  rejected(result, /import_order: duplicate module in resolved placement/);
+});
+
+for (const kind of ["per_atomic_group", "coarse_atomic_groups"]) {
+  test(`${kind} requires all executable units to be claimed before exclusions`, async () => {
+    const source = "const a=5; const b=14; export {b as result};";
+    const members = [["left", structural], pin(pins[1])];
+    for (const count of [0, 1]) {
+      const attempt = await runSpec(kind + count, source, members.slice(0, count), ["--keep-going"], {
+        mode: { kind },
+      });
+      rejected(attempt, new RegExp(`main.*${kind}.*unclaimed executable unit ${count}`));
+    }
+    const mode = { kind };
+    if (kind === "coarse_atomic_groups") {
+      mode.complete_partial_atomic_groups_for = ["missing"];
+      rejected(await runSpec("unknown-owner", source, members, [], { mode }), /main::missing.*complete_partial/);
+      mode.complete_partial_atomic_groups_for = ["/Left/"];
+    }
+    const { out, status, verdict } = await runSpec(kind, source, members, [], {
+      mode,
+      options: ["--exclude", "main::left"],
+    });
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.deepEqual(
+      verdict.moves.map(({ units }) => units),
+      [[1]]
+    );
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  });
+}
+
+test("an atomic policy alone needs no routing for imports and export lists", async () => {
+  const label = "atomic-facade";
+  const root = path.join(process.env.TEST_TMPDIR, label);
+  mkdirSync(root);
+  writeFileSync(path.join(root, "dep.mjs"), "export const n = 14;");
+  const manifest = path.join(root, "modules.json");
+  writeFileSync(manifest, "[]");
+  const source = 'import {n} from "./dep.mjs"; export {n as result};';
+  const { out, status, verdict } = await runSpec(label, source, [], ["--lower-all"], {
+    mode: { kind: "per_atomic_group" },
+    options: ["--modules-manifest", manifest],
+  });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+});
+
+test("a catchall supplies the reader's private bindings without moving import or export lists", async () => {
+  const reader = pin(["reader", "result", "total"]);
+  const attempt = (label, members, mode, order) => {
+    const root = path.join(process.env.TEST_TMPDIR, label);
+    mkdirSync(root);
+    writeFileSync(path.join(root, "dep.mjs"), "export const n = 9;");
+    const source = 'import {n} from "./dep.mjs"; const a=5,b=n; const result=a+b; export {result};';
+    return runSpec(label, source, members, ["--lower-all"], { mode, order });
+  };
+  const mode = { kind: "catchall_file", target: "/Rest/" };
+  rejected(await attempt("inline-reader", [reader]), /unclaimed/);
+  rejected(await attempt("unordered-rest", [reader], mode), /rest.*absent from the authored import order/);
+  for (const existing of [false, true]) {
+    const members = existing ? [pin(["rest", "a", "first"]), reader] : [reader];
+    const { out, status, verdict } = await attempt("facade-" + existing, members, mode, ["rest", "reader"]);
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(
+      verdict.moves.map(({ owner, units }) => [owner, units]),
+      [
+        ["rest", [1, 2]],
+        ["reader", [3]],
+      ]
+    );
+    assert.deepEqual(verdict.moves[0].members, existing ? { 1: { a: "first" } } : {});
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  }
+});
+
+test("exclusion and retry leave explicit claims out of the default catchall", async () => {
+  const source = "const a=5; const b=14; export {b as result};";
+  for (const scenario of ["only", "exclude", "refuse"]) {
+    const refuse = scenario === "refuse";
+    const left = structural + (refuse ? "imports: [{module: missing}]\n" : "");
+    const members = scenario === "only" ? [] : [["left", left]];
+    const { out, status, verdict } = await runSpec(
+      "default-" + scenario,
+      source,
+      members,
+      refuse ? ["--keep-going"] : [],
+      {
+        mode: { kind: "catchall_file" },
+        order: [...members.map(([owner]) => owner), "residual/unhandled"],
+        options: scenario === "exclude" ? ["--exclude", "main::left"] : [],
+      }
+    );
+    assert.equal(status, refuse ? 2 : 0, JSON.stringify(verdict));
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(
+      verdict.moves.map(({ target, units }) => [target, units]),
+      [["main/residual/unhandled.mjs", scenario === "only" ? [0, 1] : [1]]]
+    );
+    if (refuse)
+      assert.deepEqual(
+        verdict.refused.map(({ request }) => request.units),
+        [[0]]
+      );
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  }
+});
+
+test("anonymous claims require a whole statement after matching the source", async () => {
+  const packed = "const a=5; const b=9,c=()=>a; ";
+  const result = "export const result=b+c(5);";
+  const pattern = "const n=9,read=AST_CONTAINS_BINDING(first);";
+  const claim = (match) => `source_matches:
+  - match: '${match}'
+    claim_statement: true
+`;
+  const first = pin(pins[0]);
+  const invalid = /claim_statement requires one anonymous statement/;
+
+  // The guard sees c, already pinned by this owner. It cannot claim b by
+  // projecting the enclosing declaration onto the first split unit.
+  const [, last] = pin(["pair", "c", "last"]);
+  for (const [label, match] of [
+    ["packed", pattern],
+    ["hole", "const base=5; STMT;"],
+  ]) {
+    rejected(await runSpec("anonymous-" + label, packed + result, [first, ["pair", last + claim(match)]], []), invalid);
+  }
+  rejected(
+    await runSpec("anonymous-single", "const b=14; export {b as result};", [["only", claim("const n=14;")]], []),
+    invalid
+  );
+
+  // Both declarators may be owned by name and serve as context for an
+  // anonymous statement in another module. Only a real capture satisfies it.
+  const [, middle] = pin(["pair", "b", "middle"]);
+  const pair =
+    middle +
+    `source_matches:
+  - match: '${pattern}'
+    bindings: [read]
+`;
+  const owners = [first, ["pair", pair], ["effect", claim(pattern + " void AST_CONTAINS_BINDING(first);")]];
+  const attempt = (label, callback) => runSpec(label, packed + `void (${callback}); ` + result, owners, []);
+  rejected(await attempt("anonymous-shadow", "a=>a"), /anonymous_statement.*noMatch/);
+  const { status, verdict, out } = await attempt("anonymous-capture", "()=>a");
+  assert.equal(status, 0, verdict.reason);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units, members }) => [owner, units, members]),
+    [
+      ["left", [0], { 0: { a: "first" } }],
+      ["pair", [1, 2], { 1: { b: "middle" }, 2: { c: "read" } }],
+      ["effect", [3], {}],
+    ]
+  );
+  assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+});
+
+test("a binding guard skips a shadowing local and finds a captured module binding", async () => {
+  const reader = `source_matches:
+  - match: 'function reader() { AST_CONTAINS_BINDING(first); }'
+    bindings: [reader]
+`;
+  const source = "const a = 5; function local() { const a = 9; return a; }";
+  const members = [
+    ["base", structural],
+    ["read", reader],
+  ];
+  const attempt = (label, rest) => runSpec(label, source + rest, members, []);
+  rejected(await attempt("shadow-only", "export const result = local() + a;"), /noMatch/);
+
+  const { out, status, verdict } = await attempt(
+    "captured",
+    "function capture() { return a; } export const result = local() + capture();"
+  );
+  assert.equal(status, 0, verdict.reason);
+  assert.equal((await import(pathToFileURL(path.join(out, "main/read.mjs")))).reader(), 5);
+  assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+});
+
+test("binding guards distinguish object assignments from shadowing declarations", async () => {
+  const state = `source_matches:
+  - match: 'let value = 5;'
+    bindings: [value]
+  - match: 'function write() { AST_CONTAINS_BINDING(value); }'
+    bindings: [write]
+`;
+  const attempt = (label, body) => {
+    const source = `let a = 5;
+      function local() { const { x: a = 9 } = {}; return a; }
+      function update() { ${body} }
+      export const result = update && a + local();`;
+    return runSpec(label, source, [["state", state]], []);
+  };
+  rejected(await attempt("destructuring-local", "let a; ({ x: a = 9 } = {});"), /noMatch/);
+  for (const [label, body, expected] of [
+    ["property-write", "({ x: a = 9 } = {});", 9],
+    ["rest-write", "({ ...a } = { x: 9 });", { x: 9 }],
+  ]) {
+    const { out, status, verdict } = await attempt(label, body);
+    assert.equal(status, 0, verdict.reason);
+    assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    const split = await import(pathToFileURL(path.join(out, "main/state.mjs")));
+    assert.equal(split.value, 5);
+    split.write();
+    assert.deepEqual(split.value, expected);
+  }
+});
+
 test("interleaved owners keep a checked exchange when exact startup order is impossible", async () => {
   const source = "const a = 2; const b = 3; const c = 9; export const result = a + b + c;";
   const pair = `members:
@@ -179,7 +437,9 @@ test("a strict alias collision must not report refused or unattempted renames", 
     ["left", "a", "shared"],
     ["right", "b", "shared"],
   ]);
-  rejected(result, /shared.*readable name of 2 bindings/);
+  rejected(result, /`shared` is the readable name of 2 bindings of chunk main/);
+  assert.match(result.verdict.reason, /`a` in `left`, `b` in `right`/);
+  assert.match(result.verdict.reason, /Choose distinct readable names across all owners/);
   assert.equal(result.verdict.refusal.operation, 3);
   assert.deepEqual(
     result.verdict.moves.map((move) => move.units),
@@ -234,7 +494,8 @@ test("two legal declarations of one spelling cannot pin the first ordinal", asyn
 
 test("a stale pin cannot fall back to the equal-valued replacement at its old ordinal", async () => {
   const result = await run("stale", "const c = 7, b = 7; export const result = c + b;");
-  rejected(result, /left: members\[0\] binding .a. has no source place/);
+  rejected(result, /main::left: members\[0\] found no match for exact binding `a`/);
+  assert.match(result.verdict.reason, /selector\.binding\.name.*source_matches/);
   assert.equal(result.verdict.moves, undefined);
 });
 
@@ -283,4 +544,48 @@ test("a nested move keeps the original ordinal of the authored binding", async (
       assert.deepEqual({ ...inner }, { a: 7 });
     }
   }
+});
+
+test("a nested parameter in an unrelated unit can share a moved binding's display name", async () => {
+  const source = "const a=2;function b(n){return n*a}function c(scale){return scale+2}export const result=c(b(6));";
+  const members = (factor) => [
+    pin(["values", "a", factor]),
+    [
+      "math",
+      `members:
+  - name: multiply
+    selector: {binding: {name: b, kind: function_declaration}}
+  - name: offset
+    selector: {binding: {name: c, kind: function_declaration}}
+`,
+    ],
+  ];
+  const profile = path.join(process.env.TEST_TMPDIR, "standalone.json");
+  writeFileSync(profile, JSON.stringify({ version: 1, profile: "standalone-ecmascript" }));
+  const flags = ["--lower-all", "--deployment", profile];
+  const { status, verdict, out } = await runSpec("separate", source, members("scale"), flags);
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(
+    verdict.moves.map((move) => move.units),
+    [[0], [1, 2]]
+  );
+  assert.deepEqual(
+    verdict.renames.map((rename) => rename.to),
+    ["scale", "multiply", "offset"]
+  );
+  const math = path.join(out, "main", "math.mjs");
+  const text = readFileSync(math, "utf8");
+  assert.match(text, /import.*scale/);
+  assert.match(text, /function multiply\(n\).*n\s*\*\s*scale/);
+  assert.match(text, /function offset\(scale\)/);
+  const emitted = await import(pathToFileURL(path.join(out, "main.mjs")));
+  assert.deepEqual({ ...emitted }, { result: 14 });
+
+  const bad = await runSpec("capture", source, members("n"), flags);
+  assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+  assert.match(bad.verdict.reason, /already names/);
+  assert.doesNotMatch(bad.verdict.reason, /distinct readable names/);
+  assert.equal(existsSync(bad.out), false);
 });

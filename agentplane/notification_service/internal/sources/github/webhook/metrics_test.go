@@ -5,16 +5,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestFirstAdmissionRefusalHasAnExportedBaseline(t *testing.T) {
 	reader := metrics.Global(t)
-	s := settings.DefaultSettings()
-	s.WebhookConcurrency, s.WebhookQueueSize, s.WebhookQueueWaitMS = 1, 1, 1
-	h := New(s, settings.DefaultRetention(), nil)
+	s := &notificationconfig.GitHub{WebhookConcurrency: proto.Int32(1), WebhookQueueSize: proto.Int32(1), WebhookQueueWaitMs: proto.Int32(1)}
+	h := New(s, "", nil)
 	check := func(busy, timeout int64) {
 		t.Helper()
 		const name = "agentplane_notifications_github_webhook_failures_total"

@@ -86,6 +86,15 @@ for (const [name, options] of [
       [2, 3],
       JSON.stringify(retry)
     );
+    // The first candidate reaches table through alias. Retaining the
+    // entry's earlier table request puts alias in a different slot.
+    assert.equal(scheduleFailure.candidateOrder.find((row) => row.module === "table.mjs").firstImporter, "alias.mjs");
+    const entry = (failure) => failure.candidateOrder.find((row) => row.module === "entry.mjs");
+    assert.deepEqual(entry(scheduleFailure).requests, [
+      { index: 0, module: "key.mjs" },
+      { index: 1, module: "alias.mjs" },
+    ]);
+    assert.deepEqual(entry(retry.scheduleFailure).requests, [{ index: 2, module: "alias.mjs" }]);
     if (options.batch) assert.deepEqual(retry.implicated, [1]);
   });
 }

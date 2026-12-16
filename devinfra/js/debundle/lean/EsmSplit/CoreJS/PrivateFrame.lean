@@ -30,7 +30,7 @@ theorem publicCell {t : State w} {b : Addr} (access : Access roots (Visible a.re
     (t.assign a v).cellAt b = t.cellAt b :=
   State.cellAt_assign_other _ _ _ _ fun h => (access.supplied b publicRoot).1 (congrArg Addr.region h)
 
-private theorem patch (s t : State w) (a : Addr) (v : Val)
+theorem patch (s t : State w) (a : Addr) (v : Val)
     (keep : Preserves a.region (fun _ => False) s t) :
     t.put a.region (s.heap[a.region]?.getD #[])
       ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v }) =

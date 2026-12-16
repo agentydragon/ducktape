@@ -248,6 +248,23 @@ test("the reference world runs native Promise executors and registers reactions"
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("an unanswered lookup in a chained reaction prevents publication even with a catch", async () => {
+  const files = {
+    "entry.mjs": `const marker = 1;
+      export const result = Promise.resolve(6).then(x => x + marker).then(x => Math.imul(x, 6)).catch(() => 0);`,
+  };
+  const { root, verdict } = runSplit(files, [0], ["--host-promise", "ecmascript"], 1);
+  const api = await import(pathToFileURL(path.join(root, "entry.mjs")));
+  assert.equal(await api.result, 42);
+  assert.equal(existsSync(path.join(root, "out")), false);
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.phase, "jobs");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Math%", key: "imul" });
+});
+
 test("thenable job stops on an unsupported opaque resolution", () => {
   const files = {
     "entry.mjs": `const marker = 1;
@@ -282,6 +299,23 @@ test("a named Window property promise supplies the same startup read", () => {
     ["--placement-only", ...flags, "--host-promise", "window-property-undefined:other"]
   );
   assert.match(declined.reference.reason, /window\.exportSource/);
+});
+
+test("a startup failure points to the original statement or individual declarator", () => {
+  for (const [code, end, fragment] of [
+    ["const a=1,b=missing();", "stopped", "b=missing()"],
+    ["throw 42;", "threw", "throw 42;"],
+  ]) {
+    const files = {
+      "entry.mjs": 'import "./other.mjs"; export const x=1;',
+      "other.mjs": "/*🌱*/" + code,
+    };
+    const { verdict, root } = runSplit(files, [1], [], 1);
+    assert.equal(verdict.reference.end, end, verdict.reason);
+    assert.equal(verdict.reference.module, "other.mjs");
+    assert.equal(files[verdict.reference.module].slice(...verdict.reference.range), fragment);
+    assert.equal(existsSync(path.join(root, "out")), false);
+  }
 });
 
 test("a host binding other than an intrinsic is declined", () => {
@@ -359,6 +393,10 @@ test("the reference world tests supported RegExp literals", () => {
       if (!/Mac|iPod|iPhone|iPad/.test("iPhone OS")) throw 1;
       if (/^Win/.test("Linux x86_64")) throw 2;
       if (!/^Win/i.test("windows")) throw 3;
+      if (/^win/i.test("darwin")) throw 4;
+      if (/\\bcat\\b/.test("bobcat cat_ cat2")) throw 5;
+      if (!/\\bcat\\b/i.test("bobcat cat_ CAT")) throw 6;
+      if (!/\\bcat\\b/.test("cat!")) throw 7;
       export { marker };`,
   };
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
@@ -660,6 +698,21 @@ test("the reference world runs shared primitive calls", () => {
   const verdict = split(files, [0], ["--host-promise", "ecmascript"]);
   assert.equal(verdict.reference.end, "normal", JSON.stringify(verdict.reference));
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("the ambient String and a primitive constructor alias cannot be compared as distinct objects", async () => {
+  for (const condition of ["alias === saved", "alias.fromCharCode === saved.fromCharCode"]) {
+    const source = `const saved = String;
+      const alias = "".constructor;
+      if (${condition}) throw "same intrinsic";
+      export { saved };`;
+    const { verdict, root } = runSplit({ "entry.mjs": source }, [0], ["--host-promise", "ecmascript"], 1);
+    await assert.rejects(import(pathToFileURL(path.join(root, "entry.mjs"))), (value) => value === "same intrinsic");
+    assert.equal(verdict.reference.end, "stopped");
+    assert.match(verdict.reference.reason, /primitive String constructor identity/);
+    assert.equal(verdict.certificateStartup, undefined);
+    assert.equal(existsSync(path.join(root, "out")), false);
+  }
 });
 
 test("string searches use UTF-16 positions through primitive method dispatch", () => {

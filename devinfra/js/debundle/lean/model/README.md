@@ -243,6 +243,16 @@ through that Proxy, a throwing setter, and target validation before key
 conversion. The Node control also checks that strict assignment throws a
 `TypeError`.
 
+For a Proxy receiver, [OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+chooses a value-only update for an existing writable property and a full
+[CreateDataProperty](https://tc39.es/ecma262/#sec-createdataproperty) descriptor
+for a missing one. The test changes the target while looking up the Proxy's
+`defineProperty` trap. Default forwarding validates the chosen descriptor
+against the changed target. The test checks the resulting flags, refusal on a
+locked or non-extensible target, and deletion surviving a thrown getter.
+Custom descriptor traps and integer-indexed definitions through a Proxy
+remain unsupported.
+
 The modeled path follows the `Reflect.set` target check, key conversion,
 receiver default, and Boolean `[[Set]]` result. It covers ordinary modeled
 property walks, modeled Proxy `[[Set]]` traps, and setter exceptions. Opaque
@@ -335,8 +345,18 @@ inherits from the live `TypeError.prototype`.
 rethrow and getter order with Node. An invalid `get` prevents the `set` read.
 If reading `set` throws, that exception takes precedence over the final
 data/accessor conflict. Reading the engine-specific `message` or `stack` stops
-evaluation. Worlds without a native error snapshot and failures when applying
-a converted descriptor still use opaque diagnostics.
+evaluation. A refused ordinary update after conversion also raises a fresh
+`TypeError` for `Object.defineProperty`, while `Reflect.defineProperty` returns
+`false`. Worlds without a native error snapshot still use opaque diagnostics.
+
+For [typed-array definitions](https://tc39.es/ecma262/#sec-typedarray-defineownproperty),
+an in-bounds index remains an own property after `Reflect.preventExtensions`.
+The standalone test checks that direct assignment still writes the element
+and that ordinary additions fail. CoreJS stops on an in-bounds indexed
+definition through `Object.defineProperty`, `Reflect.defineProperty` or
+`Reflect.set`. Node controls exercise both a successful update and a throw
+during element conversion. A throwing descriptor getter precedes this
+boundary and propagates in both runtimes.
 
 [`test262_object_integrity_test`](BUILD.bazel) checks
 `Object.{preventExtensions,seal,isExtensible,isSealed,isFrozen}` and

@@ -33,13 +33,30 @@ REGISTRY = "git.allegedly.works/ducktape-ci"
 # across every directory that pins the image -- not a rename here.
 IMAGES = (
     # keep-sorted start
+    "agentplane-environment-firecracker",
+    "agentplane-environment-vm",
+    "agentplane-sandbox-build",
+    "basalt",
+    "cpap-gateway",
+    "environment-tools",
+    "public-coder-agent",
+    "tana-mcp",
+    "website",
+    # keep-sorted end
+)
+
+# Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
+# their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
+GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
+# Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
+GITLAB_PULL_SECRET = "ducktape-images-gitlab"
+GITLAB_IMAGES = (
+    # keep-sorted start
     "agentplane-action-service",
     "agentplane-app",
     "agentplane-central-sampler",
     "agentplane-egress-proxy",
     "agentplane-egress-sidecar",
-    "agentplane-environment-firecracker",
-    "agentplane-environment-vm",
     "agentplane-environments",
     "agentplane-firecracker-launcher",
     "agentplane-frontend",
@@ -50,7 +67,6 @@ IMAGES = (
     "agentplane-policy-controller",
     "agentplane-runner-disk",
     "agentplane-sandbox",
-    "agentplane-sandbox-build",
     "agentplane-sessions",
     "ai-session-archive-importer",
     "ai-session-archive-web",
@@ -60,15 +76,13 @@ IMAGES = (
     "attic-jwt-rotation",
     "authentik-jwt-rotation",
     "aw-server",
-    "basalt",
     "claude-session-sync",
     "cli-proxy-api",
-    "cpap-gateway",
     "cpap-sync",
     "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",
-    "environment-tools",
     "forgejo-token-rotation",
+    "github-graphql-rate-exporter",
     "google-mcp",
     "grocy-mcp-oidc-server",
     "grocy-user-perms-provisioner",
@@ -77,6 +91,7 @@ IMAGES = (
     "homeassistant-component-installer",
     "homeassistant-onboarding",
     "homeassistant-token-provisioner",
+    "llm-archive",
     "loki-read-proxy",
     "matrix-user-provisioner",
     "mcp-oauth-facade",
@@ -87,7 +102,6 @@ IMAGES = (
     "props-backend",
     "props-llm-proxy",
     "props-registry-proxy",
-    "public-coder-agent",
     "roaming-node-controller",
     "rtl-tcp",
     "ssh-mcp",
@@ -96,33 +110,29 @@ IMAGES = (
     "tabbyapi",
     "tana-firebase-resigner",
     "tana-litellm-proxy",
-    "tana-mcp",
     "vm-image-restart",
-    "website",
     # keep-sorted end
 )
-
-MAIN_IMAGES = ("attendant",)
-
-# Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
-# their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
-GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
-# Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
-GITLAB_PULL_SECRET = "ducktape-images-gitlab"
-GITLAB_IMAGES = ("github-graphql-rate-exporter",)
+# Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
+GITLAB_MAIN_IMAGES = ("attendant",)
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
 
 
 def package_name(image: str) -> str:
-    """The Forgejo package name used by both the registry scan and the push webhook."""
+    """The registry repository name, used by the registry scans and the Forgejo push webhook."""
     return _REPOSITORIES.get(image, image)
 
 
 def track_ci_image(chart: Chart, name: str, *, prefix: str) -> None:
     """Scan the private Forgejo package and select its newest CI tag for the given branch."""
     _track(chart, name, image=f"{REGISTRY}/{package_name(name)}", secret=pull_credentials.SECRET_NAME, prefix=prefix)
+
+
+def track_gitlab_image(chart: Chart, name: str, *, prefix: str) -> None:
+    """Scan the GitLab repository and select its newest CI tag for the given branch."""
+    _track(chart, name, image=f"{GITLAB_REGISTRY}/{package_name(name)}", secret=GITLAB_PULL_SECRET, prefix=prefix)
 
 
 def _track(chart: Chart, name: str, *, image: str, secret: str, prefix: str) -> None:
@@ -139,10 +149,10 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     for name in IMAGES:
         track_ci_image(chart, name, prefix="devel")
-    for name in MAIN_IMAGES:
-        track_ci_image(chart, name, prefix="main")
     for name in GITLAB_IMAGES:
-        _track(chart, name, image=f"{GITLAB_REGISTRY}/{name}", secret=GITLAB_PULL_SECRET, prefix="devel")
+        track_gitlab_image(chart, name, prefix="devel")
+    for name in GITLAB_MAIN_IMAGES:
+        track_gitlab_image(chart, name, prefix="main")
     return chart
 
 

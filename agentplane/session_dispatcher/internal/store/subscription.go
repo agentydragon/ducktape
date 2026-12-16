@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -25,11 +26,6 @@ type SubscriptionSpec struct {
 	Source           []byte
 	Key              string
 	Days             int32
-}
-
-type SubscriptionLimits struct {
-	PerSession          int `mapstructure:"active_per_session"`
-	SessionsPerIdentity int `mapstructure:"sessions_per_identity"`
 }
 
 type Subscription struct {
@@ -68,7 +64,7 @@ func scanSubscription(row interface{ Scan(...any) error }) (*Subscription, error
 
 // Lock after the Session, before counting. Another Session of this Identity
 // can concurrently take the last slot. Releases can only reduce usage.
-func checkSubscriptionQuota(ctx context.Context, tx *sql.Tx, session string, exclude uuid.UUID, limits SubscriptionLimits) error {
+func checkSubscriptionQuota(ctx context.Context, tx *sql.Tx, session string, exclude uuid.UUID, limits *dispatcherconfig.SubscriptionLimits) error {
 	var owner sql.NullString
 	if err := tx.QueryRowContext(ctx, "SELECT execution_identity_uid::text FROM session WHERE session_id=$1", session).Scan(&owner); err != nil {
 		return err
@@ -87,13 +83,13 @@ func checkSubscriptionQuota(ctx context.Context, tx *sql.Tx, session string, exc
 	if err != nil {
 		return err
 	}
-	if count >= limits.PerSession || others >= limits.SessionsPerIdentity {
+	if count >= int(limits.GetActivePerSession()) || others >= int(limits.GetSessionsPerIdentity()) {
 		return ErrSubscriptionQuota
 	}
 	return nil
 }
 
-func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec SubscriptionSpec, limits SubscriptionLimits, caller Caller) (*Subscription, error) {
+func (s *Store) CreateSubscription(ctx context.Context, sessionID string, spec SubscriptionSpec, limits *dispatcherconfig.SubscriptionLimits, caller Caller) (*Subscription, error) {
 	var sub *Subscription
 	err := transaction(ctx, s.DB, func(tx *sql.Tx) error {
 		mailbox, err := lockMailbox(ctx, tx, sessionID, caller)
@@ -163,7 +159,7 @@ func (s *Store) ListSubscriptions(ctx context.Context, session string, after int
 type Renewal struct {
 	Version int64
 	Days    int32
-	Limits  SubscriptionLimits
+	Limits  *dispatcherconfig.SubscriptionLimits
 }
 
 // UpdateSubscription cancels when renewal is nil. Both operations serialize

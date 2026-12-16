@@ -12,6 +12,9 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 type eventLog struct {
@@ -37,7 +40,7 @@ func (n testNetwork) Setup(context.Context) error   { n.events.add("setup"); ret
 func (n testNetwork) Enable(context.Context) error  { n.events.add("enable"); return nil }
 func (n testNetwork) Disable(context.Context) error { n.events.add("disable"); return nil }
 
-func newTestSupervisor(t *testing.T, config Config) *Supervisor {
+func newTestSupervisor(t *testing.T, config *firecrackerconfig.Config) *Supervisor {
 	t.Helper()
 	return newSupervisor(config, testNetwork{events: &eventLog{}})
 }
@@ -52,7 +55,7 @@ func TestConfigureOptionalInitrd(t *testing.T) {
 	for _, withInitrd := range []bool{false, true} {
 		t.Run(map[bool]string{false: "built-in drivers", true: "modular drivers"}[withInitrd], func(t *testing.T) {
 			storage := testStorage(t)
-			if err := os.WriteFile(filepath.Join(storage.config.BootDirectory, "init"), []byte("/usr/lib/systemd/systemd\n"), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(storage.config.GetBootDirectory(), "init"), []byte("/usr/lib/systemd/systemd\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if withInitrd {
@@ -104,10 +107,10 @@ func TestContinuationCheckpointOrderAndFailureFence(t *testing.T) {
 			s.apiPath = filepath.Join(t.TempDir(), "api.sock")
 			s.intent = filepath.Join(t.TempDir(), "intent")
 			s.reachable = func(context.Context) bool { return true }
-			if err := os.MkdirAll(storage.config.BootDirectory, 0700); err != nil {
+			if err := os.MkdirAll(storage.config.GetBootDirectory(), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(storage.config.BootDirectory, "init"), []byte("/init"), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(storage.config.GetBootDirectory(), "init"), []byte("/init"), 0600); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(s.intent, []byte("false"), 0600); err != nil {
@@ -215,7 +218,7 @@ func TestIntentAndStatus(t *testing.T) {
 			t.Fatalf("accepted %q", value)
 		}
 	}
-	s := newTestSupervisor(t, Config{PodUID: "pod-test"})
+	s := newTestSupervisor(t, &firecrackerconfig.Config{PodUid: proto.String("pod-test")})
 	s.setPhase(suspended, nil)
 	s.reachable = func(context.Context) bool { t.Fatal("probed suspended guest"); return true }
 	response := httptest.NewRecorder()

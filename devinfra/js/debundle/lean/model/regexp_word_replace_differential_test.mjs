@@ -12,6 +12,8 @@ const node = [
   String(modifier.lastIndex),
   "return ENTER".replace(/\b(Enter|Return)\b/i, "Enter"),
   "cat catapult cat".replace(new RegExp(String.raw`\bcat\b`, "g"), "x"),
+  "cat,dog!CAT".replace(/\b(cat|dog)\b/gi, ""),
+  "cat.cat".replace(/\bcat\b/, "🐾"),
 ];
 const model = execFileSync(process.env.REGEXP_WORD_REPLACE_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model.slice(0, node.length), node);

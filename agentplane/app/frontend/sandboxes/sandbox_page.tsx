@@ -5,6 +5,7 @@ import { SessionStatus_Materialization } from "../../../session_dispatcher/dispa
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
+import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
@@ -12,6 +13,7 @@ import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
 import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
@@ -95,6 +97,7 @@ export function SandboxPage({
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
+  const headlamp = frontendConfig?.headlamp ?? null;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
@@ -387,15 +390,35 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
+                  leftSection={<GrafanaIcon size={15} />}
                 >
-                  Find Sandbox traces in Grafana
+                  Sandbox traces Grafana
                 </Menu.Item>
               )}
               {langfuseSandboxUrl && (
-                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
-                  Find Identity LLM traces in Langfuse
+                <Menu.Item
+                  component="a"
+                  href={langfuseSandboxUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<LangfuseIcon size={15} />}
+                >
+                  Identity LLM traces Langfuse
                 </Menu.Item>
               )}
+              {headlamp &&
+                headlampLinks(headlamp, sandbox).map((link) => (
+                  <Menu.Item
+                    key={link.url}
+                    component="a"
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    leftSection={<HeadlampIcon size={15} />}
+                  >
+                    {link.label} Headlamp
+                  </Menu.Item>
+                ))}
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash size={15} />}
@@ -551,7 +574,7 @@ export function SandboxPage({
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} onError={setError} />
             </Stack>
           )}
         </Tabs.Panel>

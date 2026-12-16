@@ -24,6 +24,7 @@ from cdk8s_plus_34 import ServiceAccount, k8s
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
+from agentplane.egress.sidecar.config_pb2 import Proxy, ProxyAuth, ProxyTransport, Settings
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.agentplane import actions, egress, platform_routes
@@ -33,6 +34,7 @@ from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
@@ -61,7 +63,7 @@ SVID_VOLUME = "agentplane-svid"
 _SVID_DIR = Path("/var/run/agentplane-svid")
 _TRUST_VOLUME = "agentplane-egress-ca"
 _TRUST_DIR = Path("/etc/agentplane-egress-ca")
-SIDECAR_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar"
+SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
 _SETTINGS_CONFIG_MAP = "openclaw-egress-sidecar"
 _SETTINGS_VOLUME = "egress-sidecar-settings"
 _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
@@ -69,27 +71,32 @@ _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
 
 def add_relay_settings(scope: Construct) -> PodWiring:
     """The relay's settings ConfigMap, and what the Pod needs to mount it."""
-    settings = sidecar_config.Settings(
+    settings = Settings(
         idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
         read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
-        proxy=sidecar_config.Proxy(
+        proxy=Proxy(
             connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=GATEWAY.authority,
-            transport=sidecar_config.TLSProxyTransport(
-                ca_file=_TRUST_DIR / egress.CA_BUNDLE_KEY,
-                auth=sidecar_config.SpiffeProxyAuth(cert_file=_SVID_DIR / "tls.crt", key_file=_SVID_DIR / "tls.key"),
+            transport=ProxyTransport(
+                mode="tls",
+                ca_file=str(_TRUST_DIR / egress.CA_BUNDLE_KEY),
+                auth=ProxyAuth(
+                    mode="spiffe", cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")
+                ),
             ),
         ),
         platform_routes=platform_routes.listener(platform_routes.egress_rules(GATEWAY.pods.namespace)),
+        listen_address=sidecar_config.LISTEN_ADDRESS,
+        readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
     )
     return SettingsFile(
         scope,
         "egress-sidecar-settings",
         metadata=ApiObjectMetadata(name=_SETTINGS_CONFIG_MAP, namespace=NAMESPACE),
-        content=yaml_config(settings, exclude_none=True),
+        content=yaml_config(settings),
         path=_SETTINGS_PATH,
-    ).pod_wiring(volume_name=_SETTINGS_VOLUME, env=sidecar_config.Settings.config_file_env)
+    ).pod_wiring(volume_name=_SETTINGS_VOLUME, env=sidecar_config.CONFIG_FILE_ENV)
 
 
 def relay_container(settings: PodWiring) -> k8s.Container:

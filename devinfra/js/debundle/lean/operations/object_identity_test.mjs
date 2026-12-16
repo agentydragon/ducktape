@@ -1,34 +1,20 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 function check(body, { refusal, expected = {}, promise = "ecmascript" } = {}) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "object-identity-"));
-  const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "moves.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, "const convert = Object;\n" + body);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "convert.mjs", units: [0] }]));
+  const { entry, operation, out } = stageMove("const convert = Object;\n" + body, [0], "convert.mjs");
   const native = observeModule(entry);
   assert.deepEqual(native, { output: "", exports: expected });
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", promise, entry, log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, refusal ? 1 : 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(existsSync(out), !refusal);
+  const flags = ["--host-promise", promise];
   if (refusal) {
+    const verdict = strictRefusal([...flags, entry, operation, out]);
     assert.equal(verdict.reference.end, "stopped", body);
     assert.equal(verdict.reference.reason, refusal, body);
-    assert.equal(verdict.certificateStartup, undefined);
   } else {
-    assert.equal(verdict.mode, "certified-startup");
-    assert.equal(verdict.reference.end, "normal");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    certifyMove(entry, operation, out, flags);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
   }
 }

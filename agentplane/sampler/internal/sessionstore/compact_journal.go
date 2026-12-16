@@ -762,6 +762,12 @@ func insertRepackOutputs(ctx context.Context, tx *sql.Tx, sessionID string, outp
 }
 
 func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, budget JournalLockBudget, apply func(context.Context, *sql.Tx, uint64) error) (time.Duration, error) {
+	return s.withJournalLocks(ctx, sessionID, budget, false, apply)
+}
+
+// Reclamation checks conversation work as well as journal storage. Acquire
+// the conversation first, and charge the second lock wait to the hold budget.
+func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget JournalLockBudget, conversation bool, apply func(context.Context, *sql.Tx, uint64) error) (time.Duration, error) {
 	transactionCtx, cancel := context.WithTimeout(ctx, budget.Wait+budget.Hold)
 	defer cancel()
 	var holdTimer *time.Timer
@@ -771,6 +777,25 @@ func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, bu
 		if _, err := tx.ExecContext(transactionCtx, `SELECT set_config('lock_timeout',$1,true)`, fmt.Sprintf("%dms", budget.Wait.Milliseconds())); err != nil {
 			return err
 		}
+		startHold := func() {
+			lockStarted = time.Now()
+			holdTimer = time.AfterFunc(budget.Hold, func() {
+				holdExceeded.Store(true)
+				cancel()
+			})
+		}
+		if conversation {
+			var pending bool
+			err := tx.QueryRowContext(transactionCtx, `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation
+				WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID).Scan(&pending)
+			if err != nil {
+				return err
+			}
+			startHold()
+			if pending {
+				return ErrJournalBatchChanged
+			}
+		}
 		var cursor int64
 		err := tx.QueryRowContext(transactionCtx, `SELECT cursor FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(&cursor)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -779,11 +804,9 @@ func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, bu
 		if err != nil {
 			return err
 		}
-		lockStarted = time.Now()
-		holdTimer = time.AfterFunc(budget.Hold, func() {
-			holdExceeded.Store(true)
-			cancel()
-		})
+		if !conversation {
+			startHold()
+		}
 		return apply(transactionCtx, tx, uint64(cursor))
 	})
 	if holdTimer != nil {

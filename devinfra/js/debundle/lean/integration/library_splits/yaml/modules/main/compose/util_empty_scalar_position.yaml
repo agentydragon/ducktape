@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function emptyScalarPosition(offset, before, pos) {
+        if (before) { pos ?? (pos = before.length); STMT_LIST; }
+        return offset;
+      }
+    bindings: [emptyScalarPosition]

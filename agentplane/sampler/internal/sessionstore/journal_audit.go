@@ -35,6 +35,10 @@ type JournalAuditOptions struct {
 	MaxSessions               int
 	MaxEntriesPerSession      int
 	MaxEncodedBytesPerSession int64
+
+	// Bulk previews resume at a whole-record boundary in a new snapshot.
+	after         uint64
+	quiescentOnly bool
 }
 
 // JournalAuditSession reports a byte-exactly matched local prefix. Matches are
@@ -57,6 +61,7 @@ type JournalAuditSession struct {
 	ExactMatchedRows         int64
 	ExactMatchedBlocks       int64
 	ExactMatchedEncodedBytes int64
+	localEncodedBytesRead    int64
 	HistoryRowsRead          int64
 	HistoryEncodedBytesRead  int64
 	HistoryMissingEntries    int64
@@ -271,6 +276,10 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return JournalAuditSession{}, err
 	}
+	if o.quiescentOnly && !result.Quiescent {
+		result.Blocker = "session_busy"
+		return result, nil
+	}
 	tailThrough := header.cursor - result.RecentTailEntries
 	if result.CheckpointFound && result.Checkpoint < tailThrough {
 		result.ExportLagEntries = tailThrough - result.Checkpoint
@@ -293,6 +302,10 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pendingBody); err != nil {
 		return JournalAuditSession{}, err
 	}
+	if o.quiescentOnly && pendingBody.Valid && uint64(pendingBody.Int64) <= max(bounds.floor, o.after) {
+		result.Blocker, result.BlockedAt = "pending_http_body", uint64(pendingBody.Int64)
+		return result, nil
+	}
 	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through, legacy)
 	if err != nil {
 		return JournalAuditSession{}, err
@@ -303,7 +316,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		return result, nil
 	}
 
-	pageStart := bounds.floor + 1
+	pageStart := max(bounds.floor, o.after) + 1
 	for pageStart <= through {
 		if result.ExactMatchedEntries >= int64(o.MaxEntriesPerSession) || result.ExactMatchedEncodedBytes >= o.MaxEncodedBytesPerSession {
 			result.InspectionTruncated, result.Blocker, result.BlockedAt = true, "inspection_budget", pageStart
@@ -366,6 +379,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		if err != nil {
 			return JournalAuditSession{}, err
 		}
+		result.localEncodedBytesRead += pageBytes
 		for i := range selected {
 			payload, ok := localPayloads[selected[i].first]
 			if !ok {
@@ -549,12 +563,14 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
 	var writerNamespace, writerName, writerUID, writerIdentityUID sql.NullString
-	var source, writer, ownerName, ownerUID, sandboxNS, sandboxName, sandboxUID sql.NullString
+	var source, writer, ownerName, ownerUID, environmentName, environmentUID sql.NullString
 	var cursor int64
 	var feedState []byte
 	err := tx.QueryRowContext(ctx, `SELECT source_id,last_cursor,feed_state,writer_service_uri,execution_identity_name,execution_identity_uid,
-		sandbox_namespace,sandbox_name,sandbox_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid FROM session_history WHERE id=$1::uuid`, h.id).
-		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &sandboxNS, &sandboxName, &sandboxUID, &writerNamespace, &writerName, &writerUID, &writerIdentityUID)
+		environment_name,environment_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid
+		FROM session_history WHERE id=$1::uuid`, h.id).
+		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &environmentName, &environmentUID,
+			&writerNamespace, &writerName, &writerUID, &writerIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auditHistoryMetadata{}, "history_session_missing", nil
 	}
@@ -573,8 +589,8 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	}
 	if !source.Valid || source.String != h.sourceID || !writerMatches ||
 		!ownerName.Valid || ownerName.String != identity.GetName() || !ownerUID.Valid || ownerUID.String != identity.GetUid() ||
-		!sandboxNS.Valid || sandboxNS.String != executor.GetNamespace() || !sandboxName.Valid || sandboxName.String != executor.GetName() ||
-		!sandboxUID.Valid || sandboxUID.String != executor.GetUid() {
+		!environmentName.Valid || environmentName.String != executor.GetName() ||
+		!environmentUID.Valid || environmentUID.String != executor.GetUid() {
 		return meta, "history_binding_mismatch", nil
 	}
 	if meta.cursor < through {

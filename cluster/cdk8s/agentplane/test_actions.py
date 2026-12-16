@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
@@ -13,7 +14,7 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -95,9 +96,10 @@ def test_action_client_metadata_route_targets_mcp_edge(staging_manifests: list[d
     metadata = staging.ENV.actions.mcp_client_metadata
     assert metadata is not None
     edge = mcp_edge.http_service(staging.ENV.namespace)
-    assert route["spec"]["hostnames"] == [metadata.url.host]
+    url = urlsplit(metadata.url)
+    assert route["spec"]["hostnames"] == [url.hostname]
     rule = one(route["spec"]["rules"])
-    assert one(rule["matches"])["path"] == {"type": "Exact", "value": metadata.url.path}
+    assert one(rule["matches"])["path"] == {"type": "Exact", "value": url.path}
     backend = one(rule["backendRefs"])
     assert backend["name"] == edge.name
     assert backend["port"] == edge.port.number
@@ -445,8 +447,8 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
 def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
     assert staging.ENV.actions.orchestration_v1 is not None
     profiles = {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "broker": ExecutionProfile(mode="action_service", description="Use Action Service authority."),
+        "caller": config_pb2.ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "broker": config_pb2.ExecutionProfile(mode="action_service", description="Use Action Service authority."),
     }
     orchestration = replace(
         staging.ENV.actions.orchestration_v1,
@@ -487,8 +489,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
 
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
     profiles = dict(staging.ENV.actions.execution_profiles) | {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "service": ExecutionProfile(mode="action_service", description="Use History's service reader role."),
+        "caller": config_pb2.ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "service": config_pb2.ExecutionProfile(mode="action_service", description="Use History's service reader role."),
     }
     history_actions = {
         "get_session_summary": frozenset({"caller", "service"}),

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/ingress"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"google.golang.org/grpc"
@@ -96,7 +96,7 @@ func (r *Runtime) startSessions() error {
 }
 
 // startIngress starts Runtime's delivery worker after Session recovery.
-func (r *Runtime) startIngress(endpoint configuration.Endpoint) {
+func (r *Runtime) startIngress(endpoint *envconfig.Endpoint) {
 	ctx, cancel := context.WithCancel(context.Background())
 	worker := &ingressWorker{cancel: cancel, done: make(chan struct{})}
 	r.mu.Lock()
@@ -121,7 +121,7 @@ func (r *Runtime) startIngress(endpoint configuration.Endpoint) {
 		}
 		run := r.deps.runIngress
 		if run == nil {
-			run = func(ctx context.Context, endpoint configuration.Endpoint) error {
+			run = func(ctx context.Context, endpoint *envconfig.Endpoint) error {
 				supervisor, err := r.ingressSupervisor(endpoint, reportFailure)
 				if err != nil {
 					return err
@@ -156,17 +156,17 @@ func (r *Runtime) stopIngress(ctx context.Context) error {
 	}
 }
 
-func (r *Runtime) ingressSupervisor(endpoint configuration.Endpoint, onWorkerFailure func(error)) (*ingress.Supervisor, error) {
+func (r *Runtime) ingressSupervisor(endpoint *envconfig.Endpoint, onWorkerFailure func(error)) (*ingress.Supervisor, error) {
 	config := ingress.SupervisorConfig{
-		Target: endpoint.Target, Bearer: endpoint.Bearer, Store: r.store,
+		Target: endpoint.GetTarget(), Bearer: endpoint.GetBearer(), Store: r.store,
 		InventoryChanges: r.sessions.InventoryChangesSince, Inventory: r.ingressSources, OnWorkerFailure: onWorkerFailure,
 	}
-	if secured := endpoint.SVID; secured != nil {
-		transport, err := r.security.ClientCredentials(secured.ServerURI)
+	if secured := endpoint.GetSvid(); secured != nil {
+		transport, err := r.security.ClientCredentials(secured.GetServerUri())
 		if err != nil {
 			return nil, err
 		}
-		config.Transport, config.ProxyAddress = transport, secured.ProxyAddress
+		config.Transport, config.ProxyAddress = transport, secured.GetProxyAddress()
 	}
 	return ingress.NewSupervisor(config), nil
 }

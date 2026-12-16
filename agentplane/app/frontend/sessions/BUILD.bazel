@@ -37,6 +37,7 @@ ts_library(
     deps = [
         "//agentplane/app:app_service_pb",
         "//agentplane/proto:session_pb",
+        "//agentplane/sandboxes/runtimeconfig:catalog_pb",
     ],
 )
 
@@ -462,6 +463,7 @@ ts_library(
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/transport:stream_status",
+        "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:format_time",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:time_ago",
@@ -469,6 +471,7 @@ ts_library(
         "//agentplane/harness_host:harness_host_pb",
         "//agentplane/history_service/api/history:history_service_pb",
         "//agentplane/proto:command_pb",
+        "//agentplane/sandboxes/runtimeconfig:catalog_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//util/frontend/transcript:retained_disclosures",
     ],
@@ -999,6 +1002,7 @@ ts_library(
         "//agentplane/app:app_service_pb",
         "//agentplane/app/frontend/observability:trace_search",
         "//agentplane/app/frontend/sandboxes:client",
+        "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:time_ago",
     ],

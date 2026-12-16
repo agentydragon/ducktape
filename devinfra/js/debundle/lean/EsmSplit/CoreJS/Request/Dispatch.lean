@@ -402,15 +402,14 @@ private theorem reachFrame_arrayValues {r R cells A}
     (receiver : Val) (safe : SafeVal A receiver) :
     ReachFrame G r R cells A (SafeVal A) (arrayValues receiver : M W Val) := by
   unfold arrayValues
-  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
-  case obj source =>
-    refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
-      reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
-    intro node member
-    simp [Obj.nodes, Obj.mapValueCursor] at member
-    rcases member with rfl | rfl
-    · exact root
-    · exact safeVal_obj.1 safe
+  refine (reachFrame_arrayValuesSource receiver safe).bind fun source hs => ?_
+  refine (reachFrame_alloc _ ?_ objects).bind fun a ha =>
+    reachFrame_pure r R cells A (Val.obj a) (safeVal_obj.2 ha)
+  intro node member
+  simp [Obj.nodes, Obj.mapValueCursor] at member
+  rcases member with rfl | rfl
+  · exact root
+  · exact hs
 
 private theorem reachFrame_valueAtCursor {r R cells A} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A)
@@ -522,7 +521,7 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
 
 private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
-    {call : Call W} (framed : AsyncPrefix.ObjectFramed G r R cells A call)
+    {call : Call W} (calls : CallFramed G r R cells A call) (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     (value : Val) (safe : SafeVal A value) :
     ReachFrame G r R cells A (fun a => A (.obj a)) (awaitedPromise call value : M W Addr) := by
   unfold awaitedPromise
@@ -531,8 +530,8 @@ private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
     intro o _
     split
-    · apply (reachFrame_getNonProxyObj away promiseRoot).bind
-      intro proto _
+    · apply (reachFrame_getFrom away call calls (safeVal_obj.1 safe) _ safe _).bind
+      intro ctor _
       split
       · exact reachFrame_pure r R cells A (P := fun a => A (.obj a)) a (safeVal_obj.1 safe)
       · exact reachFrame_unknown r R cells A _ _
@@ -554,7 +553,8 @@ function's scope and promise. -/
 theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
-    (functionRoot : A (.obj functionProto)) {call : Call W} (framed : AsyncPrefix.ObjectFramed G r R cells A call)
+    (functionRoot : A (.obj functionProto)) {call : Call W} (calls : CallFramed G r R cells A call)
+    (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     {body : Env → List Stmt → M W Flow}
     (stmts : ∀ env ss, Env.Safe A env →
       ReachFrame G r R cells A (fun flow => ∀ v, flow = .ret v → SafeVal A v) (body env ss))
@@ -578,7 +578,7 @@ theorem runAsyncBody_reachFrame {r R cells A} (away : Away r R A)
       intro value hv
       simp only [awaitValue]
       refine ReachFrame.bind (P := fun _ => True) ?_ fun _ _ => reachFrame_pure r R cells A none (fun _ h => by cases h)
-      apply (reachFrame_awaitedPromise away outside promiseRoot framed value hv).bind
+      apply (reachFrame_awaitedPromise away outside promiseRoot calls framed value hv).bind
       intro awaited ha
       have handler (rejected : Bool) : ∀ node ∈ (awaitHandler rest env target promise rejected).nodes, A node := by
         intro node member
@@ -807,7 +807,8 @@ theorem reachFrame_prim {r R cells A} (away : Away r R A) (call : Call W)
   | getOwnPropertyDescriptor => exact reachFrame_getOwnPropertyDescriptor away (nativeErrorsFramed objects intrinsic) objects root _ _ (safe_arg safe 0)
   | hasOwnProperty => exact reachFrame_hasOwnProperty away (nativeErrorsFramed objects intrinsic) _ _ (safe_arg safe 0)
   | setPrototypeOf => exact reachFrame_prim_setPrototypeOf away call args safe
-  | defineProperty => exact reachFrame_prim_defineProperty away call hf root arrayRoot objects intrinsic args safe
+  | defineProperty => exact reachFrame_prim_defineProperty away call false hf root arrayRoot objects intrinsic args safe
+  | reflectDefineProperty => exact reachFrame_prim_defineProperty away call true hf root arrayRoot objects intrinsic args safe
   | defineProperties => exact reachFrame_prim_defineProperties away call hf root arrayRoot objects intrinsic args safe
 
 theorem perform_prim {r R cells A} (away : Away r R A) (call : Call W)

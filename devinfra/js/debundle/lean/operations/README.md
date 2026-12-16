@@ -1,8 +1,52 @@
 # Operation-driven debundling approach
 
-This approach starts from requests for individual transformations rather than
-from a complete placement specification and certificate. A first request could
-look like:
+Start with a JavaScript bundle and YAML describing which implementations
+belong together. The CLI resolves the selectors, plans moves and renames,
+infers imports and exports and checks whether it can publish the split.
+
+## Recover minified SemVer
+
+From the repository root, build the pinned input and give Operations a
+fresh output path:
+
+```sh
+p=devinfra/js/debundle/lean
+libs="$p/integration/library_splits"
+spec="$PWD/$libs/semver"
+bb build "//$libs:prepare_semver.min"
+input="$PWD/bazel-bin/$libs/real_bundles/semver.min.mjs"
+bb run "//$p:operations" -- \
+  --host-promise ecmascript --host-promise typeof-undefined:process \
+  --host-promise native-object-freeze --renames=on \
+  --spec-config "$spec/config.yaml" --modules-root "$spec/modules" \
+  --chunk main=semver.min.mjs "$input" "$PWD/recovered-semver"
+```
+
+This run assumes stable ECMAScript intrinsics, a native `Object.freeze`
+and a realm where `typeof process` is `"undefined"`.
+The [consumer test](../integration/library_splits/library_split_test.mjs)
+uses an isolated realm for those checks and runs a separate Node ESM smoke
+test. Run it with `bbr test "//$libs:semver_split_test"`.
+
+Look for `status: "accepted"`, `mode: "certified-startup"` and
+`guarantee: "all-outcomes"`. Open `recovered-semver/semver.min.mjs` and
+follow its imports. For example, `main/functions/valid.mjs` contains the
+renamed `requireValid` factory. Its [selector](../integration/library_splits/semver/modules/main/functions/valid.yaml)
+recognizes the call to the parser and the choice between `parsed.version`
+and `null`. It leaves surrounding statements open. The
+[config](../integration/library_splits/semver/config.yaml) orders factory
+creation, so a lazy dependency need not determine the evaluation order.
+
+For another bundle, [write selectors](../../docs/selectors.md) for a few
+related definitions first. Give the chunk its actual filename and choose
+only promises the target realm satisfies. If a selector fails, inspect the
+reported module and binding against the input before changing its pattern.
+See [authored selector ownership](#moves-from-authored-selector-ownership)
+for the supported options.
+
+## Individual operations
+
+You can also request individual transformations. For example:
 
 ```text
 move units [bundle:0:431, bundle:0:432]
@@ -21,13 +65,22 @@ By default the CLI lowers the static dependency graph, checks the synchronous la
 
 The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS startup world, which a deployment file can configure for a Window. On success, `certificateStartup` identifies the completed execution. The checkpoint includes module initialization and the FIFO drain of modeled Promise jobs, including jobs queued by resumed activations. A pending Promise with no runnable job does not imply more work. This checkpoint does not run later client calls, timers or the browser event loop.
 
-[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/MachineExchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. Other supported exchanges can use a [suspension-free prefix](Operations/SharedPrefix.lean).
+[Startup transfer](Operations/StartupTransfer.lean) checks the installed programs at the same machine bound. Ordered schedules and supported prefix exchanges can transfer the complete state including paused frames before draining. [Direct exchanges](Operations/MachineExchange.lean) allow a suspension before the reordered declarations. The universal rule swaps `let` or `const` primitive literal initializers at distinct linked cells. For a [suspension-free prefix](Operations/SharedPrefix.lean), the checker can instead replay the same exchange indices on the machine in the probe world. It proves that both schedules produce their respective linked post-states in every world and display, so equality at the probe suffices.
+
+This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
 For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
 
 For other layouts the [shared machine fragment](../EsmSplit/CoreJS/MachineShared.lean) checks both schedules up to the drain. It admits async calls that complete synchronously, but stops before a split body, pause or resume. Only completed runs can use the synchronous preservation proof. Equal pre-drain states imply the same jobs, effects and final state. A stop during the drain reports `reference.phase: "jobs"` and prevents publication.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
+
+To find a unit in a minified bundle, read `unit.source.module` and take
+`text.slice(...unit.source.range)` in JavaScript. The optional range gives
+half-open UTF-16 offsets in that original file. For `const x = 1, y = 2;`,
+the second unit points to `y = 2`. Other statements use their full span.
+Synthetic units have no range. The same lookup works for the units in
+`refusal.scheduleFailure` and the exchange inventory below.
 
 Pass `--report-exchanges` to replay the entire adjacent exchange script when the
 layout reached that check and earned a weaker guarantee. In
@@ -104,17 +157,33 @@ it does not authorize arbitrary callback batches or host responses.
 ## Standalone ECMAScript deployment
 
 Pass `--deployment deployment.json` with this complete JSON object to check
-startup in a fresh realm with writable integer typed-array globals.
+startup in a fresh realm with selected writable ECMAScript globals.
 
 ```json
 { "version": 1, "profile": "standalone-ecmascript" }
 ```
 
-Every module shares the initial bindings of `Uint8Array`, `Uint16Array`,
-`Int32Array` and `Uint32Array`. Replacing a binding changes subsequent reads.
-A saved constructor retains its identity and uses its own intrinsic semantics.
+Every module shares the realm's bindings of `Array`, `String`, `Math`,
+`Uint8Array`, `Uint16Array`, `Int32Array` and `Uint32Array`. A lexical binding
+shadows the global. Replacing a global changes subsequent reads, while a
+saved reference retains its identity. For example, reading `Math.PI` uses
+the current `Math` object. Calls still require a modeled implementation;
+resolving the global does not guarantee support for every method.
 Operations decodes the source and rereads the emitted files under this same
 profile. The default and Window deployments still use ambient observations.
+
+Initially `[].constructor === Array`. Assigning to the global leaves the
+prototype link alone. Assigning to `Array.prototype.constructor` changes what
+existing arrays inherit. The model supports reading the intrinsic's
+`isArray` and `prototype` properties. Assigning to a static method on the
+intrinsic stops startup.
+
+A string primitive reads its own UTF-16 indices and `length` first, then
+looks up inherited properties on the original realm's live `String.prototype`.
+Replacing the global `String` does not redirect those reads. Reading
+`"".constructor` stops if it still resolves to the intrinsic String constructor.
+The ambient profile can identify that constructor by a separate host handle.
+A replacement such as `String.prototype.constructor = 7` remains observable.
 
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
@@ -410,7 +479,7 @@ before publication.
 
 For a fully lowered authored placement, a `startup` object also requires a deployment replay before publication. Supply the recorded `now`, `random` (16-digit binary64 hex strings), and `arraySorts` inputs used by the graph. Supply implementation-specific number spellings separately as `numberFormatting` entries with `bits`, `radix`, and `text`. The original and candidate must consume them exactly and complete normally with matching post-drain observations. Optional fields describe the HTML root, application reads and expandos, and the observed browser behavior; they do not select ECMAScript builtins. An expando on `window` is a property of the global object, so `globalThis` and `self` see it too. It must not repeat another fixed Window observation, and no host promise may read it. The dynamic import recorder observes the requested specifier at synchronous startup; loading and evaluating the async module are outside this checkpoint.
 
-The replay is also enforced with `--placement-only --lower-all`. In that mode a checked weaker placement can earn machine completion for the given deployment; the verdict still reports its actual placement strength. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
+The replay is also enforced with `--placement-only --lower-all`. A weaker placement can complete replay in the given deployment. The preview verdict reports its actual placement strength and never includes `certificateStartup`, even when replay succeeds. The startup witness indexes the exact installed candidate. Operations checks it against a parse of the staged output before promoting that output. A failed replay leaves the output unpublished. The default `certified-startup` mode still requires `all-outcomes`.
 
 `features.topLevel` supplies the presence and identity of `top`. Use `true` when `top` is the current Window and `false` when it is a distinct Window.
 
@@ -1112,8 +1181,24 @@ are read once. The host must load every file as an ES module in both trees.
 For example, run the input and output under a Node package scope with
 `"type": "module"`. The command preserves original filenames and emits a
 module tree, so package metadata belongs to the deployment. New output
-files must end in `.mjs`. Namespace imports and re-exports from another
-module are unsupported.
+files must end in `.mjs`.
+
+Operations does not support namespace imports or `export … from` forms
+such as `export { current as level } from "./counter.mjs"`. A local export
+list can expose an imported binding under a public alias. Here `level`
+tracks changes to `current` in the provider:
+
+```js
+import { current as counterCell } from "./counter.mjs";
+export { counterCell as level };
+```
+
+If you replace a named re-export by hand, choose a local name that
+neither conflicts with a declaration nor captures an existing reference.
+Direct `eval` can also observe the new binding. Preserve the order of
+module requests and update unit ordinals in the operation log to account
+for the extra statement.
+
 For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. A statement keeps its ordinal
@@ -1375,13 +1460,48 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+Use lowercase owner paths for portability. The YAML reader lowercases ASCII
+letters in owner paths, including `import_order` and `imports`. For example,
+`Core/Base.yaml` under a module root for chunk `main` defines `core/base`.
+Use `--exclude main::core/base` on the CLI. The emitted file is
+`main/core/base.mjs`; a sibling owner `view/widget` imports it as
+`../core/base.mjs`. Two files in the same chunk cannot define both
+`Core/Base` and `core/base`, even on a case-sensitive filesystem.
+
+With `unassigned_mode: {main: {kind: catchall_file, target: rest}}`, list
+`rest` in `main`'s `import_order` when it receives units. The target defaults
+to `residual/unhandled`. It can have its own selectors or no YAML file at all.
+After resolving explicit claims, Operations assigns the remaining executable
+units to that target. Imports and export lists stay in the entry. For example,
+a reader that uses private bindings can import them from `rest` without adding
+those names to the entry's public exports.
+
+`inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
+an owner or skipping a refused move leaves its units in the original chunk.
+A catchall move faces the same location, linking and schedule checks as any
+other move.
+
+`per_atomic_group` and `coarse_atomic_groups` are accepted only when no
+executable units need routing. Operations rejects the first unclaimed unit
+even in a chunk with no selector files. It checks claims before exclusions
+or retries. Each `complete_partial_atomic_groups_for` path must name an
+authored module in that chunk.
+
+In a [binding guard](../../docs/selectors.md#syntactic-holes) such as
+`AST_CONTAINS_BINDING(value)`, Operations checks the resolved reference in
+the source chunk. Given `const a = 5` selected as `value`, `() => a` captures
+that binding. The parameter in `a => a` shadows it, so the guard fails there.
+This applies to expression and statement-list guards. Ordinary template
+identifiers still use the existing alpha-renaming rules.
+
 `Resolved.lean` converts each placement produced by the authored selector
 resolver before a move runs:
 
 - **Moves.** One move per owner, in `import_order`, from the chunk to
   `<chunk dir>/<chunk ID>/<owner>.mjs`. `--exclude CHUNK::OWNER` leaves an
-  owner's claimed units in the chunk. An owner with no claims has no units to
-  move.
+  owner's assigned units in the chunk. Operations rejects a nonempty
+  `imports:` list for an owner with no assigned units
+  because there is no output module to carry those requests.
 - **Steps.** Owners in an import cycle (a strongly connected component of
   the reads) move in one step; every other owner is a step of its own. Steps
   are ordered so that each follows the steps it reads, earlier `import_order`
@@ -1414,6 +1534,27 @@ For example, owners of units `[0, 2]` and `[1]` can keep a proven exchange
 without splitting the first owner. Explicit `imports:` or `chunk_imports:`
 prevent this retry.
 
+For example, suppose `root` installs a getter that reads `external`, and both
+registrations close over bindings initialized later in the catchall `body`.
+To run the registrations first, enter the cycle through `body`:
+
+```yaml
+unassigned_mode: { main: { kind: catchall_file, target: body } }
+import_order: { main: [helper, root, external, body] }
+chunk_imports:
+  main: [{ module: body }, { module: helper }, { module: root }, { module: external }]
+```
+
+In the [two-getter example](authored_spec_test.mjs), set each module's
+`imports:` list using `{module: name}` entries. Give `body` the order
+`external, root`; give `external` the order `helper, root, body`; and give
+`root` the order `helper, external, body`. Traversal starts at `body`, visits
+`external`, runs `helper`, then follows the side-effect import of `root`.
+The getter captures the live bindings without reading them, so `root` can
+finish before `external` and finally `body`. Dropping the side-effect import
+or reversing the visits from `body` would run `external` first. The checker
+refuses that swap because the second registration may throw.
+
 The steps form one [batch](#batches); `--sequential` checks each step as its
 own operation instead. The verdict carries the converted `moves` (chunk,
 owner, target, units, `importOrder` and `members`), so a refusal names owners:
@@ -1430,6 +1571,37 @@ owner that did not move, or repeats an entry is refused
 ([Import order](#import-order)). Any other refusal of a step whose authored
 list differs from the derived one starts with
 `<chunk>::<owner>: authored imports [...]; derived list would be [...]`.
+
+### Disambiguate a selector by its use site
+
+Suppose `main.js` contains
+`const a=x=>x+1,b=x=>x-1;const c={up:a,down:b};export{c};`
+and you want to move the function exposed as `down`.
+
+In `spec/modules/main/counter.yaml`, the match `const decrement = x => EXPR;` with
+`bindings: [decrement]` fits both functions. The CLI rejects the spec and
+reports these `selectorFailure.outcomes[0].outcome.candidates`:
+
+```json
+[
+  { "binding": "a", "body_index": 0 },
+  { "binding": "b", "body_index": 0 }
+]
+```
+
+The zero-based `body_index` points to the same statement for both candidates.
+Look for uses of `a` and `b` in the input. The property `down:b` tells you which
+function to [claim by its use site](../../docs/selectors.md#pinning-by-use-site):
+
+```yaml
+source_matches:
+  - match: "const api = { ANYTHING, down: decrement, ANYTHING };"
+    bindings: [decrement]
+```
+
+Rerun the same command and find `counter` in `moves[]`. Its `members` map is
+`{"1":{"b":"decrement"}}`: the selector claims `b` and leaves `c` in the entry.
+The key `"1"` is the source unit of `b`, the second declarator in statement 0.
 
 ### No back edges
 
@@ -1494,6 +1666,21 @@ region. Closure steps identify the capture by name or opaque capture slot
 when available. The frame check treats a captured binding as available to
 the unit, including when the capture is only used inside a deferred body.
 
+For an order refusal, find the affected statements in `namedUnits` using
+[`source.range`](#certified-startup). Follow each `candidate.module` through
+`scheduleFailure.candidateOrder` by its `firstImporter` back to the entry
+(`null`). Rows list modules on these routes in candidate evaluation order.
+Each module's `position` counts from zero in the full evaluation order.
+`requests` shows only imports between these modules, with each `index`
+counting from zero in the importer's full request list.
+
+In the [indirect cycle](lazy_cycles_test.mjs), the entry requests `result.mjs`
+before `b.mjs` and `a.mjs`. If `result.mjs` requests `a.mjs` first, the walk
+enters `a.mjs` and then `b.mjs`, so `b.mjs` runs first. Inspect the
+[import order](#import-order) of `result.mjs`. The entry's later requests
+reach modules already visited. This is the proposed schedule, and a throw
+could stop execution before those modules run.
+
 ### Static spec-gap report
 
 A moved owner may not read a binding that stays in its chunk. The resolver's
@@ -1529,16 +1716,16 @@ only if the surviving layout passes the publication checks.
 Each rename refusal in `refused` adds `category`, so reports can count them
 by kind:
 
-| `category`                            | The rename check refused because                                  |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| `opaque-name`                         | opaque code may name a function or class after the binding        |
-| `collision`                           | the readable name already names a binding or global of the module |
-| `duplicate-name`                      | another member of the same chunk claims the readable name         |
-| `inline-export`                       | an inline export publishes the binding                            |
-| `shorthand-property`                  | the binding appears in a shorthand property or pattern            |
-| `unknown-syntax`                      | syntax the frontend does not model mentions either name           |
-| `invalid-name`                        | the readable name is not a valid binding name                     |
-| `not-declared`, `module`, `unchanged` | the request does not match the current state                      |
+| `category`                            | The rename check refused because                           |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `opaque-name`                         | opaque code may name a function or class after the binding |
+| `collision`                           | the readable name could collide with a binding or global   |
+| `duplicate-name`                      | another member of the same chunk claims the readable name  |
+| `inline-export`                       | an inline export publishes the binding                     |
+| `shorthand-property`                  | the binding appears in a shorthand property or pattern     |
+| `unknown-syntax`                      | syntax the frontend does not model mentions either name    |
+| `invalid-name`                        | the readable name is not a valid binding name              |
+| `not-declared`, `module`, `unchanged` | the request does not match the current state               |
 
 A `duplicate-name` refuses every claim, never the second only, so the outcome
 does not depend on order. A chunk is one original module, with one display
@@ -1552,6 +1739,12 @@ even though the program returns the same result. For a structural selector,
 the checker compares the authored targets with the matcher's decisions and
 checks each decision against the placement table. The proof assumes the
 matcher generated the right candidates.
+
+For `claim_statement: true`, the final matched statement must be a single
+anonymous source unit, even when the pattern ends in `STMT;`. The resolver
+and the graph check both reject declaration targets. Use `bindings` to
+select declarators, or keep the declaration as context before the statement
+you want to move.
 
 [Coverage](Operations/SelectorCoverage.lean) accounts for each requested
 owner in each input chunk. An explicit exclusion may leave a group in
@@ -1788,7 +1981,12 @@ a class whose static field reads a binding.
 ## Reference run
 
 The verdict's `reference` runs the original once, in one concrete world, and
-reports where it stops (`end`: `normal`, `threw` or `stopped`). A stop names the
+reports where it stops (`end`: `normal`, `threw` or `stopped`). For a throw or
+stop in a source unit, use `text.slice(...reference.range)` on the original
+`reference.module` to see the statement or individual declarator. This
+half-open UTF-16 range is absent when no source span is available.
+
+A stop names the
 module, the unit's ordinal, its `position` in the linked schedule, and a typed
 `cause`:
 
@@ -1881,8 +2079,9 @@ Omitting compilation permission still stops a Function constructor call.
 
 For a clean realm that lacks an optional host global, use
 `--reference-absent-global NAME` (repeatable). This selects an absence
-condition for `navigator`, `window`, `document` or `process` in the reference
-run only. The verdict lists the selected names in `referenceAbsentGlobals`.
+condition for `navigator`, `window`, `document`, `process`, `global`, `self` or
+the exact property key `__core-js_shared__` in the reference run only.
+The verdict lists the selected names in `referenceAbsentGlobals`.
 Check the intended realm: a fresh Node VM context may lack `navigator`
 even when an ordinary Node ES module can read it.
 
@@ -2222,8 +2421,11 @@ refuses a binding when:
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;
-- `to` already appears in the module as a binding, a reference or a global
-  the module reads, so a reference could be captured; or
+- `to` names a module binding, import, global reference or another alias
+  in the same original module, or a nested binding in a source unit that
+  declares or uses the identity being renamed. Moving a use to another file
+  does not exempt it. An unrelated unit can have a parameter named `scale`
+  when `a` becomes `scale`; sibling scopes in a single unit still conflict; or
 - syntax the frontend does not model mentions either name.
 
 Direct `eval` refuses the module before any operation, and modules cannot use

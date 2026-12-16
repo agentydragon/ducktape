@@ -11,6 +11,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 )
 
 // testSubject is the VAPID contact the tests' settings name.
@@ -31,17 +33,18 @@ func vapidKey(t *testing.T) (pemDocument, applicationServerKey string) {
 		base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
 }
 
-func testSettings(t *testing.T) (Settings, string) {
+// testSettings are web_push settings, their private key and the key a browser subscribes with.
+func testSettings(t *testing.T) (*actionconfig.WebPush, string, string) {
 	t.Helper()
 	key, applicationServerKey := vapidKey(t)
-	return Settings{
-		PrivateKeyPEM: key, Subject: testSubject, PublicBaseURL: "https://app.test/", AllowedPushHosts: []string{"push.test"},
-	}, applicationServerKey
+	return &actionconfig.WebPush{
+		Subject: new(testSubject), PublicBaseUrl: new("https://app.test/"), AllowedPushHosts: []string{"push.test"},
+	}, key, applicationServerKey
 }
 
 func TestTheIdentityReadsAP256KeyInEitherPEMForm(t *testing.T) {
-	settings, applicationServerKey := testSettings(t)
-	block, _ := pem.Decode([]byte(settings.PrivateKeyPEM))
+	settings, key, applicationServerKey := testSettings(t)
+	block, _ := pem.Decode([]byte(key))
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
 		t.Fatal(err)
@@ -51,11 +54,10 @@ func TestTheIdentityReadsAP256KeyInEitherPEMForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	for form, document := range map[string]string{
-		"PKCS #8": settings.PrivateKeyPEM,
+		"PKCS #8": key,
 		"SEC 1":   string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: sec1})),
 	} {
-		settings.PrivateKeyPEM = document
-		identity, err := NewIdentity(settings)
+		identity, err := NewIdentity(settings, document)
 		if err != nil {
 			t.Fatalf("%s: %v", form, err)
 		}
@@ -74,7 +76,7 @@ func pemOf(t *testing.T, key any) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 }
 
-func TestSettingsWebPushCannotRunOnAreRefused(t *testing.T) {
+func TestKeysWebPushCannotRunOnAreRefused(t *testing.T) {
 	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -83,22 +85,16 @@ func TestSettingsWebPushCannotRunOnAreRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, change := range map[string]func(*Settings){
-		"no key":        func(s *Settings) { s.PrivateKeyPEM = "" },
-		"no subject":    func(s *Settings) { s.Subject = "" },
-		"no base URL":   func(s *Settings) { s.PublicBaseURL = "" },
-		"no push host":  func(s *Settings) { s.AllowedPushHosts = nil },
-		"a key not PEM": func(s *Settings) { s.PrivateKeyPEM = "test-not-a-key" },
-		"a P-384 key":   func(s *Settings) { s.PrivateKeyPEM = pemOf(t, p384) },
-		"an RSA key":    func(s *Settings) { s.PrivateKeyPEM = pemOf(t, rsaKey) },
-		"a key of bytes": func(s *Settings) {
-			s.PrivateKeyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("test")}))
-		},
+	for name, key := range map[string]string{
+		"no key":         "",
+		"a key not PEM":  "test-not-a-key",
+		"a P-384 key":    pemOf(t, p384),
+		"an RSA key":     pemOf(t, rsaKey),
+		"a key of bytes": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: []byte("test")})),
 	} {
 		t.Run(name, func(t *testing.T) {
-			settings, _ := testSettings(t)
-			change(&settings)
-			if err := settings.Validate(); err == nil {
+			settings, _, _ := testSettings(t)
+			if _, err := NewIdentity(settings, key); err == nil {
 				t.Error("accepted")
 			}
 		})
@@ -106,8 +102,8 @@ func TestSettingsWebPushCannotRunOnAreRefused(t *testing.T) {
 }
 
 func TestTheIdentitySendsOnlyToReviewedPushServices(t *testing.T) {
-	settings, _ := testSettings(t)
-	identity, err := NewIdentity(settings)
+	settings, key, _ := testSettings(t)
+	identity, err := NewIdentity(settings, key)
 	if err != nil {
 		t.Fatal(err)
 	}

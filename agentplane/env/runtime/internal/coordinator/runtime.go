@@ -13,7 +13,7 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
@@ -32,6 +32,7 @@ import (
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	cosiruntime "github.com/cosi-project/runtime/pkg/controller/runtime"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/google/uuid"
@@ -49,9 +50,11 @@ const (
 type Config struct {
 	// ControlInterceptor is an in-process control transport interceptor.
 	ControlInterceptor          grpc.UnaryServerInterceptor
-	Control                     configuration.EnvironmentRuntimeControlConfiguration
+	Control                     *envconfig.EnvironmentRuntimeControl
 	StateDir                    string
-	Launch                      configuration.SandboxLaunch
+	Launch                      *envconfig.Launch
+	HarnessStoreUID             string
+	PlatformInstructions        string
 	Supervision                 string
 	SystemdLauncher             *supervision.SystemdLauncher
 	ExecutionBackend            *backend.Config
@@ -66,7 +69,7 @@ type Config struct {
 	DebugCheckpoint             *session.DebugCheckpointConfig
 	ModelConfigTarget           *string
 	ModelConfigClient           modelconfigpb.ModelConfigServiceClient
-	HistoryIngress              configuration.Endpoint
+	HistoryIngress              *envconfig.Endpoint
 }
 
 type childExit struct {
@@ -83,7 +86,7 @@ type runtimeDeps struct {
 	stopSessions              func(context.Context) error
 	waitSessionsClosed        func(context.Context) error
 	closeSessions             func(context.Context) error
-	runIngress                func(context.Context, configuration.Endpoint) error
+	runIngress                func(context.Context, *envconfig.Endpoint) error
 }
 
 type executionHandle interface {
@@ -141,21 +144,24 @@ type Runtime struct {
 	store                  *retained.Store
 	codexAppServer         *codexappserver.Host
 	createMu               sync.Mutex
-	idleSince              *timestamppb.Timestamp
-	startupComplete        bool
-	harnessSupervisor      *supervision.Supervisor
-	executionSupervisor    *supervision.Supervisor
-	commandSupervisor      *supervision.Supervisor
-	harnessProcesses       *supervision.Host
-	sessionWorkers         sync.WaitGroup
-	sessionScripts         *scripts.Runner
-	sessionWorkerDone      chan struct{}
-	sessionWorkerErr       error
-	ingress                *ingressWorker
-	closeOnce              sync.Once
-	closeDone              chan struct{}
-	closeErr               error
-	security               *environmentruntimetransport.OpenedSecurity
+	// Taken only after waiting for Session load. A fence also holds createMu
+	// so neither a reservation nor command admission can cross the barrier.
+	deliveryMu          sync.RWMutex
+	idleSince           *timestamppb.Timestamp
+	startupComplete     bool
+	harnessSupervisor   *supervision.Supervisor
+	executionSupervisor *supervision.Supervisor
+	commandSupervisor   *supervision.Supervisor
+	harnessProcesses    *supervision.Host
+	sessionWorkers      sync.WaitGroup
+	sessionScripts      *scripts.Runner
+	sessionWorkerDone   chan struct{}
+	sessionWorkerErr    error
+	ingress             *ingressWorker
+	closeOnce           sync.Once
+	closeDone           chan struct{}
+	closeErr            error
+	security            *environmentruntimetransport.OpenedSecurity
 }
 
 func New(config Config) (*Runtime, error) {
@@ -169,10 +175,11 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if !filepath.IsAbs(config.StateDir) {
 		return nil, errors.New("environment state directory must be absolute")
 	}
-	if config.Launch.Sandbox.Namespace == "" || config.Launch.Sandbox.Name == "" || config.Launch.Sandbox.UID == "" {
+	if config.Launch.GetSandbox().GetNamespace() == "" || config.Launch.GetSandbox().GetName() == "" || config.Launch.GetSandbox().GetUid() == "" {
 		return nil, errors.New("environment Runtime requires Sandbox namespace, name and UID")
 	}
-	if err := config.Control.Security.Validate(); err != nil {
+	controlSecurity := environmentruntimetransport.SecurityFromConfig(config.Control.GetSecurity())
+	if err := controlSecurity.Validate(); err != nil {
 		return nil, fmt.Errorf("Environment Runtime control security: %w", err)
 	}
 	if config.Supervision != "pid1" && config.Supervision != "systemd" {
@@ -193,7 +200,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 	if err := retained.EnsureDirectory(config.StateDir); err != nil {
 		return nil, err
 	}
-	security, err := config.Control.Security.Open(context.Background())
+	security, err := controlSecurity.Open(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("open Environment Runtime control security: %w", err)
 	}
@@ -203,7 +210,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 			_ = security.Close()
 		}
 	}()
-	if config.Control.Security.Mode != environmentruntimetransport.Insecure {
+	if controlSecurity.Mode != environmentruntimetransport.Insecure {
 		identity, err := security.LocalIdentity(x509.ExtKeyUsageServerAuth)
 		if err != nil {
 			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
@@ -213,7 +220,7 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 			return nil, fmt.Errorf("Environment Runtime control certificate: %w", err)
 		}
 		// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-		if workload.Namespace != config.Launch.Sandbox.Namespace || workload.Name != config.Launch.Sandbox.Name {
+		if workload.Namespace != config.Launch.GetSandbox().GetNamespace() || workload.Name != config.Launch.GetSandbox().GetName() {
 			return nil, errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
 		}
 	}
@@ -226,8 +233,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		// bootstrap selection, session admission records and quiescence seal.
 		// Preserve the original path for existing and in-place migrated hosts.
 		lifecycleDir := config.StateDir
-		if config.Launch.ScopeRuntimeState {
-			id, err := uuid.Parse(config.Launch.Sandbox.UID)
+		if config.Launch.GetScopeRuntimeState() {
+			id, err := uuid.Parse(config.Launch.GetSandbox().GetUid())
 			if err != nil || id == uuid.Nil {
 				return nil, errors.New("scoped runtime state requires a Sandbox UUID")
 			}
@@ -280,8 +287,8 @@ func newRuntime(config Config, injectedState state.State, deps runtimeDeps) (*Ru
 		return nil, err
 	}
 	r.control = control.New(control.Config{
-		SandboxUID: config.Launch.Sandbox.UID, BootID: r.bootID,
-		ListenAddress: config.Control.ListenAddress, Security: security,
+		SandboxUID: config.Launch.GetSandbox().GetUid(), BootID: r.bootID,
+		ListenAddress: config.Control.GetListenAddress(), Security: security,
 		IsClosing: r.isClosing, AdoptIncarnation: r.adoptIncarnation,
 		Facts: r.facts, Changes: r.changesSince,
 		Interceptor: config.ControlInterceptor,
@@ -299,11 +306,11 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 	r.lifecycleEngine = engine
 	r.processes = supervision.NewHost(ctx, r.lifecycleState, lifecycle.Namespace, supervision.RuntimeDomain, &r.lifecycleWorkers, r.fail)
 	if r.config.Supervision == "systemd" {
-		r.supervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.Sandbox.UID, supervision.RuntimeOwner(RuntimeScopeID))
+		r.supervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner(RuntimeScopeID))
 		if err != nil {
 			return err
 		}
-		r.harnessSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.Sandbox.UID, supervision.RuntimeOwner(HarnessScopeID))
+		r.harnessSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.SystemdLauncher, r.config.StateDir, r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner(HarnessScopeID))
 		if err != nil {
 			return err
 		}
@@ -311,12 +318,12 @@ func (r *Runtime) initializeLifecycle(ctx context.Context) error {
 		r.harnessSupervisor = r.supervisor
 	}
 	if r.config.ExecutionBackend != nil && r.config.ExecutionBackend.Owner == backend.OwnerSystemd {
-		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-service"))
+		r.executionSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.Launcher, filepath.Join(r.config.StateDir, "execution"), r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner("execution-service"))
 		if err != nil {
 			return err
 		}
 		if r.config.ExecutionBackend.Placement == backend.PlacementSystemd {
-			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.Sandbox.UID, supervision.RuntimeOwner("execution-commands"))
+			r.commandSupervisor, err = r.processes.DeclareSystemdScope(ctx, r.config.ExecutionBackend.WorkloadLauncher, filepath.Join(r.config.StateDir, "commands"), r.config.Launch.GetSandbox().GetUid(), supervision.RuntimeOwner("execution-commands"))
 			if err != nil {
 				return err
 			}
@@ -503,7 +510,7 @@ func (r *Runtime) facts() (*environmentruntimestatepb.EnvironmentRuntimeFacts, e
 		}
 	}
 	if (closing || desired.Mode == lifecycle.Closing || desired.Mode == lifecycle.Quiescing) && !ready {
-		facts.QuiesceStage = environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_DRAINING
+		facts.QuiesceStage = sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING
 	}
 	if activeAdmissions > 0 && !hasAutosuspendReason(facts.AutosuspendBlockers, "Admission") {
 		facts.AutosuspendBlockers = append(facts.AutosuspendBlockers, &environmentlifecyclepb.AutosuspendBlocker{Reason: "Admission"})

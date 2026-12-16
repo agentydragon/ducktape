@@ -243,6 +243,27 @@ test("anchored literals cannot overlap and dot excludes all four UTF-16 line ter
   );
 });
 
+test("global test and exec share lastIndex and pattern support", () => {
+  check(
+    "/a+/g",
+    `const first = re.test("aba");
+     const index = re.lastIndex;
+     const second = re.exec("aba");
+     const miss = re.test("aba");
+     export const result = [first, index, second.index, miss, re.lastIndex];
+     if (!first || index !== 1 || second.index !== 2 || miss || re.lastIndex !== 0) throw "wrong cursor";`,
+    { result: [true, 1, 2, false, 0] }
+  );
+  for (const call of ["test", "exec"]) {
+    check(
+      "/^a.*?b/g",
+      `export const result = !!re.${call}("axb");`,
+      { result: true },
+      { refusal: /unsupported RegExp exec pattern/ }
+    );
+  }
+});
+
 test("the Boolean fragment declines unsupported syntax, flags and over-budget matches", () => {
   const refusal = /unsupported regular expression or input to RegExp\.test/;
   for (const pattern of [
@@ -255,7 +276,6 @@ test("the Boolean fragment declines unsupported syntax, flags and over-budget ma
     /^a.*?b/,
     /^a.*?b/i,
     /^a.*?b/s,
-    /^a.*?b/g,
   ]) {
     check(pattern.toString(), 'export const result = re.test("axb");', { result: true }, { refusal });
   }
@@ -325,4 +345,63 @@ test("a moved global replacement leaves the overlapping delimiter for the next a
   `,
     { value: "<x|x😀><|aba>ba" }
   );
+});
+
+test("a captured start is tried before a negated class, only at offset zero", () => {
+  check(
+    "/(^|[^x])b/g",
+    `
+    const strip = "box".replace(re, "$1");
+    const tags = "bbbbxbab".replace(re, "<$1:$&:$$>");
+    if (strip !== "ox" || tags !== "<:b:$><b:bb:$>bxb<a:ab:$>" || re.lastIndex !== 0) throw 1;
+    export const result = [strip, tags];
+  `,
+    { result: ["ox", "<:b:$><b:bb:$>bxb<a:ab:$>"] }
+  );
+});
+
+test("the prefix captures a single original UTF-16 unit before the literal", () => {
+  for (const [pattern, text] of [
+    [/(^|[^\\])\^/g, "^q^\\^"],
+    [/(^|[^x\-y])ab/g, "zabxab-ababyab"],
+    [/(^|[^x])b/g, "😀b\nb"],
+  ]) {
+    const expected = text.replace(pattern, "[$1]");
+    check(
+      pattern.toString(),
+      `export const value = ${JSON.stringify(text)}.replace(re, "[$1]");
+       if (value !== ${JSON.stringify(expected)}) throw 1;`,
+      { value: expected }
+    );
+  }
+});
+
+test("unsupported prefix syntax, flags, templates and dirty instances still stop", () => {
+  for (const [pattern, replacement, setup = ""] of [
+    [/(^|[^a-z])b/g, "$1"],
+    [/(^|[^x])b+/g, "$1"],
+    [/(^|[^x])/g, "$1"],
+    [/(^|[^x])b/gm, "$1"],
+    [/(^|[^x])b/g, "$10"],
+    [/(^|[^x])b/g, "$1", "re.lastIndex = 1;"],
+  ]) {
+    check(
+      pattern.toString(),
+      `${setup} export const value = "miss".replace(re, "${replacement}");`,
+      { value: "miss" },
+      { refusal: /unimplemented host function String\.prototype\.replace/ }
+    );
+  }
+});
+
+test("a prefix scan counts its input bound in UTF-16 units even on a miss", () => {
+  const limit = "😀".repeat(2048);
+  for (const text of [limit, limit + "x"]) {
+    check(
+      "/(^|[^x])b/g",
+      `export const value = ${JSON.stringify(text)}.replace(re, "$1");`,
+      { value: text },
+      text === limit ? {} : { refusal: /unimplemented host function String\.prototype\.replace/ }
+    );
+  }
 });

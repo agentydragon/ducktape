@@ -88,7 +88,7 @@ import {
 import { ThreadSyncContext, type ThreadState, type ThreadSync } from "./thread_sync";
 import { reconnected, serveEventStreams, ServedWatch, stubWatchFetch } from "../testing/watch";
 
-const COMMAND_TARGET = { sandbox: THREAD.summary.environmentName!, sandboxUid: "20000000-0000-4000-8000-000000000001" };
+const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 type ThreadView = ThreadClientModule.ThreadView;
 
@@ -351,13 +351,13 @@ afterEach(async () => {
 });
 
 it("offers a Grafana trace link from the thread menu when configured", async () => {
-  const link = menuItem(await threadMenuItems(), "Find Thread traces in Grafana");
+  const link = menuItem(await threadMenuItems(), "Thread traces Grafana");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
 });
 
 it("offers a Sandbox-scoped Langfuse link from the active Thread menu", async () => {
-  const link = menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse");
+  const link = menuItem(await threadMenuItems(), "Identity LLM traces Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   const url = new URL((link as HTMLAnchorElement).href);
   expect(url.searchParams.get("filter")).toBe(
@@ -369,14 +369,14 @@ it("offers a Sandbox-scoped Langfuse link from the active Thread menu", async ()
 
 it("keeps the Langfuse link available from a stale Sandbox snapshot", async () => {
   inventoryFresh = false;
-  expect(menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse")).toBeDefined();
+  expect(menuItem(await threadMenuItems(), "Identity LLM traces Langfuse")).toBeDefined();
 });
 
 it("hides the Sandbox Langfuse link when the snapshot lacks an Identity UID", async () => {
   const sandbox = inventorySandbox();
   sandbox.identityUid = undefined;
   sandboxes = [sandbox];
-  expect(menuItem(await threadMenuItems(), "Identity LLM traces in Langfuse")).toBeUndefined();
+  expect(menuItem(await threadMenuItems(), "Identity LLM traces Langfuse")).toBeUndefined();
 });
 
 it("keeps central Session Langfuse links filtered by Session ID", async () => {
@@ -396,7 +396,7 @@ it("keeps central Session Langfuse links filtered by Session ID", async () => {
       },
     },
   };
-  const link = menuItem(await threadMenuItems(), "Session LLM traces in Langfuse");
+  const link = menuItem(await threadMenuItems(), "Session LLM traces Langfuse");
   expect(link).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((link as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id;=;" +
@@ -406,14 +406,14 @@ it("keeps central Session Langfuse links filtered by Session ID", async () => {
 
 it("hides the Grafana trace link from the thread menu when unconfigured", async () => {
   traceSearchSettings = null;
-  expect(menuItem(await threadMenuItems(), "Find Thread traces in Grafana")).toBeUndefined();
+  expect(menuItem(await threadMenuItems(), "Thread traces Grafana")).toBeUndefined();
 });
 
 it("hides only the Langfuse link when Langfuse search is unconfigured", async () => {
   langfuseSearchSettings = null;
   const items = await threadMenuItems();
-  expect(menuItem(items, "Identity LLM traces in Langfuse")).toBeUndefined();
-  expect(menuItem(items, "Find Thread traces in Grafana")).toBeDefined();
+  expect(menuItem(items, "Identity LLM traces Langfuse")).toBeUndefined();
+  expect(menuItem(items, "Thread traces Grafana")).toBeDefined();
 });
 
 function TestLiveProviders({ children }: { children: JSX.Element }): JSX.Element {
@@ -1264,7 +1264,7 @@ it.each([
         kind: {
           case: "centralSamplerV1",
           value: {
-            executorEnvironment: { name: COMMAND_TARGET.sandbox, uid: COMMAND_TARGET.sandboxUid },
+            executorEnvironment: { name: THREAD.summary.environmentName!, uid: COMMAND_TARGET.environmentUid },
           },
         },
       },
@@ -1668,8 +1668,7 @@ it("releases verified originals from the live thread owner without recovering dr
       operation: "OPERATION_SUBMIT_INPUT",
       state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
       receiptVersion: "31",
-      sandbox: "sandbox",
-      sandboxUid: "sandbox-uid",
+      environmentUid: "sandbox-uid",
       command: toJson(CommandSchema, command),
     },
   ];

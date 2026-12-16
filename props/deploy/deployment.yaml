@@ -17,7 +17,7 @@ spec:
         app.kubernetes.io/name: props
     spec:
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       serviceAccountName: props-executor
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -28,12 +28,12 @@ spec:
               - matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: DoesNotExist
-      # Props runtime images use the ducktape-ci Forgejo tenant. Agent images
+      # Props runtime images are in the Ducktape GitLab registry. Agent images
       # live in a separate Forgejo namespace (git.allegedly.works/props/*),
       # reached through the standalone props-registry-proxy service.
       containers:
         - name: props
-          image: git.allegedly.works/ducktape-ci/props-backend:devel-20260828085445-cda562b # {"$imagepolicy": "flux-system:props-backend"}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-backend:devel-20260828085445-cda562b # {"$imagepolicy": "flux-system:props-backend"}
           imagePullPolicy: Always
           ports:
             - containerPort: 8000

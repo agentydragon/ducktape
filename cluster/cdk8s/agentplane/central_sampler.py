@@ -5,6 +5,9 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 NAME = "central-sampler"
 HEALTH_PORT = 8081
 PORT = 8083
+CONFIG_FILE_ENV = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
+# Overrides the settings file's database_url.
+DATABASE_URL_ENV = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
 
 
 def service(namespace: str) -> ServiceRef:

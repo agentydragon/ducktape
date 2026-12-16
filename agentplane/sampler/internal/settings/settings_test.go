@@ -3,8 +3,8 @@ package settings
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,441 +16,493 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
-func TestJournalPagingSettings(t *testing.T) {
-	for _, tc := range []struct {
-		overrides string
-		want      [2]int
-	}{
-		{`{}`, [2]int{16, 16}},
-		{`{"history_export_page_entries":64,"history_export_pages_per_turn":4}`, [2]int{64, 4}},
-	} {
-		s := fixtureSettings()
-		if err := json.Unmarshal([]byte(tc.overrides), &s); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Validate(); err != nil {
-			t.Fatal(err)
-		}
-		if got := [2]int{s.ExportPageEntries(), s.ExportPagesPerTurn()}; got != tc.want {
-			t.Errorf("%s: paging=%v, want %v", tc.overrides, got, tc.want)
-		}
-	}
-	for _, overrides := range []string{
-		`{"history_export_page_entries":0}`, `{"history_export_page_entries":4097}`,
-		`{"history_export_pages_per_turn":0}`,
-	} {
-		s := fixtureSettings()
-		if err := json.Unmarshal([]byte(overrides), &s); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Validate(); err == nil {
-			t.Errorf("accepted %s", overrides)
-		}
-	}
+func newSettings(mutate func(*samplerconfig.Settings)) (Settings, error) {
+	config := fixtureConfig()
+	mutate(config)
+	return New(config)
 }
 
-func TestExportCoalescingSettings(t *testing.T) {
-	for _, tc := range []struct {
-		overrides string
-		window    time.Duration
-		entries   int
-		valid     bool
-	}{
-		{`{}`, 0, 64, true},
-		{`{"history_export_coalesce_window_ms":50,"history_export_coalesce_entries":96}`, 50 * time.Millisecond, 96, true},
-		{`{"history_export_coalesce_window_ms":-1}`, 0, 0, false},
-		{`{"history_export_coalesce_window_ms":1001}`, 0, 0, false},
-		{`{"history_export_coalesce_entries":0}`, 0, 0, false},
-		{`{"history_export_coalesce_entries":4097}`, 0, 0, false},
-	} {
-		settings := fixtureSettings()
-		if err := json.Unmarshal([]byte(tc.overrides), &settings); err != nil {
-			t.Fatal(err)
-		}
-		if err := settings.Validate(); (err == nil) != tc.valid {
-			t.Fatalf("%s: validation error=%v, want valid=%v", tc.overrides, err, tc.valid)
-		}
-		if tc.valid && (settings.ExportCoalesceWindow() != tc.window || settings.ExportCoalesceEntries() != tc.entries) {
-			t.Fatalf("%s: collection window=%v entries=%d, want %v and %d", tc.overrides,
-				settings.ExportCoalesceWindow(), settings.ExportCoalesceEntries(), tc.window, tc.entries)
-		}
+// validationError asserts that err is a *ValidationError and returns its fields and rules.
+func validationError(t *testing.T, err error) (fields, rules []string) {
+	t.Helper()
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("error %v (%T), want *ValidationError", err, err)
 	}
+	return strings.Split(invalid.Field(), ","), strings.Split(invalid.Rule(), ",")
 }
 
-func TestHTTPBodyGCSettingsKeepAcknowledgementFallbackAndGateRescansOnRelease(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.HTTPBodyDeleteBatchSize(); got != settings.ExportPageEntries() {
-		t.Fatalf("default HTTP body batch=%d, want existing export page size %d", got, settings.ExportPageEntries())
-	}
-	if got := settings.HTTPBodyGCInterval(); got != 0 {
-		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
-	}
-
-	if err := json.Unmarshal([]byte(`{"http_body_gc_batch_size":64,"http_body_gc_interval_s":60}`), &settings); err != nil {
-		t.Fatal(err)
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if got := settings.HTTPBodyDeleteBatchSize(); got != 64 {
-		t.Fatalf("configured HTTP body batch=%d, want 64", got)
-	}
-	if got := settings.HTTPBodyGCInterval(); got != 0 {
-		t.Fatalf("HTTP body scan interval without release=%s, want disabled", got)
-	}
-	settings.HistoryTarget = "history"
-	keepBodies := false
-	settings.KeepHTTPBodiesAfterExport = &keepBodies
-	if got := settings.HTTPBodyGCInterval(); got != 60*time.Second {
-		t.Fatalf("HTTP body scan interval with release=%s, want 1m", got)
-	}
-	keepBodies = true
-	if got := settings.HTTPBodyGCInterval(); got != 0 {
-		t.Fatalf("HTTP body scan interval while keeping bodies=%s, want disabled", got)
-	}
-
-	encoded, err := json.Marshal(fixtureSettings())
+func routes(names ...any) *structpb.ListValue {
+	list, err := structpb.NewList(names)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
-	var serialized map[string]any
-	if err := json.Unmarshal(encoded, &serialized); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := serialized["http_body_gc_batch_size"]; ok {
-		t.Fatal("unset http_body_gc_batch_size was serialized")
-	}
-	if _, ok := serialized["http_body_gc_interval_s"]; ok {
-		t.Fatal("unset http_body_gc_interval_s was serialized")
+	return list
+}
+
+func svid(server string) *peertlsconfig.ClientTLS {
+	return &peertlsconfig.ClientTLS{
+		CaFile: proto.String("/fixture/ca.pem"), ServerUri: proto.String(server),
+		CertFile: proto.String("/fixture/svid/tls.crt"), KeyFile: proto.String("/fixture/svid/tls.key"), ClientUri: proto.String(peertls.CentralSamplerURI),
 	}
 }
 
-func TestHTTPBodyGCSettingsRejectUnboundedValues(t *testing.T) {
-	for _, raw := range []string{
-		`{"http_body_gc_batch_size":0}`,
-		`{"http_body_gc_batch_size":4097}`,
-		`{"http_body_gc_interval_s":0}`,
-		`{"http_body_gc_interval_s":86401}`,
-		`{"http_body_gc_interval_s":1.5}`,
-		`{"http_body_gc_interval_s":9223372036854775807}`,
-	} {
-		settings := fixtureSettings()
-		if err := json.Unmarshal([]byte(raw), &settings); err != nil {
-			continue
-		}
-		if err := settings.Validate(); err == nil {
-			t.Errorf("accepted %s", raw)
-		}
-	}
+func useGateway(c *samplerconfig.Settings) {
+	c.DirectExecutorTarget = nil
+	c.DirectExecutorInsecureLocaltest = nil
+	c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
+	c.GatewayTokenFile = proto.String("/fixture/gateway-token")
 }
 
-func TestEventBlockProfileDefaultsAndBounds(t *testing.T) {
-	settings := fixtureSettings()
-	profile := settings.PackingProfile()
-	if profile.TargetBytes != 64<<10 || profile.TargetEntries != 128 || profile.Level != 3 {
-		t.Fatalf("stock event block profile=%+v", profile)
-	}
-	if err := json.Unmarshal([]byte(`{"event_block_profile":{"target_bytes":32768,"level":2}}`), &settings); err != nil {
-		t.Fatal(err)
-	}
-	if p := settings.PackingProfile(); p.TargetBytes != 32768 || p.TargetEntries != 128 || p.Codec != "zstd" || p.Level != 2 {
-		t.Fatalf("partial JSON profile: %+v", p)
-	}
-	settings.EventBlockProfile.TargetBytes = 32 << 10
-	settings.EventBlockProfile.TargetEntries = 96
-	settings.EventBlockProfile.Level = 2
-	profile = settings.PackingProfile()
-	if profile.TargetBytes != 32<<10 || profile.TargetEntries != 96 || profile.Level != 2 {
-		t.Fatalf("configured event block profile=%+v", profile)
-	}
-	for _, tc := range []struct {
-		name string
-		set  func(*Settings)
-	}{
-		{"bytes", func(s *Settings) { s.EventBlockProfile.TargetBytes = (8 << 20) + 1 }},
-		{"entries", func(s *Settings) { s.EventBlockProfile.TargetEntries = 257 }},
-		{"codec", func(s *Settings) { s.EventBlockProfile.Codec = "gzip" }},
-		{"level", func(s *Settings) { s.EventBlockProfile.Level = 5 }},
+func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
+	connection := c.Connections["provider"]
+	connection.Auth = &samplerconfig.Auth{Type: proto.String(AuthTypeAgentplaneIngress)}
+	connection.Tls = svid(peertls.LLMIngressURI)
+	return connection
+}
+
+func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
+	for name, mutate := range map[string]func(*samplerconfig.Settings){
+		"fixture": func(*samplerconfig.Settings) {},
+		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTokenFile = nil
+			c.GatewayTls = svid(peertls.SessionDispatcherURI)
+			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
+			c.HistoryTls = svid(peertls.HistoryIngressURI)
+		},
+		"Gateway through the Environments Runtime proxy": func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTokenFile = nil
+			c.GatewayTls = svid(peertls.SandboxControllerURI)
+		},
+		"Gateway bearer with server-only TLS": func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTls = &peertlsconfig.ClientTLS{CaFile: proto.String("/fixture/ca.pem"), ServerUri: proto.String(peertls.SessionDispatcherURI)}
+		},
+		"History bearer": func(c *samplerconfig.Settings) {
+			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
+			c.HistoryTokenFile = proto.String("/fixture/history-token")
+		},
+		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
+		"ingress with a bearer token": func(c *samplerconfig.Settings) {
+			c.Connections["provider"].Auth.Type = proto.String(AuthTypeAgentplaneIngress)
+		},
+		"Anthropic route": func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
+		"chat route":      func(c *samplerconfig.Settings) { c.Models["chat"] = chatModel() },
+		"admin callers with a CA": func(c *samplerconfig.Settings) {
+			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
+			c.AdminServiceCallers = []string{peertls.ActionsURI}
+			c.ServiceCallers = []string{peertls.AppURI}
+		},
+		"Actions over files": func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{
+				CertFile: proto.String("/fixture/svid/cert.pem"), KeyFile: proto.String("/fixture/svid/key.pem"), CaFile: proto.String("/fixture/svid/bundle.pem"),
+			}}
+		},
+		"Actions over the Workload API": func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock")}}
+		},
+		"context group of one API shape": func(c *samplerconfig.Settings) {
+			other := responsesModel()
+			other.ProviderModel = proto.String("other-model")
+			c.Models["other"] = other
+			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": routes("test-model", "other")}
+		},
+		"automatic compaction on lite Responses": func(c *samplerconfig.Settings) { c.Models["test-model"].AutoCompactTokens = proto.Int32(250) },
+		"bounds": func(c *samplerconfig.Settings) {
+			c.ProviderBatchEvents, c.ProviderReadBufferBytes = proto.Int32(4096), proto.Int32(1048576)
+			c.HttpBodyGcBatchSize, c.HttpBodyGcIntervalS = proto.Int32(4096), proto.Int32(86400)
+			c.ProviderAttemptBudget = proto.Int32(16)
+			c.ShutdownDrainSeconds = proto.Int32(40)
+		},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			invalid := fixtureSettings()
-			tc.set(&invalid)
-			if err := invalid.Validate(); err == nil {
-				t.Fatalf("accepted invalid event block %s", tc.name)
+		t.Run(name, func(t *testing.T) {
+			if _, err := newSettings(mutate); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
 }
 
-func TestSettingsPlatformGuidanceAcceptsOldConfigurationAndRejectsEmptyGuide(t *testing.T) {
-	encoded, err := json.Marshal(fixtureSettings())
-	if err != nil {
-		t.Fatal(err)
-	}
-	configured, empty, whitespace := "Fixture configured guide.", "", " \n\t"
+func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		guide   *string
-		invalid bool
+		name   string
+		mutate func(*samplerconfig.Settings)
+		field  string // "" for message-level rules
+		rule   string
 	}{
-		{name: "omitted"},
-		{name: "configured", guide: &configured},
-		{name: "empty", guide: &empty, invalid: true},
-		{name: "whitespace", guide: &whitespace, invalid: true},
+		{"missing namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = nil }, "environment_namespace", "required"},
+		{"invalid namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String("Upper") }, "environment_namespace", "string.pattern"},
+		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
+		{"missing database", func(c *samplerconfig.Settings) { c.DatabaseUrl = nil }, "database_url", "required"},
+		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
+		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
+		{"missing TLS listener", func(c *samplerconfig.Settings) { c.ListenTls = nil }, "listen_tls", "required"},
+		{"relative listener certificate", func(c *samplerconfig.Settings) { c.ListenTls.CertFile = proto.String("relative.pem") }, "listen_tls.cert_file", "string.prefix"},
+		{"unknown admin caller", func(c *samplerconfig.Settings) {
+			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
+			c.AdminServiceCallers = []string{"not-a-service"}
+		}, "admin_service_callers", "string.pattern"},
+		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
+		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
+		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
+		{"short lease", func(c *samplerconfig.Settings) { c.LeaseSeconds = proto.Int32(30) }, "lease_seconds", "int32.gt"},
+		{"gateway placeholder", func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTarget = proto.String("runner-gateway.{namespace}.svc:8080")
+		}, "gateway_target", "string.pattern"},
+		{"zero turn timeout", func(c *samplerconfig.Settings) { c.TurnTimeoutSeconds = proto.Int32(0) }, "turn_timeout_seconds", "int32.gt"},
+		{"zero reconnect timeout", func(c *samplerconfig.Settings) { c.ExecutorReconnectTimeoutSeconds = proto.Int32(0) }, "executor_reconnect_timeout_seconds", "int32.gt"},
+		{"negative retry window", func(c *samplerconfig.Settings) { c.ProviderRetryWindowSeconds = proto.Int32(-1) }, "provider_retry_window_seconds", "int32.gte"},
+		{"attempt budget", func(c *samplerconfig.Settings) { c.ProviderAttemptBudget = proto.Int32(17) }, "provider_attempt_budget", "int32.gte_lte"},
+		{"batch events", func(c *samplerconfig.Settings) { c.ProviderBatchEvents = proto.Int32(4097) }, "provider_batch_events", "int32.gte_lte"},
+		{"read buffer", func(c *samplerconfig.Settings) { c.ProviderReadBufferBytes = proto.Int32(15) }, "provider_read_buffer_bytes", "int32.gte_lte"},
+		{"HTTP body batch", func(c *samplerconfig.Settings) { c.HttpBodyGcBatchSize = proto.Int32(4097) }, "http_body_gc_batch_size", "int32.gte_lte"},
+		{"HTTP body interval", func(c *samplerconfig.Settings) { c.HttpBodyGcIntervalS = proto.Int32(0) }, "http_body_gc_interval_s", "int32.gte_lte"},
+		{"export page", func(c *samplerconfig.Settings) { c.HistoryExportPageEntries = proto.Int32(0) }, "history_export_page_entries", "int32.gte_lte"},
+		{"coalesce window", func(c *samplerconfig.Settings) { c.HistoryExportCoalesceWindowMs = proto.Int32(1001) }, "history_export_coalesce_window_ms", "int32.gte_lte"},
+		{"event block level", func(c *samplerconfig.Settings) {
+			c.EventBlockProfile = &historyconfig.EventBlockProfile{Level: proto.Int32(5)}
+		}, "event_block_profile.level", "int32.gte_lte"},
+		{"event block codec", func(c *samplerconfig.Settings) {
+			c.EventBlockProfile = &historyconfig.EventBlockProfile{Codec: proto.String("gzip")}
+		}, "event_block_profile.codec", "string.in"},
+		{"model header timeout", func(c *samplerconfig.Settings) { c.Models["test-model"].ResponseHeaderTimeoutSeconds = proto.Int32(0) }, "models.response_header_timeout_seconds", "int32.gt"},
+		{"unsupported api", func(c *samplerconfig.Settings) { c.Models["test-model"].Api = proto.String("unknown") }, "models.api", "string.in"},
+		{"unsupported dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.Dialect = proto.String("unknown") }, "models.responses.dialect", "string.in"},
+		{"unsupported exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecEncoding = proto.String("yaml") }, "models.exec_encoding", "string.in"},
+		{"no efforts", func(c *samplerconfig.Settings) { c.Models["test-model"].ReasoningEfforts = nil }, "models.reasoning_efforts", "repeated.min_items"},
+		{"missing provider model", func(c *samplerconfig.Settings) { c.Models["test-model"].ProviderModel = nil }, "models.provider_model", "required"},
+		{"unsupported auth", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth.Type = proto.String("basic") }, "connections.auth.type", "string.in"},
+		{"missing base URL", func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = nil }, "connections.base_url", "required"},
+		{"prompt cache TTL", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.PromptCache.Ttl = proto.String("30m")
+		}, "models.anthropic_messages.prompt_cache.ttl", "string.in"},
+		{"block binding mode", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.Thinking.BlockBinding.PrefixMismatchBehavior = proto.String("ignore")
+		}, "models.anthropic_messages.thinking.block_binding.prefix_mismatch_behavior", "string.in"},
+		{"negative recent turns", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(-1)
+		}, "models.anthropic_messages.compaction.keep_recent_turns", "int32.gte"},
+		{"Actions without TLS", func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081")}
+		}, "actions.tls", "required"},
+		{"Actions without target", func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String(""), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock")}}
+		}, "actions.target", "string.pattern"},
+		{"Actions with an incomplete certificate source", func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{}}
+		}, "", "tls.one_source"},
+
+		{"shared listener", func(c *samplerconfig.Settings) { c.ListenTls.Listen = proto.String(":8081") }, "", "settings.listeners"},
+		{"callers without client CA", func(c *samplerconfig.Settings) { c.AdminServiceCallers = []string{peertls.ActionsURI} }, "", "settings.service_callers_client_ca"},
+		{"unknown model connection", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("missing") }, "", "settings.model_connection"},
+		{"incompatible connection auth", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("anthropic") }, "", "settings.model_auth"},
+		{"omit capture while keeping bodies", func(c *samplerconfig.Settings) { c.OmitHttpBodyCapture = proto.Bool(true) }, "", "settings.omit_http_body_capture"},
+		{"History token without target", func(c *samplerconfig.Settings) { c.HistoryTokenFile = proto.String("/fixture/history-token") }, "", "settings.history_target"},
+		{"History target without caller", func(c *samplerconfig.Settings) { c.HistoryTarget = proto.String("history.fixture.invalid:8080") }, "", "settings.history_caller"},
+		{"History mixed credentials", func(c *samplerconfig.Settings) {
+			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
+			c.HistoryTls = svid(peertls.HistoryIngressURI)
+			c.HistoryTokenFile = proto.String("/fixture/history-token")
+		}, "", "settings.history_caller"},
+		{"History wrong server", func(c *samplerconfig.Settings) {
+			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
+			c.HistoryTls = svid(peertls.GatewayURI)
+		}, "", "settings.history_server"},
+		{"Gateway token without target", func(c *samplerconfig.Settings) { c.GatewayTokenFile = proto.String("/fixture/gateway-token") }, "", "settings.gateway_target"},
+		{"Gateway wrong caller", func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTokenFile = nil
+			c.GatewayTls = svid(peertls.SessionDispatcherURI)
+			c.GatewayTls.ClientUri = proto.String(peertls.AppURI)
+		}, "", "settings.gateway_caller"},
+		{"Gateway wrong server", func(c *samplerconfig.Settings) {
+			useGateway(c)
+			c.GatewayTls = &peertlsconfig.ClientTLS{CaFile: proto.String("/fixture/ca.pem"), ServerUri: proto.String(peertls.GatewayURI)}
+		}, "", "settings.gateway_server"},
+		{"two executor transports", func(c *samplerconfig.Settings) {
+			c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
+			c.GatewayTokenFile = proto.String("/fixture/gateway-token")
+		}, "", "settings.execution_target"},
+		{"direct target without localtest mode", func(c *samplerconfig.Settings) { c.DirectExecutorInsecureLocaltest = nil }, "", "settings.direct_executor_insecure_localtest"},
+		{"initial backoff above maximum", func(c *samplerconfig.Settings) { c.ProviderRetryInitialBackoffSeconds = proto.Int32(31) }, "", "settings.provider_retry_backoff"},
+		{"drain leaves no cleanup", func(c *samplerconfig.Settings) { c.ShutdownDrainSeconds = proto.Int32(41) }, "", "settings.shutdown_cleanup"},
+
+		{"TLS on plain HTTP", func(c *samplerconfig.Settings) {
+			ingressConnection(c).BaseUrl = proto.String("http://model.invalid")
+		}, "", "connection.tls_https"},
+		{"duplicate credentials", func(c *samplerconfig.Settings) {
+			c.Connections["provider"].Auth.CredentialFile = proto.String("/fixture/token")
+		}, "", "connection.credential"},
+		{"missing credential", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth.Credential = nil }, "", "connection.credential"},
+		{"SVID on bearer auth", func(c *samplerconfig.Settings) {
+			c.Connections["provider"].Tls = svid(peertls.LLMIngressURI)
+		}, "", "connection.service_svid"},
+		{"ingress wrong server", func(c *samplerconfig.Settings) {
+			ingressConnection(c).Tls.ServerUri = proto.String(peertls.HistoryIngressURI)
+		}, "", "connection.ingress_server"},
+		{"ingress without caller", func(c *samplerconfig.Settings) { ingressConnection(c).Tls = nil }, "", "connection.ingress_caller"},
+		{"ingress mixed credentials", func(c *samplerconfig.Settings) {
+			ingressConnection(c).Auth.Credential = proto.String("test-token")
+		}, "", "connection.ingress_caller"},
+		{"ingress wrong caller", func(c *samplerconfig.Settings) {
+			ingressConnection(c).Tls.ClientUri = proto.String(peertls.AppURI)
+		}, "", "connection.ingress_caller"},
+
+		{"chat compaction on Responses", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ChatCompaction = chatModel().ChatCompaction
+		}, "", "model.chat_compaction_api"},
+		{"chat sampling on Responses", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ChatSampling = chatModel().ChatSampling
+		}, "", "model.chat_sampling_api"},
+		{"Responses without dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses = nil }, "", "model.responses_api"},
+		{"Anthropic without settings", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages = nil
+		}, "", "model.anthropic_messages_api"},
+		{"chat with freeform exec", func(c *samplerconfig.Settings) {
+			c.Models["chat"] = chatModel()
+			c.Models["chat"].ExecEncoding = proto.String("freeform")
+		}, "", "model.json_exec_encoding"},
+		{"Anthropic default effort", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].ReasoningEfforts = []string{""}
+		}, "", "model.anthropic_reasoning_efforts"},
+		{"automatic compaction on standard Responses", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.Dialect = proto.String("standard")
+			c.Models["test-model"].AutoCompactTokens = proto.Int32(250)
+		}, "", "model.auto_compact_tokens"},
+		{"thinking budget at the output limit", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(4096)}
+		}, "", "anthropic_messages.thinking_budget"},
+		{"block binding without adaptive thinking", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.Thinking.Type = proto.String("disabled")
+		}, "", "anthropic_messages.block_binding"},
+		{"per-message effort without adaptive thinking", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.PerMessageEffort = proto.Bool(true)
+			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("disabled")}
+		}, "", "anthropic_messages.per_message_effort"},
+		{"enabled thinking without budget", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled")}
+		}, "", "anthropic_thinking.budget_tokens"},
+		{"empty chat sampling", func(c *samplerconfig.Settings) {
+			c.Models["chat"] = chatModel()
+			c.Models["chat"].ChatSampling = &samplerconfig.ChatSampling{}
+		}, "", "chat_sampling.parameter"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(encoded, &fields); err != nil {
-				t.Fatal(err)
+			_, err := newSettings(tc.mutate)
+			fields, rules := validationError(t, err)
+			if !slices.Contains(rules, tc.rule) {
+				t.Fatalf("rules %v, want %s", rules, tc.rule)
 			}
-			delete(fields, "platform_instructions")
-			if tc.guide != nil {
-				encodedGuide, err := json.Marshal(*tc.guide)
-				if err != nil {
-					t.Fatal(err)
-				}
-				fields["platform_instructions"] = encodedGuide
-			}
-			wire, err := json.Marshal(fields)
-			if err != nil {
-				t.Fatal(err)
-			}
-			settings, err := DecodeSettings(strings.NewReader(string(wire)))
-			if tc.invalid {
-				if err == nil {
-					t.Fatal("accepted an explicitly empty platform guide")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tc.guide == nil {
-				if settings.PlatformInstructions != nil {
-					t.Fatal("old configuration unexpectedly enabled platform guidance")
-				}
-			} else if settings.PlatformInstructions == nil || *settings.PlatformInstructions != *tc.guide {
-				t.Fatal("configuration did not retain the supplied platform guide")
+			if tc.field != "" && !slices.Contains(fields, tc.field) {
+				t.Fatalf("fields %v, want %s", fields, tc.field)
 			}
 		})
 	}
 }
 
-func TestRequiredTLSListenerUsesASeparateAddressAndAbsoluteFiles(t *testing.T) {
-	settings := fixtureSettings()
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("valid TLS listener rejected: %v", err)
+func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
+	baseURL := func(url string) func(*samplerconfig.Settings) {
+		return func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = proto.String(url) }
 	}
-	settings.ListenTLS.Listen = settings.HealthListenAddress()
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted TLS and health listeners on the same address")
+	header := func(name, value string) func(*samplerconfig.Settings) {
+		return func(c *samplerconfig.Settings) { c.Models["test-model"].ExtraHeaders = map[string]string{name: value} }
 	}
-	settings.ListenTLS.Listen = ":8083"
-	settings.ListenTLS.CertFile = "relative.pem"
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted a relative TLS certificate path")
+	directTarget := func(target string) func(*samplerconfig.Settings) {
+		return func(c *samplerconfig.Settings) { c.DirectExecutorTarget = proto.String(target) }
 	}
-}
-
-func TestAdminServiceCallersAreValidatedAndSeparate(t *testing.T) {
-	settings := fixtureSettings()
-	settings.ListenTLS.ClientCAFile = "/fixture/ca.crt"
-	settings.AdminServiceCallers = []string{peertls.ActionsURI}
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("valid admin_service_callers rejected: %v", err)
-	}
-	settings.AdminServiceCallers = []string{"not-a-service"}
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted an invalid admin service caller")
-	}
-	settings = fixtureSettings()
-	settings.AdminServiceCallers = []string{peertls.ActionsURI}
-	settings.ListenTLS.ClientCAFile = ""
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted admin service callers without TLS client authentication")
-	}
-}
-
-func TestHealthListenerDefaultsSeparatelyAndPlaintextListenerIsUnknown(t *testing.T) {
-	settings := fixtureSettings()
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("required TLS listener rejected: %v", err)
-	}
-	if got := settings.HealthListenAddress(); got != ":8081" {
-		t.Fatalf("health listener address=%q, want :8081", got)
-	}
-
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := fields["listen"]; ok {
-		t.Fatal("removed plaintext listener was serialized")
-	}
-	decoded, err := DecodeSettings(strings.NewReader(string(encoded)))
-	if err != nil {
-		t.Fatalf("decode settings without a plaintext listener: %v", err)
-	}
-	if decoded.ListenTLS == nil || decoded.HealthListenAddress() != ":8081" {
-		t.Fatalf("decoded listeners = (%+v, %q), want TLS RPC and :8081 health listener", decoded.ListenTLS, decoded.HealthListenAddress())
-	}
-	if _, err := DecodeSettings(strings.NewReader(`{"listen":"127.0.0.1:8080"}`)); err == nil {
-		t.Fatal("accepted the removed plaintext listener setting")
-	}
-
-	healthListen := settings.ListenTLS.Listen
-	settings.HealthListen = &healthListen
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted TLS and health listeners on the same address")
-	}
-	healthListen = ""
-	settings.HealthListen = &healthListen
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted an empty explicit health listener address")
-	}
-	settings.HealthListen = nil
-	settings.ListenTLS = nil
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted settings without the required TLS listener")
-	}
-}
-
-func TestShutdownDrainTimeoutIsBoundedAndConfigurable(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.ShutdownDrainTimeout(); got != 40*time.Second {
-		t.Fatalf("default shutdown drain timeout=%s, want 40s", got)
-	}
-	configured := 12
-	settings.ShutdownDrainSeconds = &configured
-	if got := settings.ShutdownDrainTimeout(); got != 12*time.Second {
-		t.Fatalf("configured shutdown drain timeout=%s, want 12s", got)
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	for _, invalid := range []int{0, -1, 41} {
-		settings.ShutdownDrainSeconds = &invalid
-		if err := settings.Validate(); err == nil {
-			t.Fatalf("accepted invalid shutdown_drain_seconds=%d", invalid)
+	groups := func(members map[string]*structpb.ListValue) func(*samplerconfig.Settings) {
+		return func(c *samplerconfig.Settings) {
+			c.Models["chat"] = chatModel()
+			c.ContextCompatibilityGroups = members
 		}
 	}
-	settings.ShutdownDrainSeconds = nil
-	if got := settings.ShutdownBudgetTimeout(); got != 55*time.Second {
-		t.Fatalf("default shutdown budget=%s, want 55s", got)
+	type check struct {
+		mutate func(*samplerconfig.Settings)
+		field  string
+	}
+	cases := map[string]check{
+		"base URL with credentials":    {baseURL("https://user:password@model.invalid"), "connections.*.base_url"},
+		"base URL with query":          {baseURL("https://model.invalid/?token=secret"), "connections.*.base_url"},
+		"base URL with fragment":       {baseURL("https://model.invalid/#fragment"), "connections.*.base_url"},
+		"base URL with another scheme": {baseURL("ftp://model.invalid"), "connections.*.base_url"},
+		"base URL with port zero":      {baseURL("https://model.invalid:0"), "connections.*.base_url"},
+		"header value padded":          {header("option", " padded"), "extra_headers"},
+		"header value empty":           {header("option", ""), "extra_headers"},
+		"header value with CRLF":       {header("option", "a\r\nb: c"), "extra_headers"},
+		"direct target hostname":       {directTarget("localhost:4501"), "direct_executor_target"},
+		"direct target remote":         {directTarget("192.0.2.1:4501"), "direct_executor_target"},
+		"direct target named port":     {directTarget("127.0.0.1:grpc"), "direct_executor_target"},
+		"chat replacement without summary": {func(c *samplerconfig.Settings) {
+			c.Models["chat"] = chatModel()
+			c.Models["chat"].ChatCompaction.Replacement.Template = proto.String("Earlier context elided.")
+		}, "models.*.chat_compaction"},
+		"chat prompt with unknown field": {func(c *samplerconfig.Settings) {
+			c.Models["chat"] = chatModel()
+			c.Models["chat"].ChatCompaction.SummaryPromptTemplate = proto.String("{{.Unknown}}")
+		}, "models.*.chat_compaction"},
+		"Actions socket with a query": {func(c *samplerconfig.Settings) {
+			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{WorkloadApiSocket: proto.String("unix:///fixture/api.sock?x=1")}}
+		}, "actions.tls"},
+		"group with unknown route": {groups(map[string]*structpb.ListValue{"a": routes("unknown")}), "context_compatibility_groups"},
+		"group repeats a route":    {groups(map[string]*structpb.ListValue{"a": routes("test-model", "test-model")}), "context_compatibility_groups"},
+		"route in two groups":      {groups(map[string]*structpb.ListValue{"a": routes("test-model"), "b": routes("test-model")}), "context_compatibility_groups"},
+		"group mixes APIs":         {groups(map[string]*structpb.ListValue{"a": routes("test-model", "chat")}), "context_compatibility_groups"},
+		"group lists a non-string": {groups(map[string]*structpb.ListValue{"a": routes(1.0)}), "context_compatibility_groups"},
+		"group name untrimmed":     {groups(map[string]*structpb.ListValue{" a": routes("test-model")}), "context_compatibility_groups"},
+		"group mixes Responses dialects": {func(c *samplerconfig.Settings) {
+			standard := responsesModel()
+			standard.Responses.Dialect = proto.String("standard")
+			c.Models["standard"] = standard
+			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("test-model", "standard")}
+		}, "context_compatibility_groups"},
+		"provider lease overflows time.Duration": {func(c *samplerconfig.Settings) {
+			c.ProviderResponseHeaderTimeoutSeconds = proto.Int32(math.MaxInt32)
+			c.ProviderIdleTimeoutSeconds = proto.Int32(math.MaxInt32)
+			c.RpcTimeoutSeconds = proto.Int32(math.MaxInt32)
+		}, "provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds"},
+		"route header budget overflows time.Duration": {func(c *samplerconfig.Settings) {
+			c.Models["test-model"].ResponseHeaderTimeoutSeconds = proto.Int32(math.MaxInt32)
+			c.ProviderIdleTimeoutSeconds = proto.Int32(math.MaxInt32)
+			c.DatabaseOperationTimeoutSeconds = proto.Int32(math.MaxInt32)
+		}, "provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds"},
+	}
+	for _, name := range []string{
+		"authorization", "Authorization", "x-api-key", "cookie", "agentplane-delegation-bin", "x-agentplane-session-id",
+		"x-litellm-spend-logs-metadata", "x-forwarded-for", "baggage", "connection", "content-length", "anthropic-beta",
+		"x-codex-beta-features", "x-openai-internal-codex-responses-lite", "bad name",
+	} {
+		cases["reserved or malformed header "+name] = check{header(name, "fixture-value"), "extra_headers"}
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := newSettings(tc.mutate)
+			var invalid *ValidationError
+			if !errors.As(err, &invalid) || invalid.Field() != tc.field {
+				t.Fatalf("error %v, want a %s validation error", err, tc.field)
+			}
+		})
+	}
+	if _, err := newSettings(header("x-codex-exclude", "tools,usage.attribution")); err != nil {
+		t.Fatalf("public provider header rejected: %v", err)
 	}
 }
 
-func TestEffectJournalTimeoutDefaultAndValidation(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.EffectJournalTimeout(); got != 5*time.Second {
-		t.Fatalf("default effect journal timeout = %s, want 5s", got)
+func TestValidationErrorDoesNotNameValues(t *testing.T) {
+	_, err := newSettings(func(c *samplerconfig.Settings) {
+		c.Connections["provider"].Auth.CredentialFile = proto.String("/fixture/secret-path")
+	})
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("error %v, want *ValidationError", err)
 	}
-	configured := 30
-	settings.EffectJournalTimeoutSeconds = &configured
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
+	if strings.Contains(invalid.Field()+invalid.Rule(), "secret-path") {
+		t.Fatalf("diagnostic %q/%q carries a configured value", invalid.Field(), invalid.Rule())
 	}
-	if got := settings.EffectJournalTimeout(); got != 30*time.Second {
-		t.Fatalf("configured effect journal timeout = %s, want 30s", got)
-	}
-	for _, invalid := range []int{0, -1} {
-		settings.EffectJournalTimeoutSeconds = &invalid
-		if err := settings.Validate(); err == nil {
-			t.Fatalf("accepted effect_journal_timeout_seconds = %d", invalid)
+}
+
+func TestDurationDefaultsAndOverrides(t *testing.T) {
+	accessors := func(s Settings) []time.Duration {
+		return []time.Duration{
+			s.RPCTimeout(), s.Lease(), s.SetupTimeout(), s.EffectJournalTimeout(), s.DatabaseOperationTimeout(),
+			s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout(), s.CodeModeObservationTimeout(),
+			s.ExecutorInitializeTimeout(), s.ExecutorReconnectTimeout(), s.ProviderResponseHeaderTimeout(nil), s.ProviderIdleTimeout(),
+			s.ProviderProgressLeaseCoalescing(), s.ProviderRetryInitialBackoff(), s.ProviderRetryMaxBackoff(),
+			s.ShutdownDrainTimeout(), s.ShutdownBudgetTimeout(), s.ExportCoalesceWindow(),
 		}
 	}
+	defaults := []time.Duration{
+		10 * time.Second, time.Minute, time.Hour, 5 * time.Second, 10 * time.Second,
+		5 * time.Second, 15 * time.Second, 30 * time.Second, 300 * time.Second,
+		30 * time.Second, 120 * time.Second, 120 * time.Second, 600 * time.Second,
+		30 * time.Second, time.Second, 30 * time.Second,
+		40 * time.Second, 55 * time.Second, 0,
+	}
+	if got := accessors(fixtureSettings()); !slices.Equal(got, defaults) {
+		t.Fatalf("defaults %v, want %v", got, defaults)
+	}
+	configured := fixtureSettings()
+	c := configured.Settings
+	c.RpcTimeoutSeconds, c.LeaseSeconds, c.SetupTimeoutSeconds, c.EffectJournalTimeoutSeconds = proto.Int32(11), proto.Int32(61), proto.Int32(12), proto.Int32(13)
+	c.DatabaseOperationTimeoutSeconds, c.ExecutorCleanupTimeoutSeconds, c.InterruptCleanupTimeoutSeconds = proto.Int32(14), proto.Int32(15), proto.Int32(16)
+	c.HistoryExportTimeoutSeconds, c.CodeModeObservationTimeoutSeconds, c.ExecutorInitializeTimeoutSeconds = proto.Int32(17), proto.Int32(18), proto.Int32(19)
+	c.ExecutorReconnectTimeoutSeconds, c.ProviderResponseHeaderTimeoutSeconds, c.ProviderIdleTimeoutSeconds = proto.Int32(20), proto.Int32(21), proto.Int32(22)
+	c.ProviderProgressLeaseCoalescingSeconds, c.ProviderRetryInitialBackoffSeconds, c.ProviderRetryMaxBackoffSeconds = proto.Int32(23), proto.Int32(2), proto.Int32(24)
+	c.ShutdownDrainSeconds, c.ShutdownBudgetSeconds, c.HistoryExportCoalesceWindowMs = proto.Int32(25), proto.Int32(40), proto.Int32(50)
+	want := []time.Duration{
+		11 * time.Second, 61 * time.Second, 12 * time.Second, 13 * time.Second, 14 * time.Second,
+		15 * time.Second, 16 * time.Second, 17 * time.Second, 18 * time.Second,
+		19 * time.Second, 20 * time.Second, 21 * time.Second, 22 * time.Second,
+		23 * time.Second, 2 * time.Second, 24 * time.Second,
+		25 * time.Second, 40 * time.Second, 50 * time.Millisecond,
+	}
+	if got := accessors(configured); !slices.Equal(got, want) {
+		t.Fatalf("configured %v, want %v", got, want)
+	}
 }
 
-func TestOperationTimeoutsDefaultAndValidation(t *testing.T) {
+func TestProviderLeasesCoverPhasesAndTheLongerDatabaseSlack(t *testing.T) {
 	s := fixtureSettings()
-	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{10 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second}) {
-		t.Fatalf("default timeouts = %v", got)
+	route := s.Models["test-model"]
+	if got, want := s.ProviderAttemptLease(route), 750*time.Second; got != want {
+		t.Fatalf("attempt lease %s, want header + idle + three RPC intervals %s", got, want)
 	}
-	if err := json.Unmarshal([]byte(`{"database_operation_timeout_seconds":40,"executor_cleanup_timeout_seconds":6,"interrupt_cleanup_timeout_seconds":20,"history_export_timeout_seconds":25}`), &s); err != nil {
-		t.Fatal(err)
+	if got, want := s.ProviderProgressLease(), 620*time.Second; got != want {
+		t.Fatalf("progress lease %s, want idle + two RPC intervals %s", got, want)
 	}
-	if err := s.Validate(); err != nil {
-		t.Fatal(err)
+	s.DatabaseOperationTimeoutSeconds = proto.Int32(40)
+	route.ResponseHeaderTimeoutSeconds = proto.Int32(360)
+	if got, want := s.ProviderAttemptLease(route), 1080*time.Second; got != want {
+		t.Fatalf("route attempt lease %s, want route header + idle + three database intervals %s", got, want)
 	}
-	if got := []time.Duration{s.DatabaseOperationTimeout(), s.ExecutorCleanupTimeout(), s.InterruptCleanupTimeout(), s.HistoryExportTimeout()}; !slices.Equal(got, []time.Duration{40 * time.Second, 6 * time.Second, 20 * time.Second, 25 * time.Second}) {
-		t.Fatalf("configured timeouts = %v", got)
+	if got, want := s.ProviderAttemptLease(responsesModel()), 840*time.Second; got != want {
+		t.Fatalf("other route attempt lease %s, want %s", got, want)
 	}
-	if got, want := s.ProviderAttemptLease(ModelConfig{}), 840*time.Second; got != want {
-		t.Fatalf("provider attempt lease = %s, want database headroom %s", got, want)
-	}
-	for _, field := range []string{"database_operation_timeout_seconds", "executor_cleanup_timeout_seconds", "interrupt_cleanup_timeout_seconds", "history_export_timeout_seconds"} {
-		invalid := fixtureSettings()
-		if err := json.Unmarshal([]byte(`{"`+field+`":0}`), &invalid); err != nil {
-			t.Fatal(err)
+}
+
+func TestProviderRetryWindowPrefersTheUnifiedSetting(t *testing.T) {
+	for _, tc := range []struct {
+		unified, legacy *int32
+		want            time.Duration
+	}{
+		{nil, nil, 10 * time.Minute},
+		{nil, proto.Int32(90), 90 * time.Second},
+		{proto.Int32(75), proto.Int32(90), 75 * time.Second},
+		{proto.Int32(0), nil, 0},
+	} {
+		s := fixtureSettings()
+		s.ProviderRetryWindowSeconds, s.ProviderCapacityRetryWindowSeconds = tc.unified, tc.legacy
+		if got := s.ProviderRetryWindow(); got != tc.want {
+			t.Errorf("unified=%v legacy=%v: window %s, want %s", tc.unified, tc.legacy, got, tc.want)
 		}
-		if err := invalid.Validate(); err == nil {
-			t.Errorf("accepted zero %s", field)
-		}
 	}
 }
 
-func TestProviderLeasesCoverConfiguredPhasesAndDatabaseSlack(t *testing.T) {
-	settings := fixtureSettings()
-	if got, want := settings.ProviderAttemptLease(ModelConfig{}), 750*time.Second; got != want {
-		t.Fatalf("initial provider attempt lease=%s, want header + idle + three RPC intervals %s", got, want)
-	}
-	if got, want := settings.ProviderProgressLease(), 620*time.Second; got != want {
-		t.Fatalf("provider progress lease=%s, want idle + two RPC intervals %s", got, want)
-	}
-}
-
-func TestSettingsRejectProviderPhaseLeaseOverflow(t *testing.T) {
-	settings := fixtureSettings()
-	halfMax := int(maxExecutorInitializeTimeoutSeconds / 2)
-	settings.ProviderResponseHeaderTimeoutSeconds = &halfMax
-	settings.ProviderIdleTimeoutSeconds = &halfMax
-	if err := settings.Validate(); err == nil || !strings.Contains(err.Error(), "three RPC or database slack intervals") {
-		t.Fatalf("provider lease overflow validation error=%v", err)
-	}
-}
-
-func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
-	settings := fixtureSettings()
-	if settings.ProviderProgressLeaseCoalescing() != 30*time.Second ||
-		settings.ProviderRetryWindow() != 10*time.Minute || settings.ProviderRetryInitialBackoff() != time.Second ||
-		settings.ProviderRetryMaxBackoff() != 30*time.Second || settings.ProviderAttemptLimit() != 3 {
-		t.Fatal("provider timing defaults changed")
-	}
-	settings.ProviderProgressLeaseCoalescingSeconds = new(19)
-	settings.ProviderRetryInitialBackoffSeconds = new(2)
-	settings.ProviderRetryMaxBackoffSeconds = new(7)
-	settings.ProviderAttemptBudget = new(5)
-	settings.ProviderCapacityRetryWindowSeconds = new(90)
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	configured, err := DecodeSettings(strings.NewReader(string(encoded)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configured.ProviderProgressLeaseCoalescing() != 19*time.Second ||
-		configured.ProviderRetryWindow() != 90*time.Second || configured.ProviderRetryInitialBackoff() != 2*time.Second ||
-		configured.ProviderRetryMaxBackoff() != 7*time.Second || configured.ProviderAttemptLimit() != 5 {
-		t.Fatal("configured provider timing did not round-trip")
-	}
-	if configured.ProviderRetryWindow() != 90*time.Second {
-		t.Fatal("legacy retry window was not used as a rollout fallback")
-	}
-	configured.ProviderRetryWindowSeconds = new(75)
-	if configured.ProviderRetryWindow() != 75*time.Second {
-		t.Fatal("unified retry window did not override legacy setting")
+func TestProviderRetryBackoffDoublesUpToTheCap(t *testing.T) {
+	s := fixtureSettings()
+	s.ProviderRetryInitialBackoffSeconds, s.ProviderRetryMaxBackoffSeconds, s.ProviderAttemptBudget = proto.Int32(2), proto.Int32(7), proto.Int32(5)
+	if s.ProviderAttemptLimit() != 5 {
+		t.Fatalf("attempt limit %d", s.ProviderAttemptLimit())
 	}
 	for _, tc := range []struct {
 		attempt int
@@ -463,947 +515,167 @@ func TestProviderTimingDefaultsAndConfiguredValues(t *testing.T) {
 		{1, 24 * time.Second, 7 * time.Second},
 		{3, 0, 7 * time.Second},
 	} {
-		if got := configured.ProviderRetryBackoff(tc.attempt, tc.hint); got != tc.want {
-			t.Fatalf("retry delay after attempt %d and hint %s=%s, want %s", tc.attempt, tc.hint, got, tc.want)
+		if got := s.ProviderRetryBackoff(tc.attempt, tc.hint); got != tc.want {
+			t.Errorf("attempt %d hint %s: delay %s, want %s", tc.attempt, tc.hint, got, tc.want)
 		}
+	}
+	s.ProviderRetryInitialBackoffSeconds, s.ProviderRetryMaxBackoffSeconds = proto.Int32(math.MaxInt32/2+1), proto.Int32(math.MaxInt32)
+	if got, want := s.ProviderRetryBackoff(16, 0), time.Duration(math.MaxInt32)*time.Second; got != want {
+		t.Fatalf("large delay %s, want the cap %s", got, want)
 	}
 }
 
-func TestProviderTimingValidationAndOverflow(t *testing.T) {
-	maxSeconds := int(maxExecutorInitializeTimeoutSeconds)
+func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 	for _, tc := range []struct {
-		field  string
-		mutate func(*Settings)
+		name    string
+		profile *historyconfig.EventBlockProfile
+		bytes   int
+		entries int
+		level   int
 	}{
-		{"provider_progress_lease_coalescing_seconds", func(s *Settings) { s.ProviderProgressLeaseCoalescingSeconds = new(0) }},
-		{"provider_progress_lease_coalescing_seconds", func(s *Settings) { s.ProviderProgressLeaseCoalescingSeconds = &maxSeconds }},
-		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(-1) }},
-		{"provider_retry_max_backoff_seconds", func(s *Settings) { s.ProviderRetryMaxBackoffSeconds = new(maxSeconds + 1) }},
-		{"provider_retry_initial_backoff_seconds", func(s *Settings) { s.ProviderRetryInitialBackoffSeconds = new(31) }},
-		{"provider_capacity_retry_window_seconds", func(s *Settings) { s.ProviderCapacityRetryWindowSeconds = new(-1) }},
-		{"provider_retry_window_seconds", func(s *Settings) { s.ProviderRetryWindowSeconds = new(-1) }},
-		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(0) }},
-		{"provider_attempt_budget", func(s *Settings) { s.ProviderAttemptBudget = new(MaxProviderAttemptBudget + 1) }},
+		{"unset", nil, 64 << 10, 128, 3},
+		{"partial", &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(32 << 10), Level: proto.Int32(2)}, 32 << 10, 128, 2},
+		{"explicit entries", &historyconfig.EventBlockProfile{TargetEntries: proto.Int32(96)}, 64 << 10, 96, 3},
 	} {
-		settings := fixtureSettings()
-		tc.mutate(&settings)
-		var invalid *ValidationError
-		if err := settings.Validate(); !errors.As(err, &invalid) || !strings.Contains(invalid.Field(), tc.field) {
-			t.Fatalf("provider timing validation error for %s=%v", tc.field, err)
-		}
-	}
-	settings := fixtureSettings()
-	settings.ProviderRetryInitialBackoffSeconds = new(maxSeconds/2 + 1)
-	settings.ProviderRetryMaxBackoffSeconds = &maxSeconds
-	settings.ProviderAttemptBudget = new(MaxProviderAttemptBudget)
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := settings.ProviderRetryBackoff(MaxProviderAttemptBudget, 0), time.Duration(maxSeconds)*time.Second; got != want {
-		t.Fatalf("retry cap with large delay=%s, want %s", got, want)
-	}
-}
-
-func TestExecutorInitializeTimeoutDefaultsIndependentlyAndCanBeConfigured(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.ExecutorInitializeTimeout(); got != 30*time.Second {
-		t.Fatalf("default executor initialization timeout=%s, want 30s", got)
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeSettings(strings.NewReader(string(encoded)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := decoded.ExecutorInitializeTimeout(); got != 30*time.Second {
-		t.Fatalf("omitted executor initialization timeout=%s, want 30s", got)
-	}
-
-	configured := 120
-	settings.ExecutorInitializeTimeoutSeconds = &configured
-	if got := settings.ExecutorInitializeTimeout(); got != 120*time.Second {
-		t.Fatalf("configured executor initialization timeout=%s, want 120s", got)
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-
-	maximum := int(maxExecutorInitializeTimeoutSeconds)
-	settings.ExecutorInitializeTimeoutSeconds = &maximum
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("rejected maximum representable timeout: %v", err)
-	}
-	if got := settings.ExecutorInitializeTimeout(); got <= 0 {
-		t.Fatalf("maximum representable timeout overflowed: %s", got)
-	}
-
-	for _, invalid := range []int{0, -1, maximum + 1} {
-		settings.ExecutorInitializeTimeoutSeconds = &invalid
-		if err := settings.Validate(); err == nil {
-			t.Fatalf("accepted invalid executor_initialize_timeout_seconds=%d", invalid)
-		}
-	}
-}
-
-func TestExecutorReconnectTimeoutDefaultsIndependentlyAndCanBeConfigured(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.ExecutorReconnectTimeout(); got != 120*time.Second {
-		t.Fatalf("default executor reconnect timeout=%s, want 120s", got)
-	}
-	configured := 180
-	settings.ExecutorReconnectTimeoutSeconds = &configured
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if got := settings.ExecutorReconnectTimeout(); got != 180*time.Second {
-		t.Fatalf("configured executor reconnect timeout=%s, want 180s", got)
-	}
-	configured = 0
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted a zero executor reconnect timeout")
-	}
-}
-
-func TestProviderTimeoutsDefaultIndependentlyAndValidateConfiguredValues(t *testing.T) {
-	settings := fixtureSettings()
-	if got := settings.ProviderResponseHeaderTimeout(ModelConfig{}); got != 120*time.Second {
-		t.Fatalf("default provider response-header timeout=%s, want 120s", got)
-	}
-	if got := settings.ProviderIdleTimeout(); got != 600*time.Second {
-		t.Fatalf("default provider semantic-idle timeout=%s, want 600s", got)
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-
-	header, idle := 45, 180
-	settings.ProviderResponseHeaderTimeoutSeconds = &header
-	settings.ProviderIdleTimeoutSeconds = &idle
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if settings.ProviderResponseHeaderTimeout(ModelConfig{}) != 45*time.Second || settings.ProviderIdleTimeout() != 180*time.Second {
-		t.Fatal("configured provider phase budgets were not applied independently")
-	}
-
-	for name, configure := range map[string]func(*Settings, *int){
-		"provider_response_header_timeout_seconds": func(s *Settings, seconds *int) { s.ProviderResponseHeaderTimeoutSeconds = seconds },
-		"provider_idle_timeout_seconds":            func(s *Settings, seconds *int) { s.ProviderIdleTimeoutSeconds = seconds },
-	} {
-		t.Run(name, func(t *testing.T) {
-			for _, invalid := range []int{0, -1, int(maxExecutorInitializeTimeoutSeconds) + 1} {
-				copy := fixtureSettings()
-				value := invalid
-				configure(&copy, &value)
-				if err := copy.Validate(); err == nil {
-					t.Fatalf("accepted %s=%d", name, invalid)
-				}
-			}
-		})
-	}
-}
-
-func TestModelResponseHeaderBudgetControlsAttemptLease(t *testing.T) {
-	settings := fixtureSettings()
-	global := 45
-	settings.ProviderResponseHeaderTimeoutSeconds = &global
-	extended := 360
-	selected := settings.Models["test-model"]
-	selected.ResponseHeaderTimeoutSeconds = &extended
-	settings.Models["test-model"] = selected
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if got := settings.ProviderResponseHeaderTimeout(selected); got != 360*time.Second {
-		t.Fatalf("model header budget=%s", got)
-	}
-	if got := settings.ProviderAttemptLease(selected); got != 990*time.Second {
-		t.Fatalf("model attempt lease=%s", got)
-	}
-	if got := settings.ProviderResponseHeaderTimeout(ModelConfig{}); got != 45*time.Second {
-		t.Fatalf("other route header budget=%s", got)
-	}
-	if got := settings.ProviderAttemptLease(ModelConfig{}); got != 675*time.Second {
-		t.Fatalf("other route attempt lease=%s", got)
-	}
-	zero := 0
-	selected.ResponseHeaderTimeoutSeconds = &zero
-	settings.Models["test-model"] = selected
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted zero model header budget")
-	}
-	nearMax := int(maxExecutorInitializeTimeoutSeconds)
-	selected.ResponseHeaderTimeoutSeconds = &nearMax
-	settings.Models["test-model"] = selected
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted model budget that overflows attempt lease")
-	}
-}
-
-func TestTurnTimeoutIsOptionalAndValidatesConfiguredValues(t *testing.T) {
-	settings := fixtureSettings()
-	if settings.TurnTimeoutSeconds != nil {
-		t.Fatal("turn timeout should be absent by default")
-	}
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := fields["turn_timeout_seconds"]; ok {
-		t.Fatal("omitted turn timeout was serialized")
-	}
-
-	configured := 120
-	settings.TurnTimeoutSeconds = &configured
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	encoded, err = json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeSettings(strings.NewReader(string(encoded)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded.TurnTimeoutSeconds == nil || *decoded.TurnTimeoutSeconds != configured {
-		t.Fatalf("configured turn timeout did not round-trip: %#v", decoded.TurnTimeoutSeconds)
-	}
-
-	maximum := int(maxExecutorInitializeTimeoutSeconds)
-	settings.TurnTimeoutSeconds = &maximum
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("rejected maximum duration-safe turn timeout: %v", err)
-	}
-	for _, invalid := range []int{0, -1, maximum + 1} {
-		settings.TurnTimeoutSeconds = &invalid
-		if err := settings.Validate(); err == nil {
-			t.Fatalf("accepted turn_timeout_seconds=%d", invalid)
-		}
-	}
-}
-
-func TestInvalidTurnTimeoutHasSafeFieldDiagnostic(t *testing.T) {
-	settings := fixtureSettings()
-	invalid := 0
-	settings.TurnTimeoutSeconds = &invalid
-	err := settings.Validate()
-	if err == nil {
-		t.Fatal("accepted invalid turn_timeout_seconds")
-	}
-	var diagnostic *ValidationError
-	if !errors.As(err, &diagnostic) {
-		t.Fatalf("validation error type=%T, want *ValidationError", err)
-	}
-	if diagnostic.Field() != "turn_timeout_seconds" || diagnostic.Rule() != "must be positive and fit in time.Duration" {
-		t.Fatalf("diagnostic=%+v", diagnostic)
-	}
-	if !strings.Contains(err.Error(), "turn_timeout_seconds") {
-		t.Fatalf("caller-facing error lost setting context: %v", err)
-	}
-}
-
-func TestValidationDiagnosticRetainsCallerErrorContext(t *testing.T) {
-	settings := fixtureSettings()
-	model := settings.Models["test-model"]
-	model.Connection = "missing-connection"
-	settings.Models["test-model"] = model
-	err := settings.Validate()
-	if err == nil {
-		t.Fatal("accepted a model with an unknown connection")
-	}
-	if !strings.Contains(err.Error(), "model test-model references unknown connection missing-connection") {
-		t.Fatalf("caller-facing error lost model/connection context: %v", err)
-	}
-	var diagnostic *ValidationError
-	if !errors.As(err, &diagnostic) || diagnostic.Field() != "models.*.connection" {
-		t.Fatalf("safe field diagnostic=%v", diagnostic)
-	}
-}
-
-func TestSettingsRequireExplicitSupportedModelConfiguration(t *testing.T) {
-	for name, config := range map[string]ModelConfig{
-		"missing connection":           {ProviderModel: "test-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-		"missing provider model":       {Connection: "provider", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-		"missing api":                  {Connection: "provider", ProviderModel: "test-model", Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-		"unsupported api":              {Connection: "provider", ProviderModel: "test-model", API: "unknown", ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{"high"}},
-		"missing responses config":     {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleResponses, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-		"unsupported responses mode":   {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: "unknown"}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-		"missing exec encoding":        {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite}, ReasoningEfforts: []string{"high"}},
-		"unsupported exec encoding":    {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleResponses, Responses: responses.Config{Dialect: responses.DialectLite}, ExecEncoding: "yaml", ReasoningEfforts: []string{"high"}},
-		"anthropic needs config":       {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleAnthropicMessages, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{"high"}},
-		"anthropic requires json exec": {Connection: "provider", ProviderModel: "test-model", API: protocol.APIStyleAnthropicMessages, AnthropicMessages: &anthropic.Config{MaxTokens: 4096}, ExecEncoding: protocol.ExecEncodingFreeform, ReasoningEfforts: []string{"high"}},
-	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			s := fixtureSettings()
-			s.Models["test-model"] = config
-			if err := s.Validate(); err == nil {
-				t.Fatalf("accepted model configuration %+v", config)
+			s.EventBlockProfile = tc.profile
+			p := s.PackingProfile()
+			if p.TargetBytes != tc.bytes || p.TargetEntries != tc.entries || p.Level != tc.level || p.Codec != "zstd" {
+				t.Fatalf("profile %+v", p)
+			}
+			if err := p.Validate(); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
 }
 
-func TestAutomaticCompactionThresholdBelongsToTheModel(t *testing.T) {
-	s := fixtureSettings()
-	model := s.Models["test-model"]
-	model.Responses.Dialect = responses.DialectLite
-	model.AutoCompactTokens = new(100)
-	s.Models["alias"] = model
-	model.AutoCompactTokens = new(250)
-	s.Models["test-model"] = model
-	wire, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	decoded, err := DecodeSettings(strings.NewReader(string(wire)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]int{"test-model": 250, "alias": 100} {
-		if got := decoded.Models[name].AutoCompactTokens; got == nil || *got != want {
-			t.Fatalf("model %s compaction threshold = %v, want %d", name, got, want)
-		}
-	}
-	if !model.Compatible(s.Models["alias"], false) {
-		t.Fatal("compaction threshold should not affect provider continuation compatibility")
-	}
-	model.Responses.Dialect = responses.DialectStandard
-	if err := model.Validate(); err == nil {
-		t.Fatal("accepted an automatic threshold for standard Responses")
-	}
-}
-
-func TestAnthropicSettingsResolveNamedConnectionAndEnforceControls(t *testing.T) {
-	s := fixtureSettings()
-	connection := s.Connections["provider"]
-	connection.Auth.Type = AuthTypeAnthropicAPIKey
-	s.Connections["provider"] = connection
-	s.Models["test-model"] = ModelConfig{
-		Connection:       "provider",
-		ProviderModel:    "claude-test",
-		API:              protocol.APIStyleAnthropicMessages,
-		ExecEncoding:     protocol.ExecEncodingJSON,
-		ReasoningEfforts: []string{"high"},
-		AnthropicMessages: &anthropic.Config{
-			MaxTokens: 4096,
-			Thinking: &anthropic.ThinkingConfig{
-				Type:         "adaptive",
-				BlockBinding: &anthropic.BlockBindingConfig{PrefixMismatchBehavior: "drop_block"},
-			},
-			PromptCache: &anthropic.PromptCacheConfig{TTL: "1h"},
-			Compaction:  &anthropic.CompactionConfig{MaxTokens: 12000, KeepRecentTurns: 1},
-		},
-	}
-	if err := s.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	resolved, err := s.Connection("test-model")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if resolved.BaseURL != "https://model.invalid" || resolved.Auth.Type != AuthTypeAnthropicAPIKey {
-		t.Fatalf("resolved connection=%+v", resolved)
-	}
-	encoded, err := json.Marshal(s.Models["test-model"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(encoded), `"responses"`) || !strings.Contains(string(encoded), `"block_binding":{"prefix_mismatch_behavior":"drop_block"}`) {
-		t.Fatalf("unexpected Anthropic model JSON: %s", encoded)
-	}
-
-	for name, edit := range map[string]func(*ModelConfig){
-		"responses dialect is API-specific": func(config *ModelConfig) {
-			config.Responses = responses.Config{Dialect: responses.DialectLite}
-		},
-		"positive token limit": func(config *ModelConfig) { config.AnthropicMessages.MaxTokens = 0 },
-		"enabled thinking requires a budget": func(config *ModelConfig) {
-			config.AnthropicMessages.Thinking = &anthropic.ThinkingConfig{Type: "enabled"}
-		},
-		"enabled thinking budget is below the output limit": func(config *ModelConfig) {
-			budget := config.AnthropicMessages.MaxTokens
-			config.AnthropicMessages.Thinking = &anthropic.ThinkingConfig{Type: "enabled", BudgetTokens: &budget}
-		},
-		"block binding mode is closed": func(config *ModelConfig) {
-			config.AnthropicMessages.Thinking.BlockBinding.PrefixMismatchBehavior = "ignore"
-		},
-		"block binding requires adaptive thinking": func(config *ModelConfig) {
-			config.AnthropicMessages.Thinking.Type = "disabled"
-		},
-		"prompt cache TTL is closed": func(config *ModelConfig) {
-			config.AnthropicMessages.PromptCache = &anthropic.PromptCacheConfig{TTL: "30m"}
-		},
-		"recent turns cannot be negative": func(config *ModelConfig) {
-			config.AnthropicMessages.Compaction.KeepRecentTurns = -1
-		},
-		"per-message effort needs adaptive thinking": func(config *ModelConfig) {
-			config.AnthropicMessages.PerMessageEffort = true
-			config.AnthropicMessages.Thinking.Type = "disabled"
-			config.AnthropicMessages.Thinking.BlockBinding = nil
-		},
-		"Anthropic efforts are explicit levels": func(config *ModelConfig) {
-			config.ReasoningEfforts = []string{""}
-		},
+func TestHTTPBodyPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		target     *string
+		keep, omit *bool
+		skip       bool
+		release    string
+		gcInterval time.Duration
+	}{
+		{name: "keeps local bodies by default", gcInterval: 0},
+		{name: "keeps local bodies with History", target: proto.String("history")},
+		{name: "no export and no local copy skips capture", keep: proto.Bool(false), skip: true},
+		{name: "release to History captures until acknowledged", target: proto.String("history"), keep: proto.Bool(false), release: "history", gcInterval: time.Minute},
+		{name: "both services opt out", target: proto.String("history"), keep: proto.Bool(false), omit: proto.Bool(true), skip: true, release: "history", gcInterval: time.Minute},
 	} {
-		t.Run(name, func(t *testing.T) {
-			invalid := s.Models["test-model"]
-			invalid.AnthropicMessages = copyAnthropicMessages(s.Models["test-model"].AnthropicMessages)
-			edit(&invalid)
-			if err := invalid.Validate(); err == nil {
-				t.Fatal("accepted invalid Anthropic model configuration")
-			}
-		})
-	}
-}
-
-func copyAnthropicMessages(config *anthropic.Config) *anthropic.Config {
-	copy := *config
-	if config.Thinking != nil {
-		thinking := *config.Thinking
-		if thinking.BlockBinding != nil {
-			blockBinding := *thinking.BlockBinding
-			thinking.BlockBinding = &blockBinding
-		}
-		copy.Thinking = &thinking
-	}
-	if config.PromptCache != nil {
-		promptCache := *config.PromptCache
-		copy.PromptCache = &promptCache
-	}
-	if config.Compaction != nil {
-		compaction := *config.Compaction
-		copy.Compaction = &compaction
-	}
-	return &copy
-}
-
-func TestModelConfigCompatibilityTracksContinuationSemantics(t *testing.T) {
-	responsesModel := fixtureSettings().Models["test-model"]
-	if !responsesModel.Compatible(responsesModel, false) {
-		t.Fatal("identical Responses routes should be compatible")
-	}
-	incompatibleResponses := responsesModel
-	incompatibleResponses.Responses.Dialect = responses.DialectStandard
-	if responsesModel.Compatible(incompatibleResponses, false) {
-		t.Fatal("different Responses dialects should not be compatible")
-	}
-	incompatibleResponses = responsesModel
-	incompatibleResponses.Connection = "other-provider"
-	if responsesModel.Compatible(incompatibleResponses, false) {
-		t.Fatal("different provider connections should not be compatible")
-	}
-	changedProviderModel := responsesModel
-	changedProviderModel.ProviderModel = "other-model"
-	if responsesModel.Compatible(changedProviderModel, false) {
-		t.Fatal("matching Responses wire semantics do not establish cross-model continuation compatibility")
-	}
-
-	anthropic := ModelConfig{
-		Connection: "anthropic", ProviderModel: "claude-test", API: protocol.APIStyleAnthropicMessages, ExecEncoding: protocol.ExecEncodingJSON,
-		AnthropicMessages: &anthropic.Config{MaxTokens: 4096, Thinking: &anthropic.ThinkingConfig{Type: "adaptive"}},
-	}
-	if !anthropic.Compatible(anthropic, false) {
-		t.Fatal("identical Anthropic configurations should be compatible")
-	}
-	incompatibleAnthropic := anthropic
-	incompatibleAnthropic.AnthropicMessages = copyAnthropicMessages(anthropic.AnthropicMessages)
-	incompatibleAnthropic.AnthropicMessages.Thinking.Type = "disabled"
-	if anthropic.Compatible(incompatibleAnthropic, true) {
-		t.Fatal("different Anthropic thinking modes should not be compatible")
-	}
-	incompatibleAnthropic = anthropic
-	incompatibleAnthropic.ProviderModel = "claude-other"
-	if anthropic.Compatible(incompatibleAnthropic, false) {
-		t.Fatal("Anthropic routes bound to different provider models should not be compatible")
-	}
-	incompatibleAnthropic = anthropic
-	incompatibleAnthropic.Connection = "other-anthropic"
-	if anthropic.Compatible(incompatibleAnthropic, false) {
-		t.Fatal("Anthropic routes on different connections should not be compatible")
-	}
-}
-
-func TestContextCompatibilityGroupRequiresOneAPIShape(t *testing.T) {
-	s := fixtureSettings()
-	source := s.Models["test-model"]
-	s.ContextCompatibilityGroups = map[string][]string{"fixture": {"test-model", "target"}}
-	target := source
-	target.ProviderModel = "other"
-	s.Models["test-model"], s.Models["target"] = source, target
-	if err := s.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	if !source.Compatible(target, true) {
-		t.Fatal("same-shape Responses routes should support group replay")
-	}
-	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions} {
-		target.API = api
-		target.Responses = responses.Config{Dialect: responses.DialectStandard}
-		if api == protocol.APIStyleChatCompletions {
-			target.Responses = responses.Config{}
-			target.ExecEncoding = protocol.ExecEncodingJSON
-		}
-		s.Models["target"] = target
-		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "mixes API shapes") {
-			t.Fatalf("mixed group with %s: got %v", api, err)
-		}
-	}
-}
-
-func TestContextGroupMembership(t *testing.T) {
-	s := fixtureSettings()
-	s.ContextCompatibilityGroups = map[string][]string{"a": {"left", "right"}, "b": {"other"}}
-	if !slices.Equal(s.ContextCompatibleRoutes("right"), []string{"left", "right"}) || len(s.ContextCompatibleRoutes("absent")) != 0 {
-		t.Fatal("expected only routes listed together to share a group")
-	}
-	for _, groups := range []map[string][]string{
-		{"a": {"unknown"}},
-		{"a": {"test-model", "test-model"}},
-		{"a": {"test-model"}, "b": {"test-model"}},
-	} {
-		s.ContextCompatibilityGroups = groups
-		if err := s.Validate(); err == nil {
-			t.Errorf("accepted invalid membership %v", groups)
-		}
-	}
-}
-
-func TestChatSamplingValidation(t *testing.T) {
-	topP, topK := 0.95, 20
-	config := ModelConfig{
-		Connection: "tabby", ProviderModel: "qwen", API: protocol.APIStyleChatCompletions,
-		ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{"medium"},
-		ChatSampling: &chatcompletions.SamplingConfig{TopP: &topP, TopK: &topK},
-	}
-	if err := config.Validate(); err != nil {
-		t.Fatalf("valid chat sampling config: %v", err)
-	}
-
-	invalid := config
-	invalid.ChatSampling = &chatcompletions.SamplingConfig{}
-	if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "at least one sampling parameter") {
-		t.Fatalf("empty sampling config error = %v", err)
-	}
-	invalid = config
-	invalid.API = protocol.APIStyleResponses
-	invalid.Responses = responses.Config{Dialect: responses.DialectStandard}
-	if err := invalid.Validate(); err == nil || !strings.Contains(err.Error(), "requires the chat_completions API") {
-		t.Fatalf("sampling API mismatch error = %v", err)
-	}
-}
-
-func TestContextCompatibilityGroup(t *testing.T) {
-	old := ModelConfig{API: protocol.APIStyleChatCompletions, Connection: "tabby", ProviderModel: "old", ExecEncoding: protocol.ExecEncodingJSON}
-	next := old
-	next.ProviderModel = "new"
-	if !old.Compatible(next, true) || !next.Compatible(old, true) {
-		t.Fatal("group members should be compatible in both directions")
-	}
-	for name, change := range map[string]func(*ModelConfig){
-		"different connection": func(c *ModelConfig) { c.Connection = "other" },
-		"different encoding":   func(c *ModelConfig) { c.ExecEncoding = protocol.ExecEncodingFreeform },
-		"different API":        func(c *ModelConfig) { c.API = protocol.APIStyleResponses },
-	} {
-		target := next
-		change(&target)
-		if old.Compatible(target, true) {
-			t.Errorf("allowed switch: %s", name)
-		}
-	}
-	if old.Compatible(next, false) {
-		t.Error("ungrouped routes must still require the same provider model")
-	}
-}
-
-func TestHTTPBodyRetention(t *testing.T) {
-	s := fixtureSettings()
-	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
-		t.Fatal("default must keep local HTTP bodies")
-	}
-	s.OmitHTTPBodyCapture = true
-	if err := s.Validate(); err == nil {
-		t.Fatal("accepted omission while keeping a local copy")
-	}
-	s.OmitHTTPBodyCapture = false
-	keep := false
-	s.KeepHTTPBodiesAfterExport = &keep
-	if !s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "" {
-		t.Fatal("no export and no local copy must disable capture")
-	}
-	s.HistoryTarget = "history"
-	if s.SkipHTTPBodyCapture() || s.HTTPBodyReleaseTarget() != "history" {
-		t.Fatal("release requires capture until acknowledgement")
-	}
-	s.OmitHTTPBodyCapture = true
-	if !s.SkipHTTPBodyCapture() {
-		t.Fatal("both services opted out")
-	}
-}
-
-func TestSettingsRejectPartialAndUnknownConfiguration(t *testing.T) {
-	for name, edit := range map[string]func(*Settings){
-		"history token missing": func(s *Settings) { s.HistoryTarget = "history.invalid:8080" },
-		"gateway token missing": func(s *Settings) {
-			s.DirectExecutorTarget = ""
-			s.DirectExecutorInsecureLocaltest = false
-			s.GatewayTarget = "gateway.invalid:8080"
-		},
-		"two executor transports":              func(s *Settings) { s.GatewayTarget = "gateway.invalid:8080"; s.GatewayTokenFile = "/fixture/token" },
-		"no executor transport":                func(s *Settings) { s.DirectExecutorTarget = ""; s.DirectExecutorInsecureLocaltest = false },
-		"insecure non-loopback direct target":  func(s *Settings) { s.DirectExecutorTarget = "executor.invalid:4501" },
-		"insecure direct target with hostname": func(s *Settings) { s.DirectExecutorTarget = "localhost:4501" },
-		"insecure direct target with bad port": func(s *Settings) { s.DirectExecutorTarget = "127.0.0.1:grpc" },
-		"direct target without localtest mode": func(s *Settings) { s.DirectExecutorInsecureLocaltest = false },
-		"unknown template": func(s *Settings) {
-			s.DirectExecutorTarget = ""
-			s.DirectExecutorInsecureLocaltest = false
-			s.GatewayTarget = "{host}:8080"
-			s.GatewayTokenFile = "/fixture/token"
-		},
-		"missing connection URL": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.BaseURL = ""
-			s.Connections["provider"] = connection
-		},
-		"invalid URL with credentials": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.BaseURL = "https://user:password@model.invalid"
-			s.Connections["provider"] = connection
-		},
-		"invalid URL with query": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.BaseURL = "https://model.invalid/?token=secret"
-			s.Connections["provider"] = connection
-		},
-		"invalid URL with fragment": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.BaseURL = "https://model.invalid/#fragment"
-			s.Connections["provider"] = connection
-		},
-		"unknown model connection": func(s *Settings) {
-			config := s.Models["test-model"]
-			config.Connection = "missing"
-			s.Models["test-model"] = config
-		},
-		"incompatible connection auth": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.Auth.Type = AuthTypeAnthropicAPIKey
-			s.Connections["provider"] = connection
-		},
-		"no model efforts": func(s *Settings) {
-			config := s.Models["test-model"]
-			config.ReasoningEfforts = nil
-			s.Models["test-model"] = config
-		},
-		"no models":     func(s *Settings) { s.Models = nil },
-		"zero capacity": func(s *Settings) { s.MaxLiveSessions = 0 },
-		"credential missing": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.Auth.Credential = ""
-			s.Connections["provider"] = connection
-		},
-		"credentials duplicated": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.Auth.CredentialFile = "/fixture/token"
-			s.Connections["provider"] = connection
-		},
-		"unsupported auth type": func(s *Settings) {
-			connection := s.Connections["provider"]
-			connection.Auth.Type = "basic"
-			s.Connections["provider"] = connection
-		},
-		"empty connections": func(s *Settings) { s.Connections = nil },
-	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			s := fixtureSettings()
-			edit(&s)
-			if s.Validate() == nil {
-				t.Fatal("accepted invalid settings")
+			s.HistoryTarget, s.KeepHttpBodiesAfterExport, s.OmitHttpBodyCapture = tc.target, tc.keep, tc.omit
+			s.HttpBodyGcIntervalS = proto.Int32(60)
+			if s.SkipHTTPBodyCapture() != tc.skip || s.HTTPBodyReleaseTarget() != tc.release || s.HTTPBodyGCInterval() != tc.gcInterval {
+				t.Fatalf("skip=%v release=%q interval=%s", s.SkipHTTPBodyCapture(), s.HTTPBodyReleaseTarget(), s.HTTPBodyGCInterval())
 			}
 		})
 	}
+}
+
+func TestExportPagingDefaultsAndDeleteBatchFallback(t *testing.T) {
 	s := fixtureSettings()
-	encoded, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
+	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries(), s.HTTPBodyDeleteBatchSize()}; !slices.Equal(got, []int{16, 16, 64, 16}) {
+		t.Fatalf("defaults %v", got)
 	}
-	// A YAML mapping can carry the same settings as the JSON fixture, plus an
-	// additive field unknown to this reader.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(encoded, &fields); err != nil {
-		t.Fatal(err)
+	s.HistoryExportPageEntries, s.HistoryExportPagesPerTurn, s.HistoryExportCoalesceEntries = proto.Int32(64), proto.Int32(4), proto.Int32(96)
+	if got := s.HTTPBodyDeleteBatchSize(); got != 64 {
+		t.Fatalf("delete batch %d, want the export page size", got)
 	}
-	var yamlDoc strings.Builder
-	for key, value := range fields {
-		fmt.Fprintf(&yamlDoc, "%s: %s\n", key, value)
-	}
-	yamlDoc.WriteString("future_setting: {mode: newer}\n")
-	if _, err := DecodeSettings(strings.NewReader(yamlDoc.String())); err != nil {
-		t.Fatalf("could not decode additive YAML settings: %v", err)
-	}
-	invalid := strings.Replace(string(encoded), `"test-credential"`, `{"secret":"test-credential"}`, 1)
-	if _, err := DecodeSettings(strings.NewReader(invalid)); err == nil {
-		t.Fatal("accepted invalid credential type")
-	}
-	if _, err := DecodeSettings(strings.NewReader(string(encoded) + ` {}`)); err == nil {
-		t.Fatal("accepted a second configuration object")
+	s.HttpBodyGcBatchSize = proto.Int32(8)
+	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries(), s.HTTPBodyDeleteBatchSize()}; !slices.Equal(got, []int{64, 4, 96, 8}) {
+		t.Fatalf("configured %v", got)
 	}
 }
 
-func TestSettingsAcceptCentralSamplerSVIDForHistoryAndGateway(t *testing.T) {
-	settings := fixtureSettings()
-	settings.HistoryTarget = "history.invalid:8080"
-	settings.HistoryTLS = &peertls.ClientTLS{
-		CAFile: "/run/agentplane/ca.pem", ServerURI: peertls.HistoryIngressURI,
-		CertFile: "/run/agentplane/svid/tls.crt", KeyFile: "/run/agentplane/svid/tls.key", ClientURI: peertls.CentralSamplerURI,
+func TestContextCompatibleRoutes(t *testing.T) {
+	s := fixtureSettings()
+	s.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("left", "right"), "b": routes("other")}
+	if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
+		t.Fatalf("routes %v", got)
 	}
-	settings.GatewayTarget = "gateway.invalid:8080"
-	settings.GatewayTLS = &peertls.ClientTLS{
-		CAFile: "/run/agentplane/ca.pem", ServerURI: peertls.SessionDispatcherURI,
-		CertFile: "/run/agentplane/svid/tls.crt", KeyFile: "/run/agentplane/svid/tls.key", ClientURI: peertls.CentralSamplerURI,
+	if got := s.ContextCompatibleRoutes("absent"); got != nil {
+		t.Fatalf("ungrouped route has group %v", got)
 	}
-	settings.DirectExecutorTarget = ""
-	settings.DirectExecutorInsecureLocaltest = false
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("valid SVID transports rejected: %v", err)
-	}
+}
 
-	t.Run("Runtime proxy accepts Environments", func(t *testing.T) {
-		migrated := settings
-		migrated.GatewayTLS = cloneClientTLS(settings.GatewayTLS)
-		migrated.GatewayTLS.ServerURI = peertls.SandboxControllerURI
-		if err := migrated.Validate(); err != nil {
+func anthropicKeepingNoTurns() *samplerconfig.Model {
+	model := anthropicModel()
+	model.AnthropicMessages.Compaction.KeepRecentTurns = nil
+	return model
+}
+
+func TestCompatibleTracksContinuationSemantics(t *testing.T) {
+	edited := func(base func() *samplerconfig.Model, edit func(*samplerconfig.Model)) *samplerconfig.Model {
+		model := base()
+		edit(model)
+		return model
+	}
+	for _, tc := range []struct {
+		name          string
+		current       func() *samplerconfig.Model
+		edit          func(*samplerconfig.Model)
+		grouped, want bool
+	}{
+		{"identical Responses", responsesModel, func(*samplerconfig.Model) {}, false, true},
+		{"compaction threshold", responsesModel, func(m *samplerconfig.Model) { m.AutoCompactTokens = proto.Int32(100) }, false, true},
+		{"Responses dialect", responsesModel, func(m *samplerconfig.Model) { m.Responses.Dialect = proto.String("standard") }, true, false},
+		{"connection", responsesModel, func(m *samplerconfig.Model) { m.Connection = proto.String("other") }, true, false},
+		{"exec encoding", responsesModel, func(m *samplerconfig.Model) { m.ExecEncoding = proto.String("json") }, true, false},
+		{"ungrouped provider model", responsesModel, func(m *samplerconfig.Model) { m.ProviderModel = proto.String("other") }, false, false},
+		{"grouped provider model", responsesModel, func(m *samplerconfig.Model) { m.ProviderModel = proto.String("other") }, true, true},
+		{"identical Anthropic", anthropicModel, func(*samplerconfig.Model) {}, false, true},
+		{"Anthropic thinking", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.Thinking.Type = proto.String("disabled") }, true, false},
+		{"chat compaction", chatModel, func(m *samplerconfig.Model) { m.ChatCompaction.KeepRecentTokens = proto.Int32(1024) }, true, false},
+		{"chat sampling", chatModel, func(m *samplerconfig.Model) { m.ChatSampling.TopK = proto.Int32(40) }, false, true},
+		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},
+		{"explicit default bool", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.PerMessageEffort = proto.Bool(false) }, false, true},
+		{"explicit default int", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(0) }, false, true},
+		{"kept turns", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1) }, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := edited(tc.current, tc.edit)
+			if got := Compatible(tc.current(), target, tc.grouped); got != tc.want {
+				t.Fatalf("compatible=%v, want %v", got, tc.want)
+			}
+			if got := Compatible(target, tc.current(), tc.grouped); got != tc.want {
+				t.Fatalf("reverse compatible=%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReadCredential(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	auth := &samplerconfig.Auth{Type: proto.String(AuthTypeBearer), CredentialFile: proto.String(path)}
+	for _, token := range []string{"first-token", "second-token"} {
+		if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-	})
-
-	for name, edit := range map[string]func(*Settings){
-		"history mixed credentials": func(s *Settings) { s.HistoryTokenFile = "/run/agentplane/history-token" },
-		"history wrong caller":      func(s *Settings) { s.HistoryTLS.ClientURI = peertls.AppURI },
-		"history wrong server":      func(s *Settings) { s.HistoryTLS.ServerURI = peertls.GatewayURI },
-		"gateway mixed credentials": func(s *Settings) { s.GatewayTokenFile = "/run/agentplane/gateway-token" },
-		"gateway wrong caller":      func(s *Settings) { s.GatewayTLS.ClientURI = peertls.AppURI },
-		"gateway wrong server":      func(s *Settings) { s.GatewayTLS.ServerURI = peertls.GatewayURI },
+		got, err := ReadCredential(auth)
+		if err != nil || got != token {
+			t.Fatalf("credential %q, %v; want the rotated %q", got, err, token)
+		}
+	}
+	if got, err := ReadCredential(&samplerconfig.Auth{Credential: proto.String("inline")}); err != nil || got != "inline" {
+		t.Fatalf("inline credential %q, %v", got, err)
+	}
+	if err := os.WriteFile(path, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, invalid := range map[string]*samplerconfig.Auth{
+		"neither":    {},
+		"both":       {Credential: proto.String("inline"), CredentialFile: proto.String(path)},
+		"empty file": {CredentialFile: proto.String(path)},
+		"missing":    {CredentialFile: proto.String(filepath.Join(t.TempDir(), "absent"))},
 	} {
-		t.Run(name, func(t *testing.T) {
-			invalid := settings
-			invalid.HistoryTLS = cloneClientTLS(settings.HistoryTLS)
-			invalid.GatewayTLS = cloneClientTLS(settings.GatewayTLS)
-			edit(&invalid)
-			if err := invalid.Validate(); err == nil {
-				t.Fatal("accepted invalid service SVID settings")
-			}
-		})
-	}
-}
-
-func TestSettingsAcceptsRenderedRunnerGatewayBearerTLSConfiguration(t *testing.T) {
-	settings := fixtureSettings()
-	settings.GatewayTarget = "runner-gateway.agentplane-staging.svc.cluster.local:8080"
-	settings.GatewayTokenFile = "/var/run/secrets/central-sampler/gateway"
-	settings.GatewayTLS = &peertls.ClientTLS{
-		CAFile:    "/var/run/agentplane/workload-trust/ca-certificates.crt",
-		ServerURI: peertls.SessionDispatcherURI,
-	}
-	settings.DirectExecutorTarget = ""
-	settings.DirectExecutorInsecureLocaltest = false
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("rendered bearer plus server-only TLS settings rejected: %v", err)
-	}
-}
-
-func TestAgentplaneIngressAcceptsOnlyCredentialOrCentralSamplerSVID(t *testing.T) {
-	connection := fixtureSettings().Connections["provider"]
-	connection.Auth = AuthConfig{Type: AuthTypeAgentplaneIngress}
-	connection.TLS = &peertls.ClientTLS{
-		CAFile: "/run/agentplane/ca.pem", ServerURI: peertls.LLMIngressURI,
-		CertFile: "/run/agentplane/svid/tls.crt", KeyFile: "/run/agentplane/svid/tls.key", ClientURI: peertls.CentralSamplerURI,
-	}
-	if err := connection.Validate(); err != nil {
-		t.Fatalf("valid central sampler ingress SVID rejected: %v", err)
-	}
-
-	for name, edit := range map[string]func(*ConnectionConfig){
-		"missing credential and SVID": func(c *ConnectionConfig) { c.TLS = nil },
-		"mixed bearer and SVID":       func(c *ConnectionConfig) { c.Auth.Credential = "fixture-token" },
-		"wrong SVID caller":           func(c *ConnectionConfig) { c.TLS.ClientURI = peertls.AppURI },
-		"wrong service endpoint":      func(c *ConnectionConfig) { c.TLS.ServerURI = peertls.HistoryIngressURI },
-		"SVID on bearer auth": func(c *ConnectionConfig) {
-			c.Auth.Type = AuthTypeBearer
-			c.Auth.Credential = "fixture-token"
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			invalid := connection
-			if connection.TLS != nil {
-				copied := *connection.TLS
-				invalid.TLS = &copied
-			}
-			edit(&invalid)
-			if err := invalid.Validate(); err == nil {
-				t.Fatal("accepted invalid ingress credential settings")
-			}
-		})
-	}
-
-	tokenConnection := fixtureSettings().Connections["provider"]
-	tokenConnection.Auth.Type = AuthTypeAgentplaneIngress
-	if err := tokenConnection.Validate(); err != nil {
-		t.Fatalf("existing ingress bearer mode rejected: %v", err)
-	}
-}
-
-func cloneClientTLS(config *peertls.ClientTLS) *peertls.ClientTLS {
-	if config == nil {
-		return nil
-	}
-	copy := *config
-	return &copy
-}
-
-func TestLoadSettingsUsesDatabaseURLEnvironmentOverride(t *testing.T) {
-	settings := fixtureSettings()
-	encoded, err := json.Marshal(settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var values map[string]any
-	if err := json.Unmarshal(encoded, &values); err != nil {
-		t.Fatal(err)
-	}
-	delete(values, "database_url")
-	encoded, err = json.Marshal(values)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.WriteFile(path, encoded, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	want := "postgresql://rotated-user:rotated-password@database.invalid/sampler"
-	t.Setenv("AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL", want)
-	got, err := LoadSettings(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.DatabaseURL != want {
-		t.Fatalf("database URL=%q, want environment override %q", got.DatabaseURL, want)
-	}
-}
-
-func TestSettingsReadRotatingCredentialFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("first-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	auth := AuthConfig{Type: AuthTypeBearer, CredentialFile: path}
-	first, err := auth.ReadCredential()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first != "first-token" {
-		t.Fatalf("first credential=%q", first)
-	}
-	if err := os.WriteFile(path, []byte("second-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	second, err := auth.ReadCredential()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second != "second-token" {
-		t.Fatalf("second credential=%q after projected file rotation", second)
-	}
-}
-
-func TestGatewayTargetIsAFixedAddress(t *testing.T) {
-	s := fixtureSettings()
-	s.DirectExecutorTarget = ""
-	s.DirectExecutorInsecureLocaltest = false
-	s.GatewayTokenFile = "/fixture/token"
-	s.GatewayTarget = "runner-gateway.fixture.svc.cluster.local:8080"
-	if err := s.Validate(); err != nil {
-		t.Fatalf("fixed gateway target rejected: %v", err)
-	}
-	for _, target := range []string{"runner-gateway.{namespace}.svc:8080", "{sandbox}.fixture.svc:8080"} {
-		s.GatewayTarget = target
-		if err := s.Validate(); err == nil {
-			t.Errorf("gateway_target %q with a placeholder was accepted", target)
+		if _, err := ReadCredential(invalid); err == nil {
+			t.Errorf("%s: read a credential", name)
 		}
-	}
-}
-
-func TestCodeModeObservationBudgetMustFitWithRPCSlack(t *testing.T) {
-	s := fixtureSettings()
-	maximum := int(maxExecutorInitializeTimeoutSeconds) - s.RPCTimeoutSeconds
-	for _, seconds := range []int{1, maximum} {
-		s.CodeModeObservationTimeoutSeconds = &seconds
-		if err := s.Validate(); err != nil {
-			t.Fatalf("rejected observation budget %d: %v", seconds, err)
-		}
-	}
-	for _, seconds := range []int{0, -1, maximum + 1} {
-		s.CodeModeObservationTimeoutSeconds = &seconds
-		if err := s.Validate(); err == nil {
-			t.Fatalf("accepted invalid observation budget %d", seconds)
-		}
-	}
-}
-
-func TestActionsAreOptionalAndRequireServiceMTLSWhenEnabled(t *testing.T) {
-	settings := fixtureSettings()
-	if err := settings.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	settings.Actions = &Actions{Target: "actions:8081", TLS: peertls.Config{
-		CertFile: "/run/svid/cert.pem", KeyFile: "/run/svid/key.pem", CAFile: "/run/svid/bundle.pem",
-	}}
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("complete service mTLS config rejected: %v", err)
-	}
-	settings.Actions.TLS = peertls.Config{}
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted Actions without service mTLS")
-	}
-	settings.Actions.TLS = peertls.Config{WorkloadAPISocket: "unix:///run/spire/api.sock"}
-	if err := settings.Validate(); err != nil {
-		t.Fatalf("Workload API config rejected: %v", err)
-	}
-	settings.Actions.Target = ""
-	if err := settings.Validate(); err == nil {
-		t.Fatal("accepted Actions without target")
-	}
-}
-
-func TestEnvironmentNamespaceIsRequired(t *testing.T) {
-	for _, value := range []string{"", "test", "test-ns", "a", "bad.namespace", "Upper", "-bad", strings.Repeat("a", 64)} {
-		t.Run(value, func(t *testing.T) {
-			settings := fixtureSettings()
-			settings.EnvironmentNamespace = value
-			err := settings.Validate()
-			valid := value == "test" || value == "test-ns" || value == "a"
-			if (err == nil) != valid {
-				t.Fatalf("namespace=%q err=%v", value, err)
-			}
-		})
-	}
-	settings := fixtureSettings()
-	settings.EnvironmentNamespace = ""
-	if err := settings.Validate(); err == nil {
-		t.Fatal("missing environment namespace accepted")
 	}
 }
 
@@ -1417,7 +689,7 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 	server.Start()
 	defer server.Close()
-	clients := NewProviderClients(map[string]ConnectionConfig{"provider": {BaseURL: server.URL}})
+	clients := NewProviderClients(map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL)}})
 	for range 3 {
 		client, err := clients.Client("provider")
 		if err != nil {
@@ -1440,44 +712,47 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 }
 
-func TestProviderBatchSettings(t *testing.T) {
-	for _, tc := range []struct {
-		config string
-		valid  bool
-	}{
-		{`{"provider_batch_events":1,"provider_read_buffer_bytes":16}`, true},
-		{`{"provider_batch_events":4096,"provider_read_buffer_bytes":1048576}`, true},
-		{`{"provider_batch_events":0}`, false},
-		{`{"provider_batch_events":4097}`, false},
-		{`{"provider_read_buffer_bytes":15}`, false},
-		{`{"provider_read_buffer_bytes":1048577}`, false},
-	} {
-		s := fixtureSettings()
-		if err := json.Unmarshal([]byte(tc.config), &s); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.Validate(); (err == nil) != tc.valid {
-			t.Fatalf("%s: %v", tc.config, err)
-		}
-	}
-}
-
-func TestExtraHeaders(t *testing.T) {
-	model := fixtureSettings().Models["test-model"]
-	model.ExtraHeaders = map[string]string{"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
-	if err := model.Validate(); err != nil {
+func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
+	config := fixtureConfig()
+	config.DatabaseUrl = nil
+	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Authorization", "authorization", "x-api-key", "cookie", "agentplane-delegation-bin", "x-agentplane-session-id", "x-litellm-spend-logs-metadata", "baggage", "connection", "content-length", "anthropic-beta", "x-codex-beta-features", "x-openai-internal-codex-responses-lite", "X-Codex-Exclude", "bad name"} {
-		model.ExtraHeaders = map[string]string{name: "sensitive"}
-		if err := model.Validate(); err == nil || strings.Contains(err.Error(), "sensitive") {
-			t.Errorf("invalid header %q: %v", name, err)
-		}
+	var document map[string]any
+	if err := json.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
 	}
-	for _, value := range []string{"", " padded", "trailing ", "a\r\nb: c", "a\x00b"} {
-		model.ExtraHeaders = map[string]string{"option": value}
-		if err := model.Validate(); err == nil {
-			t.Errorf("accepted value %q", value)
-		}
+	document["future_setting"] = map[string]any{"mode": "newer"}
+	encoded, err = json.Marshal(document)
+	if err != nil {
+		t.Fatal(err)
 	}
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("without database_url", func(t *testing.T) {
+		_, err := LoadSettings(path)
+		fields, rules := validationError(t, err)
+		if !slices.Contains(fields, "database_url") || !slices.Contains(rules, "required") {
+			t.Fatalf("fields %v rules %v, want database_url required", fields, rules)
+		}
+	})
+	t.Run("from the environment", func(t *testing.T) {
+		want := "postgresql://rotated-user:rotated-password@database.invalid/sampler"
+		t.Setenv(databaseURLEnv, want)
+		got, err := LoadSettings(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.GetDatabaseUrl() != want || got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
+			t.Fatalf("loaded %v", got.Settings)
+		}
+		// The fixture file has no keep_http_bodies_after_export key; config.proto's default keeps bodies.
+		if got.KeepHttpBodiesAfterExport != nil || !got.GetKeepHttpBodiesAfterExport() {
+			t.Fatalf("keep_http_bodies_after_export present=%v value=%v", got.KeepHttpBodiesAfterExport != nil, got.GetKeepHttpBodiesAfterExport())
+		}
+	})
 }

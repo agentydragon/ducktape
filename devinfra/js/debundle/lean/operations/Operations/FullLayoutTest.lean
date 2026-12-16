@@ -137,9 +137,9 @@ def main : IO Unit := do
     for p in [initial.installed, startup.candidate] do
       let some names := exports World.probe p | throw (IO.userError "missing exports")
       let some addr := names.lookup "later" | throw (IO.userError "lost the function")
-      let .ok () final := runProgram World.probe [] 32 p | throw (IO.userError "startup failed")
+      let .ok () final := Machine.runProgram true World.probe [] 32 p | throw (IO.userError "startup failed")
       let .ok fn s := readCell addr final | throw (IO.userError "uninitialized export")
-      let .unknown (.model reason) _ := callFn 32 fn .undef [] s
+      let .unknown (.model reason) _ := Machine.call true 32 fn .undef [] s
         | throw (IO.userError "unexpected outcome from the deferred function")
       unless reason.contains "unsupported array hole" do throw (IO.userError reason)
   providerOrigin ("const define = Object.defineProperty; " ++

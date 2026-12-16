@@ -33,26 +33,62 @@ private abbrev host (fail : Bool) : World where
     | _, s => (.unknown "unexpected reply", s)
 
 -- Preserve decoder-assigned unit identities when exchanging the two declarations.
-private def exchange (decl rhs : String) : IO (Program × Program) := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource (
-    "export let live = false; export function write(next) { live = next; return live; } " ++
-    "function reader(next) { return write(" ++ rhs ++ "); } " ++
-    "const saved = register; " ++ decl ++ " export const result = saved(reader); " ++
-    "export const seen = live;"))
+private def splitWriter (source : String) : IO Program := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "main.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let move : MoveOperation := ⟨file.name, "writer.mjs", [0, 1], .exact []⟩
   let split ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
-  let p := split.layout.installed
-  let some m := p.modules.find? (·.name == file.name) | throw (IO.userError "missing callback module")
+  return split.layout.installed
+
+private def exampleSplit (decl rhs : String) : IO Program :=
+  splitWriter (
+    "export let live = false; export function write(next) { live = next; return live; } " ++
+    "function reader(next) { return write(" ++ rhs ++ "); } " ++
+    "const saved = register; " ++ decl ++ " export const result = saved(reader); " ++
+    "export const seen = live; export {live as alias};")
+
+-- No host calls. Moving the flag past a throwing call strands it in the
+-- TDZ, but both aliases must still see the write and the exception.
+private def localThrow : IO Unit := do
+  let p ← splitWriter (
+    "export let live = false; export function write(next) { live = next; throw 'failed'; } " ++
+    "const flag = true; write(true); export {live as alias};")
+  let some m := p.modules.find? (·.name == p.entry) | throw (IO.userError "no entry")
+  let [flag, call] := m.body | throw (IO.userError "unexpected entry schedule")
+  let q := { p with modules := p.modules.map fun part =>
+    if part.name == p.entry then {part with body := [call, flag]} else part }
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let some proof := checkAt? pair 2 | throw (IO.userError "refused private crossing")
+  have _preserved := proof.transfer.preserves
+  match resolved : EntryExports.resolve p.entry pair.before.linked with
+  | .error why => throw (IO.userError why)
+  | .ok cells =>
+    let some live := cells.lookup "live" | throw (IO.userError "missing live")
+    match run : runProgram World.probe [] 100 p with
+    | .throw (.str "failed") s =>
+      if read : s.cellAt live = some ⟨some (.bool true), true⟩ then
+        for name in ["live", "alias"] do
+          let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
+            | throw (IO.userError "missing alias")
+          have src : RegistrationWrite p [] (98+2) p.entry name live (.bool true)
+              (.error (.str "failed")) s := ⟨⟨pair.before, cells, resolved, found⟩, run, read⟩
+          have _dst := proof.transfer.entryWrite pair.after src
+          pure ()
+      else throw (IO.userError "missing write before throw")
+    | _ => throw (IO.userError "expected local throw")
+  let failed := atThrow (w := World.probe) proof.cell (.str "failed")
+  unless failed (runProgram World.probe [] 100 p) == some (some (.bool true)) &&
+      failed (runProgram World.probe [] 100 q) == some none do
+    throw (IO.userError "expected different private states")
+
+private def exchange (decl rhs : String) : IO (Program × Program) := do
+  let p ← exampleSplit decl rhs
+  let some m := p.modules.find? (·.name == p.entry) | throw (IO.userError "missing callback module")
   let [reader, saved, pivot, call, seen] := m.body | throw (IO.userError "unexpected decoder units")
   let exchanged := { m with body := [reader, saved, call, pivot, seen] }
   return (p, { p with modules := p.modules.map fun part => if part.name == m.name then exchanged else part })
-
-private def check {p q : Program} (pair : CheckedProbePair p q) : Option (Certificate p q) := do
-  let [live, writer, reader, saved, pivot, call, seen] := unitsOf pair.before.linked | none
-  check? pair [live, writer, reader, saved] pivot call [seen]
 
 private def observe (p : Program) (fail : Bool) : IO Unit := do
   let some names := exports (host fail) p | throw (IO.userError "link failed")
@@ -199,12 +235,45 @@ private def stagedCrossing : IO Unit := do
       pure (.ok ())
     IO.ofExcept result
 
+private def crossings (first : String) : IO (Program × Program × Program) := do
+  let p ← exampleSplit (first ++ " const second = false;") "next"
+  let some m := p.modules.find? (·.name == p.entry) | throw (IO.userError "missing entry")
+  let [reader, saved, a, b, call, seen] := m.body | throw (IO.userError "unexpected body")
+  let schedule := fun body => {p with modules := p.modules.map fun part =>
+    if part.name == p.entry then {part with body} else part}
+  return (p, schedule [reader, saved, a, call, b, seen], schedule [reader, saved, call, a, b, seen])
+
+private def composed : IO Unit := do
+  let (p, mid, q) ← crossings "const first = true;"
+  let some ⟨ok⟩ := checkChain? p q 4 [(5, mid)] | throw (IO.userError "refused two private crossings")
+  have _preserved := ok.preserves
+  if (checkChain? p q 4 [(5, q)]).isSome then throw (IO.userError "accepted skipped intermediate")
+  for program in [p, mid, q] do
+    observe program false
+    observe program true
+    let some names := exports (host true) program | throw (IO.userError "link failed")
+    let some live := names.lookup "live" | throw (IO.userError "missing live")
+    let some seen := names.lookup "seen" | throw (IO.userError "missing seen")
+    unless names.lookup "alias" == some live && seen != live do
+      throw (IO.userError "lost alias or merged distinct export")
+    let .ok () t := runProgram (host false) [] 100 program | throw (IO.userError "expected success")
+    let .ok (.obj fn) u := fromW (.handle 0) t | throw (IO.userError "missing writer")
+    let .ok _ final := callFn 100 (.obj fn) .undef [.bool false] u | throw (IO.userError "failed delivery")
+    unless NormalExport.value final live == some (.bool false) &&
+        NormalExport.value final seen == some (.bool true) do
+      throw (IO.userError "retained write changed the snapshot")
+  let (exposed, middle, late) ← crossings "export const first = true;"
+  if (checkChain? exposed late 4 [(5, middle)]).isSome then
+    throw (IO.userError "accepted a stranded public initializer")
+
 public def main : IO Unit := do
+  localThrow
+  composed
   stagedCrossing
   let decl := "const flag = true;"
   let (p, q) ← exchange decl "next"
   let pair ← IO.ofExcept (checkProbePair p q)
-  let some proof := check pair | throw (IO.userError "private frame rejected the decoded crossing")
+  let some proof := checkAt? pair 4 | throw (IO.userError "private frame rejected the decoded crossing")
   let _normal := proof.normal
   for program in [p, q] do
     observe program false
@@ -225,8 +294,10 @@ public def main : IO Unit := do
     | throw (IO.userError "unexpected capture schedule")
   if PrivateFrame.permits (pivot.id + 1) reader then
     throw (IO.userError "callback no longer captures the flag region")
-  if (check unsafePair).isSome then throw (IO.userError "callback capture passed the frame check")
-  let some mismatch := NormalExport.refute? (admitted (host false)) [] unsafeEarly unsafeLate "live" 100
+  if (checkAt? unsafePair 4).isSome then throw (IO.userError "callback capture passed the frame check")
+  let some runs := NormalExport.observe? (host false) [] unsafeEarly unsafeLate 100
+    | throw (IO.userError "the captured flag schedules did not complete normally")
+  let some mismatch := NormalExport.refute? (admitted (host false)) runs "live"
     | throw (IO.userError "the captured flag did not distinguish live")
   unless mismatch.before == .bool true && mismatch.after == .bool false &&
       mismatch.right.world.state == ["register", "callback threw"] do

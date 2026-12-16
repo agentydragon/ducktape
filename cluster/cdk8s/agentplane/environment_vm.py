@@ -38,11 +38,12 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
 from cluster.cdk8s.agentplane import template_storage
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot, container_disk_template
 
 NAME = "environment-vm"
 ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-vm:unset"  # image-pins/ sets the tag
-RUNNER_DISK_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset"  # image-pins/ sets the tag
+RUNNER_DISK_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-runner-disk:unset"  # image-pins/ sets the tag
 # A listed port keeps masquerade from forwarding every other port, including kubelet's probe of
 # the relay's readiness port, while exposing the Runner mTLS listener.
 _UNUSED_GUEST_PORT = 22

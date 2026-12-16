@@ -121,6 +121,9 @@ func (g *Server) Methods() (auth.Methods, error) {
 	return auth.Methods{
 		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:       callers,
 		harnesshostpb.HarnessHost_ListSessions_FullMethodName:                  hostSessionReaders,
+		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:                dispatcher,
+		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:                dispatcher,
+		harnesshostpb.HarnessHost_FenceSession_FullMethodName:                  dispatcher,
 		harnesshostpb.HarnessHost_CreateSession_FullMethodName:                 dispatcher,
 		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:                   dispatcher,
 		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:                   dispatcher,

@@ -30,6 +30,7 @@ from cdk8s_plus_34 import (
     PercentOrAbsolute,
     PodSecurityContextProps,
     Probe,
+    Secret,
     Service,
     ServiceAccount,
     ServiceType,
@@ -51,10 +52,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on_many,
     write_kustomization,
 )
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_app
 from cluster.cdk8s.litellm import database
@@ -100,7 +98,6 @@ class LiteLLMProxy(Construct):
         super().__init__(scope, id)
 
         config_map = self._add_config_map()
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAMESPACE)
         service_account = self._add_service_account()
         deployment = self._add_deployment(config_map, service_account)
         self._add_service(deployment)
@@ -180,7 +177,9 @@ class LiteLLMProxy(Construct):
             ),
             service_account=service_account,
             termination_grace_period=Duration.seconds(90),
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             # cdk8s_plus_34 defaults pods to a hardened SecurityContext
             # (runAsNonRoot). Opt out explicitly to preserve today's actual behavior
             # -- the real container's root needs haven't been audited, so silently
@@ -190,7 +189,7 @@ class LiteLLMProxy(Construct):
 
         deployment.add_container(
             name="litellm",
-            image=f"git.allegedly.works/ducktape-ci/tana-litellm-proxy:{_PLACEHOLDER_TAG}",
+            image=f"{image_automation.GITLAB_REGISTRY}/tana-litellm-proxy:{_PLACEHOLDER_TAG}",
             args=["--config", f"{_CONFIG_DIR}/{_CONFIG_FILE}"],
             ports=[SERVICE.container_port()],
             env_variables=self._env_variables(),

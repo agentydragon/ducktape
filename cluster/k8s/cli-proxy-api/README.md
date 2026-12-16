@@ -106,11 +106,11 @@ to the login process in the pod.
 
 `@ducktape_cli_proxy_api//:image` is built from `third_party/cli_proxy_api`; its OIDC forks,
 patches, tests and settings are in <../../../third_party/cli_proxy_api/README.md>. CI
-publishes `git.allegedly.works/ducktape-ci/cli-proxy-api`; Flux tracks its `devel-*` tags.
+publishes `registry-gitlab.allegedly.works/agentydragon/ducktape/cli-proxy-api`; Flux tracks its `devel-*` tags.
 
-The namespace's `forgejo-images-creds` pull Secret belongs to the aiquota chart
-(`cluster/cdk8s/aiquota.py`). A Forgejo outage prevents uncached replacement
-image pulls but does not interrupt a running process.
+The namespace's `ducktape-images-gitlab` pull Secret is reflected from `tf/gitops/gitlab`.
+A GitLab registry outage prevents uncached replacement image pulls but does not interrupt a
+running process.
 
 ## Secrets
 

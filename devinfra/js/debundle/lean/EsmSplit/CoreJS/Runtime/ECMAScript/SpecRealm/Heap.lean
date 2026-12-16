@@ -55,6 +55,11 @@ def addr (id : Id) : Addr :=
     | some a => a
     | none => panic! s!"no address for intrinsic {id}"
 
+/-- Primitive strings inherit from this realm slot even if the global String
+binding changes. Make region zero explicit for the reachability frame.
+`HeapMap.stringPrototype_addr` checks the link to the generated address. -/
+def stringPrototype : Addr := ⟨0, (addr "%String.prototype%").index⟩
+
 /-- The handwritten table reserves each integer-view constructor under the
 matching spec intrinsic name. -/
 theorem integerViewConstructorAlias (kind : IntegerViewKind) :
@@ -104,11 +109,14 @@ def Property.toEntry : SpecRealm.Property → PropertyKey × CoreJS.Property
     let fn := fun (f : Option Id) => f.elim Val.undef (.obj ∘ addr)
     (key.toPropertyKey, CoreJS.Property.accessor (fn get) (fn set) e c)
 
-/-- Keep the runtime's established dispatch name for the modeled Array Iterator
-method while its object identity remains the spec table's intrinsic address. -/
-def dispatchIdentity : Id → Id
-  | "%ArrayIteratorPrototype.next%" => "ArrayIterator.prototype.next"
-  | id => id
+/-- Preserve the runtime's dispatch names on the intrinsic function objects.
+Copying a method to a different property must leave its behavior intact. -/
+def dispatchIdentity (id : Id) (name : String) : Id :=
+  if id == "%String%" then (IntrinsicIdentity.constructor "String").handle
+  else if id == "%ArrayIteratorPrototype.next%" then "ArrayIterator.prototype.next"
+  else if id == IntrinsicName.ofPath ("String.prototype." ++ name) then
+    IntrinsicName.prototypeMethod "String.prototype" name
+  else id
 
 /-- A built-in function's `"length"` and `"name"` come first, as CreateBuiltinFunction defines them. -/
 def Object.toObj (o : Object) : Obj :=
@@ -119,7 +127,7 @@ def Object.toObj (o : Object) : Obj :=
   | .ordinary => base
   | .function name length configurable =>
     { base with
-      code := some (.host (dispatchIdentity o.id)),
+      code := some (.host (dispatchIdentity o.id name)),
       props := [((PropertyKey.str "length"), CoreJS.Property.data (.num (Float.ofNat length)) false false configurable),
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString)) false false configurable)] ++ props }
   | .string => { base with kind := .primitiveWrapper (.str ""), props := fixed "length" (.num 0) :: props }
@@ -141,7 +149,13 @@ def freshObjects : Array Obj :=
 /-- SetDefaultGlobalBindings on an object whose [[Prototype]] is %Object.prototype%. The prototype is
 implementation-defined (§ 9.3.3); Node's and browsers' chains reach %Object.prototype%. -/
 def globalObjectObj : Obj :=
-  { proto := some objectProto, props := globalProperties.map Property.toEntry }
+  -- Use the same intrinsic as the hand-written Array.prototype.constructor.
+  -- The global data property and the prototype link remain separate writable slots.
+  let entry (p : Property) := match p with
+    | .data key (.intrinsic "%Array%") w e c =>
+      (key.toPropertyKey, CoreJS.Property.data (.host IntrinsicName.array) w e c)
+    | other => other.toEntry
+  { proto := some objectProto, props := globalProperties.map entry }
 
 end CoreJS.SpecRealm
 

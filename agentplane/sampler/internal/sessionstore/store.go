@@ -23,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
@@ -58,16 +59,16 @@ type Store struct {
 // New uses the default provider timing when settings is nil.
 func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.Settings) *Store {
 	if settings == nil {
-		settings = &samplersettings.Settings{}
+		settings = &samplersettings.Settings{Settings: &samplerconfig.Settings{}}
 	}
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
 		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
-		eventBlockV2Writes:         settings.EventBlockV2Writes,
+		eventBlockV2Writes:         settings.GetEventBlockV2Writes(),
 		eventBlockProfile:          settings.PackingProfile(),
 		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
-		contextSourceWrites:        settings.ContextSourceWrites,
+		contextSourceWrites:        settings.GetContextSourceWrites(),
 		httpBodyReleaseTarget:      settings.HTTPBodyReleaseTarget(),
 		httpBodyDeleteBatch:        settings.HTTPBodyDeleteBatchSize(),
 	}

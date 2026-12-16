@@ -9,7 +9,7 @@ import pytest_bazel
 import yaml
 from more_itertools import one
 
-from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
@@ -47,11 +47,8 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     pod = find_resource(staging_manifests, "Deployment", "egress")["spec"]["template"]["spec"]
     proxy = one(container for container in pod["containers"] if container["name"] == "proxy")
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
-    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
-        EgressSettings.config_file_env,
-        EgressSettings.database_url_env,
-    }
-    database = proxy_env[EgressSettings.database_url_env]["valueFrom"]["secretKeyRef"]
+    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {CONFIG_FILE_ENV, DATABASE_URL_ENV}
+    database = proxy_env[DATABASE_URL_ENV]["valueFrom"]["secretKeyRef"]
     assert database == {"name": "postgres-egress", "key": "uri"}
     legacy_config = config_map_yaml(staging_manifests, "egress-go-settings", "settings.yaml")
     assert "postgres" not in legacy_config
@@ -371,7 +368,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
 ) -> None:
     """New Sandbox Identities use account egress, while their existing account grants retain preset RBAC."""
     assert staging.ENV.app is not None
-    presets = staging.ENV.app.config.sandbox_presets
+    presets = {preset.name: preset for preset in staging.ENV.app.config.sandbox_preset_list}
     policies = {
         doc["metadata"]["name"]: doc["spec"]["forProvider"]["rules"]
         for doc in staging_manifests

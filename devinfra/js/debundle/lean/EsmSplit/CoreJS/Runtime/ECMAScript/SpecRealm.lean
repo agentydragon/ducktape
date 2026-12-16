@@ -64,6 +64,15 @@ structure Object where
   properties : List Property
   deriving Repr
 
+/-- [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) returns the value
+of an own data property. Only non-writable, non-configurable Number properties
+retain their initial value from [CreateIntrinsics](https://tc39.es/ecma262/#sec-createintrinsics). -/
+def fixedNumber? (realm : List Object) (owner : Id) (key : String) : Option UInt64 := do
+  let receiver ← realm.find? (·.id == owner)
+  receiver.properties.findSome? fun
+    | .data (.str name) (.number bits) false _ false => if name == key then some bits else none
+    | _ => none
+
 end CoreJS.SpecRealm
 
 end

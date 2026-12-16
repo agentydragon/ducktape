@@ -110,7 +110,7 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
   }),
   threadFixture({
     id: DELETED_SANDBOX_THREAD,
-    name: "Read-only thread",
+    name: "Retained thread",
     createdAgo: 72 * HOUR,
     foldedThrough: 18n,
     firstEventAgo: 72 * HOUR,

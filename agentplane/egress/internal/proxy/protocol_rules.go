@@ -63,8 +63,8 @@ const protocolUserAgent = "Agentplane-Egress"
 
 // FeatureGates enable the corresponding protocol rule types.
 type FeatureGates struct {
-	GitSmartHTTP bool `mapstructure:"git_smart_http"`
-	GitHubAPI    bool `mapstructure:"github_api"`
+	GitSmartHTTP bool
+	GitHubAPI    bool
 }
 
 func (g FeatureGates) admits(rule *resources.Rule, authorTimeout time.Duration) bool {

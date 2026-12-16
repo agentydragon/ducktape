@@ -36,22 +36,24 @@ private def tinyBounds : IO Unit := do
   let r ← IO.ofExcept (checkLink q)
   let some ⟨ev⟩ := OrderedMachine.certify checked.orderedLinks l r
     | throw (IO.userError "lost the offset proof")
-  if h : OrderedMachine.level l r = .upToStop then
-    have _weak : Machine.Suspending.Equivalent .upToStop (fun _ => True) p q := h ▸ ev.equivalent
-    let .unknown .. := Machine.runProgram true World.probe [] 1 p
-      | throw (IO.userError "expected the top-level pause to stop")
-    let .fuel := Machine.runProgram true World.probe [] 1 q
-      | throw (IO.userError "inert row did not consume the tick")
-  else throw (IO.userError "claimed every bound after dropping an inert row")
+  if OrderedMachine.pureStart (unitsOf l.linked) then
+    throw (IO.userError "claimed every bound after dropping an inert row")
+  let .unknown .. := Machine.runProgram true World.probe [] 1 p
+    | throw (IO.userError "expected the top-level pause to stop")
+  let .fuel := Machine.runProgram true World.probe [] 1 q
+    | throw (IO.userError "inert row did not consume the tick")
+  have _exact := ev.ends ⟨l, r⟩ World.probe []
+  let .unknown .. := Machine.runProgram true World.probe [] 2 q
+    | throw (IO.userError "missing the same stop after the inert row")
 
 public def main (args : List String) : IO Unit := do
   tinyBounds
-  let [file] := args | throw (IO.userError "expected an entry file")
+  let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
-  let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2], .exact []⟩
+  let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3], .exact []⟩
   let ⟨next, accepted⟩ ← show IO {next // graph.apply op [] = .ok next} from do
     match h : graph.apply op [] with
     | .error why => throw (IO.userError why.reason)
@@ -67,14 +69,17 @@ public def main (args : List String) : IO Unit := do
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")
   unless a.env != b.env do throw (IO.userError "the alias did not change scope")
+  let result := fun (u : LinkedUnit) => u.stmt matches .decl .const "result" (.call ..)
+  let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
+  let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
+  unless call.env != moved.env do throw (IO.userError "the call did not change scope")
   let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
-  if h : OrderedMachine.level left right = .allOutcomes then
-    have exactRuns : Machine.Suspending.Equivalent .allOutcomes (fun _ => True) graph.installed output :=
-      h ▸ ev.equivalent
-    have _afterDrain := exactRuns world trivial next.startupDisplay 256
+  if h : (OrderedMachine.pureStart (unitsOf left.linked) && OrderedMachine.pureStart (unitsOf right.linked)) = true then
+    have exactRuns := fun n => ev.run left right n (.inr h)
+    have _afterDrain := exactRuns 256
     for fuel in [:8] do
-      have _small := exactRuns world trivial next.startupDisplay fuel
+      have _small := exactRuns fuel
       let .fuel := Machine.runProgram true world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
   else throw (IO.userError "expected exact equivalence for declaration starts")
@@ -82,13 +87,22 @@ public def main (args : List String) : IO Unit := do
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
   checkDelivery right 42
-  -- Redirect just the imported binding captured by start. The top-level
-  -- statements still have the same order and the promise still settles.
+  -- Redirect only one capture. Both bindings start at 40. After the
+  -- job writes twin, changing the uncalled reader leaves startup intact.
+  let retained := flags == ["retained"]
+  let (localName, other) := if retained then ("twin", "alias") else ("alias", "twin")
   let wrong := { output with modules := output.modules.map fun m =>
     if m.name != entry.name then m else
       { m with imports := m.imports.map fun i =>
-        { i with names := i.names.map fun (src, dst) => (if dst == "alias" then "twin" else src, dst) } } }
+        { i with names := i.names.map fun (src, dst) => (if dst == localName then other else src, dst) } } }
   let redirected ← IO.ofExcept (checked wrong)
-  checkDelivery redirected 12
+  checkDelivery redirected (if retained then 42 else 12)
+  if retained then
+    let reader := fun (u : LinkedUnit) => u.stmt matches .decl .const "read" (.func _)
+    let [u] := (OrderedMachine.active left).filter reader | throw (IO.userError "missing reader")
+    let [v] := (OrderedMachine.active right).filter reader | throw (IO.userError "missing split reader")
+    let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
+    unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
+      throw (IO.userError "expected a changed scope and a redirected capture")
   if (transferSchedule [.ecmascript] left redirected 248).isSome then
-    throw (IO.userError "accepted a changed asynchronous capture")
+    throw (IO.userError "accepted a changed capture")

@@ -19,7 +19,7 @@ const COMMAND = create(CommandSchema, {
   commandId: "input-1",
   operation: { case: "submitInput", value: { text: "  exact text\nsecond line  " } },
 });
-const COMMAND_TARGET = { sandbox: "box", sandboxUid: "20000000-0000-4000-8000-000000000001" };
+const COMMAND_TARGET = { environmentUid: "20000000-0000-4000-8000-000000000001" };
 
 function admission(cursor = 9n, command: Command = COMMAND): EventEntry {
   return create(EventEntrySchema, {
@@ -546,7 +546,7 @@ it("requires protected page membership and an exact original before removing loc
         }),
       },
       { ...member, command: COMMAND, sessionId: "other" },
-      { ...member, command: COMMAND, sandboxUid: "" },
+      { ...member, command: COMMAND, environmentUid: "" },
       { ...member, command: COMMAND, operation: Operation.COMPACT },
       null,
     ].entries()) {

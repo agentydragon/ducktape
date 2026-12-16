@@ -46,13 +46,14 @@ abbrev Owner := String × String
 
 def key (move : Move) : Owner := (move.chunk, move.owner)
 
-/-- Import priority alone is not a request. Start with all authored
-selectors, including anonymous structural claims, before exclusions. -/
+/-- Import priority alone is not a request. Include the catchall only when
+it has unclaimed executable units, before exclusions or retry. -/
 def requestedOwners (sources : List (SelectorResolution.Checked input)) : List Owner :=
   sources.flatMap fun source =>
     let direct := (SelectorResolution.pins source.modules).map (·.owner)
     let structural := (SelectorResolution.targets source.modules).map (·.owner)
-    (direct ++ structural).map (source.chunk.chunk, ·)
+    let residual := if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
+    (direct ++ structural ++ residual).map (source.chunk.chunk, ·)
 
 def excludedKeys (excluded : List ChunkOwner) : List Owner :=
   excluded.map fun e => (e.chunk, e.owner)

@@ -206,7 +206,7 @@ func (w *DeliveryWorker) reconcileSandbox(ctx context.Context, key SandboxKey) e
 	return nil
 }
 
-// endSandbox ends the Sandbox's Sessions, which stops them being open, then releases their Identity claims. A crash
+// endSandbox releases only claims no longer needed after detachment. A crash
 // or failure between the two leaves the claims for the next claim sync.
 func (w *DeliveryWorker) endSandbox(ctx context.Context, sandboxUID string) error {
 	if err := w.Store.EndSandbox(ctx, sandboxUID); err != nil {
@@ -321,18 +321,10 @@ func (w *DeliveryWorker) workFor(sessionID string) string {
 func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (result error) {
 	ctx, span := observability.Start(ctx, "Dispatcher Process Session", trace.WithAttributes(attribute.String("session.id", sessionID)))
 	defer func() { observability.End(span, result) }()
-	stored, err := w.Store.GetSession(ctx, sessionID)
+	acquired, err := w.Store.AcquireSessionLease(ctx, sessionID)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
-	sandbox, live, err := w.Catalog.GetSandbox(ctx, stored.SandboxName)
-	if err != nil || !live || sandbox.UID != stored.SandboxUID {
-		return err
-	}
-	acquired, err := w.Store.AcquireSessionLease(ctx, sessionID)
 	var held *lease.HeldError
 	if errors.As(err, &held) {
 		w.queue.AddAfter(sessionID, time.Until(held.Until))
@@ -368,6 +360,25 @@ func (w *DeliveryWorker) processSession(ctx context.Context, sessionID string) (
 		defer releaseCancel()
 		result = errors.Join(result, w.Store.ReleaseSessionLease(releaseCtx, owner))
 	}()
+	stored, err := w.Store.GetSession(ctx, sessionID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// A delayed enqueue may outlive the Environment, even after a same-name replacement.
+	if stored.EnvironmentDeletedAt != nil {
+		return nil
+	}
+	sandbox, live, err := w.Catalog.GetSandbox(ctx, stored.SandboxName)
+	if err != nil || !live || sandbox.UID != stored.SandboxUID {
+		return err
+	}
+	if stored.PlacementGeneration != owner.PlacementGeneration {
+		return nil
+	}
+	sandbox.PlacementGeneration = owner.PlacementGeneration
 	current, err := w.Store.RecoverSession(ctx, owner)
 	if err != nil || !current {
 		return err

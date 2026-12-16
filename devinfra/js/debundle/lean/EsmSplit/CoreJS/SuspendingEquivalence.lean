@@ -79,18 +79,22 @@ theorem Equivalent.of_ends (same : ∀ w, worlds w → ∀ d result, Ends w d p 
   intro exit w hw d obs
   simp only [Reaches, same w hw d]
 
-/-- Schedule rules that require a fixed number of steps before their
-transfer applies can still compare all completed observations. -/
-theorem Equivalent.of_offset {k : Nat}
+/-- An offset may change when a result appears, never which one.
+Keep the exact result, including stop diagnostics and retained state. -/
+theorem ends_of_offset {k : Nat}
     (same : ∀ w, worlds w → ∀ d n, runProgram true w d (n + k) p = runProgram true w d (n + k) q) :
-    Equivalent .upToStop worlds p q := by
-  apply of_ends
+    ∀ w, worlds w → ∀ d result, Ends w d p result ↔ Ends w d q result := by
   intro w hw d result
   constructor
   · rintro ⟨n, hit, nf⟩
     exact ⟨n + k, (same w hw d n).symm.trans (fuel_mono hit nf (Nat.le_add_right n k)), nf⟩
   · rintro ⟨n, hit, nf⟩
     exact ⟨n + k, (same w hw d n).trans (fuel_mono hit nf (Nat.le_add_right n k)), nf⟩
+
+theorem Equivalent.of_offset {k : Nat}
+    (same : ∀ w, worlds w → ∀ d n, runProgram true w d (n + k) p = runProgram true w d (n + k) q) :
+    Equivalent .upToStop worlds p q :=
+  of_ends (ends_of_offset same)
 
 theorem Equivalent.of_runs (s : Strength)
     (same : ∀ w, worlds w → ∀ d n, runProgram true w d n p = runProgram true w d n q) :

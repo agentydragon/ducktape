@@ -20,6 +20,8 @@ from uuid import uuid4
 import httpx
 import uvicorn
 import yaml
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
 from playwright.async_api import Page
 from python.runfiles import Runfiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -28,8 +30,8 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
-from agentplane.app.settings import EnvironmentServicePeer
+from agentplane.app import config_pb2
+from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.environments.testing.environment_service_process import run_environment_service
@@ -257,20 +259,30 @@ def _unused_environment_service(directory: Path) -> dict[str, object]:
     ca_file = directory / "environment-service-ca.pem"
     ca_file.write_bytes(ca.cert_pem)
     certificate, key = issue_workload_leaf(ca, APP_URI, directory)
-    return EnvironmentServicePeer(
-        target="127.0.0.1:1",
-        request_timeout_s=10,
-        tls=ClientTLS(
-            ca_file=ca_file, server_uri=SANDBOX_CONTROLLER_URI, cert_file=certificate, key_file=key, client_uri=APP_URI
-        ),
-    ).model_dump(mode="json")
+    return _message_dict(
+        config_pb2.EnvironmentServicePeer(
+            target="127.0.0.1:1",
+            request_timeout_s=10,
+            tls=ClientTLS(
+                ca_file=ca_file,
+                server_uri=SANDBOX_CONTROLLER_URI,
+                cert_file=certificate,
+                key_file=key,
+                client_uri=APP_URI,
+            ).config(),
+        )
+    )
+
+
+def _message_dict(message: Message) -> dict[str, object]:
+    return MessageToDict(message, preserving_proto_field_name=True)
 
 
 @asynccontextmanager
 async def spawn_go_app(
     config: dict[str, object],
     *,
-    oidc: OIDCSettings | None = None,
+    oidc: config_pb2.Oidc | None = None,
     oidc_secrets: OIDCSecretInputs | None = None,
     env: dict[str, str] | None = None,
     listener: Listener | None = None,
@@ -284,8 +296,10 @@ async def spawn_go_app(
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
+        # An override of None removes a fixture default, such as a bearer token file a caller replaces with its SVID.
+        configured = {key: value for key, value in configured.items() if value is not None}
         if oidc is not None:
-            configured.setdefault("oidc", oidc.model_dump(mode="json", exclude_unset=True))
+            configured.setdefault("oidc", _message_dict(oidc))
         config_file = Path(directory) / "config.yaml"
         config_file.write_text(yaml.safe_dump(configured, sort_keys=False))
         process_env = {key: value for key, value in os.environ.items() if not key.startswith("AGENTPLANE_")}
@@ -604,7 +618,7 @@ async def app_process(
                 "kubeconfig": str(sandboxes.kubeconfig),
                 "sandbox_namespace": sandboxes.namespace,
                 "history_service_target": history.read_target,
-                "history_service_token_file": "",
+                "history_service_token_file": None,
                 "history_service_tls": history.reader_tls.model_dump(mode="json"),
             }
             if gateway is None:
@@ -629,22 +643,24 @@ async def app_process(
                 )
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
-                settings["policy_service_token_file"] = ""
+                settings["policy_service_token_file"] = None
                 settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
-                settings["environment_service"] = EnvironmentServicePeer(
-                    target=environments.target, request_timeout_s=20, tls=environments.tls
-                ).model_dump(mode="json")
+                settings["environment_service"] = _message_dict(
+                    config_pb2.EnvironmentServicePeer(
+                        target=environments.target, request_timeout_s=20, tls=environments.tls.config()
+                    )
+                )
                 settings["session_dispatcher_target"] = gateway.target
-                settings["session_dispatcher_token_file"] = ""
+                settings["session_dispatcher_token_file"] = None
                 if gateway.tls is not None:
                     settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
             if electric_url is not None:
                 settings["electric_url"] = electric_url
-            oidc = OIDCSettings(
+            oidc = config_pb2.Oidc(
                 issuer=issuer,
                 public_base_url=certificate.url if certificate is not None else f"http://127.0.0.1:{port}",
             )
-            settings["oidc"] = oidc.model_dump(mode="json", exclude_unset=True)
+            settings["oidc"] = _message_dict(oidc)
             configured = settings.copy()
 
             def merge_overrides(overrides: dict[str, object]) -> None:

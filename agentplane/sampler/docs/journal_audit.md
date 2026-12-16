@@ -5,6 +5,9 @@ proposal. It compares Sampler's completed-export checkpoint with the configured 
 then verifies each candidate `EventEntry` against the retained History row or packed block.
 
 Run the command from a trusted operator shell with read-only database credentials for both services.
+Sampler needs to read `sampler_journal_protection` to find the local journal floor even if no
+entries have been reclaimed. The [staging diagnostic reader](../../../cluster/cdk8s/agentplane/reader_tables.py)
+does not include that table.
 The History database URL is supplied only through the environment; it is not accepted as a flag or
 written to logs. The Sampler URL comes from the existing Sampler settings file or
 `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` override.
@@ -25,7 +28,7 @@ the remainder.
 
 The audit opens independent repeatable-read, read-only transactions against both databases. It checks
 the Session's History source ID, central Sampler writer SPIFFE ID, execution Identity name and UID,
-executor namespace/name/UID, seal state, event cursors, and every protobuf field (including opaque
+executor Environment name and UID, seal state, event cursors, and every protobuf field (including opaque
 payload and unknown fields). A missing, settled, removed, corrupt, or mismatched History entry stops
 the verified prefix. It rounds down at physical Sampler blocks and stops at gaps, unsupported rows,
 pending HTTP-body rows, or inline diagnostic payloads. A Session with a
@@ -119,3 +122,43 @@ The first reported inline diagnostic or entry mismatch was between cursor 10 and
 The audit encountered zero missing, settled or explicitly removed entries before its other
 stops. The 15 budget stops leave those prefixes partially inspected. These bounds and stops
 keep the exact match total from being a full estimate of the retained duplicates.
+
+### December 15 staging follow-up (UTC)
+
+At 05:13 UTC a read-only variant of the SQL preview evaluated four tail sizes in one
+query, using the same pair of replica snapshots for all four. Each row counts complete
+physical records through the quiescent stage. The observed History protection bound
+reduced every row to **zero bytes**.
+
+| Tail entries | Sessions | Candidate entries | Standalone rows |  Blocks |  Encoded bytes |
+| -----------: | -------: | ----------------: | --------------: | ------: | -------------: |
+|          256 |      118 |        64,824,540 |           2,970 | 969,208 | 24,903,039,616 |
+|        1,024 |      117 |        64,734,194 |           2,667 | 967,863 | 24,871,246,537 |
+|        4,096 |      115 |        64,379,230 |           2,107 | 962,554 | 24,738,129,206 |
+|       16,384 |      111 |        62,998,407 |           1,003 | 941,547 | 24,202,163,476 |
+
+A separate replica comparison examined complete Sampler records ending within the first
+256 cursors of each Session. Of 133 Sessions, 132 matched the current writer and source.
+The remaining source matched a [former writer](../../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount).
+This comparison counted entries across the sample, including entries past the first audit
+stop. The earlier audit counted Sessions by first stop.
+
+Of 27,567 compared entries, 26,709 matched byte for byte. In all 858 differences, History
+retained an inline provider response and Sampler stored its SHA-256 digest. Hashing each
+original fragment reproduced the digest, and the other fields agreed. History held another
+1,140 fragments inline that also remained inline in Sampler. Of those 1,998 History bodies,
+1,312 were past seven days and 686 were still within the retention window at inspection.
+Keep exact equality for protection: matching a digest to an inline body only explains the
+difference.
+
+#### Candidate for the first protected prefix
+
+A full comparison of one idle, unsealed Session found matching writer, source, execution
+Identity and executor. Sampler, the completed checkpoint and History agreed at cursor 6,388.
+There were no pending Sampler bodies. Of 6,388 entries, 5,414 matched exactly and the other
+974 differed only in body representation. At 05:48 UTC the deployed History cleanup dry run
+found all 974 eligible in 88 blocks with no skips. It did not rewrite them.
+
+The first difference at cursor 57 blocked the first local block. With a 4,096-entry tail,
+up to 2,292 entries could qualify after cleanup and a fresh exact audit. The observed
+protection cursor was zero. Recheck eligibility before issuing any proof.

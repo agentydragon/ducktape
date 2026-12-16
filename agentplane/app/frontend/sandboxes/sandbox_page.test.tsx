@@ -12,7 +12,9 @@ import {
   GetFrontendConfigResponseSchema,
   SandboxPresetSchema,
   ThreadMetadataSchema,
+  HeadlampSettingsSchema,
   TraceSearchSettingsSchema,
+  type HeadlampSettings,
   type LangfuseSearchSettings,
   type SessionDefaultsSchema,
   type TraceSearchSettings,
@@ -184,6 +186,11 @@ const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSch
 });
 let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
 let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
+const HEADLAMP_SETTINGS: HeadlampSettings = create(HeadlampSettingsSchema, {
+  baseUrl: "https://headlamp.test.invalid",
+  clusterName: "test-cluster",
+});
+let headlampSettings: HeadlampSettings | null = HEADLAMP_SETTINGS;
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();
@@ -210,6 +217,7 @@ afterEach(async () => {
   centralSamplerEnabled = false;
   traceSearchSettings = TRACE_SEARCH_SETTINGS;
   langfuseSearchSettings = LANGFUSE_SEARCH_SETTINGS;
+  headlampSettings = HEADLAMP_SETTINGS;
   policyWatch.selector = undefined;
   policyWatch.fence = undefined;
   policyWatch.identities = [policyIdentity];
@@ -291,6 +299,7 @@ async function render(
               frontendConfig: create(FrontendConfigSchema, {
                 traceSearch: traceSearchSettings ?? undefined,
                 langfuseSearch: langfuseSearchSettings ?? undefined,
+                headlamp: headlampSettings ?? undefined,
               }),
             })
           )
@@ -637,6 +646,57 @@ function kubernetesItem(title: string): HTMLButtonElement {
   if (!found) throw new Error(`Missing ${title} item`);
   return found;
 }
+
+function headlampLink(text: string): HTMLAnchorElement | undefined {
+  return [...container.querySelectorAll("a")].find((a) => a.textContent === text);
+}
+
+it("links the Pod and Node on the Pod row of the Status tab into Headlamp", async () => {
+  await render(async () => Response.json([]));
+  await act(async () => Promise.resolve());
+  await act(async () => tab("Status").click());
+
+  expect(headlampLink("agentplane-test/startup-test")?.href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
+  );
+  expect(headlampLink("test-node")?.href).toBe("https://headlamp.test.invalid/c/test-cluster/nodes/test-node");
+  expect(headlampLink("VirtualMachine")).toBeUndefined();
+});
+
+it("links a VM Sandbox's VirtualMachine and VirtualMachineInstance on the Pod row", async () => {
+  const pod = readySandbox.kubernetesDiagnostics!.pod!;
+  const owners = pod.ownerReferences;
+  pod.ownerReferences = [
+    {
+      apiVersion: "kubevirt.io/v1",
+      kind: "VirtualMachineInstance",
+      name: "startup-test",
+      uid: "vmi",
+      controller: true,
+    },
+  ] as typeof owners;
+  try {
+    await render(async () => Response.json([]));
+    await act(async () => Promise.resolve());
+    await act(async () => tab("Status").click());
+
+    expect(headlampLink("VirtualMachine")?.href).toBe(
+      "https://headlamp.test.invalid/c/test-cluster/customresources/virtualmachines.kubevirt.io/agentplane-test/startup-test"
+    );
+    expect(headlampLink("VirtualMachineInstance")?.href).toContain("virtualmachineinstances.kubevirt.io");
+  } finally {
+    pod.ownerReferences = owners;
+  }
+});
+
+it("shows no Headlamp links on the Status tab when Headlamp is unconfigured", async () => {
+  headlampSettings = null;
+  await render(async () => Response.json([]));
+  await act(async () => Promise.resolve());
+  await act(async () => tab("Status").click());
+
+  expect(headlampLink("agentplane-test/startup-test")).toBeUndefined();
+});
 
 it("opens the Kubernetes status items that have an unmet condition and no others", async () => {
   readySandbox.kubernetesDiagnostics!.recordStatus = {
@@ -1467,10 +1527,10 @@ it("offers Delete in the actions menu only for a suspended Sandbox", async () =>
 
 it("links the Sandbox and its Threads to their scoped Grafana trace searches", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
-  const sandboxLink = menuItem("Find Sandbox traces in Grafana");
+  const sandboxLink = menuItem("Sandbox traces Grafana");
   expect(sandboxLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((sandboxLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.sandbox.name");
-  const langfuseLink = menuItem("Find Identity LLM traces in Langfuse");
+  const langfuseLink = menuItem("Identity LLM traces Langfuse");
   expect(langfuseLink).toBeInstanceOf(HTMLAnchorElement);
   expect(new URL((langfuseLink as HTMLAnchorElement).href).searchParams.get("filter")).toBe(
     "metadata;stringObject;attributes.litellm.metadata.spend_logs_metadata.agentplane.identity;=;test-identity," +
@@ -1479,10 +1539,30 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
   await act(async () => sandboxMenuButton.click());
 
   await openThreadActionsMenu("existing-session");
-  const sessionLink = menuItem("Find Thread traces in Grafana");
+  const sessionLink = menuItem("Thread traces Grafana");
   expect(sessionLink).toBeInstanceOf(HTMLAnchorElement);
   expect((sessionLink as HTMLAnchorElement).target).toBe("_blank");
   expect(new URL((sessionLink as HTMLAnchorElement).href).searchParams.get("panes")).toContain("span.session.id");
+});
+
+it("links the Sandbox's Pod and Node into Headlamp", async () => {
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect((menuItem("Pod Headlamp") as HTMLAnchorElement).href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
+  );
+  expect((menuItem("Node Headlamp") as HTMLAnchorElement).href).toBe(
+    "https://headlamp.test.invalid/c/test-cluster/nodes/test-node"
+  );
+  await act(async () => sandboxMenuButton.click());
+});
+
+it("hides Headlamp links when the app leaves Headlamp unconfigured", async () => {
+  headlampSettings = null;
+  const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) => node.textContent?.includes("Headlamp"))
+  ).toBe(false);
+  await act(async () => sandboxMenuButton.click());
 });
 
 it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
@@ -1490,7 +1570,7 @@ it("hides Sandbox Langfuse links without the bound Identity UID", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Identity LLM traces in Langfuse")
+      node.textContent?.includes("Identity LLM traces Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
@@ -1501,7 +1581,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Sandbox traces in Grafana")
+      node.textContent?.includes("Sandbox traces Grafana")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
@@ -1509,7 +1589,7 @@ it("hides trace links when the app leaves trace search unconfigured", async () =
   await openThreadActionsMenu("existing-session");
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("Find Thread traces in Grafana")
+      node.textContent?.includes("Thread traces Grafana")
     )
   ).toBe(false);
 });
@@ -1519,7 +1599,7 @@ it("hides Langfuse links independently when Langfuse search is unconfigured", as
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
     [...document.querySelectorAll('[role="menuitem"]')].some((node) =>
-      node.textContent?.includes("LLM traces in Langfuse")
+      node.textContent?.includes("LLM traces Langfuse")
     )
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());

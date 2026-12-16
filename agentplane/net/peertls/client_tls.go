@@ -15,6 +15,9 @@ import (
 
 // ClientTLS verifies an exact server SVID. The optional client certificate fields
 // select service SVID authentication instead of a bearer token.
+//
+// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
+// through a config.proto (agentplane/protosettings); ClientTLSFromConfig is then the only source.
 type ClientTLS struct {
 	CAFile    string `mapstructure:"ca_file" json:"ca_file" yaml:"ca_file"`
 	ServerURI string `mapstructure:"server_uri" json:"server_uri" yaml:"server_uri"`

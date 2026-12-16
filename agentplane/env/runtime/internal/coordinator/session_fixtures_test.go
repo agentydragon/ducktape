@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/cosi-project/runtime/pkg/resource"
@@ -26,7 +26,7 @@ func newSessionTestRuntimeWithState(t *testing.T, config runtimeTestConfig, reso
 	var r *Runtime
 	cleanupDelivery := make(chan struct{})
 	if config.deps.runIngress == nil {
-		config.deps.runIngress = func(ctx context.Context, endpoint configuration.Endpoint) error {
+		config.deps.runIngress = func(ctx context.Context, endpoint *envconfig.Endpoint) error {
 			select {
 			case <-cleanupDelivery:
 				supervisor, err := r.ingressSupervisor(endpoint, r.fail)
@@ -52,7 +52,7 @@ func sessionCallContext(r *Runtime, ctx context.Context) context.Context {
 	uid := r.desired.IncarnationUID
 	r.mu.Unlock()
 	return metadata.NewIncomingContext(ctx, metadata.Pairs(
-		control.SandboxMetadata, r.config.Launch.Sandbox.UID,
+		control.SandboxMetadata, r.config.Launch.GetSandbox().GetUid(),
 		control.IncarnationMetadata, uid,
 		control.BootMetadata, r.bootID,
 	))

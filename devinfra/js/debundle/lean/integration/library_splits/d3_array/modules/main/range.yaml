@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function range(start, stop, step) {
+        STMT_LIST;
+        for (var DECLARATORS; EXPR;) values[position] = start + position * step;
+        return values;
+      }
+    bindings: [range]

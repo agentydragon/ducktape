@@ -49,7 +49,7 @@ Paths relative to `devinfra/js/debundle/lean/`.
 
 ## 4. Research tracks → `x/`, frontend split
 
-The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`; `experiments/` → `x/experiments/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Operations still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
+The footprint analysis and validator Lean modules (`Effects*`, `Intrinsic*`, `Translate*`, `LowerMain`) live in `x/translation_validation/`. Remaining moves: frontend diagnostics (`syntax_inventory`, `host_inventory.mjs`) → `frontend/`; the JavaScript harnesses `translation/`, `effects/` and `mutants/` → `x/`. `Correct` stays: `axioms_test` audits it with `Plan` and `Planner`, which Operations still imports. Paired gaffer PR for `host_inventory/run.sh` and `operations-cli-inventory/scripts/build_operations.sh`, which read `translation/`.
 
 Docs in the same spirit: `PROOF_DESIGN.md` (merge still-wanted parts into `docs/`). Split `operations/README.md` by section into `operations/docs/`.
 

@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 var (
@@ -27,7 +28,7 @@ type deferredProviderError struct{ cause error }
 func (e *deferredProviderError) Error() string { return e.cause.Error() }
 func (e *deferredProviderError) Unwrap() error { return e.cause }
 
-func runtimeProviderAttemptPolicy(settings samplersettings.Settings, model samplersettings.ModelConfig, frontier *sessionstore.ProviderAttempt) sessionstore.ProviderAttemptPolicy {
+func runtimeProviderAttemptPolicy(settings samplersettings.Settings, model *samplerconfig.Model, frontier *sessionstore.ProviderAttempt) sessionstore.ProviderAttemptPolicy {
 	budget := settings.ProviderAttemptLimit()
 	if frontier != nil {
 		budget = frontier.Budget
@@ -159,7 +160,7 @@ func (r *Driver) providerFrontier(ctx context.Context, owner sessionstore.Owner,
 	if frontier.Retryable && !frontier.Ready {
 		return nil, errProviderRecovery
 	}
-	config, ok := r.settings.Models[session.Model]
+	config, ok := r.settings.GetModels()[session.Model]
 	connection, err := r.settings.Connection(session.Model)
 	if !ok || err != nil || frontier.ProviderRequest == nil {
 		return nil, r.failProviderFrontier(ctx, owner, session, frontier, "provider route is no longer configured")
@@ -187,7 +188,7 @@ func (r *Driver) finishProvider(ctx context.Context, owner sessionstore.Owner, i
 		return err
 	}
 	// Re-read the exact intent even if the caller's context expired while COMMIT was in flight.
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.settings.RPCTimeout())
 	defer cancel()
 	state, readErr := r.store.ReadProviderFinish(readCtx, owner, intentID)
 	if readErr != nil {
@@ -261,8 +262,8 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	model := r.settings.Models[session.Model]
-	client, err := r.providerClients.Client(model.Connection)
+	model := r.settings.GetModels()[session.Model]
+	client, err := r.providerClients.Client(model.GetConnection())
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
@@ -272,10 +273,10 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	hooks.ExtraHeaders = extraHeaders
 	hooks.OmitHTTPBodyCapture = r.settings.SkipHTTPBodyCapture()
 	if n := r.settings.ProviderBatchEvents; n != nil {
-		hooks.BatchEvents = *n
+		hooks.BatchEvents = int(*n)
 	}
 	if n := r.settings.ProviderReadBufferBytes; n != nil {
-		hooks.ReadBufferBytes = *n
+		hooks.ReadBufferBytes = int(*n)
 	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,

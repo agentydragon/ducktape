@@ -118,7 +118,8 @@ def world (base : World) (keys : List String) : World where
 /-- Optional host names absent in a clean ECMAScript realm. No intrinsic,
 inherited key or writable scratch slot belongs to this set. -/
 def optionalHost (name : String) : Bool :=
-  !eligible name && ["navigator", "document", "window", "process"].contains name
+  !eligible name &&
+    ["navigator", "document", "window", "process", "global", "self", "__core-js_shared__"].contains name
 
 /-- A separate reference condition, not an ambient binding promise.
 Reject writes through aliases as well as assignments of handed objects.
@@ -157,6 +158,32 @@ theorem absent_integrity (base : World) (names : List String) (name : String)
     simp [optionalHost] at valid
     exact valid.1
   simp [World.observeRef, without, disjoint, valid, mem]
+
+/-- Startup specializes the reference world with the promised observations.
+Even at that boundary a selected name is absent, not bound to undefined:
+typeof can answer, an ordinary read cannot, and no write is admitted. -/
+theorem specialized_absence {ps keys names compile name}
+    (ok : compatible ps (keys ++ names) compile = true)
+    (valid : optionalHost name = true) (mem : name ∈ names)
+    (base : World) (s : (without (world base keys) names).σ)
+    (classify : HostValue → Option String) (value : HostWrite) :
+    let w := (HostPromise.premisesFor ps).specialize (without (world base keys) names)
+    w.observeBindingType name classify s = some (.ret (.str "undefined"), s) ∧
+      w.observeRef (.binding name) s = none ∧
+      w.observeRef (.property "globalThis" name) s = some (.inl .undef, s) ∧
+      w.hostIn "globalThis" name s = some (false, s) ∧
+      w.hostSet "globalThis" name value s = none ∧
+      (.str name, "absent global prototype:" ++ name) ∈ w.absentRootKeys := by
+  obtain ⟨_, bare, tag, property, missing, write, guard⟩ :=
+    absent_integrity (world base keys) names name valid mem s value
+  obtain ⟨_, prop, typeof⟩ := specialize_slot ok (List.mem_append_right keys mem)
+    (without (world base keys) names) s
+  simp only [compatible, Bool.and_eq_true, List.all_eq_true, Option.isNone_iff_eq_none] at ok
+  have lookup := (ok.2 name (List.mem_append_right keys mem)).1.1
+  refine ⟨?_, ?_, prop.trans property, missing, write, guard⟩
+  · simp only [World.observeBindingType, typeof, tag]
+    simp [HostPremises.specialize, lookup, bare]
+  · simp [World.observeRef, HostPremises.specialize, lookup, bare]
 
 theorem initial_absence (base : World) (keys : List String) (key : String)
     (valid : eligible key = true) (mem : key ∈ keys) :

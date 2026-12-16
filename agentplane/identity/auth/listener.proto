@@ -1,0 +1,52 @@
+// A service listener: its address, TLS identity and the client authentication it admits.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.identity.auth.listener;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig";
+
+message Listener {
+  option (buf.validate.message).cel = {
+    id: "listener.spiffe_requires_tls"
+    message: "spiffe requires tls"
+    expression: "has(this.tls) || this.auth.all(method, method.mode != 'spiffe')"
+  };
+
+  string listen_address = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  TLS tls = 2;
+  // Spiffe is the only mode, so one entry.
+  repeated Auth auth = 3 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 1
+  }];
+}
+
+message TLS {
+  string cert_file = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string key_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+}
+
+message Auth {
+  string mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: ["spiffe"]
+    }
+  ];
+  string ca_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+}

@@ -12,13 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/bradleyfalzon/ghinstallation/v2"
@@ -67,23 +68,21 @@ type installationAuth struct {
 	client    *github.Client
 }
 
-// New validates settings and the App private key. It makes no request.
-func New(settings settings.Settings) (*Client, error) {
-	if err := settings.Validate(); err != nil {
-		return nil, err
-	}
+// New parses the App private key; settings were validated when loaded. It makes no request.
+func New(settings *notificationconfig.GitHub, privateKey string) (*Client, error) {
 	c := &Client{
-		timeout:    settings.RequestTimeout(),
-		baseURL:    strings.TrimRight(settings.APIURL, "/"),
-		appID:      settings.AppID,
-		privateKey: []byte(settings.PrivateKey),
+		// Saturates a huge setting instead of overflowing time.Duration.
+		timeout:    time.Duration(min(settings.GetRequestTimeoutS(), math.MaxInt32) * float64(time.Second)),
+		baseURL:    strings.TrimRight(settings.GetApiUrl(), "/"),
+		appID:      int64(settings.GetAppId()),
+		privateKey: []byte(privateKey),
 
 		now:           time.Now,
 		installations: map[installationKey]*installationAuth{},
 	}
 	c.transport = observability.HTTPTransport(apiHeaders{
 		next:    budgetTransport{next: http.DefaultTransport.(*http.Transport).Clone(), now: func() time.Time { return c.now() }},
-		version: settings.APIVersion,
+		version: settings.GetApiVersion(),
 	})
 	appTransport, err := ghinstallation.NewAppsTransport(c.transport, c.appID, c.privateKey)
 	if err != nil {

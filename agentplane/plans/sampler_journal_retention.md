@@ -7,6 +7,11 @@ Keep the current event format and cursor. The preview must quantify the space el
 these rules before selecting a tail size or enabling deletion.
 [Storage ownership discussion](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 
+This trial preserves the full transcript and a recent journal tail. The
+[minimal deployment goal](service_and_storage_boundaries.md#minimal-sampler-retention)
+also requires identifying when Sampler can release both while preserving each hosted
+Session's current context and recovery guarantees.
+
 ## Durable state and readers
 
 ### Journal identity and ordering
@@ -75,12 +80,10 @@ requires a complete journal. Finish that repair before advancing the affected fl
 
 ### Remaining dependencies before deletion
 
-- **Unfinished sampling recovery can still need old journal events.** `samplingReconciliation` uses
-  `dispatch_turn_id`/`dispatch_sequence` and the intent source/item projections when present; otherwise
-  it reverse-scans local entries in 256-entry pages. `RecoverSession` and code-host-loss recovery call
-  this path for a pending sampling intent. Pin such Sessions until every permitted writer has proven
-  complete projections, or recovery has settled. A dispatch pointer alone does not prove started-item
-  coverage. Other recovery state, duplicate admission and provider retries read
+- **Unfinished sampling requires complete local evidence.** [Recovery](#unfinished-sampling-reconciliation)
+  no longer scans old entries. Keep Sessions with pending work or recovery blocks out of the
+  first cohort. Verify writer compatibility before expanding it.
+  Other recovery state, duplicate admission and provider retries read
   from conversation/intent/content or command rows, not old journal entries; keep those rows intact.
   [Reconciliation](../sampler/internal/sessionstore/sampling_recovery.go) ·
   [Recovery](../sampler/internal/sessionstore/recovery.go) · [Admission](../sampler/internal/sessionstore/admission.go) ·
@@ -96,10 +99,47 @@ requires a complete journal. Finish that repair before advancing the affected fl
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
 
-[Simulated floor tests](../sampler/internal/sessionstore/exporter_test.go) exercise a
-packed suffix, gaps, stale exports and an older receiver. Extend coverage to actual deletion
-transactions, checkpoint and protection races, projected and legacy sampling recovery, and
-duplicate admission after deletion. Exercise recovery while History is unavailable.
+The local reader audit and PostgreSQL tests cover these paths.
+
+- Command admission and `GetCommand` use `sampler_command`. Provider request readback and
+  retry use the intent recipe and retained content. Unfinished sampling settlement uses the
+  dispatch and item projections. The PostgreSQL recovery test deletes a completed prefix through
+  `ReclaimJournalPrefix`, reopens Sampler with History unavailable, and checks duplicate
+  admission, byte-identical request readback and retry, and later unfinished-attempt settlement.
+  Active attempts stay ineligible for reclamation.
+  [Recovery test](../sampler/internal/sessionstore/reclaim_journal_test.go)
+- The exporter, inventory verifier, repacker, and HTTP-body pruner respect the floor. The legacy
+  writer repair requires the full prefix and refuses a reclaimed Session. App investigation and
+  operator recovery use History's own read API for the full journal.
+  [Floor tests](../sampler/internal/sessionstore/exporter_test.go) ·
+  [Legacy repair](../sampler/internal/sessionstore/prune_legacy_writer.go) ·
+  [Operator recovery](../sampler/docs/blocked_session_recovery.md)
+- Existing PostgreSQL tests cover a lost proof reply, a concurrent repack or block before local
+  commit, rollback after physical deletes, and a stale exporter interrupted by real deletion.
+  History's own tests verify that a later completion cannot settle protected evidence.
+  [Proof tests](../sampler/internal/sessionstore/protect_journal_test.go) ·
+  [Deletion tests](../sampler/internal/sessionstore/reclaim_journal_test.go) ·
+  [History protection tests](../history_service/internal/storage/protection_integration_test.go)
+- The [cross-service PostgreSQL test](../history_service/internal/ingress/sampler_export_test.go)
+  drops a reply after History commits protection. It checks that Sampler still has the prefix,
+  retries through the real ingress, reclaims several pages, admits another command and verifies
+  the original entries and new suffix through History's page reader.
+- In the same suite, `TestRestoredHistoryReconcilesReclaimedSamplerJournal` restores three
+  logical History backups with `pg_restore` while Sampler keeps its reclaimed floor and
+  completed checkpoint. A backup taken before protection must stop export even if it contains
+  every reclaimed entry. With protection intact, Sampler resends only missing entries or
+  reannounces the Session without sending entries when only the snapshot is stale. The test
+  compares every recovered event and the final model with the originals.
+
+Record the deployed Sampler, History, and database maintenance image digests and each supported
+rollback image before trial. After protection, History rollback must honor the protected prefix
+and preserve its store UUID. After deletion, Sampler rollback must preserve command and recovery
+projections and use the floor-aware export and maintenance paths. A backup restore or receiver
+replacement requires pausing reclamation first. Resume only after the same History binding reports
+protection through every reclaimed floor. A rollback to older Sampler code requires rehydrating and
+verifying the local prefixes first. Before enabling reclamation, verify mixed-image overlap,
+the deployed rollback set, an operator read through the deployed History API, and
+[recovery from a staging base backup and archived WAL](storage_representations.md#verify-archive-recoverability).
 
 ## Proof of retention in History
 
@@ -180,6 +220,23 @@ reannounce. A new call can resume when the receiver's own initial ACK covers the
 only the sender would introduce a gap within the old call. [Export send and ACK loops](../sampler/historyexport/exporter.go)
 
 ## Implementation and validation gates
+
+The [manual bulk Job](../httpbody/maintenance/README.md#reclaim-selected-sampler-journal-ranges)
+can now preview all Sessions and apply only explicit, reviewed ranges. Each page still uses
+the [protection and deletion checks](../sampler/README.md#preview-and-reclaim-multiple-journal-pages).
+Running a preview does not enable proof issuance. Continuous retention and a zero-entry local
+tail remain future work.
+
+**Proposed first trial.** Retain 4,096 entries per Session. In the
+[same-snapshot comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+this kept 16 times the 256-entry tail for about 157 MiB more local payload. The remaining
+23.04 GiB is an upper bound before exact verification and protection.
+
+For the [candidate Session](../sampler/docs/journal_audit.md#candidate-for-the-first-protected-prefix),
+wait for guarded HTTP cleanup and repeat the exact audit. After the rollout checks below,
+enable proof issuance for a bounded trial. Confirm a nonzero matching prefix on both sides
+before testing local reclamation. Stop on a binding change or verification failure.
+Measure WAL and physical space separately from encoded bytes.
 
 1. **Verify reader rollout with deletion disabled.** Check exporters, recovery,
    maintenance and compatible rollback images. Demonstrate old/new

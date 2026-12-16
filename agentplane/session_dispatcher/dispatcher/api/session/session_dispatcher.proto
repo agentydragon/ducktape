@@ -78,6 +78,10 @@ service SessionDispatcher {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions" body: "*"};
   }
+  // Retry with the same generation and exact destination after an uncertain response.
+  rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:attach" body: "*"};
+  }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}"};
   }
@@ -198,9 +202,12 @@ enum DeliveryState {
 message Dispatch {
   string command_id = 1;
   string session_id = 2;
-  string sandbox = 3;  // the Sandbox's name
-  // The Sandbox this was queued for, which a recreated Sandbox of the same name is not.
+  // CLEANUP(added 2026-12-15): Remove `sandbox` and `sandbox_uid` once every Dispatch reader reads
+  //   `environment_uid` (the readers-switch PR stacked on this one is deployed).
+  string sandbox = 3;  // the Environment's name
   string sandbox_uid = 4;
+  // The Environment this was queued for, which a recreated Environment of the same name is not.
+  string environment_uid = 15;
   agentplane.proto.Operation operation = 5;
   DeliveryState state = 6;
   optional string reason = 7;
@@ -283,11 +290,11 @@ message GetDispatchResponse {
   Dispatch dispatch = 1;
 }
 
-// Which Dispatches: one Session's, or one Sandbox's by UID. Exactly one scope is set.
+// Which Dispatches: one Session's, or one Environment's by UID. Exactly one scope is set.
 message DispatchFilter {
   oneof scope {
     string session_id = 1;
-    string sandbox_uid = 4;
+    string environment_uid = 4;
   }
   // When not empty, only these commands within the scope; at most 1000.
   repeated string command_ids = 3;
@@ -459,6 +466,16 @@ message SessionStatus {
   Admission admission = 7;
   // An archived Session is always closed; unarchive does not reopen it.
   bool archived = 8;
+  // Latest live native attachment observation, independent of command admission.
+  // Absent for central Sessions, lost watches and unknown host state.
+  optional bool harness_ready = 9;
+  // No current native host. The placement address identifies the previous
+  // Environment for provenance only. Does not imply resumability.
+  bool detached = 10;
+  // A detached Session can accept queued input without a live host.
+  bool accepts_detached_input = 11;
+  // A continuation is pinned. Destination storage and seal still require verification.
+  bool has_native_continuation = 12;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;
@@ -503,7 +520,7 @@ message Session {
   google.protobuf.Timestamp updated_at = 8;
   reserved 11, 13, 14;
   reserved "harness", "initial_executor", "environment_hosted", "central_sampler_v1";
-  // Current placement under Dispatcher authority, without exposing instructions.
+  // Current placement, or last placement when status.detached is true.
   agentplane.proto.SessionPlacement placement = 12;
   // Positive for a versioned attachment. Zero means an older server omitted it.
   int64 placement_generation = 17;
@@ -546,6 +563,16 @@ message UnarchiveSessionResponse {
 }
 
 message CreateSessionResponse {
+  Session session = 1;
+}
+
+message AttachSessionRequest {
+  string session_id = 1;
+  int64 expected_generation = 2;
+  agentplane.proto.ExactEnvironment destination = 3;
+}
+
+message AttachSessionResponse {
   Session session = 1;
 }
 
@@ -733,12 +760,18 @@ message MailboxEvent {
 message MailboxMessage {
   // Assigned by the Dispatcher; ignored in an append request.
   string message_id = 1;
-  // The verified sender Identity. Sandbox provenance is separate from the sender.
+  // The verified sender Identity. Environment provenance is separate from the sender.
   agentplane.proto.Identity sender = 2;
+  // CLEANUP(added 2026-12-15): Remove `sender_sandbox` and `sender_sandbox_uid` once every mailbox
+  //   reader reads the `sender_environment_*` fields (the readers-switch PR stacked on this one is deployed).
+  //   Until then the Dispatcher writes both pairs and a service append may name either.
   string sender_sandbox = 3;
-  // Optional credential owner UID at append time. Never resolve a missing UID by name.
-  // Identity callers must leave both Sandbox fields unset.
   string sender_sandbox_uid = 7;
+  // The sender's Environment name at append time.
+  string sender_environment_name = 8;
+  // Optional credential owner UID at append time. Never resolve a missing UID by name.
+  // Identity callers must leave every Environment field unset.
+  string sender_environment_uid = 9;
   // Unique per sender and Session mailbox.
   string idempotency_key = 4;
   // 1 to 32768 UTF-8 bytes.

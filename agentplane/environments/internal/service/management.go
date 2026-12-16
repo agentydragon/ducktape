@@ -97,7 +97,7 @@ func (s *Service) CreateEnvironment(ctx context.Context, request *environmentpb.
 	if created.GetNamespace() != s.namespace || created.GetName() != request.GetName() || created.GetUid() == "" {
 		return nil, status.Error(codes.Unavailable, "created environment identity is incomplete")
 	}
-	return &environmentpb.CreateEnvironmentResponse{Namespace: created.GetNamespace(), Name: created.GetName(), Uid: created.GetUid()}, nil
+	return &environmentpb.CreateEnvironmentResponse{Uid: created.GetUid(), Name: created.GetName()}, nil
 }
 
 func (s *Service) mutateEnvironment(

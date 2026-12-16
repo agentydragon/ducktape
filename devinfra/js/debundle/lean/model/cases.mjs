@@ -1073,6 +1073,22 @@ export const cases = [
     `,
   },
   {
+    name: "only two-string replace on a string skips the world",
+    source: `
+      const s = "a1a";
+      console.log(s.replace(1, "x"), s.replace("a", "$&!"), s.replace("a", 7));
+      console.log(s.replace("a"), s.replace("a", "x", "extra"));
+      const replace = s.replace;
+      try { replace("a", "x"); } catch { console.log("missing receiver"); }
+      async function resume() {
+        const text = await s;
+        console.log(text.replace("a", "x"), text.replaceAll("a", "x"));
+      }
+      resume();
+    `,
+    end: "normal",
+  },
+  {
     name: "String.codePointAt combines pairs and preserves lone surrogates",
     source: `
       const pair = String.fromCharCode(0xd83d, 0xde00);
@@ -1109,6 +1125,14 @@ export const cases = [
       const r = Math.random();
       console.log(r >= 0, r < 1, Math.random() === r);
     `.replace("2 ** 3", "8"),
+  },
+  {
+    name: "Number and the global bindings share each parser but the two parsers are distinct",
+    source: `
+      if (Number.parseInt !== parseInt || Number.parseFloat !== parseFloat || parseInt === parseFloat) throw 1;
+      console.log(Number.parseInt("ff", 16), parseInt("7"), Number.parseFloat("4.5"), parseFloat("3.7"));
+    `,
+    end: "normal",
   },
   {
     name: "the world: a host function throws, caught and not",
@@ -1222,6 +1246,16 @@ export const cases = [
   {
     name: "a thrown iterator symbol stays distinct from a string",
     source: `throw Symbol.iterator;`,
+    end: "throw",
+  },
+  {
+    name: "a thrown Symbol.match keeps its well-known identity",
+    source: `throw Symbol.match;`,
+    end: "throw",
+  },
+  {
+    name: "a fresh symbol with the same description as Symbol.match stays distinct",
+    source: `throw Symbol("Symbol.match");`,
     end: "throw",
   },
   {

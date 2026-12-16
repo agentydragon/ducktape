@@ -1,0 +1,14 @@
+source_matches:
+  - match: |
+      CardinalOpen.prototype = { ANYTHING, lineEnd: function() {
+        (EXPR || (EXPR && this._point === 3)) && EXPR, SEQ_EXPRS;
+      }, point: AST_CONTAINS_BINDING(cardinalPoint) };
+    bindings: [CardinalOpen]
+  - match: "CardinalOpen.prototype = EXPR;"
+    claim_statement: true
+  - match: |
+      var curveCardinalOpen = (function custom(tension) {
+        AST_CONTAINS_BINDING(CardinalOpen);
+        return curve.tension = EXPR, curve;
+      })(ARGS);
+    bindings: [curveCardinalOpen]

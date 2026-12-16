@@ -146,7 +146,7 @@ def app_config(peer: Peer) -> dict[str, object]:
     return {
         "session_dispatcher_target": peer.target,
         "session_dispatcher_token_file": str(peer.token),
-        "session_dispatcher_tls": peer.tls.model_dump(mode="json"),
+        "session_dispatcher_tls": peer.tls.model_dump(mode="json", exclude_none=True),
     }
 
 

@@ -94,7 +94,7 @@ func (q *exportQueue) enqueuePending(ctx context.Context, outbox Outbox, target 
 	threshold := min(paging.PageEntries, paging.CoalesceEntries)
 	after := ""
 	for {
-		sessions, err := outbox.PendingSessions(ctx, target, after, exportListPage)
+		sessions, err := outbox.PendingSessions(ctx, target, after, exportListPage, catchUp)
 		if err != nil {
 			return err
 		}

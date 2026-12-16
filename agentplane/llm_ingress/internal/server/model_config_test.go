@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
@@ -25,7 +28,7 @@ func TestModelConfigServicePeerOverMTLS(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	server := newModelConfigServer(rule, &modelConfigService{
-		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+		models: map[string]*llmingressconfig.Model{"configured": {Model: proto.String("configured"), TotalContextBudgetTokens: proto.Int32(8192)}},
 	})
 	address := serveWorkloadModelConfigHTTP2(t, server, serverCredentials)
 	clientLeaf := ca.Issue(t, peertls.AppURI)

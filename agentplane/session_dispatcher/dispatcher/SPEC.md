@@ -63,6 +63,11 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+For native Sessions, the durable deletion timestamp marks detachment. The snapshot
+retains the last exact Environment and generation for provenance. While detached,
+no live harness, delivery blocker or wake assessment from that host is authoritative.
+Detachment alone does not prove that execution has stopped or storage can be resumed.
+
 ### Historical Threads
 
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
@@ -206,16 +211,16 @@ PolicyService, keyed by Session ID, so PolicyService refuses to delete that Iden
 required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
 PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
 
-- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
-  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
-  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
-  `store.ListOpenSessionClaims` must exclude the Session.
+- **Open.** Live placements hold claims. A detached Session that retains input keeps its claim
+  until closed or archived. Closing a detached Session is irreversible. Older deletions do not
+  regain claims. Roll out this claim reader to all replicas before enabling retained input;
+  an older sync would release a detached Session's claim.
 - **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
   recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
   registers the same claim again, which is idempotent.
-- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+- **Release.** After `EndSandbox` commits, release only the claims no longer needed. A failed release is logged and
   left to the sync.
 - **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
@@ -381,7 +386,9 @@ the existing same-ID journal reconciliation; other unproven terminal RPC errors 
 An actual returned Runtime admission remains admission evidence. An admitted input can have an
 unknown later execution/effect outcome on deletion; its terminal snapshot retains the admission
 entry and cursor. `UNKNOWN` does not negate that proven journal acceptance. An unmarked command, including a claimed row still before the forwarding marker, can fail
-as known-unsent; a requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
+as known-unsent. For open, materialized native Sessions, unmarked input instead stays queued
+in position. Their owners can submit or cancel input while detached. Deletion does not wait
+for a turn or prove it has stopped. A requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
 
 The [managed deletion fence](../../environments/runtimeproxy/SPEC.md#managed-environment-deletion)
 cuts off admission at the Runtime. Dispatcher cleanup commits the Session status and delivery

@@ -145,7 +145,8 @@ def call? (rows : List Nat) (s : State World.probe) (env : Env) (x : Name) (arg 
                 intro result t ran
                 rw [readVar_success_state read] at read
                 simp only [rhs, callSite, directExprCall, evalExpr, M.bind_apply, read, supplied] at ran
-                rw [sourceCall, RecursiveSource.call_return view found plain code [v] (n + 1),
+                rw [sourceCall, RecursiveSource.call,
+                  RecursiveSource.call_return callSite view found plain code [v] (n + 1),
                   M.bind_apply, entered] at ran
                 exact chain (confined away rfl (entry_local _ _ _ _ _ _) _ _ entered)
                   (body result t ran)⟩

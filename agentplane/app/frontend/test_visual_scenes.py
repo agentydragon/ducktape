@@ -379,12 +379,15 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(page.get_by_role("table")).to_be_visible()
     await view.capture(target=page.locator("#app"))
     await page.get_by_role("button", name="More Sandbox actions").click()
-    await expect(page.get_by_role("menuitem", name="Find Sandbox traces in Grafana")).to_be_visible()
-    await expect(page.get_by_role("menuitem", name="Find Identity LLM traces in Langfuse")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Sandbox traces Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Identity LLM traces Langfuse")).to_be_visible()
+    for brand_item in ("Sandbox traces Grafana", "Identity LLM traces Langfuse"):
+        icon = page.get_by_role("menuitem", name=brand_item).locator("img")
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Sandbox actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
-    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Thread traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
 
     await page.get_by_role("button", name="New thread", exact=True).click()
@@ -450,7 +453,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     await view.capture()
     await page.get_by_role("button", name="More", exact=True).click()
-    link = page.get_by_role("menuitem", name="Session LLM traces in Langfuse", exact=True)
+    link = page.get_by_role("menuitem", name="Session LLM traces Langfuse", exact=True)
     await expect(link).to_be_visible()
     href = await link.get_attribute("href")
     assert href is not None
@@ -508,6 +511,31 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
     await expect(details.get_by_role("rowheader", name="Wake on message")).to_be_visible()
     await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
     await view.capture(target=details)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
+    page = view.page
+    pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
+    icons = pod_row.get_by_role("link").filter(has=page.locator("img")).locator("img")
+    await expect(icons).to_have_count(2)
+    # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
+    for icon in await icons.all():
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
+        box = await icon.bounding_box()
+        assert box is not None
+        assert box["width"] >= 8, f"{box=}"
+    # The icon must not move the link's text off the baseline of the text around it.
+    node_link = pod_row.get_by_role("link", name="harness-node")
+    offset = await node_link.evaluate(
+        """link => {
+            const box = node => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
+            return box(link.lastChild).bottom - box(link.parentElement.firstChild).bottom;
+        }"""
+    )
+    assert abs(offset) < 0.5, f"{offset=}"
+    await view.capture(target=pod_row)
 
 
 @DESKTOP_AND_MOBILE
@@ -608,7 +636,13 @@ async def test_session(view: VisualPage, app: AgentplaneFixture) -> None:
 @DESKTOP_AND_MOBILE
 async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(DELETED_SANDBOX_THREAD)
-    await view.page.wait_for_selector('[aria-label="Environment down · Sandbox deleted"]', state="attached")
+    await expect(view.page.get_by_role("button", name="Attach and resume")).to_be_visible()
+    await view.page.wait_for_selector(
+        '[aria-label="Session detached · previous Environment deleted"]', state="attached"
+    )
+    await expect(
+        view.page.get_by_text("Session detached. Messages queue until you attach", exact=False)
+    ).to_be_visible()
     await view.capture()
 
 

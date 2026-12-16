@@ -27,6 +27,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"go.opentelemetry.io/otel/attribute"
@@ -65,6 +66,8 @@ func stopRequested(environment *environmentpb.EnvironmentDescriptor) bool {
 }
 
 type SandboxSnapshot struct {
+	// PlacementGeneration is set by the delivery worker for its leased Session.
+	PlacementGeneration  int64
 	Name, Namespace, UID string
 	// Blocker is the current dispatch reason, empty only when the Runtime is Ready.
 	Blocker        string
@@ -84,6 +87,8 @@ type SessionCommandDelivery interface {
 type Service struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
 	Store              *store.Store
+	Host               *HarnessHostClient
+	History            NativeHistory
 	DispatcherServices sets.Set[string]
 	Sandboxes          SandboxReader
 	EnvironmentRules   *reader.Index[access.Rule]
@@ -91,7 +96,7 @@ type Service struct {
 	PolicyReady        func() error
 	Hub                *wakeups.Hub
 	WatchLease         time.Duration
-	CentralTarget      *CentralTarget
+	CentralTarget      *dispatcherconfig.CentralSampler
 	// MailboxLimits bound direct messages appended through AppendMailboxMessage.
 	MailboxLimits store.MailboxLimits
 	// SendRules are the `session_inbox_access` rules an Identity sender needs for another Identity's Session.
@@ -102,7 +107,7 @@ type Service struct {
 	// in which case no claim call is made.
 	Claims *SessionClaims
 	// SubscriptionLimits is nil until providers can serve Dispatcher-owned watches.
-	SubscriptionLimits *store.SubscriptionLimits
+	SubscriptionLimits *dispatcherconfig.SubscriptionLimits
 }
 
 func NewService(db *sql.DB, queueCap int) *Service {
@@ -137,6 +142,7 @@ func Methods(rule auth.Rule) auth.Methods {
 		dispatcherpb.SessionDispatcher_ChangeModel_FullMethodName:           rule,
 		dispatcherpb.SessionDispatcher_ChangeReasoningEffort_FullMethodName: rule,
 		dispatcherpb.SessionDispatcher_InterruptTurn_FullMethodName:         rule,
+		dispatcherpb.SessionDispatcher_AttachSession_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_CreateSession_FullMethodName:         rule,
 		dispatcherpb.SessionDispatcher_GetSession_FullMethodName:            rule,
 		dispatcherpb.SessionDispatcher_ListSessions_FullMethodName:          rule,
@@ -339,6 +345,8 @@ func apiError(err error) error {
 		return status.Error(codes.AlreadyExists, "command_id was used for other work")
 	case errors.Is(err, store.ErrThreadIDInUse):
 		return status.Error(codes.AlreadyExists, err.Error())
+	case errors.Is(err, store.ErrHandoff):
+		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, store.ErrSessionConflict):
 		return status.Error(codes.AlreadyExists, "session_id was opened with another request")
 	case errors.Is(err, store.ErrSandboxDeleted):
@@ -397,20 +405,24 @@ func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, er
 	return current, nil
 }
 
-// commandTarget verifies the Session's recorded placement and live execution Identity.
-func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
+// Detached input is authorized against the durable Session owner. Never look
+// up a replacement Sandbox by name to authorize a retained Session.
+func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller, input bool) (*store.Session, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
-		return nil, SandboxSnapshot{}, apiError(err)
+		return nil, apiError(err)
+	}
+	if session.RetainDetachedInput && input {
+		return session, nil
 	}
 	current, err := s.sandbox(ctx, session.SandboxName)
 	if err != nil {
-		return nil, SandboxSnapshot{}, err
+		return nil, err
 	}
 	if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
-		return nil, SandboxSnapshot{}, err
+		return nil, err
 	}
-	return session, current, nil
+	return session, nil
 }
 
 func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
@@ -426,7 +438,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	if err := required(commandID, sessionID); err != nil {
 		return nil, err
 	}
-	session, _, err := s.commandTarget(ctx, sessionID, caller)
+	session, err := s.commandTarget(ctx, sessionID, caller, command.GetSubmitInput() != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -506,7 +518,10 @@ func (s *Service) CreateSession(ctx context.Context, request *dispatcherpb.Creat
 			return nil, apiError(err)
 		}
 		if target != nil && target.Name == "" {
-			target.Name = row.SandboxName
+			target.Name, err = row.CreationEnvironmentName()
+			if err != nil {
+				return nil, apiError(err)
+			}
 		}
 		if named.Name == "" {
 			named.Name = row.ExecutionIdentity.GetName()
@@ -749,15 +764,7 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 		return nil, apiError(err)
 	}
 	if !store.Privileged(caller) {
-		session, openErr := s.Store.GetSession(ctx, queued.SessionID)
-		if openErr != nil {
-			return nil, apiError(openErr)
-		}
-		current, err := s.sandbox(ctx, session.SandboxName)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
+		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
 			return nil, err
 		}
 	}

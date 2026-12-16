@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -239,6 +240,7 @@ type Dispatch struct {
 }
 
 type Session struct {
+	Continuation                       *harnesshostpb.NativeContinuation
 	ActivityLive                       bool
 	Activity                           []byte
 	Version                            int64
@@ -260,6 +262,8 @@ type Session struct {
 	Traceparent          string
 	CreatedAt, UpdatedAt time.Time
 	EnvironmentDeletedAt *time.Time
+	RetainDetachedInput  bool
+	creationSpec         []byte
 	// ClosedAt is when the Session was closed; nil while its admission is open.
 	ClosedAt   *time.Time
 	ArchivedAt *time.Time
@@ -356,7 +360,7 @@ func initialWakeAssessment() *environmentpb.WakeAssessment {
 }
 
 // dispatchColumns and scanDispatch use the same field order. The Dispatch row has SQL alias d.
-const dispatchColumns = `d.position, d.command_id, d.session_id, d.sandbox_name, d.sandbox_uid::text,
+const dispatchColumns = `d.position, d.command_id, d.session_id, COALESCE(d.receipt_name,d.sandbox_name), COALESCE(d.receipt_uid,d.sandbox_uid)::text,
 	d.wake_from_incarnation, d.wake_requested_at, COALESCE(d.operation_value,0), d.command, COALESCE(d.state_value,0),
 	d.reason, d.admission, d.traceparent, d.created_at, d.updated_at,
 	d.delivery_blocker, d.wake_assessment, d.delivery_attempted,
@@ -441,11 +445,21 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	}
 	var result *Dispatch
 	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
-			return err
+		fence := lockLiveSandbox(ctx, tx, sandboxUID)
+		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
+			return fence
 		}
 		if err := sessionLock(ctx, tx, sessionID); err != nil {
 			return err
+		}
+		if fence != nil {
+			var retained bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM session WHERE session_id=$1 AND sandbox_uid=$2 AND retain_detached_input)", sessionID, sandboxUID).Scan(&retained); err != nil {
+				return err
+			}
+			if !retained {
+				return fence
+			}
 		}
 		var err error
 		result, err = s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
@@ -454,7 +468,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	return result, err
 }
 
-// enqueueLocked stores the command in tx, which already holds the live-Sandbox and Session locks.
+// enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
 func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
 	query, arguments := sessionForCaller(sessionID, caller)
 	session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
@@ -478,7 +492,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 		if err != nil {
 			return nil, err
 		}
-		if existing.SessionID != sessionID || existing.SandboxName != sandboxName || !bytes.Equal(oldBytes, data) {
+		if existing.SessionID != sessionID || !bytes.Equal(oldBytes, data) {
 			return nil, ErrCommandConflict
 		}
 		return existing, nil
@@ -539,14 +553,14 @@ func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Call
 
 // ListDispatchesForCaller returns authorized current receipts in queue order.
 func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller) ([]*dispatcherpb.Dispatch, error) {
-	column, value := "session_id", filter.GetSessionId()
-	if filter.GetSandboxUid() != "" {
-		column, value = "sandbox_uid", filter.GetSandboxUid()
+	column, value := "d.session_id", filter.GetSessionId()
+	if filter.GetEnvironmentUid() != "" {
+		column, value = "COALESCE(d.receipt_uid,d.sandbox_uid)", filter.GetEnvironmentUid()
 	}
-	query := `SELECT d.version,d.command_id,d.session_id,d.sandbox_name,d.sandbox_uid::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
+	query := `SELECT d.version,d.command_id,d.session_id,COALESCE(d.receipt_name,d.sandbox_name),COALESCE(d.receipt_uid,d.sandbox_uid)::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
 			d.admission,d.delivery_blocker,d.wake_assessment,d.created_at,d.updated_at,NULL::bytea,false
 		FROM dispatch d LEFT JOIN session o ON o.session_id=d.session_id AND o.sandbox_uid=d.sandbox_uid AND o.sandbox_name=d.sandbox_name
-		WHERE d.` + column + "=$1"
+		WHERE ` + column + "=$1"
 	arguments := []any{value}
 	if len(filter.GetCommandIds()) > 0 {
 		query += " AND d.command_id = ANY($2)"
@@ -606,7 +620,7 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
 	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
 	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at, archived_at,
+	closed_at, archived_at, native_continuation, retain_detached_input, creation_spec,
 	(SELECT p.generation FROM session_placement p WHERE p.session_id=session.session_id
 	 AND p.environment_name=session.sandbox_name AND p.environment_uid=session.sandbox_uid)`
 
@@ -616,15 +630,21 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
-	var spec, blockerBytes, wakeBytes []byte
+	var spec, blockerBytes, wakeBytes, pin []byte
 	var service serviceProof
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
 		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
-		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &o.PlacementGeneration)
+		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &pin, &o.RetainDetachedInput, &o.creationSpec, &o.PlacementGeneration)
 	if err != nil {
 		return nil, err
+	}
+	if pin != nil {
+		o.Continuation = &harnesshostpb.NativeContinuation{}
+		if err := proto.Unmarshal(pin, o.Continuation); err != nil {
+			return nil, err
+		}
 	}
 	if identityName.Valid != identityUID.Valid {
 		return nil, errors.New("Session execution identity is incomplete")
@@ -736,6 +756,17 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
+func (o *Session) CreationEnvironmentName() (string, error) {
+	if o.creationSpec == nil {
+		return o.SandboxName, nil
+	}
+	var spec sessionpb.SessionSpec
+	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
+		return "", err
+	}
+	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
+}
+
 func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
 	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
 		return ErrSessionConflict
@@ -748,7 +779,11 @@ func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placeme
 	if err != nil {
 		return err
 	}
-	if o.SandboxName != sandboxName || o.SandboxUID != sandboxUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
+	if o.creationSpec != nil {
+		oldBytes = o.creationSpec
+	}
+	target := sessionplacement.Target(spec.GetPlacement())
+	if target.GetName() != sandboxName || target.GetUid() != sandboxUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -886,7 +921,7 @@ func (s *Store) querySessions(ctx context.Context, query string, args ...any) ([
 // in-process queue never decides ordering or whether a Session is complete.
 func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *Dispatch, error) {
 	session, err := scanSession(s.DB.QueryRowContext(ctx,
-		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL", sessionID, SessionWaitingState))
+		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL AND environment_deleted_at IS NULL", sessionID, SessionWaitingState))
 	if err == nil {
 		return session, nil, nil
 	}
@@ -897,7 +932,7 @@ func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *D
 		AND NOT EXISTS (SELECT 1 FROM dispatch earlier WHERE earlier.session_id=d.session_id
 			AND earlier.position<d.position AND earlier.state_value IN ($2,$3))
 		AND NOT EXISTS (SELECT 1 FROM session o WHERE o.session_id=d.session_id
-			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
+			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL OR o.environment_deleted_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
@@ -927,8 +962,8 @@ func (s *Store) WakeCommands(ctx context.Context, sessionID, sandboxName, sandbo
 // SessionsWithPendingWork includes stranded in-flight work even when no lease row exists.
 func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error) {
 	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session
-		WHERE session.state_value = ANY($1) OR EXISTS (
-			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2))`,
+		WHERE session.environment_deleted_at IS NULL AND (session.state_value = ANY($1) OR EXISTS (
+			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2)))`,
 		pq.Array([]dispatcherpb.SessionStatus_Materialization{SessionWaitingState, SessionInProgressState}), pq.Array([]dispatcherpb.DeliveryState{QueueState, DeliveringState}))
 }
 

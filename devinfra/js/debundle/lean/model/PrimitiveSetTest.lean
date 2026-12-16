@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
@@ -26,6 +27,9 @@ private def scenario : M World.probe (List Bool) := do
   let items ← construct 30 (.host "%Array%") [nan, nan, negativeZero, .num 0, .bool false,
     .str "0", .undef, .null]
   let mixed ← newSet [items]
+  let unit := fun n => Val.str (JSString.ofUnits [n])
+  let letters ← newSet [.str (JSString.ofUnits (JSString.encode "A😀😀" ++ [0xd800, 65, 0xdc00]))]
+  let blank ← newSet [.str ""]
   let empty ← newSet []
   let prototype ← prim (callFn 30) .getPrototypeOf [empty]
   let lookalike ← prim (callFn 30) .create [prototype]
@@ -59,7 +63,9 @@ private def scenario : M World.probe (List Bool) := do
   defineOwn (collectionProto .set) (.str "add") { get := some (.obj getter) }
   let nullSet ← newSet [.null]
   let undefinedSet ← newSet [.undef]
-  pure [editor != empty,
+  pure [← size blank 0, ← size letters 4, ← has letters (.str "😀"), ← has letters (unit 0xd800),
+    ← has letters (unit 0xdc00), !(← has letters (unit 0xd83d)), !(← has letters (unit 0xde00)),
+    editor != empty,
     (← prim (callFn 30) .getPrototypeOf [editor]) == prototype,
     (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Set%",
     ← size editor 3, ← has editor (.str "iframe"), ← has editor (.str "image"),
@@ -129,7 +135,7 @@ private def checkTraversal : IO Unit := do
     log (.get values (.str "size")),
     .tryCatch (.expr (forEach values [stop])) (some "caught") (log (.var "caught")),
     log (forEach (setExpr []) [callback, receiver])]
-  match runProgram traversalWorld [] 1000 (.single body) with
+  match Machine.runProgram true traversalWorld [] 1000 (.single body) with
   | .ok _ state => IO.println (String.intercalate "\n" state.out.toList)
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Set traversal did not complete")
@@ -173,6 +179,26 @@ def main : IO Unit := do
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
+  -- Even the empty string acquires both methods after reading the adder.
+  let methods : List (Addr × PropertyKey) :=
+    [(collectionProto .set, .str "add"),
+     (SpecRealm.stringPrototype, .symbol (.wellKnown .iterator)),
+     (SpecRealm.stringIteratorPrototype, .str "next")]
+  for (proto, key) in methods do
+    let changed : M World.probe Val := do
+      let alias := Val.obj proto
+      setProp (callFn 30) alias key.val .undef
+      newSet [.str ""]
+    let getter : M World.probe Val := do
+      let trap ← alloc
+        { proto := some functionProto, props := [],
+          code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "trap")])
+            ⟨[], .undef, none⟩ []) }
+      defineOwn proto key { get := some (.obj trap) }
+      newSet [.str "a"]
+    match changed state, getter state with
+    | .unknown (.model _) _, .unknown (.model _) _ => pure ()
+    | _, _ => throw (IO.userError "string iteration bypassed a changed method or getter")
   checkTraversal
   checkTraversalBoundaries
 

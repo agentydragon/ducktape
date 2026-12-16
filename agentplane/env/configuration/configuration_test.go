@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/settings"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"go.uber.org/zap/zapcore"
 )
@@ -79,8 +80,8 @@ func TestConfigurationAcceptsModelConfigTarget(t *testing.T) {
 
 func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 	value, path, launch := configurationFixture(t)
-	value["ingress"] = Endpoint{Target: "history.test:8081", SVID: &SVIDEndpoint{
-		ServerURI: "spiffe://agentplane/history-ingress", ProxyAddress: "[::1]:65536",
+	value["ingress"] = map[string]any{"target": "history.test:8081", "svid": map[string]string{
+		"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "[::1]:65536",
 	}}
 	writeJSONFixture(t, path, value)
 	_, _, _, err := load(path, launch)
@@ -91,7 +92,7 @@ func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
-		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
+		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
 		"owner": map[string]any{"kind": backend.OwnerCompanion, "socket": "/run/test/executor.sock"},
 		"shell": map[string]string{"name": "bash", "path": "/bin/bash"},
 	}
@@ -99,7 +100,7 @@ func configurationPodExecutor() map[string]any {
 
 func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
-		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect,
+		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
 		"owner": map[string]any{"kind": backend.OwnerSystemd},
 		"shell": map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 	}
@@ -126,11 +127,11 @@ func TestConfigurationExecutorShell(t *testing.T) {
 			shell                      map[string]string
 		}{
 			{name: "native shell", shell: map[string]string{"name": "zsh", "path": "/bin/zsh"}},
-			{name: "missing native shell", want: "executor shell is required"},
-			{name: "relative shell", shell: map[string]string{"name": "bash", "path": "bin/bash"}, want: "absolute path"},
-			{name: "unsupported shell", shell: map[string]string{"name": "fish", "path": "/bin/fish"}, want: "supported name"},
+			{name: "missing native shell", want: "requires an executor shell"},
+			{name: "relative shell", shell: map[string]string{"name": "bash", "path": "bin/bash"}, want: "environment.executor.shell.path"},
+			{name: "unsupported shell", shell: map[string]string{"name": "fish", "path": "/bin/fish"}, want: "environment.executor.shell.name"},
 			{name: "upstream discovers its shell", implementation: backend.ImplementationCodex},
-			{name: "upstream rejects configured shell", implementation: backend.ImplementationCodex, shell: map[string]string{"name": "bash", "path": "/bin/bash"}, want: "only for the native implementation"},
+			{name: "upstream rejects configured shell", implementation: backend.ImplementationCodex, shell: map[string]string{"name": "bash", "path": "/bin/bash"}, want: "Codex takes none"},
 		} {
 			t.Run(kind+"/"+test.name, func(t *testing.T) {
 				value, path, launch := configurationFixture(t)
@@ -140,8 +141,13 @@ func TestConfigurationExecutorShell(t *testing.T) {
 					configurationVMExecutor(env)
 				}
 				executor := env["executor"].(map[string]any)
-				executor["implementation"] = test.implementation
-				executor["shell"] = test.shell
+				if test.implementation != "" {
+					executor["implementation"] = test.implementation
+				}
+				delete(executor, "shell")
+				if test.shell != nil {
+					executor["shell"] = test.shell
+				}
 				value["environment"] = env
 				writeJSONFixture(t, path, value)
 				config, _, _, err := load(path, launch)
@@ -192,7 +198,7 @@ func TestConfigurationVMSystemdExecutorPlacement(t *testing.T) {
 		}, "fit within Environment Runtime service quota"},
 		{"invalid workload I/O", func(_, resources map[string]any) {
 			resources["executor_workload"].(map[string]any)["read_iops"] = 0
-		}, "invalid executor workload limits"},
+		}, "executor_workload.read_iops"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
@@ -214,15 +220,12 @@ func TestConfigurationVMSystemdExecutorPlacement(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			budgets, err := guestResourcesFromMap(resources)
-			if err != nil {
-				t.Fatal(err)
-			}
+			budgets := guestResourcesFromMap(t, resources)
 			executor := config.ExecutionBackend
-			if executor.Owner != backend.OwnerSystemd || executor.Placement != backend.PlacementSystemd || executor.Launcher.AggregateLimits != *budgets.Executor {
+			if executor.Owner != backend.OwnerSystemd || executor.Placement != backend.PlacementSystemd || executor.Launcher.AggregateLimits != resourceLimits(budgets.GetExecutor()) {
 				t.Fatalf("resolved executor = %+v", executor)
 			}
-			if workload := executor.WorkloadLauncher; workload == nil || workload.Slice != supervision.CommandSlice || workload.AggregateLimits != *budgets.ExecutorWorkload {
+			if workload := executor.WorkloadLauncher; workload == nil || workload.Slice != supervision.CommandSlice || workload.AggregateLimits != resourceLimits(budgets.GetExecutorWorkload()) {
 				t.Fatalf("resolved executor workload launcher = %+v", workload)
 			}
 		})
@@ -281,13 +284,14 @@ func TestConfigurationExecutorOwnerWireContract(t *testing.T) {
 		placement string
 		want      string
 	}{
-		{name: "missing owner for Pod", kind: "pod", want: "owner must explicitly select"},
-		{name: "missing owner for VM", kind: "vm", want: "owner must explicitly select"},
-		{name: "unknown owner", kind: "pod", owner: map[string]any{"kind": "automatic"}, want: "owner must explicitly select"},
-		{name: "missing companion socket", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion}, want: "absolute ownership socket"},
-		{name: "systemd with socket", kind: "vm", owner: map[string]any{"kind": backend.OwnerSystemd, "socket": nil}, want: "cannot specify a companion socket"},
-		{name: "systemd cannot own Pod executor", kind: "pod", owner: systemd, want: "requires a companion executor owner"},
-		{name: "companion cannot own VM executor", kind: "vm", owner: companion, want: "requires a systemd executor owner"},
+		{name: "missing owner for Pod", kind: "pod", want: "environment.executor.owner"},
+		{name: "missing owner for VM", kind: "vm", want: "environment.executor.owner"},
+		{name: "unknown owner", kind: "pod", owner: map[string]any{"kind": "automatic"}, want: "environment.executor.owner.kind"},
+		{name: "missing companion socket", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion}, want: "requires its ownership socket"},
+		{name: "relative companion socket", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion, "socket": "executor.sock"}, want: "environment.executor.owner.socket"},
+		{name: "systemd with socket", kind: "vm", owner: map[string]any{"kind": backend.OwnerSystemd, "socket": "/run/test/executor.sock"}, want: "a systemd owner takes none"},
+		{name: "systemd cannot own Pod executor", kind: "pod", owner: systemd, want: "pid1 supervision requires a companion executor owner"},
+		{name: "companion cannot own VM executor", kind: "vm", owner: companion, want: "systemd supervision a systemd one"},
 		{name: "systemd placement under companion", kind: "pod", owner: companion, placement: backend.PlacementSystemd, want: "requires a native executor with a systemd owner"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -340,14 +344,11 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 				t.Fatal(err)
 			}
 			if config.SystemdLauncher != nil {
-				resources, err := guestResourcesFromMap(value["environment"].(map[string]any)["resources"].(map[string]any))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if config.SystemdLauncher.AggregateLimits != resources.Aggregate || config.SystemdLauncher.ProcessLimits != resources.Process {
+				resources := guestResourcesFromMap(t, value["environment"].(map[string]any)["resources"].(map[string]any))
+				if config.SystemdLauncher.AggregateLimits != resourceLimits(resources.GetAggregate()) || config.SystemdLauncher.ProcessLimits != resourceLimits(resources.GetProcess()) {
 					t.Fatal("harness limits differ from VM resource policy")
 				}
-				if resources.Executor != nil && (config.ExecutionBackend.Launcher.AggregateLimits != *resources.Executor || config.ExecutionBackend.Launcher.ProcessLimits != *resources.Executor) {
+				if executor := resources.GetExecutor(); executor != nil && (config.ExecutionBackend.Launcher.AggregateLimits != resourceLimits(executor) || config.ExecutionBackend.Launcher.ProcessLimits != resourceLimits(executor)) {
 					t.Fatal("executor limits differ from VM resource policy")
 				}
 			}
@@ -358,7 +359,7 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if config.Supervision != wantSupervision {
 				t.Fatalf("resolved supervision = %q, want %q", config.Supervision, wantSupervision)
 			}
-			if config.Control.ListenAddress != "127.0.0.1:8090" || ingress.Target != "history.test:8081" {
+			if config.Control.GetListenAddress() != "127.0.0.1:8090" || ingress.GetTarget() != "history.test:8081" {
 				t.Fatalf("endpoints = %v %v", config.Control, ingress)
 			}
 			want := map[string]string{"PATH": "/image/bin", "TOOL_ROUTE": "http://tools.test", "HOME": filepath.Dir(path)}
@@ -368,7 +369,7 @@ func TestConfigurationComposesBothIsolationModesWithoutSessionState(t *testing.T
 			if environment["TOOL_ROUTE"] != "http://tools.test" || config.Codex.Token != "provider-secret" {
 				t.Fatal("environment/provider configuration was not composed")
 			}
-			if config.Launch.PlatformInstructions != "Test guidance." || config.Launch.Bootstrap == nil || *config.Launch.Bootstrap != "echo initialized" {
+			if config.PlatformInstructions != "Test guidance." || config.Launch.GetBootstrap() != "echo initialized" {
 				t.Fatalf("launch = %+v", config.Launch)
 			}
 			if config.SessionReconcileConcurrency != DefaultSessionReconcileConcurrency {
@@ -390,7 +391,6 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		name   string
 		update func(map[string]any)
 	}{
-		{"unknown field", func(v map[string]any) { v["unexpected"] = true }},
 		{"zero session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = 0 }},
 		{"negative session reconcile concurrency", func(v map[string]any) { v["session_reconcile_concurrency"] = -1 }},
 		{"old version", func(v map[string]any) { v["version"] = 2 }},
@@ -400,7 +400,27 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"missing listen address", func(v map[string]any) { delete(v["control"].(map[string]any), "listen_address") }},
 		{"bad listen address", func(v map[string]any) { v["control"].(map[string]any)["listen_address"] = "host:notaport" }},
 		{"missing mTLS material", func(v map[string]any) {
-			v["control"].(map[string]any)["tls"] = map[string]string{"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key"}
+			v["control"].(map[string]any)["security"].(map[string]any)["tls"] = map[string]string{"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key"}
+		}},
+		{"invalid inherited name", func(v map[string]any) {
+			v["harness_environment"] = map[string]any{"inherit": []string{"KEY=value"}}
+		}},
+		{"empty variable name", func(v map[string]any) {
+			v["harness_environment"] = map[string]any{"values": map[string]string{"": "value"}}
+		}},
+		{"NUL in variable value", func(v map[string]any) {
+			v["environment_runtime_environment"] = map[string]any{"values": map[string]string{"TOOL_ROUTE": "a\x00b"}}
+		}},
+		{"SVID ingress without mTLS", func(v map[string]any) {
+			v["control"].(map[string]any)["security"] = map[string]any{"mode": "insecure"}
+			v["ingress"] = map[string]any{"target": "history.test:8081", "svid": map[string]string{
+				"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "127.0.0.1:18080",
+			}}
+		}},
+		{"ingress with bearer and SVID", func(v map[string]any) {
+			v["ingress"] = map[string]any{"target": "history.test:8081", "bearer": "placeholder", "svid": map[string]string{
+				"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "127.0.0.1:18080",
+			}}
 		}},
 		{"bad endpoint", func(v map[string]any) {
 			v["ingress"] = map[string]string{"target": "host:notaport", "bearer": "placeholder"}
@@ -432,7 +452,22 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"container executor in VM", func(v map[string]any) {
 			env := configurationSystemdEnvironment()
 			configurationVMExecutor(env)
-			env["executor"].(map[string]any)["socket"] = "/test/socket"
+			env["executor"].(map[string]any)["owner"] = map[string]any{"kind": backend.OwnerCompanion, "socket": "/test/socket"}
+			v["environment"] = env
+		}},
+		{"executor URL off loopback", func(v map[string]any) {
+			executor := configurationPodExecutor()
+			executor["url"] = "ws://0.0.0.0:4501"
+			v["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
+		}},
+		{"VM guest without block devices", func(v map[string]any) {
+			env := configurationSystemdEnvironment()
+			delete(env, "block_devices")
+			v["environment"] = env
+		}},
+		{"VM aggregate exceeds service limits", func(v map[string]any) {
+			env := configurationSystemdEnvironment()
+			env["resources"].(map[string]any)["aggregate"].(map[string]any)["pids_max"] = 1025
 			v["environment"] = env
 		}},
 		{"VM endpoint without budget", func(v map[string]any) {
@@ -610,8 +645,7 @@ func TestConfigurationRejectsInvalidCodexReadinessMilliseconds(t *testing.T) {
 	}{
 		{name: "zero", value: 0},
 		{name: "negative", value: -1},
-		{name: "duration overflow", value: maxGoDurationMilliseconds + 1},
-		{name: "int64 overflow", value: json.Number("9223372036854775808")},
+		{name: "int32 overflow", value: json.Number("2147483648")},
 	}
 	for _, field := range fields {
 		for _, invalid := range invalidValues {
@@ -631,7 +665,7 @@ func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T)
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	value, path, launchPath := configurationFixture(t)
 	writeJSONFixture(t, path, value)
-	for _, data := range []string{`{"sandbox":{"namespace":"test","name":"sandbox"}}`, `{"sandbox":{"namespace":"test","name":"sandbox","uid":"uid"},"bootstrap":""}`, `{"sandbox":{"namespace":"test","name":"sandbox","uid":"uid"},"platform_instructions":"override"}`} {
+	for _, data := range []string{`{"sandbox":{"namespace":"test","name":"sandbox"}}`, `{"sandbox":{"namespace":"test","name":"sandbox","uid":"uid"},"bootstrap":""}`} {
 		var launch any
 		if err := json.Unmarshal([]byte(data), &launch); err != nil {
 			t.Fatal(err)
@@ -640,6 +674,22 @@ func TestConfigurationRejectsLaunchFieldsOutsideControllerContract(t *testing.T)
 		if _, _, _, err := load(path, launchPath); err == nil {
 			t.Fatalf("accepted invalid launch %s", data)
 		}
+	}
+}
+
+// A pod restarting on the previous release can read files written for the next one.
+func TestConfigurationToleratesUnknownFields(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launchPath := configurationFixture(t)
+	value["unexpected"] = true
+	writeJSONFixture(t, path, value)
+	writeJSONFixture(t, launchPath, map[string]any{"sandbox": map[string]string{"namespace": "test", "name": "sandbox", "uid": "sandbox-uid"}, "platform_instructions": "override"})
+	config, _, _, err := load(path, launchPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.PlatformInstructions != "Test guidance." {
+		t.Fatalf("platform instructions = %q", config.PlatformInstructions)
 	}
 }
 
@@ -690,8 +740,8 @@ func TestVMExecutionLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(config.ExecutionBackend.LimitsJSON, `"max_sessions":3`) {
-		t.Fatalf("limits = %q", config.ExecutionBackend.LimitsJSON)
+	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 {
+		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
 	}
 	shell := executor["shell"]
 	executor["implementation"] = "codex"
@@ -706,5 +756,44 @@ func TestVMExecutionLimits(t *testing.T) {
 	writeJSONFixture(t, path, value)
 	if _, _, _, err := load(path, launch); err == nil {
 		t.Fatal("accepted invalid limit")
+	}
+}
+
+func TestLaunchHarnessStorePin(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, launch := configurationFixture(t)
+	writeJSONFixture(t, path, value)
+	for _, uid := range []string{"00000000-0000-4000-8000-000000000001", "", "replacement-name"} {
+		if err := os.WriteFile(launch+".harness-store-uid", []byte(uid), 0600); err != nil {
+			t.Fatal(err)
+		}
+		config, _, _, err := load(path, launch)
+		if len(uid) == 36 {
+			if err != nil || config.HarnessStoreUID != uid {
+				t.Fatalf("store UID %q, error %v", config.HarnessStoreUID, err)
+			}
+		} else if err == nil {
+			t.Fatalf("invalid store UID %q accepted", uid)
+		}
+	}
+}
+
+func TestConfigurationReadsUnquoted64BitIntegers(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	value, path, _ := configurationFixture(t)
+	env := configurationSystemdEnvironment()
+	const guestMemory = 8 << 30
+	env["resources"].(map[string]any)["guest_memory_bytes"] = guestMemory
+	value["environment"] = env
+	writeJSONFixture(t, path, value)
+	if raw, err := os.ReadFile(path); err != nil || !strings.Contains(string(raw), `"guest_memory_bytes":8589934592`) {
+		t.Fatalf("fixture must hold an unquoted number: %s, %v", raw, err)
+	}
+	config, err := readConfiguration(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := config.GetEnvironment().GetResources().GetGuestMemoryBytes(); got != guestMemory {
+		t.Fatalf("guest_memory_bytes = %d", got)
 	}
 }

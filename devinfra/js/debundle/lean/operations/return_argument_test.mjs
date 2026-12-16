@@ -43,3 +43,35 @@ for (const [control, expected] of [
     assert.equal(String(mod.selected), spelling);
   }
 }
+
+const fresh = "function () { /* 🌱 */ return 1; }";
+for (const [control, argument] of [
+  ["wrapper", fresh],
+  ["missing", "marker"],
+]) {
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, control));
+  const source = `
+    function marker() {}
+    function wrap(fn){ /* live */ return fn + ""; }
+    export const result = wrap(${argument});
+    const other = function () { return 1; };
+    other.valueOf = function () {
+      this.toString = function () { return this === other ? "changed" : "wrong"; };
+      return this;
+    };
+    export const custom = wrap(other);
+  `;
+  writeFileSync(path.join(root, "entry.mjs"), source);
+  execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [root, control], { stdio: "inherit" });
+  const result = readFileSync(path.join(root, "result"), "utf8");
+  if (control === "missing") {
+    assert.equal(result, "missing");
+    assert.equal(existsSync(path.join(root, "split")), false);
+    continue;
+  }
+  assert.equal(result, fresh + "|changed");
+  for (const dir of ["", "split"]) {
+    const mod = await import(pathToFileURL(path.join(root, dir, "entry.mjs")).href);
+    assert.equal(mod.result + "|" + mod.custom, result);
+  }
+}

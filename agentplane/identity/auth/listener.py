@@ -5,6 +5,8 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from agentplane.identity.auth import listener_pb2
+
 
 class TLS(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -33,6 +35,8 @@ class SPIFFEAuth(BaseModel):
 
 
 class Listener(BaseModel):
+    # CLEANUP(added 2026-12-15): Delete this model once every service's settings come from its config.proto
+    #   (agentplane/identity/auth/listener.proto holds `Listener`); `config()` bridges until then.
     model_config = ConfigDict(extra="forbid")
 
     listen_address: str = Field(min_length=1)
@@ -47,3 +51,12 @@ class Listener(BaseModel):
         if "spiffe" in modes and self.tls is None:
             raise ValueError("spiffe requires tls")
         return self
+
+    def config(self) -> listener_pb2.Listener:
+        return listener_pb2.Listener(
+            listen_address=self.listen_address,
+            tls=None
+            if self.tls is None
+            else listener_pb2.TLS(cert_file=str(self.tls.cert_file), key_file=str(self.tls.key_file)),
+            auth=[listener_pb2.Auth(mode=method.mode, ca_file=str(method.ca_file)) for method in self.auth],
+        )

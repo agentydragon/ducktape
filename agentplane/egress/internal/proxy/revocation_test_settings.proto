@@ -1,0 +1,28 @@
+// Revocation test timing bounds, overridable by a file for slow runners. Test-only; no deployed file uses it.
+edition = "2023";
+
+package agentplane.egress.proxy.testing;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/egress/internal/proxy/revocationtestsettings";
+
+message RevocationTestSettings {
+  google.protobuf.Duration setup_timeout = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration policy_change_bound = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration known_expiry_bound = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  google.protobuf.Duration binding_lifetime = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+}

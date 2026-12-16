@@ -42,25 +42,6 @@ spec:
         bearer-token: "{{ .password }}"
       type: Opaque
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: google-mcp
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -101,7 +82,7 @@ spec:
               value: 0.0.0.0
             - name: GOOGLE_MCP_PORT
               value: "8080"
-          image: git.allegedly.works/ducktape-ci/google-mcp:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/google-mcp:unset
           imagePullPolicy: Always
           livenessProbe:
             failureThreshold: 3
@@ -149,7 +130,7 @@ spec:
       enableServiceLinks: false
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always

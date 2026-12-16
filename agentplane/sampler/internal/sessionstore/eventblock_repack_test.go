@@ -11,15 +11,18 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func appendAPBTestJournalThrough(t *testing.T, store *Store, id string, through uint64) {
@@ -243,9 +246,9 @@ func TestRepackCompareAndSwapDetectsLiveWriterSealingPreparedRows(t *testing.T) 
 	}
 
 	liveDB := postgres.Open(t, dsn)
-	live := New(liveDB, 30*time.Second, &settings.Settings{
-		EventBlockV2Writes: true, EventBlockProfile: eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 32, Level: 3},
-	})
+	live := New(liveDB, 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockV2Writes: proto.Bool(true), EventBlockProfile: &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(64 << 10), TargetEntries: proto.Int32(32), Level: proto.Int32(3)},
+	}})
 	if err := appendOneJournalEvent(t.Context(), live, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -367,9 +370,11 @@ func TestCompactJournalKeepsCurrentBlocksAtTheSameProfile(t *testing.T) {
 	profile := eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
 	store.eventBlockProfile = profile
 	writerDB := postgres.Open(t, dsn)
-	writer := New(writerDB, 30*time.Second, &settings.Settings{
-		EventBlockV2Writes: true, EventBlockProfile: profile,
-	})
+	writer := New(writerDB, 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockV2Writes: proto.Bool(true), EventBlockProfile: &historyconfig.EventBlockProfile{
+			TargetBytes: proto.Int32(int32(profile.TargetBytes)), TargetEntries: proto.Int32(int32(profile.TargetEntries)), Level: proto.Int32(int32(profile.Level)),
+		},
+	}})
 	session := openSessionForStore(t, store, "")
 	for range profile.TargetEntries {
 		if err := appendOneJournalEvent(t.Context(), writer, session.ID); err != nil {

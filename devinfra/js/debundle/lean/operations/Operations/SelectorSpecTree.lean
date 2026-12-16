@@ -45,10 +45,13 @@ private partial def yamlFiles (chunk : String) (dir : System.FilePath) (parentPa
     let name := parentPath ++ entry.fileName
     if (← entry.path.metadata).type == .dir then
       files := files ++ (← yamlFiles chunk entry.path (name ++ "/"))
-    else if name.endsWith ".yml" then
-      throw (IO.userError s!"{chunk}::{name.dropEnd 4}: unsupported selector module {name}; use .yaml instead of .yml")
     else if name.endsWith ".yaml" then
       files := files.push (name, entry.path)
+    else
+      let lower := entry.fileName.toLower
+      if let some ext := [".yml", ".yaml"].find? (fun ext : String => lower.endsWith ext) then
+        let owner := name.dropEnd ext.length
+        throw (IO.userError s!"{chunk}::{owner}: unsupported selector module {name}; use .yaml instead of {name.takeEnd ext.length}")
   return files
 
 private structure ModuleFile where
@@ -63,7 +66,7 @@ private def moduleFiles (config : AuthoringConfig) (modulesRoot : System.FilePat
   if let some path := manifest then
     let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile path))
     let files : Array String ← IO.ofExcept (Lean.fromJson? json)
-    if files.isEmpty && config.chunkImports.isEmpty then
+    if files.isEmpty && config.chunkImports.isEmpty && config.routingChunks.isEmpty then
       throw (IO.userError "no declared selector modules or chunk imports")
     let base := if modulesRoot.toString == "." then "" else modulesRoot.toString ++ "/"
     return ← files.mapM fun file => do

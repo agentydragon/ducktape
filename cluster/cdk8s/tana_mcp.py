@@ -26,6 +26,7 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 from cluster.cdk8s import external_creds, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import SOPS_DECRYPTION, Kustomization, flux_kustomization, flux_kustomization_depends_on_many
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
@@ -90,7 +91,11 @@ def _tana_deployment(chart: Chart) -> None:
                 metadata=k8s.ObjectMeta(labels=MCP_PROXY.pods.selector),
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    # tana-desktop is on Forgejo; firebase-resigner is on GitLab.
+                    image_pull_secrets=[
+                        k8s.LocalObjectReference(name=SECRET_NAME),
+                        k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
+                    ],
                     node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     service_account_name=_RESIGNER,
                     # The firebase-resigner sidecar reads and patches the refresh-token Secret
@@ -137,7 +142,7 @@ def _tana_deployment(chart: Chart) -> None:
                         # receiver as a tana://auth deep-link.
                         k8s.Container(
                             name="firebase-resigner",
-                            image="git.allegedly.works/ducktape-ci/tana-firebase-resigner:unset",
+                            image=f"{image_automation.GITLAB_REGISTRY}/tana-firebase-resigner:unset",
                             env_from=[k8s.EnvFromSource(config_map_ref=k8s.ConfigMapEnvSource(name=_RESIGNER_CONFIG))],
                             # Server-held PAT: readiness then also requires that Tana's MCP
                             # accepts it (POST /mcp initialize -> 200), so a renderer that
@@ -275,12 +280,12 @@ def _facade(chart: Chart) -> None:
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     volumes=[public_web_pki.VOLUME],
                     containers=[
                         k8s.Container(
                             name="server",
-                            image="git.allegedly.works/ducktape-ci/mcp-oauth-facade:unset",
+                            image=f"{image_automation.GITLAB_REGISTRY}/mcp-oauth-facade:unset",
                             image_pull_policy="Always",
                             ports=[
                                 _FACADE_HTTP.k8s_container_port(),

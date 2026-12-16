@@ -1,9 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
-  - name: git.allegedly.works/ducktape-ci/plaid-mcp-server
-    newTag: devel-20261215005056-c391bf9 # {"$imagepolicy": "flux-system:plaid-mcp-server:tag"}
-  - name: git.allegedly.works/ducktape-ci/plaid-mcp-sync
-    newTag: devel-20261215005056-c391bf9 # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
-  - name: git.allegedly.works/ducktape-ci/plaid-spend
-    newTag: devel-20261212235449-8d2ed22 # {"$imagepolicy": "flux-system:plaid-spend:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server
+    newTag: devel-20261216025617-9e6bab8 # {"$imagepolicy": "flux-system:plaid-mcp-server:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync
+    newTag: devel-20261216025138-9e6bab8 # {"$imagepolicy": "flux-system:plaid-mcp-sync:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend
+    newTag: devel-20261216025655-9e6bab8 # {"$imagepolicy": "flux-system:plaid-spend:tag"}

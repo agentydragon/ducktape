@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
 )
 
 func firstString(values []string) string {
@@ -111,7 +112,7 @@ func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) 
 	})
 	loopDone := make(chan error, 1)
 	go func() {
-		supervisor, err := runtime.ingressSupervisor(configuration.Endpoint{Target: endpoint, Bearer: "ingress-token"}, runtime.fail)
+		supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{Target: proto.String(endpoint), Bearer: proto.String("ingress-token")}, runtime.fail)
 		if err != nil {
 			loopDone <- err
 			return

@@ -1,5 +1,5 @@
 # Build the patched LiteLLM Crossplane package on pull requests, and publish it
-# to Forgejo only after the change lands on devel.
+# to Forgejo, then copy it to GitLab, only after the change lands on devel.
 name: LiteLLM Crossplane Provider
 
 on:
@@ -36,8 +36,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(python3 cluster/cdk8s/providers/litellm/release.py go_version)"
-          echo "go_version=$version" >> "$GITHUB_OUTPUT"
+          release=cluster/cdk8s/providers/litellm/release.py
+          for field in go_version package_tag package_reference; do
+            echo "$field=$(python3 "$release" "$field")" >> "$GITHUB_OUTPUT"
+          done
 
       - uses: actions/setup-go@v7
         with:
@@ -67,3 +69,12 @@ jobs:
           else
             cluster/cdk8s/providers/litellm/build_xpkg.sh "$output_dir"
           fi
+
+      - if: env.PUBLISH == 'true'
+        uses: ./.github/actions/push-to-gitlab
+        with:
+          source: ${{ steps.release.outputs.package_reference }}
+          name: provider-litellm
+          tags: ${{ steps.release.outputs.package_tag }}
+          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}

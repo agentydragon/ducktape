@@ -29,10 +29,10 @@ def both (flag : Bool) : State World.probe :=
   { start with
     heap := #[builtins, #[
       AsyncPrefix.pendingObject promiseProto, awaited,
-      awaitHandler rest scope .discard promise false, awaitHandler rest scope .discard promise true,
+      continuation scope promise false, continuation scope promise true,
       AsyncPrefix.pendingObject promiseProto, awaited,
-      awaitHandler rest secondScope .discard secondPromise false,
-      awaitHandler rest secondScope .discard secondPromise true]]
+      continuation secondScope secondPromise false,
+      continuation secondScope secondPromise true]]
     cells := #[#[], #[⟨some (.bool flag), true⟩, ⟨some (.bool false), true⟩]]
     jobs := #[reaction, second] }
 
@@ -48,46 +48,44 @@ theorem two_calls (flag : Bool) :
 /-- The first resume only reads. In particular it neither settles the
 outer promise nor consumes the other call's reaction. -/
 theorem first_resume (flag : Bool) (n : Nat) :
-    resume (n + 3) (both flag) = some (promise, .ok (some (.bool flag)) (remaining flag)) := by
+    resume (n + 8) (both flag) = some (promise, .ok (.flow (.ret (.bool flag))) (remaining flag)) := by
   exact return_live (handler := handler) (argument := .bool false) (later := [second])
-    (s := both flag) (env := scope) (x := "live") (cell := live) (mutable := true) (reactions := [])
-    rfl rfl rfl rfl rfl n
+    (s := both flag) (o := continuation scope promise false) (env := scope) (x := "live") (cell := live) (mutable := true) (reactions := [])
+    rfl rfl rfl rfl rfl rfl rfl n
 
 /-- Changing only FIFO order now selects the other promise and returns
 the other call's value even though the job arguments agree. -/
 theorem reversed :
-    resume 4 { both true with jobs := #[second, reaction] } =
-      some (secondPromise, .ok (some (.bool false)) { both true with jobs := #[reaction] }) := by
+    resume 8 { both true with jobs := #[second, reaction] } =
+      some (secondPromise, .ok (.flow (.ret (.bool false))) { both true with jobs := #[reaction] }) := by
   exact return_live (handler := secondHandler) (argument := .bool false) (later := [reaction])
     (s := { both true with jobs := #[second, reaction] })
-    (env := secondScope) (x := "live") (cell := ⟨1, 1⟩)
-    (mutable := true) (reactions := []) rfl rfl rfl rfl rfl 1
+    (o := continuation secondScope secondPromise false) (env := secondScope) (x := "live") (cell := ⟨1, 1⟩)
+    (mutable := true) (reactions := []) rfl rfl rfl rfl rfl rfl rfl 0
 
 /-- Even with a runnable second job, do not treat the first call's
 rejection handler as a fulfillment handler. -/
 theorem wrong_handler (flag : Bool) :
     let wrong := Job.reaction .fulfill none (some (.obj ⟨1, 3⟩)) (.bool false)
-    (both flag).objAt ⟨1, 3⟩ = some (awaitHandler rest scope .discard promise true) ∧
-    resume 4 { both flag with jobs := #[wrong, second] } = none :=
+    (both flag).objAt ⟨1, 3⟩ = some (continuation scope promise true) ∧
+    resume 8 { both flag with jobs := #[wrong, second] } = none :=
   ⟨rfl, rfl⟩
 
-/-- Settle separately, for this primitive result and an outer promise
-with no registered reactions. No resolver callbacks or host reentry are
-needed in this case. -/
+/-- The real job dispatch resumes the same frames and settles the outer
+promise. This primitive result has no listeners to enqueue. -/
 def settled (flag : Bool) : State World.probe :=
-  (match AsyncPrefix.finish (callFn 4) promise (.ok (some (.bool flag)) (remaining flag)) with
-   | .ok _ s => some s
+  (match Machine.stepJob 9 (both flag) with
+   | .ok (some _) s => some s
    | _ => none).get (by rfl)
 
 theorem after_settlement (flag : Bool) (n : Nat) :
     ((remaining flag).objAt promise).bind Obj.promise = some (.pending []) ∧
-    (resume (n + 3) (both flag)).map (fun step => AsyncPrefix.finish (callFn (n + 3)) step.1 step.2) =
-      some (.ok (.obj promise) (settled flag)) ∧
+    Machine.stepJob (n + 9) (both flag) =
+      .ok (some (reaction, ⟨.ok (.obj promise), settled flag, none⟩)) (settled flag) ∧
     ((settled flag).objAt promise).bind Obj.promise = some (.fulfilled (.bool flag)) ∧
     (settled flag).jobs = #[second] ∧
-    resume 4 (settled flag) =
-      some (secondPromise, .ok (some (.bool false)) { settled flag with jobs := #[] }) := by
-  rw [first_resume]
+    resume 8 (settled flag) =
+      some (secondPromise, .ok (.flow (.ret (.bool false))) { settled flag with jobs := #[] }) := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 end QueuedReaction

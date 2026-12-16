@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/exporttest"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -310,7 +311,7 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 	defer server.Close()
 	if api == protocol.APIStyleResponses {
 		response, err := responses.Sample(t.Context(), server.Client(), server.URL, "Bearer fixture-key", []byte(`{}`),
-			responses.Config{Dialect: responses.DialectStandard}, evidence, nil, false, protocol.ProviderHooks{})
+			responses.DialectStandard, evidence, nil, false, protocol.ProviderHooks{})
 		if err != nil {
 			return nil, err
 		}
@@ -328,7 +329,7 @@ func sampleRecoveryFixture(t *testing.T, api protocol.APIStyle, id, cut string, 
 		return &samplerRecoveryResult{Audit: response.Audit(), Records: records, ContextTokens: response.Terminal.TotalTokens()}, nil
 	}
 	response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key",
-		anthropic.Config{MaxTokens: 1024}, []byte(`{}`), evidence, false, protocol.ProviderHooks{})
+		&samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, []byte(`{}`), evidence, false, protocol.ProviderHooks{})
 	if err != nil {
 		return nil, err
 	}

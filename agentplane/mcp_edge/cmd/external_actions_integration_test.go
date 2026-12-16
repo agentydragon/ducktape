@@ -26,9 +26,12 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig"
 	edgemigrations "github.com/agentydragon/ducktape/agentplane/mcp_edge/migrations"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -511,6 +514,14 @@ func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
 	}
 }
 
+// clientTLSSettings is the settings block naming c's files and peers.
+func clientTLSSettings(c *peertls.ClientTLS) *peertlsconfig.ClientTLS {
+	return &peertlsconfig.ClientTLS{
+		CaFile: proto.String(c.CAFile), ServerUri: proto.String(c.ServerURI), CertFile: proto.String(c.CertFile),
+		KeyFile: proto.String(c.KeyFile), ClientUri: proto.String(c.ClientURI),
+	}
+}
+
 func dialSVID(t *testing.T, address string, ca *transporttesting.CA, clientURI, serverURI string) *grpc.ClientConn {
 	t.Helper()
 	peer := identitycache.Peer{Target: address, TLS: *ca.IssueClientTLS(t, clientURI, serverURI)}
@@ -550,29 +561,32 @@ func startEdge(
 	docs := httptest.NewServer(pages)
 	t.Cleanup(docs.Close)
 	c := config{
-		ActionsTLS: transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI),
-		RPCTLS: &peertls.ServerTLSListener{
-			Listen: grpcListener.Addr().String(), CertFile: serving.CertFile, KeyFile: serving.KeyFile,
-			ClientCAFile: ca.RootFile,
+		settings: &mcpedgeconfig.Settings{
+			ActionsTls: clientTLSSettings(transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI)),
+			RpcTls: &peertlsconfig.ServerTLSListener{
+				Listen: proto.String(grpcListener.Addr().String()), CertFile: proto.String(serving.CertFile),
+				KeyFile: proto.String(serving.KeyFile), ClientCaFile: proto.String(ca.RootFile),
+			},
+			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeoutSeconds: proto.Float64(10),
+			PolicyService: &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},
+			Host:          proto.String(host), HttpPort: proto.Int32(int32(port)),
+			OperatorOidc: &operatorconfig.OperatorOidc{
+				Issuer: proto.String(upstream.server.URL), Audience: proto.String(operatorAudience),
+				JwksUri: proto.String(upstream.server.URL + "/jwks"), TokenProfile: proto.String(string(operator.ProfileAuthentik)),
+			},
+			OperatorServices: []string{peertls.AppURI},
+			IdentityClaims: &mcpedgeconfig.IdentityClaims{
+				Mode: proto.String(identityClaimsOn), CallTimeoutSeconds: proto.Float64(5), SyncPeriodSeconds: proto.Float64(1),
+			},
+			MaxWaitSeconds: proto.Float64(30), DirectWaitSeconds: proto.Float64(30),
 		},
-		DatabaseURL: databaseURL, ActionsTarget: actionAddress, DocsURL: docs.URL, DocsTimeoutSeconds: 10, PolicyService: policyPeer,
-		Host: host, HTTPPort: port,
-		OperatorOIDC: operator.Settings{
-			Issuer: upstream.server.URL, Audience: operatorAudience, JWKSURI: upstream.server.URL + "/jwks",
-			TokenProfile: operator.ProfileAuthentik,
+		oauth: &mcpedgeconfig.OAuth{
+			UpstreamClientId: proto.String(upstreamClientID), UpstreamClientSecretFile: proto.String(upstreamSecret),
+			BaseUrl: proto.String(edgeURL), IntegrationAppUrl: proto.String("http://127.0.0.1:49152"),
+			UpstreamIssuer: proto.String(upstream.server.URL), UpstreamSubject: proto.String(upstreamSubject),
+			ApprovingOperator: &mcpedgeconfig.OperatorPrincipal{Issuer: proto.String(upstream.server.URL), Subject: proto.String(operatorSubject)},
 		},
-		OperatorServices: []string{peertls.AppURI},
-		IdentityClaims:   identityClaims{Mode: identityClaimsOn, CallTimeoutSeconds: 5, SyncPeriodSeconds: 1},
-		OAuth: &oauthSettings{
-			UpstreamClientID: upstreamClientID, UpstreamClientSecretFile: upstreamSecret,
-			BaseURL: edgeURL, IntegrationAppURL: "http://127.0.0.1:49152",
-			UpstreamIssuer: upstream.server.URL, UpstreamSubject: upstreamSubject,
-			ApprovingOperator: struct {
-				Issuer  string `yaml:"issuer"`
-				Subject string `yaml:"subject"`
-			}{Issuer: upstream.server.URL, Subject: operatorSubject},
-		},
-		MaxWaitSeconds: 30, DirectWaitSeconds: 30,
+		databaseURL: databaseURL,
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

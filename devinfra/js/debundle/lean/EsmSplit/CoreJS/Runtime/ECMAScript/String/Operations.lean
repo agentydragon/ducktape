@@ -57,10 +57,8 @@ def splitRegExp (text : JSString) (a : Addr) (limit : Val) : M W Val := do
   if spaceSeparator obj proto then splitFields (splitSpaceRuns text) limit
   else unknown "unsupported RegExp separator or prototype"
 
-/-- The host selects this primitive for the intrinsic method, with no own
-String.prototype[Symbol.split]. The inherited lookup can still reach a getter
-or a hook installed on the modeled Object.prototype. Read and call the hook
-before inspecting the limit; the hook receives its original value. -/
+/-- Look up @@split on the separator's live prototype chain. Read and call
+the hook before inspecting the limit, passing its original value. -/
 def stringSplit (call : Call W) (receiver separator limit : Val) : M W Val := do
   match receiver, separator with
   | .str text, .str delim =>

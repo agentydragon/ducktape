@@ -283,7 +283,7 @@ test("the bare realm supplies neither arbitrary globals nor native function sour
     refusal: "unsupported host reference globalThis.optionalService",
   });
   check('if (typeof Function.prototype.toString.call(Object.prototype.hasOwnProperty) !== "string") throw 1;', {
-    refusal: "unimplemented host function %Function.prototype.toString%",
+    refusal: "unimplemented host function %Function.prototype.toString% (receiver Object.prototype.hasOwnProperty)",
   });
 });
 

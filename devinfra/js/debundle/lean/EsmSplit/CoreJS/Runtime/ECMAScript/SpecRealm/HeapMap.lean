@@ -89,6 +89,14 @@ theorem correspondence (ok : check addresses) (row : o ∈ objects) :
     rw [address]
     exact ⟨lookup, by simp [owner, atRow, Nat.not_lt.mpr (Nat.le_add_right freshBase i)], rfl, by simpa only [size] using Nat.add_lt_add_left hi freshBase⟩
 
+/-- Primitive lookup and the constructor's prototype link use the same
+address whenever the pinned row passes the realm check. -/
+theorem stringPrototype_addr (ok : check addresses) (row : o ∈ objects)
+    (name : o.id = "%String.prototype%") : stringPrototype = addr "%String.prototype%" := by
+  have root := (correspondence ok row).2.2.1
+  rw [name] at root
+  exact congrArg (fun r => (⟨r, (addr "%String.prototype%").index⟩ : Addr)) root.symm
+
 theorem injective (ok : check addresses) {p : Object} (left : o ∈ objects) (right : p ∈ objects)
     (same : addr o.id = addr p.id) : o.id = p.id :=
   Option.some.inj ((correspondence ok left).2.1.symm.trans
@@ -145,7 +153,7 @@ theorem functionSlot (ok : check addresses) (mem : o ∈ fresh)
     {name length configurable} (fn : o.kind = .function name length configurable) :
     ∃ obj, (initialState w regions d).objAt (addr o.id) = some obj ∧
       obj.proto = o.proto.map addr ∧ obj.extensible = o.extensible ∧
-      obj.code = some (.host (dispatchIdentity o.id)) ∧
+      obj.code = some (.host (dispatchIdentity o.id name)) ∧
       obj.props = (PropertyKey.str "length", CoreJS.Property.data (.num (Float.ofNat length))
           false false configurable) ::
         (PropertyKey.str "name", CoreJS.Property.data (.str (name : JSString))

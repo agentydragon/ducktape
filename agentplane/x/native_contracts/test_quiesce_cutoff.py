@@ -14,7 +14,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import Endpoint
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import bind_incarnation
@@ -57,7 +57,7 @@ def runtime_binary() -> Path:
 @pytest.fixture
 async def start_runtime(
     config: RunnerTestConfig,
-    ingress: Endpoint,
+    ingress: config_pb2.Endpoint,
     gateway_service: DispatcherProcess,
     runtime_binary: Path,
     tmp_path: Path,

@@ -50,8 +50,8 @@ theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) 
     hostAnswers s Object.prototypeToStringHandle this args = callableToStringEligible s this args := by
   have untyped : Object.prototypeToStringHandle.startsWith "get TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
-  have skipped : regexpWordReplaceEligible s Object.prototypeToStringHandle this args = false := by
-    unfold regexpWordReplaceEligible
+  have skipped : (regexpWordReplacement? s Object.prototypeToStringHandle this args).isSome = false := by
+    unfold regexpWordReplacement?
     split <;> rfl
   unfold hostAnswers
   rw [untyped, skipped]

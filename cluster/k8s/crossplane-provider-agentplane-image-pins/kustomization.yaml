@@ -3,5 +3,5 @@ kind: Component
 configurations:
   - kustomizeconfig
 images:
-  - name: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane
-    newTag: devel-20261215074718-c517c9f # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane
+    newTag: devel-20261216053710-cd85f58 # {"$imagepolicy": "flux-system:crossplane-provider-agentplane:tag"}

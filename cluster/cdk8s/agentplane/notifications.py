@@ -15,17 +15,13 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     PolicyServicePeer,
 )
-from agentplane.notification_service.settings import (
-    ActionsSettings,
-    GitHubSettings,
-    SessionDispatcherSettings,
-    Settings,
-)
+from agentplane.notification_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
@@ -33,7 +29,8 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "notifications"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-notification-service"
+CONFIG_FILE_ENV = "AGENTPLANE_NOTIFICATIONS_CONFIG_FILE"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-notification-service"
 # The health service whose verdict is "the process answers"; the empty name is readiness. Keep equal to
 # `LivenessService` in agentplane/postgres/probes/probes.go.
 _LIVENESS_HEALTH_SERVICE = "livez"
@@ -65,7 +62,7 @@ class Notifications(Construct):
         dispatcher: ServiceRef,
         callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
@@ -113,33 +110,45 @@ class Notifications(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=NOTIFICATIONS_URI
         )
-        settings_model = Settings(
+        # Settings the service defaults are spelled out, so the file states every value the service runs with.
+        settings_model = config_pb2.Settings(
             namespace=env.namespace,
+            # False is the default and stays unrendered.
+            dispatcher_subscriptions=(env.subscription_rollout == "dispatcher") or None,
+            discover_dispatcher_watches=(env.subscription_rollout != "legacy") or None,
             source_workers=4,
-            dispatcher_subscriptions=env.subscription_rollout == "dispatcher",
-            discover_dispatcher_watches=env.subscription_rollout != "legacy",
             database_max_open=16,
             database_max_idle=8,
             operator_reader_services=[APP_URI],
-            actions=ActionsSettings(
-                url=AnyHttpUrl(f"https://{actions.authority}"),
-                tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI),
+            actions=config_pb2.Actions(
+                url=str(AnyHttpUrl(f"https://{actions.authority}")),
+                tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI).config(),
+                request_timeout_s=5,
             ),
-            session_dispatcher=SessionDispatcherSettings(
+            session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
-                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
+                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI).config(),
+                request_timeout_s=15,
             ),
+            quotas=config_pb2.Quotas(sessions_per_account=64, active_subscriptions_per_session=64),
+            request_timeout_s=15,
+            host="0.0.0.0",
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=NOTIFICATIONS_URI),
-            ),
-            github=GitHubSettings(
+            ).config(),
+            github=config_pb2.GitHub(
                 app_id=github.app_id,
+                async_receipts=True,
+                wake_mode="targeted",
+                api_url=str(AnyHttpUrl("https://api.github.com")),
+                request_timeout_s=5,
+                api_version="2022-11-28",
+                freshness_seconds=600,
                 pr_repair_interval_seconds=600,
                 pr_api_requests_per_hour=3600,
                 pr_api_request_burst=32,
-                wake_mode="targeted",
-                async_receipts=True,
+                max_body_bytes=1024 * 1024,
                 webhook_concurrency=8,
                 webhook_queue_size=16,
                 webhook_queue_wait_ms=500,
@@ -148,14 +157,14 @@ class Notifications(Construct):
             if github is not None
             else None,
             http_port=http.pod_port,
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
         )
         settings_file = SettingsFile(
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-settings", namespace=env.namespace),
             path="/etc/agentplane-notifications/settings.yaml",
-            content=yaml_config(settings_model, exclude_none=True),
+            content=yaml_config(settings_model),
         )
         if github is not None:
             secret = SecretRef(namespace=env.namespace, name=github.secret_name)
@@ -164,7 +173,7 @@ class Notifications(Construct):
                 ("AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET", "webhook-secret"),
             ]:
                 workload.container.env.add_variable(name, secret.key(key).env_value(self, f"github-{key}"))
-        settings_file.mount_into(workload.container, env=Settings.config_file_env)
+        settings_file.mount_into(workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add fleet Cilium network admission."""

@@ -9,8 +9,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestExecutionSessionAdmissionClosesWhenRuntimeQuiesces(t *testing.T) {
@@ -218,7 +220,7 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	// Start the real lifecycle without the fixture's automatic first adoption.
 	// The reported guest failure happens before any incarnation has been bound.
-	config.Config.HistoryIngress.Target = startAcknowledgingHistory(t)
+	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	r, err := newTestRuntime(t, config.Config, nil, config.deps)
 	if err != nil {
 		t.Fatal(err)

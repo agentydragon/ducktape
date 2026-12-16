@@ -26,6 +26,7 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -127,7 +128,7 @@ func authorityClients(t *testing.T, queueStore *store.Store, inventory *authorit
 	service := &Service{
 		Store: queueStore, DispatcherServices: sets.New(peertls.AppURI),
 		Sandboxes: inventory, Hub: hub, WatchLease: 10 * time.Second,
-		SubscriptionLimits: &store.SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1},
+		SubscriptionLimits: &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)},
 		EnvironmentRules:   access.NewIndex(), PolicyReady: func() error { return nil },
 	}
 	ca := transporttesting.NewCA(t)
@@ -695,7 +696,7 @@ func TestBatchGetDispatchesRetainsOriginalsAcrossEnvironmentDeletionAndLimitsRes
 		t.Fatalf("retained command read: %v", err)
 	}
 	row := result.Results[0].GetDispatch()
-	if row.GetSessionId() != id || row.GetSandboxUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED {
+	if row.GetSessionId() != id || row.GetSandboxUid() != uid || row.GetCommand().GetSubmitInput().GetText() != text || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER {
 		t.Fatal("did not recover the original and final delivery outcome")
 	}
 }

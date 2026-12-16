@@ -26,6 +26,7 @@ py_library(
         "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/cnpg:cluster",
         "//cluster/cdk8s/forgejo_registry:image_automation",
+        "//cluster/cdk8s/platform_sessions:app",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:notification",
         "//cluster/cdk8s/providers/flux:receiver",

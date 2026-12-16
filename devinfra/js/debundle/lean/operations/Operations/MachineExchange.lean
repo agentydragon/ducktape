@@ -1,5 +1,6 @@
 module
 
+public import Operations.EffectBridge
 public import Operations.OrderedMachine
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -33,32 +34,40 @@ structure Write (u : LinkedUnit) where
     CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
 
+private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+    ∀ obj, v ≠ .obj obj := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst v <;> simp
+
 private def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with
       | some v, some a =>
-        have primitive : ∀ obj, v ≠ .obj obj := by
-          cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-            subst v <;> simp
-        return ⟨a, v, primitive, by
+        return ⟨a, v, literalPrimitive lit, by
           intro w n s
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          rw [SharedPrefix.finish env kind x v (n+3)]
           cases kind with
           | var => contradiction
           | let_ | «const» =>
-            change inRegion id ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>=
-              Machine.run true (n+5) >>= Ret.flow?) s = _
             simp only [initVar, dest]
             rfl⟩
       | _, _ => none
     else none
   | _ => none
 
+private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
+    (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
+    writeVar env x v s = .ok () (s.assign dest v) := by
+  simp only [writeVar, lookup, M.bind_apply, getState, active]
+  rfl
+
 private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
-    (lexical : kind ≠ .var) (destLookup : env.vars.lookup x = some dest)
+    (destLookup : env.vars.lookup x = some dest)
     (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
-    (initialized : (s.cellAt src).bind Binding.value = some v) :
+    (initialized : (s.cellAt src).bind Binding.value = some v)
+    (writable : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) :
     CoreJS.inRegion id (Machine.execStmt true (n+8) env (.decl kind x (.var source))) s =
       .ok .normal {s.assign dest v with region := 0} := by
   have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
@@ -71,55 +80,23 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
       subst found
       simp [readVar, sourceLookup, M.bind_apply, getState, cell]
       rfl
-  have mappedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      ((fun a => ((Control.ret (Ret.val a), []) : Next)) <$> readVar env source) t =
-        .ok (.ret (.val v), []) t := by
-    simp only [Functor.map, readLive t live]
-    rfl
-  have guardedRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      guarded (do give (.val (← readVar env source))) t = .ok (.ret (.val v), []) t := by
-    simp [guarded, attempt, give, M.bind_apply, mappedRead t live]
-    rfl
-  have nextRead (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (((Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source)))) : M w Next) t) =
-        .ok (.ret (.val v), [.declStmt env kind x]) t := by
-    change (guarded (do give (.val (← readVar env source))) >>= fun next =>
-      pure (Next.over [.declStmt env kind x] next)) t = _
-    rw [M.bind_apply, guardedRead t live]
-    rfl
-  have runVar (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) t =
-        (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) : M w Ret) t := by
-    have lookup :
-        (Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) =
-          (Next.over [.declStmt env kind x] <$> guarded (do give (.val (← readVar env source))) >>= Machine.run true (n+6)) := rfl
-    rw [lookup]
-    simp only [M.bind_apply, nextRead t live]
-  have execAt (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
-      (Machine.execStmt true (n+8) env (.decl kind x (.var source)) : M w Flow) t =
-        (((Next.over [] <$> guarded (do
-          if kind == .var then writeVar env x v else initVar env x v
-          give (.flow .normal))) >>=
-          Machine.run true (n+5) >>= Ret.flow?) t) := by
-    unfold Machine.execStmt
-    change ((Machine.run true (n+7) (.expr env (.var source), [.declStmt env kind x]) : M w Ret) >>= Ret.flow?) t = _
-    simp only [M.bind_apply]
-    rw [runVar t live]
-    rfl
   unfold CoreJS.inRegion
   simp only [M.bind_apply, modifyState]
   have live : (({s with region := id + 1} : State w).cellAt src).bind Binding.value = some v := by
     simpa [State.cellAt] using initialized
-  rw [execAt _ live]
+  rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
   cases kind with
-  | var => exact (lexical rfl).elim
+  | var =>
+    obtain ⟨old, active⟩ := writable rfl
+    have ready : ({s with region := id + 1} : State w).cellAt dest = some ⟨some old, true⟩ := active
+    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive destLookup ready v]
+    rfl
   | let_ | «const» =>
     simp only [initVar, destLookup]
     rfl
 
-/-- Both aliases and constant calls depend on one live binding. A call also
-depends on the closure in the reached heap. An independent literal write
-changes neither fact. -/
+/-- Constant calls and literal assignments to a hoisted var depend on
+one live binding. A call also depends on the closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
@@ -132,17 +109,6 @@ structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
 /-- The linked call must still target an ordinary non-proxy closure, with
 no parameters or allocations, whose entire body returns a number. -/
 private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
-  | (id, .decl kind x (.var source), env) => do
-    if lexical : kind ≠ .var then
-      match destLookup : env.vars.lookup x, sourceLookup : env.vars.lookup source with
-      | some dest, some src =>
-        match live : (s.cellAt src).bind Binding.value with
-        | some v =>
-          return ⟨dest, src, v, fun _ eq => eq ▸ live, fun t same _ =>
-            aliasStep lexical destLookup sourceLookup n t v (by rw [same, live])⟩
-        | none => none
-      | _, _ => none
-    else none
   | (id, .decl .const x (.call (.var f) []), env) => do
     let some src := env.vars.lookup f | none
     let some dest := env.vars.lookup x | none
@@ -173,6 +139,25 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
         | none => none
       | _ => none
     else none
+  | (id, .decl .var x e, env) => do
+    match lit : e.literalValue?, dest : env.vars.lookup x with
+    | some v, some a =>
+      -- writeVar inspects the destination binding, so include it in the reads.
+      match live : s.cellAt a with
+      | some ⟨some old, true⟩ =>
+        return ⟨a, a, v, fun obj h => (literalPrimitive lit obj h).elim, by
+          intro t same _
+          let localState := { t with region := id + 1 }
+          have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
+          have write := writeLive dest active v
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          rw [SharedPrefix.finish env .var x v (n+3)]
+          change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
+          simp only [CoreJS.inRegion, M.bind_apply, modifyState]
+          rw [write]
+          rfl⟩
+      | _ => none
+    | _, _ => none
   | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect
@@ -234,16 +219,167 @@ theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
   exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
     by simp [Write.effect]⟩
 
-def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  ((write? u).map (·.effect n s)) <|> ((reachedWrite? n s u).map (·.effect))
+/-- A linked identifier initializer reads its source via
+[GetValue](https://tc39.es/ecma262/#sec-getvalue). For a hoisted var,
+[PutValue](https://tc39.es/ecma262/#sec-putvalue) also consults the
+destination binding. Require a live mutable cell and keep it in the
+footprint; lexical initialization only needs the source. -/
+private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl kind x (.var source), env) => do
+    let some dest := env.vars.lookup x | none
+    let some src := env.vars.lookup source | none
+    let some v := (s.cellAt src).bind Binding.value | none
+    if linked : env.vars.lookup x = some dest ∧ env.vars.lookup source = some src ∧
+        (s.cellAt src).bind Binding.value = some v then
+      if lexical : kind ≠ .var then
+        return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
+          aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
+            (fun h => (lexical h).elim)⟩
+      else
+        match ready : s.cellAt dest with
+        | some ⟨some old, true⟩ =>
+          return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
+            aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
+              (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
+        | _ => none
+    else none
+  | _ => none
 
-private def independent? (a b : LinkedUnit) (n : Nat) (s : State w) :
+def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
+  ((write? u).map (·.effect n s)) <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
+
+/-- Lift the structural non-conflict rule to the suspending machine.
+The two LocalEffects supply the actual step at the reached state. -/
+theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
+    (x : LocalEffect a n s) (y : LocalEffect b n s)
+    (left : EffectBridge.Covers B i a x.cell x.reads)
+    (right : EffectBridge.Covers B j b y.cell y.reads)
+    (linked : EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j))
+    (clear : B.conflict i j = false) :
+    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s :=
+  commuteIndependent x y (EffectBridge.separate left right linked clear)
+
+private def checkRows? (B : UnitSummaries) (i j : Nat)
+    (x : LocalEffect a n s) (y : LocalEffect b n s) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
+  return ⟨commuteIndependent x y safe⟩
+
+private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
   let x ← effect? n s a
   let y ← effect? n s b
-  if safe : Independent x y then return ⟨commuteIndependent x y safe⟩
+  if let some B := rows then
+    checkRows? B a.id b.id x y
+  else
+    if a.env.vars == b.env.vars then
+      if let (some left, some right) := (EffectBridge.derive? a.stmt, EffectBridge.derive? b.stmt) then
+        return ← checkRows? [left, right] 0 1 x y
+    if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
+
+/-- Array allocation and its scalar peer write only their own unit region.
+A lexical element can read any binding outside the peer's region. -/
+private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
+    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
+      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
+  | (id, .decl .const x e, env) => do
+    if own : LinkedBehavior.inRegion (id+1) env x then
+      have finish (v : Val) (k : Nat) :
+          Local (id+1) (fun c => c.region ≠ peer+1)
+            (Machine.run true (k+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) := by
+        rw [SharedPrefix.finish]
+        exact (local_initVar (fun _ h => inRegion_owns own h) _).bind' fun _ => local_pure _
+      have array (obj : Obj) (k : Nat) :
+          Local (id+1) (fun c => c.region ≠ peer+1)
+            (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
+        rw [OrderedMachine.arrayRun, bind_assoc]
+        exact (local_alloc _).bind' fun a => finish (.obj a) k
+      match shape : e with
+      | .arr [.var source] =>
+        if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
+          return ⟨by
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape, OrderedMachine.readArray, bind_assoc]
+            apply (local_readVar _).bind'
+            · intro v
+              rw [show n+1 = n-3+4 by omega]
+              exact array _ _
+            · intro c found
+              exact .inl (by simpa [found] using safe.1)⟩
+        else none
+      | .num v => return ⟨by
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
+          rw [OrderedMachine.literal (e := .num v) (v := .num v) rfl]
+          exact finish _ (n+3)⟩
+      | _ =>
+        match hit : OrderedMachine.array? e with
+        | some (cost, obj) =>
+          if ok : cost ≤ n+2 then
+            return ⟨by
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+              rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
+              exact array _ _⟩
+          else none
+        | none => none
+    else none
+  | _ => none
+
+/-- Check one successful pair at the reached state. Region commutation
+supplies the opposite order, including the same heap and pending jobs. -/
+private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let ⟨left⟩ ← arrayLocal? w n b.id a
+  let ⟨right⟩ ← arrayLocal? w n a.id b
+  if diff : a.id ≠ b.id then
+    match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
+    | .ok x t =>
+      match second : CoreJS.inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) t with
+      | .ok y u =>
+        return ⟨by
+          obtain ⟨v, first', second'⟩ :=
+            local_inRegion_commute diff left right (fun _ h => h) (fun _ h => h) s t u x y first second
+          obtain ⟨_, _, _⟩ := a
+          obtain ⟨_, _, _⟩ := b
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
+          simp only [Machine.runUnits, M.bind_apply, first, second, first', second']⟩
+      | _ => none
+    | _ => none
   else none
+
+/-- At the reached state even the region reset must be a no-op. -/
+private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
+  let .decl .var _ .undef := u.stmt | none
+  let x ← effect? n s u
+  if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
+    return ⟨by
+      have step := x.step s (.refl _ _) rfl
+      rw [ok.2.1, ExactProjectedSwap.assign_same ok.2.2 (value := .undef) rfl] at step
+      have reset : {s with region := 0} = s := by rw [← ok.1]
+      rw [reset] at step
+      obtain ⟨id, stmt, env⟩ := u
+      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
+      simp only [Machine.runUnits, M.bind_apply, step]
+      rfl⟩
+  else none
+
+/-- Run the call once. The second identity check uses its actual returned state,
+including any queued continuation. The layout proof checks isolation separately. -/
+private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let .decl _ _ (.call (.var _) _) := b.stmt | none
+  let ⟨before⟩ ← skipUndefined? n s a
+  match ran : Machine.runUnits true (n+8) [b] s with
+  | .ok () t =>
+    let ⟨after⟩ ← skipUndefined? n t a
+    return ⟨by
+      change Machine.runUnits true (n+8) ([a] ++ [b]) s = Machine.runUnits true (n+8) ([b] ++ [a]) s
+      rw [append, append]
+      simp only [M.bind_apply, before, ran, after]⟩
+  | _ => none
 
 /-- Only the two exchanged units have to be total. The surrounding
 schedule can suspend, throw, stop or leave work in the FIFO. -/
@@ -264,101 +400,88 @@ theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.ce
 abbrev EqualRuns (us vs : List LinkedUnit) :=
   ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
 
-private def replay (us : List LinkedUnit) :
-    List Nat → Option (Σ out : List LinkedUnit, PLift (EqualRuns us out))
-  | [] => some ⟨us, ⟨fun _ _ => rfl⟩⟩
-  | index :: rest => do
-    match split : us.drop index with
-    | a :: b :: tail =>
-      let x ← write? a
-      let y ← write? b
-      if different : x.cell ≠ y.cell then
-        let ⟨out, ⟨more⟩⟩ ← replay (us.take index ++ b :: a :: tail) rest
-        return ⟨out, ⟨by
-          intro w n
-          refine Eq.trans ?_ (more w n)
-          have cut := List.take_append_drop index us
-          rw [split] at cut
-          exact (congrArg (Machine.runUnits true (W := w) (n+8)) cut.symm).trans
-            (commute x y different _ _ n)⟩⟩
-      else none
-    | _ => none
-
-/-- Recheck the complete target, including final captures and the scope
-condition needed by the ordered-machine suffix theorem. -/
-private structure FinalMatch (out target : List LinkedUnit) : Type where
-  same : SameUnits out target
-  compatible : OrderedMachine.compatible out target = true
-
-private def finalMatch? (out target : List LinkedUnit) : Option (FinalMatch out target) := do
-  let ⟨same⟩ ← sameUnits? out target
-  if compatible : OrderedMachine.compatible out target then
-    return ⟨same, compatible⟩
+/-- A literal exchange needs no execution of the prefix, even when
+the caller only wants equality at a particular state and bound. -/
+private def literalStep? (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (EqualRuns (pre ++ a :: b :: tail) (pre ++ b :: a :: tail))) := do
+  let x ← write? a
+  let y ← write? b
+  if different : x.cell ≠ y.cell then
+    return ⟨fun _ n => commute x y different pre tail n⟩
   else none
 
-private theorem reachedSwapAt {us next pre tail : List LinkedUnit} {a b : LinkedUnit}
-    {n : Nat} {initial reached : State w}
-    (ran : Machine.runUnits true (n+8) pre initial = .ok () reached)
-    (pair : Machine.runUnits true (n+8) [a, b] reached =
-      Machine.runUnits true (n+8) [b, a] reached)
-    (left : us = pre ++ ([a, b] ++ tail))
-    (right : next = pre ++ ([b, a] ++ tail)) :
-    Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) next initial := by
-  rw [left, right]
-  change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
-    Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
-  rw [append, append (n+8) pre ([b, a] ++ tail)]
-  simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
-    append (n+8) [b, a] tail, pair]
+/-- Replay the same adjacent exchanges whether we observe the whole
+machine function or its result at one state and bound. After the last
+swap, check the actual target's captures and scope compatibility. -/
+private def replay.{u} {α : Type u} (observe : List LinkedUnit → α)
+    (project : ∀ {us vs}, EqualRuns us vs → observe us = observe vs)
+    (step : ∀ (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit),
+      Option (PLift (observe (pre ++ a :: b :: tail) = observe (pre ++ b :: a :: tail))))
+    (us vs : List LinkedUnit) (script : List Nat) : Option (PLift (observe us = observe vs)) :=
+  go us script
+where
+  go (current : List LinkedUnit) : List Nat → Option (PLift (observe current = observe vs))
+    | [] => do
+      let ⟨same⟩ ← sameUnits? current vs
+      if ok : OrderedMachine.compatible current vs then
+        return ⟨project (fun _ n => OrderedMachine.run_same same ok n)⟩
+      else none
+    | index :: rest => do
+      match split : current.drop index with
+      | a :: b :: tail =>
+        let pre := current.take index
+        let ⟨swap⟩ ← step pre a b tail
+        let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
+        return ⟨by
+          have cut := List.take_append_drop index current
+          rw [split] at cut
+          exact (congrArg observe cut.symm).trans (swap.trans more)⟩
+      | _ => none
 
-private def replayAt (n : Nat) (initial : State w) (us : List LinkedUnit) :
-    List Nat → Option (Σ out : List LinkedUnit,
-      PLift (Machine.runUnits true (n+8) us initial = Machine.runUnits true (n+8) out initial))
-  | [] => some ⟨us, ⟨rfl⟩⟩
-  | index :: rest => do
-    match split : us.drop index with
-    | a :: b :: tail => do
-      let pre := us.take index
-      let next := pre ++ b :: a :: tail
-      let step : Option (PLift (Machine.runUnits true (n+8) us initial =
-          Machine.runUnits true (n+8) next initial)) :=
-        (do
-          let x ← write? a
-          let y ← write? b
-          if different : x.cell ≠ y.cell then
-            have left : us = pre ++ a :: b :: tail := by
-              have cut := List.take_append_drop index us
-              rw [split] at cut
-              exact cut.symm
-            return ⟨by rw [left]; exact congrFun (commute x y different pre tail n) initial⟩
-          else none) <|>
-        (do
-          match ran : Machine.runUnits true (n+8) pre initial with
-          | .ok () reached =>
-            let ⟨pair⟩ ← independent? a b n reached
-            have left : us = pre ++ ([a, b] ++ tail) := by
-              have cut := List.take_append_drop index us
-              rw [split] at cut
-              exact cut.symm
-            have right : next = pre ++ ([b, a] ++ tail) := by simp [next, pre]
-            return ⟨reachedSwapAt ran pair left right⟩
-          | _ => none)
-      let ⟨step⟩ ← step
-      let ⟨out, ⟨more⟩⟩ ← replayAt n initial next rest
-      return ⟨out, ⟨step.trans more⟩⟩
-    | _ => none
-/-- Replay adjacent exchanges at one concrete start state. Literal writes
-commute for every state. Conditional steps check both effects in the state
-reached by the current prefix, including the live inputs and any required code.
-Each checked step is composed with the rest of the script before the final
-capture and scope checks are applied. -/
-def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :
+/-- Conditional exchanges use the state reached by the current prefix.
+Supplied rows, even an empty table, require the footprint proof at every
+crossing and disable the literal, array and call shortcuts. -/
+private def reachedStep? (rows : Option UnitSummaries) (n : Nat) (initial : State w)
+    (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) initial =
+      Machine.runUnits true (n+8) (pre ++ b :: a :: tail) initial)) := do
+  if rows.isNone then
+    if let some ⟨same⟩ := literalStep? pre a b tail then
+      return ⟨congrFun (same w n) initial⟩
+  match ran : Machine.runUnits true (n+8) pre initial with
+  | .ok () reached =>
+    let ⟨pair⟩ ← independent? rows a b n reached <|> (do
+      guard rows.isNone
+      arrays? n reached a b <|> skipAcrossCall? n reached a b <|>
+        (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
+    return ⟨by
+      change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
+        Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
+      rw [append, append (n+8) pre ([b, a] ++ tail)]
+      simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
+        append (n+8) [b, a] tail, pair]⟩
+  | _ => none
+
+private def schedule? (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
     Option (PLift (Machine.runUnits true (n+8) us initial =
       Machine.runUnits true (n+8) vs initial)) := do
-  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
-  let ⟨out, ⟨steps⟩⟩ ← replayAt n initial us script
-  let ⟨same, compatible⟩ ← finalMatch? out vs
-  return ⟨steps.trans (congrFun (OrderedMachine.run_same same compatible n) initial)⟩
+  replay (fun units => Machine.runUnits true (n+8) units initial)
+    (fun same => congrFun (same w n) initial) (reachedStep? rows n initial) us vs (← plan)
+
+/-- Check every crossing against the supplied rows, indexed by source
+unit id. Even a literal pair must pass the summary and conflict checks.
+Unchanged units are not certified. The result is equality of the complete
+machine executions at this initial state and bound. -/
+def checkFootprintSchedule? (rows : UnitSummaries) (us vs : List LinkedUnit)
+    (n : Nat) (initial : State w) :=
+  schedule? (some rows) us vs n initial
+
+/-- Infer summaries for reached lexical exchanges within a common scope.
+Retain the universal literal fast path and concrete cross-scope/call proofs. -/
+def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+    (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :=
+  schedule? none us vs n initial plan
 
 /-- Backward-compatible name for a reached-state schedule check. -/
 def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
@@ -366,11 +489,15 @@ def checkReached? (us vs : List LinkedUnit) (n : Nat) (initial : State w) :=
 
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
-def checkStatic? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) := do
-  let script ← ExactProjectedSwap.exchanges (us.map (·.id)) 0 (vs.map (·.id))
-  let ⟨out, ⟨steps⟩⟩ ← replay us script
-  let ⟨same, compatible⟩ ← finalMatch? out vs
-  return ⟨fun w n => (steps w n).trans (OrderedMachine.run_same same compatible n)⟩
+def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExactProjectedSwap.scriptFor us vs) :
+    Option (PLift (EqualRuns us vs)) := do
+  let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
+    (Machine.runUnits true (n+8) units : M w Unit)
+  let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
+    (fun pre a b tail => do
+      let ⟨step⟩ ← literalStep? pre a b tail
+      return ⟨funext fun w => funext (step w)⟩) us vs (← plan)
+  return ⟨fun w n => congrFun (congrFun same w) n⟩
 
 /-- Backward-compatible name for the universal literal checker. -/
 def check? (us vs : List LinkedUnit) : Option (PLift (EqualRuns us vs)) :=

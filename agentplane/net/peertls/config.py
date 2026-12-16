@@ -6,6 +6,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from agentplane.net.peertls import config_pb2
+
 ACTIONS_URI: Final = "spiffe://agentplane/actions"
 APP_URI: Final = "spiffe://agentplane/app"
 POLICY_CONTROLLER_URI: Final = "spiffe://agentplane/policy-controller"
@@ -78,6 +80,15 @@ class TLS(BaseModel):
             raise ValueError("cert_file, key_file, and ca_file are all required without workload_api_socket")
         return self
 
+    def config(self) -> config_pb2.TLS:
+        return config_pb2.TLS(
+            cert_file=self.cert_file,
+            key_file=self.key_file,
+            ca_file=self.ca_file,
+            client_ca_file=self.client_ca_file,
+            workload_api_socket=self.workload_api_socket,
+        )
+
 
 class MTLS(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
@@ -85,11 +96,17 @@ class MTLS(BaseModel):
     mode: Literal["mtls"] = "mtls"
     tls: TLS
 
+    def config(self) -> config_pb2.Security:
+        return config_pb2.Security(mode=self.mode, tls=self.tls.config())
+
 
 class Insecure(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     mode: Literal["insecure"] = "insecure"
+
+    def config(self) -> config_pb2.Security:
+        return config_pb2.Security(mode=self.mode)
 
 
 Security = Annotated[MTLS | Insecure, Field(discriminator="mode")]
@@ -97,6 +114,9 @@ Security = Annotated[MTLS | Insecure, Field(discriminator="mode")]
 
 class ClientTLS(BaseModel):
     """Verify a backend SVID, optionally authenticating with a service SVID."""
+
+    # CLEANUP(added 2026-12-15): Delete this model once every service's settings come from its config.proto
+    #   (agentplane/net/peertls/config.proto holds the shared messages); `config()` bridges until then.
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -126,6 +146,15 @@ class ClientTLS(BaseModel):
     def uses_svid(self) -> bool:
         return any(value is not None for value in (self.cert_file, self.key_file, self.client_uri))
 
+    def config(self) -> config_pb2.ClientTLS:
+        return config_pb2.ClientTLS(
+            ca_file=str(self.ca_file),
+            server_uri=self.server_uri,
+            cert_file=None if self.cert_file is None else str(self.cert_file),
+            key_file=None if self.key_file is None else str(self.key_file),
+            client_uri=self.client_uri,
+        )
+
     def validate_caller(self, token_file: str | Path | None, client_uri: str) -> None:
         if self.uses_svid:
             if token_file:
@@ -142,10 +171,16 @@ class PolicyServicePeer(BaseModel):
     Mirrors `identitycache.Peer`; each service's settings check `tls.client_uri` is its own.
     """
 
+    # CLEANUP(added 2026-12-15): Delete this model once every service's settings come from its config.proto
+    #   (agentplane/net/peertls/config.proto holds the shared messages); `config()` bridges until then.
+
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     target: str = Field(min_length=1)
     tls: ClientTLS
+
+    def config(self) -> config_pb2.PolicyServicePeer:
+        return config_pb2.PolicyServicePeer(target=self.target, tls=self.tls.config())
 
     @model_validator(mode="after")
     def mutual_tls_to_policy_controller(self) -> Self:
@@ -158,6 +193,9 @@ class PolicyServicePeer(BaseModel):
 
 class ServerTLSListener(BaseModel):
     """An additional gRPC listener serving a workload-CA server SVID and bearer-authenticated RPCs."""
+
+    # CLEANUP(added 2026-12-15): Delete this model once every service's settings come from its config.proto
+    #   (agentplane/net/peertls/config.proto holds the shared messages); `config()` bridges until then.
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
@@ -172,3 +210,11 @@ class ServerTLSListener(BaseModel):
         if value is not None and not value.is_absolute():
             raise ValueError("server TLS certificate and key paths must be absolute")
         return value
+
+    def config(self) -> config_pb2.ServerTLSListener:
+        return config_pb2.ServerTLSListener(
+            listen=self.listen,
+            cert_file=str(self.cert_file),
+            key_file=str(self.key_file),
+            client_ca_file=None if self.client_ca_file is None else str(self.client_ca_file),
+        )

@@ -870,6 +870,25 @@ spec:
           for: 1h
           labels:
             severity: warning
+    - name: seaweedfs-volume-density
+      rules:
+        - expr: |
+            sum by (collection) (
+              clamp_min(
+                max by (collection, pod) (SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection!=""})
+                - floor(max by (collection, pod) (SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection!=""}) / 1048576),
+                0
+              )
+            )
+          record: seaweedfs:small_volume_replicas:lower_bound
+        - alert: SeaweedFSSparseVolumes
+          annotations:
+            description: Three growth batches worth of tiny replicas persisted for an hour. Check volume.list and volume-server outages before planning consolidation. Small replicas can contain live data. See Storage workload and collector details.
+            summary: SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB
+          expr: seaweedfs:small_volume_replicas:lower_bound >= 36
+          for: 1h
+          labels:
+            severity: warning
     - name: seaweedfs-replication
       rules:
         - alert: SeaweedFSReplicaPlacementMismatch

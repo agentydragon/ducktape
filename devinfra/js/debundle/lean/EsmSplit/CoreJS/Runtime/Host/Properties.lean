@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Number
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 public import EsmSplit.CoreJS.Runtime.Object.Properties
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
@@ -9,6 +8,8 @@ public import EsmSplit.CoreJS.Runtime.Web.DOMException
 public import EsmSplit.CoreJS.Runtime.Web.Realm
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Table
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Prototypes
 
@@ -120,46 +121,39 @@ def symbolMember (k : String) : M W Val :=
     if k == "prototype" then pure (.host Symbol.prototypeHandle)
     else unknown "a property of host value %Symbol%"
 
-/-- Non-writable, non-configurable intrinsic data properties defined by
-ECMAScript. Their values are fixed once the intrinsic identity is known. -/
-def intrinsicConstant? (owner key : String) : Option HostValue :=
-  match owner, key with
-  | IntrinsicName.math, "PI" => some (.number 0x400921fb54442d18)
-  | "Number", "EPSILON" => some (.number 0x3cb0000000000000)
-  | "Number", "MAX_SAFE_INTEGER" => some (.number 0x433fffffffffffff)
-  | "Number", "MIN_SAFE_INTEGER" => some (.number 0xc33fffffffffffff)
-  | "Number", "MAX_VALUE" => some (.number 0x7fefffffffffffff)
-  | "Number", "MIN_VALUE" => some (.number 0x0000000000000001)
-  | "Number", "NaN" => some (.number Num.nan.toBits)
-  | "Number", "NEGATIVE_INFINITY" => some (.number 0xfff0000000000000)
-  | "Number", "POSITIVE_INFINITY" => some (.number 0x7ff0000000000000)
-  | _, _ => none
+/-- The supported fixed constants. The host handle for %Number% uses the
+constructor name; %Math% already uses the spec id. -/
+def intrinsicConstant? (owner key : String) : Option HostValue := do
+  let id ← match owner, key with
+    | IntrinsicName.math, "PI" => some owner
+    | "Number", "EPSILON" | "Number", "MAX_SAFE_INTEGER" | "Number", "MIN_SAFE_INTEGER"
+    | "Number", "MAX_VALUE" | "Number", "MIN_VALUE" | "Number", "NaN"
+    | "Number", "NEGATIVE_INFINITY" | "Number", "POSITIVE_INFINITY" => some (IntrinsicName.ofPath owner)
+    | _, _ => none
+  return .number (← SpecRealm.fixedNumber? SpecRealm.objects id key)
+
+/-- [Math.PI](https://tc39.es/ecma262/#sec-math.pi) on the intrinsic receiver. -/
+def mathPI : HostValue :=
+  (intrinsicConstant? IntrinsicName.math "PI").get (by decide +kernel)
 
 /-- Check that a method observation still agrees with the modeled
 Function.prototype after any heap writes. -/
-def inheritedFunctionMethodIntact (key name : String) : M W Bool := do
+def inheritedFunctionMethodIntact (key : String) (expected : Val) : M W Bool := do
   return match (← getNonProxyObj functionProto).props.lookup (.str key) with
-  | some (.data (.host current) ..) => current == name
+  | some (.data current ..) => current == expected
   | _ => false
 
-def readInheritedHostMethod (owner key : String) : M W Val := do
-  let name := s!"Function.prototype.{key}"
+/-- Conservative [OrdinaryGet](https://tc39.es/ecma262/#sec-ordinaryget) guard.
+An observation of the initial method is usable only while the prototype still
+has that data property. A different reply is the host's own observation.
+Value identity alone does not establish absence of an own property. -/
+def readInheritedHostMethod (owner key : String) (expected : Val) : M W Val := do
   let observed ← readObservedRef (.property owner key)
-  if observed == .host name then
-    if ← inheritedFunctionMethodIntact key name then pure observed
-    else unknown s!"cannot verify {owner}.{key} after Function.prototype.{key} changed"
-  else pure observed
-
-/-- Resolve the observed inherited method only while the heap still has it. -/
-def readObjectToString : M W Val := do
-  let observed ← readObservedRef (.property IntrinsicName.object "toString")
-  if observed == .obj functionToString then
-    let current := (← getNonProxyObj functionProto).props.lookup (.str "toString")
-    let intact := current.any fun
-      | .data value .. => value == observed
-      | _ => false
-    if intact then pure observed
-    else unknown "cannot verify Object.toString after Function.prototype.toString changed"
+  if observed == expected then
+    if ← inheritedFunctionMethodIntact key expected then pure observed
+    else
+      let display := if owner == IntrinsicName.object then "Object" else owner
+      unknown s!"cannot verify {display}.{key} after Function.prototype.{key} changed"
   else pure observed
 
 /-- Resolve a constructor's observed prototype to its heap object, which
@@ -190,15 +184,14 @@ def hostMember (name k : String) : M W Val :=
           readIntrinsicPrototype "Error" Error.identity Error.prototypeHandle errorProto
         else if name == DOMException.identity && k == "prototype" then
           readIntrinsicPrototype "DOMException" DOMException.identity DOMException.prototypeHandle domExceptionHostProto
-        else if name == IntrinsicName.object && k == "toString" then
-          readObjectToString
-        else if (k == "call" && (name == Object.prototypeHasOwnPropertyHandle ||
-            name == IntrinsicName.arrayPrototypeSlice || name == Object.prototypeToStringHandle)) ||
-            (k == "apply" && (name == Object.assignHandle || name == IntrinsicName.stringFromCharCode)) ||
-            (k == "bind" && name == Object.setPrototypeOfHandle) then
-          readInheritedHostMethod name k
-        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) is
-        -- fixed on the intrinsic constructor. Its methods remain writable.
+        else if let some expected := HostPremises.inheritedFunctionMethod? name k then
+          readInheritedHostMethod name k expected
+        -- [Map.prototype](https://tc39.es/ecma262/#sec-map.prototype) and
+        -- [Set.prototype](https://tc39.es/ecma262/#sec-set.prototype) are fixed
+        -- data properties. No getter can run here. Reuse the live prototype
+        -- objects, including any writes to their methods.
+        else if name == CollectionKind.map.identity && k == "prototype" then
+          pure (.obj (collectionProto .map))
         else if name == CollectionKind.set.identity && k == "prototype" then
           pure (.obj (collectionProto .set))
         else readObservedRef (.property name k)

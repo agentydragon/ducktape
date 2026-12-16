@@ -72,7 +72,7 @@ func TestWorkloadReaderRollReconnectsTheSameEgressClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	authenticator, err := identity.NewAuthenticator(l.authConfig, records)
+	authenticator, err := identity.NewAuthenticator(records)
 	if err != nil {
 		t.Fatal(err)
 	}

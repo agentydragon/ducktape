@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
+	"github.com/google/uuid"
+
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -18,6 +23,7 @@ import (
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
@@ -30,7 +36,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		ctx, "Environment Runtime CreateSession",
 		trace.WithAttributes(
 			attribute.String("session.id", request.GetSessionId()),
-			attribute.String("sandbox.name", r.config.Launch.Sandbox.Name),
+			attribute.String("sandbox.name", r.config.Launch.GetSandbox().GetName()),
 		),
 	)
 	defer func() { observability.End(span, resultErr) }()
@@ -51,10 +57,10 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, status.Error(codes.Aborted, "this Sandbox is quiesced")
 	}
 	spec := proto.CloneOf(request.Spec)
-	spec.Instructions = r.config.Launch.Instructions(request.SessionId, spec.Instructions)
+	spec.Instructions = sessioninstructions.Compose(r.config.PlatformInstructions, request.SessionId, spec.Instructions)
 	placement := spec.GetPlacement().GetEnvironmentHosted()
 	if placement == nil || (placement.GetHarness() != sessionpb.Harness_HARNESS_CLAUDE && placement.GetHarness() != sessionpb.Harness_HARNESS_CODEX) ||
-		placement.GetEnvironment().GetName() != r.config.Launch.Sandbox.Name || placement.GetEnvironment().GetUid() != r.config.Launch.Sandbox.UID {
+		placement.GetEnvironment().GetName() != r.config.Launch.GetSandbox().GetName() || placement.GetEnvironment().GetUid() != r.config.Launch.GetSandbox().GetUid() {
 		return nil, status.Error(codes.InvalidArgument, "spec.environment_hosted must select this exact environment and a native harness")
 	}
 	if !filepath.IsAbs(spec.Cwd) || spec.Model == "" {
@@ -89,6 +95,9 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		if err != nil {
 			return nil, rpcError(err)
 		}
+		if err := checkDelivery(request.GetGuard(), record); err != nil {
+			return nil, err
+		}
 		if request.SetupScript != nil && !retained.MatchesSetupScript(record, request.GetSetupScript()) {
 			return nil, status.Error(codes.AlreadyExists, "session exists with a different setup script")
 		}
@@ -108,6 +117,12 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		}
 		return attached, nil
 	}
+	if guard := request.GetGuard(); guard != nil && (guard.PlacementGeneration != 1 || guard.EnvironmentUid != r.config.Launch.GetSandbox().GetUid()) {
+		return nil, status.Error(codes.FailedPrecondition, "only initial placement can reserve a new Session")
+	}
+	if request.GetGuard().GetContinuation() != nil {
+		return nil, status.Error(codes.FailedPrecondition, "original Session record unavailable")
+	}
 	if request.GetExecutionIdentity() == nil {
 		return nil, status.Error(codes.InvalidArgument, "execution_identity is required for a new Session")
 	}
@@ -120,6 +135,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, rpcError(err)
 	}
 	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
+	record.PlacementGeneration = 1
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
 		return r.withSessionAdmission(ctx, true, &expected, func() error {
@@ -148,6 +164,245 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	return s.Attached(), nil
 }
 
+func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.FenceSessionRequest) (resultErr error) {
+	if _, err := r.authorizeSession(ctx, false); err != nil {
+		return err
+	}
+	if request.GetGuard() == nil || request.GetSessionId() == "" {
+		return status.Error(codes.InvalidArgument, "placement guard and Session ID required")
+	}
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	r.deliveryMu.Lock()
+	defer r.deliveryMu.Unlock()
+	if err := r.withSessionAdmission(ctx, false, nil, func() error {
+		return r.changeAdmissionsLocked(1)
+	}); err != nil {
+		return rpcError(err)
+	}
+	defer r.finishAdmission(&resultErr)
+	record, err := r.store.Read(request.SessionId)
+	if err != nil {
+		return rpcError(err)
+	}
+	if err := matchPlacement(request.Guard, record); err != nil {
+		return err
+	}
+	if record.AdmissionFenced {
+		return nil
+	}
+	if err := r.store.FenceAdmission(request.SessionId); err != nil {
+		// The durable write may have succeeded even if the process-local
+		// view did not advance. Fail closed until a restart reloads it.
+		r.fail(err)
+		return rpcError(err)
+	}
+	return nil
+}
+
+// InspectHandoff reads the retired Environment's scoped state on the
+// destination volume. The source database lock excludes a still-running
+// Runtime; the durable seals exclude an unclean exit.
+func (h *harnessHost) InspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*harnesshostpb.InspectHandoffResponse, error) {
+	r := h.runtime
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	_, seal, err := r.inspectHandoff(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return &harnesshostpb.InspectHandoffResponse{Seal: seal}, nil
+}
+
+func (h *harnessHost) RestoreHandoff(ctx context.Context, req *harnesshostpb.RestoreHandoffRequest) (_ *harnesshostpb.RestoreHandoffResponse, resultErr error) {
+	r := h.runtime
+	handoff := req.GetHandoff()
+	expected, err := r.authorizeSession(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+	id := handoff.GetSessionId()
+	if _, err := retained.ValidateSessionID(id); err != nil || req.GetSeal().GetIncarnationUid() == "" {
+		return nil, status.Error(codes.InvalidArgument, "Session ID and seal required")
+	}
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	exists, err := r.store.Exists(id)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	if exists {
+		record, err := r.store.Read(id)
+		if err != nil {
+			return nil, rpcError(err)
+		}
+		if record.AdmissionFenced || !proto.Equal(handoff, record.GetHandoff()) || !proto.Equal(req.Seal, record.GetHandoffSeal()) {
+			return nil, status.Error(codes.AlreadyExists, "Session already has a different reservation")
+		}
+		if _, err := r.sessions.Wait(ctx, id); err != nil {
+			return nil, rpcError(err)
+		}
+		return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: record.PlacementGeneration}, nil
+	}
+	next, seal, err := r.inspectHandoff(ctx, handoff)
+	if err != nil {
+		return nil, err
+	}
+	if !proto.Equal(seal, req.Seal) {
+		return nil, status.Error(codes.FailedPrecondition, "handoff seal changed")
+	}
+	if _, err := workspace.Resolve(next.Cwd, r.config.WorkspaceRoot); err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "destination workspace unavailable")
+	}
+	next.Handoff = proto.CloneOf(handoff)
+	next.HandoffSeal = seal
+	admitted := false
+	err = r.withSessionAdmission(ctx, true, &expected, func() error {
+		if err := r.changeAdmissionsLocked(1); err != nil {
+			return err
+		}
+		admitted = true
+		if err := r.store.WriteAcknowledgement(id, retained.Acknowledgement{Cursor: seal.Cursor, Sealed: true}); err != nil {
+			r.failLocked(fmt.Errorf("restore acknowledgement: %w", err))
+			return err
+		}
+		if err := r.store.Write(id, next); err != nil {
+			r.failLocked(fmt.Errorf("restore Session: %w", err))
+			return err
+		}
+		return nil
+	})
+	if admitted {
+		defer r.finishAdmission(&resultErr)
+	}
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	// Let the retained-record controller reopen the journal and recover
+	// interrupted work; a fresh reservation would skip recovery.
+	if _, err := r.sessions.Wait(ctx, id); err != nil {
+		return nil, rpcError(err)
+	}
+	r.changed()
+	return &harnesshostpb.RestoreHandoffResponse{PlacementGeneration: next.PlacementGeneration}, nil
+}
+
+func (r *Runtime) inspectHandoff(ctx context.Context, req *harnesshostpb.InspectHandoffRequest) (*retained.Record, *sessionpb.Sealed, error) {
+	if _, err := r.authorizeSession(ctx, true); err != nil {
+		return nil, nil, err
+	}
+	if _, err := retained.ValidateSessionID(req.GetSessionId()); err != nil {
+		return nil, nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+	launch := r.config.Launch
+	target := req.GetDestination()
+	if !launch.GetScopeRuntimeState() || r.config.HarnessStoreUID == "" || r.config.HarnessStoreUID != req.GetPrevious().GetContinuation().GetHarnessStoreUid() ||
+		target.GetName() != launch.GetSandbox().GetName() || target.GetUid() != launch.GetSandbox().GetUid() {
+		return nil, nil, status.Error(codes.FailedPrecondition, "destination or HarnessStore changed")
+	}
+	uid, err := uuid.Parse(req.GetPrevious().GetEnvironmentUid())
+	if err != nil || uid == uuid.Nil || uid.String() != req.GetPrevious().GetEnvironmentUid() || uid.String() == launch.GetSandbox().GetUid() {
+		return nil, nil, status.Error(codes.InvalidArgument, "expected an exact previous Environment UID")
+	}
+	dir := filepath.Join(r.config.StateDir, "environments", uid.String())
+	if _, err := os.Stat(filepath.Join(dir, "runtime-resources.db")); err != nil {
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable")
+	}
+	source, backing, err := cosistate.Open(dir, lifecycle.Namespace, bootstrap.SelectionRegistration(), bootstrap.EventRegistration(), retained.SessionRecordRegistration(), retained.IngressAckRegistration(), cosistate.EnvironmentSealRegistration())
+	if err != nil {
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Runtime state unavailable or still in use")
+	}
+	defer backing.Close()
+	envSeal, found, err := cosistate.ReadEnvironmentSeal(ctx, source)
+	if err != nil || !found {
+		return nil, nil, status.Error(codes.FailedPrecondition, "missing previous Environment seal")
+	}
+	store, err := retained.OpenStore(filepath.Join(r.config.StateDir, "sessions"), source, r.config.HarnessStoreUID)
+	if err != nil {
+		return nil, nil, rpcError(err)
+	}
+	record, err := store.Read(req.SessionId)
+	if err != nil {
+		return nil, nil, rpcError(err)
+	}
+	ack, err := store.ReadAcknowledgement(req.SessionId)
+	if err != nil {
+		return nil, nil, rpcError(err)
+	}
+	next, seal, err := prepareSuccessor(record, envSeal, ack, req.ExecutionIdentity, req.Previous, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	path := filepath.Join(r.config.StateDir, "sessions", req.SessionId, "journal.sqlite")
+	if _, err := os.Stat(path); err != nil {
+		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal unavailable")
+	}
+	log, err := journal.Open(ctx, path, record.EventSourceId)
+	if err != nil {
+		return nil, nil, rpcError(err)
+	}
+	defer log.Close()
+	end := log.SealState()
+	if end == nil || end.IncarnationUID != envSeal.IncarnationUID || end.Cursor != seal.Cursor || log.LastCursor() != end.Cursor {
+		return nil, nil, status.Error(codes.FailedPrecondition, "retained journal seal mismatch")
+	}
+	return next, seal, nil
+}
+
+// prepareSuccessor verifies the source records while the destination holds
+// exclusive access to the retained store. Never synthesize a new conversation
+// or event source when the former host did not seal cleanly.
+func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination *sessionpb.ExactEnvironment) (*retained.Record, *sessionpb.Sealed, error) {
+	if record == nil || envSeal.IncarnationUID == "" || ack == nil || !ack.Sealed {
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
+	}
+	if owner.GetName() == "" || owner.GetUid() == "" || !proto.Equal(owner, record.ExecutionIdentity) {
+		return nil, nil, status.Error(codes.FailedPrecondition, "Session execution Identity changed")
+	}
+	if previous.GetContinuation().GetNativeSessionId() == "" || previous.GetEnvironmentUid() == "" ||
+		record.EventSourceId == "" || destination.GetName() == "" || destination.GetUid() == "" ||
+		destination.GetUid() == previous.GetEnvironmentUid() {
+		return nil, nil, status.Error(codes.FailedPrecondition, "incomplete native handoff")
+	}
+	if err := matchPlacement(previous, record); err != nil {
+		return nil, nil, err
+	}
+	next := proto.CloneOf(record)
+	next.Placement.Environment = proto.CloneOf(destination)
+	next.PlacementGeneration = previous.PlacementGeneration + 1
+	if next.PlacementGeneration <= 1 {
+		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
+	}
+	next.AdmissionFenced = false
+	return next, &sessionpb.Sealed{Cursor: ack.Cursor, IncarnationUid: &envSeal.IncarnationUID}, nil
+}
+
+func checkDelivery(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+	if record.AdmissionFenced {
+		return status.Error(codes.FailedPrecondition, "Session placement retired")
+	}
+	return matchPlacement(guard, record)
+}
+
+func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+	generation := record.PlacementGeneration
+	if generation == 0 {
+		generation = 1
+	}
+	// A pre-upgrade Dispatcher can only address the original placement.
+	if guard == nil && generation != 1 || guard != nil && (guard.PlacementGeneration != generation ||
+		guard.EnvironmentUid != record.GetPlacement().GetEnvironment().GetUid()) {
+		return status.Error(codes.FailedPrecondition, "Session placement changed")
+	}
+	pin := guard.GetContinuation()
+	if pin != nil && (pin.HarnessStoreUid == "" || pin.HarnessStoreUid != record.GetHarnessStoreUid() ||
+		pin.Harness != record.GetPlacement().GetHarness() ||
+		(pin.NativeSessionId != "" && pin.NativeSessionId != record.GetNativeSessionId())) {
+		return status.Error(codes.FailedPrecondition, "original native Session unavailable")
+	}
+	return nil
+}
+
 func validateExecutionIdentity(identity *identitypb.Identity) error {
 	if identity != nil && (identity.GetName() == "" || identity.GetUid() == "") {
 		return errors.New("execution_identity must include a name and UID")
@@ -163,7 +418,7 @@ func compatibleExecutionIdentity(retained, incoming *identitypb.Identity) bool {
 	return incoming == nil || proto.Equal(retained, incoming)
 }
 
-func (r *Runtime) admit(ctx context.Context, id string, c *commandpb.Command) (entry *eventlogpb.EventEntry, resultErr error) {
+func (r *Runtime) admit(ctx context.Context, guard *harnesshostpb.DeliveryGuard, id string, c *commandpb.Command) (entry *eventlogpb.EventEntry, resultErr error) {
 	if c.CommandId == "" || c.Operation == nil {
 		return nil, status.Error(codes.InvalidArgument, "command_id and operation required")
 	}
@@ -193,6 +448,17 @@ func (r *Runtime) admit(ctx context.Context, id string, c *commandpb.Command) (e
 	if err != nil {
 		return nil, rpcError(err)
 	}
+	// Recheck after loading, under the same barrier as FenceSession. An RPC
+	// that waited behind retirement cannot append to the journal.
+	r.deliveryMu.RLock()
+	defer r.deliveryMu.RUnlock()
+	record, err := r.store.Read(id)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	if err := checkDelivery(guard, record); err != nil {
+		return nil, err
+	}
 	entry, err = s.Admit(r.lifecycleContext, c, lameduck)
 	return entry, rpcError(err)
 }
@@ -208,20 +474,20 @@ func (r *Runtime) finishAdmission(resultErr *error) {
 	}
 }
 
-func (r *Runtime) submitInput(ctx context.Context, sessionID, commandID, text string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}})
+func (r *Runtime) submitInput(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, text string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: text}}})
 }
 
-func (r *Runtime) changeModel(ctx context.Context, sessionID, commandID, model string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}})
+func (r *Runtime) changeModel(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, model string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: model}}})
 }
 
-func (r *Runtime) changeReasoningEffort(ctx context.Context, sessionID, commandID, effort string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}})
+func (r *Runtime) changeReasoningEffort(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, effort string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: effort}}})
 }
 
-func (r *Runtime) interruptTurn(ctx context.Context, sessionID, commandID, turnID string) (*eventlogpb.EventEntry, error) {
-	return r.admit(ctx, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: turnID}}})
+func (r *Runtime) interruptTurn(ctx context.Context, guard *harnesshostpb.DeliveryGuard, sessionID, commandID, turnID string) (*eventlogpb.EventEntry, error) {
+	return r.admit(ctx, guard, sessionID, &commandpb.Command{CommandId: commandID, Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: turnID}}})
 }
 
 func rpcError(err error) error {

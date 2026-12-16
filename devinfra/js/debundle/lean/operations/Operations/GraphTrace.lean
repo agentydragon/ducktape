@@ -4,7 +4,6 @@ public import Operations.Graph
 public import Operations.Reference
 public import Operations.UnitTrace
 import EsmSplit.CoreJS.SyntaxMatch
-public import EsmSplit.CoreJS.ThrowEquivalent
 public import EsmSplit.Lower
 
 public section
@@ -17,105 +16,6 @@ stay with their caller. -/
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- The evaluator schedule of a checked graph link, with its source identities. -/
-def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
-  unitsOf link.linked
-
-/-- A synchronous ending in the program's own unit schedule. Stops and
-fuel exhaustion cannot witness either ending. -/
-@[expose]
-def StartupTrace {p w display} (link : CheckedLink p w display) (fuel : Nat)
-    (final : State w) (ending : Except Val Unit) : Prop :=
-  let trace := traceUnits fuel 0 (unitsOf link.linked) link.ready
-  match ending with
-  | .ok () => ∃ n, trace = .normal n final
-  | .error value => ∃ n u, trace = .stopped n final u (.threw value)
-
-/-- An all-outcomes proof transfers the exact completed or throwing linked
-trace at the same bound and with the same final state. Other stops, including
-fuel exhaustion, are not startup traces. -/
-theorem StartupTrace.transfer {ps before after w display fuel final ending}
-    (runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after)
-    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
-    (trace : StartupTrace source fuel final ending) :
-    ∃ target : CheckedLink after w display, StartupTrace target fuel final ending := by
-  cases ending with
-  | ok result =>
-    cases result
-    obtain ⟨_, done⟩ := trace
-    let matched := certifiedStartup runs admitted (traceProgram_normal source done)
-    obtain ⟨target, complete⟩ := matched.trace
-    exact ⟨target, (unitsOf target.linked).length, complete⟩
-  | error value =>
-    obtain ⟨_, _, failed⟩ := trace
-    obtain ⟨_, target, stopped⟩ := certifiedThrow runs admitted source failed
-    exact ⟨target, stopped⟩
-
-/-- One source trace determines both the candidate ending and every
-subsequent live entry read, including a read that throws. -/
-theorem Checked.startupTraceRead {ps before after allow w display fuel final ending}
-    (checked : Checked ps before after allow) (exactRun : checked.proof.strength = .allOutcomes)
-    (admitted : HostPromise.Worlds ps w) (source : CheckedLink before w display)
-    (trace : StartupTrace source fuel final ending) :
-    (∃ target : CheckedLink after w display, StartupTrace target fuel final ending) ∧
-      ∀ cells, LinkedBehavior.exports w before = some cells → ∀ name addr, (name, addr) ∈ cells →
-        StartupRead after display fuel name addr ending (readCell addr final) := by
-  have runs : Strength.Holds .allOutcomes (HostPromise.Worlds ps) before after := exactRun ▸ checked.proof.holds
-  refine ⟨StartupTrace.transfer runs admitted source trace, ?_⟩
-  cases ending with
-  | ok =>
-    obtain ⟨_, done⟩ := trace
-    have normal := traceProgram_normal source done
-    intro cells resolved name addr member
-    exact (checked.startupRead exactRun admitted display fuel name addr (.ok ()) _).mp
-      ⟨⟨cells, resolved, member⟩, final, normal, rfl⟩
-  | error value =>
-    obtain ⟨_, _, failed⟩ := trace
-    obtain ⟨thrown, _, _⟩ := certifiedThrow runs admitted source failed
-    intro cells resolved name addr member
-    exact (checked.startupRead exactRun admitted display fuel name addr (.error value) _).mp
-      ⟨⟨cells, resolved, member⟩, final, (runs w admitted display fuel).trans thrown, rfl⟩
-
-/-- A checked replay may use a specialized step at the current site, but it
-must produce the evaluator's exact result, including its complete state.
-Receipts are carried separately; the trace remains usable by the certificate. -/
-def replayUnits {α : Type} (fuel : Nat)
-    (step : (u : LinkedUnit) → (s : State w) → Except String
-      ((r : Res w Flow) ×' Option α × PLift (runUnit fuel u.env u.id u.stmt s = r)))
-    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
-    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (traceUnits fuel count units s = r)) := do
-  match us : units with
-  | [] => return ⟨.normal count s, sites, ⟨by simp [us, traceUnits, traceWith]⟩⟩
-  | u :: rest =>
-    let ⟨r, site, ⟨eq⟩⟩ ← step u s
-    let sites := site.elim sites (fun a => sites.push (count, a))
-    match result : r with
-    | .ok _ t =>
-      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
-      return ⟨out, receipts, ⟨by simpa only [us, traceUnits, traceWith, eq, result] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
-    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
-    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
-    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, traceWith, eq, result]⟩⟩
-
-/-- A completed baseline trace supplies the termination premise for the Operations
-certificate, including at up-to-stop strength. Its certified candidate reaches the
-same full normal state and cannot stop unknown at any evaluator bound. -/
-theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength}
-    {baseline candidate w display fuel count final}
-    (accepted : strength.Holds worlds baseline candidate) (hw : worlds w)
-    (link : CheckedLink baseline w display)
-    (trace : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
-    Ends w display candidate (.ok () final) ∧
-      ∀ n why s, runProgram w display n candidate ≠ .unknown why s := by
-  have hn : Ends w display baseline (.ok () final) :=
-    ⟨fuel, traceProgram_normal link trace, by intro h; cases h⟩
-  have hc := (accepted.preserves.1 w hw display final).mp hn
-  refine ⟨hc, ?_⟩
-  intro n why s stopped
-  have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
-  cases hc.unique hu
 
 /-- Use the same declaration keys as the source lowering, including its
 least-ordinal rule for repeated declarations. Imported aliases have no
@@ -130,27 +30,6 @@ def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (
 def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
-
-/-- An accepted ordered operation connects both template installations to
-the source trace under the final display. Every live entry read uses the
-same cell and the state left by that completion or throw. -/
-theorem GraphState.apply_startupTraceRead {ps entry input state next op existing w fuel final ending}
-    (initialized : GraphState.init ps entry input = .ok state)
-    (accepted : state.apply op existing = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    (admitted : HostPromise.Worlds ps w)
-    (source : CheckedLink state.installed w next.startupDisplay)
-    (trace : StartupTrace source fuel final ending) :
-    LinkedInput.installTemplates state.before state.templates = .ok state.installed ∧
-    LinkedInput.installTemplates next.checked.program next.templates = .ok next.layout.installed ∧
-    (∃ target : CheckedLink next.layout.installed w next.startupDisplay, StartupTrace target fuel final ending) ∧
-    ∀ cells, LinkedBehavior.exports w state.installed = some cells → ∀ name addr, (name, addr) ∈ cells →
-      StartupRead next.layout.installed next.startupDisplay fuel name addr ending (readCell addr final) := by
-  have log := applyAll_snoc (applyAll_nil (·.apply · existing) state) accepted
-  let checked : Checked ps state.installed next.layout.installed false :=
-    .ordered (apply_orderedLinks accepted ordered)
-  exact ⟨init_installation initialized, applyAll_installation initialized log,
-    checked.startupTraceRead (Checked.ordered_strength _) admitted source trace⟩
 
 /-- Both installed programs succeeded on the suspending machine, including
 their job drains, in the same admitted world and at the same bound. -/

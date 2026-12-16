@@ -23,7 +23,7 @@ from att_gateway.settings import Settings, SyslogLevel, SyslogSettings
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.att_gateway_exporter import access_code
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy, grafana_instance
@@ -40,7 +40,7 @@ _GATEWAY_URL = f"http://{HOME_LAN.gateway}"
 _HTTP = Port(name="http", number=9173)
 _SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=NAME, port=_HTTP)
 # The tag is a placeholder: `PINS_DIR` sets the real one.
-_IMAGE = f"git.allegedly.works/ducktape-ci/{NAME}:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/{NAME}:unset"
 
 
 _RESOURCES = container_resources(cpu="10m", memory="64Mi", cpu_limit="200m", memory_limit="128Mi")
@@ -59,8 +59,8 @@ def _pod_spec(
     """The exporter's and the reconciler's pods: one container running `_IMAGE`."""
     return k8s.PodSpec(
         restart_policy=restart_policy,
-        # The pull secret the github-exporter chart provisions in this namespace.
-        image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+        # `tf/gitops/gitlab` reflects this Secret into the namespace.
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
         automount_service_account_token=False,
         termination_grace_period_seconds=termination_grace_period_seconds,
         security_context=k8s.PodSecurityContext(run_as_non_root=True, run_as_user=65532, run_as_group=65532),

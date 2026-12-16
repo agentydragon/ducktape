@@ -26,9 +26,16 @@ a second priority queue.
 failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate) together.
 The [next Operations milestone](lean/operations/PLAN.md#next-milestone)
 combines a move, a rename and callback reentry on the emitted graph.
-Keep the full SemVer and D3 Shape layouts certified. Take the Acorn and
-Zod splits through the same gate while strengthening the browser checks.
+Keep the minified Acorn, SemVer, D3 Shape, D3 Array and partial Zod splits
+certified. Use the [browser-free milestone](lean/operations/PLAN.md#browser-free-milestone)
+to extend startup coverage on Marked and recover whole source files on Zod.
 Use the same audit for selector and Rust pipeline follow-ups.
+
+**Explain refusals.** A long replacement template and an unsupported pattern
+can both produce `unimplemented host function String.prototype.replace`.
+Preserve the reason at the failing check and identify the source operation.
+Distinguish an exhausted bound from missing semantics and a missing proof
+of safe reordering. A refusal alone does not imply a move is unsafe.
 
 1. **Single-input spec assistance.** Keep selector synthesis and repair
    diagnostics scoped to one configured input program and one exact spec.

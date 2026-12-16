@@ -1,0 +1,452 @@
+// The app's settings file. The database URL and the OIDC client and session secrets come from Secret-backed
+// environment variables. URL shapes, catalog references and OIDC key pins are checked in Go (settings.Load).
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.app.config;
+
+import "agentplane/identity/operator/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/sandboxes/runtimeconfig/catalog.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/app/appconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.native_harnesses"
+    message: "models.harnesses must configure both native harnesses: HARNESS_CLAUDE and HARNESS_CODEX"
+    expression: "'HARNESS_CLAUDE' in this.models.harnesses && 'HARNESS_CODEX' in this.models.harnesses"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_thread"
+    message: "every Sandbox preset names a configured ThreadPreset"
+    expression: "this.sandbox_presets.all(name, this.sandbox_presets[name].thread_preset in this.thread_presets) && this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_shape"
+    message: "set sandbox_preset_list or the deprecated sandbox_presets map, not both"
+    expression: "size(this.sandbox_presets) == 0 || size(this.sandbox_preset_list) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_names"
+    message: "every sandbox_preset_list entry has a unique non-empty name"
+    expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
+  };
+  // Each caller presents the app SVID or a bearer token file, never both, to the service its TLS block names.
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher_caller"
+    message: "session_dispatcher needs either session_dispatcher_tls with the app SVID or session_dispatcher_token_file"
+    expression: "has(this.session_dispatcher_tls.client_uri) ? this.session_dispatcher_tls.client_uri == 'spiffe://agentplane/app' && !has(this.session_dispatcher_token_file) : has(this.session_dispatcher_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher_server"
+    message: "session_dispatcher_tls.server_uri must be spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.session_dispatcher_tls) || this.session_dispatcher_tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service_caller"
+    message: "history_service needs either history_service_tls with the app SVID or history_service_token_file"
+    expression: "has(this.history_service_tls.client_uri) ? this.history_service_tls.client_uri == 'spiffe://agentplane/app' && !has(this.history_service_token_file) : has(this.history_service_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service_server"
+    message: "history_service_tls.server_uri must be spiffe://agentplane/history-ingress"
+    expression: "!has(this.history_service_tls) || this.history_service_tls.server_uri == 'spiffe://agentplane/history-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service needs either policy_service_tls with the app SVID or policy_service_token_file"
+    expression: "has(this.policy_service_tls.client_uri) ? this.policy_service_tls.client_uri == 'spiffe://agentplane/app' && !has(this.policy_service_token_file) : has(this.policy_service_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_server"
+    message: "policy_service_tls.server_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.policy_service_tls.server_uri == 'spiffe://agentplane/policy-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.egress_admin_caller"
+    message: "egress_admin needs either egress_admin_tls with the app SVID or egress_admin_token_file"
+    expression: "has(this.egress_admin_tls.client_uri) ? this.egress_admin_tls.client_uri == 'spiffe://agentplane/app' && !has(this.egress_admin_token_file) : has(this.egress_admin_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.egress_admin_server"
+    message: "egress_admin_tls.server_uri must be spiffe://agentplane/egress-proxy"
+    expression: "!has(this.egress_admin_tls) || this.egress_admin_tls.server_uri == 'spiffe://agentplane/egress-proxy'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.notifications_caller"
+    message: "notifications needs either notifications_tls with the app SVID or notifications_token_file"
+    expression: "has(this.notifications_tls.client_uri) ? this.notifications_tls.client_uri == 'spiffe://agentplane/app' && !has(this.notifications_token_file) : has(this.notifications_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.notifications_server"
+    message: "notifications_tls.server_uri must be spiffe://agentplane/notifications"
+    expression: "!has(this.notifications_tls) || this.notifications_tls.server_uri == 'spiffe://agentplane/notifications'"
+  };
+  // These facades carry the operator's own bearer token; an app SVID may add transport identity but not replace it.
+  option (buf.validate.message).cel = {
+    id: "settings.actions_peer"
+    message: "actions_tls must verify spiffe://agentplane/actions and present only the app SVID"
+    expression: "!has(this.actions_tls) || this.actions_tls.server_uri == 'spiffe://agentplane/actions' && (!has(this.actions_tls.client_uri) || this.actions_tls.client_uri == 'spiffe://agentplane/app')"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.connection_service_peer"
+    message: "connection_service_tls must verify spiffe://agentplane/mcp-edge and present only the app SVID"
+    expression: "!has(this.connection_service_tls) || this.connection_service_tls.server_uri == 'spiffe://agentplane/mcp-edge' && (!has(this.connection_service_tls.client_uri) || this.connection_service_tls.client_uri == 'spiffe://agentplane/app')"
+  };
+
+  // Deployment-authored model choices and the harnesses that accept each model.
+  agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
+  // App-owned ThreadPreset definitions keyed by stable name.
+  map<string, ThreadPreset> thread_presets = 2;
+  // CLEANUP(added 2026-12-16): Deprecated shape of sandbox_preset_list; the app lists these by name. Remove it
+  //   (reserve number and name) once the cdk8s producer writes sandbox_preset_list (follow-up to #25139) and that
+  //   release is live in every environment.
+  map<string, SandboxPreset> sandbox_presets = 3 [deprecated = true];
+  // App-owned Sandbox launch-form presets, in the order the form lists them.
+  repeated SandboxPreset sandbox_preset_list = 40;
+  // Initial wake and idle suspension values of the new-Sandbox form, whatever the preset.
+  NewSandboxDefaults new_sandbox_defaults = 4;
+  // The egress proxy's admin endpoint; its host and port serve gRPC.
+  string egress_admin_url = 5 [(buf.validate.field).required = true];
+  // The Connection Service's generated HTTP/JSON facade; its host and port also serve gRPC health.
+  string connection_service_url = 6 [(buf.validate.field).required = true];
+  // Optional verified TLS for MCP edge ConnectionService gRPC calls.
+  agentplane.net.peertls.ClientTLS connection_service_tls = 7;
+  ActionFederation action_federation = 8 [(buf.validate.field).required = true];
+  // Browser-safe settings the AppService frontend-config route serves.
+  FrontendConfig frontend_config = 9;
+  agentplane.net.peertls.ClientTLS egress_admin_tls = 10;
+  agentplane.net.peertls.ClientTLS session_dispatcher_tls = 11;
+  // The Central Sampler's journal statistics and health; omit when the environment runs none.
+  SamplerStatsPeer sampler_stats = 12;
+  agentplane.net.peertls.ClientTLS history_service_tls = 13;
+  agentplane.net.peertls.ClientTLS notifications_tls = 14;
+  agentplane.net.peertls.ClientTLS actions_tls = 15;
+  // Verify the Policy Controller server SVID for PolicyService gRPC calls.
+  agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
+  // Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.
+  string sandbox_namespace = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Session Dispatcher gRPC host:port for commands and app-brokered resume requests.
+  string session_dispatcher_target = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
+  string policy_service_target = 20 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Explicit bearer token file; omit when the caller presents its service SVID.
+  string policy_service_token_file = 21;
+  string history_service_target = 22 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // The Notification Service's endpoint; its host and port serve the operator gRPC API.
+  string notifications_url = 23 [(buf.validate.field).required = true];
+  // Explicit bearer token file; omit when the caller presents its service SVID.
+  string notifications_token_file = 24;
+  double notifications_request_timeout_s = 25 [
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Bearer token file for the Session Dispatcher audience; omission selects the service SVID.
+  string session_dispatcher_token_file = 26;
+  double session_dispatcher_request_timeout_s = 27 [
+    default = 20,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Explicit bearer token file; omit when the caller presents its service SVID.
+  string history_service_token_file = 28;
+  double history_service_request_timeout_s = 29 [
+    default = 20,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  int32 system_status_timeout_s = 30 [
+    default = 5,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 60
+    }
+  ];
+  int32 http_read_header_timeout_s = 31 [
+    default = 10,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 60
+    }
+  ];
+  // Logger name to level, `root` for the root logger; loggers not named stay at `INFO`.
+  map<string, string> log_levels = 32 [(buf.validate.field).map.values.string = {
+    in: [
+      "DEBUG",
+      "INFO",
+      "WARNING",
+      "ERROR"
+    ]
+  }];
+  // HTTP TCP bind address or inherited listening socket fd:N.
+  string listen_address = 33 [
+    default = "127.0.0.1:8080",
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Kubeconfig to use; omit for in-cluster.
+  string kubeconfig = 34;
+  // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
+  string electric_url = 35;
+  // Explicit bearer token file; omit when the caller presents its service SVID.
+  string egress_admin_token_file = 36;
+  // Seconds to wait for the proxy's initial decision snapshot.
+  double egress_admin_timeout = 37 [
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Seconds the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
+  // Deployment's grace period stops Session creation and closes the database.
+  int32 shutdown_timeout = 38 [
+    default = 5,
+    (buf.validate.field).int32.gte = 0
+  ];
+  // Static OIDC relying-party settings; credentials arrive through Secret inputs.
+  Oidc oidc = 39;
+
+  // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
+  reserved token_subjects, token_audience, database_url;
+}
+
+message ThreadPreset {
+  string title = 1 [(buf.validate.field).required = true];
+  // A Harness enum name; Go checks it against models.harnesses.
+  string harness = 2 [(buf.validate.field).required = true];
+  string model = 3 [(buf.validate.field).required = true];
+  string cwd = 4 [default = "/state/workspaces/{session_id}"];
+  // Absent leaves the model's default effort.
+  string reasoning_effort = 5;
+  string instructions = 6;
+  string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
+}
+
+message SandboxPreset {
+  // Stable, displayable key. Required in sandbox_preset_list; absent in the deprecated map, whose key supplies it
+  // (checked in Go).
+  string name = 1;
+  string title = 2 [(buf.validate.field).required = true];
+  string template = 3 [(buf.validate.field).required = true];
+  // PolicySet names every launch is prefilled with.
+  repeated string policy_sets = 4;
+  // Inbox tags every launch is prefilled with.
+  repeated string inbox_tags = 5 [(buf.validate.field).repeated.items.string = {
+    min_len: 1
+    max_len: 63
+  }];
+  string thread_preset = 6 [(buf.validate.field).required = true];
+  string bootstrap = 7 [(buf.validate.field).string.max_len = 65536];
+}
+
+// Initial lifecycle policies the operator may change on the Sandbox creation form.
+message NewSandboxDefaults {
+  // Whether the form starts with wake on message on.
+  bool wake_on_send = 1;
+  // The idle suspension time the form starts with; absent starts it at never. EnvironmentService's minimum is a minute.
+  int32 idle_suspend_after_seconds = 2 [(buf.validate.field).int32.gte = 60];
+}
+
+// Operator-action federation: how a login token becomes an Action Service token.
+message ActionFederation {
+  option (buf.validate.message).cel = {
+    id: "action_federation.token_endpoint"
+    message: "action_federation.token_endpoint is required in exchange mode and refused in direct mode"
+    expression: "(this.mode == 'exchange') == has(this.token_endpoint)"
+  };
+
+  string service_url = 1 [(buf.validate.field).required = true];
+  string login_jwks_uri = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  string login_token_profile = 3 [
+    default = "authentik",
+    (buf.validate.field).string = {
+      in: [
+        "authentik",
+        "dex"
+      ]
+    }
+  ];
+  agentplane.identity.operator.OperatorOidc target = 4 [(buf.validate.field).required = true];
+  string scope = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  string mode = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "exchange",
+        "direct"
+      ]
+    }
+  ];
+  // HTTPS, or HTTP on a loopback host.
+  string token_endpoint = 7;
+}
+
+// Browser-safe settings. URLs must be HTTPS.
+message FrontendConfig {
+  // Grafana Tempo trace links in sandbox and session menus.
+  TraceSearch trace_search = 1;
+  // Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.
+  LangfuseSearch langfuse_search = 2;
+  // Headlamp links to a Sandbox's Kubernetes objects.
+  Headlamp headlamp = 3;
+}
+
+// Grafana Tempo Explore target for sandbox and session trace searches.
+message TraceSearch {
+  // Grafana base URL, without query or fragment.
+  string grafana_base_url = 1 [(buf.validate.field).required = true];
+  // UID of the Grafana Tempo datasource.
+  string tempo_datasource_uid = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Value of the spans' deployment environment resource.
+  string deployment_environment = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Langfuse project and metadata keys used to find a Sandbox Identity's LLM traces.
+message LangfuseSearch {
+  option (buf.validate.message).cel = {
+    id: "langfuse_search.sandbox_identity_keys"
+    message: "frontend_config.langfuse_search requires both Sandbox Identity metadata keys"
+    expression: "has(this.sandbox_identity_metadata_key) == has(this.sandbox_identity_uid_metadata_key)"
+  };
+
+  // Langfuse base URL, without query or fragment.
+  string base_url = 1 [(buf.validate.field).required = true];
+  // Langfuse project ID containing the traces.
+  string project_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Metadata key stamped for explicitly trusted central sampler Sessions.
+  string session_metadata_key = 3 [
+    default = "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Langfuse trace metadata key holding the Sandbox's bound Identity name.
+  string sandbox_identity_metadata_key = 4 [(buf.validate.field).string.min_len = 1];
+  // Langfuse trace metadata key holding the bound Identity UID.
+  string sandbox_identity_uid_metadata_key = 5 [(buf.validate.field).string.min_len = 1];
+}
+
+// Headlamp cluster that Sandbox pages link their Kubernetes objects into.
+message Headlamp {
+  // Headlamp base URL, without query or fragment.
+  string base_url = 1 [(buf.validate.field).required = true];
+  // Headlamp's name for the cluster, the `/c/<name>` path segment.
+  string cluster_name = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// The Sandbox Controller's EnvironmentService, reached with the app SVID.
+message EnvironmentServicePeer {
+  option (buf.validate.message).cel = {
+    id: "environment_service.server_uri"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.caller_svid"
+    message: "environment_service.tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+
+  // Sandbox Controller gRPC host:port for EnvironmentService.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  double request_timeout_s = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+}
+
+// The Central Sampler's journal statistics and health, reached with the app SVID.
+message SamplerStatsPeer {
+  option (buf.validate.message).cel = {
+    id: "sampler_stats.server_uri"
+    message: "sampler_stats.tls.server_uri must be spiffe://agentplane/central-sampler"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "sampler_stats.caller_svid"
+    message: "sampler_stats.tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// Static OIDC relying-party settings. The issuer may pin keys only under the reserved .test domain (checked in Go).
+message Oidc {
+  // The provider's exact HTTPS issuer identifier; compared unnormalized.
+  string issuer = 1 [(buf.validate.field).required = true];
+  // The app's public origin used to build the redirect URI.
+  string public_base_url = 2 [(buf.validate.field).required = true];
+  // How long a login lasts at most, however it is used.
+  int32 session_max_seconds = 3 [
+    default = 604800,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // How long a login lasts without an authenticated request.
+  int32 session_idle_seconds = 4 [
+    default = 86400,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Activity moves the idle deadline only once it would move by more than this.
+  int32 session_activity_step_seconds = 5 [
+    default = 300,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Renew the login access token once it is this close to expiry.
+  int32 token_renew_before_seconds = 6 [
+    default = 30,
+    (buf.validate.field).int32.gte = 0
+  ];
+  // Unpadded base64url Ed25519 public keys verifying bearer ID tokens in place of the issuer's discovered keys; empty
+  // uses discovery.
+  repeated string static_ed25519_keys = 7 [(buf.validate.field).repeated.unique = true];
+}

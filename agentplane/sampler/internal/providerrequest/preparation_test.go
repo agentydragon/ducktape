@@ -8,24 +8,25 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
-	configs := []samplersettings.ModelConfig{
-		{API: protocol.APIStyleChatCompletions, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON},
-		{API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON, Responses: responses.Config{Dialect: responses.DialectLite}},
-		{API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON, Responses: responses.Config{Dialect: responses.DialectStandard}},
-		{API: protocol.APIStyleAnthropicMessages, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON, AnthropicMessages: &anthropic.Config{MaxTokens: 1024}},
+	configs := []*samplerconfig.Model{
+		{Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json")},
+		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}},
+		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")}},
+		{Api: proto.String("anthropic_messages"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}},
 	}
 	for _, config := range configs {
-		t.Run(string(config.API)+"/"+string(config.Responses.Dialect), func(t *testing.T) {
+		t.Run(string(samplersettings.API(config))+"/"+string(samplersettings.Dialect(config)), func(t *testing.T) {
 			memory := providertest.MemoryContent{}
 			firstInstructions := "fixture original authored prefix"
-			snapshot := Snapshot{API: config.API, Instructions: &firstInstructions}
-			preparation := Preparation{ModelConfig: config}
+			snapshot := Snapshot{API: samplersettings.API(config), Instructions: &firstInstructions}
+			preparation := Preparation{Model: config}
 			first, err := Prepare(memory, snapshot, preparation)
 			if err != nil {
 				t.Fatal(err)
@@ -33,9 +34,9 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 			if projection, ok := first.History.(Projection); !ok || projection.Key != ProjectionFor(config) {
 				t.Fatalf("history = %#v", first.History)
 			}
-			if config.API == protocol.APIStyleResponses {
+			if samplersettings.API(config) == protocol.APIStyleResponses {
 				// Emulate a retained profile authored by an earlier template version.
-				wire, err := Render(memory, config.API, first.ProfileID, nil)
+				wire, err := Render(memory, samplersettings.API(config), first.ProfileID, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -44,7 +45,7 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				retained.Instructions = firstInstructions
-				if config.Responses.Dialect == responses.DialectStandard {
+				if samplersettings.Dialect(config) == responses.DialectStandard {
 					retained.Tools[0].Description = "original tool description"
 					retained.Tools[0].Parameters = json.RawMessage(`{"type":"object","properties":{"legacy":{"type":"string"}}}`)
 				}
@@ -62,11 +63,11 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			wire, err := Render(memory, config.API, next.ProfileID, next.PrefixIDs)
+			wire, err := Render(memory, samplersettings.API(config), next.ProfileID, next.PrefixIDs)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if config.API == protocol.APIStyleResponses {
+			if samplersettings.API(config) == protocol.APIStyleResponses {
 				var restored struct {
 					Instructions string `json:"instructions"`
 				}
@@ -93,11 +94,11 @@ func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	instructions := "current instructions"
-	config := samplersettings.ModelConfig{
-		API: protocol.APIStyleResponses, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
-		Responses: responses.Config{Dialect: responses.DialectLite},
+	config := &samplerconfig.Model{
+		Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
 	}
-	recipe, err := Prepare(memory, Snapshot{API: config.API, Instructions: &instructions}, Preparation{ModelConfig: config, Compaction: true})
+	recipe, err := Prepare(memory, Snapshot{API: samplersettings.API(config), Instructions: &instructions}, Preparation{Model: config, Compaction: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := append(recipe.PrefixIDs, history)
-	wire, err := Render(memory, config.API, recipe.ProfileID, append(ids, recipe.SuffixIDs...))
+	wire, err := Render(memory, samplersettings.API(config), recipe.ProfileID, append(ids, recipe.SuffixIDs...))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe, err := Prepare(memory, Snapshot{API: protocol.APIStyleAnthropicMessages, PreviousProfileID: previous}, Preparation{
-		ModelConfig: samplersettings.ModelConfig{API: protocol.APIStyleAnthropicMessages}, Compaction: true, AnthropicCompactionRequest: body,
+		Model: &samplerconfig.Model{Api: proto.String("anthropic_messages")}, Compaction: true, AnthropicCompactionRequest: body,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -164,11 +165,11 @@ func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 
 func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T) {
 	memory := providertest.MemoryContent{}
-	config := samplersettings.ModelConfig{
-		API: protocol.APIStyleChatCompletions, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
+	config := &samplerconfig.Model{
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
 	}
-	preparation := Preparation{ModelConfig: config}
-	snapshot := Snapshot{API: config.API}
+	preparation := Preparation{Model: config}
+	snapshot := Snapshot{API: samplersettings.API(config)}
 	first, err := Prepare(memory, snapshot, preparation)
 	if err != nil {
 		t.Fatal(err)
@@ -199,7 +200,7 @@ func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T)
 	if upgraded.ProfileID != first.ProfileID || upgraded.PrefixIDs[0] != first.PrefixIDs[0] {
 		t.Fatal("upgrade did not preserve the original instructions and tools")
 	}
-	legacy, err := Render(memory, config.API, legacyID, first.PrefixIDs)
+	legacy, err := Render(memory, samplersettings.API(config), legacyID, first.PrefixIDs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,15 +211,15 @@ func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T)
 
 func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.T) {
 	memory := providertest.MemoryContent{}
-	config := samplersettings.ModelConfig{
-		API: protocol.APIStyleChatCompletions, ProviderModel: "fixture-model", ExecEncoding: protocol.ExecEncodingJSON,
-		ChatCompaction: &chatcompletions.CompactionConfig{
-			MaxTokens: 100, KeepRecentTokens: new(32), SummaryPromptTemplate: "Write a handoff.",
-			Replacement: chatcompletions.CompactionReplacement{Role: "assistant", Template: "{{.Summary}}"},
+	config := &samplerconfig.Model{
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		ChatCompaction: &samplerconfig.ChatCompaction{
+			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
+			Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("assistant"), Template: proto.String("{{.Summary}}")},
 		},
 	}
-	snapshot := Snapshot{API: config.API}
-	preparation := Preparation{ModelConfig: config, SessionEffort: "medium"}
+	snapshot := Snapshot{API: samplersettings.API(config)}
+	preparation := Preparation{Model: config, SessionEffort: "medium"}
 	first, err := Prepare(memory, snapshot, preparation)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +247,7 @@ func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.
 		want   string
 	}{{"retained", first, "medium"}, {"next", next, "low"}, {"compaction", compact, "low"}, {"default", reset, ""}} {
 		t.Run(test.name, func(t *testing.T) {
-			wire, err := Render(memory, config.API, test.recipe.ProfileID, test.recipe.PrefixIDs)
+			wire, err := Render(memory, samplersettings.API(config), test.recipe.ProfileID, test.recipe.PrefixIDs)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -271,19 +272,19 @@ func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.
 func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	topP, topK := 0.95, 20
-	base := samplersettings.ModelConfig{
-		API: protocol.APIStyleChatCompletions, ProviderModel: "qwen", ExecEncoding: protocol.ExecEncodingJSON,
+	base := &samplerconfig.Model{
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("qwen"), ExecEncoding: proto.String("json"),
 	}
-	snapshot := Snapshot{API: base.API}
-	first, err := Prepare(memory, snapshot, Preparation{ModelConfig: base, SessionEffort: "medium"})
+	snapshot := Snapshot{API: samplersettings.API(base)}
+	first, err := Prepare(memory, snapshot, Preparation{Model: base, SessionEffort: "medium"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	configured := base
-	configured.ChatSampling = &chatcompletions.SamplingConfig{TopP: &topP, TopK: &topK}
+	configured := proto.Clone(base).(*samplerconfig.Model)
+	configured.ChatSampling = &samplerconfig.ChatSampling{TopP: proto.Float64(topP), TopK: proto.Int32(int32(topK))}
 	snapshot.PreviousProfileID, snapshot.PreviousFirstID = first.ProfileID, first.PrefixIDs[0]
-	next, err := Prepare(memory, snapshot, Preparation{ModelConfig: configured, SessionEffort: "medium"})
+	next, err := Prepare(memory, snapshot, Preparation{Model: configured, SessionEffort: "medium"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,7 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 		wantTop bool
 	}{{"retained request without sampling", first, false}, {"new request with sampling", next, true}} {
 		t.Run(test.name, func(t *testing.T) {
-			wire, err := Render(memory, base.API, test.recipe.ProfileID, test.recipe.PrefixIDs)
+			wire, err := Render(memory, samplersettings.API(base), test.recipe.ProfileID, test.recipe.PrefixIDs)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -327,15 +328,15 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 
 func TestChatModelSwitchUpdatesNewRequestWithoutChangingRetainedRequest(t *testing.T) {
 	memory := providertest.MemoryContent{}
-	config := samplersettings.ModelConfig{API: protocol.APIStyleChatCompletions, ProviderModel: "old-model", ExecEncoding: protocol.ExecEncodingJSON}
-	preparation := Preparation{ModelConfig: config, SessionEffort: "low"}
-	snapshot := Snapshot{API: config.API}
+	config := &samplerconfig.Model{Api: proto.String("chat_completions"), ProviderModel: proto.String("old-model"), ExecEncoding: proto.String("json")}
+	preparation := Preparation{Model: config, SessionEffort: "low"}
+	snapshot := Snapshot{API: samplersettings.API(config)}
 	first, err := Prepare(memory, snapshot, preparation)
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot.PreviousProfileID, snapshot.PreviousFirstID = first.ProfileID, first.PrefixIDs[0]
-	preparation.ModelConfig.ProviderModel = "new-model"
+	preparation.Model.ProviderModel = proto.String("new-model")
 	next, err := Prepare(memory, snapshot, preparation)
 	if err != nil {
 		t.Fatal(err)
@@ -344,7 +345,7 @@ func TestChatModelSwitchUpdatesNewRequestWithoutChangingRetainedRequest(t *testi
 		recipe Recipe
 		model  string
 	}{{first, "old-model"}, {next, "new-model"}} {
-		wire, err := Render(memory, config.API, tc.recipe.ProfileID, tc.recipe.PrefixIDs)
+		wire, err := Render(memory, samplersettings.API(config), tc.recipe.ProfileID, tc.recipe.PrefixIDs)
 		if err != nil {
 			t.Fatal(err)
 		}

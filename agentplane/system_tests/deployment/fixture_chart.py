@@ -66,17 +66,10 @@ from trust_manager_crds.io.cert_manager.trust import (
     BundleSpecTargetNamespaceSelector,
 )
 
-from agentplane.action_service.catalog import ActionGroup
-from agentplane.action_service.sandbox.binding import PodExecutorBinding
-from agentplane.app.oidc import OIDCSettings
-from agentplane.app.settings import (
-    EnvironmentServicePeer,
-    FrontendConfig,
-    LangfuseSearchSettings,
-    Settings,
-    TraceSearchSettings,
-)
-from agentplane.env.config import CodexReadiness, Executor, ExecutorShell, SystemdExecutorOwner
+# Aliased: several packages name their schema module `config_pb2`.
+from agentplane.action_service import config_pb2 as action_config
+from agentplane.app import config_pb2 as app_config
+from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
 from agentplane.net.peertls.config import (
@@ -94,12 +87,14 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadWriterNamespaces
+from agentplane.policy_controller import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
-from agentplane.sampler.settings import ActionsConfig, AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
-from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
+
+# Aliased: the Policy Controller schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
@@ -222,7 +217,7 @@ _VM_GUEST_BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-boot
 _VM_GUEST_ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root:unset"
 # The serial guest/initramfs_init mounts as the root.
 _VM_GUEST_ROOT_SERIAL = "guest-root"
-_VM_CODEX_READINESS = CodexReadiness(
+_VM_CODEX_READINESS = env_config.CodexReadiness(
     exec_server_ready_timeout_ms=60_000, exec_server_probe_timeout_ms=5_000, exec_server_dependency_timeout_ms=120_000
 )
 _VM_GUEST_KERNEL_ARGS = "console=ttyS0 net.ifnames=0"
@@ -239,11 +234,7 @@ _ONE_REPLICA = ReplicaProfile(count=1, strategy=DeploymentStrategy.recreate(), m
 _EGRESS_CA = "systest-egress-ca"
 _LITELLM_KEY_SECRET = "litellm-key-cheap-experiments"
 _THREAD_PRESETS = {launch_preset.THREAD_PRESET: launch_preset.thread_preset(model=GPT6_LUNA_RESPONSES.id)}
-_SANDBOX_PRESETS = {
-    launch_preset.SANDBOX_PRESET: launch_preset.sandbox_preset(
-        template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY]
-    )
-}
+_SANDBOX_PRESETS = [launch_preset.sandbox_preset(template=POD_TEMPLATE, policy_sets=[egress.PACKAGES_POLICY])]
 
 
 def add_secret(
@@ -287,14 +278,14 @@ def operator_oidc() -> OperatorOidcSettings:
     return dex.operator_oidc(issuer=DEX_ISSUER, app_client_id=APP_CLIENT_ID)
 
 
-def runtime_catalog(routes: HarnessRoutes) -> Catalog:
+def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
     """Publish the recipe's actual route selections and fixture Pod template."""
     catalog = app_settings.runtime_catalog(
         routes, templates=(POD_TEMPLATE,), central_sampler_enabled=bool(routes.central_sampler)
     )
     if routes.central_sampler:
         # This fixture exercises the pinned Lite host with its official model.
-        assert catalog.models.harnesses[Harness.CENTRAL_SAMPLER] == [GPT6_LUNA_RESPONSES.id]
+        assert list(catalog.models.harnesses[Harness.CENTRAL_SAMPLER]) == [GPT6_LUNA_RESPONSES.id]
     return catalog
 
 
@@ -302,58 +293,51 @@ def app_props(
     *, routes: HarnessRoutes, operator_oidc: OperatorOidcSettings, operator_token_key: str | None, app_origin: str
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
-    return AppProps(
-        origin=app_origin,
-        oidc_issuer=DEX_ISSUER,
-        reach_incluster_authentik=False,
-        config=Settings(
-            models=catalog,
-            connection_service_url=AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}"),
-            thread_presets=_THREAD_PRESETS,
-            sandbox_presets=_SANDBOX_PRESETS,
-            egress_admin_url=AnyHttpUrl(egress.admin(NAMESPACE).url),
-            egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-            sandbox_namespace=NAMESPACE,
-            session_dispatcher_target=(runner_gateway.sessions_service(NAMESPACE).authority),
-            session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
-            environment_service=EnvironmentServicePeer(
-                target=environment_service.environments_service(NAMESPACE).authority,
-                request_timeout_s=20,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+    config = app_config.Settings(
+        models=catalog.config(),
+        connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
+        thread_presets=_THREAD_PRESETS,
+        sandbox_preset_list=_SANDBOX_PRESETS,
+        new_sandbox_defaults=app_config.NewSandboxDefaults(wake_on_send=False),
+        egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
+        egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI).config(),
+        sandbox_namespace=NAMESPACE,
+        session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
+        session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI).config(),
+        environment_service=app_config.EnvironmentServicePeer(
+            target=environment_service.environments_service(NAMESPACE).authority,
+            request_timeout_s=20,
+            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI).config(),
+        ),
+        policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
+        policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI).config(),
+        history_service_target=history_service.service(NAMESPACE).authority,
+        history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI).config(),
+        notifications_url=str(AnyHttpUrl(notifications.service(NAMESPACE).url)),
+        notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI).config(),
+        listen_address="0.0.0.0:8080",
+        oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
+        if operator_token_key is None
+        else app_settings.oidc(
+            issuer=OPERATOR_TOKENS.issuer, public_base_url=app_origin, static_ed25519_keys=[operator_token_key]
+        ),
+        action_federation=dex.action_federation(operator_oidc),
+        frontend_config=app_config.FrontendConfig(
+            trace_search=app_config.TraceSearch(
+                grafana_base_url="https://grafana.example.test/",
+                tempo_datasource_uid="fixture-tempo",
+                deployment_environment="system-test",
             ),
-            policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
-            policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
-            history_service_target=(history_service.service(NAMESPACE).authority),
-            history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
-            notifications_url=AnyHttpUrl(notifications.service(NAMESPACE).url),
-            notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI),
-            listen_address="0.0.0.0:8080",
-            log_levels={},
-            oidc=OIDCSettings(issuer=DEX_ISSUER, public_base_url=app_origin)
-            if operator_token_key is None
-            else OIDCSettings(
-                issuer=OPERATOR_TOKENS.issuer,
-                public_base_url=app_origin,
-                static_ed25519_keys=frozenset({operator_token_key}),
-            ),
-            action_federation=dex.action_federation(operator_oidc),
-            frontend_config=FrontendConfig(
-                trace_search=TraceSearchSettings(
-                    grafana_base_url=AnyHttpUrl("https://grafana.example.test/"),
-                    tempo_datasource_uid="fixture-tempo",
-                    deployment_environment="system-test",
-                ),
-                langfuse_search=LangfuseSearchSettings(
-                    base_url=AnyHttpUrl("https://langfuse.example.test/"),
-                    project_id="fixture-project",
-                    sandbox_namespace_metadata_key="fixture_namespace",
-                    sandbox_service_account_metadata_key="fixture_service_account",
-                    sandbox_identity_metadata_key="fixture_identity",
-                    sandbox_identity_uid_metadata_key="fixture_identity_uid",
-                ),
+            langfuse_search=app_settings.langfuse_search(
+                base_url=AnyHttpUrl("https://langfuse.example.test/"),
+                project_id="fixture-project",
+                identity_key="fixture_identity",
+                identity_uid_key="fixture_identity_uid",
             ),
         ),
     )
+    app_settings.write_service_timeouts(config)
+    return AppProps(origin=app_origin, oidc_issuer=DEX_ISSUER, reach_incluster_authentik=False, config=config)
 
 
 def central_sampler_props(
@@ -363,31 +347,31 @@ def central_sampler_props(
         keep_http_bodies_after_export=False,
         http_body_gc_batch_size=64,
         http_body_gc_interval_s=60,
-        actions=ActionsConfig(
+        actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
             tls=TLS(
                 cert_file="/run/agentplane/workload-tls/tls.crt",
                 key_file="/run/agentplane/workload-tls/tls.key",
                 ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            ),
+            ).config(),
         ),
         models={
-            model.id: ModelConfig(
+            model.id: sampler_config.Model(
                 connection="llm-ingress",
                 provider_model=model.id,
                 response_header_timeout_seconds=360,
-                reasoning_efforts={"", *model.reasoning_efforts},
+                reasoning_efforts=sorted({"", *model.reasoning_efforts}),
                 api="responses",
-                responses=ResponsesConfig(dialect="lite"),
+                responses=sampler_config.Responses(dialect="lite"),
                 exec_encoding="freeform",
             )
             for model in models
         },
         connections={
-            "llm-ingress": ConnectionConfig(
+            "llm-ingress": sampler_config.Connection(
                 base_url=f"https://{llm_ingress.service(NAMESPACE).authority}",
-                auth=AuthConfig(type="agentplane_ingress"),
-                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                auth=sampler_config.Auth(type="agentplane_ingress"),
+                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
             )
         },
         max_live_sessions=2,
@@ -411,10 +395,10 @@ def actions_props(
         caller_service_account_namespaces=frozenset({NAMESPACE}),
         mcp_servers={},
         action_groups={
-            "sandbox": ActionGroup(
+            "sandbox": action_config.ActionGroup(
                 title="Sandbox",
                 description="Boxes that run as the calling ServiceAccount, and bounded commands in them.",
-                executor=PodExecutorBinding(
+                executor=action_config.Executor(
                     kind="pod",
                     description="Created and exec'd by this service, as the caller, in its own namespace.",
                     namespace=NAMESPACE,
@@ -422,7 +406,10 @@ def actions_props(
                         **command_sandbox.TEMPLATES,
                         svid_box.TEMPLATE: "The command box on fixture images, with the agentplane CLI.",
                     },
+                    max_timeout_seconds=1800,
+                    max_output_bytes=200_000,
                 ),
+                available=True,
             )
         },
         oauth_secret_items=oauth_secret_items,
@@ -477,11 +464,12 @@ def environment(
         vm_sandboxes=runtime is SandboxRuntime.KUBEVIRT,
         firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
         vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,
-        vm_executor=Executor(
-            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+        vm_executor=env_config.Executor(
+            shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
-            owner=SystemdExecutorOwner(),
+            owner=env_config.ExecutorOwner(kind="systemd"),
             placement="systemd",
+            implementation="native",
         )
         if runtime is not SandboxRuntime.POD
         else None,
@@ -721,7 +709,10 @@ def add_backend_services(
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
-        sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
+        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+        handoff_history_target=history_service.service(env.namespace).authority
+        if include_history_and_notifications
+        else None,
         registry_secret_name=None,
         placement=None,
         container_env=database_env,
@@ -749,7 +740,7 @@ def add_backend_services(
         chart,
         "environments",
         env,
-        environments_image="git.allegedly.works/ducktape-ci/agentplane-environments:unset",
+        environments_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
         authority=sandbox_controller.environment_service_authority(
             env,
             launchers=orchestration_caller,
@@ -872,11 +863,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         construct=service,
         service=APP_SERVICE,
         origin=env.app.origin,
-        operator_tokens=(
-            OPERATOR_TOKENS
-            if env.app.config.oidc is not None and env.app.config.oidc.static_ed25519_keys is not None
-            else None
-        ),
+        operator_tokens=(OPERATOR_TOKENS if env.app.config.oidc.static_ed25519_keys else None),
     )
 
 
@@ -937,7 +924,7 @@ def add_runner_templates(chart: Chart, env: Environment) -> environment_sandbox.
             },
         ),
         sidecar_resources=sandbox_sidecar_resources,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
         codex_config_values=_CODEX_CONFIG,
     )
@@ -1051,7 +1038,7 @@ def add_firecracker_template(
         labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
         storage_class=env.vm_storage_class or runner_template.storage_class,
         runner_image=environment_vm.RUNNER_DISK_IMAGE,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         codex_readiness=_VM_CODEX_READINESS,
         codex_config_values=_CODEX_CONFIG,
     )
@@ -1063,7 +1050,7 @@ def add_command_templates(chart: Chart, env: Environment) -> command_sandbox.Com
         "command-sandbox",
         env,
         runner_zone=None,
-        image_pull_secret_name=None,
+        image_pull_secret_names=(),
         trust_mounts=sandbox_pod.egress_proxy_mounts(),
     )
 
@@ -1084,8 +1071,8 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
-        workload_writer_namespaces=WorkloadWriterNamespaces(
-            sandbox_controller={NAMESPACE}, actions={NAMESPACE}, standing={NAMESPACE}
+        workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
+            sandbox_controller=[NAMESPACE], actions=[NAMESPACE], standing=[NAMESPACE]
         ),
         # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
         workload_reader_namespaces={

@@ -256,7 +256,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-providers:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-providers:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -310,7 +310,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -673,7 +673,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-providers:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-providers:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -727,7 +727,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -1090,7 +1090,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-chatgpt:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-chatgpt:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -1144,7 +1144,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -1505,7 +1505,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-blueshield:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-blueshield:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -1559,7 +1559,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -1922,7 +1922,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-quest-scheduler:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-quest-scheduler:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -1976,7 +1976,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -2329,7 +2329,7 @@ spec:
               value: "false"
             - name: MYQUEST_BROWSER_LAUNCH_MODE
               value: cdp
-          image: git.allegedly.works/ducktape-ci/platform-sessions-myquest:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-myquest:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -2384,7 +2384,7 @@ spec:
             - mountPath: /tmp
               name: tmp
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers: []
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -2658,7 +2658,7 @@ spec:
               value: "false"
             - name: MYQUEST_BROWSER_LAUNCH_MODE
               value: cdp
-          image: git.allegedly.works/ducktape-ci/platform-sessions-myquest:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-myquest:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -2713,7 +2713,7 @@ spec:
             - mountPath: /tmp
               name: tmp
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers: []
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -2995,7 +2995,7 @@ spec:
               value: "true"
             - name: PLATFORM_SESSIONS_PROXY_CA_FILE
               value: /var/run/session-recorder-ca/tls.crt
-          image: git.allegedly.works/ducktape-ci/platform-sessions-providers:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-providers:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -3049,7 +3049,7 @@ spec:
               name: recorder-trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh
@@ -3210,10 +3210,10 @@ metadata:
   name: platform-sessions-blueshield
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-blueshield
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-blueshield
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -3235,10 +3235,10 @@ metadata:
   name: platform-sessions-chatgpt
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-chatgpt
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-chatgpt
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -3260,10 +3260,10 @@ metadata:
   name: platform-sessions-myquest
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-myquest
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-myquest
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -3285,10 +3285,10 @@ metadata:
   name: platform-sessions-providers
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-providers
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-providers
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -3310,10 +3310,10 @@ metadata:
   name: platform-sessions-quest-scheduler
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-quest-scheduler
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-quest-scheduler
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -3374,7 +3374,7 @@ spec:
           envFrom:
             - secretRef:
                 name: platform-sessions-oidc
-          image: git.allegedly.works/ducktape-ci/platform-sessions-gateway:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-gateway:unset
           livenessProbe:
             httpGet:
               path: /healthz
@@ -3414,7 +3414,7 @@ spec:
               name: trust
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch

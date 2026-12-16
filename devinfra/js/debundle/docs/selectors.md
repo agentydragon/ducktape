@@ -355,6 +355,33 @@ A claim of free identifiers only leaves the matched statement unclaimed; one
 template may also claim its own declarations beside them
 (`const value = increment(1);` claiming `value` and `increment`).
 
+#### Getter tables
+
+Suppose a bundler registers `install(n, { alpha: () => a, beta: () => b });`.
+Pin the receiver once so that another namespace with the same public keys
+doesn't compete. If the keys can change order, match each independently:
+
+```yaml
+source_matches:
+  - match: "const ns = { id: 1 };"
+    bindings: [ns]
+  - match: "ANYTHING(ns, { ANYTHING, alpha: () => x, ANYTHING });"
+    bindings: [{ local: x, name: alpha }]
+  - match: "ANYTHING(ns, { ANYTHING, beta: () => y, ANYTHING });"
+    bindings: [{ local: y, name: beta }]
+```
+
+Here `const n = { id: 1 };` identifies the receiver. If the helper already
+has a selector, use its export name in place of the callee wildcard.
+Grouping adjacent keys saves repeated searches. A gap between keys allows
+insertions but still requires the keys in the specified order.
+
+Check that each key occurs only once. In
+`{ alpha: () => a, alpha: () => d }`, the first matching property captures
+`a`. JavaScript evaluates both properties and the second replaces the first,
+so reading `alpha` returns the function that closes over `d`. If a key repeats,
+use a more distinctive anchor before assigning a readable name.
+
 ## Binding claims and context windows
 
 Use `bindings[]` when the readable selector includes more than one binding but
@@ -698,9 +725,12 @@ source_matches:
 - As a statement of a block or `case` body it absorbs a run of statements like
   `STMT_LIST;`, and the whole statement list must reference the binding.
   Elsewhere, a statement form matches one statement.
-- A reference is an identifier read or written with the binding's spelling,
-  the identity a template reference uses (§ Naming other entities).
-  Declarations, function and class names, and property names do not count.
+- In Lean Operations, a read or write must resolve to the anchor in the
+  same chunk. A nested function can capture the anchor. A local variable or
+  parameter with the same spelling cannot satisfy the guard. An identifier
+  without scope information cannot satisfy it either. The Rust selector tools
+  still compare spellings.
+- Declarations, function and class names, and literal property names do not count.
 - The anchor binds like a free reference to that entity, so it must agree with
   the template's other uses of the same name.
 
@@ -815,9 +845,10 @@ two** members are `a` then `b`, followed by anything, while
 matches any class with an `open` method somewhere before a `close` method.
 Either way the match is ordered — it is _not_ an unordered "contains these
 somewhere" match, and pinning `close` before `open` would not match a class
-that defines `open` first. When more than one alignment is possible the
-leftmost is used; that interior choice never changes _which_ declaration
-matched. A selector that matches more than one top-level declaration is
+that defines `open` first. Within a candidate the matcher uses the leftmost
+complete alignment. This can determine which free identifier a use-site
+pattern captures (see [Getter tables](#getter-tables)). A selector that
+matches more than one top-level declaration is
 `ambiguous`, even when other entities claim the rest or a template naming it
 could pick one (<../SPEC.md> § Assignment).
 

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.Fuel
 public import EsmSplit.CoreJS.Scope
 
@@ -79,65 +79,11 @@ theorem normalEquivalent_of_shared {worlds : World → Prop} {source candidate :
     cases Ends.unique h hc
     exact hs
 
-def readExports (p : Program) (r : Res W (List (Module × Env))) :
-    Option (List (Name × Addr)) :=
-  match r with
-  | .ok linked _ => (EntryExports.resolve p.entry linked).toOption
-  | _ => none
-
-/-- The entry's public names and the live cells the real linker binds them to. Linking never reads the
-presentation, so the empty one stands for all. -/
-def exports (W : World) (p : Program) : Option (List (Name × Addr)) :=
-  readExports p (link p (initialState W p.regions []))
-
-def SameExports (source candidate : Program) : Prop :=
-  ∀ W, ∃ a b, exports W source = some a ∧ exports W candidate = some b ∧ a.Perm b
-
-def compareExports : Option (List (Name × Addr)) → Option (List (Name × Addr)) → Bool
-  | some a, some b => decide (a.Perm b)
-  | _, _ => false
-
-def exportsMatch (W : World) (source candidate : Program) : Bool :=
-  compareExports (exports W source) (exports W candidate)
-
-theorem sameExports_of_match {source candidate : Program}
-    (h : ∀ W, exportsMatch W source candidate = true) : SameExports source candidate := by
-  intro W
-  have yes := h W
-  change compareExports (exports W source) (exports W candidate) = true at yes
-  cases a : exports W source <;> cases b : exports W candidate <;>
-    simp [a, b, compareExports] at yes
-  exact ⟨_, _, rfl, rfl, yes⟩
-
-/-- A successful link under presentation `display`, together with the resulting scopes and initial execution
-state. -/
-structure CheckedLink (p : Program) (w : World) (display : Display) where
-  linked : List (Module × Env)
-  ready : State w
-  equation : link p (initialState w p.regions display) = .ok linked ready
-
-/-- Match public names and live cells using previously checked linker output. -/
-def exportsMatchFrom {w : World} {display : Display} {source candidate : Program}
-    (before : CheckedLink source w display) (after : CheckedLink candidate w display) : Bool :=
-  compareExports (EntryExports.resolve source.entry before.linked).toOption
-    (EntryExports.resolve candidate.entry after.linked).toOption
-
-theorem exportsMatch_from_checked {w : World} {source candidate : Program}
-    (before : CheckedLink source w []) (after : CheckedLink candidate w []) :
-    exportsMatch w source candidate = exportsMatchFrom before after := by
-  unfold exportsMatch exports
-  rw [before.equation, after.equation]
-  rfl
-
 theorem run_after_link {p : Program} {w : World} {display : Display} (fuel : Nat)
     (checked : CheckedLink p w display) :
     runProgram w display fuel p = runUnits fuel (unitsOf checked.linked) checked.ready := by
   unfold runProgram
   rw [M.bind_apply, checked.equation]
-
-/-- Keep the unit identity, complete statement, receiver and bindings the statement uses. -/
-def captureUnits (us : List LinkedUnit) : List LinkedUnit :=
-  us.map fun (id, stmt, env) => (id, stmt, env.capture stmt.free)
 
 theorem runUnits_capture (fuel : Nat) (us : List LinkedUnit) :
     (runUnits fuel (captureUnits us) : M w Unit) = runUnits fuel us := by
@@ -158,6 +104,13 @@ theorem run_eq_of_ordered_links {source candidate : Program} {w : World} (fuel :
     runProgram w display fuel source = runProgram w display fuel candidate := by
   rw [run_after_link fuel sourceLink, run_after_link fuel candidateLink, ready, ←
     runUnits_capture fuel (unitsOf sourceLink.linked), schedule, runUnits_capture]
+
+theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
+    (h : ScheduleEquivalent level worlds a b) (sub : ∀ w, worlds' w → worlds w) :
+    ScheduleEquivalent level worlds' a b := by
+  cases level with
+  | allOutcomes => exact fun w hw => h w (sub w hw)
+  | normalCompletion => exact fun w hw => h w (sub w hw)
 
 end CoreJS.LinkedBehavior
 

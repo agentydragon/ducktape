@@ -1,7 +1,10 @@
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -44,17 +47,17 @@ py_test(
     shard_count = 2,
     deps = [
         ":conftest",
-        ":platform_routes",
         ":resources",
-        ":settings",
         "//:conftest",
         "//agentplane:subjects",
+        "//agentplane/egress:config_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/egress/api/rules:egress_rules_pb2_grpc",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:go_replica",
         "//agentplane/egress/testing:policy_service",
         "//agentplane/egress/testing:sidecar_process",
-        "//agentplane/identity/auth:listener",
+        "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
@@ -108,23 +111,6 @@ py_library(
         "//cluster/cdk8s/haku_gitlab_ci:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
-    deps = [
-        ":platform_routes",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_sidecar_config",
-    srcs = ["test_sidecar_config.py"],
-    deps = [
-        ":conftest",
-        ":sidecar_config",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
 )
 
 py_test(
@@ -136,11 +122,13 @@ py_test(
         ":conftest",
         ":sidecar_config",
         "//:conftest",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/net/peertls:config",
         "//agentplane/testing:tls",
         "//util:net",
         "@pypi//aiohttp",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
@@ -154,12 +142,6 @@ py_library(
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
-    deps = [
-        "//agentplane:log_levels",
-        "//agentplane/identity/auth:listener",
-        "//agentplane/net/peertls:config",
-        "@pypi//pydantic",
-    ],
 )
 
 py_library(
@@ -170,7 +152,6 @@ py_library(
         "//cluster/cdk8s/agentplane:__pkg__",
         "//cluster/cdk8s/public_coder:__pkg__",
     ],
-    deps = ["@pypi//pydantic"],
 )
 
 py_test(
@@ -179,27 +160,62 @@ py_test(
     data = ["//agentplane/egress/sidecar:egress-sidecar"],
     deps = [
         ":conftest",
-        ":platform_routes",
-        ":sidecar_config",
         "//:conftest",
+        "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/testing:tls",
         "@pypi//grpcio",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
 )
 
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    deps = [
+        "//agentplane/identity/auth:listener_proto",
+        "//agentplane/net/peertls:config_proto",
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/egressconfig",
+    proto = ":config_proto",
+    deps = [
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/net/peertls:config_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
 py_test(
-    name = "test_settings",
-    srcs = ["test_settings.py"],
+    name = "test_config",
+    srcs = ["test_config.py"],
     deps = [
         ":conftest",
-        ":settings",
         "//:conftest",
-        "//agentplane/identity/auth:listener",
+        "//agentplane/egress:config_pb2",
+        "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
-        "@pypi//pydantic",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//protovalidate",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],

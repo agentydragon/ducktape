@@ -8,6 +8,7 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
 )
 
 from cluster.cdk8s import crossplane, public_web_pki
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 
@@ -54,8 +55,8 @@ def chart(app: App) -> Chart:
         chart,
         "provider",
         metadata=ApiObjectMetadata(name="provider-buildbuddy"),
-        package="git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy:latest",
-        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        package=f"{image_automation.GITLAB_REGISTRY}/crossplane-provider-buildbuddy:latest",
+        package_pull_secrets=crossplane.GITLAB_PULL_SECRETS,
         runtime_config=runtime,
     )
     return chart

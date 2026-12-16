@@ -139,9 +139,11 @@ Sampler service SVID directly. History matches the existing Session, writer, sou
 execution Identity name and UID, and executor namespace, name and UID. A retired Identity
 still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
 
-1. `GetProtection` returns this History database's UUID, the binding, committed cursor,
-   seal status and durable `protected_through` cursor. A new database gets a fresh UUID.
-   A restore retains it, so check both cursors after a restore.
+1. `GetProtection` returns this History database's UUID, the binding, committed data and
+   announcement cursors, seal status and durable `protected_through` cursor. A new database
+   gets a fresh UUID. A restore keeps its UUID. A backup can contain the full data tail while
+   the committed announcement still describes an earlier cursor. Sampler reannounces if the
+   returned announcement cursor lags or an older receiver omits it.
 2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
    prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
    History rejects sealed Sessions. Under the Session append lock it compares original entries
@@ -651,7 +653,7 @@ query. It is independent of the public `ReadNativeFrames` page limit of `200`: s
 share a repeatable-read snapshot and committed-history watermark.
 
 Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentplane/history_service:service_image`. All non-secret settings come from the required YAML file named
-by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` ([`cmd/config.go`](cmd/config.go), `settings.py`). Generic `AGENTPLANE_HISTORY_SERVICE_*`
+by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE`; [`config.proto`](config.proto) is its schema. Unknown keys are logged and ignored. Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
 `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
 `--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).

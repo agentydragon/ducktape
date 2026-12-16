@@ -34,7 +34,7 @@ func TestStagingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
 		t.Fatal("watch watermark changed")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 37 {
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 40 {
 		t.Fatal("unexpected history")
 	}
 }

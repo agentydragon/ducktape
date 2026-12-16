@@ -7,10 +7,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
-	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -20,11 +20,11 @@ var namespaces atomic.Int32
 
 func newCatalog(t *testing.T, document string) *catalog.Catalog {
 	t.Helper()
-	var settings catalog.Settings
-	if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
+	settings, err := settingstest.ActionGroups(document, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings, nil, time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

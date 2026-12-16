@@ -11,7 +11,7 @@ from cdk8s import App
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -21,7 +21,6 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.session_dispatcher.settings import Settings
 from cluster.cdk8s.agentplane import (
     actions,
     app,
@@ -49,7 +48,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     mounts = {PurePosixPath(mount["mountPath"]): volumes[mount["name"]] for mount in container["volumeMounts"]}
 
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
-    assert env.keys() <= {Settings.config_file_env, Settings.dispatcher_database_url_env}
+    assert env.keys() <= {runner_gateway_workload.CONFIG_FILE_ENV, runner_gateway_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
 
     rpc = settings["rpc"]
@@ -186,7 +185,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             staging.ENV.actions,
             orchestration_v1=None,
             execution_profiles={
-                "broker-reviewed": ExecutionProfile(
+                "broker-reviewed": config_pb2.ExecutionProfile(
                     mode="action_service", description="Request an operator-reviewed model or effort change."
                 )
             },

@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
+public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 
@@ -72,25 +73,19 @@ theorem runDeclAt (k : CollectionKind) (s : State w)
   cases kind <;> simp only [runUnit, inRegion, execStmt, allocDecl, M.bind_apply, modifyState, eq]
   all_goals rfl
 
-/-- Replay a direct empty collection declaration as a local allocation only if
-the caller can establish the read at this site. Other units run normally.
-A recognized constructor with no witness is an error, not a generic fallback. -/
-@[expose] def replayStep {w : World} (n : Nat)
+/-- Inspect the live host read at this site before executing a direct empty
+collection declaration. A recognized constructor with no witness is an
+error, even when an effectful getter would return the original identity. -/
+@[expose] def checkSite {w : World}
     (native? : (k : CollectionKind) → (t : w.σ) → Option
       (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
-    (u : LinkedUnit) (s : State w) : Except String
-      ((r : Res w Flow) ×' Option (Nat × String) × PLift (runUnit (n + 4) u.env u.id u.stmt s = r)) := do
-  match stmt : u.stmt with
-  | .decl kind name (.new (.prim (.globalRef binding) []) []) =>
-    if let some ⟨k, ⟨same⟩⟩ := all.findSome? (fun k =>
-        if h : binding = k.global then some (⟨k, ⟨h⟩⟩ : (k : CollectionKind) ×' PLift (binding = k.global))
-        else none) then
-      let some ⟨read⟩ := native? k s.world.state |
+    (u : LinkedUnit) (s : State w) : Except String (Option (Nat × String)) := do
+  if let .decl _ _ (.new (.prim (.globalRef binding) []) []) := u.stmt then
+    if let some k := all.find? (fun k => binding == k.global) then
+      let some _ := native? k s.world.state |
         throw s!"unit {u.id}: cannot discharge the native {binding} lookup at this site"
-      return ⟨k.allocDecl u.env u.id kind name s, some (u.id, binding), ⟨by
-        rw [stmt, same]; exact k.runDeclAt s read n u.env u.id kind name⟩⟩
-  | _ => pure ()
-  return ⟨_, none, ⟨rfl⟩⟩
+      return some (u.id, binding)
+  return none
 
 theorem evalNew {w : World} {k : CollectionKind}
     (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :

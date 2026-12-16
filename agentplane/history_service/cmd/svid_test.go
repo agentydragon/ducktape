@@ -8,12 +8,16 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -36,19 +40,34 @@ import (
 func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 	t.Helper()
 	serving := ca.IssueWithUsage(t, peertls.HistoryIngressURI, x509.ExtKeyUsageServerAuth)
-	c := defaultConfig()
-	c.DatabaseURL = integrationDatabase.URL
-	c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
-	c.RPC.Auth = []*listener.SPIFFEAuth{
-		{CAFile: serving.CAFile},
+	return config{
+		databaseURL: integrationDatabase.URL,
+		settings: &historyconfig.Settings{
+			Rpc: &listenerconfig.Listener{
+				ListenAddress: proto.String("0.0.0.0:8080"),
+				Tls:           &listenerconfig.TLS{CertFile: proto.String(serving.CertFile), KeyFile: proto.String(serving.KeyFile)},
+				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(serving.CAFile)}},
+			},
+			ReaderServiceCallers: []string{peertls.AppURI},
+			Ingress: &historyconfig.Ingress{
+				CommitEntryLimit: proto.Int32(128), CommitByteLimit: proto.Int32(1 << 20), FrameQueueLimit: proto.Int32(16),
+				WriterNamespaces: []string{"test-sandbox-namespace"},
+			},
+			FoldIntervalS: proto.Float64(3600),
+		},
 	}
-	c.ReaderServiceCallers = []string{peertls.AppURI}
-	c.Ingress.CommitEntryLimit = 128
-	c.Ingress.CommitByteLimit = 1 << 20
-	c.Ingress.FrameQueueLimit = 16
-	c.Ingress.WriterNamespaces = []string{"test-sandbox-namespace"}
-	c.FoldIntervalSeconds = 3600
-	return c
+}
+
+// policyServiceSettings is the `policy_service` block naming peer's target, files and peers.
+func policyServiceSettings(peer identitycache.Peer) *peertlsconfig.PolicyServicePeer {
+	return &peertlsconfig.PolicyServicePeer{
+		Target: proto.String(peer.Target),
+		Tls: &peertlsconfig.ClientTLS{
+			CaFile: proto.String(peer.TLS.CAFile), ServerUri: proto.String(peer.TLS.ServerURI),
+			CertFile: proto.String(peer.TLS.CertFile), KeyFile: proto.String(peer.TLS.KeyFile),
+			ClientUri: proto.String(peer.TLS.ClientURI),
+		},
+	}
 }
 
 // startWithSVIDs serves History with workload certificates from ca enabled on its listener.
@@ -67,11 +86,11 @@ func newRunner(t *testing.T, policy *policyservicetesting.Fixture) workloadautht
 func startWithIdentities(t *testing.T, ca *peertlstesting.CA, policy *policyservicetesting.Fixture, workload workloadauthtesting.Workload, identities identityView, tune func(*config)) running {
 	t.Helper()
 	c := svidConfig(t, ca)
-	c.PolicyService = policy.Peer()
+	c.settings.PolicyService = policyServiceSettings(policy.Peer())
 	if tune != nil {
 		tune(&c)
 	}
-	connection, err := c.PolicyService.Dial()
+	connection, err := c.policyService().Dial()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +118,7 @@ func TestSharedListenerPreservesHistoryReadAndWriterPolicies(t *testing.T) {
 	workload := workloadauthtesting.NewWorkload(t, kube, policy, "test-sandbox-namespace", "svid-"+uuid.NewString())
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
-		c.PolicyService = policy.Peer()
+		c.settings.PolicyService = policyServiceSettings(policy.Peer())
 	})
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
@@ -274,7 +293,7 @@ func TestAnIdentitySVIDReadsTheSessionsItsIdentityExecuted(t *testing.T) {
 func TestSharedListenerAdmitsOnlyGrantedServiceReaders(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	service := startWithSVIDs(t, ca, newPolicyFixture(t), func(c *config) {
-		c.ReaderServiceCallers = []string{peertls.AppURI}
+		c.settings.ReaderServiceCallers = []string{peertls.AppURI}
 	})
 	for _, attempt := range []struct {
 		name   string
@@ -315,9 +334,9 @@ func TestJournalMaintenanceRequiresDirectSamplerAndExactRetainedBinding(t *testi
 	runner := newRunner(t, policy)
 	dsn := integrationDatabase.Clone(t)
 	service := startWithSVIDs(t, ca, policy, func(c *config) {
-		c.DatabaseURL = dsn
-		c.Ingress.SamplerServiceActor = peertls.CentralSamplerURI
-		c.Ingress.AllowSamplerProtection = true
+		c.databaseURL = dsn
+		c.settings.Ingress.SamplerServiceActor = proto.String(peertls.CentralSamplerURI)
+		c.settings.Ingress.AllowSamplerProtection = proto.Bool(true)
 	})
 	connect := func(uri string) *grpc.ClientConn {
 		return ca.Connect(t, service.rpcAddress, uri, peertls.HistoryIngressURI)

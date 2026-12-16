@@ -16,10 +16,8 @@ const (
 )
 
 type TargetRef struct {
-	// CLEANUP(added 2026-12-15): remove once no retained ActionRequest that can still run carries it (PR 2c gate). Ignored.
-	Namespace string `json:"namespace,omitempty" jsonschema:"maxLength=63"`
-	Name      string `json:"name,omitempty" jsonschema:"minLength=1,maxLength=253"`
-	UID       string `json:"uid" jsonschema_description:"The exact Environment UID returned by environments__list or environments__get." jsonschema:"minLength=1"`
+	Name string `json:"name,omitempty" jsonschema:"minLength=1,maxLength=253"`
+	UID  string `json:"uid" jsonschema_description:"The exact Environment UID returned by environments__list or environments__get." jsonschema:"minLength=1"`
 }
 
 type ListEnvironmentsArgs struct {

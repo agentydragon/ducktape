@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
@@ -26,12 +27,35 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
-		a.createSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
+		a.createSessionCommand(), a.attachSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
 		a.cancelInputCommand(), a.interruptTurnCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherClient, []string) error) func(*cobra.Command, []string) error {
 	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherClient, run)
+}
+
+func (a *commands) attachSessionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID",
+		Short: "Resume a detached native Session on an exact Environment with its retained storage",
+		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
+		Args:  cobra.ExactArgs(4),
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+			generation, err := strconv.ParseInt(args[1], 10, 64)
+			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || args[2] == "" || !canonicaluuid.Valid(args[3]) {
+				return invocation.UsageFailure("expected a Session UUID, positive generation, Environment name and Environment UUID")
+			}
+			response, err := client.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
+				SessionId: args[0], ExpectedGeneration: generation,
+				Destination: &sessionpb.ExactEnvironment{Name: args[2], Uid: args[3]},
+			})
+			if err != nil {
+				return invocation.GRPCFailure(ctx, err)
+			}
+			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, sessionLine, protojson.MarshalOptions{})
+		}),
+	}
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
@@ -395,6 +419,9 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		target.GetName(),
 		"Kubernetes Sandbox UID "+target.GetUid(),
 	)
+	if session.GetStatus().GetDetached() {
+		line += invocation.Fields("detached", "previous Environment")
+	}
 	if generation := session.GetPlacementGeneration(); generation > 0 {
 		line += invocation.Fields("placement generation", fmt.Sprint(generation))
 	}
@@ -425,8 +452,7 @@ func dispatchLine(dispatch *dispatcherpb.Dispatch) (string, error) {
 		invocation.EnumSuffix(dispatchstate.NormalizeDeliveryState(dispatch.GetState()).String(), "DELIVERY_STATE_"),
 		invocation.EnumSuffix(dispatch.GetOperation().String(), "OPERATION_"),
 		dispatch.GetSessionId(),
-		dispatch.GetSandbox(),
-		"Kubernetes Sandbox UID "+dispatch.GetSandboxUid(),
+		"Environment UID "+dispatch.GetEnvironmentUid(),
 	)
 	if dispatch.Reason != nil {
 		line += invocation.Fields("reason", fmt.Sprintf("%q", dispatch.GetReason()))

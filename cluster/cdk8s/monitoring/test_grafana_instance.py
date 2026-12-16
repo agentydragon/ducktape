@@ -51,6 +51,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
         "agentplane-history",
         "agentplane-notifications",
         "agentplane-postgres",
+        "agentplane-environments",
         "agentplane-services",
     }
     for name in pages:

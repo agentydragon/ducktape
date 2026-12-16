@@ -7,18 +7,17 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"google.golang.org/protobuf/proto"
 )
 
 const databaseURLEnv = settingPrefix + "DATABASE_URL=postgres://test-user:never-print-this@test-database/actions"
@@ -55,8 +54,9 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL == "" || c.RPC.ListenAddress != "0.0.0.0:8080" || c.operatorsEnabled() {
-		t.Errorf("settings: %+v", c)
+	if c.databaseURL == "" || c.settings.GetRpc().GetListenAddress() != "0.0.0.0:8080" || c.settings.GetOperatorOidc() != nil ||
+		seconds(c.settings.GetDirectWaitSeconds()) != 30*time.Second || c.argumentPatternBudget() != time.Second {
+		t.Errorf("settings: %v", c.settings)
 	}
 }
 
@@ -70,17 +70,8 @@ func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if profile, found := c.ActionGroups.Profile("broker"); !found || profile.ID != "broker" {
+	if profile, found := c.actionGroups.Profile("broker"); !found || profile.ID != "broker" {
 		t.Fatalf("profile = %+v, found = %v", profile, found)
-	}
-	if _, err := loadTestConfig(t, settings+"    id: override\n"); err == nil {
-		t.Fatal("accepted an embedded execution profile ID")
-	}
-}
-
-func TestRetiredWorkloadResolutionSelectorIsRejected(t *testing.T) {
-	if _, err := loadTestConfig(t, requiredFile+"resolve_workloads_via_policy_service: true\n"); err == nil {
-		t.Fatal("accepted retired workload resolution selector")
 	}
 }
 
@@ -89,8 +80,8 @@ func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SessionDelegationService != "" {
-		t.Fatalf("unset session_delegation_service = %q", c.SessionDelegationService)
+	if c.settings.SessionDelegationService != nil {
+		t.Fatalf("unset session_delegation_service = %q", c.settings.GetSessionDelegationService())
 	}
 
 	withSPIFFE := requiredFile
@@ -98,8 +89,8 @@ func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SessionDelegationService != peertls.CentralSamplerURI {
-		t.Fatalf("session_delegation_service = %q", c.SessionDelegationService)
+	if c.settings.GetSessionDelegationService() != peertls.CentralSamplerURI {
+		t.Fatalf("session_delegation_service = %q", c.settings.GetSessionDelegationService())
 	}
 
 	for name, file := range map[string]string{
@@ -120,8 +111,8 @@ func TestGenericEnvironmentVariablesDoNotOverrideTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "0.0.0.0:8080" {
-		t.Errorf("environment overrode static file settings: %+v", c)
+	if c.settings.GetRpc().GetListenAddress() != "0.0.0.0:8080" {
+		t.Errorf("environment overrode static file settings: %v", c.settings)
 	}
 }
 
@@ -130,7 +121,7 @@ const testActionGroups = `action_groups:
   test-group:
     title: Test group
     description: A group of the settings file.
-    available: yes
+    available: true
     executor:
       kind: mcp
       description: Test MCP executor.
@@ -151,7 +142,7 @@ func TestActionGroupsAreReadFromTheFileWithTheirKeysAsWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	group, action, err := c.ActionGroups.Resolve("test-group", "test-action")
+	group, action, err := c.actionGroups.Resolve("test-group", "test-action")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +161,7 @@ func TestWithoutActionGroupsNoActionResolves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.ActionGroups.Resolve("test-group", "test-action"); !errors.Is(err, catalog.ErrUnknownAction) {
+	if _, _, err := c.actionGroups.Resolve("test-group", "test-action"); !errors.Is(err, catalog.ErrUnknownAction) {
 		t.Errorf("Resolve = %v", err)
 	}
 }
@@ -188,8 +179,8 @@ func TestOperatorIssuerIsRead(t *testing.T) {
 		Issuer: "https://issuer.test.example/", Audience: "test-actions-audience", JWKSURI: "https://issuer.test.example/jwks/",
 		TokenProfile: operator.ProfileAuthentik,
 	}
-	if c.OperatorOIDC != wantOperators || !c.operatorsEnabled() {
-		t.Errorf("settings: %+v", c)
+	if got := operator.SettingsFromConfig(c.settings.GetOperatorOidc()); got != wantOperators {
+		t.Errorf("operator settings: %+v", got)
 	}
 }
 
@@ -200,8 +191,9 @@ caller_service_account_namespaces: [test-callers, test-more-callers]
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.PolicyNamespace != "test-policies" || !slices.Equal(c.CallerServiceAccountNamespaces, []string{"test-callers", "test-more-callers"}) {
-		t.Errorf("settings: %+v", c)
+	if c.settings.GetPolicyNamespace() != "test-policies" ||
+		!slices.Equal(c.settings.GetCallerServiceAccountNamespaces(), []string{"test-callers", "test-more-callers"}) {
+		t.Errorf("settings: %v", c.settings)
 	}
 }
 
@@ -211,8 +203,8 @@ func TestWorkloadCallerNamespacesAreOptionalForServiceOnlyInstallations(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.CallerServiceAccountNamespaces) != 0 {
-		t.Errorf("unset caller_service_account_namespaces = %v, want empty", c.CallerServiceAccountNamespaces)
+	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) != 0 {
+		t.Errorf("unset caller_service_account_namespaces = %v, want empty", namespaces)
 	}
 }
 
@@ -224,8 +216,8 @@ const testWebPush = `web_push:
 `
 
 func TestWebPushIsOffUnlessConfiguredAndReadsItsKeyFromTheEnvironment(t *testing.T) {
-	if c, err := loadTestConfig(t, requiredFile); err != nil || c.WebPush.Configured() {
-		t.Errorf("Web Push without settings: %+v, %v", c.WebPush, err)
+	if c, err := loadTestConfig(t, requiredFile); err != nil || c.settings.GetWebPush() != nil {
+		t.Errorf("Web Push without settings: %v, %v", c.settings.GetWebPush(), err)
 	}
 	private, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
@@ -236,16 +228,19 @@ func TestWebPushIsOffUnlessConfiguredAndReadsItsKeyFromTheEnvironment(t *testing
 		t.Fatal(err)
 	}
 	key := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
-	c, err := loadTestConfig(t, requiredFile+testWebPush, settingPrefix+"WEB_PUSH__PRIVATE_KEY_PEM="+key)
+	c, err := loadTestConfig(t, requiredFile+testWebPush, webPushPrivateKeyEnv+"="+key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := push.Settings{
-		PrivateKeyPEM: key, Subject: "mailto:test-vapid@agentplane.test", PublicBaseURL: "https://app.test/",
+	want := &actionconfig.WebPush{
+		Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"),
 		AllowedPushHosts: []string{"push.test", "other-push.test"},
 	}
-	if !reflect.DeepEqual(c.WebPush, want) {
-		t.Errorf("Web Push settings: %+v", c.WebPush)
+	if !proto.Equal(c.settings.GetWebPush(), want) || c.webPushPrivateKey != key {
+		t.Errorf("Web Push settings: %v", c.settings.GetWebPush())
+	}
+	if _, err := loadTestConfig(t, requiredFile, webPushPrivateKeyEnv+"="+key); err == nil {
+		t.Error("accepted a Web Push key without web_push")
 	}
 }
 
@@ -272,31 +267,32 @@ mcp_servers:
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]linkage.Server{
+	want := &actionconfig.Settings{McpServers: map[string]*actionconfig.McpServer{
 		"test_registered": {
-			ServerID: "test_registered", ServerURL: "https://test-mcp.example/mcp", ClientID: new("test-client"),
-			ClientSecretFile: new("/test/client-secret"), RedirectURI: "https://test-app.example/mcp-linkage/callback",
+			ServerId: new("test_registered"), ServerUrl: new("https://test-mcp.example/mcp"), ClientId: new("test-client"),
+			ClientSecretFile: new("/test/client-secret"), RedirectUri: new("https://test-app.example/mcp-linkage/callback"),
 			Scopes: []string{"test-read"},
 		},
 		"test_shared": {
-			ServerID: "test_shared", ServerURL: "https://test-other-mcp.example/mcp",
-			TokenEndpoint: new("https://test-other-mcp.example/token"), UseSharedCIMD: true,
-			RedirectURI: "https://test-app.example/mcp-linkage/callback", Scopes: []string{"test-write"},
+			ServerId: new("test_shared"), ServerUrl: new("https://test-other-mcp.example/mcp"),
+			TokenEndpoint: new("https://test-other-mcp.example/token"), UseSharedCimd: new(true),
+			RedirectUri: new("https://test-app.example/mcp-linkage/callback"), Scopes: []string{"test-write"},
 		},
-	}
-	if !reflect.DeepEqual(c.MCPServers, want) || c.MCPClientMetadata != (linkage.ClientMetadata{
-		URL: "https://test-actions.example/oauth/client-metadata.json", ClientName: "Test application",
-	}) {
-		t.Errorf("MCP settings: %+v, %+v", c.MCPServers, c.MCPClientMetadata)
+	}, McpClientMetadata: &actionconfig.McpClientMetadata{
+		Url: new("https://test-actions.example/oauth/client-metadata.json"), ClientName: new("Test application"),
+	}}
+	got := &actionconfig.Settings{McpServers: c.settings.GetMcpServers(), McpClientMetadata: c.settings.GetMcpClientMetadata()}
+	if !proto.Equal(got, want) {
+		t.Errorf("MCP settings: %v", got)
 	}
 }
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 	for name, file := range map[string]string{
-		"unknown listener key":           strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
-		"missing listener":               strings.Replace(requiredFile, requiredRPC, "", 1),
-		"no policy namespace":            strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
-		"database Secret in static file": requiredFile + "database_url: never-print-this\n",
+		"listener without its address": strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
+		"missing listener":             strings.Replace(requiredFile, requiredRPC, "", 1),
+		"no policy namespace":          strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
+		"value of another type":        requiredFile + "direct_wait_seconds: never-print-this\n",
 		"operator issuer without its audience": requiredFile + `operator_oidc:
   issuer: https://never-print-this.test.example/
   jwks_uri: https://issuer.test.example/jwks/
@@ -313,13 +309,10 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
   token_profile: never-print-this
 `,
 		"action group":                       requiredFile + strings.Replace(testActionGroups, "server_id: test-group", "server_id: never-print-this", 1),
-		"action group field of another type": requiredFile + strings.Replace(testActionGroups, "available: yes", "available: never-print-this", 1),
-		"unknown action group field":         requiredFile + strings.Replace(testActionGroups, "available: yes", "health: never-print-this", 1),
+		"action group field of another type": requiredFile + strings.Replace(testActionGroups, "available: true", "available: never-print-this", 1),
 		"executor kind":                      requiredFile + strings.Replace(testActionGroups, "kind: mcp", "kind: never-print-this", 1),
 		"executor field of another kind":     requiredFile + strings.Replace(testActionGroups, "kind: mcp", "kind: mcp\n      namespace: never-print-this", 1),
 		"web push without its key":           requiredFile + testWebPush,
-		"web push key in static file":        requiredFile + testWebPush + "  private_key_pem: never-print-this\n",
-		"unknown web push key":               requiredFile + testWebPush + "  vapid_claims: never-print-this\n",
 		"MCP server without a client": requiredFile + `mcp_servers:
   test_server:
     server_id: test_server
@@ -332,7 +325,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 			if err == nil {
 				t.Fatal("accepted")
 			}
-			// yaml.v3 quotes a value's first seven characters at most.
 			if strings.Contains(err.Error(), "never-p") {
 				t.Errorf("the error carries a setting's value: %v", err)
 			}
@@ -398,11 +390,11 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (peer{Target: "test-dispatcher:8080", TokenFile: "/test/dispatcher-token", RequestTimeoutSeconds: 15}); c.SessionDispatcher == nil || *c.SessionDispatcher != want {
-		t.Errorf("session_dispatcher = %+v, want %+v", c.SessionDispatcher, want)
+	if want := (&actionconfig.ServicePeer{Target: new("test-dispatcher:8080"), TokenFile: new("/test/dispatcher-token"), RequestTimeoutS: new(15.0)}); !proto.Equal(c.settings.GetSessionDispatcher(), want) {
+		t.Errorf("session_dispatcher = %v, want %v", c.settings.GetSessionDispatcher(), want)
 	}
-	if want := (peer{Target: "test-history:8080", TokenFile: "/test/history-token", RequestTimeoutSeconds: 10}); c.HistoryService == nil || *c.HistoryService != want {
-		t.Errorf("history_service = %+v, want %+v", c.HistoryService, want)
+	if want := (&actionconfig.ServicePeer{Target: new("test-history:8080"), TokenFile: new("/test/history-token"), RequestTimeoutS: new(10.0)}); !proto.Equal(c.settings.GetHistoryService(), want) {
+		t.Errorf("history_service = %v, want %v", c.settings.GetHistoryService(), want)
 	}
 	for name, file := range map[string]string{
 		"an orchestration group without the Dispatcher": orchestration + history,
@@ -449,9 +441,8 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SessionDelegationDispatcher == nil || c.SessionDelegationDispatcher.Target != "test-dispatcher:8080" ||
-		c.SessionDelegationHistory != nil {
-		t.Fatalf("delegation peers: dispatcher=%+v history=%+v", c.SessionDelegationDispatcher, c.SessionDelegationHistory)
+	if c.settings.GetSessionDelegationDispatcher().GetTarget() != "test-dispatcher:8080" || c.settings.GetSessionDelegationHistory() != nil {
+		t.Fatalf("delegation peers: dispatcher=%v history=%v", c.settings.GetSessionDelegationDispatcher(), c.settings.GetSessionDelegationHistory())
 	}
 	for name, file := range map[string]string{
 		"delegation group missing the shared dispatcher peer": group + history,
@@ -507,7 +498,7 @@ session_delegation_history:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, found := c.ActionGroups.Profile("caller"); !found {
+	if _, found := c.actionGroups.Profile("caller"); !found {
 		t.Fatal("caller profile is not in the Action catalog")
 	}
 	if _, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers); err == nil ||
@@ -517,8 +508,8 @@ session_delegation_history:
 }
 
 func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
-	if c, err := loadTestConfig(t, requiredFile); err != nil || c.EnvironmentService != nil {
-		t.Fatalf("omitted environment_service = %+v, error = %v", c.EnvironmentService, err)
+	if c, err := loadTestConfig(t, requiredFile); err != nil || c.settings.GetEnvironmentService() != nil {
+		t.Fatalf("omitted environment_service = %v, error = %v", c.settings.GetEnvironmentService(), err)
 	}
 
 	const environment = `environment_service:
@@ -535,10 +526,10 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EnvironmentService == nil || c.EnvironmentService.Target != "sandbox-controller.agentplane.svc:8082" ||
-		c.EnvironmentService.RequestTimeoutSeconds != 12 || c.EnvironmentService.TLS.ServerURI != peertls.SandboxControllerURI ||
-		c.EnvironmentService.TLS.ClientURI != peertls.ActionsURI {
-		t.Fatalf("environment_service = %+v", c.EnvironmentService)
+	if environment := c.settings.GetEnvironmentService(); environment.GetTarget() != "sandbox-controller.agentplane.svc:8082" ||
+		environment.GetRequestTimeoutS() != 12 || environment.GetTls().GetServerUri() != peertls.SandboxControllerURI ||
+		environment.GetTls().GetClientUri() != peertls.ActionsURI {
+		t.Fatalf("environment_service = %v", environment)
 	}
 
 	for name, invalid := range map[string]string{
@@ -637,7 +628,7 @@ action_groups:
 		t.Fatalf("load with unused Dispatcher peer = %v", err)
 	}
 	wrongHistory := peer("session_service_history", peertls.AppURI)
-	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.HasPrefix(err.Error(), "session_service_history.tls.server_uri") {
+	if _, err := loadTestConfig(t, readTurns+wrongHistory); err == nil || !strings.Contains(err.Error(), "session_service_history.tls.server_uri") {
 		t.Fatalf("load with untrusted History peer = %v", err)
 	}
 }
@@ -661,11 +652,12 @@ func TestSettingsFileIsRequiredAndContainsOneDocument(t *testing.T) {
 			t.Fatalf("accepted config file %q", path)
 		}
 	}
-	for _, trailingDocument := range []string{"policy_namespace: replacement\n", "]\n"} {
-		_, err := loadTestConfig(t, requiredFile+"---\n"+trailingDocument)
-		if err == nil || !strings.Contains(err.Error(), "must contain exactly one YAML document") {
-			t.Errorf("expected single-document error for %q, got %v", trailingDocument, err)
-		}
+	_, err := loadTestConfig(t, requiredFile+"---\npolicy_namespace: replacement\n")
+	if err == nil || !strings.Contains(err.Error(), "must contain one YAML document") {
+		t.Errorf("expected single-document error, got %v", err)
+	}
+	if _, err := loadTestConfig(t, requiredFile+"---\n]\n"); err == nil {
+		t.Error("accepted a malformed trailing document")
 	}
 }
 
@@ -673,7 +665,7 @@ func TestMCPClientIDCanComeFromItsProjectedSecretFile(t *testing.T) {
 	clientID := configtest.WriteSettings(t, "registered-client\n")
 	file := requiredFile + "mcp_servers:\n  github:\n    server_id: github\n    server_url: https://mcp.example/mcp\n    redirect_uri: https://app.example/callback\n    client_id_file: " + clientID + "\n"
 	c, err := loadTestConfig(t, file)
-	if err != nil || c.MCPServers["github"].ClientID == nil || *c.MCPServers["github"].ClientID != "registered-client" {
+	if err != nil || c.settings.GetMcpServers()["github"].GetClientId() != "registered-client" {
 		t.Fatalf("projected client ID was not resolved: %v", err)
 	}
 	for _, invalid := range []string{
@@ -732,7 +724,7 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
 func TestPolicyServiceMustBeACompleteMutualTLSCallerAsActions(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.ActionsURI, peertls.MCPEdgeURI, func(t *testing.T, block string) (string, error) {
 		c, err := loadTestConfig(t, strings.Replace(requiredFile, requiredPolicyService, block, 1))
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }
 

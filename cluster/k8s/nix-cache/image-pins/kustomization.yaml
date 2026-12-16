@@ -1,5 +1,5 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
-  - name: git.allegedly.works/ducktape-ci/attic-jwt-rotation
-    newTag: devel-20261203095717-c98dd4c # {"$imagepolicy": "flux-system:attic-jwt-rotation:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation
+    newTag: devel-20261216025621-9e6bab8 # {"$imagepolicy": "flux-system:attic-jwt-rotation:tag"}

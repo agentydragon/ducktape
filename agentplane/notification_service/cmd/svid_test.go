@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -30,11 +30,10 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 	ca := peertlstesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	service := start(t, func(c *config) {
-		c.PolicyService = policy.Peer()
-		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
-		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
+		c.settings.PolicyService = policyServiceSettings(policy.Peer())
+		c.settings.Rpc = spiffeListener("0.0.0.0:8080", serving)
 	})
-	subscriptions := subscriptionstore.New(service.db, transaction.New(service.db), defaultConfig().Quotas)
+	subscriptions := subscriptionstore.New(service.db, transaction.New(service.db), config{settings: &notificationconfig.Settings{}}.quotas())
 	owner := subscriptionstore.Owner{Identity: model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}}
 	if _, err := subscriptions.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 		SessionID: "svid-session", IdempotencyKey: "svid", LifetimeDays: 7,
@@ -81,9 +80,8 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 	service := start(t, func(c *config) {
-		c.RPC.TLS = &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}
-		c.RPC.Auth = append(c.RPC.Auth, &listener.SPIFFEAuth{CAFile: serving.CAFile})
-		c.OperatorReaderServices = []string{peertls.AppURI}
+		c.settings.Rpc = spiffeListener("0.0.0.0:8080", serving)
+		c.settings.OperatorReaderServices = []string{peertls.AppURI}
 	})
 	_, err := service.notifications.ListSubscriptions(metadata.AppendToOutgoingContext(asCaller(t, ""), "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{})
 	if status.Code(err) != codes.Unauthenticated {

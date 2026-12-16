@@ -8,11 +8,13 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
+import protovalidate
 import pytest
 import pytest_bazel
 import yaml
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
+from google.protobuf import json_format
 from more_itertools import one
 
 from agentplane.env.runtime.harness import Harness
@@ -24,7 +26,7 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
-from agentplane.sampler.settings import ChatSamplingConfig
+from agentplane.sampler import config_pb2
 from cluster.cdk8s.agentplane import (
     central_sampler,
     central_sampler_workload,
@@ -208,12 +210,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority
     assert app_config["policy_service_tls"]["server_uri"] == POLICY_CONTROLLER_URI
     search = app_config["frontend_config"]["langfuse_search"]
-    assert search["sandbox_namespace_metadata_key"] == (
-        "attributes.litellm.metadata.spend_logs_metadata.agentplane.namespace"
-    )
-    assert search["sandbox_service_account_metadata_key"] == (
-        "attributes.litellm.metadata.spend_logs_metadata.agentplane.service_account"
-    )
     assert (
         search["sandbox_identity_metadata_key"] == "attributes.litellm.metadata.spend_logs_metadata.agentplane.identity"
     )
@@ -310,9 +306,9 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
     assert config["provider_read_buffer_bytes"] == 8192
 
 
-@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("keep", [True, False, None])
 @pytest.mark.parametrize("retention", ["none", "7d", "indefinite"])
-def test_provider_http_body_retention(scratch_chart: Chart, keep: bool, retention: str) -> None:
+def test_provider_http_body_retention(scratch_chart: Chart, keep: bool | None, retention: str) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
     env = replace(
@@ -327,10 +323,19 @@ def test_provider_http_body_retention(scratch_chart: Chart, keep: bool, retentio
     )
     maps = {obj.name: obj.data for obj in scratch_chart.node.find_all() if isinstance(obj, ConfigMap)}
     config = json.loads(maps["central-sampler-settings"]["settings.json"])
-    assert config["keep_http_bodies_after_export"] is keep
-    assert config.get("omit_http_body_capture", False) is (not keep and retention == "none")
+    # Unset renders no key; config.proto's default reads it as keeping bodies.
+    assert config.get("keep_http_bodies_after_export") is keep
+    assert json_format.ParseDict(config, config_pb2.Settings()).keep_http_bodies_after_export is (keep is not False)
+    assert config.get("omit_http_body_capture", False) is (keep is False and retention == "none")
     history = yaml.safe_load(maps["history-service-config"]["config.yaml"])
     assert history["ingress"]["http_body_retention"] == retention
+
+
+@pytest.mark.parametrize("keep", [None, True])
+def test_omitting_capture_requires_an_explicit_release(keep: bool | None) -> None:
+    settings = config_pb2.Settings(omit_http_body_capture=True, keep_http_bodies_after_export=keep)
+    rules = {violation.proto.rule_id for violation in protovalidate.collect_violations(settings)}
+    assert "settings.omit_http_body_capture" in rules
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
@@ -350,11 +355,11 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
     options = {option.model: option for option in app.models.models}
     for name, preset in app.thread_presets.items():
         assert preset.model in harnesses[preset.harness], name
-        if preset.reasoning_effort is not None:
+        if preset.HasField("reasoning_effort"):
             assert preset.reasoning_effort in options[preset.model].reasoning_efforts, name
     for option in app.models.models:
         if option.model in sampler:
-            assert set(option.reasoning_efforts) <= sampler[option.model].reasoning_efforts
+            assert set(option.reasoning_efforts) <= set(sampler[option.model].reasoning_efforts)
 
 
 def test_qwen4_chat_picker_and_context() -> None:
@@ -370,10 +375,10 @@ def test_qwen4_chat_picker_and_context() -> None:
     model = staging.ENV.central_sampler.models[name]
     assert model.response_header_timeout_seconds == 900
     assert model.auto_compact_tokens == 1_048_576 - 65_536
-    assert model.chat_sampling == ChatSamplingConfig(top_p=0.95, top_k=20)
+    assert model.chat_sampling == config_pb2.ChatSampling(top_p=0.95, top_k=20)
     assert route.model.limits == QWEN4_35B_A3B.model.limits
     assert (route.timeout, route.stream_timeout) == (900, 900)
-    assert model.chat_compaction is not None
+    assert model.HasField("chat_compaction")
     assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (8_192, 16_000)
     assert "medium" not in model.reasoning_efforts
     haku = next(preset for preset in staging.ENV.app.config.thread_presets.values() if preset.title == "Haku")
@@ -392,15 +397,15 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
         model = models[chat_completions_id(route, STAGING_APP_MODELS.central_sampler)]
         assert (model.api, model.provider_model, model.connection) == ("chat_completions", route.id, "llm-ingress")
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES):
-            assert model.chat_sampling == ChatSamplingConfig(top_p=0.95, top_k=20)
+            assert model.chat_sampling == config_pb2.ChatSampling(top_p=0.95, top_k=20)
         else:
-            assert model.chat_sampling is None
+            assert not model.HasField("chat_sampling")
     qwen_chat_ids = {
         chat_completions_id(route, STAGING_APP_MODELS.central_sampler)
         for route in STAGING_APP_MODELS.central_sampler_chat
         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
     }
-    assert {model_id for model_id, model in models.items() if model.chat_sampling is not None} == qwen_chat_ids
+    assert {model_id for model_id, model in models.items() if model.HasField("chat_sampling")} == qwen_chat_ids
     for route in STAGING_APP_MODELS.central_sampler:
         model = models[route.id]
         if route.upstream.provider == Provider.ANTHROPIC_API:
@@ -414,17 +419,17 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert model.auto_compact_tokens == limits.max_input_tokens * 9 // 10
         else:
             assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "llm-ingress")
-            assert model.responses is not None
+            assert model.HasField("responses")
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
                 assert model.auto_compact_tokens == 829_800
-                assert model.reasoning_efforts == {"", *route.reasoning_efforts}
+                assert set(model.reasoning_efforts) == {"", *route.reasoning_efforts}
             else:
                 assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
-                assert model.auto_compact_tokens is None
+                assert not model.HasField("auto_compact_tokens")
     assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
         OPENAI_API_ROUTES
     )

@@ -18,7 +18,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa, VpaProfile
@@ -173,7 +173,7 @@ def _deployment(chart: Chart) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=SERVICE.pods.selector),
                 spec=k8s.PodSpec(
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     service_account_name=NAME,
                     # The token store writes OAuth token Secrets through load_incluster_config()
                     # (airlock/oauth/k8s_client.py).
@@ -184,7 +184,7 @@ def _deployment(chart: Chart) -> None:
                     containers=[
                         k8s.Container(
                             name=NAME,
-                            image=f"git.allegedly.works/ducktape-ci/airlock:{_PLACEHOLDER_TAG}",
+                            image=f"{image_automation.GITLAB_REGISTRY}/airlock:{_PLACEHOLDER_TAG}",
                             image_pull_policy="Always",
                             ports=[SERVICE.k8s_container_port()],
                             env=[
@@ -251,7 +251,6 @@ def _mirror(chart: Chart, name: str, namespaces: list[str]) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAME)
     namespaces.namespace(
         chart,
         "namespace",

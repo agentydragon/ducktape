@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function greatest(values, compare = ascending) {
+        STMT_LIST;
+        if (EXPR) ANYTHING;
+        else for (const value of values) (EXPR ? compare(value, EXPR) > 0 : EXPR) && EXPR;
+        STMT_LIST;
+      }
+    bindings: [greatest]

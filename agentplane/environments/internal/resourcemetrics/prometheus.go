@@ -13,23 +13,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
-type Config struct {
-	URL                   string `mapstructure:"url"`
-	RequestTimeoutSeconds int    `mapstructure:"request_timeout_seconds"`
-	MaxSampleAgeSeconds   int    `mapstructure:"max_sample_age_seconds"`
-}
-
-func (c Config) Validate() error {
-	u, err := url.Parse(c.URL)
+// ValidateURL requires an absolute HTTP(S) base URL. config.proto bounds the other `resource_metrics` fields.
+func ValidateURL(raw string) error {
+	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") ||
 		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("url must be an absolute HTTP(S) Prometheus base URL without credentials, query or fragment")
-	}
-	if c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > 30 ||
-		c.MaxSampleAgeSeconds < 1 || c.MaxSampleAgeSeconds > 300 {
-		return errors.New("request_timeout_seconds must be 1..30 and max_sample_age_seconds must be 1..300")
 	}
 	return nil
 }
@@ -40,12 +34,12 @@ type Client struct {
 	maxAge   time.Duration
 }
 
-func New(c Config) *Client {
+func New(settings *environmentsconfig.ResourceMetrics) *Client {
 	return &Client{
-		queryURL: strings.TrimRight(c.URL, "/") + "/api/v1/query",
-		maxAge:   time.Duration(c.MaxSampleAgeSeconds) * time.Second,
+		queryURL: strings.TrimRight(settings.GetUrl(), "/") + "/api/v1/query",
+		maxAge:   protosettings.Duration(settings.GetMaxSampleAge(), settings.GetMaxSampleAgeSeconds(), time.Second),
 		client: &http.Client{
-			Timeout:       time.Duration(c.RequestTimeoutSeconds) * time.Second,
+			Timeout:       protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutSeconds(), time.Second),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}

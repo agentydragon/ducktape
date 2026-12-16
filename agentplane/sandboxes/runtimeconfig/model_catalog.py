@@ -2,15 +2,10 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentplane.env.runtime.harness import Harness
-
-
-class Provenance(StrEnum):
-    DEPLOYMENT_CONFIG = "DEPLOYMENT_CONFIG"
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 
 
 class ModelOption(BaseModel):
@@ -26,6 +21,14 @@ class ModelOption(BaseModel):
     default_reasoning_effort: str | None = Field(
         default=None, description="The initial reasoning effort selected for a new thread, when supported."
     )
+
+    def config(self) -> catalog_pb2.ModelOption:
+        return catalog_pb2.ModelOption(
+            model=self.model,
+            display_name=self.display_name,
+            reasoning_efforts=self.reasoning_efforts,
+            default_reasoning_effort=self.default_reasoning_effort,
+        )
 
 
 class ModelCatalog(BaseModel):
@@ -58,25 +61,11 @@ class ModelCatalog(BaseModel):
                 raise ValueError(f"{harness} references models outside ModelCatalog.models: {unknown}")
         return self
 
-
-class TemplateRuntimeConfig(BaseModel):
-    """Facts tied to one template actually rendered by deployment config."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    workspace_root: str | None = None
-    workspace_provenance: Provenance | None = None
-    workspace_root_enforced: bool = False
-    creates_missing_cwd: bool = False
-
-
-class Catalog(BaseModel):
-    """Runtime offers plus the templates to which deployment guidance applies."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    models: ModelCatalog
-    templates: dict[str, TemplateRuntimeConfig]
+    def config(self) -> catalog_pb2.ModelCatalog:
+        message = catalog_pb2.ModelCatalog(models=[option.config() for option in self.models])
+        for harness, models in self.harnesses.items():
+            message.harnesses[harness].extend(models)
+        return message
 
 
 WORKSPACE_ROOT = "/state/workspaces"

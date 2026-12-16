@@ -9,6 +9,35 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- The linked machine trace immediately before job draining. Only normal
+completion and a throw supply a state from which to read a live cell. -/
+abbrev StartupTrace {p w d} (link : CheckedLink p w d) (fuel : Nat)
+    (paused : State w) (error : Option Val) : Prop :=
+  (machineTrace fuel 0 (unitsOf link.linked) link.ready).thenRun (pure ()) =
+    MachineCheckpoint.ending error paused paused
+
+/-- Transfer a checked machine checkpoint and its live entry bindings.
+Normal startup continues with the FIFO drain; a throw retains the same
+value, writes and pending queue without running another job. -/
+theorem StartupTrace.transfer {ps p q allow w d fuel paused error}
+    (checked : Checked ps p q allow) (source : CheckedLink p w d) (target : CheckedLink q w d)
+    (same : beforeJobs w d fuel p = beforeJobs w d fuel q)
+    (trace : StartupTrace source fuel paused error) :
+    StartupTrace target fuel paused error ∧
+    Machine.runProgram true w d fuel q =
+      (match (generalizing := false) error with
+       | none => Machine.drainJobs fuel fuel paused
+       | some e => .throw e paused) ∧
+    ∀ cells, LinkedBehavior.exports w p = some cells → ∀ name addr, (name, addr) ∈ cells →
+      ∃ published, LinkedBehavior.exports w q = some published ∧ (name, addr) ∈ published := by
+  unfold StartupTrace at *
+  rw [machineTrace_beforeJobs source, same] at trace
+  refine ⟨(machineTrace_beforeJobs target fuel).trans trace, MachineCheckpoint.production trace, ?_⟩
+  obtain ⟨left, right, first, last, perm⟩ := checked.exports w
+  intro cells resolved name addr member
+  obtain rfl := Option.some.inj (resolved.symm.trans first)
+  exact ⟨right, last, perm.mem_iff.mp member⟩
+
 /-- A live namespace cell read from the exact ending of the machine before
 job draining. The state includes the realm's pending job queue; this
 claim does not execute queued jobs. The link, export address, result and final

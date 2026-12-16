@@ -18,6 +18,7 @@ go_library(
         "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
         "//agentplane/action_service/api/web_push:web_push_service_go_proto",
         "//agentplane/app:app_service_go_proto",
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/auth/session",
         "//agentplane/app/internal/electricproxy",
@@ -46,6 +47,7 @@ go_library(
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
+        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
         "//agentplane/observability",
         "//agentplane/policy/v1:policy_service_go_proto",
@@ -68,6 +70,7 @@ go_test(
     srcs = ["server_test.go"],
     embed = [":server"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi/sessions",
         "//agentplane/app/internal/httpapi/streams",
         "//agentplane/app/internal/settings",
@@ -77,6 +80,7 @@ go_test(
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -97,6 +101,7 @@ go_test(
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/api/contracts:operator_action_service_go_proto",
         "//agentplane/action_service/api/web_push:web_push_service_go_proto",
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi/streams",
         "//agentplane/app/internal/settings",
         "//agentplane/app/internal/upstream",
@@ -104,6 +109,7 @@ go_test(
         "//agentplane/grpc/facade",
         "//agentplane/mcp_edge/api/connection:connection_service_go_proto",
         "//agentplane/net/peertls",
+        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/notification_service/api/notifications:notifications_go_proto",
         "//agentplane/proto:identity_go_proto",
@@ -129,6 +135,7 @@ go_test(
     ],
     embed = [":server"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi/streams",
         "//agentplane/app/internal/settings",
         "//agentplane/egress/api/admin:egress_admin_go_proto",
@@ -143,6 +150,7 @@ go_test(
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//metadata",
         "@org_golang_google_grpc//status",
+        "@org_golang_google_protobuf//proto",
         "@org_golang_google_protobuf//types/known/emptypb",
     ],
 )
@@ -152,10 +160,13 @@ go_test(
     srcs = ["appconfigapi_test.go"],
     embed = [":server"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/httpapi",
         "//agentplane/app/internal/server/testauth",
         "//agentplane/app/internal/settings",
         "//agentplane/sandboxes/runtimeconfig",
+        "//agentplane/sandboxes/runtimeconfig:catalog_go_proto",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 
@@ -186,10 +197,10 @@ go_test(
     srcs = ["sessionapi_test.go"],
     embed = [":server"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/httpapi/sessions",
         "//agentplane/app/internal/server/testauth",
-        "//agentplane/app/internal/settings",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/proto:identity_go_proto",

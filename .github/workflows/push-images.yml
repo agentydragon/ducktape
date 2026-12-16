@@ -78,15 +78,10 @@ jobs:
             -u "$FORGEJO_IMAGES_USERNAME" \
             -p "$FORGEJO_IMAGES_PASSWORD"
 
-      - name: Authenticate to GitLab registry
-        env:
-          GITLAB_IMAGES_USERNAME: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          GITLAB_IMAGES_PASSWORD: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          printf '%s\n' "$GITLAB_IMAGES_PASSWORD" |
-            crane auth login registry-gitlab.allegedly.works -u "$GITLAB_IMAGES_USERNAME" --password-stdin
+      - uses: ./.github/actions/gitlab-registry-login
+        with:
+          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 
       - name: Plan pushes
         id: plan
@@ -107,7 +102,7 @@ jobs:
   push:
     needs: [plan]
     if: needs.plan.outputs.count > 0
-    name: Push ${{ matrix.image_name }}
+    name: Push ${{ matrix.image_name }} to ${{ matrix.registry }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix || '{"include":[]}') }}

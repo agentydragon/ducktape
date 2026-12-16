@@ -2,6 +2,9 @@ module
 
 public import Operations.DisplayDerived
 public import Operations.GraphTrace
+public import Operations.MachineSites
+public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.MachineExternalCall
 public import Lean.Data.Json
 
 @[expose] public section
@@ -197,8 +200,8 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
       .throw err (final display) := by
     have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
         v.propagating.handle e.checked.fn := v.route
-    have stopped := v.propagating.conversationAfter display (n + 1) (e.derived.thrown v.propagating display)
-      rfl (e.derived.early v.propagating display n)
+    have stopped := (v.evidence.derived.atRegistration v.propagating display n).trans
+      (v.evidence.derived.conversation v.propagating display n)
     rw [e.site.start, v.propagating.atCall display route (n + 1), M.bind_apply, stopped]
     simp only [↓reduceIte, v.expected]
     rfl
@@ -209,17 +212,148 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
     e.derived.active e.checked.live spec.first
   exact ⟨live, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
 
+section
+open CoreJS.Machine DisplayWriter
+variable {w : World}
+
+/-- A checked prefix contains only hoisted declarations and Boolean lexical
+initializers. Each statement gets the same budget, regardless of prefix length. -/
+private theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
+    Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
+  induction us generalizing s with
+  | nil => cases checked; rfl
+  | cons u rest ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at checked
+    split at checked
+    · exact ih checked
+    · split at checked
+      · rename_i cell found
+        have decl (x : Name) (b : Bool) :
+            (Machine.execStmt true (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
+              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
+          SharedPrefix.finish env .let_ x (.bool b) n
+        rw [Machine.runUnits]
+        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
+        exact ih checked
+      · contradiction
+    · contradiction
+
+/-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
+resolve the global, then read the argument in the resulting state. Only a
+normal return is discarded. -/
+private theorem registrationStmt {s t u : State w} {env : Env} {host arg : Name} {fn value : Val}
+    (lookup : readObservedRef (.binding host) s = .ok fn t)
+    (read : readVar env arg t = .ok value u) (n : Nat) :
+    Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
+      (Machine.call true (n + 3) fn .undef [value] >>= fun _ => pure .normal) u := by
+  let frames := [Frame.exprStmt]
+  change ((Next.over (.callCallee env [.var arg] :: frames) <$>
+    guarded (do give (.val (← readObservedRef (.binding host))))) >>=
+    Machine.run true (n + 10) >>= Ret.flow?) s = _
+  simp only [M.bind_apply, MachineSites.read_ok lookup]
+  change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
+    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
+  simp only [M.bind_apply, MachineSites.read_ok read]
+  let m := Machine.call true (W := w) (n + 3) fn .undef [value]
+  change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
+    Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases m u <;> rfl
+
+variable {first propagate : Bool} {e : Evidence state}
+
+/-- Spend twelve ticks reaching dispatch and one entering the conversation.
+One more reaches the callback with the delivery bound. -/
+def startupFuel (n : Nat) := deliveryFuel n + 14
+
+private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagate)
+    (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
+    (n : Nat) :
+    let r := e.site
+    Machine.execStmt true (startupFuel n) r.env (.expr (.call (.prim (.globalRef r.host) []) [.var r.arg]))
+        {linkState w d e.checked.ready with region := r.id + 1} =
+      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        >>= fun _ => pure .normal) (r.entered w d h.registered) := by
+  intro r
+  let t := r.atHost w d h.registered
+  have saved : t.cellAt e.checked.fnCell = some ⟨some (.obj e.checked.fn), e.checked.mutable⟩ :=
+    e.checked.saved
+  have read : readVar r.env r.arg t = .ok (.obj e.checked.fn) t := by
+    simp only [readVar, r.target, M.bind_apply, getState, saved]
+    rfl
+  have hand : toW (.obj e.checked.fn) t = .ok (.handle 0) (r.entered w d h.registered) := by
+    have fresh : t.world.handed = #[] := e.checked.fresh
+    change toW (.obj e.checked.fn) (r.atHost w d h.registered) = _
+    unfold t at fresh
+    simp [toW, fresh, Registration.entered]
+    rfl
+  refine (registrationStmt (h.lookupHost d) read (n + 26)).trans ?_
+  have dispatched : Machine.call true (n + 29) (.host h.handle) .undef [.obj e.checked.fn] t =
+      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        (r.entered w d h.registered) := by
+    rw [ExternalCall.machine route]
+    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+    erw [M.bind_apply, hand]
+    rfl
+  simp only [M.bind_apply, dispatched]
+
+/-- After a caught reply the last lexical declaration copies the live
+cell. A propagated exception skips both that declaration and the checkpoint. -/
+theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
+    (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
+    (n : Nat) :
+    let returned := RetainedCallback.withHostState (e.derived.thrown h d) h.returned
+    Machine.runProgram true w d (startupFuel n) state.installed =
+      if propagate then .throw (.error .reference (diagnostic e.late)) returned
+      else .ok () {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
+  intro returned
+  have pre := prefixRun e.checked.startup w d (n + 36)
+  unfold through at pre
+  let start := linkState w d e.checked.ready
+  let rest := (e.site.id, CoreJS.Stmt.expr (.call (.prim (.globalRef e.site.host) []) [.var e.site.arg]),
+    e.site.env) :: e.site.rest
+  have cut : Machine.runProgram true w d (startupFuel n) state.installed =
+      (Machine.runUnits true (startupFuel n) rest >>= fun _ =>
+        drainJobs (startupFuel n) (startupFuel n)) start := by
+    simp only [Machine.runProgram, M.bind_apply, link_from_probe e.checked.link w d]
+    rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix,
+      MachineExchange.append]
+    simp only [M.bind_apply]
+    erw [pre]
+  rw [cut]
+  unfold rest start
+  rw [Machine.runUnits]
+  simp only [CoreJS.inRegion, M.bind_apply, modifyState, atHostCall h d route n, e.derived.conversation h d n]
+  cases propagate
+  · let u := {returned with region := e.snapshot.id + 1}
+    have live : u.cellAt e.checked.cell = some ⟨some (.bool first), true⟩ :=
+      (e.derived.retained h d).1
+    have read : readVar e.snapshot.env e.snapshot.source u = .ok (.bool first) u := by
+      simp only [readVar, e.snapshot.fromLive, M.bind_apply, getState, live]
+      rfl
+    rw [e.snapshot.rest, Machine.runUnits]
+    simp only [Bool.false_eq_true, ↓reduceIte, CoreJS.inRegion, modifyState, M.bind_apply, pure]
+    erw [SharedPrefix.aliasInitializer read .let_ e.snapshot.localName (n + 33)]
+    simp only [initVar, e.snapshot.intoLate, M.bind_apply]
+    rfl
+  · rfl
+
+end
+
 /-- Both policies are validated against the same program. A validated
 propagating host witnesses a throw, never a normal startup certificate. -/
 structure CheckedHost (program : Program) where
   config : Config
   consumed : ∀ n, ∃ final : State (world config.spec config.propagate),
     if config.propagate then
-      runProgram (world config.spec config.propagate) [] (n + 8 + 2) program =
+      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program =
         .throw (.error .reference (DisplayWriter.diagnostic config.spec.late)) final ∧
       final.world.state = Phase.propagated
     else
-      runProgram (world config.spec config.propagate) [] (n + 8 + 2) program = .ok () final ∧
+      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program = .ok () final ∧
       final.world.state = Phase.completed
 
 def Validated.host (config : Config) (v : Validated state config.spec) : CheckedHost state.installed :=
@@ -227,8 +361,12 @@ def Validated.host (config : Config) (v : Validated state config.spec) : Checked
     intro n
     obtain ⟨spec, flag⟩ := config
     cases flag
-    · exact ⟨_, (v.completed n).1, (v.completed n).2.2.1⟩
-    · exact ⟨_, (v.uncaught n).1, rfl⟩⟩
+    · exact ⟨_, machineStartup v.delivery [] v.route n, rfl⟩
+    · have route : hostFallback (v.evidence.site.atHost (world spec true) [] v.propagating.registered)
+          v.propagating.handle v.evidence.checked.fn := v.route
+      have run := machineStartup v.propagating [] route n
+      simp only [↓reduceIte, v.expected] at run
+      exact ⟨_, run, rfl⟩⟩
 
 /-- Resolve the configured export, not just the name inferred by the
 graph scan. Before initialization the registered object throws; after
@@ -241,14 +379,14 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
     e.site.host = spec.binding ∧
     e.checked.names.lookup spec.callback = some e.checked.fnCell ∧
     e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
-    (attempt (request (n + 6) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
+    (attempt (request (deliveryFuel n) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
       .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
     readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
     runProgram (world spec) d (n + 8 + 2) state.layout.installed = .ok () s ∧
     fromW (.handle 0) s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.fnCell s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.cell s = .ok (.bool spec.first) s ∧
-    ∃ after, request (n + 6) second s = .ok (.value (.prim (.bool spec.first))) after ∧
+    ∃ after, request (deliveryFuel n) second s = .ok (.value (.prim (.bool spec.first))) after ∧
       readCell e.checked.cell after = .ok (.bool second) after ∧
       after.cellAt e.snapshot.delayed = some ⟨some (.bool spec.first), true⟩ := by
   intro e d s thrown
@@ -277,7 +415,7 @@ def Validated.Run (v : Validated state spec) (p : Program) (d : Display) (n : Na
   let s := e.derived.done v.delivery d
   let startup := runProgram (world spec) d (n + 8 + 2) p
   startup = .ok () s ∧ Ready e.snapshot s spec.first spec.first ∧
-  ∃ final, following startup (n + 6) bits =
+  ∃ final, following startup (deliveryFuel n) bits =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
     Steps e.snapshot spec.first n bits s final ∧
     Ready e.snapshot final spec.first (bits.foldl (fun _ bit => bit) spec.first)
@@ -313,13 +451,13 @@ def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n :
   let s := e.derived.done v.delivery d
   let current := prior.foldl (fun _ bit => bit) spec.first
   runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
-  ∃ before, record (n + 6) e.checked.cell prior s =
+  ∃ before, record (deliveryFuel n) e.checked.cell prior s =
       .ok (prior.map fun bit => (spec.first, bit)) before ∧
     ∃ ready : Ready e.snapshot before spec.first current,
       let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
-      (attempt (issue (n + 6) (.str reason)) >>= toldOf) before =
+      (attempt (issue (deliveryFuel n) (.str reason)) >>= toldOf) before =
         .ok (.threw (.prim (.str reason))) final ∧
-      deliverValues (n + 6) (prior.map Primitive.bool ++ .str reason :: later) s =
+      deliverValues (deliveryFuel n) (prior.map Primitive.bool ++ .str reason :: later) s =
         .throw (.str reason) final ∧
       Ready e.snapshot final spec.first current
 
@@ -343,9 +481,9 @@ theorem Validated.abrupt (v : Validated state spec) (guard : v.evidence.checked.
 last writes and all of their return values agree. -/
 theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)
     {a b : State (world spec)} {observed : List (Bool × Bool)}
-    (source : record (n + 6) v.evidence.checked.cell left
+    (source : record (deliveryFuel n) v.evidence.checked.cell left
       (v.evidence.derived.done v.delivery []) = .ok observed a)
-    (output : record (n + 6) v.evidence.checked.cell right
+    (output : record (deliveryFuel n) v.evidence.checked.cell right
       (v.evidence.derived.done v.delivery [(v.evidence.checked.scalar, v.evidence.checked.printed)]) =
         .ok observed b) : left = right := by
   obtain ⟨_, _, _, _, ls, _⟩ := (v.sequence n left).2.1
@@ -358,7 +496,7 @@ theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right
 theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
     (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
     (run : v.Run p d n (prior ++ [bit])) :
-    ∃ replies final, following (runProgram (world spec) d (n + 8 + 2) p) (n + 6) (prior ++ [bit]) =
+    ∃ replies final, following (runProgram (world spec) d (n + 8 + 2) p) (deliveryFuel n) (prior ++ [bit]) =
         .ok replies final ∧
       readCell v.evidence.checked.cell final = .ok (.bool bit) final := by
   obtain ⟨_, _, final, result, _, ready⟩ := run
@@ -376,9 +514,9 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
     let stopped := fun display => RetainedCallback.withHostState
       (e.derived.thrown v.propagating display) Phase.propagated
     let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    following (runProgram (world spec true) [] (n + 8 + 2) state.installed) (n + 6) bits =
+    following (runProgram (world spec true) [] (n + 8 + 2) state.installed) (deliveryFuel n) bits =
       .throw err (stopped []) ∧
-    following (runProgram (world spec true) d (n + 8 + 2) state.layout.installed) (n + 6) bits =
+    following (runProgram (world spec true) d (n + 8 + 2) state.layout.installed) (deliveryFuel n) bits =
       .throw err (stopped d) ∧
     ∀ display, (stopped display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
       ∀ a b, a ≠ e.checked.cell → e.checked.ready.cellAt a = some b →
@@ -401,9 +539,9 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
   (∃ names, DisplayMove.Published p (world spec) d names ∧
     (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
   runProgram (world spec) d (n + 8 + 2) p = .ok () s ∧
-  ∃ final, deliver (n + 6) bits s =
+  ∃ final, deliver (deliveryFuel n) bits s =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
-    record (n + 6) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
+    record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
     fromW (.handle 0) final = .ok (.obj c.fn) final ∧
     readCell c.fnCell final = .ok (.obj c.fn) final ∧
     readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧

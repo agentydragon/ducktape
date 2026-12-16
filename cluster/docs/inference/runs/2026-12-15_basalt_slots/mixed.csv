@@ -1,0 +1,11 @@
+layout,inventory,read_bytes,requests,subsecond
+2x4,mix0,0,8,4
+2x4,mix1,0,8,4
+2x8,mix0,0,8,4
+2x8,mix1,0,8,4
+1x4,mix0,0,8,0
+1x4,mix1,0,8,0
+2x4-direct,mix0,1274413056,8,4
+2x4-direct,mix1,502255616,8,5
+2x6,mix0,0,8,4
+2x6,mix1,0,8,4

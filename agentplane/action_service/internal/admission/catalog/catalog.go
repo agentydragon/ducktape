@@ -3,30 +3,25 @@
 package catalog
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
 	"maps"
-	"math"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
-	"gopkg.in/yaml.v3"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // keyPattern is what a group or Action key matches: a stable lowercase identifier.
-var (
-	keyPattern                  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
-	presentationContractPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
-)
+var keyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
 const maxKeyLength = 200
 
@@ -275,163 +270,27 @@ func (c *Catalog) resolve(group, action string, includeHidden bool) (*Group, Act
 	return g, definition, nil
 }
 
-// Settings is the `action_groups` setting, the groups by key, as gopkg.in/yaml.v3 decodes it. Decode it with
-// KnownFields(true), so that a key no field names is refused as the Python service refuses it, then build the
-// Catalog with New.
-type Settings map[string]groupSettings
-
-type groupSettings struct {
-	Title         string                    `yaml:"title"`
-	Description   string                    `yaml:"description"`
-	Executor      *executorSettings         `yaml:"executor"`
-	Available     *bool                     `yaml:"available"`
-	Actions       map[string]actionSettings `yaml:"actions"`
-	DirectTools   []string                  `yaml:"direct_tools"`
-	HiddenActions []string                  `yaml:"hidden_actions"`
-}
-
-// executorSettings is an executor's settings, decoded as the kind its `kind` names.
-type executorSettings struct{ kind executorKind }
-
-// executorKind is one executor kind's settings: an *mcpExecutorSettings, a *podExecutorSettings or an
-// *orchestrationExecutorSettings.
-type executorKind interface {
-	binding() (Binding, error)
-	// unknownKeys are the keys the kind has no field for, `kind` among them. UnmarshalYAML refuses them itself:
-	// Node.Decode, which it decodes the kind with, ignores KnownFields (https://github.com/go-yaml/yaml/issues/460).
-	unknownKeys() map[string]yaml.Node
-}
-
-type mcpExecutorSettings struct {
-	PresentationBindingID string               `yaml:"presentation_binding_id"`
-	PresentationContracts map[string]string    `yaml:"presentation_contracts"`
-	Description           string               `yaml:"description"`
-	Config                map[string]any       `yaml:"config"`
-	Unknown               map[string]yaml.Node `yaml:",inline"`
-}
-
-type podExecutorSettings struct {
-	Description string            `yaml:"description"`
-	Namespace   string            `yaml:"namespace"`
-	Templates   map[string]string `yaml:"templates"`
-	// The limits decode as float64, as an int field would take 60.5 as 60.
-	MaxTimeoutSeconds *float64             `yaml:"max_timeout_seconds"`
-	MaxOutputBytes    *float64             `yaml:"max_output_bytes"`
-	Unknown           map[string]yaml.Node `yaml:",inline"`
-}
-
-type orchestrationExecutorSettings struct {
-	Description string               `yaml:"description"`
-	Namespace   string               `yaml:"namespace"`
-	Presets     map[string]any       `yaml:"presets"`
-	Unknown     map[string]yaml.Node `yaml:",inline"`
-}
-
-type serviceExecutorSettings struct {
-	Kind        string               `yaml:"kind"`
-	Description string               `yaml:"description"`
-	Unknown     map[string]yaml.Node `yaml:",inline"`
-}
-
-func (s *mcpExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
-func (s *podExecutorSettings) unknownKeys() map[string]yaml.Node           { return s.Unknown }
-func (s *orchestrationExecutorSettings) unknownKeys() map[string]yaml.Node { return s.Unknown }
-func (s *serviceExecutorSettings) unknownKeys() map[string]yaml.Node       { return s.Unknown }
-
-// UnmarshalYAML decodes node as the executor kind its `kind` names, refusing a key that kind has no field for. Its
-// errors are yaml.TypeErrors, which the decoder reports with its own.
-func (s *executorSettings) UnmarshalYAML(node *yaml.Node) error {
-	var discriminator struct {
-		Kind string `yaml:"kind"`
-	}
-	if err := node.Decode(&discriminator); err != nil {
-		return err
-	}
-	switch discriminator.Kind {
-	case "mcp":
-		s.kind = &mcpExecutorSettings{}
-	case "pod":
-		s.kind = &podExecutorSettings{}
-	case "orchestration_v1":
-		s.kind = &orchestrationExecutorSettings{}
-	case Environments, SessionDispatcher, History:
-		s.kind = &serviceExecutorSettings{}
-	default:
-		return &yaml.TypeError{Errors: []string{
-			fmt.Sprintf("line %d: executor kind must be mcp, pod, orchestration_v1, environments, session_dispatcher or history", node.Line),
-		}}
-	}
-	if err := node.Decode(s.kind); err != nil {
-		return err
-	}
-	unknown := s.kind.unknownKeys()
-	delete(unknown, "kind")
-	if len(unknown) == 0 {
-		return nil
-	}
-	var problems []string
-	for _, key := range slices.Sorted(maps.Keys(unknown)) {
-		problems = append(problems,
-			fmt.Sprintf("line %d: field %s not found in an executor of kind %s", unknown[key].Line, key, discriminator.Kind))
-	}
-	return &yaml.TypeError{Errors: problems}
-}
-
-type actionSettings struct {
-	Description         *string             `yaml:"description"`
-	InputSchema         map[string]any      `yaml:"input_schema"`
-	Title               *string             `yaml:"title"`
-	Annotations         *annotationSettings `yaml:"annotations"`
-	AllowedProfiles     *[]string           `yaml:"allowed_profiles"`
-	DirectToolProfileID *string             `yaml:"direct_tool_profile_id"`
-}
-
-// annotationSettings are an MCP tool's hints as the Python MCP SDK's model reads them: by the protocol's camel-case
-// name or by the model's own field name, the former first.
-type annotationSettings struct {
-	Title               *string `yaml:"title"`
-	ReadOnlyHint        *bool   `yaml:"readOnlyHint"`
-	ReadOnlyHintName    *bool   `yaml:"read_only_hint"`
-	DestructiveHint     *bool   `yaml:"destructiveHint"`
-	DestructiveHintName *bool   `yaml:"destructive_hint"`
-	IdempotentHint      *bool   `yaml:"idempotentHint"`
-	IdempotentHintName  *bool   `yaml:"idempotent_hint"`
-	OpenWorldHint       *bool   `yaml:"openWorldHint"`
-	OpenWorldHintName   *bool   `yaml:"open_world_hint"`
-	// Ignored takes the keys the model ignores, which KnownFields would refuse.
-	Ignored map[string]any `yaml:",inline"`
-}
-
-// New builds the catalog the settings describe, refusing what the Python service refuses but for a group's `health`,
-// which is the MCP executor's report and not configuration: Settings has no field for it.
+// New builds the catalog the `action_groups` and `execution_profiles` settings describe. protovalidate has checked
+// them against config.proto first; New adds what the schema can't state.
 //
 // Its errors name keys and fields, never a value: an MCP server's configuration can hold a credential.
 // patternBudget bounds each Action input schema's regex matches, as CompileSchema takes it.
-func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Duration) (*Catalog, error) {
+func New(
+	groups map[string]*actionconfig.ActionGroup, profiles map[string]*actionconfig.ExecutionProfile,
+	patternBudget time.Duration,
+) (*Catalog, error) {
 	c := &Catalog{
-		groups: make(map[string]*Group, len(settings)), profiles: make(map[string]executionprofile.Profile, len(profiles)),
+		groups: make(map[string]*Group, len(groups)), profiles: make(map[string]executionprofile.Profile, len(profiles)),
 		changed: make(chan struct{}),
 	}
-	for _, id := range slices.Sorted(maps.Keys(profiles)) {
-		if !IsKey(id) {
-			return nil, fmt.Errorf("execution profile ID %q is not a lowercase identifier of at most %d characters", id, maxKeyLength)
+	for id, profile := range profiles {
+		c.profiles[id] = executionprofile.Profile{
+			ID: id, Mode: executionprofile.Mode(profile.GetMode()), Description: profile.GetDescription(),
 		}
-		profile := profiles[id]
-		if !profile.Mode.Known() {
-			return nil, fmt.Errorf("execution_profiles.%s.mode must be caller_identity or action_service", id)
-		}
-		if err := checkLength("description", profile.Description, 1, 2000); err != nil {
-			return nil, fmt.Errorf("execution_profiles.%s: %w", id, err)
-		}
-		profile.ID = id
-		c.profiles[id] = profile
 	}
 	presentationBindings := make(map[string]string)
-	for _, key := range slices.Sorted(maps.Keys(settings)) {
-		if !IsKey(key) {
-			return nil, fmt.Errorf("group key %q is not a lowercase identifier of at most %d characters", key, maxKeyLength)
-		}
-		group, err := newGroup(key, settings[key], c.profiles, patternBudget)
+	for _, key := range slices.Sorted(maps.Keys(groups)) {
+		group, err := newGroup(key, groups[key], patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("group %s: %w", key, err)
 		}
@@ -446,90 +305,47 @@ func New(settings Settings, profiles ExecutionProfiles, patternBudget time.Durat
 	return c, nil
 }
 
-func newGroup(key string, s groupSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (*Group, error) {
-	if err := checkLength("title", s.Title, 1, 200); err != nil {
-		return nil, err
-	}
-	if err := checkLength("description", s.Description, 1, 2000); err != nil {
-		return nil, err
-	}
-	if s.Executor == nil {
-		return nil, errors.New("executor is required")
-	}
-	executor, err := s.Executor.kind.binding()
+func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Duration) (*Group, error) {
+	executor, err := binding(key, s.GetExecutor())
 	if err != nil {
 		return nil, fmt.Errorf("executor: %w", err)
 	}
-	if binding, ok := executor.(ServiceBinding); ok {
-		expected := map[string]string{"environments": Environments, "sessions": SessionDispatcher, "history": History}[key]
-		if binding.Kind != expected {
-			return nil, fmt.Errorf("executor %q cannot serve group %q", binding.Kind, key)
-		}
-	}
-	// The operator settings page joins a group to its MCP server's linkage by this key.
-	if mcp, ok := s.Executor.kind.(*mcpExecutorSettings); ok {
-		if serverID, set := mcp.Config["server_id"]; set && serverID != nil {
-			if id, ok := serverID.(string); !ok || id != key {
-				return nil, errors.New("executor.config.server_id must be the group's key")
-			}
-		}
-	}
 	g := &Group{
-		Title:                  s.Title,
-		Description:            s.Description,
+		Title:                  s.GetTitle(),
+		Description:            s.GetDescription(),
 		Executor:               executor,
-		Available:              s.Available == nil || *s.Available,
-		Actions:                make(map[string]ActionDefinition, len(s.Actions)),
+		Available:              s.GetAvailable(),
+		Actions:                make(map[string]ActionDefinition, len(s.GetActions())),
 		ActionProfileOverrides: make(map[string][]string),
-		HiddenActions:          make(map[string]struct{}, len(s.HiddenActions)),
+		HiddenActions:          make(map[string]struct{}, len(s.GetHiddenActions())),
 	}
-	for _, name := range slices.Sorted(maps.Keys(s.Actions)) {
-		if !IsKey(name) {
-			return nil, fmt.Errorf("Action key %q is not a lowercase identifier of at most %d characters", name, maxKeyLength)
-		}
-		if s.Actions[name].DirectToolProfileID != nil && !slices.Contains(s.DirectTools, name) {
-			return nil, fmt.Errorf("Action %s sets direct_tool_profile_id but is not in direct_tools", name)
-		}
-		definition, err := newAction(s.Actions[name], profiles, patternBudget)
+	for _, name := range slices.Sorted(maps.Keys(s.GetActions())) {
+		action := s.GetActions()[name]
+		definition, err := newAction(action, patternBudget)
 		if err != nil {
 			return nil, fmt.Errorf("Action %s: %w", name, err)
 		}
 		if definition.AllowedProfiles != nil {
 			g.ActionProfileOverrides[name] = slices.Clone(definition.AllowedProfiles)
 		}
-		if s.Actions[name].Description != nil {
+		if action.Description != nil {
 			if mcp, ok := executor.(MCPBinding); ok {
 				definition = mcp.WithPresentation(name, definition)
 			}
 			g.Actions[name] = definition
 		}
 	}
-	for _, name := range s.HiddenActions {
-		if !IsKey(name) {
-			return nil, errors.New("hidden_actions must be a list of Action keys")
-		}
-		if _, duplicate := g.HiddenActions[name]; duplicate {
-			return nil, fmt.Errorf("hidden_actions lists %q more than once", name)
-		}
+	for _, name := range s.GetHiddenActions() {
 		g.HiddenActions[name] = struct{}{}
 	}
-	if s.DirectTools != nil && len(s.DirectTools) == 0 {
-		return nil, errors.New("direct_tools must name an Action when it is set")
-	}
-	if len(s.DirectTools) > 0 && strings.Contains(key, DirectToolSeparator) {
-		return nil, fmt.Errorf("offers direct tools, so its key must not contain %q: a direct tool's name is split at the first one",
-			DirectToolSeparator)
-	}
-	g.DirectTools = make(map[string]*string, len(s.DirectTools))
-	for _, tool := range s.DirectTools {
-		if !IsKey(tool) {
-			return nil, errors.New("direct_tools must be a list of Action keys")
-		}
-		if _, hidden := g.HiddenActions[tool]; hidden {
-			return nil, fmt.Errorf("direct_tools names hidden Action %s", tool)
-		}
+	g.DirectTools = make(map[string]*string, len(s.GetDirectTools()))
+	for _, tool := range s.GetDirectTools() {
 		// A direct MCP tool has no profile selector and only submits decided-only requests.
-		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], s.Actions[tool].DirectToolProfileID)
+		var pinned *string
+		if action := s.GetActions()[tool]; action != nil {
+			pinned = action.DirectToolProfileId
+		}
+		profileID, err := executionprofile.SelectID(g.ActionProfileOverrides[tool], pinned)
 		if err != nil {
 			return nil, fmt.Errorf("direct_tool_profile_id for %s: %w", tool, err)
 		}
@@ -538,126 +354,61 @@ func newGroup(key string, s groupSettings, profiles map[string]executionprofile.
 	return g, nil
 }
 
-func (s *mcpExecutorSettings) binding() (Binding, error) {
-	if err := checkLength("description", s.Description, 1, 2000); err != nil {
-		return nil, err
-	}
-	config, err := jsonObject(s.Config)
-	if err != nil {
-		return nil, fmt.Errorf("config %w", err)
-	}
-	if (s.PresentationBindingID == "") != (len(s.PresentationContracts) == 0) {
-		return nil, errors.New("presentation_binding_id and presentation_contracts must be set together")
-	}
-	if s.PresentationBindingID != "" && !IsKey(s.PresentationBindingID) {
-		return nil, errors.New("invalid presentation_binding_id")
-	}
-	for name, contract := range s.PresentationContracts {
-		if !IsKey(name) || len(contract) > maxKeyLength || !presentationContractPattern.MatchString(contract) {
-			return nil, errors.New("presentation_contracts must map tool keys to family.operation contract IDs")
+// binding is the executor settings as the Binding of their kind.
+func binding(key string, s *actionconfig.Executor) (Binding, error) {
+	switch kind := s.GetKind(); kind {
+	case "mcp":
+		// The operator settings page joins a group to its MCP server's linkage by this key.
+		if serverID, set := s.GetConfig().GetFields()["server_id"]; set {
+			if _, null := serverID.GetKind().(*structpb.Value_NullValue); !null && serverID.GetStringValue() != key {
+				return nil, errors.New("config.server_id must be the group's key")
+			}
 		}
+		config, err := jsonObject(s.GetConfig())
+		if err != nil {
+			return nil, fmt.Errorf("config %w", err)
+		}
+		return MCPBinding{
+			Description: s.GetDescription(), Config: config,
+			PresentationBindingID: s.GetPresentationBindingId(), PresentationContracts: maps.Clone(s.GetPresentationContracts()),
+		}, nil
+	case "pod":
+		return PodBinding{
+			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
+			MaxTimeoutSeconds: int(s.GetMaxTimeoutSeconds()), MaxOutputBytes: int(s.GetMaxOutputBytes()),
+		}, nil
+	case "orchestration_v1":
+		presets, err := jsonObject(s.GetPresets())
+		if err != nil {
+			return nil, fmt.Errorf("presets %w", err)
+		}
+		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
+	default:
+		return ServiceBinding{Kind: kind, Description: s.GetDescription()}, nil
 	}
-	return MCPBinding{
-		Description: s.Description, Config: config,
-		PresentationBindingID: s.PresentationBindingID, PresentationContracts: maps.Clone(s.PresentationContracts),
-	}, nil
 }
 
-func (s *podExecutorSettings) binding() (Binding, error) {
-	if err := checkLength("description", s.Description, 1, 2000); err != nil {
-		return nil, err
-	}
-	if s.Namespace == "" {
-		return nil, errors.New("namespace is required")
-	}
-	if len(s.Templates) == 0 {
-		return nil, errors.New("templates must describe at least one PodTemplate by name")
-	}
-	timeout, err := limit("max_timeout_seconds", s.MaxTimeoutSeconds, 1800, 1, 3600)
-	if err != nil {
-		return nil, err
-	}
-	output, err := limit("max_output_bytes", s.MaxOutputBytes, 200_000, 0, 1_000_000)
-	if err != nil {
-		return nil, err
-	}
-	return PodBinding{
-		Description:       s.Description,
-		Namespace:         s.Namespace,
-		Templates:         s.Templates,
-		MaxTimeoutSeconds: timeout,
-		MaxOutputBytes:    output,
-	}, nil
-}
-
-func (s *orchestrationExecutorSettings) binding() (Binding, error) {
-	if err := checkLength("description", s.Description, 1, 2000); err != nil {
-		return nil, err
-	}
-	if s.Namespace == "" {
-		return nil, errors.New("namespace is required")
-	}
-	presets, err := jsonObject(s.Presets)
-	if err != nil {
-		return nil, fmt.Errorf("presets %w", err)
-	}
-	return OrchestrationBinding{
-		Description: s.Description, Namespace: s.Namespace, Presets: presets,
-	}, nil
-}
-
-func (s *serviceExecutorSettings) binding() (Binding, error) {
-	if err := checkLength("description", s.Description, 1, 2000); err != nil {
-		return nil, err
-	}
-	return ServiceBinding{Kind: s.Kind, Description: s.Description}, nil
-}
-
-func newAction(s actionSettings, profiles map[string]executionprofile.Profile, patternBudget time.Duration) (ActionDefinition, error) {
+func newAction(s *actionconfig.Action, patternBudget time.Duration) (ActionDefinition, error) {
 	var allowedProfiles []string
-	if s.AllowedProfiles != nil {
-		if len(*s.AllowedProfiles) == 0 {
-			return ActionDefinition{}, errors.New("allowed_profiles must name at least one execution profile when set")
-		}
-		allowedProfiles = slices.Clone(*s.AllowedProfiles)
-		slices.Sort(allowedProfiles)
-		for i, id := range allowedProfiles {
-			if !IsKey(id) {
-				return ActionDefinition{}, fmt.Errorf("allowed_profiles contains invalid profile ID %q", id)
-			}
-			if i > 0 && allowedProfiles[i-1] == id {
-				return ActionDefinition{}, fmt.Errorf("allowed_profiles lists %q more than once", id)
-			}
-			if _, configured := profiles[id]; !configured {
-				return ActionDefinition{}, fmt.Errorf("allowed_profiles names unconfigured profile %q", id)
-			}
-		}
+	if len(s.GetAllowedProfiles()) > 0 {
+		allowedProfiles = slices.Sorted(slices.Values(s.GetAllowedProfiles()))
 	}
 	if s.Description == nil {
-		if s.InputSchema != nil || s.Title != nil || s.Annotations != nil || len(allowedProfiles) == 0 {
-			return ActionDefinition{}, errors.New("description is required except for an allowed_profiles-only Action override")
-		}
 		return ActionDefinition{AllowedProfiles: allowedProfiles}, nil
 	}
-	if err := checkLength("description", *s.Description, 1, 20_000); err != nil {
-		return ActionDefinition{}, err
-	}
-	schema, err := jsonObject(s.InputSchema)
+	schema, err := jsonObject(s.GetInputSchema())
 	if err != nil {
 		return ActionDefinition{}, fmt.Errorf("input_schema %w", err)
 	}
 	validation, compiled := inspectSchema(schema, patternBudget)
 	action := ActionDefinition{
-		Description: *s.Description, InputSchema: schema, Title: s.Title, InputSchemaValidation: validation,
+		Description: s.GetDescription(), InputSchema: schema, Title: s.Title, InputSchemaValidation: validation,
 		Arguments: compiled, AllowedProfiles: allowedProfiles,
 	}
-	if a := s.Annotations; a != nil {
+	if a := s.GetAnnotations(); a != nil {
 		action.Annotations = &ToolAnnotations{
-			Title:           a.Title,
-			ReadOnlyHint:    cmp.Or(a.ReadOnlyHint, a.ReadOnlyHintName),
-			DestructiveHint: cmp.Or(a.DestructiveHint, a.DestructiveHintName),
-			IdempotentHint:  cmp.Or(a.IdempotentHint, a.IdempotentHintName),
-			OpenWorldHint:   cmp.Or(a.OpenWorldHint, a.OpenWorldHintName),
+			Title: a.Title, ReadOnlyHint: a.ReadOnlyHint, DestructiveHint: a.DestructiveHint,
+			IdempotentHint: a.IdempotentHint, OpenWorldHint: a.OpenWorldHint,
 		}
 	}
 	return action, nil
@@ -686,28 +437,17 @@ func ApplyActionProfileOverrides(group *Group, actions map[string]ActionDefiniti
 	return result, nil
 }
 
-// jsonObject is a decoded YAML mapping as JSON; an empty object when it is absent.
-func jsonObject(value map[string]any) (json.RawMessage, error) {
+// jsonObject is a settings object as JSON; an empty object when it is absent.
+func jsonObject(value *structpb.Struct) (json.RawMessage, error) {
 	if value == nil {
 		return json.RawMessage(`{}`), nil
 	}
-	document, err := json.Marshal(value)
+	document, err := value.MarshalJSON()
 	if err != nil {
-		// Such as a cycle or a value with no JSON representation.
+		// Such as a NaN, which has no JSON representation.
 		return nil, errors.New("must be a JSON object")
 	}
 	return document, nil
-}
-
-// limit is value as a whole number from minimum to maximum, or fallback when it is absent.
-func limit(name string, value *float64, fallback, minimum, maximum int) (int, error) {
-	if value == nil {
-		return fallback, nil
-	}
-	if *value != math.Trunc(*value) || *value < float64(minimum) || *value > float64(maximum) {
-		return 0, fmt.Errorf("%s must be a whole number from %d to %d", name, minimum, maximum)
-	}
-	return int(*value), nil
 }
 
 func checkLength(name, value string, minimum, maximum int) error {

@@ -12,7 +12,7 @@ from typing import Self
 
 import grpc
 
-from agentplane.env.config import Endpoint, EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.gateway import Gateway, bind_incarnation
@@ -51,8 +51,8 @@ class RunningRunner:
         gateway: Gateway,
         *,
         history: HistoryServiceClient,
-        ingress_endpoint: Endpoint,
-        control_endpoint: EnvironmentRuntimeControl | None = None,
+        ingress_endpoint: config_pb2.Endpoint,
+        control_endpoint: config_pb2.EnvironmentRuntimeControl | None = None,
         observe_control: bool = True,
         controller_credentials: grpc.ChannelCredentials | None = None,
         incarnation_uid: str = "test-incarnation",
@@ -153,7 +153,10 @@ class RunningRunner:
             await self.gateway.control.disconnect()
 
     async def restart(
-        self, *, control_endpoint: EnvironmentRuntimeControl | None = None, ingress_endpoint: Endpoint | None = None
+        self,
+        *,
+        control_endpoint: config_pb2.EnvironmentRuntimeControl | None = None,
+        ingress_endpoint: config_pb2.Endpoint | None = None,
     ) -> None:
         await self.stop()
         if control_endpoint is not None:

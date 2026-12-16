@@ -7,7 +7,6 @@ resources:
   - deletingpolicy-finished-pods.yaml
   - deployment.yaml
   - evaluator-credentials.sops.yaml
-  - forgejo-images-creds-eso.yaml
   - httproute.yaml
   - llm-proxy-deployment.yaml
   - llm-proxy-service.yaml

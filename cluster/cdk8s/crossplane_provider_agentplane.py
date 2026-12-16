@@ -28,20 +28,23 @@ from cluster.cdk8s.agentplane import environment_service, policy_controller, wor
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
-from cluster.providers.agentplane.settings import EnvironmentServicePeer, Settings
+from cluster.providers.agentplane.internal.policyservice import config_pb2
 
 NAME = "crossplane-provider-agentplane"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 PROVIDER_NAME = "crossplane-provider-agentplane"
 # The image tag comes from the Component in PINS_DIR.
-_PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset"
+_PACKAGE = f"{image_automation.GITLAB_REGISTRY}/crossplane-provider-agentplane:unset"
 _SERVICE_ACCOUNT = "crossplane-provider-agentplane"
 _SETTINGS_PATH = "/etc/crossplane-provider-agentplane/settings.yaml"
+# The provider's only bootstrap environment variable (`policyservice.ConfigFileEnv`).
+_CONFIG_FILE_ENV = "CROSSPLANE_PROVIDER_AGENTPLANE_CONFIG_FILE"
 _SVID_SECRET = "crossplane-provider-agentplane-workload-tls"
 
 # Crossplane labels a package's runtime Pods with the Provider's name.
@@ -59,15 +62,17 @@ def chart(app: App) -> Chart:
         secret_name=_SVID_SECRET,
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
-    settings = Settings(
+    settings = config_pb2.Settings(
         standing_workload_registrations=True,
         policy_service=PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
-        ),
-        environment_service=EnvironmentServicePeer(
+        ).config(),
+        environment_service=config_pb2.EnvironmentServicePeer(
             target=environment_service.environments_service(STAGING_NAMESPACE).authority,
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
+            tls=workload_tls.service_client_tls(
+                SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI
+            ).config(),
         ),
     )
     settings_file = SettingsFile(
@@ -107,7 +112,7 @@ def chart(app: App) -> Chart:
         },
         env=[
             DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
-                name=Settings.config_file_env, value=_SETTINGS_PATH
+                name=_CONFIG_FILE_ENV, value=_SETTINGS_PATH
             )
         ],
     )
@@ -116,7 +121,7 @@ def chart(app: App) -> Chart:
         "provider",
         metadata=ApiObjectMetadata(name=PROVIDER_NAME),
         package=_PACKAGE,
-        package_pull_secrets=crossplane.FORGEJO_PULL_SECRETS,
+        package_pull_secrets=crossplane.GITLAB_PULL_SECRETS,
         runtime_config=runtime,
     )
     return chart

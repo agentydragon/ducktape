@@ -47,10 +47,10 @@ func openDatabase(ctx context.Context, databaseURL string) (*sql.DB, error) {
 }
 
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
-	rpcTLSListener, err := net.Listen("tcp", c.RPCTLS.Listen)
+	rpcTLSListener, err := net.Listen("tcp", c.settings.GetRpcTls().GetListen())
 	if err != nil {
 		return fmt.Errorf("TLS gRPC listener: %w", err)
 	}
@@ -66,12 +66,12 @@ func run(ctx context.Context, c config) error {
 // serve answers mTLS gRPC on rpcTLSListener and HTTP (the facade, /mcp, OAuth, health and metrics) on httpListener
 // until ctx ends or a listener fails.
 func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Listener) error {
-	db, err := openDatabase(ctx, c.DatabaseURL)
+	db, err := openDatabase(ctx, c.databaseURL)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, connections.UpdatesChannel)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, connections.UpdatesChannel)
 	if err != nil {
 		return fmt.Errorf("MCP edge PostgreSQL listener unavailable: %w", err)
 	}
@@ -81,7 +81,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 		return err
 	}
 	defer stopIdentities()
-	operators, err := operator.NewVerifier(c.OperatorOIDC)
+	operators, err := operator.NewVerifier(operator.SettingsFromConfig(c.settings.GetOperatorOidc()))
 	if err != nil {
 		return err
 	}
@@ -92,12 +92,12 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	}
 	defer stopClaims()
 	connectionStore := connections.NewStore(db, identities, identities, claimer)
-	if c.IdentityClaims.enabled() {
+	if c.identityClaimsEnabled() {
 		syncing, stopSync := context.WithCancel(ctx)
 		synced := make(chan struct{})
 		go func() {
 			defer close(synced)
-			connectionStore.RunClaimSync(syncing, secondsDuration(c.IdentityClaims.SyncPeriodSeconds))
+			connectionStore.RunClaimSync(syncing, c.claimSyncPeriod())
 		}()
 		defer func() { stopSync(); <-synced }()
 	}
@@ -108,8 +108,8 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	}
 	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
 	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})
-	tlsGate := admission.NewGateWithOperatorServices(operators, c.OperatorServices)
-	credentials, err := c.RPCTLS.Credentials(peertls.MCPEdgeURI)
+	tlsGate := admission.NewGateWithOperatorServices(operators, c.settings.GetOperatorServices())
+	credentials, err := peertls.ServerTLSListenerFromConfig(c.settings.GetRpcTls()).Credentials(peertls.MCPEdgeURI)
 	if err != nil {
 		return fmt.Errorf("configure TLS gRPC listener: %w", err)
 	}
@@ -129,17 +129,17 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	routes.Handle("GET /readyz", healthHTTPHandler(health, ""))
 	routes.Handle("/metrics", promhttp.Handler())
 	// This public document is owned by Actions; the edge supplies only its HTTP presentation.
-	actionsCredentials, err := c.ActionsTLS.Credentials()
+	actionsCredentials, err := peertls.ClientTLSFromConfig(c.settings.GetActionsTls()).Credentials()
 	if err != nil {
 		return err
 	}
-	metadataConnection, err := grpc.NewClient(c.ActionsTarget, observability.GRPCClientOptions(actionsCredentials)...)
+	metadataConnection, err := grpc.NewClient(c.settings.GetActionsTarget(), observability.GRPCClientOptions(actionsCredentials)...)
 	if err != nil {
 		return fmt.Errorf("configure Action client metadata: %w", err)
 	}
 	defer metadataConnection.Close()
 	routes.Handle("GET "+actionclient.ClientMetadataPath, actionclient.MetadataHandler(linkage_servicepb.NewLinkageServiceClient(metadataConnection)))
-	if c.OAuth != nil {
+	if c.oauth != nil {
 		connection, err := mountOAuth(ctx, routes, c, db, connectionStore)
 		if err != nil {
 			return err
@@ -161,8 +161,8 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 }
 
 func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB, connectionStore *connections.Store) (*grpc.ClientConn, error) {
-	o := c.OAuth
-	secret, err := os.ReadFile(o.UpstreamClientSecretFile)
+	o := c.oauth
+	secret, err := os.ReadFile(o.GetUpstreamClientSecretFile())
 	if err != nil {
 		return nil, errors.New("reading oauth.upstream_client_secret_file failed")
 	}
@@ -170,10 +170,10 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		return nil, errors.New("oauth upstream client secret is empty")
 	}
 	authority, err := authserver.New(ctx, authserver.Config{
-		Issuer: o.BaseURL, ConsentURL: o.IntegrationAppURL,
-		UpstreamIssuer: o.UpstreamIssuer, UpstreamClientID: o.UpstreamClientID,
-		UpstreamClientSecret: strings.TrimSpace(string(secret)), UpstreamSubject: o.UpstreamSubject,
-		Approver:       connections.Operator{Issuer: o.ApprovingOperator.Issuer, Subject: o.ApprovingOperator.Subject},
+		Issuer: o.GetBaseUrl(), ConsentURL: o.GetIntegrationAppUrl(),
+		UpstreamIssuer: o.GetUpstreamIssuer(), UpstreamClientID: o.GetUpstreamClientId(),
+		UpstreamClientSecret: strings.TrimSpace(string(secret)), UpstreamSubject: o.GetUpstreamSubject(),
+		Approver:       connections.Operator{Issuer: o.GetApprovingOperator().GetIssuer(), Subject: o.GetApprovingOperator().GetSubject()},
 		DocumentClient: authserver.NewDocumentClient(),
 	}, db, connectionStore)
 	if err != nil {
@@ -189,12 +189,12 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		},
 		Logger: slog.Default(),
 	}
-	connection, err := client.Dial(c.ActionsTarget, c.ActionsTokenFile, 30*time.Second, c.ActionsTLS)
+	connection, err := client.Dial(c.settings.GetActionsTarget(), c.settings.GetActionsTokenFile(), 30*time.Second, peertls.ClientTLSFromConfig(c.settings.GetActionsTls()))
 	if err != nil {
 		return nil, err
 	}
 	mcp := mcpserver.NewHandler(action_servicepb.NewActionServiceClient(connection), authority.VerifyBearer, mcpserver.Options{
-		MaxWaitSeconds: c.MaxWaitSeconds, DirectWaitSeconds: c.DirectWaitSeconds, DocsURL: c.DocsURL, DocsTimeout: time.Duration(c.DocsTimeoutSeconds * float64(time.Second)),
+		MaxWaitSeconds: c.maxWait().Seconds(), DirectWaitSeconds: c.directWait().Seconds(), DocsURL: c.settings.GetDocsUrl(), DocsTimeout: c.docsTimeout(),
 		ResourceMetadataURL: authority.ResourceMetadataURL(), Logger: slog.Default(),
 	})
 	routes.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

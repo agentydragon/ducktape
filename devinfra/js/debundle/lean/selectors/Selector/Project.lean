@@ -26,7 +26,7 @@ mutual
     | containsString (value : String)
     | containsBindingPending (anchor : String)
     | stringRegex (compiled : Debundle.SelectorRegex.Compiled)
-    | identifier (role : IdentifierRole) (name : String)
+    | identifier (role : IdentifierRole) (name : String) (anchorEligible : Bool := false)
     | node (category : Category) (kind : String) (labels : List String)
         (frame : Option Alpha.FrameKind) (varDeclaration : Option Bool) (resetVar : Bool)
         (children : Array TreePart)
@@ -91,13 +91,18 @@ def isReservedHole (name : String) : Bool := (holeKeyword? name).isSome
 def invalidHole {α : Type} (name position : String) : Except String α :=
   .error s!"selector hole {name} is not supported in {position}"
 
+def referenceIdentifier (id : Identifier) : Tree :=
+  .identifier .reference id.name (match id.binding with
+    | some .module | some .imported | some .global => true
+    | some .nested | none => false)
+
 def exprIdentifier (mode : Mode) (id : Identifier) : Except String Tree := do
   if mode == .pattern then
     match holeKeyword? id.name with
     | some "ANYTHING" | some "EXPR" => return .any .expression
     | some keyword => invalidHole keyword "expression position"
     | none => pure ()
-  return .identifier .reference id.name
+  return referenceIdentifier id
 
 def bindingIdentifier (mode : Mode) (id : Identifier) (position : String) : Except String Tree := do
   if mode == .pattern && isKeyword id.name "ANYTHING" then invalidHole id.name position
@@ -213,7 +218,7 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
     if mode == .pattern && role == .binding && isKeyword id.name "ANYTHING" then return .any .pattern
     if mode == .pattern && role == .reference && isKeyword id.name "ANYTHING" then
       return ← invalidHole id.name "assignment target"
-    return .identifier role id.name
+    return if role == .reference then referenceIdentifier id else .identifier role id.name
   | .array elements =>
     let mut children := #[]
     for element in elements do
@@ -226,14 +231,7 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
       | some p => children := children.push (item (← patternTree mode role p))
     return node .pattern "ArrayPattern" #[item (listNode "elements" children)]
   | .object properties =>
-    let mut children := #[]
-    for property in properties do
-      match property with
-      | .property (.identifier key) (.identifier value) true =>
-        if mode == .pattern && isKeyword key.name "ANYTHING" && isKeyword value.name "ANYTHING" then
-          children := children.push TreePart.gap
-        else children := children.push (item (← patternPropertyTree mode property))
-      | _ => children := children.push (item (← patternPropertyTree mode property))
+    let children ← properties.mapM (patternPropertyPart mode role)
     return node .pattern "ObjectPattern" #[item (listNode "properties" children)]
   | .rest argument =>
     return node .pattern "RestElement" #[item (← patternTree mode role argument)]
@@ -243,19 +241,20 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
   | .member member =>
     return node .pattern "MemberTarget" #[item (← memberTree mode member)]
 
-partial def patternPropertyTree (mode : Mode) (property : PatternProperty) : Except String Tree := do
+partial def patternPropertyPart (mode : Mode) (role : IdentifierRole) (property : PatternProperty) :
+    Except String TreePart := do
   match property with
   | .property key value shorthand =>
     match key, value with
     | .identifier keyId, .identifier valueId =>
       if mode == .pattern && shorthand && isKeyword keyId.name "ANYTHING" &&
           isKeyword valueId.name "ANYTHING" then
-        return node .property "PatternPropertyRun" #[]
+        return .gap
     | _, _ => pure ()
-    return node .property "Property" #[
-      item (← propertyKeyTree mode key), item (← patternTree mode .binding value)]
+    return item (node .property "Property" #[
+      item (← propertyKeyTree mode key), item (← patternTree mode role value)])
   | .rest argument =>
-    return node .property "RestProperty" #[item (← patternTree mode .binding argument)]
+    return item (node .property "RestProperty" #[item (← patternTree mode role argument)])
 
 partial def propertyKeyTree (mode : Mode) (key : PropertyKey) : Except String Tree := do
   match key with
@@ -656,7 +655,7 @@ partial def treeToSubject : Tree → Except String Subject
   | .containsString _ => throw "cannot project a selector predicate into a subject tree"
   | .containsBindingPending _ => throw "cannot project a selector predicate into a subject tree"
   | .stringRegex _ => throw "cannot project a selector predicate into a subject tree"
-  | .identifier role name => pure (.identifier role name)
+  | .identifier role name anchorEligible => pure (.identifier role name anchorEligible)
   | .node category kind labels _ _ _ children => do
     let mut result := #[]
     for child in children do
@@ -676,7 +675,7 @@ partial def treeToPattern : Tree → Except String Selector.Match.Pattern
   | .containsString value => pure (.containsString value)
   | .containsBindingPending anchor => pure (.containsBindingPending .expression anchor)
   | .stringRegex compiled => pure (.stringRegex compiled)
-  | .identifier role name => pure (.identifier role name)
+  | .identifier role name _ => pure (.identifier role name)
   | .node category kind labels frame varDeclaration resetVar children => do
     let mut result := #[]
     let mut bindingAnchors := #[]

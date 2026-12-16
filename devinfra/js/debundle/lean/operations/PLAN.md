@@ -6,6 +6,290 @@ the intended files, and the emitted program preserves observable behavior
 under the stated host and loader assumptions. Check both on the files we
 actually write. A re-export alone earns no credit for placing an implementation.
 
+## Algorithm and proof architecture
+
+This is the target design. See the [acceptance contract](../SPEC.md) for
+what a run guarantees today and the [engineering log](ENGINEERING_LOG.md)
+for evidence, limitations and decisions. Update this plan when a milestone
+or its prerequisites change. Record the lesson from a failed approach
+before moving on. The older progress sections below are dated snapshots.
+
+The production decision takes a deployment, source graph and handwritten
+spec. It returns either a refusal with the first unmet obligation or a
+checked plan that can be staged. Search may be heuristic. Each successful
+decision should carry its own evidence in Lean. Compose those decisions;
+avoid implementing the analysis a second time as a verifier.
+
+1. **Resolve intent.** Parse once and index split statements, declaration
+   identities, references, scopes and source ranges. Resolve structural
+   matches and direct pins against that index. Record the exact targets and
+   binding witnesses, including references under shadowing. Ambiguity is
+   a refusal. [Selector resolution](Operations/SelectorResolution.lean)
+   supplies the witnesses to placement.
+2. **Assign ownership.** Use the original executable units as the domain.
+   Check explicit claims and then apply the configured policy to exactly
+   the unclaimed units. Preserve imports, exports and immovable sites.
+   Compute this before exclusions or retries. Account for every request
+   as excluded, refused or retained. Carry the resulting partition and
+   spelling map into [coverage](Operations/SelectorCoverage.lean) and
+   [placement](Operations/PlacementIntent.lean).
+3. **Link and schedule.** Build the requested module graph. Resolve every
+   read, write and capture to the corresponding live cell. Preserve public
+   names, aliasing, initialization state and observable identities. Respect
+   manual import order. Try to preserve executable order first, including
+   cycles and noncontiguous owners. Compute the actual evaluation order
+   from the entry, not from file order. For a changed order supply a
+   sequence of justified local exchanges. See [planning a move](#planning-a-move).
+4. **Prove behavior.** Lift a local fact through the reached prefix and the
+   continuation, then compose exchanges. A useful reusable fact is that a
+   statement allocates in its own region and cannot read a region the
+   other statement writes. Check exceptional exits and queued work too.
+   A syntactic read set alone cannot justify moving a getter or a call.
+   Reuse [machine exchange](Operations/MachineExchange.lean) and
+   [startup transfer](Operations/StartupTransfer.lean) across move shapes.
+   Relate each accepted layout to the original, including after a retry.
+5. **Realize the plan.** Stage the files, parse them again and prove their
+   decoded graph realizes the accepted assignment, names, requests and
+   linked program. This readback checks a different object: the bytes the
+   user receives. Compose [graph realization](Operations/GraphRealization.lean)
+   with [selector realization](Operations/SelectorRealization.lean) and
+   the behavioral result before publishing. A partial run must describe
+   exactly the retained requests.
+
+### What the top-level theorem should say
+
+For every successful certified publication, the decoded output realizes
+the retained intent **and** has the same observable behavior as the source
+under the stated contract and accepted naming policy. Parameterize the
+claim by permitted entries, worlds, observations and client actions.
+The [interaction theorem](#the-first-theorem) below is the longer-term
+target. A startup certificate covers a smaller contract.
+
+Use a relation between states rooted at public live bindings, pending
+jobs, the continuations and values the client can reach. Preserve sharing
+and identity via a growing correspondence between addresses. Permit
+different private allocations only while neither side can observe them;
+an escaping closure can make a cell observable. Exact state equality is
+a sufficient special case. Require progress across internal steps so a
+diverging run cannot match a terminating one by stuttering forever.
+
+For each related pair, let either machine take an observable step. The
+other must reach the same observation after finitely many internal steps,
+and the successors must be related. At a request, require this for every
+admissible reply. At an exit, compare the completion and retain the
+relation for later client actions. A simulation needs a progress argument
+for internal steps as well. An unsupported operation is a failed proof
+obligation, never an exit or an empty set of behaviors.
+
+The Lean claim concerns the decoded CoreJS programs. State separately why
+the parser and lowering, the modeled ECMAScript operations, the loader,
+the host premises and the files served to the client correspond to that
+claim. A proof audit alone cannot establish those correspondences.
+
+Keep the [strict startup gate](#publication-gates) while developing this
+relation. Equality of two stopped runs does not establish completion.
+Neither a successful replay on one input nor tests of later API calls
+establish equivalence for all clients.
+
+## Current priorities (2026-12-16)
+
+The CLI already checks the files it stages. The largest remaining proof
+gap is the step from initialization to subsequent interaction. Keep these
+three claims distinct:
+
+| Claim                         | Evidence in the ordinary authored CLI                                                                                                                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Requested ownership and names | [Selector realization](Operations/SelectorRealization.lean) connects the retained operations to the staged tree. Check the reported exclusions and refusals too.                                         |
+| Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
+| Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
+
+Work in this order. Keep the acceptance gate while extending the proof.
+
+1. **Remove the legacy evaluator and duplicate scheduling.** Use the
+   [machine migration](#one-machine-and-one-schedule) below as the critical path.
+2. **Protect the boundary.** Exercise a job that stops after a normal
+   synchronous prefix, a changed captured cell with an equal initial
+   value and a partially refused rename. Require the correct refusal or
+   exact retained subset on disk. Check model shortcuts against native
+   JavaScript, including which completions a `catch` can observe.
+3. **Close one interaction through the CLI.** Start with an exported
+   reader and writer sharing a private cell. Move and rename them, resume
+   a pending job, then invoke the reader again. Require the same observable
+   result and aliasing through the installed graph. Extend this to a
+   reentrant callback with normal and throwing replies. [D1](#the-first-theorem)
+   remains open until this composes over permitted continuations.
+4. **Generalize only where needed.** Use exact equality where it works.
+   For a private allocation or write that differs, prove that it stays
+   unreachable from every observation root, including pending jobs and
+   closures retained by the client. Reject the variant where it escapes.
+
+In parallel, continue the [minified library evaluations](#next-evidence-for-the-browser-free-milestone).
+Use independent source comparisons to measure placement and tiny standalone
+examples to drive semantic changes. A successful consumer is evidence for
+that use case, not a general interaction proof.
+
+### One machine and one schedule
+
+1. **Done:** [startup transfer](https://github.com/agentydragon/ducktape/pull/25225)
+   consumes the accepted links and order proof. The machine still checks
+   scope compatibility. The staged decode checks a different input.
+2. **In progress:** [scheduling](https://github.com/agentydragon/ducktape/pull/25230)
+   shares one exchange script across layout, diagnostics and startup.
+   Prove each exchange at its reached prefix on
+   [the machine](../EsmSplit/CoreJS/Machine.lean), including aliasing,
+   suspension and abrupt completion. An offset theorem at `n + 8` does
+   not prove equality for every bound. Handle small bounds explicitly or
+   state a progress and observation theorem with its actual quantifiers.
+3. Move layout guarantees, live export reads and trace observers off
+   [Eval](../EsmSplit/CoreJS/Eval.lean). Use the machine checkpoint before
+   jobs and its transfer through the drain. Cover throws with jobs pending,
+   residual continuations and model stops. Keep normal completion as a
+   separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
+   now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
+   uses the same machine step as the reference trace.
+4. Remove both shared-fragment replays, their soundness bridge and
+   non-suspending mode. Delete the recursive evaluator, its rules and
+   build edges. Check the production import closure and the test runners
+   for remaining uses. Run proof audits and the ordinary minified splits.
+   A missing transfer rule must refuse the move; never promote a stop or
+   a weaker placement to certified startup to recover coverage.
+
+**Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
+passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
+exposed gaps the library splits did not. Repeat the full matrix with
+replay deleted and the fixes combined. Then remove the machine's unused
+non-suspending mode and the placement dependency on the depth evaluator.
+
+Keep one linked schedule and one script. For unchanged order, transport
+evaluation through the change of scope. For a swap, prove that each
+action preserves what the other reads at the reached prefix. Check the
+untouched suffix too. A stale script, an uninitialized cell or a changed
+receiver must not pass on the strength of matching final reports.
+Record which proofs cover every world and which require an admitted
+world, a particular display or a bound. The latter cannot discharge
+universal placement obligations.
+
+**Deletion test.** First exclude `Eval` from the checked links, scope
+laws, checkpoint and machine fuel proofs. Then make the layout checker
+return machine evidence for every accepted order, including exchanges.
+Use that evidence for the CLI verdict and startup, and extend the dependency
+check to the CLI. Passing the six workflows alone cannot exclude a hidden
+fallback.
+
+## Browser-free milestone
+
+Start with an ordinary ESM bundle, move related definitions into modules,
+rename short bindings and load the emitted entry. Require certified startup
+and a consumer comparison with the original. Keep the deployment explicit:
+the [standalone profile](README.md#standalone-ecmascript-deployment) has
+writable globals; a library run with stable ECMAScript promises assumes
+those intrinsics stay intact. A stopped run or a placement preview does not
+count as a successful split.
+
+- [x] [Standalone ledger](examples/ledger/): move the state and the factory
+      into different files. Check a captured write, a live export, a rejected
+      sale and the unchanged opening snapshot through the public entry.
+- [x] [Strict checks on complete minified bundles](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles):
+      exercise Acorn, SemVer, D3 Shape, D3 Array, Marked, yaml and Zod. The
+      [Zod layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+      still leaves most implementations unassigned.
+- [x] [Recover minified SemVer](README.md#recover-minified-semver) from
+      hand-written YAML. Compare version and range queries through the
+      split entry with the original in an isolated realm.
+- [x] [Standalone bindings](standalone_builtins_test.mjs): replace each
+      writable global during argument evaluation. Compare the current
+      call or construction, a fresh lookup and a saved reference. Check
+      lexical shadowing separately.
+- [x] Share [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall)
+      between the [evaluator and its rules](https://github.com/agentydragon/ducktape/pull/25163).
+      Direct, method and super calls save the callee and receiver before
+      argument evaluation. Check abrupt arguments against the machine.
+- [x] [Exchange independent literal arrays](machine_exchange_test.mjs)
+      while a continuation is pending. Preserve distinct identities and
+      sparse holes, resume to 42, and refuse a read of the earlier array.
+- [x] [Public aliases and a captured write](selector_gate_test.mjs):
+      observe the same cell before and after the write and refuse an early
+      read caused by changing the import order.
+- [x] [Lazy registration](https://github.com/agentydragon/ducktape/pull/25148):
+      a getter sees a later replacement through the live binding. Entering
+      the cycle through the wrong module fails before publication.
+- [x] [Anonymous statements](https://github.com/agentydragon/ducktape/pull/25156)
+      require one eligible source statement even under a wildcard. Keep
+      declarations as match context and use binding claims for declarators.
+
+The decision procedure should establish preservation when it succeeds.
+Exact state equality suffices for some exchanges. Other proofs can use
+reachability to hide an unobservable private write. Track those rules as
+research until the production CLI can use them. Keep later API calls in
+the consumer tests distinct from what the startup certificate proves.
+
+### Next evidence for the browser-free milestone
+
+[Marked](../integration/library_splits/marked/README.md) now certifies
+startup and renders block and inline Markdown through the public entry.
+The same YAML splits 18.3.0 and 18.4.0. On 18.4.0 a separate source-map
+comparison matched all 152 units to the 11 contributing TypeScript files.
+On a pin change, recheck the two rule selectors that rely on neighboring
+declarations.
+
+**Zod: ten core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+adds `schemas` and `memoizer` to the [first eight files](https://github.com/agentydragon/ducktape/pull/25192).
+The [strict split and consumer](https://app.buildbuddy.io/invocation/413fd1bd-c030-4681-ba4b-2e6da003a48f)
+pass with only `import_order`. On the earlier layout, omitting all
+explicit lists put the body before the registrations. Recheck the
+[entry traversal](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
+when ownership changes. A getter can defer a read; a factory that takes
+a constructor as an argument needs its value at initialization.
+
+**Next evidence.** Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
+
+1. Zod's catchall still holds 661 of 1,070 executable units. Moving
+   `v4/core/registries` next [changes the order of earlier registrations](https://app.buildbuddy.io/invocation/dd8431e8-d6bb-452a-826d-b7a7452a863e).
+   Trace the cycle through the locales and recover the intervening
+   namespace and implementations. Check ownership against upstream.
+2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
+   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/e553127b-2443-4479-8ae2-38efcf0be05a)
+   with the ECMAScript promise alone. The split recovers all 71 implementation
+   files among 73 contributors. Moving `Pair` and the collection classes alone
+   [put a visitor before namespace registration](https://app.buildbuddy.io/invocation/e95aeb3f-26d5-43b4-9283-9797471a474b).
+   Including the intervening stringification and merge helpers
+   [preserved the order](https://app.buildbuddy.io/invocation/0370c35d-8e29-4b98-8d84-b04ffd7c4758)
+   with just `import_order`. All [21 contributing schema files](https://app.buildbuddy.io/invocation/62d7a73c-cedd-4a11-9834-c7f68d4e1ca9)
+   now have owners. [Document, parser and composer](https://github.com/agentydragon/ducktape/pull/25233)
+   also have owners. Only the default export alias still executes in the entry.
+
+### Reducing the cost of the next split
+
+- **Readable names.** Use distinct aliases within each input chunk.
+  To reuse a private name across output modules, first prove that all
+  its occurrences stay in one owner and that [readback by owner](ENGINEERING_LOG.md#2026-12-16-private-names-across-modules)
+  restores the binding without capture. Shared names also need a mapping
+  between provider exports and importer locals.
+- **Built-ins.** Share syntax validation and substitution between supported
+  matchers. Keep construction, matching and observable method dispatch
+  separate: a valid pattern may be printable even when execution must stop.
+  Test against native JavaScript, including a replaced method and a saved
+  reference. Report resource limits at the failing operation.
+- **Scheduling.** Prove the local decision on the actual linked prefix.
+  Reuse facts about initialized cells, reads, writes and fresh allocations
+  across move shapes. Exercise both a safe exchange and a similar one that
+  exposes an earlier read or write. Carry the result through the accepted
+  schedule and the reread output.
+- **One execution model.** [Direct machine exchanges](Operations/MachineExchange.lean)
+  now cover a redundant variable reset across a suspending call and pairs
+  of closed literal arrays. [Dense and sparse arrays](https://github.com/agentydragon/ducktape/pull/25134)
+  share allocation facts. A [lexical element](https://github.com/agentydragon/ducktape/pull/25150)
+  can read an initialized cell across an independent numeric initializer
+  or [literal array](https://github.com/agentydragon/ducktape/pull/25162).
+  Reading the crossed binding instead blocks the move. Track remaining
+  uses of the fallback under [machine migration](#one-machine-and-one-schedule).
+- **Live captures.** Share [call transfer](https://github.com/agentydragon/ducktape/pull/25161)
+  with closure initializers. Carry the identity of every free cell through
+  linking and scope changes. Redirect an uncalled reader to a different
+  cell with the same initial value: startup should still finish, but the
+  checker must refuse the changed capture. Compare the two readers after
+  a write in a resumed job.
+
 ## Progress and next steps (2026-12-14)
 
 **D1 is open.** On [devel at 96d72e0f45](https://github.com/agentydragon/ducktape/commit/96d72e0f45a21a330703d4db57b4951a10574e68), the CLI
@@ -30,7 +314,7 @@ initialization hazard, run a safe move and an unsafe move through the
 actual checker and require the latter to leave no output. Do not select
 an Acorn statement or edit its emitted imports to exercise that rule.
 
-- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) each move one group from a complete bundle. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer, Acorn and [Zod (#24593)](https://github.com/agentydragon/ducktape/commit/15283042971feb30dd425da56b945d83c588cae4) require certified startup. Only Lodash uses `--placement-only`.
+- [x] [Four library tests](../integration/library_splits/library_split_test.mjs) split complete bundles. They load through the entry, require multiple modules and compare [API results](../integration/library_splits/smoke.mjs). SemVer, Acorn and [Zod (#24593)](https://github.com/agentydragon/ducktape/commit/15283042971feb30dd425da56b945d83c588cae4) require certified startup. Only Lodash uses `--placement-only`.
 - [x] [Import cycle tests](import_cycles_test.mjs) isolate the early constructor call and the effect of choosing a different cycle root. They replace the numbered Acorn and Zod excerpts.
 - [x] Direct fixtures now exercise [loader reentry](closure_test.mjs), [constructor identity](constructor_identity_test.mjs), [exported values](exported_values_test.mjs), [icon initialization](../integration/excalidraw/README.md#icon-initialization-order), [class fields](../integration/library_splits/retrytask_class_test.mjs) and [queue order](../integration/library_splits/retrier_pending_test.mjs).
 - [x] The [object spread fixture](../integration/library_splits/zod_object_spread_test.mjs) replaced the last caller of `object-spread-sites`. The parser no longer collects those ranges.
@@ -41,11 +325,16 @@ an Acorn statement or edit its emitted imports to exercise that rule.
 ## Next milestone
 
 [Strict publication](Operations/Main.lean) still requires `all-outcomes` and
-normal synchronous startup in an admitted world.
+normal startup through the modeled job drain in an admitted world.
 
-**Registration.** A [private Boolean initializer](Operations/RegistrationFrame.lean)
-can cross registration under isolation for normal runs only. On a host throw,
-[one side alone initializes the flag](Operations/RegistrationFrameTest.lean).
+**Private initializers (test only).** The [crossing analysis](Operations/RegistrationFrame.lean)
+proves `SameExports` and `Preserves` for every accepted sequence. If a call
+throws before a private Boolean initializer, [only one schedule writes the
+flag](Operations/RegistrationFrameTest.lean). The thrown value and handed
+objects cannot reach it. A write through an exported alias survives on
+both sides. This does not prove `all-outcomes` or cover later job delivery.
+
+**Registration.**
 The [staged split](staged_registration_test.mjs) instead crosses an idempotent
 `var flag = undefined`. Given an admitted source run ending normally or
 throwing with a public write, [test-only readback](Operations/RegistrationReadback.lean)
@@ -136,15 +425,6 @@ reaction has no result capability. [Settling the outer promise](../debug/queued_
 with a Boolean leaves the next job runnable. These bounded checks do not
 establish general settlement or host scheduling.
 
-**Retire the synchronous evaluator.** The suspending machine is the
-default runner and supplies the startup certificate. Port the remaining
-schedule rules and observation predicates to this machine, including
-changes of scope across suspension. Replace the shared-fragment argument
-as those proofs land. Remove the non-suspending mode once no proof needs it.
-The [trace observer](Operations/TraceObservation.lean) covers residual
-continuation cells on a machine stop. The synchronous schedule predicates
-still need corresponding transfer proofs before they can use this observer.
-
 ## Test inputs
 
 Snapshot on [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07):
@@ -160,13 +440,10 @@ passed. These tests ask different questions:
   exercises both host replies. [GraphRetainedReplyTest](Operations/GraphRetainedReplyTest.lean)
   adds reentry. [PlacementIntentTest](Operations/PlacementIntentTest.lean)
   detects a different valid split even when the schedule is unchanged.
-- **Full layouts.** [SemVer, both D3 Shape layouts and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
-  [passed together](https://app.buildbuddy.io/invocation/80fa7160-9e84-4b28-b57c-87f8b55bd336).
-  At the current pin, SemVer and D3 replay check per-move coverage.
-  [Acorn](../integration/library_splits/acorn_strict_layout_test.mjs) asserts
-  the final certificate and logs counts. Readback checks imports
-  independently: two bare Acorn imports can disappear without changing
-  evaluation order or the sampled Node results.
+- **Full layouts.** [Minified SemVer, D3 Shape and Acorn](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  [passed together](https://app.buildbuddy.io/invocation/6cbcd5f8-95b7-4995-98dc-f846d42051b2).
+  Each test uses hand-written YAML, requires certified startup and compares
+  the original and split entry as a consumer. Check source ownership separately.
 - **Excalidraw v0.18.1.** Chromium loads the split editor preview, draws a
   rectangle and checks that Undo is enabled. The [publication
   verdict](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
@@ -200,6 +477,11 @@ same relation for **every admissible presentation shared by both runs**.
 It supplies binding-derived names and error spellings, exact callable text
 by proven origin, and locations and labels for logical frames. The host
 policy renders the actual frame sequence, including truncation.
+
+TODO: Revisit `registry[Editor.name] = Editor` if an input depends on the
+original spelling, for example through a lookup by a fixed string. A rename
+can change that key under the [shared presentation contract](../SPEC.md#acceptance).
+Defer special handling until we have a concrete example from a minified bundle.
 
 For example, rename the outer `x` to `count`:
 
@@ -308,9 +590,12 @@ observations bracketing startup.
 
 ### Lodash publication gates
 
-The [669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup)
-depends on supplied observations and a finite clock. The stock CLI stopped
-at 642 in that experiment. Keep `--placement-only` until these gates pass:
+The [stock run](https://app.buildbuddy.io/invocation/3a19f03b-a5c9-40d8-b362-c0627b4ad951)
+stops at unit 90 of `lodash.min.mjs`. The first missing observation is
+the native source of `Object.prototype.hasOwnProperty`. The earlier
+[669/669 measurement](../../docs/acceptance_gaps.md#lodash-startup) used
+supplied observations and a finite clock. Keep `--placement-only` until
+these gates pass:
 
 1. **Proof.** Tie each live receiver’s site to its allocation and the exact
    staged text. Carry [intrinsic dispatch](Operations/LiveClosureSource.lean)
@@ -329,8 +614,8 @@ at 642 in that experiment. Keep `--placement-only` until these gates pass:
 ### Package regressions
 
 Rerun the [unchanged workloads](#test-inputs) after each model change.
-For Zod and Lodash keep the full bundles, original one-group moves,
-entry-loaded splits and API checks. Require normal certificates. Reduce
+For Zod and Lodash keep the full bundles, authored YAML, entry-loaded
+splits and API checks. Require normal certificates for publication. Reduce
 the next unsupported operation to a small native comparison. Do the same
 for static graphs (I10–I12) and the full editor (I4–I9, I13).
 Moving a stop or drawing on a preview does not retire it.

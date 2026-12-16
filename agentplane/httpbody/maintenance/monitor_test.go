@@ -108,7 +108,9 @@ func TestMonitorRejectsOtherCredentials(t *testing.T) {
 			t.Fatal("accepted or exposed incorrect credentials")
 		}
 	}
-	if RunMonitor(t.Context(), []string{"--apply"}) == nil {
-		t.Fatal("accepted unexpected argument")
+	for _, arg := range []string{"--apply", "--disk-max-age=0", "--disk-max-age=-1s", "unexpected"} {
+		if err := RunMonitor(t.Context(), []string{arg}); err == nil || (!strings.Contains(err.Error(), "disk-max-age") && !strings.Contains(err.Error(), "apply")) {
+			t.Fatalf("invalid monitor argument %q: %v", arg, err)
+		}
 	}
 }

@@ -6,7 +6,6 @@ Google Calendar MCP action groups.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 
 from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
     KubernetesRoleSet,
@@ -34,15 +33,17 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
-from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
-from agentplane.action_service.sandbox.binding import PodExecutorBinding
+# Aliased: the LLM ingress's config_pb2 is also imported.
+from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.sandbox.contract.actions import Action
-from agentplane.app.action_federation_settings import ExchangeFederationSettings
-from agentplane.egress.settings import FeatureGates
-from agentplane.env.config import Executor, ExecutorShell, GuestResources, ResourceLimits, SystemdExecutorOwner
-from agentplane.identity.operator.settings import OperatorOidcSettings
-from agentplane.llm_ingress.models import AttributionConfig, AttributionField, AttributionJsonHeader, VerifiedClaim
+
+# Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
+from agentplane.app import config_pb2 as app_config
+from agentplane.egress.config_pb2 import FeatureGates
+from agentplane.env import config_pb2 as env_config
+from agentplane.identity.operator.settings import OperatorOidcSettings, OperatorTokenProfile
+from agentplane.llm_ingress import config_pb2
+from agentplane.llm_ingress.models import VerifiedClaim
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -55,22 +56,10 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadWriterNamespaces
-from agentplane.sampler.settings import (
-    ActionsConfig,
-    AnthropicBlockBindingConfig,
-    AnthropicCompactionConfig,
-    AnthropicMessagesConfig,
-    AnthropicPromptCacheConfig,
-    AnthropicThinkingConfig,
-    AuthConfig,
-    ChatCompactionConfig,
-    ChatCompactionReplacement,
-    ChatSamplingConfig,
-    ConnectionConfig,
-    ModelConfig,
-    ResponsesConfig,
-)
+
+# Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
+from agentplane.policy_controller import config_pb2 as policy_controller_config
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
@@ -158,7 +147,7 @@ from cluster.cdk8s.agentplane.model_selections import (
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE, kubernetes_accounts_namespace
 from cluster.cdk8s.agentplane.reader_tables import READER_TABLES
 from cluster.cdk8s.agentplane.sandbox_pod import (
-    SECRET_NAME as SANDBOX_SECRET_NAME,
+    PULL_SECRETS as SANDBOX_PULL_SECRETS,
     TOOL_CONFIG_GRANT,
     tool_config_grant,
 )
@@ -168,7 +157,7 @@ from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as REGISTRY_SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
@@ -219,14 +208,14 @@ _CALLER_ACTIONS = {
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 
 _ACTION_EXECUTION_PROFILES = {
-    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+    _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         mode="caller_identity",
         description=(
             "Delegate the Identity that submitted this Action. "
             "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
         ),
     ),
-    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+    _ACTION_SERVICE_PROFILE: action_config_pb2.ExecutionProfile(
         mode="action_service",
         description=(
             "Use the Agentplane Action Service workload SVID. "
@@ -254,25 +243,25 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 # Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
 # the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
 # use standard Responses with JSON exec.
-_LITE_RESPONSES = ResponsesConfig(dialect="lite")
-_STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
-_ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
+_LITE_RESPONSES = sampler_config.Responses(dialect="lite")
+_STANDARD_RESPONSES = sampler_config.Responses(dialect="standard")
+_ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     max_tokens=32_768,
-    thinking=AnthropicThinkingConfig(
-        type="adaptive", block_binding=AnthropicBlockBindingConfig(prefix_mismatch_behavior="error")
+    thinking=sampler_config.AnthropicThinking(
+        type="adaptive", block_binding=sampler_config.AnthropicBlockBinding(prefix_mismatch_behavior="error")
     ),
-    prompt_cache=AnthropicPromptCacheConfig(ttl="5m"),
+    prompt_cache=sampler_config.AnthropicPromptCache(ttl="5m"),
     cache_diagnostics=True,
     per_message_effort=True,
     strict_tool_input=True,
     eager_input_streaming=True,
-    compaction=AnthropicCompactionConfig(max_tokens=8_192),
+    compaction=sampler_config.AnthropicCompaction(max_tokens=8_192, keep_recent_turns=0),
 )
 
 
 # Separate harness, executor, and command caps leave 1 GiB below the service high watermark.
 # The outer service cap leaves 1 GiB for guest services and kernel work.
-STAGING_VM_RESOURCES = GuestResources(
+STAGING_VM_RESOURCES = env_config.GuestResources(
     guest_memory_bytes=8_589_934_592,
     guest_vcpu_count=1,
     os_reserve_bytes=1_073_741_824,
@@ -280,7 +269,7 @@ STAGING_VM_RESOURCES = GuestResources(
     service_memory_max_bytes=7_516_192_768,
     service_cpu_quota_micros=100_000,
     service_pids_max=2048,
-    aggregate=ResourceLimits(
+    aggregate=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=2_147_483_648,
         pids_max=768,
@@ -289,7 +278,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    process=ResourceLimits(
+    process=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=1_610_612_736,
         pids_max=512,
@@ -298,7 +287,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor=ResourceLimits(
+    executor=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=1_073_741_824,
         pids_max=128,
@@ -307,7 +296,7 @@ STAGING_VM_RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor_workload=ResourceLimits(
+    executor_workload=env_config.ResourceLimits(
         cpu_quota_micros=100_000,
         memory_max_bytes=2_147_483_648,
         pids_max=384,
@@ -350,29 +339,32 @@ _BUILDBUDDY_KEY = KeyFile(
 _FEDERATION_TARGET = OperatorOidcSettings(
     issuer=f"{_ACTIONS_OIDC_APP}/", audience="agentplane-staging-actions", jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/"
 )
-_ACTION_FEDERATION = ExchangeFederationSettings(
+_ACTION_FEDERATION = app_config.ActionFederation(
     mode="exchange",
-    service_url=AnyHttpUrl(actions.service(STAGING_NAMESPACE).url),
-    token_endpoint=AnyHttpUrl(f"{_AUTHENTIK}/application/o/token/"),
+    service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
+    token_endpoint=f"{_AUTHENTIK}/application/o/token/",
     login_jwks_uri=f"{_AUTHENTIK}/application/o/agentplane-staging/jwks/",
-    target=_FEDERATION_TARGET,
+    login_token_profile=OperatorTokenProfile.AUTHENTIK,
+    target=_FEDERATION_TARGET.config(),
     scope="openid",
 )
 _MCP_SERVERS = {
-    "github": McpOAuthServer(
+    "github": action_config_pb2.McpServer(
         server_id="github",
         server_url=_GITHUB_MCP_URL,
-        client_id_file=Path("/etc/agentplane-github/client_id"),
-        client_secret_file=Path("/etc/agentplane-github/client_secret"),
+        client_id_file="/etc/agentplane-github/client_id",
+        use_shared_cimd=False,
+        client_secret_file="/etc/agentplane-github/client_secret",
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
-    "kubernetes_admin": McpOAuthServer(
+    "kubernetes_admin": action_config_pb2.McpServer(
         server_id="kubernetes_admin",
         server_url=_KUBERNETES_MCP_URL,
         client_id="kubectl-passthrough-mcp",
+        use_shared_cimd=False,
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
-    "grocy_sf": McpOAuthServer(
+    "grocy_sf": action_config_pb2.McpServer(
         server_id="grocy_sf",
         server_url=_GROCY_SF_MCP_URL,
         use_shared_cimd=True,
@@ -408,11 +400,12 @@ def _static_bearer_group(
     url: str,
     presentation_binding_id: str | None = None,
     presentation_contracts: dict[str, str] | None = None,
-) -> ActionGroup:
-    return ActionGroup(
+) -> action_config_pb2.ActionGroup:
+    return action_config_pb2.ActionGroup(
+        available=True,
         title=title,
         description=description,
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description=executor_description,
             config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
@@ -587,10 +580,11 @@ _GOOGLE_CALENDAR_PRESENTATION_CONTRACTS = _presentation_contracts(
 )
 
 _ACTION_GROUPS = {
-    "github": ActionGroup(
+    "github": action_config_pb2.ActionGroup(
+        available=True,
         title="GitHub MCP",
         description="GitHub's operator-linked MCP tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="GitHub MCP executed with the linked operator GitHub account.",
             config={
@@ -608,13 +602,14 @@ _ACTION_GROUPS = {
             presentation_contracts=_GITHUB_PRESENTATION_CONTRACTS,
         ),
     ),
-    "kubernetes_admin": ActionGroup(
+    "kubernetes_admin": action_config_pb2.ActionGroup(
+        available=True,
         title="Kubernetes admin",
         description=(
             "The Kubernetes API with the linked operator's own permissions. Use it only for what your own "
             "Kubernetes identity cannot do; each call waits for the operator's approval."
         ),
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.",
             config={
@@ -627,10 +622,11 @@ _ACTION_GROUPS = {
             presentation_contracts={"pods_exec": "shell.pods_exec"},
         ),
     ),
-    "grocy_sf": ActionGroup(
+    "grocy_sf": action_config_pb2.ActionGroup(
+        available=True,
         title="Grocy SF MCP",
         description="Grocy SF household MCP tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="Grocy SF MCP executed with the linked operator Grocy account.",
             config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
@@ -638,22 +634,25 @@ _ACTION_GROUPS = {
             presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
     ),
-    actions.SANDBOX_GROUP: ActionGroup(
+    actions.SANDBOX_GROUP: action_config_pb2.ActionGroup(
+        available=True,
         title="Sandbox",
         description=(
             "Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A "
             "sandbox reaches what its caller's egress bindings allow and is admitted back to this "
             "service as that same caller, so it confers no authority the caller did not hold."
         ),
-        executor=PodExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="pod",
             description="Created and exec'd by this service, as the caller, in its own namespace.",
             namespace=STAGING_NAMESPACE,
             templates=command_sandbox.TEMPLATES,
+            max_timeout_seconds=1800,
+            max_output_bytes=200_000,
         ),
         # claude.ai and Claude Code reach these as MCP tools of their own, where `sandbox-self`
         # auto-approves them for the Connection's claude-ai account.
-        direct_tools=frozenset(action.value for action in Action),
+        direct_tools=sorted(action.value for action in Action),
     ),
     "ssh": _static_bearer_group(
         _SSH_MCP_MOUNT,
@@ -800,27 +799,27 @@ def environment() -> Environment:
             provider_attempt_budget=10,
             history_export_page_entries=512,
             history_export_pages_per_turn=4,
-            actions=ActionsConfig(
+            actions=sampler_config.Actions(
                 target=actions.service(STAGING_NAMESPACE).authority,
                 tls=TLS(
                     cert_file=workload_tls.CERT_FILE,
                     key_file=workload_tls.KEY_FILE,
                     ca_file=workload_tls.TRUST_BUNDLE_FILE,
-                ),
+                ).config(),
             ),
             models={
                 route.id: (
-                    ModelConfig(
+                    sampler_config.Model(
                         connection="anthropic-api",
                         provider_model=route.model.id,
                         api="anthropic_messages",
                         anthropic_messages=_ANTHROPIC_MESSAGES,
                         auto_compact_tokens=_anthropic_auto_compact_tokens(route),
                         exec_encoding="json",
-                        reasoning_efforts=set(route.reasoning_efforts),
+                        reasoning_efforts=sorted(route.reasoning_efforts),
                     )
                     if route.upstream.provider == Provider.ANTHROPIC_API
-                    else ModelConfig(
+                    else sampler_config.Model(
                         connection="llm-ingress",
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
@@ -842,13 +841,13 @@ def environment() -> Environment:
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
                         # Keep direct API `none` only where route metadata declares it; empty means no effort.
-                        reasoning_efforts={"", *route.reasoning_efforts},
+                        reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     )
                 )
                 for route in STAGING_APP_MODELS.central_sampler
             }
             | {
-                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
+                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): sampler_config.Model(
                     connection="llm-ingress",
                     provider_model=route.id,
                     response_header_timeout_seconds=(
@@ -860,9 +859,9 @@ def environment() -> Environment:
                     ),
                     api="chat_completions",
                     exec_encoding="json",
-                    reasoning_efforts={"", *route.reasoning_efforts},
+                    reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
-                    chat_compaction=ChatCompactionConfig(
+                    chat_compaction=sampler_config.ChatCompaction(
                         max_tokens=8_192,
                         keep_recent_tokens=16_000,
                         summary_prompt_template=(
@@ -877,14 +876,14 @@ def environment() -> Environment:
                             "continue. Preserve exact wording when it is needed to continue. Treat the preceding "
                             "messages as source material. Return only the handoff."
                         ),
-                        replacement=ChatCompactionReplacement(
+                        replacement=sampler_config.ChatCompactionReplacement(
                             role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
                         ),
                     ),
                     # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
                     # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
                     chat_sampling=(
-                        ChatSamplingConfig(top_p=0.95, top_k=20)
+                        sampler_config.ChatSampling(top_p=0.95, top_k=20)
                         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
                         else None
                     ),
@@ -914,16 +913,15 @@ def environment() -> Environment:
                 ),
             },
             connections={
-                "llm-ingress": ConnectionConfig(
+                "llm-ingress": sampler_config.Connection(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
-                    auth=AuthConfig(type="agentplane_ingress"),
-                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                    auth=sampler_config.Auth(type="agentplane_ingress"),
+                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
                 ),
-                "anthropic-api": ConnectionConfig(
+                "anthropic-api": sampler_config.Connection(
                     base_url="https://api.anthropic.com",
-                    auth=AuthConfig(
-                        type="anthropic_api_key",
-                        credential_file=Path("/var/run/secrets/central-sampler-anthropic/api-key"),
+                    auth=sampler_config.Auth(
+                        type="anthropic_api_key", credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
                     ),
                 ),
             },
@@ -951,15 +949,15 @@ def environment() -> Environment:
             litellm_key_secret_name=_LITELLM_KEY_SECRET,
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
-            attribution=AttributionConfig(
+            attribution=config_pb2.Attribution(
                 json_headers=[
-                    AttributionJsonHeader(
+                    config_pb2.JsonHeader(
                         name="x-litellm-spend-logs-metadata",
-                        fields=[AttributionField(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
+                        fields=[config_pb2.Field(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
                     )
                 ],
                 baggage=[
-                    AttributionField(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
+                    config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
                     for key, source in _SPEND_LOGS_FIELDS.items()
                 ],
             ),
@@ -1005,8 +1003,8 @@ def environment() -> Environment:
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
             execution_profiles=_ACTION_EXECUTION_PROFILES,
-            mcp_client_metadata=McpClientMetadataSettings(
-                url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
+            mcp_client_metadata=action_config_pb2.McpClientMetadata(
+                url=_MCP_CLIENT_METADATA_URL, client_name="Agentplane staging"
             ),
             web_push=WebPushProps(
                 subject="mailto:agentydragon@gmail.com",
@@ -1047,7 +1045,7 @@ def environment() -> Environment:
                 action_profiles={"launch_sandbox": frozenset({_ACTION_SERVICE_PROFILE})},
                 hidden_actions=frozenset({"submit_input"}),
                 presets=app_settings.orchestration_presets(
-                    sandbox_presets=config.sandbox_presets, thread_presets=config.thread_presets
+                    sandbox_presets=config.sandbox_preset_list, thread_presets=config.thread_presets
                 ),
                 direct_tools=frozenset({"list_launch_presets"}),
             ),
@@ -1081,11 +1079,12 @@ def environment() -> Environment:
         # holds their disk instead of following it elsewhere.
         vm_storage_class=piraeus_storage.SSD_LOCAL,
         vm_resources=STAGING_VM_RESOURCES,
-        vm_executor=Executor(
-            shell=ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
+        vm_executor=env_config.Executor(
+            shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
-            owner=SystemdExecutorOwner(),
+            owner=env_config.ExecutorOwner(kind="systemd"),
             placement="systemd",
+            implementation="native",
         ),
     )
 
@@ -1229,7 +1228,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         "command-sandbox",
         env,
         runner_zone=node_scheduling.HIL_OVH_ZONE,
-        image_pull_secret_name=SANDBOX_SECRET_NAME,
+        image_pull_secret_names=SANDBOX_PULL_SECRETS,
     ).add_platform_resources()
     # Kubernetes access goes through granted accounts. Only egress rules become PolicySets.
     role_sets: dict[str, KubernetesRoleSet] = {}
@@ -1281,10 +1280,10 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         )
     # The issuer serves Sandboxes' own namespace and every namespace holding standing registrations.
     workload_namespaces = {env.namespace, *env.egress.standing_workload_namespaces}
-    workload_writers = WorkloadWriterNamespaces(
-        sandbox_controller={env.namespace},
-        actions={env.namespace},
-        standing=set(env.egress.standing_workload_namespaces),
+    workload_writers = policy_controller_config.WorkloadWriterNamespaces(
+        sandbox_controller=[env.namespace],
+        actions=[env.namespace],
+        standing=sorted(set(env.egress.standing_workload_namespaces)),
     )
     controller = policy_controller.PolicyController(
         chart,
@@ -1306,7 +1305,7 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             SANDBOX_CONTROLLER_URI: {env.namespace},
         },
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     )
     controller.add_platform_resources()
     policy_controller_rbac.PolicyControllerRbac(

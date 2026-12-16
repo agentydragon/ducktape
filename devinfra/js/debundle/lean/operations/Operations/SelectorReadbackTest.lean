@@ -23,15 +23,33 @@ private def entry := "entry.mjs"
 private def member (path binding readable : String) : SelectorCandidates.ModuleSpec :=
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
-private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec) :
+private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec)
+    (mode : AuthoredSpec.UnassignedMode := .inlineInEntry) :
     Except String (GraphInput × ChunkPlacement × SelectorOutput.Receipt) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
-    { chunk := "main", program, modules, importOrder := modules.map (·.path), sourceSha256 := some digest }).mapError (·.reason)
+    { chunk := "main", program, modules, mode, sourceSha256 := some digest
+      importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
+
+private def unclaimedWitness : IO Unit := do
+  let modules := #[member "left" "a" "first"]
+  for mode in [AuthoredSpec.UnassignedMode.inlineInEntry, .catchallFile "rest"] do
+    let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3; export {c};" modules mode)
+    let certify := fun placement => SelectorResolution.certify input modules { chunk with placement } receipt
+    let original := chunk.placement
+    let checked ← IO.ofExcept (certify original)
+    unless checked.remaining == [1, 2] do throw (IO.userError "wrong unclaimed declarators")
+    -- Preserve the requested owners and pin. Moving b into left would take
+    -- an extra unit. An alias on b alone would disappear in inline mode.
+    let ownership := { original.ownership with units := original.ownership.units.set! 1 ⟨1, some "left"⟩ }
+    let members := original.members.set! 1 [("b", "second")]
+    for wrong in [{ original with ownership }, { original with members }] do
+      let .error why := certify wrong | throw (IO.userError "accepted an extra owner or alias on b")
+      unless why.contains "unclaimed executable unit 1" do throw (IO.userError why)
 
 private def structuralWitness : IO Unit := do
   let pattern : SelectorCandidates.ModuleSpec := {
@@ -42,8 +60,11 @@ private def structuralWitness : IO Unit := do
   }
   let (input, chunk, hits) ← IO.ofExcept (resolve "const a = 5; const b = 9;" #[pattern])
   let _ ← IO.ofExcept (SelectorResolution.certify input #[pattern] chunk hits)
-  -- Preserve the target and ordinal; change both dependent records together.
   let wrong := { chunk with placement := { chunk.placement with members := #[[("b", "first")], []] } }
+  let .error why := SelectorResolution.certify input #[pattern] wrong hits
+    | throw (IO.userError "accepted a substituted structural binding")
+  unless why.contains "differs from structural decisions" do throw (IO.userError why)
+  -- Preserve the target and ordinal; change both dependent records together.
   let swapped := hits.hits.map fun hit => { hit with binding := some "b" }
   unless swapped.all (SelectorResolution.placed wrong) do throw (IO.userError "expected matching placement")
   if swapped.all (SelectorResolution.witnessed input entry) then
@@ -54,9 +75,12 @@ private def anonymousWitness : IO Unit := do
     path := "part"
     spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none none }] }
   }]
-  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9;" modules)
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9; const a=1,b=2;" modules)
   let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
-  let (_, other, different) ← IO.ofExcept (resolve "9; 5;" modules)
+  let [hit] := receipt.hits | throw (IO.userError "expected one anonymous hit")
+  if SelectorResolution.witnessed input entry { hit with ordinal := 2 } then
+    throw (IO.userError "a split declaration witnessed an anonymous claim")
+  let (_, other, different) ← IO.ofExcept (resolve "9; 5; const a=1,b=2;" modules)
   if (SelectorResolution.certify input modules other different).isOk then
     throw (IO.userError "accepted an anonymous claim from another source at a real ordinal")
 
@@ -184,7 +208,8 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     if exactRun : state.layout.strength = .allOutcomes then
       let .ok link := checkLink state.installed | throw (IO.userError "original did not link")
       let ⟨completed⟩ ← IO.ofExcept (ReferenceRun.of link state.promises (display := state.startupDisplay)).certificate
-      let ⟨matched⟩ ← IO.ofExcept (checkStartup completed state.layout.holds exactRun)
+      let target ← IO.ofExcept state.layout.link
+      let ⟨matched⟩ ← IO.ofExcept (checkStartup completed ⟨⟨link, target⟩, state.layout.proof⟩ exactRun)
       have _startup := state.readback (placementOnly := false) read installed (fun _ => matched)
       let ops := operations false steps
       let _ ← IO.ofExcept (check [chosen] run.moves ops state)
@@ -244,6 +269,7 @@ private def nested : IO Unit := do
 end EsmSplit.Approaches.Operations
 
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.unclaimedWitness
   EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.anonymousWitness
   EsmSplit.Approaches.Operations.omissions

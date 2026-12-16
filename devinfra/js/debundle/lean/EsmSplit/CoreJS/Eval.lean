@@ -239,14 +239,11 @@ def evalExpr : Nat → Env → Expr → M W Val
         putRef (callFn n) env r (.num new)
         pure (.num (if pre then new else old))
     | .call f args => directExprCall (callFn n) (evalExpr n env f) (evalArgs n env args)
-    | .callMethod o k args => do
-      let base ← evalExpr n env o
-      let key ← evalExpr n env k
-      let callee ← getProp (callFn n) base key
-      callFn n callee base (← evalArgs n env args)
+    | .callMethod o k args =>
+      evaluateMethodCall (callFn n) (evalExpr n env o) (evalExpr n env k) (evalArgs n env args)
     | .callSuper k args => do
       let callee ← getSuperProp (callFn n) env.home env.this (← evalExpr n env k)
-      callFn n callee env.this (← evalArgs n env args)
+      evaluateCall (callFn n) callee env.this (evalArgs n env args)
     | .new f args => do
       let callee ← evalExpr n env f
       constructTarget n callee callee (← evalArgs n env args)
@@ -393,6 +390,8 @@ def callFn : Nat → Val → Val → List Val → M W Val
   -- symbols intact and let descriptor getters use the smaller call fuel.
   | n + 1, .host Object.definePropertyHandle, _, args =>
     prim (callFn n) .defineProperty args
+  | n + 1, .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (callFn n) .reflectDefineProperty args
   | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (callFn n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
@@ -487,7 +486,10 @@ def constructTarget : Nat → Val → Val → List Val → M W Val
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (converse n) name newTarget args
+        if name == IntrinsicName.object && newTarget == .obj a then constructDirectObject a args
+        else if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
+          constructCollectionParent (callFn n) name newTarget args
+        else hostNew (converse n) name newTarget args
       | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
@@ -743,77 +745,6 @@ theorem evalExpr_chain_get_throw (n : Nat) (env : Env) (o k : Expr) (tail : List
 
 def construct (n : Nat) (callee : Val) (args : List Val) : M W Val :=
   constructTarget n callee callee args
-
-/-! ## Explicit global environment
-
-These operations are deliberately independent of lowering and host profiles. A caller supplies a
-complete ordinary global object and a declarative record; an exotic or partially known global object
-cannot be represented by silently leaving properties out. -/
-
-/-- Name resolution yields a reference, before evaluating an assignment's right-hand side. -/
-inductive GlobalReference where
-  | declarative (cell : Addr)
-  | object (object : Addr)
-  | unresolvable
-
-/-- Lexical bindings passed in `env` shadow the global declarative and object records. -/
-def resolveGlobal (env : Env) (global : GlobalEnv) (name : Name) : M W GlobalReference := do
-  match env.vars.lookup name <|> global.declarative.lookup name with
-  | some a =>
-    pure (.declarative a)
-  | none =>
-    let _ ← getNonProxyObj global.object
-    if (← lookupProp global.object (.str name)).isSome then
-      pure (.object global.object)
-    else
-      pure .unresolvable
-
-/-- Read a resolved reference. A deleted object binding becomes unresolvable. -/
-def readGlobal (call : Call W) (name : Name) : GlobalReference → M W Val
-  | .declarative a => readVar ⟨[(name, a)], .undef, none⟩ name
-  | .object a => do
-    if (← lookupProp a (.str name)).isNone then
-      throwErr .reference s!"{name} is not defined"
-    else
-      getFrom call a (.obj a) (.str name)
-  | .unresolvable => throwErr .reference s!"{name} is not defined"
-
-/-- `typeof` suppresses only an unresolvable reference, not a TDZ or getter failure. -/
-def typeofGlobal (call : Call W) (name : Name) (ref : GlobalReference) : M W Val := do
-  match ref with
-  | .unresolvable =>
-    pure (.str "undefined")
-  | _ =>
-    let value ← readGlobal call name ref
-    pure (.str (← lift (typeOf (← getState) value)))
-
-/-- Strict assignment checks the binding again after evaluating the right-hand side. -/
-def writeGlobal (call : Call W) (name : Name) (ref : GlobalReference) (v : Val) : M W Unit := do
-  match ref with
-  | .declarative a =>
-    writeVar ⟨[(name, a)], .undef, none⟩ name v
-  | .object a =>
-    if (← lookupProp a (.str name)).isNone then
-      throwErr .reference s!"{name} is not defined"
-    else
-      setProp call (.obj a) (.str name) v
-  | .unresolvable =>
-    throwErr .reference s!"{name} is not defined"
-
-/-- Non-strict deletion of an environment binding; strict unqualified deletion is a syntax error. -/
-def deleteGlobal (name : Name) : GlobalReference → M W Bool
-  | .unresolvable => pure true
-  | .declarative _ => pure false
-  | .object a => do
-    match (← getNonProxyObj a).props.lookup (.str name) with
-    | none =>
-      pure true
-    | some p =>
-      if p.configurable then
-        writeObj a fun o => { o with props := o.props.filter (·.1 != .str name) }
-        pure true
-      else
-        pure false
 
 /-- Run a top-level statement in its region. -/
 def runUnit (fuel : Nat) (env : Env) (id : Nat) (s : Stmt) : M W Flow :=

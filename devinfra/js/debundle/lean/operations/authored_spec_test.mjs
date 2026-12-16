@@ -10,16 +10,16 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { entry = source, flags = [], selectorFlags = [] } = {}) {
+function run(name, { entry = source, spec = config, owners = modules, flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [
       ...flags,
       "--spec-config",
-      config,
+      spec,
       "--modules-root",
-      modules,
+      owners,
       "--chunk",
       "main=main.js",
       ...selectorFlags,
@@ -87,6 +87,136 @@ async function load(dir, file) {
   writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n');
   return import(pathToFileURL(path.join(dir, file)));
 }
+
+function moduleImports(names) {
+  return JSON.stringify(names.map((module) => ({ module })));
+}
+
+function registrationCycle(label, order) {
+  const root = path.join(tmp, label);
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  function split(name, ...imports) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: body}}
+import_order: {main: [${order.join(", ")}]}
+chunk_imports:
+  main: ${moduleImports(imports)}
+`
+    );
+    return run(name, { entry, spec, owners, flags: ["--host-promise", "ecmascript"] });
+  }
+  return { root, entry, owners, split };
+}
+
+test("enter the catchall first so registration captures its later live binding", async () => {
+  const { root, entry, owners, split } = registrationCycle("lazy-facade", ["reg", "mid", "body"]);
+  writeFileSync(
+    entry,
+    `const register = get => get;
+     export const read = register(() => late);
+     const tag = typeof Error;
+     const make = message => new Error(message);
+     let late = tag === "function" ? make : null;
+     export const ready = read() === make;
+     export function replace(next) { late = next; }`
+  );
+  writeFileSync(
+    path.join(owners, "main/reg.yaml"),
+    `imports: [{module: body}]
+members:
+  - selector: {binding: {name: register, kind: variable_declarator}}
+  - selector: {binding: {name: read, kind: variable_declarator}}
+`
+  );
+  writeFileSync(
+    path.join(owners, "main/mid.yaml"),
+    `members:
+  - selector: {binding: {name: tag, kind: variable_declarator}}
+  - selector: {binding: {name: make, kind: variable_declarator}}
+`
+  );
+  writeFileSync(path.join(owners, "main/body.yaml"), "imports: [{module: reg}, {module: mid}]\n");
+  const good = split("body-first", "body", "reg", "mid");
+  certified(good);
+  for (const dir of [root, good.out]) {
+    const api = await load(dir, "main.js");
+    assert.deepEqual(Object.keys(api), ["read", "ready", "replace"]);
+    assert.equal(api.ready, true);
+    assert.equal(api.read()("ok").message, "ok");
+    api.replace(42);
+    assert.equal(api.read(), 42);
+  }
+
+  // Entering through reg would call read in body before registration runs.
+  const bad = split("reg-first", "reg", "body", "mid");
+  assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+  assert.match(bad.verdict.reason, /cannot exchange units 1 and 2/);
+  assert.equal(existsSync(bad.out), false);
+});
+
+test("a side-effect import orders two registrations before their getters run", async () => {
+  const { root, entry, owners, split } = registrationCycle("two-getters", ["helper", "root", "external", "body"]);
+  writeFileSync(
+    entry,
+    `const install = (target, get) => Object.defineProperty(target, "v", {get, enumerable: true});
+     export const root = {};
+     install(root, () => late + external.v);
+     export const external = {};
+     install(external, () => other);
+     let late = 1;
+     let other = 2;
+     export const ready = root.v + external.v;
+     export function replace(x) { late = x; other = x + 1; }`
+  );
+  const owner = (name, text) => writeFileSync(path.join(owners, "main", name + ".yaml"), text);
+  owner("helper", "members: [{selector: {binding: {name: install}}}]\n");
+  owner(
+    "root",
+    `imports: [{module: helper}, {module: external}, {module: body}]
+members: [{selector: {binding: {name: root}}}]
+source_matches:
+  - match: 'install(root, () => late + external.v);'
+    claim_statement: true
+`
+  );
+  function attempt(name, bodyImports, externalImports) {
+    owner("body", `imports: ${moduleImports(bodyImports)}\n`);
+    owner(
+      "external",
+      `imports: ${moduleImports(externalImports)}
+members: [{selector: {binding: {name: external}}}]
+source_matches:
+  - match: 'install(external, () => other);'
+    claim_statement: true
+`
+    );
+    return split(name, "body", "helper", "root", "external");
+  }
+  const good = attempt("ordered-getters", ["external", "root"], ["helper", "root", "body"]);
+  certified(good);
+  assert.match(readFileSync(path.join(good.out, "main/external.mjs"), "utf8"), /import ["']\.\/root\.mjs["']/);
+  for (const dir of [root, good.out]) {
+    const api = await load(dir, "main.js");
+    assert.deepEqual([api.ready, api.root.v, api.external.v], [5, 3, 2]);
+    api.replace(20);
+    assert.deepEqual([api.root.v, api.external.v], [41, 21]);
+  }
+  for (const bad of [
+    attempt("missing-edge", ["external", "root"], ["helper", "body"]),
+    attempt("reversed-visits", ["root", "external"], ["helper", "root", "body"]),
+  ]) {
+    assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+    assert.match(bad.verdict.reason, /cannot exchange units 2 and 3; unit 4 may throw/);
+    assert.equal(existsSync(bad.out), false);
+  }
+});
 
 test("an import priority cannot silently lose a selector before resolution", async () => {
   const root = path.join(tmp, "requested-pair");
@@ -194,7 +324,13 @@ import_order: {main: [right]}
 });
 
 test("the full authored layout is a preview in both batch and sequential order", () => {
-  refusedExchange(run("authored"));
+  const batch = run("authored");
+  refusedExchange(batch);
+  const { namedUnits } = batch.verdict.allOutcomesFailure;
+  assert.deepEqual(
+    namedUnits.map(({ source }) => fixture.slice(...source.range)),
+    ['record("start");', 'label = "area"']
+  );
   refusedExchange(run("authored-sequential", { selectorFlags: ["--sequential"] }));
   const flags = ["--placement-only"];
   const { out, status, verdict } = run("authored-preview", { flags });
@@ -263,6 +399,28 @@ test("authored keep-going certifies the accepted edits and reports a refused ren
   );
   assert.ok(existsSync(path.join(preview.out, "main/geometry/size.mjs")));
   assert.deepEqual(observe(path.join(preview.out, "main.js")), observe(source));
+});
+
+test("Window replay checks a weak preview without certifying it", () => {
+  const deployment = path.join(tmp, "weak-window.json");
+  const flags = ["--lower-all", "--deployment", deployment];
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+  refusedExchange(run("weak-window-strict", { flags }));
+
+  const preview = [...flags, "--placement-only"];
+  const { status, verdict, out } = run("weak-window-preview", { flags: preview });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(out, "main.js")), observe(source));
+
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
+  const unused = run("weak-window-unused", { flags: preview });
+  assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
+  assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
+  assert.equal(existsSync(unused.out), false);
 });
 
 test("a string read implies Window presence, but an undefined read does not", () => {
@@ -389,6 +547,18 @@ test("sequential authored steps publish the same modules as one batch", () => {
     assert.deepEqual(observe(path.join(result.out, "main.js")), original);
   }
   assert.deepEqual(tree(sequential.out), tree(batch.out));
+});
+
+test("reject repeated selector inputs before reading their paths", () => {
+  const missing = path.join(tmp, "missing");
+  for (const flag of ["--spec-config", "--modules-root", "--modules-manifest"]) {
+    const selectorFlags = flag === "--modules-manifest" ? [flag, missing, flag, missing] : [flag, missing];
+    const { out, status, verdict } = run(`duplicate${flag}`, { selectorFlags });
+    assert.equal(status, 1, JSON.stringify(verdict));
+    assert.equal(verdict.status, "rejected");
+    assert.equal(verdict.reason, `${flag} can be specified only once`);
+    assert.equal(existsSync(out), false);
+  }
 });
 
 test("explicit exclusions may leave no moves after reading every declared selector", async () => {
@@ -633,7 +803,7 @@ test("a written document expando supersedes its initial absence, even after writ
   assert.equal(existsSync(stale.out), false);
 });
 
-test("reject a sole .yml selector even without import_order and load the ordered .yaml split", async () => {
+test("reject misnamed YAML selectors even without import_order and load the ordered .yaml split", async () => {
   const root = path.join(tmp, "unordered-extension");
   const entry = path.join(root, "entry.mjs");
   const spec = path.join(root, "config.yaml");
@@ -645,9 +815,9 @@ module_roots: {input: main}
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 `;
-  for (const name of ["part.yml", "part.yaml"]) {
+  for (const [index, name] of ["part.yml", "part.YML", "part.Yaml", "part.yaml"].entries()) {
     writeFileSync(spec, settings + (name === "part.yaml" ? "import_order: {main: [part]}\n" : ""));
-    const dir = path.join(root, name);
+    const dir = path.join(root, String(index));
     const out = path.join(dir, "out");
     mkdirSync(path.join(dir, "input"), { recursive: true });
     writeFileSync(
@@ -661,10 +831,10 @@ unassigned_mode: {main: {kind: inline_in_entry}}
     );
     assert.ifError(result.error);
     const verdict = JSON.parse(result.stdout);
-    if (name === "part.yml") {
+    if (name !== "part.yaml") {
       assert.equal(result.status, 1, result.stdout);
       assert.equal(verdict.status, "rejected");
-      assert.match(verdict.reason, /unsupported selector module part\.yml.*\.yaml/);
+      assert.ok(verdict.reason.includes(`unsupported selector module ${name}; use .yaml`), verdict.reason);
       assert.equal(verdict.certificateStartup, undefined);
       assert.equal(existsSync(out), false);
       continue;

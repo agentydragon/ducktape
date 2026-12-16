@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	egresspb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	rulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -26,6 +26,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -65,8 +66,8 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	address := grpcserver.Serve(t, server)
-	return appFacadesForTest(t, address, settings.Config{
-		PolicyServiceTLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.PolicyControllerURI),
+	return appFacadesForTest(t, address, &appconfig.Settings{
+		PolicyServiceTls: transporttesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, peertls.PolicyControllerURI)),
 	}).PolicyHTTP
 }
 
@@ -189,7 +190,7 @@ func TestGeneratedEgressFacadeUsesAppToken(t *testing.T) {
 	if err := os.WriteFile(token, []byte("egress-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	upstream := appFacadesForTest(t, address, settings.Config{EgressAdminTokenFile: token, EgressAdminTimeoutSeconds: 1}).EgressHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTokenFile: proto.String(token), EgressAdminTimeout: proto.Float64(1)}).EgressHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/egress/v1/credentials:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/credentials:watch", ""); err != nil {

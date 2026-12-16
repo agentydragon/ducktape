@@ -14,7 +14,9 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -52,14 +54,14 @@ func reportUnexpected(ctx context.Context, failed chan<- error, role string, err
 }
 
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.DispatcherDatabaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
 	return listenAndServe(ctx, c)
 }
 
 func listenAndServe(ctx context.Context, c config) error {
-	rpcListener, err := netlistener.Open(c.RPC.ListenAddress)
+	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("gRPC listener: %w", err)
 	}
@@ -76,19 +78,21 @@ var sendRulesReady = reader.Condition{
 
 // serve uses the supplied shared gRPC listener.
 func serve(ctx context.Context, c config, rpcListener net.Listener) error {
-	rpcCredentials, err := c.RPC.ServerCredentialsWithServices(peertls.SessionDispatcherURI)
+	rpcCredentials, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.SessionDispatcherURI)
 	if err != nil {
 		return fmt.Errorf("Gateway RPC listener TLS: %w", err)
 	}
-	db, err := postgres.Open(ctx, c.DispatcherDatabaseURL, 8, 4)
+	db, err := postgres.Open(ctx, c.databaseURL, 8, 4)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL unavailable: %w", err)
 	}
 	defer db.Close()
-	queueStore := store.NewStore(db, c.QueueCap)
-	if c.SubscriptionCutoverBefore != "" {
-		before, err := time.Parse(time.RFC3339, c.SubscriptionCutoverBefore)
-		if err != nil || before.After(time.Now()) || c.SubscriptionLimits == nil {
+	s := c.settings
+	timing := c.durations()
+	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
+	if cutover := s.GetSubscriptionCutoverBefore(); cutover != "" {
+		before, err := time.Parse(time.RFC3339, cutover)
+		if err != nil || before.After(time.Now()) || s.GetSubscriptionLimits() == nil {
 			return errors.New("subscription_cutover_before requires a past RFC3339 timestamp and subscription_limits")
 		}
 		if err := queueStore.AnnounceSubscriptionCutover(ctx, before, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
@@ -97,36 +101,36 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, *c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
 	defer stopIdentities()
 	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
-	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), c.RunnerTokenFile,
-		time.Duration(c.RunnerTimeoutSeconds)*time.Second, c.GatewayTLS)
+	runnerTimeout := timing.runnerRequestTimeout
+	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), s.GetRunnerTokenFile(), runnerTimeout, c.gatewayTLS())
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
 	}
 	defer environmentConnection.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConnection)
-	wakeManager, err := wake.NewManager(environments, c.Namespace, queueStore)
+	wakeManager, err := wake.NewManager(environments, s.GetSandboxNamespace(), queueStore)
 	if err != nil {
 		return err
 	}
-	catalog, err := sandboxinventory.New(environments, c.Namespace, identities)
+	catalog, err := sandboxinventory.New(environments, s.GetSandboxNamespace(), identities)
 	if err != nil {
 		return err
 	}
-	dispatcherSVIDs, err := policyservice.SVIDResolver(policyClient, []string{c.Namespace})
+	dispatcherSVIDs, err := policyservice.SVIDResolver(policyClient, []string{s.GetSandboxNamespace()})
 	if err != nil {
 		return fmt.Errorf("configure Gateway SVID authentication: %w", err)
 	}
 	failed := make(chan error, 10)
 	var claims *dispatcher.SessionClaims
-	if c.IdentityClaims == identityClaimsEnabled {
+	if s.GetIdentityClaims() == identityClaimsEnabled {
 		claims = dispatcher.NewSessionClaims(identityclaims.NewClient(policyClient), queueStore,
-			time.Duration(*c.IdentityClaimTimeoutSeconds)*time.Second, time.Duration(*c.IdentityClaimSyncIntervalSeconds)*time.Second)
+			timing.identityClaimTimeout, timing.identityClaimSyncInterval)
 		go claims.Run(ctx)
 	}
 	go func() {
@@ -138,30 +142,30 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	if !catalog.WaitSynced(ctx) {
 		return errors.New("Sandbox inventory did not synchronize")
 	}
-	hub, err := wakeups.Listen(ctx, c.DispatcherDatabaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, store.NotifyChannel, store.SessionNotifyChannel, store.MailboxNotifyChannel)
 	if err != nil {
 		return fmt.Errorf("Dispatcher PostgreSQL listener: %w", err)
 	}
 	defer hub.Close()
 	host := &dispatcher.HarnessHostClient{
-		Namespace: c.Namespace, TokenFile: c.RunnerTokenFile, Timeout: time.Duration(c.RunnerTimeoutSeconds) * time.Second,
-		GatewayTLS:     c.GatewayTLS,
-		TargetTemplate: c.RunnerControlTargetTemplate,
+		Namespace: s.GetSandboxNamespace(), TokenFile: s.GetRunnerTokenFile(), Timeout: runnerTimeout,
+		GatewayTLS:     c.gatewayTLS(),
+		TargetTemplate: s.GetRunnerControlTargetTemplate(),
 	}
-	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub, Namespace: c.Namespace}
-	if c.CentralSampler != nil {
-		activity.Sampler = &dispatcher.CentralActivityClient{Target: c.CentralSampler, Timeout: time.Duration(c.RunnerTimeoutSeconds) * time.Second}
+	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub, Namespace: s.GetSandboxNamespace()}
+	if sampler := s.GetCentralSampler(); sampler != nil {
+		activity.Sampler = &dispatcher.CentralActivityClient{Target: sampler, Timeout: runnerTimeout}
 	}
 	go func() { reportUnexpected(ctx, failed, "HarnessHost activity observer", activity.Run(ctx)) }()
 
-	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: c.CentralSampler}
+	runtime := &dispatcher.SessionDeliveryRouter{Host: host, Store: queueStore, Target: s.GetCentralSampler()}
 
 	// Dispatcher admission owns this policy view independently of the Environments process.
 	sessionRules := sessionaccess.NewIndex()
 	dispatchEnvironmentRules := access.NewIndex()
 	dispatchPolicyHealth := watchhealth.New()
 	dispatchPolicyWatches := reader.NewWatches(dispatchPolicyHealth)
-	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, c.PolicyNamespace, identities)
+	policyWatches, err := reader.WatchPolicy(dispatchPolicyWatches, policyClient, s.GetPolicyNamespace(), identities)
 	if err != nil {
 		return fmt.Errorf("configure Dispatcher policy watches: %w", err)
 	}
@@ -185,8 +189,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
 	noticeDebounce := store.NoticeDebounce{
-		Quiet:   time.Duration(c.MailboxNoticeQuietSeconds * float64(time.Second)),
-		MaxWait: time.Duration(c.MailboxNoticeMaxWaitSeconds * float64(time.Second)),
+		Quiet: timing.mailboxNoticeQuiet, MaxWait: timing.mailboxNoticeMaxWait,
 	}
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
@@ -199,18 +202,38 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	var history dispatcher.NativeHistory
+	if cfg := s.GetHandoffHistory(); cfg != nil {
+		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
+		if tls == nil || tls.ServerURI != peertls.HistoryIngressURI {
+			return fmt.Errorf("handoff requires verified History ingress TLS")
+		}
+		if err := tls.ValidateCaller("", peertls.SessionsURI); err != nil {
+			return err
+		}
+		conn, err := bearer.Dial(cfg.GetTarget(), "", runnerTimeout, tls)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		history = ingress.NewNativeJournalPlacementClient(conn)
+	}
 	service := &dispatcher.Service{
-		Store: queueStore, DispatcherServices: sets.New(c.DispatcherServiceCallers...),
+		Host: host, History: history,
+		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
 		Sandboxes:    catalog,
 		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
-		CentralTarget: c.CentralSampler, Hub: hub, WatchLease: time.Duration(c.WatchLeaseSeconds) * time.Second,
-		SubscriptionLimits:    c.SubscriptionLimits,
-		MailboxLimits:         store.MailboxLimits{MessageBodyBytes: c.MailboxMessageBodyBytes, UnacknowledgedMessagesPerSender: c.MailboxMessagesPerSender},
+		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
+		SubscriptionLimits: s.GetSubscriptionLimits(),
+		MailboxLimits: store.MailboxLimits{
+			MessageBodyBytes:                int(s.GetMailboxMessageBodyLimitBytes()),
+			UnacknowledgedMessagesPerSender: int(s.GetUnacknowledgedMailboxMessagesPerSender()),
+		},
 		MailboxNoticeDebounce: noticeDebounce,
 		SendRules:             dispatchSendRules,
 		Claims:                claims,
 	}
-	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(c.DispatcherServiceCallers)
+	dispatcherRule, err := auth.AnySubject(dispatcherSVIDs).AllowServiceCallers(s.GetDispatcherServiceCallers())
 	if err != nil {
 		return err
 	}
@@ -231,8 +254,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	maps.Copy(methods, dispatcher.Methods(dispatcherRule))
 	maps.Copy(methods, dispatcher.AdmissionMethods(appOnly, closeRule))
 
-	if c.DispatcherServiceDelegation != nil {
-		methods, err = methods.WithServiceDelegation(c.DispatcherServiceDelegation.Methods, c.DispatcherServiceDelegation.Actors, identities)
+	if d := s.GetDispatcherServiceDelegation(); d != nil {
+		delegation := auth.ServiceDelegationFromConfig(d)
+		methods, err = methods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure service delegation: %w", err)
 		}

@@ -13,22 +13,6 @@ namespace CoreJS.OrderedRegion
 
 open LinkedBehavior
 
-/-- Matching unit identities, statements and bindings imply identical captured
-schedules. This includes the receiver and home object as well as free cells. -/
-theorem sameUnits_capture {left right : List LinkedUnit} (same : SameUnits left right) :
-    captureUnits left = captureUnits right := by
-  induction same with
-  | nil => rfl
-  | @cons u v us vs hu _ ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    obtain ⟨id', stmt', env'⟩ := v
-    obtain ⟨ids, stmts, bindings⟩ := hu
-    dsimp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts bindings
-    subst id'
-    subst stmt'
-    simp only [captureUnits, List.map_cons] at ih ⊢
-    rw [capture_agree bindings, ih]
-
 /-- Valid source footprints and the authored plan imply equal original unit
 identities and equal name resolution at each ordered use. -/
 theorem planned_scopes (ss : List Stmt) (bundle : EsmSplit.UnitSummaries) (spec : EsmSplit.ModuleAssignment)

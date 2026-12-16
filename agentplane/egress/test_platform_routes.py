@@ -11,13 +11,7 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlaintextRouteTransport,
-    PlatformRoute,
-    PlatformRoutes,
-)
-from agentplane.egress.sidecar_config import Proxy
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, Proxy, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.testing.tls import issue_workload_leaf, make_ca, workload_uri, write_ca
 
@@ -107,16 +101,13 @@ async def route_channel(
     upstream: tuple[Upstream, int], token_file: Path, unused_proxy: Proxy
 ) -> AsyncIterator[RouteUnderTest]:
     handler, port = upstream
-    route_config = PlatformRoutes(
-        listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-        routes={
-            "control": PlatformRoute(
-                service_prefixes=("/test.Echo/",),
-                upstream=f"127.0.0.1:{port}",
-                transport=PlaintextRouteTransport(token_file=token_file),
-            )
-        },
-    )
+    route_config = {
+        "control": PlatformRoute(
+            service_prefixes=["/test.Echo/"],
+            upstream=f"127.0.0.1:{port}",
+            transport=RouteTransport(mode="plaintext", token_file=str(token_file)),
+        )
+    }
     async with (
         sidecar_process(proxy=unused_proxy, platform_routes=route_config) as sidecar,
         grpc.aio.insecure_channel(

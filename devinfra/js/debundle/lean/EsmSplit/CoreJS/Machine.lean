@@ -25,9 +25,10 @@ The bound differs: `Eval.lean` bounds the depth of the evaluation, the machine t
 
 A machine that `suspends` also pauses an async function's activation at any `await` (`Config.pause?`). Its frames
 become the awaited promise's handlers (`Code.awaitContinuation`), which a job resumes, and `runProgram` runs the
-queued jobs once the program's statements have run. The evaluator stops at an `await` that is not a statement at the
-top of the body, and leaves jobs queued, so the proofs that the machine agrees with it (`MachineSound.lean`,
-`MachineComplete.lean`) are about the machine that does not suspend.
+queued jobs once the program's statements have run. The synchronous evaluator
+leaves jobs queued. Its remaining comparison with the non-suspending mode
+in `MachineSound.lean` supports the shared-fragment startup check. Use
+`SuspendingEquivalence.lean` to compare production runs and their pending jobs.
 -/
 
 namespace CoreJS.Machine
@@ -662,14 +663,18 @@ def asyncActivation (call : Call W) (run : Config → M W Ret) (promise : Addr) 
   match ← attempt (run c) with
   | .ok (.flow f) => AsyncPrefix.complete call promise (.ok (← f.functionResult))
   | .ok (.paused v k) =>
-    let awaited ← awaitedPromise call v
     let handler (rejected : Bool) : Obj :=
       { proto := some functionProto, props := [], code := some (.awaitContinuation k promise rejected) }
-    let onFulfilled ← alloc (handler false)
-    let onRejected ← alloc (handler true)
-    performPromiseThen awaited
-      { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
-    pure (.obj promise)
+    -- A throwing constructor getter resumes the catch frames immediately,
+    -- before Await can install reactions or suspend the activation.
+    match ← attempt (awaitedPromise call v) with
+    | .error reason => call (.obj (← alloc (handler true))) .undef [reason]
+    | .ok awaited =>
+      let onFulfilled ← alloc (handler false)
+      let onRejected ← alloc (handler true)
+      performPromiseThen awaited
+        { capability := none, onFulfilled := some (.obj onFulfilled), onRejected := some (.obj onRejected) }
+      pure (.obj promise)
   | .ok _ => mismatch
   | .error reason => AsyncPrefix.complete call promise (.error reason)
 
@@ -730,6 +735,8 @@ def call (suspends : Mode) : Nat → Val → Val → List Val → M W Val
     reflectedGetWith (fun run => run) (call suspends n) args
   | n + 1, .host Object.definePropertyHandle, _, args =>
     prim (call suspends n) .defineProperty args
+  | n + 1, .host IntrinsicName.reflectDefineProperty, _, args =>
+    prim (call suspends n) .reflectDefineProperty args
   | n + 1, .host IntrinsicName.objectGetOwnPropertyDescriptor, _, args =>
     prim (call suspends n) .getOwnPropertyDescriptor args
   | n + 1, .host Object.definePropertiesHandle, _, args =>
@@ -825,7 +832,10 @@ def construct (suspends : Mode) : Nat → Val → Val → List Val → M W Val
               (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
           baseConstructorResult (.obj this) result
       | some (.host name) =>
-        hostNew (converse suspends n) name newTarget args
+        if name == IntrinsicName.object && newTarget == .obj a then constructDirectObject a args
+        else if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
+          constructCollectionParent (call suspends n) name newTarget args
+        else hostNew (converse suspends n) name newTarget args
       | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
         throwErr .type "not a constructor"
     | .host name => constructHost (hostNew (converse suspends n) name newTarget args) name newTarget args

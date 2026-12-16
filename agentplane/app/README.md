@@ -116,8 +116,8 @@ keep working. Browser History watches reconnect and refresh summaries when the s
   exchange. Logout, expiry and replica notifications end browser streams.
 - `internal/migrations/` and `internal/server/runtime.go`: embedded Goose schema and service startup.
   The server uses the shared `agentplane/postgres/migrate` lifecycle before opening the API.
-- `settings.py`, `presets.py`, `action_federation_settings.py`, `oidc.py` and
-  `sandbox_models.py`: deployment configuration schema used by cdk8s.
+- `config.proto`: the settings file schema. cdk8s writes it through `config_pb2`; `internal/settings` reads it.
+- `oidc.py`: session cookie names and the OIDC Secret inputs, for Python test fixtures.
 - `agentplane/sandboxes/runtimeconfig`: shared deployment-published model and harness offers read by
   the app and existing-environment discovery.
 - `testing/`: Go process fixtures, real service peers and test-only HTTP DTOs. Browser and Electric tests use
@@ -263,6 +263,10 @@ instances. Central Thread links instead filter by the public Session ID, using `
 (default `attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id`). That attribution
 requires an explicitly trusted sampler, LLM ingress and LiteLLM metadata promotion. The configured
 keys must match the producer's exported attributes; links alone do not create trace attribution.
+
+`frontend_config.headlamp` is null unless the app configures a Headlamp base URL and the cluster's
+Headlamp name. When configured, the Sandbox page links its Kubernetes objects into Headlamp; the
+links work for operators who can log in to Headlamp.
 
 The app copies no runner events and folds none. Each runner pushes its Sessions' events to the
 History Service's ingress, and the History Service folds them under per-Session leases

@@ -49,15 +49,6 @@ theorem OwnClassPrototype.extend {s t : State W} {a p code}
   let ⟨o, obj, ordinary, hc, hp⟩ := h
   ⟨o, ext.objs a o obj, ordinary, hc, hp⟩
 
-theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
-    t.objAt a = some o := by
-  unfold alloc at h
-  split at h
-  · rename_i objs hobjs
-    cases h
-    rw [objAt_push hobjs] <;> simp
-  · cases h
-
 theorem modifyObj_self {s t : State W} {f : Obj → Obj} {a : Addr} {o : Obj}
     (ho : s.objAt a = some o) (h : modifyObj a f s = .ok () t) : t.objAt a = some (f o) := by
   cases h
@@ -72,7 +63,7 @@ theorem modifyObj_self {s t : State W} {f : Obj → Obj} {a : Addr} {o : Obj}
 private theorem defineOwn_result {s t : State W} {a : Addr} {key : PropertyKey}
     {desc : Desc} (h : defineOwn a key desc s = .ok () t) :
     ∃ growth value, modifyObj a (Obj.withWrite fun o => { o with props := defineOwnProps growth o key value }) s = .ok () t := by
-  unfold defineOwn at h
+  unfold defineOwn defineOwnWith at h
   obtain ⟨o, s1, ho, hrest⟩ := bind_ok h
   have hs1 := (inert_getNonProxyObj a).ok ho
   subst s1

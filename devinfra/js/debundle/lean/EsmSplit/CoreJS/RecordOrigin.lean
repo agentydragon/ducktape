@@ -60,7 +60,7 @@ private theorem add_fresh {s t : State W} (ho : s.objAt a = some (record xs))
     t.objAt a = some (record (xs ++ [(k, v)])) ∧ KeepsOtherObjects a s t := by
   obtain ⟨hl, ha⟩ := fresh_key fresh
   have hg : getNonProxyObj a s = .ok (record xs) s := by simp [getNonProxyObj, ho, record]
-  unfold createData defineOwn at h
+  unfold createData defineOwn defineOwnWith at h
   rw [bind_of_ok hg] at h
   simp [record, hl, ownIndexWrite, defineOwnProps, applyDesc] at h
   change

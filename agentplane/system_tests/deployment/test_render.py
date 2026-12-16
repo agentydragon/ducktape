@@ -10,14 +10,14 @@ import bcrypt
 import pytest
 import pytest_bazel
 import yaml
+from google.protobuf import json_format
 from more_itertools import one
 from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
 
-from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.env.runtime.harness import Harness
-from agentplane.llm_ingress.settings import Settings as LlmIngressSettings
-from agentplane.mcp_edge.oauth_settings import OAuthSettings
+from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -31,8 +31,8 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 
-# Each service module exports `Settings`; aliases keep their separate config contracts explicit.
-from agentplane.sampler.settings import Settings as CentralSamplerSettings
+# Aliased: the MCP edge schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
@@ -54,7 +54,6 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
-from util.settings_contract import env_name
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
 
@@ -407,7 +406,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     edge_settings_env = {
         entry["name"] for entry in edge_container["env"] if entry["name"].startswith("AGENTPLANE_MCP_EDGE_")
     }
-    assert edge_settings_env == {mcp_edge.Settings.config_file_env, mcp_edge.DATABASE_URL_ENV}
+    assert edge_settings_env == {mcp_edge.CONFIG_FILE_ENV, mcp_edge.DATABASE_URL_ENV}
     egress_pod = find_resource(docs, "Deployment", "egress")["spec"]["template"]["spec"]
     proxy = next(container for container in egress_pod["containers"] if container["name"] == "proxy")
     egress_config = mounted_settings.egress(docs)
@@ -416,14 +415,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert "resolve_workloads_via_policy_service" not in egress_config
     assert egress_config["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
     proxy_env = {entry["name"]: entry for entry in proxy["env"]}
-    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {
-        EgressSettings.config_file_env,
-        EgressSettings.database_url_env,
-    }
-    assert proxy_env[EgressSettings.database_url_env]["valueFrom"]["secretKeyRef"] == {
-        "name": "postgres-egress",
-        "key": "uri",
-    }
+    assert {name for name in proxy_env if name.startswith("AGENTPLANE_EGRESS_")} == {CONFIG_FILE_ENV, DATABASE_URL_ENV}
+    assert proxy_env[DATABASE_URL_ENV]["valueFrom"]["secretKeyRef"] == {"name": "postgres-egress", "key": "uri"}
     proxy_certificate = find_resource(docs, "Certificate", "agentplane-egress-proxy")["spec"]
     assert proxy_certificate["uris"] == ["spiffe://agentplane/egress-proxy"]
     assert proxy_certificate["dnsNames"] == [f"egress-admin.{NAMESPACE}.svc.cluster.local"]
@@ -623,9 +616,9 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert {"key": "oauth", "path": "oauth"} in edge_secret_volume["items"]
     edge_secret = find_resource(docs, "Secret", edge_secret_volume["secretName"])["stringData"]
     assert set(edge_secret) == {"oauth", "client-secret"}
-    edge_oauth = OAuthSettings.model_validate_json(edge_secret["oauth"])
+    edge_oauth = json_format.Parse(edge_secret["oauth"], config_pb2.OAuth())
     assert edge_oauth.base_url == _MCP.mcp_edge_origin
-    assert str(edge_oauth.upstream_client_secret_file) == "/etc/agentplane-mcp/client-secret"
+    assert edge_oauth.upstream_client_secret_file == "/etc/agentplane-mcp/client-secret"
     assert edge_secret["client-secret"]
     operator_config = yaml.safe_load(operator["config.yaml"])
     clients = {client["id"]: client for client in operator_config["staticClients"]}
@@ -838,20 +831,19 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert set(service_ports) == {"grpc-tls"}
     assert service_ports["grpc-tls"]["targetPort"] == container_ports["grpc-tls"]
     assert container["startupProbe"]["grpc"]["port"] == container_ports["health"]
-    database_env = next(
-        entry for entry in container["env"] if entry["name"] == env_name(CentralSamplerSettings, "database_url")
-    )
+    database_env = next(entry for entry in container["env"] if entry["name"] == central_sampler.DATABASE_URL_ENV)
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
-    settings = CentralSamplerSettings.model_validate_json(mounted_settings.central_sampler_json(docs))
+    settings = json_format.Parse(mounted_settings.central_sampler_json(docs), sampler_config.Settings())
+    assert settings.HasField("keep_http_bodies_after_export")
     assert settings.keep_http_bodies_after_export is False
     assert settings.http_body_gc_batch_size == 64
     assert settings.http_body_gc_interval_s == 60
     assert not settings.omit_http_body_capture
-    assert settings.executor_reconnect_timeout_seconds is None
+    assert not settings.HasField("executor_reconnect_timeout_seconds")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
-    assert settings.actions is not None
+    assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority
-    assert settings.actions.tls is not None
+    assert settings.actions.HasField("tls")
     assert settings.actions.tls.cert_file == "/run/agentplane/workload-tls/tls.crt"
     assert settings.actions.tls.key_file == "/run/agentplane/workload-tls/tls.key"
     assert settings.actions.tls.ca_file == "/run/agentplane/workload-trust/ca-certificates.crt"
@@ -860,9 +852,9 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     ingress_connection = settings.connections["llm-ingress"]
     assert ingress_connection.base_url == (f"https://{llm_ingress.service(NAMESPACE).authority}")
     assert ingress_connection.auth.type == "agentplane_ingress"
-    assert ingress_connection.auth.credential_file is None
-    assert ingress_connection.auth.credential is None
-    assert ingress_connection.tls is not None
+    assert not ingress_connection.auth.HasField("credential_file")
+    assert not ingress_connection.auth.HasField("credential")
+    assert ingress_connection.HasField("tls")
     assert str(ingress_connection.tls.ca_file) == "/run/agentplane/workload-trust/ca-certificates.crt"
     assert ingress_connection.tls.server_uri == LLM_INGRESS_URI
     assert ingress_connection.tls.client_uri == CENTRAL_SAMPLER_URI
@@ -881,17 +873,17 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     llm_container = llm_pod["containers"][0]
     llm_env = {entry["name"]: entry for entry in llm_container["env"]}
     assert {name for name in llm_env if name.startswith("AGENTPLANE_LLM_INGRESS_")} == {
-        LlmIngressSettings.config_file_env,
-        LlmIngressSettings.litellm_key_env,
+        llm_ingress.CONFIG_FILE_ENV,
+        llm_ingress.LITELLM_KEY_ENV,
     }
-    assert llm_env[LlmIngressSettings.litellm_key_env]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
+    assert llm_env[llm_ingress.LITELLM_KEY_ENV]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
     llm_config = mounted_settings.llm_ingress(docs)
     assert llm_config["allowed_service_account_namespaces"] == [NAMESPACE]
     assert llm_config["central_sampler_identity_callers"] is True
     assert llm_config["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert {mode["mode"] for mode in llm_config["rpc"]["auth"]} == {"spiffe"}
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
-    assert llm_config["log_levels"] == {}
+    assert "log_levels" not in llm_config
     assert "litellm_key" not in llm_config
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config

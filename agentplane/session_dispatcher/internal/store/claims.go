@@ -13,17 +13,18 @@ type SessionClaim struct {
 	Identity  *identitypb.Identity
 }
 
-// ListOpenSessionClaims lists the open Sessions. A Session is open until its Sandbox is deleted
-// (`environment_deleted_at`, set by EndSandbox): the Dispatcher has no other way to stop, close or delete a Session.
-// This query is the single definition of "open" for claims.
+// Closed detached Sessions cannot reopen. Their claims expire at the next sync.
+// Live Environments retain claims even across a reversible close.
+const holdsClaim = "(environment_deleted_at IS NULL OR (retain_detached_input AND closed_at IS NULL))"
+
 func (s *Store) ListOpenSessionClaims(ctx context.Context) ([]SessionClaim, error) {
-	return s.sessionClaims(ctx, "WHERE environment_deleted_at IS NULL")
+	return s.sessionClaims(ctx, "WHERE "+holdsClaim)
 }
 
-// ListSandboxSessionClaims lists every Session placed on the exact Sandbox incarnation, open or not. Call it after
+// ListSandboxSessionClaims lists only Sessions that no longer need their claim. Call it after
 // EndSandbox to release the claims of the Sessions that call ended.
 func (s *Store) ListSandboxSessionClaims(ctx context.Context, sandboxUID string) ([]SessionClaim, error) {
-	return s.sessionClaims(ctx, "WHERE sandbox_uid=$1", sandboxUID)
+	return s.sessionClaims(ctx, "WHERE sandbox_uid=$1 AND NOT "+holdsClaim, sandboxUID)
 }
 
 func (s *Store) sessionClaims(ctx context.Context, where string, args ...any) ([]SessionClaim, error) {

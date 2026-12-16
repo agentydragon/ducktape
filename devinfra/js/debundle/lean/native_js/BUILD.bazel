@@ -74,7 +74,10 @@ lean_library(
     name = "resolve",
     srcs = ["NativeJs/Resolve.lean"],
     module_system = True,
-    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    visibility = [
+        "//devinfra/js/debundle/lean/operations:__pkg__",
+        "//devinfra/js/debundle/lean/selectors:__pkg__",
+    ],
     deps = ["//devinfra/js/debundle/lean:estree_syntax"],
 )
 

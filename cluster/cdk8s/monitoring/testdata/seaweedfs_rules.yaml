@@ -1,0 +1,50 @@
+rule_files:
+  - replication.yaml
+evaluation_interval: 1m
+tests:
+  - name: Count physical replicas per pod before summing, tolerate an ordinary growth batch
+    interval: 1m
+    input_series:
+      - series: SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection="tiny",pod="a"}
+        values: 19x60 18
+      - series: SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection="tiny",pod="a"}
+        values: 1048576x61
+      - series: SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection="tiny",pod="b"}
+        values: 18x61
+      - series: SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection="tiny",pod="b"}
+        values: 1048575x61
+      - series: SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection="tiny",pod="c"}
+        values: 1x61
+      - series: SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection="tiny",pod="c"}
+        values: 900000000x61
+      - series: SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection="new",pod="a"}
+        values: 6x61
+      - series: SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection="new",pod="a"}
+        values: 48x61
+    promql_expr_test:
+      - expr: seaweedfs:small_volume_replicas:lower_bound
+        eval_time: 60m
+        exp_samples:
+          - labels: 'seaweedfs:small_volume_replicas:lower_bound{collection="tiny"}'
+            value: 36
+          - labels: 'seaweedfs:small_volume_replicas:lower_bound{collection="new"}'
+            value: 6
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: SeaweedFSSparseVolumes
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SeaweedFSSparseVolumes
+        exp_alerts:
+          - exp_labels:
+              collection: tiny
+              severity: warning
+            exp_annotations:
+              summary: SeaweedFS tiny has at least 36 replicas under 1 MiB
+              description: >-
+                Three growth batches worth of tiny replicas persisted for an hour. Check volume.list
+                and volume-server outages before planning consolidation. Small replicas can contain
+                live data. See Storage workload and collector details.
+      - eval_time: 61m
+        alertname: SeaweedFSSparseVolumes
+        exp_alerts: []

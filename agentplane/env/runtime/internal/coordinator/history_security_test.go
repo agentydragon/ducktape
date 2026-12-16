@@ -6,13 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/firecracker/workloadidentity"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/spiffe/go-spiffe/v2/proto/spiffe/workload"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestHistoryIngressUsesRuntimeOwnedWorkloadAPISource(t *testing.T) {
@@ -60,10 +61,10 @@ func TestHistoryIngressUsesRuntimeOwnedWorkloadAPISource(t *testing.T) {
 		}
 	})
 	// History construction must reuse the source that Runtime opened for control TLS.
-	runtime := &Runtime{security: opened, config: Config{Control: configuration.EnvironmentRuntimeControlConfiguration{Security: config}}}
-	supervisor, err := runtime.ingressSupervisor(configuration.Endpoint{
-		Target: "history.test:8443",
-		SVID:   &configuration.SVIDEndpoint{ServerURI: environmentruntimetransport.HistoryIngressURI, ProxyAddress: "127.0.0.1:18080"},
+	runtime := &Runtime{security: opened}
+	supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{
+		Target: proto.String("history.test:8443"),
+		Svid:   &envconfig.SVIDEndpoint{ServerUri: proto.String(environmentruntimetransport.HistoryIngressURI), ProxyAddress: proto.String("127.0.0.1:18080")},
 	}, func(error) {})
 	if err != nil {
 		t.Fatal(err)

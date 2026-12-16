@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -403,6 +404,16 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
 		t.Fatalf("retained commands scheduled for delivery: %v, %v", work, err)
 	}
+	next, err := store.Enqueue(ctx, "session-deleted", "sandbox-deleted", uid, input("new-input", "held"), testStoreCaller())
+	if err != nil || next.State != QueueState {
+		t.Fatalf("detached input: %+v %v", next, err)
+	}
+	if err := store.EndSandbox(ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := store.GetDispatch(ctx, next.CommandID); err != nil || after.State != QueueState || !after.UpdatedAt.Equal(next.UpdatedAt) {
+		t.Fatalf("cleanup rewrote detached input: %+v %v", after, err)
+	}
 	row, err := store.GetDispatch(ctx, "deleted-queued")
 	if err != nil || !proto.Equal(row.Command, input("deleted-queued", "q")) {
 		t.Fatalf("retained queued input: %+v, %v", row, err)
@@ -411,7 +422,7 @@ func TestDeletedSandboxWakesReplicasAndRetainsSessionCommands(t *testing.T) {
 		state  dispatcherpb.DeliveryState
 		reason string
 	}{
-		"deleted-queued":         {FailedState, "sandbox_deleted"},
+		"deleted-queued":         {QueueState, ""},
 		"deleted-delivering":     {UnknownState, "sandbox_deleted"},
 		"test-deleted-cancelled": {CancelledState, "test-prior-cancellation"},
 		interrupt.GetCommandId(): {AdmittedState, ""},
@@ -585,7 +596,7 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 			if got := <-marked; got != markFirst {
 				t.Fatalf("marker permission=%t, want %t", got, markFirst)
 			}
-			want := FailedState
+			want := QueueState
 			if markFirst {
 				want = UnknownState
 			}
@@ -600,6 +611,40 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 				t.Fatalf("deleted worker gained permission to forward: %t, %v", marked, err)
 			}
 		})
+	}
+}
+
+func TestDetachedInputUsesExactSessionOwner(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	id := uuid.NewString()
+	owner := IdentityCaller{Identity: testExecutionIdentity(), Proof: IdentitySVID{}}
+	if _, err := createSessionForCaller(store, ctx, id, "gone", sandboxUID, &sessionpb.SessionSpec{}, nil, owner.Identity, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	command := input("after-deletion", "hold until attached")
+	send := func(c Caller) (*Dispatch, error) {
+		return store.Enqueue(ctx, id, "gone", sandboxUID, command, c)
+	}
+	if _, err := send(owner); !errors.Is(err, ErrSandboxDeleted) {
+		t.Fatalf("legacy deletion accepted input: %v", err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET retain_detached_input=true, state_value=$2 WHERE session_id=$1", id, SessionAcceptedState); err != nil {
+		t.Fatal(err)
+	}
+	foreign := IdentityCaller{Identity: &identitypb.Identity{Name: owner.Identity.Name, Uid: uuid.NewString()}, Proof: IdentitySVID{}}
+	if _, err := send(foreign); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("replacement Identity gained access: %v", err)
+	}
+	first, err := send(owner)
+	if err != nil || first.State != QueueState {
+		t.Fatalf("detached send: %+v %v", first, err)
+	}
+	if retry, err := send(owner); err != nil || retry.Position != first.Position {
+		t.Fatalf("detached retry: %+v %v", retry, err)
 	}
 }
 
@@ -716,5 +761,76 @@ func TestWorkloadProofKeepsPodProvenance(t *testing.T) {
 				t.Fatalf("workload proof = %#v, want Pod %+v", recorded, pod)
 			}
 		}
+	}
+}
+
+func TestDetachedHandoffRetainsTerminalReceiptsAndMovesOnlyPendingWork(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	id := uuid.NewString()
+	caller := testStoreCaller()
+	old, err := enqueueWithSession(t, store, ctx, id, "host", sandboxUID, input("old", "cancel"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CancelForCaller(ctx, old.CommandID, caller); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := Wire(&harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: sessionpb.Harness_HARNESS_CODEX, NativeSessionId: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET native_continuation=$2 WHERE session_id=$1", id, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := store.Enqueue(ctx, id, "host", sandboxUID, input("new", "queue"), caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handoff{SessionID: id, Generation: 1, PreviousUID: sandboxUID, Destination: &sessionpb.ExactEnvironment{Name: "replacement", Uid: uuid.NewString()}, Seal: &sessionpb.Sealed{Cursor: 17, IncarnationUid: proto.String(uuid.NewString())}}
+	if err := store.BeginHandoff(ctx, h, caller); err != nil {
+		t.Fatal(err)
+	}
+	other := *h
+	other.Destination = &sessionpb.ExactEnvironment{Name: "other", Uid: uuid.NewString()}
+	if err := store.BeginHandoff(ctx, &other, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("competing placement: %v", err)
+	}
+	if _, err := store.CloseSession(ctx, h.SessionID, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("close during restore: %v", err)
+	}
+	if err := store.CompleteHandoff(ctx, h, caller); !errors.Is(err, ErrHandoff) {
+		t.Fatalf("premature completion: %v", err)
+	}
+	if err := store.RecordHistoryTransfer(ctx, h); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteHandoff(ctx, h, caller); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.GetSession(ctx, id)
+	if err != nil || row.PlacementGeneration != 2 || row.SandboxUID != h.Destination.Uid || row.EnvironmentDeletedAt != nil {
+		t.Fatalf("placement: %+v %v", row, err)
+	}
+	if err := row.MatchRequest("host", sandboxUID, first.Placement, first.ExecutionIdentity, first.Spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := store.GetDispatchForCaller(ctx, old.CommandID, caller)
+	if err != nil || receipt.SandboxUID != sandboxUID || receipt.State != CancelledState {
+		t.Fatalf("lost cancellation: %+v %v", receipt, err)
+	}
+	_, head, err := store.SessionHead(ctx, id)
+	if err != nil || head.CommandID != pending.CommandID || head.SandboxUID != h.Destination.Uid {
+		t.Fatalf("queue: %+v %v", head, err)
 	}
 }

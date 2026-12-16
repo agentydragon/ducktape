@@ -23,6 +23,8 @@ def realmSlotObject : RealmSlot → Obj
   | .domExceptionConstructorLink => { proto := some functionProto, code := some (.host DOMException.identity), props := [] }
   | .domExceptionHostPrototype => domExceptionPrototypeFor errorProto (.host DOMException.identity)
   | .errorConstructorLink => { proto := some functionProto, code := some (.host Error.identity), props := [] }
+  | .mapConstructorLink => { proto := some functionProto, code := some (.host CollectionKind.map.identity), props := [] }
+  | .setConstructorLink => { proto := some functionProto, code := some (.host CollectionKind.set.identity), props := [] }
   | .functionToString => functionToStringObject
   | .mapIteratorPrototype => mapIteratorPrototype
   | .errorPrototype => errorPrototypeFor objectProto (.host Error.identity)

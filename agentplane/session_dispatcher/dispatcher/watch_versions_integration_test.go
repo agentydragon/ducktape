@@ -119,15 +119,15 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		}
 		row := frame.GetDispatch()
 		ids = append(ids, row.GetCommandId())
-		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID {
+		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("retained receipt lost its exact Sandbox: %v", row)
 		}
-		want := dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
+		want := dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
 		if row.GetCommandId() == "test-resume-b" {
 			want = dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER
 		}
 		if row.GetState() != want {
-			t.Fatalf("retained terminal receipt: %v", row)
+			t.Fatalf("retained receipt: %v", row)
 		}
 	}
 	slices.Sort(ids)
@@ -146,7 +146,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", "test-resume-sandbox", replacementUID, input("test-replacement-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
-	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_SandboxUid{SandboxUid: sandboxUID}}
+	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: sandboxUID}}
 	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
 	if err != nil || len(rows) != 3 {
 		t.Fatalf("original Sandbox list: %v, %v", rows, err)
@@ -322,7 +322,7 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 	fresh.stop(t)
 }
 
-func TestVersionWatchReplicasReadTerminalReceiptsFromHubWakeup(t *testing.T) {
+func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 	ctx := admitted(t)
 	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-replicas-session")
@@ -343,7 +343,7 @@ func TestVersionWatchReplicasReadTerminalReceiptsFromHubWakeup(t *testing.T) {
 	}
 	for replica, watch := range replicas {
 		row := watch.next(t).GetDispatch()
-		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED || row.GetReason() != "sandbox_deleted" || row.GetSandboxUid() != sandboxUID {
+		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetSandboxUid() != sandboxUID {
 			t.Fatalf("replica %d missed deletion: %v", replica, row)
 		}
 		if watch.next(t).GetCaughtUp() == nil {

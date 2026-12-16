@@ -1,6 +1,7 @@
 import { ActionIcon, Button, Group, Menu, Stack, Table, Text } from "@mantine/core";
 import type { TraceSearchSettings } from "../../app_service_pb";
 import type { ThreadView } from "./client";
+import { GrafanaIcon } from "../ui/brand_icons";
 import { IconDotsVertical } from "../ui/icons";
 import type { JSX } from "react";
 
@@ -101,8 +102,9 @@ export function SandboxThreadsTable({
                           href={traceSearchUrl(traceSearch, { kind: "session", id: threadId })}
                           target="_blank"
                           rel="noreferrer"
+                          leftSection={<GrafanaIcon size={15} />}
                         >
-                          Find Thread traces in Grafana
+                          Thread traces Grafana
                         </Menu.Item>
                       )}
                       {metadata.archived ? (

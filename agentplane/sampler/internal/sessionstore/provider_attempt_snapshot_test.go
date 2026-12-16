@@ -639,7 +639,7 @@ func TestToolSamplingHandoff(t *testing.T) {
 			case "command-changed":
 				next.CommandID = "another"
 			case "compact":
-				prepare.ModelConfig.AutoCompactTokens = new(123)
+				prepare.Model.AutoCompactTokens = proto.Int32(123)
 			case "dispatch-failed":
 				if _, err := store.DB().ExecContext(ctx, `ALTER TABLE sampler_intent ADD CONSTRAINT reject_open_sampling CHECK (effect_kind <> 'sampling' OR result_json IS NOT NULL)`); err != nil {
 					t.Fatal(err)

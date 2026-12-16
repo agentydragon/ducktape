@@ -20,7 +20,8 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.host name) =>
       if name == "Function.prototype" then
         pure false
-      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome then
+      else if name == IntrinsicName.object || (errorRealmConstructor? name).isSome ||
+          name == CollectionKind.map.identity || name == CollectionKind.set.identity then
         pure true
       else
         unknown "host constructor capability"
@@ -29,7 +30,11 @@ def isConstructor (v : Val) : M W Bool := do
     | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
       pure false
   | .host name =>
-    if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity then pure true
+    -- [ClassDefinitionEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-classdefinitionevaluation)
+    -- checks the evaluated identity, before reading its prototype. These
+    -- intrinsic constructors also work through aliases.
+    if name == IntrinsicName.object || name == DOMException.identity || name == Error.identity ||
+        name == CollectionKind.map.identity || name == CollectionKind.set.identity then pure true
     else unknown "host constructor capability"
   | _ =>
     pure false
@@ -42,6 +47,8 @@ def finishClassParents (base : Val) (parent : Option Addr) : M W (Addr × Option
     if name == IntrinsicName.object then pure (objectConstructorLink, parent)
     else if name == DOMException.identity then pure (domExceptionConstructorLink, parent)
     else if name == Error.identity then pure (errorConstructorLink, parent)
+    else if name == CollectionKind.map.identity then pure (mapConstructorLink, parent)
+    else if name == CollectionKind.set.identity then pure (setConstructorLink, parent)
     else unknown "host superclass"
   | _ => unknown "host superclass"
 
@@ -151,12 +158,8 @@ def initDerivedFields (runFields : Env → Addr → List (PropertyKey × Expr) �
 indices, length and the intrinsic array-values iterator. Only its iterator's next method is
 a mutable external lookup. Leave a changed descriptor to general iterator semantics. -/
 def forwardFreshArguments (args : List Val) : M W (List Val) := do
-  match (← getNonProxyObj arrayIteratorProto).props.lookup (.str "next") with
-  | some (.data (.obj address) ..) =>
-    if address == arrayIteratorNextAddr then pure args
-    else unknown "arguments spread uses a modified array iterator"
-  | _ =>
-    unknown "arguments spread uses a modified array iterator"
+  checkArrayIteratorNext "arguments spread uses a modified array iterator"
+  pure args
 
 def evalSuperArguments (evalArgs : List Expr → M W (List Val)) (env : Env) (received : List Val) :
     SuperCall → M W (List Val)

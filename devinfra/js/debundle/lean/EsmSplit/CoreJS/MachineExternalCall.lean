@@ -16,7 +16,7 @@ theorem machine (route : eligible s name this args) (n : Nat) :
     (do let receiver ← toW this
         let inputs ← args.mapM toW
         Machine.converse true n hostCode [] (.host name receiver inputs false)) s := by
-  obtain ⟨set, get, one, read, define⟩ := ordinary_of_eligible route
+  obtain ⟨set, get, reflected, one, read, define⟩ := ordinary_of_eligible route
   simp [Machine.call]
   apply dispatch route (Machine.call true n) (Machine.converse true n)
   rfl

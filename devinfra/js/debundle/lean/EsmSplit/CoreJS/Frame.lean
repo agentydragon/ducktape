@@ -67,31 +67,6 @@ theorem keeps_bind {α β : Type} {m : M W α} {f : α → M W β} {base s : Sta
   | fuel => trivial
   | violated _ => trivial
 
-/-- What a sequence ended well with, step by step. -/
-theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W} {b : β}
-    (h : (m >>= f) s = .ok b s') : ∃ a t, m s = .ok a t ∧ f a t = .ok b s' := by
-  have h' :
-    (match m s with
-        | .ok a s' => f a s'
-        | .throw v s' => .throw v s'
-        | .unknown why s' => .unknown why s'
-        | .fuel => .fuel
-        | .violated promise => .violated promise :
-        Res W β) =
-      .ok b s' :=
-    h
-  cases hm : m s with
-  | ok a t =>
-    rw [hm] at h'; exact ⟨a, t, rfl, h'⟩
-  | throw v t =>
-    rw [hm] at h'; cases h'
-  | unknown why t =>
-    rw [hm] at h'; cases h'
-  | fuel =>
-    rw [hm] at h'; cases h'
-  | violated _ =>
-    rw [hm] at h'; cases h'
-
 /-- A computation that reads the state and leaves it as it is. -/
 def Inert {α : Type} (m : M W α) : Prop :=
   ∀ s,
@@ -249,13 +224,6 @@ theorem alloc_ok {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s'
       subst heq
       simp [State.objAt, hobjs] at ha'
     · exact ha'
-  · cases h
-
-theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
-    a.region = s.region := by
-  unfold alloc at h
-  split at h
-  · cases h; rfl
   · cases h
 
 theorem alloc_keeps (o : Obj) {base s : State W} (hb : Extends base s) :
@@ -432,7 +400,7 @@ theorem makeClassMethod_keeps (env : Env) (home : Addr) (key : PropertyKey) (aff
 /-- A property defined on an object that `base` does not have. -/
 theorem defineOwn_keeps (a : Addr) (k : PropertyKey) (d : Desc) {base s : State W}
     (hb : Extends base s) (ha : base.objAt a = none) : (defineOwn a k d s).Keeps base := by
-  unfold defineOwn
+  unfold defineOwn defineOwnWith
   refine keeps_bind ((inert_getNonProxyObj a).keeps hb) fun o s1 _ hb1 => ?_
   split
   · exact (inert_throwErr _ _).keeps hb1

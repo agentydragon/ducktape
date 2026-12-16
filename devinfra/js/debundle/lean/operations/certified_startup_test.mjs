@@ -30,6 +30,39 @@ test("certify normal startup in the reference world", () => {
   assert.equal(verdict.allOutcomesFailure, undefined);
 });
 
+test("super(...arguments) checks the live array iterator next method", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    class Base { constructor(value) { this.value = value; } }
+    class Child extends Base { constructor() { super(...arguments); } }
+    if (new Child(42).value !== 42) throw "lost argument";`;
+  runInNewContext(body);
+  run(exact + body, { flags, status: 0 });
+
+  const changed = `Object.getPrototypeOf([].values()).next = () => { throw "changed"; };` + body;
+  assert.throws(
+    () => runInNewContext(changed),
+    (error) => error === "changed"
+  );
+  const refused = run(exact + changed, { flags, status: 1 });
+  assert.equal(refused.reference.reason, "arguments spread uses a modified array iterator");
+});
+
+test("inherited Array.prototype.values boxes a primitive receiver", () => {
+  const body = `
+    Object.prototype[Symbol.iterator] = [].values;
+    let caught = false;
+    try { [...1]; } catch { caught = true; }
+    if (!caught) throw "spread succeeded";`;
+  assert.throws(
+    () => runInNewContext(body),
+    (error) => error === "spread succeeded"
+  );
+  const refused = run(exact + body, { flags: ["--host-promise", "ecmascript"], status: 1 });
+  assert.equal(refused.reference.end, "stopped");
+  assert.equal(refused.reference.reason, "Array.prototype.values requires a modeled receiver");
+});
+
 test("a derived Error cannot be certified with the intrinsic prototype", () => {
   const flags = ["--host-promise", "ecmascript", "--reference-error-realm", "node"];
   const body = `
@@ -352,11 +385,49 @@ test("RegExp constructors preserve slashes within classes and respect escaped br
   }
 });
 
-test("RegExp construction still declines changed spelling, invalid classes and coercion", () => {
+test("RegExp constructors decline syntax newer than the pinned Node dialect", () => {
   const flags = ["--host-promise", "ecmascript"];
-  for (const pattern of ["[/]/", "\\[/", "[/\n]", "[/z-a]", "[/"]) {
-    if (pattern === "[/z-a]" || pattern === "[/") assert.throws(() => new RegExp(pattern), SyntaxError);
-    else assert.notEqual(new RegExp(pattern).source, pattern);
+  for (const [pattern, options] of [
+    ["(?i:x)", ""],
+    ["(?i:a/b)", "i"],
+    ["(?i:a\\/b)", "g"],
+    ["(?<n>a)|(?<n>b)", "g"],
+    ["(?:(?<n>a)|(?<\\u006e>b))", "i"],
+  ]) {
+    assert.throws(() => new RegExp(pattern, options), SyntaxError);
+    const body = `new RegExp(${JSON.stringify(pattern)}, ${JSON.stringify(options)});`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const pattern of ["(?<n>a)|(?<m>b)", "(?<=x)(?:y)", "[(?i:x)]", "\\(?i:x\\)"]) {
+    const body = `new RegExp(${JSON.stringify(pattern)});`;
+    runInNewContext(body);
+    assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp constructors escape slashes and line terminators once, respecting class boundaries", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["/", "a/b", "[/]/", "\\[/", "[\\]/]/", "\\\\/", "\\//", "///", "a/😀", "[/\n]"]) {
+    const expected = new RegExp(pattern).source;
+    const body = `
+      const pattern = ${JSON.stringify(pattern)};
+      const re = new RegExp(pattern, "g");
+      if (re.source !== ${JSON.stringify(expected)} || re.flags !== "g" || re.lastIndex !== 0) throw 1;
+      if (RegExp(re.source).source !== re.source) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("RegExp construction still declines invalid classes and coercion", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of ["[/z-a]", "[/"]) {
+    assert.throws(() => new RegExp(pattern), SyntaxError);
     const result = run(exact + `new RegExp(${JSON.stringify(pattern)});`, { flags, status: 1 });
     assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
     assert.equal(result.certificateStartup, undefined);
@@ -389,6 +460,67 @@ test("constructing a class does not authorize unsupported execution", () => {
   assert.equal(result.reference.end, "stopped");
   assert.match(result.reference.reason, /RegExp.test/);
   assert.equal(result.certificateStartup, undefined);
+});
+
+test("Unicode RegExp construction reflects flags in native order", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const mode of ["u", "gu", "ug"]) {
+    const source = "^[\\p{L}\\P{scx=Grek}\\u{1F642}]+$";
+    const expected = new RegExp(source, mode);
+    const body = `
+      const source = ${JSON.stringify(source)};
+      const r = new RegExp(source, "${mode}");
+      if (r.source !== source || r.flags !== "${expected.flags}" || !r.unicode || r.unicodeSets) throw 1;
+      if (r.global !== ${expected.global} || r.lastIndex !== 0 || RegExp(source, "${mode}").flags !== r.flags) throw 2;
+    `;
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+});
+
+test("invalid Unicode patterns and unsupported flags do not certify", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const pattern of [
+    "\\p{letter}",
+    "\\P{RGI_Emoji}",
+    "\\p{sc=Hrkt}",
+    "\\p{Script_Extensions=Katakana_Or_Hiragana}",
+    "[\\p{L}-z]",
+    "\\u{110000}",
+    "\\a",
+    "(?i:a)",
+    "(?<x>a)|(?<x>b)",
+  ]) {
+    assert.throws(() => new RegExp(pattern, "ug"), SyntaxError);
+    const body = `RegExp(${JSON.stringify(pattern)}, "ug");`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported or invalid RegExp constructor pattern");
+    assert.equal(result.certificateStartup, undefined);
+  }
+  for (const mode of ["uu", "ugu", "uv", "v", "iu"]) {
+    const result = run(exact + `new RegExp("a", "${mode}");`, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unsupported RegExp constructor flags");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
+test("Unicode flags keep otherwise supported matchers out of certified startup", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const body of [
+    'RegExp("cat", "u").test("cat");',
+    'new RegExp("[a-z]+", "gu").exec("cat");',
+    '"x=cat".match(RegExp("x=([^;]+)", "u"));',
+    '"cat".replace(RegExp("\\\\bcat\\\\b", "u"), "dog");',
+    '"cat".replace(RegExp("[a]", "ug"), "b");',
+    '"a b".split(RegExp("\\\\s+", "u"));',
+  ]) {
+    runInNewContext(body);
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.end, "stopped");
+    assert.doesNotMatch(result.reference.reason, /constructor/);
+    assert.equal(result.certificateStartup, undefined);
+  }
 });
 
 test("RegExp treats explicit undefined flags as omitted for string patterns", () => {
@@ -483,6 +615,45 @@ test("single-unit replacements expand dollars and whole matches once in input or
   assert.equal(wrong.certificateStartup, undefined);
 });
 
+test("literal dollars survive at the end and before non-substitution characters", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const body = `
+    if ("ab".replace(/ab/g, "$)") !== "$)") throw 1;
+    if ("ax".replace(/(x)/g, "$") !== "a$") throw 2;
+    if ("none".replace(/(x)/g, "$1$") !== "none") throw 3;
+    if ("ab".replace(/(ab)/g, "$)$1$") !== "$)ab$") throw 4;
+    if ("xx".replace(/x/g, "$x$$$&") !== "$x$x$x$x") throw 5;
+  `;
+  runInNewContext(body);
+  assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
+});
+
+test("whole-word replacement charges UTF-16 output including copied separators", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  const dense = "x ".repeat(32);
+  const astral = "😀".repeat(2047) + "a";
+  // Each hit and its following space use exactly 4096 UTF-16 units.
+  for (const [pattern, text, replacement, status] of [
+    [/\bx\b/g, dense, astral, 0],
+    [/\bx\b/g, dense + "!", astral, 1],
+    [/\bx\b/g, dense + "x", astral, 1],
+    [/\bx\b/, dense + "x", astral, 0],
+    [/\bx\b/g, " ".repeat(4095) + "x", astral, 0],
+    [/\bx\b/g, " ".repeat(4097), "", 1],
+    [/\bx\b/g, "y", "😀".repeat(2048) + "!", 1],
+    [new RegExp("\\b" + "x".repeat(253) + "\\b", "g"), "y", "", 1],
+  ]) {
+    const length = text.replace(pattern, replacement).length;
+    const body = `if ("${text}".replace(${pattern}, "${replacement}").length !== ${length}) throw 1;`;
+    const verdict = run(exact + body, { flags, status });
+    if (status === 0) assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    else {
+      assert.equal(verdict.reference.reason, "unimplemented host function String.prototype.replace");
+      assert.equal(verdict.certificateStartup, undefined);
+    }
+  }
+});
+
 test("global capture replacement commits to the first matching alternative and resets the slot", () => {
   const flags = ["--host-promise", "ecmascript"];
   const body = String.raw`
@@ -523,6 +694,31 @@ test("lazy dots stop at the first eligible literal assertion and leave it uncons
   assert.equal(run(exact + body, { flags, status: 0 }).certificateStartup.candidateCertifiedNormal, true);
 });
 
+test("capture replacement shares its expansion budget across input and template", () => {
+  const flags = ["--host-promise", "ecmascript"];
+  for (const [pattern, text, template] of [
+    [/(x)/g, "x".repeat(4096), "$1"],
+    [/(^|[^z])y/g, "x".repeat(4095) + "y", "<$1>"],
+    [/(x)/g, "a".repeat(4095) + "x", "$&$1".repeat(16)],
+    [/(x)/g, "a".repeat(1023) + "x", "$1".repeat(128)],
+  ]) {
+    const expected = text.replace(pattern, template);
+    const body = `if ("${text}".replace(${pattern}, "${template}") !== "${expected}") throw 1;`;
+    const result = run(exact + body, { flags, status: 0 });
+    assert.equal(result.certificateStartup.candidateCertifiedNormal, true);
+  }
+  for (const [n, width] of [
+    [4097, 0],
+    [4096, 65],
+    [1024, 257],
+  ]) {
+    const body = `"${"a".repeat(n)}".replace(/(x)/g, "${"b".repeat(width)}");`;
+    const result = run(exact + body, { flags, status: 1 });
+    assert.equal(result.reference.reason, "unimplemented host function String.prototype.replace");
+    assert.equal(result.certificateStartup, undefined);
+  }
+});
+
 test("the lazy search budget declines a whole request before scanning", () => {
   const flags = ["--host-promise", "ecmascript"];
   // The fixed prefix costs one comparison and each possible suffix costs two.
@@ -559,14 +755,12 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"a/b".replace(new RegExp("[^/]", "g"), "<$&>")', "<a>/<b>"],
     ['"ax".replace(/[a-z]/g, "[$&]")', "[a][x]"],
     [String.raw`"a1".replace(/[\d]/g, "[$&]")`, "a[1]"],
-    ['"ax".replace(/(x)/g, "$")', "a$"],
     ['"ax".replace(/(x)/g, "$0")', "a$0"],
     ['"ax".replace(/(x)/g, "$01")', "ax"],
     ['"ax".replace(/(x)/g, "$10")', "ax0"],
     ['"ax".replace(/(x)/g, "$12")', "ax2"],
     ['"ax".replace(/(x)/g, "$2")', "a$2"],
     ['"ax".replace(/(x)/g, "$<name>")', "a$<name>"],
-    ['"none".replace(/(x)/g, "$1$")', "none"],
     ['"ax".replace(/(x)|/g, "<$1>")', "<>a<x><>"],
     ['"ax".replace(/()x/g, "<$1>")', "a<>"],
     ['"ax".replace(/((x))/g, "$1")', "ax"],
@@ -584,14 +778,18 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"xz".replace(/(x).*?(?=z)/gs, "<$1>")', "<x>z"],
     ['"ax".replace(/(x)/i, "$1")', "ax"],
     ['const r = /(x)/g; r.exec = () => null; "ax".replace(r, "$1!")', "ax"],
-    ['const r = /(x)/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "$1")', "hook"],
+    [
+      `const r = /(x)/g;
+       const replace = "ax".replace;
+       replace.call("ax", r, (r[Symbol.replace] = () => "hook", "$1"))`,
+      "hook",
+    ],
     ['const r = /(x)/g; r.lastIndex = 1; "xx".replace(r, "$1!") + r.lastIndex', "x!x!0"],
     ['"ax".replace(/x/g, "$1")', "a$1"],
     ['"none".replace(/x/g, "$1")', "none"],
     ['"ax".replace(/x/g, "$`")', "aa"],
     [`"xa".replace(/x/g, "$'")`, "aa"],
     ['"ax".replace(/x/g, "$<name>")', "a$<name>"],
-    ['"xx".replace(/x/, "[$&]")', "[x]x"],
     ['const r = /x/g; r.lastIndex = 1; "xx".replace(r, "$&!") + r.lastIndex', "x!x!0"],
     ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
     ['const r = /x/g; r.exec = () => null; "ax".replace(r, "$&!")', "ax"],
@@ -717,7 +915,7 @@ for (const [label, change, thrown] of [
   });
 }
 
-test("an ambient RegExp call cannot use the literal exchange proof", () => {
+test("an unsupported RegExp binding takes priority over a weak layout proof", () => {
   const source = `
     var pattern = new RegExp("needle", "gi");
     var read = (value) => value.length;
@@ -725,7 +923,9 @@ test("an ambient RegExp call cannot use the literal exchange proof", () => {
   `;
   const verdict = run(source, { units: [1], status: 1 });
   assert.equal(verdict.status, "rejected");
-  assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
+  assert.equal(verdict.reason, "reference startup stopped at schedule position 0: unsupported host reference RegExp");
+  assert.notEqual(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup, undefined);
   const preview = run(source, { units: [1], flags: ["--placement-only"], status: 0 });
   assert.notEqual(preview.guarantee, "all-outcomes");
 });
@@ -985,16 +1185,34 @@ test("WeakSet construction cannot skip a replaced adder or iterator", () => {
   }
 });
 
+function located(source, units) {
+  return units.map(({ source: { range, ...location }, ...unit }) => ({
+    ...unit,
+    source: location,
+    code: source.slice(...range),
+  }));
+}
+
 test("a weaker layout refuses even when the source finishes", () => {
-  const source = "const a = new WeakMap([]); const b = { k: 2 }; export const result = [a, b];";
+  const source = "/*😀*/const a = new WeakMap([]), b = { k: 2 }; export const result = [a, b];";
   const host = ["--host-promise", "ecmascript"];
   const verdict = run(source, { units: [1], flags: host, status: 1 });
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
-  assert.deepEqual(verdict.allOutcomesFailure.namedUnits, [
-    { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
-    { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "moved.mjs", position: 0 } },
+  assert.deepEqual(located(source, verdict.allOutcomesFailure.namedUnits), [
+    {
+      id: 0,
+      code: "a = new WeakMap([])",
+      source: { module: "entry.mjs", position: 0 },
+      candidate: { module: "entry.mjs", position: 1 },
+    },
+    {
+      id: 1,
+      code: "b = { k: 2 }",
+      source: { module: "entry.mjs", position: 1 },
+      candidate: { module: "moved.mjs", position: 0 },
+    },
   ]);
   const preview = run(source, { units: [1], flags: [...host, "--placement-only"], status: 0 });
   assert.equal(preview.mode, "placement-only");
@@ -1017,18 +1235,37 @@ test("report every refused adjacent exchange after an exact schedule refusal", (
   assert.equal(verdict.guarantee, "up-to-stop");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup, undefined);
-  assert.deepEqual(verdict.allOutcomesFailure.exchangeInventory, {
-    checked: 2,
-    refusals: [
-      [1, 2],
-      [0, 2],
-    ],
-    units: [
-      { id: 1, source: { module: "entry.mjs", position: 1 }, candidate: { module: "entry.mjs", position: 2 } },
-      { id: 2, source: { module: "entry.mjs", position: 2 }, candidate: { module: "moved.mjs", position: 0 } },
-      { id: 0, source: { module: "entry.mjs", position: 0 }, candidate: { module: "entry.mjs", position: 1 } },
-    ],
-  });
+  const { units, ...inventory } = verdict.allOutcomesFailure.exchangeInventory;
+  assert.deepEqual(
+    { ...inventory, units: located(source, units) },
+    {
+      checked: 2,
+      refusals: [
+        [1, 2],
+        [0, 2],
+      ],
+      units: [
+        {
+          id: 1,
+          code: "second = new WeakMap([])",
+          source: { module: "entry.mjs", position: 1 },
+          candidate: { module: "entry.mjs", position: 2 },
+        },
+        {
+          id: 2,
+          code: "record = { k: 2 }",
+          source: { module: "entry.mjs", position: 2 },
+          candidate: { module: "moved.mjs", position: 0 },
+        },
+        {
+          id: 0,
+          code: "first = new WeakMap([])",
+          source: { module: "entry.mjs", position: 0 },
+          candidate: { module: "entry.mjs", position: 1 },
+        },
+      ],
+    }
+  );
 });
 
 test("a normal run must establish the selected host premises", () => {

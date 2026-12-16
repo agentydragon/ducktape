@@ -82,6 +82,11 @@ status fields for listed Sessions; detailed lists additionally watch last-event 
 Thread alone watches model activity and idle timestamps.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
+A detached native Session shows “Detached” separately from suspension. Its Environment
+address identifies the previous host; it does not establish that a harness is running.
+When the Dispatcher retains admission, messages queue until attachment. For a pinned
+native continuation, select a ready Environment with the same Identity and retained storage.
+The Dispatcher verifies the previous seal before queued work resumes.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
 is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
 
@@ -186,7 +191,7 @@ Sandboxes using it. A verified binding enables the watch even after the bound Id
 
 ## Langfuse trace links
 
-Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
 Sandbox's bound Identity name and UID. The
 Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
 when the descriptor does not include both Identity fields.

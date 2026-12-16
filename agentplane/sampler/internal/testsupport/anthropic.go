@@ -1,21 +1,22 @@
 package testsupport
 
 import (
-	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
-	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 // AnthropicTestConfig returns an Anthropic Messages model configuration with prompt caching and adaptive thinking.
-func AnthropicTestConfig() samplersettings.ModelConfig {
-	return samplersettings.ModelConfig{
-		Connection: "anthropic", ProviderModel: "claude-test", API: protocol.APIStyleAnthropicMessages,
-		ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{"low", "high"},
-		AnthropicMessages: &anthropic.Config{
-			MaxTokens:   4096,
-			Thinking:    &anthropic.ThinkingConfig{Type: "adaptive", BlockBinding: &anthropic.BlockBindingConfig{PrefixMismatchBehavior: "error"}},
-			PromptCache: &anthropic.PromptCacheConfig{TTL: "1h"}, CacheDiagnostics: true, PerMessageEffort: true,
-			StrictToolInput: true, EagerInputStreaming: true,
+func AnthropicTestConfig() *samplerconfig.Model {
+	return &samplerconfig.Model{
+		Connection: proto.String("anthropic"), ProviderModel: proto.String("claude-test"), Api: proto.String("anthropic_messages"),
+		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"low", "high"},
+		AnthropicMessages: &samplerconfig.AnthropicMessages{
+			MaxTokens: proto.Int32(4096),
+			Thinking: &samplerconfig.AnthropicThinking{
+				Type: proto.String("adaptive"), BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
+			},
+			PromptCache: &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")}, CacheDiagnostics: proto.Bool(true), PerMessageEffort: proto.Bool(true),
+			StrictToolInput: proto.Bool(true), EagerInputStreaming: proto.Bool(true),
 		},
 	}
 }

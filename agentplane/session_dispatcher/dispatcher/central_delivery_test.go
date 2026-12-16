@@ -12,6 +12,7 @@ import (
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -19,6 +20,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -86,6 +88,21 @@ func serveSessionsTLS(t *testing.T, serverURI string, host harnesshostpb.Harness
 	server := grpc.NewServer(grpc.Creds(creds))
 	harnesshostpb.RegisterHarnessHostServer(server, host)
 	return grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SessionsURI, serverURI)
+}
+
+// centralSampler is the `central_sampler` settings block dialing target with tls or tokenFile.
+func centralSampler(target string, tls *peertls.ClientTLS, tokenFile string) *dispatcherconfig.CentralSampler {
+	sampler := &dispatcherconfig.CentralSampler{Target: proto.String(target)}
+	if tls != nil {
+		sampler.Tls = &peertlsconfig.ClientTLS{
+			CaFile: proto.String(tls.CAFile), ServerUri: proto.String(tls.ServerURI),
+			CertFile: proto.String(tls.CertFile), KeyFile: proto.String(tls.KeyFile), ClientUri: proto.String(tls.ClientURI),
+		}
+	}
+	if tokenFile != "" {
+		sampler.TokenFile = proto.String(tokenFile)
+	}
+	return sampler
 }
 
 type deliveryHost struct {
@@ -165,7 +182,7 @@ func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 }
 
 func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) {
-	sandbox := SandboxSnapshot{Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
+	sandbox := SandboxSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
 	proxy := &deliveryHost{t: t, sandbox: &sandbox, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
 	selected := proxy
@@ -179,17 +196,23 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
 	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
-	central := &CentralTarget{}
+	var central *dispatcherconfig.CentralSampler
 	if useSVID {
 		host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.SessionDispatcherURI, proxy)
-		central.Target, central.TLS = serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
+		target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
+		central = centralSampler(target, tls, "")
 	} else {
 		host.TargetTemplate, host.TokenFile = serveTokenHost(t, proxy, "proxy-token")
-		central.Target, central.TokenFile = serveTokenHost(t, sampler, "sampler-token")
+		target, tokenFile := serveTokenHost(t, sampler, "sampler-token")
+		central = centralSampler(target, nil, tokenFile)
+	}
+	var guard *harnesshostpb.DeliveryGuard
+	if kind == placement.EnvironmentHosted {
+		guard = &harnesshostpb.DeliveryGuard{PlacementGeneration: 7, EnvironmentUid: sandbox.UID}
 	}
 	router := &SessionDeliveryRouter{
 		Host: host, Target: central,
-		Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, Placement: kind}},
+		Store: openingFixture{&store.Session{SandboxName: sandbox.Name, SandboxUID: sandbox.UID, PlacementGeneration: 7, Placement: kind}},
 	}
 	execution := store.SessionExecution{Identity: &identitypb.Identity{Name: "test-identity", Uid: "00000000-0000-4000-8000-00000000a008"}}
 	setup := "printf test-setup"
@@ -197,7 +220,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	if err := router.CreateSession(ctx, sandbox, "test-session", spec, &setup, execution); err != nil {
 		t.Fatal(err)
 	}
-	selected.expect(&harnesshostpb.CreateSessionRequest{SessionId: "test-session", Spec: spec, SetupScript: &setup, ExecutionIdentity: execution.Identity})
+	selected.expect(&harnesshostpb.CreateSessionRequest{Guard: guard, SessionId: "test-session", Spec: spec, SetupScript: &setup, ExecutionIdentity: execution.Identity})
 
 	commands := []struct {
 		command *commandpb.Command
@@ -206,22 +229,22 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}{
 		{
 			&commandpb.Command{CommandId: "input", Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "test-input"}}},
-			&harnesshostpb.SubmitInputRequest{SessionId: "test-session", CommandId: "input", Text: "test-input"},
+			&harnesshostpb.SubmitInputRequest{Guard: guard, SessionId: "test-session", CommandId: "input", Text: "test-input"},
 			17,
 		},
 		{
 			&commandpb.Command{CommandId: "model", Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: "test-model"}}},
-			&harnesshostpb.ChangeModelRequest{SessionId: "test-session", CommandId: "model", Model: "test-model"},
+			&harnesshostpb.ChangeModelRequest{Guard: guard, SessionId: "test-session", CommandId: "model", Model: "test-model"},
 			18,
 		},
 		{
 			&commandpb.Command{CommandId: "effort", Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: "high"}}},
-			&harnesshostpb.ChangeReasoningEffortRequest{SessionId: "test-session", CommandId: "effort", Effort: "high"},
+			&harnesshostpb.ChangeReasoningEffortRequest{Guard: guard, SessionId: "test-session", CommandId: "effort", Effort: "high"},
 			19,
 		},
 		{
 			&commandpb.Command{CommandId: "interrupt", Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: "test-turn"}}},
-			&harnesshostpb.InterruptTurnRequest{SessionId: "test-session", CommandId: "interrupt", TurnId: "test-turn"},
+			&harnesshostpb.InterruptTurnRequest{Guard: guard, SessionId: "test-session", CommandId: "interrupt", TurnId: "test-turn"},
 			20,
 		},
 	}
@@ -238,6 +261,14 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}
 	valid := commands[0].command
 	changed := sandbox
+	changed.PlacementGeneration++
+	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("obsolete generation delivery = %v", err)
+	}
+	if err := router.CreateSession(ctx, changed, "test-session", spec, nil, execution); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("obsolete generation creation = %v", err)
+	}
+	changed = sandbox
 	changed.UID = "test-replacement"
 	if _, err := router.Deliver(ctx, changed, "test-session", valid); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("replacement Sandbox = %v", err)

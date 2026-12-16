@@ -8,6 +8,7 @@ from pathlib import Path
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
+from google.protobuf import struct_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
@@ -26,18 +27,15 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
     ServiceSPIFFEID,
 )
-from agentplane.policy_controller.settings import (
-    ClaimOwnerKind,
-    EnvironmentServicePeer,
-    Settings,
-    WorkloadWriterNamespaces,
-)
+from agentplane.policy_controller import config_pb2
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV, ClaimOwnerKind
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.cert_manager.cluster_ca import WORKLOAD_ISSUER
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -45,7 +43,7 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "policy-controller"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-policy-controller"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-policy-controller"
 _HEALTH_PORT = 8081
 _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
@@ -87,9 +85,9 @@ class PolicyController(Construct):
         policy_manager_services: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
-        workload_writer_namespaces: WorkloadWriterNamespaces | None = None,
+        workload_writer_namespaces: config_pb2.WorkloadWriterNamespaces | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
@@ -99,9 +97,9 @@ class PolicyController(Construct):
         endpoint = metrics(namespace)
         grpc_tls_service = tls_service(namespace)
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
-        settings = Settings(
+        settings = config_pb2.Settings(
             policy_namespace=namespace,
-            subject_namespaces=frozenset({namespace}),
+            subject_namespaces=[namespace],
             accounts_namespace=accounts_namespace,
             metrics_bind_address=f":{endpoint.port.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
@@ -110,14 +108,19 @@ class PolicyController(Construct):
                 cert_file=Path(workload_tls.CERT_FILE),
                 key_file=Path(workload_tls.KEY_FILE),
                 client_ca_file=Path(workload_tls.TRUST_BUNDLE_FILE),
-            ),
+            ).config(),
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
-            workload_namespaces=workload_namespaces,
-            workload_reader_namespaces=workload_reader_namespaces,
+            workload_namespaces=sorted(workload_namespaces),
+            workload_reader_namespaces={
+                caller: struct_pb2.ListValue(
+                    values=[struct_pb2.Value(string_value=name) for name in sorted(workload_reader_namespaces[caller])]
+                )
+                for caller in sorted(workload_reader_namespaces)
+            },
             workload_writer_namespaces=workload_writer_namespaces,
             # The Session Dispatcher reads as the gateway Sessions SVID, its only client certificate.
-            reader_services=frozenset(
+            reader_services=sorted(
                 {
                     *provider,
                     *policy_manager_services,
@@ -134,18 +137,18 @@ class PolicyController(Construct):
             ),
             # Actions and the app use the ordinary grant and Identity RPCs. PolicyService
             # authorizes policy declarations separately for the Crossplane provider's SVID.
-            writer_services=frozenset({ACTIONS_URI, APP_URI, *provider}),
-            policy_manager_services=policy_manager_services,
+            writer_services=sorted({ACTIONS_URI, APP_URI, *provider}),
+            policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
             claim_owners={
                 SANDBOX_CONTROLLER_URI: ClaimOwnerKind.SANDBOX,
                 GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
                 MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
             },
-            environment_service=EnvironmentServicePeer(
+            environment_service=config_pb2.EnvironmentServicePeer(
                 target=environment_service.environments_service(namespace).authority,
                 request_timeout_s=_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
+                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI).config(),
             ),
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
@@ -165,7 +168,7 @@ class PolicyController(Construct):
             container="policy-controller",
             image=f"{_IMAGE}:unset",
             extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
-            env_variables={Settings.database_url_env: database_url},
+            env_variables={DATABASE_URL_ENV: database_url},
             startup=http_probe(
                 "/healthz",
                 port=_HEALTH_PORT,
@@ -184,7 +187,7 @@ class PolicyController(Construct):
             registry_secret_name=registry_secret_name,
         )
         workload_tls.service_certificate(self, env, container=workload.container, name=NAME, uri=POLICY_CONTROLLER_URI)
-        settings_file.mount_into(workload.container, env=Settings.config_file_env)
+        settings_file.mount_into(workload.container, env=CONFIG_FILE_ENV)
         self.account = workload.account
 
     def add_platform_resources(self) -> None:

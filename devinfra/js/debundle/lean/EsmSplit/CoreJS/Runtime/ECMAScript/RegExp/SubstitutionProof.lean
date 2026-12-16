@@ -7,11 +7,20 @@ public section
 
 namespace CoreJS.RegExpSubstitution
 
+/-- Successful guarded replacement yields both the check and its continuation. -/
+theorem guard_success {α : Type} {p : Prop} [Decidable p] {next : Unit → Option α} {x : α}
+    (ok : (guard p >>= next) = some x) : p ∧ next () = some x := by
+  by_cases h : p <;> simp_all [guard, show (failure : Option Unit) = none from rfl]
+
 /-- [GetSubstitution](https://tc39.es/ecma262/#sec-getsubstitution) for
 the supported templates. Each rule consumes original template text, never output. -/
 inductive Expansion (hasCapture : Bool) (matched : List UInt16) (slot : Option (List UInt16)) :
     List UInt16 → List UInt16 → Prop where
   | nil : Expansion hasCapture matched slot [] []
+  | terminal : Expansion hasCapture matched slot [36] [36]
+  | literalPair {t raw out} (plain : literalFollower t = true)
+      (rest : Expansion hasCapture matched slot raw out) :
+      Expansion hasCapture matched slot (36 :: t :: raw) (36 :: t :: out)
   | text {c raw out} (plain : c ≠ 36) (rest : Expansion hasCapture matched slot raw out) :
       Expansion hasCapture matched slot (c :: raw) (c :: out)
   | dollar {raw out} (rest : Expansion hasCapture matched slot raw out) :
@@ -35,7 +44,10 @@ theorem expand_correct {hasCapture raw parts} (parsed : parse hasCapture raw = s
     by_cases dollar : c = 36
     · subst c
       cases rest with
-      | nil => simp [parse] at parsed
+      | nil =>
+        simp [parse] at parsed
+        subst parts
+        exact .terminal
       | cons t tail =>
         by_cases escaped : t = 36
         · subst t
@@ -55,7 +67,11 @@ theorem expand_correct {hasCapture raw parts} (parsed : parse hasCapture raw = s
               exact .first rfl single (expand_correct h matched slot)
             · simp only [parse, BEq.rfl, beq_eq_false_iff_ne.mpr escaped, beq_eq_false_iff_ne.mpr whole,
                 Bool.false_eq_true, first, ↓reduceIte] at parsed
-              contradiction
+              split at parsed
+              · rename_i plain
+                obtain ⟨_, h, rfl⟩ := Option.map_eq_some_iff.mp parsed
+                exact .literalPair plain (expand_correct h matched slot)
+              · contradiction
     · unfold parse at parsed
       simp [dollar, Option.map_eq_some_iff] at parsed
       obtain ⟨_, h, rfl⟩ := parsed
@@ -72,6 +88,45 @@ inductive Replaced (units template : List UInt16) : List UInt16 → List UInt16 
       (rest : Replaced units template text out) :
       Replaced units template (c :: text) (piece ++ out)
 
+private theorem unit_length (parts : List Part) (c : UInt16) :
+    (expand parts [c] none).length ≤ parts.length := by
+  induction parts with
+  | nil => simp [expand]
+  | cons p ps ih =>
+    unfold expand at *
+    cases p <;> simp [List.flatMap_cons] at ih ⊢ <;> omega
+
+/-- Erasing the budget from a successful scan recovers the original
+pointwise replacement. The budget also bounds the actual output. -/
+theorem scan_correct {units parts remaining input output}
+    (ok : scan units parts remaining input = some output) :
+    output = input.flatMap (fun c => if units.contains c then expand parts [c] none else [c]) ∧
+      output.length ≤ remaining := by
+  induction input generalizing remaining output with
+  | nil =>
+    simp [scan] at ok
+    subst output
+    simp
+  | cons c tail ih =>
+    by_cases hit : c ∈ units
+    · by_cases fits : parts.length ≤ remaining
+      · simp [scan, hit, fits, Option.map_eq_some_iff] at ok
+        obtain ⟨rest, next, rfl⟩ := ok
+        obtain ⟨same, size⟩ := ih next
+        refine ⟨by simp [List.flatMap_cons, hit, same], ?_⟩
+        rw [List.length_append]
+        have width := unit_length parts c
+        omega
+      · simp [scan, hit, fits] at ok
+    · by_cases fits : 0 < remaining
+      · simp [scan, hit, fits, Option.map_eq_some_iff] at ok
+        obtain ⟨rest, next, rfl⟩ := ok
+        obtain ⟨same, size⟩ := ih next
+        refine ⟨by simp [List.flatMap_cons, hit, same], ?_⟩
+        rw [List.length_cons]
+        omega
+      · simp [scan, hit, fits] at ok
+
 /-- From the actual RegExp replacement result, recover an ordered derivation
 over the original UTF-16 units, including adjacent hits and lone surrogates. -/
 theorem replace_correct {rx : RegExpData} {text replacement result : JSString} {units : List UInt16}
@@ -79,29 +134,28 @@ theorem replace_correct {rx : RegExpData} {text replacement result : JSString} {
     (ok : rx.replaceString text replacement = some result) :
     Replaced units replacement.units text.units result.units := by
   rw [RegExpData.replaceString_units global matcher] at ok
-  cases parsed : parse false replacement.units with
-  | none => simp [replace, parsed] at ok
-  | some parts =>
-    simp [replace, parsed] at ok
-    subst result
-    rw [JSString.units_ofUnits]
-    induction text.units with
-    | nil => exact .nil
-    | cons c rest ih =>
-      by_cases member : c ∈ units
-      · simp only [List.flatMap_cons, member, ↓reduceIte]
-        exact .hit member (expand_correct parsed [c] none) ih
-      · simp only [List.flatMap_cons, member, ↓reduceIte, List.cons_append, List.nil_append]
-        exact .miss member ih
+  unfold replace at ok
+  obtain ⟨_, ok⟩ := guard_success ok
+  obtain ⟨parts, parsed, next⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨output, scanned, eq⟩ := Option.bind_eq_some_iff.mp next
+  cases eq
+  rw [JSString.units_ofUnits, (scan_correct scanned).1]
+  induction text.units with
+  | nil => exact .nil
+  | cons c rest ih =>
+    by_cases member : c ∈ units
+    · simp [List.flatMap_cons, member] at ih ⊢
+      exact .hit member (expand_correct parsed [c] none) ih
+    · simp [List.flatMap_cons, member] at ih ⊢
+      exact .miss member ih
 
-/-- A successful guarded global replacement requires the ordinary writable
-lastIndex slot at positive zero and selects the evaluator's checked write.
-The final zero then has the same representation as the initial value. -/
-theorem guarded_global {obj proto : Obj} {rx : RegExpData}
+/-- Guarded replacement preserves the ordinary writable positive-zero
+precondition and requests a write exactly for global matching. -/
+theorem guarded_result {obj proto : Obj} {rx : RegExpData}
     {text replacement result : JSString} {write : Bool}
-    (slots : obj.regexp = some rx) (global : rx.flags = "g")
+    (slots : obj.regexp = some rx)
     (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
-    write = true ∧
+    write = rx.flags.contains 'g' ∧
     (∃ index : Float, obj.props = [(.str "lastIndex", .data (.num index) true false false)] ∧
       index.toBits = 0) ∧
     rx.replaceString text replacement = some result := by
@@ -116,12 +170,25 @@ theorem guarded_global {obj proto : Obj} {rx : RegExpData}
       cases replaced : rx.replaceString text replacement with
       | none => simp [guard, intact, replaced] at ok
       | some output =>
-        simp [guard, intact, replaced, global] at ok
+        simp [guard, intact, replaced] at ok
         obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨rfl, ⟨index, props, zero⟩, rfl⟩
+        exact ⟨by simp, ⟨index, props, zero⟩, rfl⟩
     · simp [guard, intact] at ok
       cases ok
   · contradiction
+
+/-- A successful guarded global replacement requires the ordinary writable
+lastIndex slot at positive zero and selects the evaluator's checked write.
+The final zero then has the same representation as the initial value. -/
+theorem guarded_global {obj proto : Obj} {rx : RegExpData}
+    {text replacement result : JSString} {write : Bool}
+    (slots : obj.regexp = some rx) (global : rx.flags = "g")
+    (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
+    write = true ∧
+    (∃ index : Float, obj.props = [(.str "lastIndex", .data (.num index) true false false)] ∧
+      index.toBits = 0) ∧
+    rx.replaceString text replacement = some result := by
+  simpa [global] using guarded_result slots ok
 
 theorem guarded_correct {obj proto : Obj} {rx : RegExpData} {units : List UInt16}
     {text replacement result : JSString} {write : Bool}
@@ -146,7 +213,7 @@ theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     split
     · simp [guard, no]
     · rfl
-  cases root : s.objAt regexpProto <;> simp [regexpWordReplaceEligible, atObj, root, refused]
+  cases root : s.objAt regexpProto <;> simp [regexpWordReplaceEligible, regexpWordReplacement?, atObj, root, refused]
 
 /-- Even if the input has no hits, an unsupported template cannot select
 the internal replacement path. Dispatch remains with the existing world
@@ -160,7 +227,8 @@ theorem unsupported_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
       (.obj a :: .str replacement :: args) = false := by
   have no : rx.replaceString text replacement = none := by
     rw [RegExpData.replaceString_units global matcher]
-    simp [replace, declined]
+    unfold replace
+    simp [guard, declined, show (failure : Option Unit) = none from rfl]
   exact declined_ineligible atObj slots no args
 
 end CoreJS.RegExpSubstitution

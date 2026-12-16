@@ -19,7 +19,7 @@ spec:
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       volumes:
         - name: tmp
           emptyDir: {}
@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: compact-journal
-          image: git.allegedly.works/ducktape-ci/agentplane-central-sampler:replace-with-deployed-image
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:replace-with-deployed-image
           args:
             - compact-journal
             - --all

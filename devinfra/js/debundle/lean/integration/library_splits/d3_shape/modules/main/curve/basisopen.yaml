@@ -1,0 +1,10 @@
+source_matches:
+  - match: |
+      BasisOpen.prototype = { ANYTHING, lineEnd: function() {
+        (EXPR || (EXPR && this._point === 3)) && EXPR, SEQ_EXPRS;
+      }, point: AST_CONTAINS_BINDING(basisPoint) };
+    bindings: [BasisOpen]
+  - match: "BasisOpen.prototype = EXPR;"
+    claim_statement: true
+  - match: "function curveBasisOpen(ctx) { return new BasisOpen(ctx); }"
+    bindings: [curveBasisOpen]

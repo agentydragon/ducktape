@@ -25,6 +25,7 @@ from cdk8s_plus_34 import (
     LabelSelector,
     MemoryResources,
     PodSecurityContextProps,
+    Secret,
     Service,
     Volume,
     VolumeMount,
@@ -53,10 +54,7 @@ from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAME
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api as cli_proxy_api_app
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.platform_sessions import app as platform_sessions
@@ -92,7 +90,7 @@ CONFIG_CONFIG_MAP = ConfigMapArgs(
 )
 
 _API_NAME = "aiquota-api"
-_IMAGE_NAME = "git.allegedly.works/ducktape-ci/aiquota-api"
+_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/aiquota-api"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _HOSTNAME = "aiquota.allegedly.works"
 SERVICE = ServiceRef(
@@ -141,7 +139,6 @@ BEARER_MIRRORS = (
 class Aiquota(Construct):
     def __init__(self, scope: Construct, id: str) -> None:
         super().__init__(scope, id)
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAMESPACE)
         for mirror in BEARER_MIRRORS:
             self._add_bearer_mirror(mirror)
         deployment = self._add_deployment()
@@ -189,7 +186,9 @@ class Aiquota(Construct):
             # A Deployment's selector is immutable: keeping the hand-written one lets Flux
             # adopt the live object instead of failing the apply.
             select=False,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             automount_service_account_token=False,
             enable_service_links=False,
             security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000),

@@ -283,9 +283,11 @@ def chart(app: App) -> Chart:
         *(
             (
                 f"atlas-inference-{host}",
-                ("tabbyapi_chat_client_models", "tabbyapi_qwen4_client_models", "basalt_qwen4_client_models")
-                if host == "wyrm2"
-                else ("tabbyapi_chat_client_models",),
+                (
+                    "tabbyapi_chat_client_models",
+                    *(("tabbyapi_qwen4_client_models",) if host == "wyrm2" else ()),
+                    "basalt_qwen4_client_models",
+                ),
                 f"{host}-atlas-inference",
                 None,
             )

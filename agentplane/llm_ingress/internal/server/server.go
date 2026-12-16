@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"go.opentelemetry.io/otel/baggage"
 	"google.golang.org/grpc/codes"
@@ -44,7 +45,7 @@ type ingressHandler struct {
 	roundTripper    http.RoundTripper
 	baseURL         *url.URL
 	key             string
-	attribution     attributionConfig
+	attribution     *llmingressconfig.Attribution
 	codex           *codexCatalog
 	logBody         bool
 	logger          *slog.Logger
@@ -55,15 +56,16 @@ type ingressHandler struct {
 // newIngressHandler serves inference for the subjects resolver authenticates. identities, required
 // by central_sampler_identity_callers, reads the live Identities the central samplers may act for.
 func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.IdentityUIDReader, logger *slog.Logger) (*ingressHandler, error) {
-	baseURL, err := url.Parse(c.LiteLLMURL)
+	settings := c.settings
+	baseURL, err := url.Parse(settings.GetLitellmUrl())
 	if err != nil {
 		return nil, errors.New("invalid LiteLLM URL")
 	}
 	admission := auth.AnySubject(resolver)
-	if c.CentralSamplerIdentityCallers {
-		if len(c.CentralSamplerServices) > 0 {
-			actors := make([]auth.ServiceDelegator, 0, len(c.CentralSamplerServices))
-			for _, id := range c.CentralSamplerServices {
+	if settings.GetCentralSamplerIdentityCallers() {
+		if services := settings.GetCentralSamplerServices(); len(services) > 0 {
+			actors := make([]auth.ServiceDelegator, 0, len(services))
+			for _, id := range services {
 				actors = append(actors, auth.ServiceDelegator{SPIFFEID: id})
 			}
 			if admission, err = admission.AllowServiceDelegationFrom(actors, identities); err != nil {
@@ -90,8 +92,8 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		return writeTimeoutConn{Conn: conn, timeout: 60 * time.Second}, nil
 	}
 	var codex *codexCatalog
-	if c.CodexModelCatalogFile != "" {
-		if codex, err = loadCodexCatalog(c.CodexModelCatalogFile); err != nil {
+	if catalog := settings.GetCodexModelCatalogFile(); catalog != "" {
+		if codex, err = loadCodexCatalog(catalog); err != nil {
 			return nil, err
 		}
 	}
@@ -100,10 +102,10 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		transport:       transport,
 		roundTripper:    observability.HTTPTransport(transport),
 		baseURL:         baseURL,
-		key:             c.LiteLLMKey,
-		attribution:     c.Attribution,
+		key:             c.liteLLMKey,
+		attribution:     settings.GetAttribution(),
 		codex:           codex,
-		logBody:         c.LogLLMRequests,
+		logBody:         settings.GetLogLlmRequests(),
 		logger:          logger,
 		pool:            make(chan struct{}, 100),
 		poolWaitTimeout: 5 * time.Second,
@@ -398,7 +400,7 @@ func (b *loggedResponseBody) Close() error {
 
 // dropUntrustedRequestHeaders removes what the caller must not choose. ReverseProxy has already
 // removed hop-by-hop headers and `Connection`-named ones.
-func dropUntrustedRequestHeaders(headers http.Header, attribution attributionConfig) {
+func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingressconfig.Attribution) {
 	for name := range headers {
 		lower := strings.ToLower(name)
 		_, credential := credentialHeaders[lower]
@@ -408,8 +410,8 @@ func dropUntrustedRequestHeaders(headers http.Header, attribution attributionCon
 			delete(headers, name)
 		}
 	}
-	for _, header := range attribution.JSONHeaders {
-		headers.Del(header.Name)
+	for _, header := range attribution.GetJsonHeaders() {
+		headers.Del(header.GetName())
 	}
 }
 
@@ -443,26 +445,26 @@ func subjectClaims(subject auth.Subject) map[verifiedClaim]string {
 func verifiedRequestHeaders(
 	claims map[verifiedClaim]string,
 	key string,
-	attribution attributionConfig,
+	attribution *llmingressconfig.Attribution,
 	sessionID string,
 ) (http.Header, error) {
 	forwarded := make(http.Header)
 	forwarded.Set("Authorization", "Bearer "+key)
-	for _, header := range attribution.JSONHeaders {
-		members := make(map[string]string, len(header.Fields))
-		for _, field := range header.Fields {
-			if value, ok := claims[field.Source]; ok {
-				members[field.Key] = value
+	for _, header := range attribution.GetJsonHeaders() {
+		members := make(map[string]string, len(header.GetFields()))
+		for _, field := range header.GetFields() {
+			if value, ok := claims[verifiedClaim(field.GetSource())]; ok {
+				members[field.GetKey()] = value
 			}
 		}
 		metadata, err := json.Marshal(members)
 		if err != nil {
 			return nil, err
 		}
-		forwarded.Set(header.Name, string(metadata))
+		forwarded.Set(header.GetName(), string(metadata))
 	}
-	if len(attribution.Baggage) > 0 {
-		value, err := agentplaneIdentityBaggage(attribution.Baggage, claims)
+	if fields := attribution.GetBaggage(); len(fields) > 0 {
+		value, err := agentplaneIdentityBaggage(fields, claims)
 		if err != nil {
 			return nil, err
 		}
@@ -503,15 +505,15 @@ func verifiedRequestHeaders(
 	return forwarded, nil
 }
 
-func agentplaneIdentityBaggage(fields []attributionField, claims map[verifiedClaim]string) (string, error) {
+func agentplaneIdentityBaggage(fields []*llmingressconfig.Field, claims map[verifiedClaim]string) (string, error) {
 	// Baggage is derived only from the authenticated subject.
 	outgoing := baggage.Baggage{}
 	for _, field := range fields {
-		value, ok := claims[field.Source]
+		value, ok := claims[verifiedClaim(field.GetSource())]
 		if !ok {
 			continue
 		}
-		member, err := baggage.NewMemberRaw(field.Key, value)
+		member, err := baggage.NewMemberRaw(field.GetKey(), value)
 		if err != nil {
 			return "", err
 		}

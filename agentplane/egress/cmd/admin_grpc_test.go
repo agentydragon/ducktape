@@ -14,6 +14,7 @@ import (
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
+	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
@@ -24,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
@@ -44,6 +46,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -107,26 +110,19 @@ func (idleHistory) Health() history.Health {
 	return history.Health{Available: &available}
 }
 
-// testRulesAuth authenticates Rules callers by SVID; a plaintext admin listener carries none.
-func testRulesAuth(t *testing.T) (*identity.Authenticator, *policy.Index) {
-	t.Helper()
-	forward := testForward(t, peertesting.NewCA(t))
-	return rulesAuthenticator(t, forward, testWorkloads(t).resolver), policy.NewIndex()
-}
-
-func testForward(t *testing.T, ca *peertesting.CA) listener.Config {
+func testForward(t *testing.T, ca *peertesting.CA) *listenerconfig.Listener {
 	t.Helper()
 	proxySVID := ca.Issue(t, peertls.EgressProxyURI)
-	return listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: proxySVID.CertFile, KeyFile: proxySVID.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+	return &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(proxySVID.CertFile), KeyFile: proto.String(proxySVID.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(ca.RootFile)}},
 	}
 }
 
-func rulesAuthenticator(t *testing.T, forward listener.Config, records resolver.PeerResolver) *identity.Authenticator {
+func rulesAuthenticator(t *testing.T, records resolver.PeerResolver) *identity.Authenticator {
 	t.Helper()
-	authentication, err := identity.NewAuthenticator(forward, records)
+	authentication, err := identity.NewAuthenticator(records)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,12 +131,11 @@ func rulesAuthenticator(t *testing.T, forward listener.Config, records resolver.
 
 func serveAdminTLS(t *testing.T, ca *peertesting.CA, caller string, records resolver.PeerResolver, index *policy.Index) (string, func()) {
 	t.Helper()
-	forward := testForward(t, ca)
-	server, err := newAdminServer(config{
-		Forward: forward, AdminGRPCServiceCallers: []string{caller},
-	}, admin.ServiceOptions{
+	server, err := newAdminServer(config{settings: &egressconfig.Settings{
+		Forward: testForward(t, ca), AdminGrpcServiceCallers: []string{caller},
+	}}, admin.ServiceOptions{
 		Decisions: noDecisions{}, Changes: quietChanges{}, HistoryHealth: idleHistory{}, Index: readyIndex{},
-	}, rulesAuthenticator(t, forward, records), index)
+	}, rulesAuthenticator(t, records), index)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,18 +420,22 @@ func testWorkloads(t *testing.T) rulesWorkloads {
 // Kubernetes' native grpc probes send no bearer, so health is served whether or not the EgressAdmin
 // API is configured.
 func TestAdminListenerServesHealthWithoutTheAdminGRPCAPI(t *testing.T) {
-	authentication, index := testRulesAuth(t)
-	server, err := newAdminServer(config{}, admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: idleHistory{}}, authentication, index)
+	ca := peertesting.NewCA(t)
+	server, err := newAdminServer(
+		config{settings: &egressconfig.Settings{Forward: testForward(t, ca)}},
+		admin.ServiceOptions{Index: readyIndex{}, HistoryHealth: idleHistory{}},
+		rulesAuthenticator(t, testWorkloads(t).resolver), policy.NewIndex(),
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 	address, _ := serveAdmin(t, server)
 
-	connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	probeTLS, err := (peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.EgressProxyURI}).TLSConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer connection.Close()
+	connection := grpcserver.NewClient(t, address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(probeTLS)))
 	requireServing(t, connection)
 	_, err = egressadminpb.NewEgressAdminClient(connection).GetHealth(t.Context(), &egressadminpb.GetHealthRequest{})
 	if status.Code(err) != codes.Unimplemented {

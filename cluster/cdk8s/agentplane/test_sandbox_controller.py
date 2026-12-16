@@ -7,12 +7,14 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
+from google.protobuf.json_format import ParseDict
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
-from agentplane.action_service.settings import Settings as ActionSettings
-from agentplane.app.settings import Settings as AppSettings
-from agentplane.environments.settings import Settings
+from agentplane.action_service import config_pb2
+
+# Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
+from agentplane.app import config_pb2 as app_config
+from agentplane.environments.config_pb2 import Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -46,7 +48,7 @@ from cluster.cdk8s.testing.manifests import find_resource
 
 @pytest.fixture(scope="module")
 def controller_settings(staging_manifests: list[dict[str, Any]]) -> Settings:
-    return Settings.model_validate(mounted_settings.environments(staging_manifests))
+    return ParseDict(mounted_settings.environments(staging_manifests), Settings())
 
 
 def _environments_grpc_target(staging_manifests: list[dict[str, Any]]) -> str:
@@ -77,7 +79,7 @@ def test_controller_uses_its_mounted_service_certificate(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     name = sandbox_controller.NAME
-    config_env = Settings.config_file_env
+    config_env = sandbox_controller.CONFIG_FILE_ENV
     deployment = find_resource(staging_manifests, "Deployment", name)
     pod = deployment["spec"]["template"]["spec"]
     container = one(pod["containers"])
@@ -85,11 +87,11 @@ def test_controller_uses_its_mounted_service_certificate(
 
     assert {key for key in env if key.startswith(("AGENTPLANE_SANDBOX_CONTROLLER_", "AGENTPLANE_ENVIRONMENTS_"))} == {
         config_env,
-        Settings.database_url_env,
+        sandbox_controller.DATABASE_URL_ENV,
     }
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-client-workload")
+    assert controller_settings.HasField("runner_gateway_tls")
     client = controller_settings.runner_gateway_tls
-    assert client is not None
     assert client.server_uri == client.client_uri == SANDBOX_CONTROLLER_URI
     assert certificate["spec"]["uris"] == [client.client_uri]
     assert set(certificate["spec"]["usages"]) == {"digital signature", "client auth", "server auth"}
@@ -99,22 +101,22 @@ def test_controller_uses_its_mounted_service_certificate(
     mount = one(m for m in container["volumeMounts"] if m["name"] == volume["name"])
     cert_path = Path(mount["mountPath"])
     assert mount["readOnly"]
-    assert client.cert_file == cert_path / "tls.crt"
-    assert client.key_file == cert_path / "tls.key"
+    assert Path(client.cert_file) == cert_path / "tls.crt"
+    assert Path(client.key_file) == cert_path / "tls.key"
 
     assert controller_settings.runner_security.mode == "mtls"
     listener = controller_settings.runner_security.tls
-    assert listener.cert_file == str(client.cert_file)
-    assert listener.key_file == str(client.key_file)
-    assert listener.ca_file == str(client.ca_file) == workload_tls.TRUST_BUNDLE_FILE
-    assert listener.client_ca_file is None
+    assert listener.cert_file == client.cert_file
+    assert listener.key_file == client.key_file
+    assert listener.ca_file == client.ca_file == workload_tls.TRUST_BUNDLE_FILE
+    assert not listener.HasField("client_ca_file")
 
 
 def test_controller_mirrors_records_into_its_own_retained_database(staging_manifests: list[dict[str, Any]]) -> None:
     deployment = find_resource(staging_manifests, "Deployment", sandbox_controller.NAME)
     namespace = deployment["metadata"]["namespace"]
     container = one(deployment["spec"]["template"]["spec"]["containers"])
-    url = one(entry for entry in container["env"] if entry["name"] == Settings.database_url_env)
+    url = one(entry for entry in container["env"] if entry["name"] == sandbox_controller.DATABASE_URL_ENV)
     ref = url["valueFrom"]["secretKeyRef"]
     credentials = find_resource(staging_manifests, "ExternalSecret", ref["name"], namespace=namespace)
     database = find_resource(staging_manifests, "Database", "environments", namespace=namespace)["spec"]
@@ -171,14 +173,14 @@ def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifes
 def test_environment_receiver_owns_authority_and_uses_controller_certificate(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
+    assert controller_settings.HasField("environment_service")
     receiver = controller_settings.environment_service
-    assert receiver is not None
     assert set(receiver.service_readers) == {ACTIONS_URI, APP_URI, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI}
     assert set(receiver.service_managers) == {APP_URI}
     assert set(receiver.service_launchers) == {ACTIONS_URI}
     # The direct operator role admits only ResumeEnvironment; service managers own other lifecycle writes.
     assert set(receiver.service_operators) == {APP_URI, ACTIONS_URI}
-    assert receiver.service_delegation is not None
+    assert receiver.HasField("service_delegation")
     assert [actor.spiffe_id for actor in receiver.service_delegation.actors] == [ACTIONS_URI]
     assert set(receiver.service_delegation.methods) == {
         "/agentplane.environments.v1.EnvironmentService/ListEnvironments",
@@ -187,9 +189,9 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
     }
     assert controller_settings.runner_security.mode == "mtls"
-    assert receiver.rpc.tls is not None
-    assert str(receiver.rpc.tls.cert_file) == controller_settings.runner_security.tls.cert_file
-    assert str(receiver.rpc.tls.key_file) == controller_settings.runner_security.tls.key_file
+    assert receiver.rpc.HasField("tls")
+    assert receiver.rpc.tls.cert_file == controller_settings.runner_security.tls.cert_file
+    assert receiver.rpc.tls.key_file == controller_settings.runner_security.tls.key_file
     service = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     assert int(receiver.rpc.listen_address.rsplit(":", 1)[1]) == port["targetPort"]
@@ -201,24 +203,23 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = ActionSettings.model_validate(mounted_settings.actions(staging_manifests))
+    settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
+    assert settings.HasField("environment_service")
     peer = settings.environment_service
-    assert peer is not None
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
-    assert receiver is not None
-    assert peer.tls is not None
+    assert peer.HasField("tls")
     assert peer.tls.client_uri in receiver.service_launchers
-    assert receiver.service_delegation is not None
+    assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
+    assert settings.HasField("session_dispatcher")
+    assert settings.HasField("session_delegation_dispatcher")
     for dispatcher in (settings.session_dispatcher, settings.session_delegation_dispatcher):
-        assert dispatcher is not None
         assert dispatcher.target != peer.target
-        assert dispatcher.tls is not None
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 
@@ -257,7 +258,9 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
     env = staging.ENV
     configured = replace(
         env.actions,
-        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
+        execution_profiles={
+            "operator": config_pb2.ExecutionProfile(mode="action_service", description="Use service authority")
+        },
         environments=None,
         sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
         history=None,
@@ -300,7 +303,7 @@ def test_orchestration_direct_access_does_not_need_environment_delegation() -> N
 def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = AppSettings.model_validate(mounted_settings.app(staging_manifests))
+    settings = ParseDict(mounted_settings.app(staging_manifests), app_config.Settings())
     peer = settings.environment_service
     assert peer.target == _environments_grpc_target(staging_manifests)
     certificate = find_resource(staging_manifests, "Certificate", f"{sandbox_controller.NAME}-client-workload")
@@ -309,11 +312,9 @@ def test_app_environment_peer_matches_receiver_and_mounted_service_identity(
     assert app_certificate["spec"]["uris"] == [peer.tls.client_uri]
     assert peer.tls.client_uri == APP_URI
     receiver = controller_settings.environment_service
-    assert receiver is not None
     assert peer.tls.client_uri in receiver.service_readers
     assert peer.tls.client_uri in receiver.service_managers
     assert peer.tls.client_uri in receiver.service_operators
-    assert settings.session_dispatcher_tls is not None
     assert settings.session_dispatcher_tls.server_uri == SESSION_DISPATCHER_URI
     assert settings.session_dispatcher_target != peer.target
 
@@ -340,11 +341,9 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     name = sandbox_controller.NAME
-    assert controller_settings.environment_service is not None
+    assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
-    assert proxy is not None
-    assert "audience" not in proxy.model_dump(mode="json")
-    assert proxy.readers == ()
+    assert not proxy.readers
     assert set(proxy.session_callers) == {GATEWAY_SESSIONS_URI}
     assert set(proxy.controller_callers) == {SANDBOX_CONTROLLER_URI}
     assert set(proxy.executor_callers) == {CENTRAL_SAMPLER_URI}

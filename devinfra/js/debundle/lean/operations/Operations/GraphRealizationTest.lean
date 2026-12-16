@@ -1,9 +1,9 @@
 module
 
 import Operations.GraphRealization
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Map
 import EsmSplit.ESTreeEmit
@@ -59,7 +59,7 @@ private def scalarPair (root : System.FilePath) (name source : String) (units : 
     match accepted : applyAll (fun s op => GraphState.apply s op []) initial ops with
     | .error why => throw (IO.userError (toString why))
     | .ok final =>
-      let .behavioral .allOutcomes _ := final.layout.proof |
+      let .behavioral .allOutcomes .. := final.layout.proof |
         throw (IO.userError "expected an all-outcomes exchange")
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       have _installed := (checked.down.strict start accepted).installed
@@ -78,7 +78,7 @@ open CoreJS
 /-- Inspect real allocations. Both expressions have identical anonymous syntax
 after lowering; only their lexical sites can distinguish them. -/
 private def checkClosures (program : Program) (parts : Nat × Nat := (2, 3)) : IO Unit := do
-  let .ok () state := runProgram World.probe [] 100 program |
+  let .ok () state := Machine.runProgram true World.probe [] 100 program |
     throw (IO.userError "expected the factory to run")
   let functions := state.heap.toList.flatMap fun region =>
     region.toList.filterMap fun obj => do
@@ -249,8 +249,43 @@ private def nested (root : System.FilePath) (label params : String) : IO Unit :=
         throw (IO.userError "accepted stale nested capture")
       unless why.contains "requested display" do throw (IO.userError why)
 
+/-- Neither closure runs at startup. A write via the exported alias
+distinguishes two bindings that both start at one. -/
+private def observeReader (p : Program) (expected : Float) : IO Unit := do
+  let some cells := LinkedBehavior.exports World.probe p | throw (IO.userError "missing exports")
+  let some reader := cells.lookup "read" | throw (IO.userError "missing reader")
+  let some writer := cells.lookup "write" | throw (IO.userError "missing writer")
+  let .ok () s := Machine.runProgram true World.probe [] 100 p | throw (IO.userError "startup failed")
+  let probe : M World.probe (Val × Val) := do
+    let read ← readCell reader
+    let before ← Machine.call true 50 read .undef []
+    discard <| Machine.call true 50 (← readCell writer) .undef []
+    return (before, ← Machine.call true 50 read .undef [])
+  let .ok (.num 1, .num after) _ := probe s | throw (IO.userError "unexpected initial read or call failure")
+  unless after == expected do throw (IO.userError "wrong value after aliased write")
+
+private def retainedReader (root : System.FilePath) : IO Unit := do
+  let input ← IO.ofExcept (add {} entry
+    "import {live as current, change as write} from './library.mjs'; export {write}; export const read = () => current;")
+  let input ← IO.ofExcept (add input library
+    "export let live = 1; export let twin = 1; export function change() { live = 2; }")
+  let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let final ← IO.ofExcept ((initial.apply (.move ⟨library, pair, [0, 1, 2], .exact []⟩) []).mapError (·.reason))
+  let ⟨tree, _⟩ ← IO.ofExcept (← stage root "reader" input initial final final)
+  observeReader (← IO.ofExcept (decode input final tree)) 2
+  -- Keep the reader's code and local spelling. Only change the provider cell.
+  let text ← IO.FS.readFile (root / "reader" / entry)
+  let changed := text.replace "live as current" "twin as current"
+  if changed == text then throw (IO.userError s!"missing reader import in {text}")
+  let parsed ← IO.ofExcept (NativeJs.resolveSource changed)
+  let wrong := { tree with files := tree.files.insert entry parsed.program }
+  observeReader (← IO.ofExcept (decode input final wrong)) 1
+  let .error "reread output differs from the constructed CoreJS program" := check input initial final wrong |
+    throw (IO.userError "expected an identity mismatch for the redirected reader")
+
 private def suite (root : System.FilePath) : IO Unit := do
   test root
+  retainedReader root
   nested root "nested" ""
   -- Same spelling, but the nested function now captures a parameter.
   nested root "shadow" "seed"

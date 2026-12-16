@@ -184,8 +184,8 @@ func mailboxEntryLine(entry *dispatcherpb.MailboxEntry) (string, error) {
 	case *dispatcherpb.MailboxEntry_Message:
 		message := content.Message
 		line := invocation.Fields(head, "message "+message.GetMessageId(),
-			"from "+message.GetSender().GetName()+" in sandbox "+message.GetSenderSandbox())
-		if uid := message.GetSenderSandboxUid(); uid != "" {
+			"from "+message.GetSender().GetName()+" in environment "+message.GetSenderEnvironmentName())
+		if uid := message.GetSenderEnvironmentUid(); uid != "" {
 			line += " (" + uid + ")"
 		}
 		if message.FromSession != nil {

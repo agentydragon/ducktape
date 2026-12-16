@@ -5,7 +5,7 @@
 // A `FAIL … WRONG ACCEPT` is a finding that stands. A line that passes means the author fixed it: move the case to
 // `effects/cases_general.mjs`. See README.md for the table of causes.
 //
-// Premise P3 is on: it is the setting of the fuzzers and of the large bundle, and what F7 is about.
+// Premise P3 is on: it is a setting used by the fuzzers, and what F7 is about.
 export const premises = { noWorldHooks: true };
 
 const finding = (name, source, order) => ({
@@ -68,17 +68,5 @@ const seen = o.n;
 console.log(seen);
 `,
     [0, 1, 2, 3, 5, 4, 6]
-  ),
-  finding(
-    "F7 Reflect.apply of Object.defineProperty defines a getter",
-    `
-const o = { n: 0 };
-const obj = {};
-Reflect.apply(Object.defineProperty, null, [obj, "g", { get() { o.n++; return 1; } }]);
-obj.g;
-const seen = o.n;
-console.log(seen);
-`,
-    [0, 1, 2, 4, 3, 5]
   ),
 ];

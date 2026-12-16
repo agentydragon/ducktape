@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,11 +18,21 @@ import (
 
 const mimirQuery = "http://mimir-gateway.monitoring.svc.cluster.local/prometheus/api/v1/query?query="
 
+// DiskMaxAgeFlag allows one minute between scrapes plus ingestion jitter.
+func DiskMaxAgeFlag(flags *flag.FlagSet) *time.Duration {
+	return flags.Duration("disk-max-age", 75*time.Second, "maximum age of the oldest disk sample at the start of a health check")
+}
+
 // RunMonitor runs only as the staging Job's native sidecar. The monitor has
 // its own database login and never receives either service's credentials.
 func RunMonitor(ctx context.Context, args []string) error {
-	if len(args) != 0 {
-		return errors.New("monitor-http-body-prune takes no arguments")
+	flags := flag.NewFlagSet("monitor-http-body-prune", flag.ContinueOnError)
+	maxAge := DiskMaxAgeFlag(flags)
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *maxAge <= 0 {
+		return errors.New("expected a positive --disk-max-age and no positional arguments")
 	}
 	db, err := monitorDB(os.Getenv("HTTP_BODY_MONITOR_DATABASE_URL"))
 	if err != nil {
@@ -32,11 +43,11 @@ func RunMonitor(ctx context.Context, args []string) error {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return publishHealth(ctx, "/health", func(ctx context.Context) ([]byte, error) {
-		return measure(ctx, client, db)
+		return measure(ctx, client, db, *maxAge)
 	})
 }
 
-func measure(ctx context.Context, client *http.Client, db *sql.DB) ([]byte, error) {
+func measure(ctx context.Context, client *http.Client, db *sql.DB, maxAge time.Duration) ([]byte, error) {
 	started := time.Now().UTC()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, mimirQuery+url.QueryEscape(DiskQuery()), nil)
 	if err != nil {
@@ -58,8 +69,8 @@ func measure(ctx context.Context, client *http.Client, db *sql.DB) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	if started.Sub(c.Observed) > time.Minute {
-		return nil, errors.New("disk measurements older than one scrape interval")
+	if age := started.Sub(c.Observed); age > maxAge {
+		return nil, fmt.Errorf("oldest disk measurement is %s old (limit %s)", age, maxAge)
 	}
 	raw, err := primaryHealth(ctx, db, started, c.Free, c.ArchiveFree)
 	if err != nil {

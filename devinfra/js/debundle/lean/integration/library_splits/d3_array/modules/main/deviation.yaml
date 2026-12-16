@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function deviation(values, accessor) {
+        const result = variance(ARGS);
+        return result ? Math.sqrt(result) : result;
+      }
+    bindings: [deviation]

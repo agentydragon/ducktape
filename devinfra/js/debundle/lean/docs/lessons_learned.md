@@ -41,7 +41,7 @@ diffs, keeping the checker independent of the recorded answers.
 
 - **No wrong accept came from the proved step.** `Valid B S P` implies `Correct B P` for every bundle, and nothing we found contradicts it. Every wrong accept came from an input the checker trusts.
 - **The model lacked rules that only real code showed.** Each was found by running accepted output in Node, never by reading the model:
-  - an `export` statement outside the entry module, found by the split experiment ([`../experiments/README.md`](../experiments/README.md) § 7);
+  - an `export` statement outside the entry module, found by the split experiment ([`../x/experiments/README.md`](../x/experiments/README.md) § 7);
   - a glue export that repeats a name the entry already publishes, found by debundle's corpus (§ 11), whose first run accepted two splits that fail to load;
   - code that assigns a name in a module that only imports it, found by a probe where Node threw on an accepted split (now `AssignsHome`);
   - a pure read moving across a write, and `import.meta`, both found by the translation fuzzer.
@@ -62,7 +62,7 @@ The checker reads one footprint per unit: what it declares, reads, may write, an
 
 ## The first slice of a model
 
-[`CoreJS`](../EsmSplit/CoreJS/) is an executable model of a core of JavaScript, with one footprint rule proved in it ([`../experiments/README.md`](../experiments/README.md) § 14).
+[`CoreJS`](../EsmSplit/CoreJS/) is an executable model of a core of JavaScript, with one footprint rule proved in it ([`../x/experiments/README.md`](../x/experiments/README.md) § 14).
 
 - **An interpreter can be tested, and the test found the one error.** Model and Node agree on every program both run. The one disagreement on the way was the last bit of `**`, which the specification leaves to the implementation; the operator is refused now.
 - **The program generator barely reaches the model.** No whole generated program is in the fragment, because nearly every one calls the standard library. Cut down to the units the model accepts, about 9% of the units are left. Hand-written cases carry the object model. A few methods of strings and arrays would let whole programs through.

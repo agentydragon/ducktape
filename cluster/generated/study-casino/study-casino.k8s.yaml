@@ -269,25 +269,6 @@ spec:
             name: study-casino-db-readonly-sql
           name: sql
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: study-casino
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -352,7 +333,7 @@ spec:
                   name: study-casino-oidc
             - name: STUDY_CASINO_RNG_KEY_ID
               value: study-casino-rng-v1
-          image: git.allegedly.works/ducktape-ci/study-casino:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/study-casino:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -382,7 +363,7 @@ spec:
               name: public-web-pki
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/region: hil
       securityContext:

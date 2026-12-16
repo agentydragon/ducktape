@@ -237,7 +237,12 @@ export function normalizeDeliveryState(state: DeliveryState): DeliveryState {
 
 function normalizeDispatchJson(value: unknown): JsonValue {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value as JsonValue;
-  const row = value as Record<string, unknown>;
+  // CLEANUP(added 2026-12-15): Drop this `sandbox`/`sandboxUid` mapping after 2027-03-01. It reads Dispatches
+  //   from an app that predates `environmentUid` and local command records saved by older tabs.
+  const row = { ...(value as Record<string, unknown>) };
+  if (!row.environmentUid && row.sandboxUid) row.environmentUid = row.sandboxUid;
+  delete row.sandbox;
+  delete row.sandboxUid;
   const state = row.state;
   if (typeof state === "string") {
     const normalizedState =
@@ -247,7 +252,7 @@ function normalizeDispatchJson(value: unknown): JsonValue {
   if (typeof state === "number") {
     return { ...row, state: normalizeDeliveryState(state as DeliveryState) } as JsonValue;
   }
-  return value as JsonValue;
+  return row as JsonValue;
 }
 
 function normalizeDispatchResponseJson(value: JsonValue): JsonValue {
@@ -317,7 +322,6 @@ function confirmedDispatch(dispatch: Dispatch | undefined, threadId: string, com
   if (
     dispatch.commandId !== commandId ||
     dispatch.sessionId !== threadId ||
-    (dispatch.sandbox === "") !== (dispatch.sandboxUid === "") ||
     dispatch.state === DeliveryState.UNSPECIFIED
   )
     throw new Error("Command receipt could not be verified: mismatched Dispatcher destination or command");
@@ -381,7 +385,7 @@ export async function batchGetDispatches(
       throw new Error("Missing Dispatcher result");
     const receipt = confirmedDispatch(row.result.value, sessionId, row.commandId);
     if ((receipt.receiptVersion ?? 0n) <= 0n) throw new Error("Dispatcher omitted a receipt revision");
-    if (row.result.case === "legacyDeletionReceipt" && (receipt.sandbox || receipt.sandboxUid || receipt.command))
+    if (row.result.case === "legacyDeletionReceipt" && (receipt.environmentUid || receipt.command))
       throw new Error("Invalid legacy deletion receipt");
     row.result.value = receipt;
   }
@@ -401,6 +405,29 @@ export function getDispatch(threadId: string, commandId: string, signal?: AbortS
     "Dispatcher receipt",
     signal
   );
+}
+
+export async function attachSession(
+  sessionId: string,
+  expectedGeneration: bigint,
+  name: string,
+  uid: string
+): Promise<void> {
+  const method = SessionDispatcher.method.attachSession;
+  const request = create(method.input, { sessionId, expectedGeneration, destination: { name, uid } });
+  const response = await sessionDispatcherClient.post(
+    "/sessions/" + encodeURIComponent(sessionId) + ":attach",
+    facadeBody(toJson(method.input, request), "sessionId")
+  );
+  const value = (await response.json()) as JsonValue;
+  if (!response.ok) throw new HttpError(response, value);
+  const { session } = fromJson(method.output, value, { ignoreUnknownFields: true });
+  if (
+    session?.sessionId !== sessionId ||
+    session.placementGeneration !== expectedGeneration + 1n ||
+    sessionEnvironment(session)?.uid !== uid
+  )
+    throw new Error("Attachment unconfirmed. Check this Session before retrying.");
 }
 
 export async function submitInput(threadId: string, commandId: string, text: string): Promise<Dispatch> {

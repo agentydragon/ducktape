@@ -32,6 +32,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on,
     flux_kustomization_depends_on_many,
 )
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.forgejo_registry.pull_credentials import (
     SECRET_NAME as FORGEJO_PULL_SECRET,
     forgejo_images_creds_external_secret,
@@ -59,6 +60,8 @@ OPENTOFU_PROVIDER_KUSTOMIZATION_NAME = "crossplane-provider-opentofu"
 OPENTOFU_PROVIDER_OUTPUT_DIR = f"{GENERATED_ROOT}/{OPENTOFU_PROVIDER_KUSTOMIZATION_NAME}"
 OPENTOFU_PROVIDER_PACKAGE = "xpkg.upbound.io/upbound/provider-opentofu:v1.2.0"
 FORGEJO_PULL_SECRETS = (ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET),)
+# `tf/gitops/gitlab` reflects this Secret into NAMESPACE.
+GITLAB_PULL_SECRETS = (ProviderSpecPackagePullSecrets(name=image_automation.GITLAB_PULL_SECRET),)
 _PROVIDER_HEALTH = KustomizationSpecHealthCheckExprs(
     api_version=_Provider.GVK.api_version,
     kind=_Provider.GVK.kind,

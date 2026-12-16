@@ -19,7 +19,6 @@ import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
-from ipaddress import ip_network
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -38,18 +37,13 @@ from sqlalchemy import create_engine, text
 from tenacity import AsyncRetrying, stop_after_attempt, stop_after_delay, wait_fixed
 
 from agentplane.egress.api.rules import egress_rules_pb2, egress_rules_pb2_grpc
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlatformRoute,
-    PlatformRoutes,
-    TLSConnectRouteTransport,
-)
+from agentplane.egress.config_pb2 import Postgres, Settings
 from agentplane.egress.resources import placeholder_of
-from agentplane.egress.settings import PostgresSettings, Settings
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
-from agentplane.identity.auth import listener
+from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
@@ -209,7 +203,7 @@ def replica_settings(
     return Settings(
         idle_timeout_seconds=120,
         read_header_timeout_seconds=30,
-        postgres=PostgresSettings(
+        postgres=Postgres(
             cancel_capacity=2000,
             cancel_workers=8,
             cancel_timeout_seconds=10,
@@ -217,20 +211,19 @@ def replica_settings(
             drain_grace_seconds=3,
         ),
         rules_namespace=NAMESPACE,
-        allowed_service_account_namespaces=frozenset({SANDBOX_NAMESPACE}),
+        allowed_service_account_namespaces=[SANDBOX_NAMESPACE],
         credentials_namespace=CREDENTIALS_NAMESPACE,
-        kubeconfig=api_config,
-        policy_service=policy,
-        log_levels={},
-        ca_cert=cert,
-        ca_key=key,
-        upstream_ca_file=upstream_ca_file,
-        forward=listener.Listener(
+        kubeconfig=str(api_config),
+        policy_service=policy.config(),
+        ca_cert=str(cert),
+        ca_key=str(key),
+        upstream_ca_file=None if upstream_ca_file is None else str(upstream_ca_file),
+        forward=listener_pb2.Listener(
             listen_address="0.0.0.0:8888",
-            tls=listener.TLS(cert_file=svid_cert[0], key_file=svid_cert[1]),
-            auth=[listener.SPIFFEAuth(ca_file=svid_ca_file)],
+            tls=listener_pb2.TLS(cert_file=str(svid_cert[0]), key_file=str(svid_cert[1])),
+            auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(svid_ca_file))],
         ),
-        exempt_networks=[ip_network("127.0.0.0/8"), ip_network("::1/128")],
+        exempt_networks=["127.0.0.0/8", "::1/128"],
     )
 
 
@@ -494,7 +487,7 @@ def sandbox_a_owner(sandbox_uid: str, identity_uid: str) -> policy_service_pb2.W
     return policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
         name=SANDBOX_A,
-        sandbox_uid=sandbox_uid,
+        environment_uid=sandbox_uid,
         subject=Identity(name=SUBJECT_A, uid=identity_uid),
     )
 
@@ -600,7 +593,7 @@ async def egress(
             svid_cert=svid_server,
             svid_ca_file=runtime_ca_file,
         )
-        settings = settings.model_copy(update={"tls_passthrough_targets": [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]})
+        settings.tls_passthrough_targets[:] = [f"{UPSTREAM_HOST}:{opaque_upstream.port}"]
         async with go_replica(settings, database_url=history_db_url, directory=tmp_path, tunnel_rules=True) as running:
             yield Egress(
                 replica=running,
@@ -818,16 +811,13 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
             ca_file=egress.runtime_ca_file,
             certificate=egress.client_certificate,
         ),
-        platform_routes=PlatformRoutes(
-            listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-            routes={
-                "rules": PlatformRoute(
-                    service_prefixes=("/agentplane.egress.EgressRules/",),
-                    upstream=f"localhost:{egress.replica.admin_listener.port}",
-                    transport=TLSConnectRouteTransport(server_uri=EGRESS_PROXY_URI),
-                )
-            },
-        ),
+        platform_routes={
+            "rules": PlatformRoute(
+                service_prefixes=["/agentplane.egress.EgressRules/"],
+                upstream=f"localhost:{egress.replica.admin_listener.port}",
+                transport=RouteTransport(mode="tls_connect", server_uri=EGRESS_PROXY_URI),
+            )
+        },
     ) as sidecar:
         listener = sidecar.platform_route_listener
         async with grpc.aio.insecure_channel(f"{listener.host}:{listener.port}") as channel:
@@ -1010,7 +1000,7 @@ async def test_a_bound_registration_still_needs_its_pod(egress: Egress) -> None:
     owner = policy_service_pb2.WorkloadRegistrationOwner(
         namespace=SANDBOX_NAMESPACE,
         name=name,
-        sandbox_uid=sandbox["metadata"]["uid"],
+        environment_uid=sandbox["metadata"]["uid"],
         subject=Identity(name=SUBJECT_A, uid=egress.identity_uid),
     )
     unbound = await request_registration(

@@ -1,0 +1,1 @@
+basalt-v080-check Qwen4-35B-A3B-MXFP8.basalt --drafter dflash2 --gpu 1,0 --gpu-mode peer --max-running 4 --ple-io ram --resident-budget-gib 6

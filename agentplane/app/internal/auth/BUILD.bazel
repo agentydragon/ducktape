@@ -12,6 +12,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/auth",
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth/session",
         "//agentplane/app/internal/httpresponse",
         "@com_github_coreos_go_oidc_v3//oidc",
@@ -28,9 +29,11 @@ go_test(
     ],
     embed = [":auth"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth/session",
         "@com_github_go_jose_go_jose_v4//:go-jose",
         "@com_github_go_jose_go_jose_v4//jwt",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 

@@ -10,8 +10,8 @@ from pathlib import Path
 import grpc
 import pytest
 import pytest_bazel
-import yaml
 from cdk8s import App, Chart
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
 from agentplane.grpc.calls import dial
@@ -25,7 +25,8 @@ from agentplane.net.peertls.config import (
     ServerTLSListener,
 )
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
-from agentplane.policy_controller.settings import ClaimOwnerKind, Settings as PolicySettings
+from agentplane.policy_controller import config_pb2
+from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.system_tests.deployment.fixture_database import add_database
 from agentplane.system_tests.driver.cluster import Cluster
@@ -34,7 +35,9 @@ from agentplane.system_tests.k3s import baseline
 from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
 from cluster.cdk8s.agentplane.service_database import Database
-from cluster.providers.agentplane.settings import Settings as ProviderSettings
+
+# Aliased: the Policy Controller's `config_pb2` is imported above.
+from cluster.providers.agentplane.internal.policyservice import config_pb2 as provider_config_pb2
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 # gazelle:include_dep @pypi//protobuf
@@ -71,7 +74,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
 
     ca_file = directory / "ca.pem"
     ca_file.write_bytes(ca.cert_pem)
-    policy = PolicySettings(
+    policy = config_pb2.Settings(
         kubernetes_enabled=False,
         policy_namespace=_NAMESPACE,
         grpc_tls=ServerTLSListener(
@@ -79,14 +82,14 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
             cert_file=_TLS_DIR / "cert.pem",
             key_file=_TLS_DIR / "key.pem",
             client_ca_file=_TLS_DIR / "ca.pem",
-        ),
-        reader_services={APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI},
-        writer_services={APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI},
+        ).config(),
+        reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
+        writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         claim_owners={GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION},
         database_max_connections=4,
         binding_sweep_interval_seconds=60,
     )
-    provider = ProviderSettings(
+    provider = provider_config_pb2.Settings(
         policy_service=PolicyServicePeer(
             target=f"{_POLICY_DNS}:{_POLICY_PORT}",
             tls=ClientTLS(
@@ -96,15 +99,23 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
                 cert_file=_TLS_DIR / "cert.pem",
                 key_file=_TLS_DIR / "key.pem",
             ),
-        )
+        ).config()
     )
     for name, uri, settings in (
-        ("policy-controller", POLICY_CONTROLLER_URI, policy),
-        ("identity-provider", CROSSPLANE_PROVIDER_AGENTPLANE_URI, provider),
+        (
+            "policy-controller",
+            POLICY_CONTROLLER_URI,
+            json_format.MessageToJson(policy, preserving_proto_field_name=True),
+        ),
+        (
+            "identity-provider",
+            CROSSPLANE_PROVIDER_AGENTPLANE_URI,
+            json_format.MessageToJson(provider, preserving_proto_field_name=True),
+        ),
     ):
         cert, key = _issue(ca, uri, directory / name)
         config = cert.parent / "settings.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        config.write_text(settings)
         await cluster.kubectl("create", "configmap", f"{name}-settings", f"--from-file=settings.yaml={config}")
         await cluster.kubectl(
             "create",

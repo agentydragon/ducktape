@@ -1,13 +1,22 @@
 module
 
-public import Operations.Reference
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Transition
 
 @[expose] public section
 
-namespace EsmSplit.Approaches.Operations.MachineCheckpoint
+namespace EsmSplit.Approaches.Operations
 
 open CoreJS
+
+/-- Machine checkpoint immediately before the FIFO drain. A throw keeps the
+pending queue; no handler is run by a read of this checkpoint. -/
+def beforeJobs (w : World) (d : Display) (fuel : Nat) (p : Program) : Res w Unit :=
+  (do
+    let linked ← link p
+    Machine.runUnits true fuel (unitsOf linked)) (initialState w p.regions d)
+
+namespace MachineCheckpoint
 
 variable {w : World} {d : Display} {fuel : Nat} {p q : Program} {s t : State w} {error : Option Val}
 
@@ -47,24 +56,8 @@ theorem of_drain (hit : beforeJobs w d fuel p = ending error s s)
   | none => exact drain
   | some => rfl
 
-/-- Source evidence for the requested normal return or user throw.
-Fetching this witness never runs a job. -/
-structure Reached (result : Res w Unit) (error : Option Val) where
-  paused : State w
-  user : ∀ e, error = some e → e.engineError = false
-  hit : result = ending error paused paused
+end MachineCheckpoint
 
-def select (result : Res w Unit) (error : Option Val) : Except String (Reached result error) :=
-  match result with
-  | .ok () s =>
-    if normal : error = none then .ok ⟨s, by simp [normal], by rw [normal]; rfl⟩
-    else .error "expected a throw"
-  | .throw e s =>
-    if raised : error = some e ∧ e.engineError = false then
-      .ok ⟨s, by simp [raised.1, raised.2], by rw [raised.1]; rfl⟩
-    else .error "unexpected or opaque exception"
-  | _ => .error "incomplete startup"
-
-end EsmSplit.Approaches.Operations.MachineCheckpoint
+end EsmSplit.Approaches.Operations
 
 end

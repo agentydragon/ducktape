@@ -21,7 +21,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.env import config as configuration
+from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import serve_gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
@@ -70,9 +70,9 @@ from agentplane.sampler.testing import (
 )
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
+from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.settings import CentralSamplerTarget
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.driver.action_cli import submission
@@ -249,13 +249,13 @@ async def gateway_stack(
                 executor_url=executor_companion.url,
                 executor_socket=executor_companion.socket,
             )
-            control = configuration.EnvironmentRuntimeControl(
+            control = env_config_pb2.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
                 security=MTLS(
                     tls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
                     )
-                ),
+                ).config(),
             )
             async with (
                 history_ingress(history.ingress_target) as ingress,
@@ -296,7 +296,7 @@ async def gateway_stack(
                         environments,
                         policy_controller,
                         database_url=gateway_database,
-                        central_sampler=CentralSamplerTarget(target=stub.target, tls=stub.client_tls),
+                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls.config()),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
                             "CreateSession",
@@ -434,7 +434,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         outage_prompt = "Complete this input while History is unavailable."
         dispatch = await dispatcher.submit_input(session_id, outage_command_id, outage_prompt)
         assert dispatch.command_id == outage_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         outage_request = await endpoint.next()
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
@@ -486,7 +486,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         next_prompt = "Complete a fresh input after History recovery."
         dispatch = await dispatcher.submit_input(session_id, next_command_id, next_prompt)
         assert dispatch.command_id == next_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         async with await endpoint.next() as exchange:
             parsed = ResponsesRequest.model_validate(exchange.request.body)
             assert parsed.client_metadata.session_id == session_id

@@ -153,7 +153,7 @@ private def testCollectionSites : IO Unit := do
     let .ok linked ready := CoreJS.link p (initialState w p.regions [])
       | throw (IO.userError "link failed")
     let units := unitsOf linked
-    let replay := fun us => replayUnits 32 (CollectionKind.replayStep 28 native?) 0 us ready #[]
+    let replay := fun us => replayUnits 32 (CollectionKind.checkSite native?) 0 us ready #[]
     match replay units with
     | .ok ⟨.normal 2 _, #[(0, 0, "Map")], _⟩ => pure ()
     | _ => throw (IO.userError "native Map at the first site should pass")

@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -35,7 +36,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
@@ -96,18 +96,14 @@ func TestWorkloadActionApprovalFollowsBindingExpiryWithoutKubernetes(t *testing.
 
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	var echoCalls atomic.Int32
-	c := defaultConfig()
-	c.ActionGroups = noKubeEchoCatalog(t, &echoCalls)
-	c.DatabaseURL = noKubeActionsDatabase.Clone(t)
-	c.PolicyNamespace = noKubePolicyNamespace
-	c.PolicyService = policy.PeerFor(peertls.ActionsURI)
-	c.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
+	c := testConfig()
+	c.actionGroups = noKubeEchoCatalog(t, &echoCalls)
+	c.databaseURL = noKubeActionsDatabase.Clone(t)
+	c.settings.PolicyNamespace = new(noKubePolicyNamespace)
+	c.settings.PolicyService = policyServiceSettings(policy.PeerFor(peertls.ActionsURI))
+	c.settings.CallerServiceAccountNamespaces = []string{noKubeWorkloadNamespace}
 	bound, addressFD := listenertest.InheritedTCP(t)
-	c.RPC = listener.Config{
-		ListenAddress: addressFD,
-		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-	}
+	c.settings.Rpc = spiffeListener(addressFD, serving.CertFile, serving.KeyFile, ca.RootFile)
 
 	server := grpcserver.StartService(t, noKubeCallDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	defer func() {
@@ -206,8 +202,7 @@ func noKubeEchoCatalog(t *testing.T, calls *atomic.Int32) *catalog.Catalog {
 		})
 	upstream := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
 	t.Cleanup(upstream.Close)
-	var settings catalog.Settings
-	if err := yaml.Unmarshal([]byte(`
+	settings, err := settingstest.ActionGroups(`
 test-mcp:
   title: Echo fixture
   description: Echo messages through MCP
@@ -218,10 +213,11 @@ test-mcp:
       transport: streamable-http
       auth: none
       url: "`+upstream.URL+`"
-`), &settings); err != nil {
+`, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings, nil, time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

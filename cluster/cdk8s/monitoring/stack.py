@@ -281,12 +281,18 @@ def _values() -> dict[str, object]:
             # Rules join on its series (kube_node_info), so it must keep reporting while home is
             # offline; on a home node it would go dark with the home WAN.
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
-            # Export the node media tier used by the local-path storage classes. The
-            # default kube-state-metrics configuration intentionally omits arbitrary
-            # Kubernetes labels; this narrow allowlist lets dashboards join node
-            # device/cAdvisor metrics to the authoritative hdd/ssd classification
-            # without maintaining a node-name regex.
-            "metricLabelsAllowlist": ["nodes=[storage.allegedly.works/tier]"],
+            # Export the node media tier used by the local-path storage classes and the
+            # Sandbox label naming each agentplane sandbox Pod. The default
+            # kube-state-metrics configuration intentionally omits arbitrary Kubernetes
+            # labels; this narrow allowlist lets dashboards join node device/cAdvisor
+            # metrics to the authoritative hdd/ssd classification, and cAdvisor container
+            # metrics to their sandbox Pod, without maintaining name regexes. The Sandbox
+            # label value is the controller-assigned sandbox name, one per Pod, so it adds
+            # no series cardinality beyond the Pod it labels.
+            "metricLabelsAllowlist": [
+                "nodes=[storage.allegedly.works/tier]",
+                "pods=[agentplane.allegedly.works/sandbox]",
+            ],
             "rbac": {
                 "extraRules": [
                     {"apiGroups": [group], "resources": [resource], "verbs": ["list", "watch"]}

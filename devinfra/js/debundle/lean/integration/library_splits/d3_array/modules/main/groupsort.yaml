@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      function groupSort(values, reducer, key) {
+        return (EXPR ? sort(rollup(ARGS), EXPR) : sort(group(ARGS), EXPR)).map(ARGS);
+      }
+    bindings: [groupSort]

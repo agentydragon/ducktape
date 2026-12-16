@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function rank(values, compare = ascending) {
+        STMT_LIST;
+        const ranks = new Float64Array(EXPR);
+        STMT_LIST;
+        return SEQ_EXPRS, ranks;
+      }
+    bindings: [rank]

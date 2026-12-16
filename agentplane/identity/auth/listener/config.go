@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/credentials"
 
 	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 )
 
@@ -56,6 +57,11 @@ func (a *SPIFFEAuth) UnmarshalMapstructure(input any) error {
 	return nil
 }
 
+// Config is a listener settings block decoded by mapstructure.
+//
+// CLEANUP(added 2026-12-15): Delete Config and UnmarshalMapstructure once every service decodes its settings file
+// through agentplane/protosettings (schema: agentplane/identity/auth/listener.proto) and calls the functions taking
+// *listenerconfig.Listener.
 type Config struct {
 	ListenAddress string        `mapstructure:"listen_address"`
 	TLS           *TLS          `mapstructure:"tls"`
@@ -104,7 +110,44 @@ func (c Config) tlsConfig(localURI string, publicRPCs, serviceClients bool) (*tl
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
-	files := peertls.Config{CertFile: c.TLS.CertFile, KeyFile: c.TLS.KeyFile, CAFile: c.Auth[0].CAFile}
+	return serverTLSConfig(peertls.Config{CertFile: c.TLS.CertFile, KeyFile: c.TLS.KeyFile, CAFile: c.Auth[0].CAFile}, localURI, publicRPCs, serviceClients)
+}
+
+// TLSConfig, TLSConfigWithServices, ServerCredentials and ServerCredentialsWithServices are Config's methods of the
+// same names for a settings block protovalidate has checked against listener.proto.
+
+func TLSConfig(settings *listenerconfig.Listener, localURI string) (*tls.Config, error) {
+	return serverTLSConfig(listenerFiles(settings), localURI, false, false)
+}
+
+func TLSConfigWithServices(settings *listenerconfig.Listener, localURI string) (*tls.Config, error) {
+	return serverTLSConfig(listenerFiles(settings), localURI, true, true)
+}
+
+func ServerCredentials(settings *listenerconfig.Listener, localURI string) (credentials.TransportCredentials, error) {
+	config, err := serverTLSConfig(listenerFiles(settings), localURI, true, false)
+	if err != nil {
+		return nil, err
+	}
+	return peertls.ServerCredentials(config)
+}
+
+func ServerCredentialsWithServices(settings *listenerconfig.Listener, localURI string) (credentials.TransportCredentials, error) {
+	config, err := serverTLSConfig(listenerFiles(settings), localURI, true, true)
+	if err != nil {
+		return nil, err
+	}
+	return peertls.ServerCredentials(config)
+}
+
+func listenerFiles(settings *listenerconfig.Listener) peertls.Config {
+	return peertls.Config{
+		CertFile: settings.GetTls().GetCertFile(), KeyFile: settings.GetTls().GetKeyFile(),
+		CAFile: settings.GetAuth()[0].GetCaFile(),
+	}
+}
+
+func serverTLSConfig(files peertls.Config, localURI string, publicRPCs, serviceClients bool) (*tls.Config, error) {
 	if serviceClients {
 		return files.WorkloadServerTLSConfigWithServices(localURI, publicRPCs)
 	}

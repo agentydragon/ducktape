@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
@@ -234,7 +235,9 @@ func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *tes
 			t.Fatalf("terminal Session evidence %d changed: %q", i, row.Reason)
 		}
 		projection, err := DescribeSession(row)
-		if err != nil || projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
+		if err != nil || !projection.GetStatus().GetDetached() || projection.GetPlacementGeneration() != 1 ||
+			projection.GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != uid ||
+			projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
 			t.Fatalf("retained Session availability %d: %+v %v", i, projection, err)
 		}
 		if err := queueStore.EndSandbox(ctx, uid); err != nil {
@@ -1003,7 +1006,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &CentralTarget{Target: "configured", TokenFile: "configured"}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured"), TokenFile: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{

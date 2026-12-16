@@ -150,7 +150,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         assert scope == f"{ingress.url}/"
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                "Session detached. The previous Environment was deleted. You can still read the conversation.",
                 exact=True,
             )
         ).to_be_visible()
@@ -165,7 +165,7 @@ async def test_archived_thread_page_survives_deleted_sandbox_and_reload(
         await expect(page.get_by_text("Test retained prefix", exact=True)).to_have_count(1)
         await expect(
             page.get_by_text(
-                "Sandbox no longer exists. Showing retained Thread history; sending and runtime controls are unavailable.",
+                "Session detached. The previous Environment was deleted. You can still read the conversation.",
                 exact=True,
             )
         ).to_be_visible()
@@ -2068,7 +2068,7 @@ async def test_browser_sends_a_command_and_transitions_its_message_to_confirmed_
 @pytest.mark.parametrize(
     ("viewport", "viewport_name"), [(DESKTOP, "desktop"), (MOBILE, "phone")], ids=["desktop", "phone"]
 )
-async def test_transferred_commands_show_unknown_and_failed_delivery_after_reload(
+async def test_transferred_commands_show_unknown_and_queued_delivery_after_reload(
     review_thread_browser: ThreadBrowser,
     review_view: VisualPage,
     viewport_name: str,
@@ -2110,14 +2110,19 @@ async def test_transferred_commands_show_unknown_and_failed_delivery_after_reloa
         )
         await sandbox.remove_sandbox()
         await page.reload()
-        for command_id, original, state in zip(ids, originals, ("Outcome unknown", "Delivery failed"), strict=True):
+        for command_id, original in zip(ids, originals, strict=True):
             row = page.locator(f'[data-command-id="{command_id}"]')
             await expect(row).to_have_count(1)
             await expect(row.get_by_text(original, exact=True)).to_be_visible()
-            await expect(row.get_by_role("button", name=f"{state} · delivery details")).to_be_visible()
-            await expect(
-                row.get_by_role("button", name=f"Dismiss delivery issue for command {command_id}")
-            ).to_be_visible()
+            dismiss = row.get_by_role("button", name=f"Dismiss delivery issue for command {command_id}")
+            if command_id == ids[0]:
+                await expect(row.get_by_role("button", name="Outcome unknown · delivery details")).to_be_visible()
+                await expect(dismiss).to_be_visible()
+            else:
+                await expect(
+                    row.get_by_role("status", name="Queued in Dispatcher · waiting for runner")
+                ).to_be_visible()
+                await expect(dismiss).to_have_count(0)
         await review_view.capture(label=f"Transferred command delivery after reload on {viewport_name}")
         assert attempted.empty()
         assert source.runner.commands.empty()

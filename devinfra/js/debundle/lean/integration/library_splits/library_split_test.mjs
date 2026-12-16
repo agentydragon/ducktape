@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { runSplit } from "./operations_ladder/replay.mjs";
 import { smoke, zodSmoke } from "./smoke.mjs";
 
 const freshGlobals = ["__zod_globalConfig", "__zod_globalRegistry"];
@@ -64,44 +64,119 @@ function observeZodRealm(context, previous) {
   return { bindings, error, errorProto, methods };
 }
 
+function validateTimes(api) {
+  const schema = api.z.object({
+    name: api.z.string().min(2),
+    occurredAt: api.z.iso.datetime({ offset: true, precision: 0 }),
+    startedAt: api.z.iso.time({ precision: 0 }),
+  });
+  const good = {
+    name: "Ada",
+    occurredAt: "2030-02-28T21:30:00+02:00",
+    startedAt: "21:30:00",
+  };
+  const bad = { name: "A", occurredAt: "2030-02-30T21:30:00+02:00", startedAt: "21:30" };
+  const parsed = schema.parse(good);
+  const safe = schema.safeParse(bad);
+  assert.equal(safe.success, false);
+  const issueSummary = (error) =>
+    error.issues.map(({ code, path: issuePath, message }) => ({
+      code,
+      path: [...issuePath],
+      message,
+    }));
+  let thrown;
+  try {
+    schema.parse(bad);
+  } catch (error) {
+    thrown = { name: error.name, message: error.message, issues: issueSummary(error) };
+  }
+  assert.ok(thrown, "parse of invalid data must throw");
+  const error = safe.error;
+  return {
+    parsed,
+    withoutStart: schema.omit({ startedAt: true }).parse(good),
+    safe: { success: safe.success, issues: issueSummary(error) },
+    thrown,
+    formatted: {
+      flatten: api.z.flattenError(error),
+      format: api.z.formatError(error),
+      tree: api.z.treeifyError(error),
+      pretty: api.z.prettifyError(error),
+      methodFlatten: error.flatten(),
+      methodFormat: error.format(),
+    },
+  };
+}
+
 const input = path.resolve(process.argv[2]);
-const library = path.basename(input, ".mjs");
+const library = path.basename(input, ".min.mjs");
 const spec = path.join(import.meta.dirname, library);
 const out = path.join(process.env.TEST_TMPDIR, "split");
 const baseline = await smoke(library, input);
 assert.ok(baseline.ok, baseline.error);
 
-const preview = library === "lodash";
-const flags = { semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
-const run = spawnSync(
-  process.env.OPERATIONS,
-  [
-    ...(preview ? ["--placement-only"] : flags),
-    "--spec-config",
-    path.join(spec, "config.yaml"),
-    "--modules-root",
-    path.join(spec, "modules"),
-    "--chunk",
-    `main=${library}.mjs`,
-    input,
-    out,
-  ],
-  { encoding: "utf8" }
-);
-assert.ifError(run.error);
-assert.equal(run.status, 0, run.stdout + run.stderr);
-const verdict = JSON.parse(run.stdout);
-assert.equal(verdict.status, "accepted");
-assert.equal(verdict.mode, preview ? "placement-only" : "certified-startup");
-if (!preview) {
-  assert.equal(verdict.guarantee, "all-outcomes");
+const lodashAbsent = ["global", "self", "__core-js_shared__"];
+const lodashHost = [
+  "--host-promise",
+  "ecmascript",
+  "--host-promise",
+  "ecmascript-global",
+  "--reference-string-compilation",
+  ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
+];
+const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
+const verdict = runSplit(flags, spec, input, out);
+assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
+assert.equal(verdict.mode, "certified-startup");
+assert.equal(verdict.guarantee, "all-outcomes");
+let emitted = out;
+if (library === "lodash") {
+  // Builtin function source is implementation-defined. The reference world
+  // cannot supply it; even an exact movement proof must leave no output.
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.cause, "reference-world");
+  assert.deepEqual(verdict.referenceAbsentGlobals, lodashAbsent);
+  assert.equal(verdict.referenceStringCompilation, true);
+  assert.equal(verdict.certificateStartup, undefined);
+
+  // Compare the unmodified entry in an independent realm with no injected values.
+  const { api } = await entryGraph(input, {
+    observe(context) {
+      const root = vm.runInContext("globalThis", context);
+      for (const key of lodashAbsent) assert.ok(!(key in root), key);
+      assert.equal(vm.runInContext('Function("return this")()', context), root);
+    },
+  });
+  assert.deepEqual(structuredClone(api.chunk([1, 2, 3], 2)), baseline.value.chunks);
+  assert.deepEqual(structuredClone(api.groupBy([1, 2, 3], (n) => n % 2)), baseline.value.groups);
+
+  // Separate placement smoke only. Never use these files as strict output.
+  emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
+  const preview = runSplit(["--placement-only"], spec, input, emitted);
+  assert.equal(preview.status, "accepted", preview.reason);
+  assert.equal(preview.mode, "placement-only");
+  assert.equal(preview.certificateStartup, undefined);
+} else {
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 
-const entry = path.join(out, path.basename(input));
+const entry = path.join(emitted, path.basename(input));
 const observe = library === "zod" ? observeZodRealm : undefined;
 const graph = await entryGraph(entry, { observe });
 assert.ok(graph.modules.size > 1, "entry did not load a split");
+if (library === "semver") {
+  const checkRanges = ({ semver }) => [
+    semver.valid("1.0.0-beta.2"),
+    semver.maxSatisfying(["1.4.0", "2.0.0"], "^1"),
+    semver.subset("^1.2.0", ">=1.0.0"),
+    new semver.Range("~1.4").test(new semver.SemVer("1.5.0")),
+  ];
+  const original = await entryGraph(input);
+  const expected = checkRanges(original.api);
+  assert.deepEqual(expected, ["1.0.0-beta.2", "1.4.0", true, false]);
+  assert.deepEqual(checkRanges(graph.api), expected);
+}
 if (library === "zod") {
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.referenceErrorRealm, "node");
@@ -115,6 +190,13 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const validation = structuredClone(validateTimes(original.api));
+  assert.deepEqual(
+    validation.safe.issues.map((issue) => issue.path),
+    [["name"], ["occurredAt"], ["startedAt"]]
+  );
+  assert.deepEqual(structuredClone(validateTimes(graph.api)), validation);
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);

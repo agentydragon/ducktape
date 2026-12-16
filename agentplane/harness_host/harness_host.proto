@@ -10,6 +10,14 @@ import "agentplane/proto/identity.proto";
 service HarnessHost {
   // Durably reserve or confirm immutable Session creation configuration, before native readiness.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // Dispatcher-only barrier. Success retires this placement for new admissions.
+  // Already admitted work must still be drained before a handoff.
+  rpc FenceSession(FenceSessionRequest) returns (FenceSessionResponse);
+  // Destination-side verification only, with no Session admission.
+  rpc InspectHandoff(InspectHandoffRequest) returns (InspectHandoffResponse);
+  // Dispatcher-only commit after History transfer. An exact retry observes
+  // the existing generation instead of reconstructing another reservation.
+  rpc RestoreHandoff(RestoreHandoffRequest) returns (RestoreHandoffResponse);
   // Command responses acknowledge durable admission; delivery continues after caller disconnect.
   rpc SubmitInput(SubmitInputRequest) returns (SubmitInputResponse);
   rpc ChangeModel(ChangeModelRequest) returns (ChangeModelResponse);
@@ -23,8 +31,43 @@ service HarnessHost {
   rpc WatchSessions(WatchSessionsRequest) returns (stream WatchSessionsResponse);
 }
 
+message DeliveryGuard {
+  NativeContinuation continuation = 1;
+  // Native delivery is scoped to one attachment. A missing guard predates generation fencing.
+  int64 placement_generation = 2;
+  string environment_uid = 3;
+}
+
+message FenceSessionRequest {
+  string session_id = 1;
+  DeliveryGuard guard = 2;
+}
+
+message FenceSessionResponse {}
+
+message InspectHandoffRequest {
+  string session_id = 1;
+  DeliveryGuard previous = 2;
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.ExactEnvironment destination = 4;
+}
+
+message InspectHandoffResponse {
+  agentplane.proto.Sealed seal = 1;
+}
+
+message RestoreHandoffRequest {
+  InspectHandoffRequest handoff = 1;
+  agentplane.proto.Sealed seal = 2;
+}
+
+message RestoreHandoffResponse {
+  int64 placement_generation = 1;
+}
+
 message CreateSessionRequest {
   string session_id = 1;
+  DeliveryGuard guard = 6;
   agentplane.proto.SessionSpec spec = 2;
   optional string setup_script = 3;  // selected only at creation
   // The Identity the Dispatcher recorded from the Sandbox's `spec.identity` at creation, absent when
@@ -39,6 +82,7 @@ message CreateSessionResponse {
 // Command responses carry durable CommandAdmitted evidence, before any required startup.
 // Startup and delivery continue after caller disconnect; later failures are journal outcomes.
 message SubmitInputRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string text = 3;
@@ -49,6 +93,7 @@ message SubmitInputResponse {
 }
 
 message ChangeModelRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string model = 3;
@@ -59,6 +104,7 @@ message ChangeModelResponse {
 }
 
 message ChangeReasoningEffortRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string effort = 3;
@@ -69,6 +115,7 @@ message ChangeReasoningEffortResponse {
 }
 
 message InterruptTurnRequest {
+  DeliveryGuard guard = 4;
   string session_id = 1;
   string command_id = 2;
   string turn_id = 3;
@@ -84,7 +131,17 @@ message ListSessionsResponse {
   repeated Session sessions = 1;
 }
 
-message WatchSessionsRequest {}
+message WatchSessionsRequest {
+  // Only the Dispatcher activity observer requests private continuation data.
+  bool include_continuation = 1;
+}
+
+message NativeContinuation {
+  string harness_store_uid = 1;
+  agentplane.proto.Harness harness = 2;
+  // Empty until the first successful handshake.
+  string native_session_id = 3;
+}
 
 message CaughtUp {}
 
@@ -113,6 +170,7 @@ message EnvironmentHostedSession {
   // This Session's setup script, in its cwd on this Sandbox.
   agentplane.proto.SetupState setup = 1;
   HarnessAttachment harness = 2;
+  NativeContinuation continuation = 3;
 }
 
 message HarnessAttachment {

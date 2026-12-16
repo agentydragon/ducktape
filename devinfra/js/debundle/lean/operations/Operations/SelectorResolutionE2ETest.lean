@@ -3,7 +3,7 @@ module
 import Operations.SelectorOutput
 import Operations.SelectorPlacement
 import Operations.SelectorSpecTree
-import NativeJs.Parser
+import NativeJs.Input
 import Lean.Data.Json
 
 
@@ -69,13 +69,13 @@ public def main : IO Unit := do
   let spec := module.contents
   let config := tree.config
   let sourceText ← IO.FS.readFile (root / "main.js")
-  let program ← IO.ofExcept (NativeJs.parse sourceText)
+  let parsed ← IO.ofExcept (NativeJs.resolveSource sourceText)
   let digest := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   let some (_, importOrder) := config.importOrder.find? (·.1 == "main") |
     throw (IO.userError "authoring config omitted the main chunk import order")
   let input : ChunkProgram := {
     chunk := config.mainChunkId
-    program
+    program := parsed.program
     modules := #[{ path := "logic", spec }]
     sourceSha256 := some digest
     importOrder

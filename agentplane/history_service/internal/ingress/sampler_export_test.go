@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -234,11 +236,14 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	methods := auth.Methods{
 		session_ingresspb.SessionJournalIngress_Push_FullMethodName:             pushRule,
 		session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName: maintenanceRule,
+		session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName:  maintenanceRule,
+		session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName:  maintenanceRule,
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
 	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &HTTPBodyMaintenance{History: history, RequestTimeout: callDeadline})
+	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &SamplerJournalRetention{History: history, RequestTimeout: callDeadline, AllowProtect: true})
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
@@ -415,7 +420,7 @@ func assertSamplerExportCheckpoint(t *testing.T, f samplerExportFixture, session
 
 func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string, want bool) {
 	t.Helper()
-	pending, err := f.source.Outbox().PendingSessions(t.Context(), f.target, "", 10)
+	pending, err := f.source.Outbox().PendingSessions(t.Context(), f.target, "", 10, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,6 +430,175 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 	}
 	if found != want {
 		t.Fatalf("session pending=%t, want %t; pending Sessions %v", found, want, pending)
+	}
+}
+
+type dropJournalProofReply struct {
+	session_ingresspb.SamplerJournalRetentionClient
+}
+
+func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_ingresspb.ProtectPrefixRequest, opts ...grpc.CallOption) (*session_ingresspb.ProtectPrefixResponse, error) {
+	if _, err := c.SamplerJournalRetentionClient.ProtectPrefix(ctx, req, opts...); err != nil {
+		return nil, err
+	}
+	return nil, status.Error(codes.Unavailable, "lost committed proof reply")
+}
+
+func TestBulkJournalReclamationWithHistory(t *testing.T) {
+	ctx := t.Context()
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
+		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
+	id := f.openSession(t)
+	if err := f.source.ChangeModels(ctx, id, 6, "before-reclamation"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := f.source.Outbox().Events(ctx, id, 0, 100)
+	if err != nil || len(original) <= 4 {
+		t.Fatalf("original journal: %d entries, %v", len(original), err)
+	}
+	tail := uint64(len(original))
+	exportSamplerHistoryThrough(t, f, id, tail)
+	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, "", f.tls, callDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := session_ingresspb.NewSamplerJournalRetentionClient(conn)
+	floor, err := f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, dropJournalProofReply{client})
+	if status.Code(err) != codes.Unavailable || floor != 0 {
+		t.Fatalf("lost reply left floor %d: %v", floor, err)
+	}
+	if n := postgres.Count(t, f.historyDB, "SELECT count(*) FROM session_history WHERE id=$1 AND protected_through=3", id); n != 1 {
+		t.Fatal("History did not commit the first proof")
+	}
+	if events, err := f.source.Outbox().Events(ctx, id, 0, 100); err != nil || len(events) != len(original) {
+		t.Fatalf("lost reply shortened Sampler journal: %d entries, %v", len(events), err)
+	}
+	floor, err = f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
+	if err != nil || floor != tail-1 {
+		t.Fatalf("retry through %d of %d: %v", floor, tail, err)
+	}
+	if _, err := f.source.Outbox().Events(ctx, id, 0, 100); !errors.Is(err, historyexport.ErrJournalReclaimed) {
+		t.Fatalf("read below reclaimed floor: %v", err)
+	}
+	if err := f.source.ChangeModels(ctx, id, 1, "after-reclamation"); err != nil {
+		t.Fatal(err)
+	}
+	suffix, err := f.source.Outbox().Events(ctx, id, tail, 100)
+	if err != nil || len(suffix) == 0 {
+		t.Fatalf("missing new events: %v", err)
+	}
+	want := append(original, suffix...)
+	exportSamplerHistoryThrough(t, f, id, uint64(len(want)))
+	page, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil || len(page.GetEntries()) != len(want) || page.GetFeedState().GetAttached().GetSpec().GetModel() != "after-reclamation" {
+		t.Fatalf("History after reclamation: %d entries, %v", len(page.GetEntries()), err)
+	}
+	for i, event := range want {
+		if !proto.Equal(page.GetEntries()[i], event) {
+			t.Fatalf("History changed event %d", i+1)
+		}
+	}
+}
+
+func TestRestoredHistoryReconcilesReclaimedSamplerJournal(t *testing.T) {
+	ctx := t.Context()
+	replay, reannounce := newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false)
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
+		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false), replay, reannounce)
+	id := f.openSession(t)
+	sessionID := uuid.MustParse(id)
+	outbox := f.source.Outbox()
+	if err := f.source.ChangeModels(ctx, id, 6, "original"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := outbox.Events(ctx, id, 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := uint64(len(original))
+	exportSamplerHistoryThrough(t, f, id, tail)
+	restoreUnprotected := integrationDatabase.DumpClone(t, f.historyDB)
+	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, "", f.tls, callDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := session_ingresspb.NewSamplerJournalRetentionClient(conn)
+	floor, err := f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
+	if err != nil || floor == 0 || floor != tail-1 {
+		t.Fatalf("reclaim through %d of %d: %v", floor, tail, err)
+	}
+	restoreProtected := integrationDatabase.DumpClone(t, f.historyDB)
+
+	// Take a third backup between the data commit and the announcement commit.
+	if err := f.source.ChangeModels(ctx, id, 1, "latest"); err != nil {
+		t.Fatal(err)
+	}
+	suffix, err := outbox.Events(ctx, id, tail, 100)
+	if err != nil || len(suffix) == 0 {
+		t.Fatalf("new events: %v", err)
+	}
+	want := append(original, suffix...)
+	latest := uint64(len(want))
+	if cursor, err := f.history.Append(ctx, sessionID, suffix); err != nil || cursor != latest {
+		t.Fatalf("commit data through %d: %v", cursor, err)
+	}
+	restoreBeforeAnnouncement := integrationDatabase.DumpClone(t, f.historyDB)
+	exportSamplerHistoryThrough(t, f, id, latest)
+	assertSamplerExportCheckpoint(t, f, id, &latest)
+	snapshot, err := outbox.ExportSnapshot(ctx, id)
+	if err != nil || snapshot.Pin == nil || snapshot.ReclaimedThrough != floor || !snapshot.ProtectionOnly {
+		t.Fatalf("expected idle Sampler pinned at floor %d, got %+v: %v", floor, snapshot, err)
+	}
+	checkRestore := func(wantLast, wantProtected uint64) {
+		t.Helper()
+		p, err := client.GetProtection(ctx, snapshot.Pin.Binding)
+		if err != nil || p.GetStoreId() != snapshot.Pin.StoreID || p.GetLastCursor() != wantLast ||
+			p.GetProtectedThrough() != wantProtected || p.GetSnapshotCursor() != tail {
+			t.Fatalf("restored History = %v, want data %d, protected %d, snapshot %d: %v", p, wantLast, wantProtected, tail, err)
+		}
+	}
+
+	// Sampler keeps its floor, completed checkpoint and exact endpoint across
+	// all three restores. A high data ACK alone must not start a push.
+	restoreUnprotected()
+	checkRestore(tail, 0)
+	if err := samplerExportResult(t, startSamplerExport(ctx, f, id)); err == nil ||
+		!strings.Contains(err.Error(), "History conflicts with reclaimed journal") || f.ingress.pushes.Load() != 2 {
+		t.Fatalf("export against a backup without protection: %v", err)
+	}
+	assertSamplerExportCheckpoint(t, f, id, &latest)
+	for _, tc := range []struct {
+		restore         func()
+		last            uint64
+		plan            *samplerExportPlan
+		expectedEntries int
+	}{
+		{restoreProtected, tail, replay, len(suffix)},
+		{restoreBeforeAnnouncement, latest, reannounce, 0},
+	} {
+		tc.restore()
+		checkRestore(tc.last, floor)
+		if err := samplerExportResult(t, startSamplerExport(ctx, f, id)); err != nil {
+			t.Fatal(err)
+		}
+		if n := tc.plan.entriesReceived(); n != tc.expectedEntries {
+			t.Fatalf("pushed %d entries after restore, want %d", n, tc.expectedEntries)
+		}
+		page, err := f.history.ReadPage(ctx, sessionID, 0, 100)
+		attached := page.GetFeedState().GetAttached()
+		if err != nil || len(page.GetEntries()) != len(want) || attached.GetLastCursor() != latest || attached.GetSpec().GetModel() != "latest" {
+			t.Fatalf("History after restore: %d entries, attachment %v, error %v", len(page.GetEntries()), attached, err)
+		}
+		for i, entry := range want {
+			if !proto.Equal(entry, page.GetEntries()[i]) {
+				t.Fatalf("event %d changed after restore", i+1)
+			}
+		}
+	}
+	if n := f.ingress.pushes.Load(); n != 4 {
+		t.Fatalf("got %d pushes, want two initial pushes and two after restore", n)
 	}
 }
 

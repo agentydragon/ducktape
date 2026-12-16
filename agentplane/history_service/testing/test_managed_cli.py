@@ -10,12 +10,7 @@ from uuid import UUID, uuid4
 import pytest_bazel
 from python.runfiles import Runfiles
 
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlatformRoute,
-    PlatformRoutes,
-    TLSConnectRouteTransport,
-)
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import WRITER, GoHistoryService
@@ -86,16 +81,13 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
         assert ingress.svid is not None
         async with sidecar_process(
             proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=certificate),
-            platform_routes=PlatformRoutes(
-                listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-                routes={
-                    "history": PlatformRoute(
-                        service_prefixes=("/agentplane.history_service.HistoryService/",),
-                        upstream=ingress.target,
-                        transport=TLSConnectRouteTransport(server_uri=HISTORY_SERVICE_URI),
-                    )
-                },
-            ),
+            platform_routes={
+                "history": PlatformRoute(
+                    service_prefixes=["/agentplane.history_service.HistoryService/"],
+                    upstream=ingress.target,
+                    transport=RouteTransport(mode="tls_connect", server_uri=HISTORY_SERVICE_URI),
+                )
+            },
         ) as sidecar:
             listener = sidecar.platform_route_listener
 

@@ -3,61 +3,66 @@
 from collections.abc import Sequence
 from typing import Any
 
-from agentplane.action_service.settings import Settings as ActionSettings
-from agentplane.app.settings import Settings as AppSettings
-from agentplane.egress.settings import Settings as EgressSettings
-from agentplane.environments.settings import Settings as EnvironmentSettings
-from agentplane.history_service.settings import Settings as HistorySettings
-from agentplane.llm_ingress.settings import Settings as IngressSettings
-from agentplane.mcp_edge.settings import Settings as McpEdgeSettings
-from agentplane.notification_service.settings import Settings as NotificationSettings
-from agentplane.policy_controller.settings import Settings as PolicySettings
-from agentplane.sampler.settings import Settings as SamplerSettings
-from agentplane.session_dispatcher.settings import Settings as SessionSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
+
+# Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane import central_sampler
+
+# Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `actions()`, `app()`, `llm_ingress()`,
+# `mcp_edge()` and `notifications()` readers take the modules' names.
+from cluster.cdk8s.agentplane.actions import CONFIG_FILE_ENV as ACTIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.app import CONFIG_FILE_ENV as APP_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.history_service import CONFIG_FILE_ENV as HISTORY_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.notifications import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.runner_gateway_workload import CONFIG_FILE_ENV as SESSIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.sandbox_controller import CONFIG_FILE_ENV as ENVIRONMENTS_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
 
 
 def actions(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "actions", "actions", ActionSettings.config_file_env)
+    return mounted_config_yaml(docs, "actions", "actions", ACTIONS_CONFIG_FILE_ENV)
 
 
 def app(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "app", "app", AppSettings.config_file_env)
+    return mounted_config_yaml(docs, "app", "app", APP_CONFIG_FILE_ENV)
 
 
 def central_sampler_json(docs: Sequence[Document]) -> str:
-    return mounted_config_text(docs, "central-sampler", "central-sampler", SamplerSettings.config_file_env)
+    return mounted_config_text(docs, "central-sampler", "central-sampler", central_sampler.CONFIG_FILE_ENV)
 
 
 def egress(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "egress", "proxy", EgressSettings.config_file_env)
+    return mounted_config_yaml(docs, "egress", "proxy", EGRESS_CONFIG_FILE_ENV)
 
 
 def environments(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "environments", "environments", EnvironmentSettings.config_file_env)
+    return mounted_config_yaml(docs, "environments", "environments", ENVIRONMENTS_CONFIG_FILE_ENV)
 
 
 def history(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "history-service", "history-service", HistorySettings.config_file_env)
+    return mounted_config_yaml(docs, "history-service", "history-service", HISTORY_CONFIG_FILE_ENV)
 
 
 def llm_ingress(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "llm-ingress", "ingress", IngressSettings.config_file_env)
+    return mounted_config_yaml(docs, "llm-ingress", "ingress", LLM_INGRESS_CONFIG_FILE_ENV)
 
 
 def mcp_edge(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", McpEdgeSettings.config_file_env)
+    return mounted_config_yaml(docs, "mcp-edge", "mcp-edge", MCP_EDGE_CONFIG_FILE_ENV)
 
 
 def notifications(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "notifications", "notifications", NotificationSettings.config_file_env)
+    return mounted_config_yaml(docs, "notifications", "notifications", NOTIFICATIONS_CONFIG_FILE_ENV)
 
 
 def policy_controller(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "policy-controller", "policy-controller", PolicySettings.config_file_env)
+    return mounted_config_yaml(docs, "policy-controller", "policy-controller", POLICY_CONTROLLER_CONFIG_FILE_ENV)
 
 
 def sessions(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "sessions", "sessions", SessionSettings.config_file_env)
+    return mounted_config_yaml(docs, "sessions", "sessions", SESSIONS_CONFIG_FILE_ENV)

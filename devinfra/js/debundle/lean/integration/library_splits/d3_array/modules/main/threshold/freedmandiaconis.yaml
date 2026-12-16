@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function thresholdFreedmanDiaconis(values, low, high) {
+        const size = count(values), span = quantile(values, EXPR) - quantile(values, EXPR);
+        STMT_LIST;
+      }
+    bindings: [thresholdFreedmanDiaconis]

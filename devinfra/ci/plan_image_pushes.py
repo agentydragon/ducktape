@@ -29,6 +29,9 @@ from devinfra.oci.crane import Crane
 
 @dataclasses.dataclass(frozen=True)
 class Image:
+    """One publication of a roster entry: an entry listing several registries yields
+    one `Image` per registry, each planned and pushed on its own."""
+
     name: str
     target: str
     test: str | None
@@ -44,9 +47,8 @@ class Image:
         return f"{self.target}.digest"
 
 
-#: The keys an entry in `image_targets.json` may carry, which are `Image`'s own
-#: fields minus the one the surrounding dict supplies.
-IMAGE_SPEC_FIELDS = {field.name for field in dataclasses.fields(Image)} - {"name"}
+#: The keys an entry in `image_targets.json` may carry.
+IMAGE_SPEC_FIELDS = {"target", "test", "registries"}
 
 
 def load_images(path: Path) -> list[Image]:
@@ -57,7 +59,7 @@ def load_images(path: Path) -> list[Image]:
     the system one, with no third-party Python packages installed. Strictness cannot
     be dropped: an
     unrecognised key used to be ignored, so `tests:` for `test:` silently published an
-    image with no test gate, and a misspelt `registry:` silently published it to GHCR.
+    image with no test gate, and a misspelt `registry:` key silently published it to GHCR.
     """
     doc = json.loads(path.read_text())
     images = []
@@ -66,10 +68,13 @@ def load_images(path: Path) -> list[Image]:
             raise ValueError(
                 f"image {name!r} has unknown field(s) {sorted(unknown)}; known: {sorted(IMAGE_SPEC_FIELDS)}"
             )
-        registry = spec.get("registry", Registry.GHCR)
-        if registry not in Registry:
-            raise ValueError(f"unknown registry for image {name!r}: {registry=}")
-        images.append(Image(name=name, target=spec["target"], test=spec.get("test"), registry=Registry(registry)))
+        registries = spec.get("registries", [Registry.GHCR])
+        if not registries or len(set(registries)) != len(registries):
+            raise ValueError(f"image {name!r} needs distinct registries: {registries=}")
+        for registry in registries:
+            if registry not in Registry:
+                raise ValueError(f"unknown registry for image {name!r}: {registry=}")
+            images.append(Image(name=name, target=spec["target"], test=spec.get("test"), registry=Registry(registry)))
     return images
 
 
@@ -176,17 +181,18 @@ def main(argv: list[str] | None = None) -> None:
     images = load_images(args.spec)
 
     evidence = publication_cli.load_evidence(args)
-    digests = local_digests(images, evidence.outputs, fetch_blob)
+    # One digest per roster entry: its publications push the same build.
+    digests = local_digests(list({image.name: image for image in images}.values()), evidence.outputs, fetch_blob)
 
     crane = Crane(args.crane)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
         decisions = list(pool.map(lambda image: decide(image, digests, crane), images))
     include = matrix_include(decisions, evidence.tests)
-    pushing = {row["image_name"] for row in include}
+    pushing = {(row["image_name"], row["registry"]) for row in include}
 
-    for d in sorted(decisions, key=lambda d: d.image.name):
-        marker = "PUSH" if d.image.name in pushing else "skip"
-        print(f"{marker:>4}  {d.image.name:<32} {d.reason}", file=sys.stderr)
+    for d in sorted(decisions, key=lambda d: (d.image.name, d.image.registry)):
+        marker = "PUSH" if (d.image.name, d.image.registry) in pushing else "skip"
+        print(f"{marker:>4}  {d.image.name:<32} {d.image.registry:<8} {d.reason}", file=sys.stderr)
     print(f"\n{len(include)} of {len(decisions)} images need a push.", file=sys.stderr)
 
     publication_cli.write_matrix(include)

@@ -12,7 +12,7 @@ inductive HostProfile where
   | empty
   | browserPage
   | ecmascript
-  /-- A fresh realm with writable integer typed-array bindings. No Window
+  /-- A fresh realm with selected writable ECMAScript bindings. No Window
   aliases or promises of stable ambient reads are implied. -/
   | standaloneECMAScript
   /-- Lower known ambient names as reads from the current world, without assuming their identity. -/
@@ -93,10 +93,14 @@ def recognizesBinding (profile : HostProfile) (name : String) : Bool :=
       BrowserGlobals.objects.contains name
   | _ => false
 
-/-- Only the fresh standalone realm owns this part of the global object record.
-An open or browser world may already have replaced any of these constructors. -/
-def writableIntegerView? (profile : HostProfile) (name : String) : Option IntegerViewKind :=
-  if profile == .standaloneECMAScript then IntegerViewKind.ofName? name else none
+/-- These names have installed, writable data properties in the spec heap.
+Keep Object on the ambient path until Object.prototype.constructor
+and the global binding resolve to the same constructor identity. -/
+def ordinaryBuiltins : List String := ["Array", "String", "Math"]
+
+def writableGlobal (profile : HostProfile) (name : String) : Bool :=
+  profile == .standaloneECMAScript &&
+    (ordinaryBuiltins.contains name || (IntegerViewKind.ofName? name).isSome)
 
 /-- The browser-page profile takes spellings from the browser catalog. The three immutable ECMAScript bindings keep
 their literal lowering in both browser-page and open-world profiles. -/
@@ -104,7 +108,7 @@ def observesAmbient (profile : HostProfile) (name : String) : Bool :=
   match profile with
   | .worldReferences => HostProfile.browserPage.recognizesBinding name
   | .standaloneECMAScript | .openWorldReferences =>
-    (profile.writableIntegerView? name).isNone && !["undefined", "Infinity", "NaN"].contains name
+    !profile.writableGlobal name && !["undefined", "Infinity", "NaN"].contains name
   | .nodeRecording => name == "Symbol"
   | _ => false
 

@@ -188,7 +188,7 @@ import {
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
-import { ThreadMetadataSchema } from "../../app_service_pb";
+import { HeadlampSettingsSchema, ThreadMetadataSchema } from "../../app_service_pb";
 import { WatchSubscriptionsResponseSchema } from "../../../notification_service/api/notifications/notifications_pb";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
@@ -241,7 +241,7 @@ import { streamRegistry } from "../transport/stream_status";
 import rollout from "./realistic_rollout.json";
 import reportedRollout from "./reported_rollout.json";
 
-const COMMAND_TARGET = { sandbox: "ready-sandbox", sandboxUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
+const COMMAND_TARGET = { environmentUid: "0f9c1d2e-0000-4000-8000-00000000a1b2" };
 
 // Each test owns its local-command fixtures.
 localStorage.clear();
@@ -2459,6 +2459,11 @@ function sessionInventoryFrames() {
     .map((thread) =>
       create(SessionSchema, {
         sessionId: thread.metadata.threadId,
+        placementGeneration: 1n,
+        identity:
+          thread.metadata.threadId === DELETED_SANDBOX_THREAD
+            ? { name: "sandbox-policy-identity", uid: "identity-sandbox-policy-identity" }
+            : undefined,
         createdAt: fixtureSessionCreatedAt.get(thread.metadata.threadId) ?? thread.metadata.createdAt,
         placement: thread.summary.attached?.spec?.placement ?? {
           kind: {
@@ -2473,6 +2478,10 @@ function sessionInventoryFrames() {
           materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
           requiredEnvironment:
             requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
+          // A stale inventory alone does not establish deletion.
+          detached: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          acceptsDetachedInput: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
+          hasNativeContinuation: thread.metadata.threadId === DELETED_SANDBOX_THREAD && !flags.has("watchStale"),
           activity: defaultSessionActivity(thread.metadata.threadId),
           archived: thread.metadata.archived,
           admission: thread.metadata.archived ? SessionStatus_Admission.CLOSED : SessionStatus_Admission.OPEN,
@@ -3211,6 +3220,10 @@ const visualHarness = {
       <div style={{ width, marginInline: "auto" }}>
         <StatusView
           sandbox={sandbox}
+          headlamp={create(HeadlampSettingsSchema, {
+            baseUrl: "https://headlamp.test.invalid",
+            clusterName: "test-cluster",
+          })}
           active
           onError={(message) => {
             if (message) throw new Error(message);

@@ -42,7 +42,46 @@ Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cut
 
 ## Session placement rollout
 
-**Planned, not implemented.** An open Session should remain addressable by Session ID
+**Fixed-host rollout.** The Dispatcher creates a generation-one placement with each
+Session and validates it against the immutable creation receipt. A delivery lease captures
+that generation. The worker resolves the host after acquisition and the router checks
+the generation again before forwarding. The Runtime incarnation check is independent.
+Native delivery carries the generation and Environment UID. A missing guard is
+compatible only with an unfenced generation-one record. Before changing placement a
+future writer must stop routing, obtain a successful `FenceSession` response from the
+current Runtime and drain or reconcile already admitted work. The barrier serializes
+with creation and journal admission and survives restart. It does not cancel an
+existing turn. Failure or an unsupported RPC must block handoff. No writer calls
+this irreversible retirement operation during fixed-host service.
+
+The Dispatcher records the managed HarnessStore Volume UID and harness from a
+lease-fenced Runtime watch, then fills in the native ID after handshake. These fields
+survive loss of the watch and are omitted from public activity. `harness_ready` reports
+live attachment separately from admission; absence means no live native observation.
+A command cannot substitute a different store or native conversation for a saved one.
+
+Replication is asynchronous. A store lost before the watch reports a successful
+handshake can leave the Dispatcher without a complete reference. Treat incomplete
+references and legacy unmanaged Sessions as ineligible for moves. Never infer an old
+store from a Sandbox name. A future destination must validate the complete reference,
+restore the original state and install a new generation before accepting delivery.
+
+**Deployment checks.** Before enabling a placement writer, verify that all serving
+replicas enforce the generation and that the following query returns zero:
+
+```sql
+SELECT count(*) FROM session s LEFT JOIN session_placement p USING (session_id)
+WHERE p.generation IS DISTINCT FROM 1
+   OR p.environment_uid IS DISTINCT FROM s.sandbox_uid
+   OR p.environment_name IS DISTINCT FROM s.sandbox_name;
+```
+
+For rollback while hosts are fixed, roll back the delivery and reader changes first.
+Keep placement rows and the insert trigger. Preserve launch metadata for any Runtime
+that can read pinned records. Check Session creation, pending delivery and restart of
+an existing native Session before removing the rollback hold.
+
+**Target behavior.** An open Session should remain addressable by Session ID
 through the Dispatcher even when no Environment is attached or no harness is running.
 For native Sessions, the mutable part of placement is the execution host. The harness
 kind, HarnessStore Volume and native Session ID still identify the same conversation.
@@ -258,7 +297,7 @@ Current behavior: [native Sessions](https://github.com/agentydragon/ducktape/blo
 
 ## Identify globally; resolve placement
 
-Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. Whether placement generations are needed and their precise representation remain implementation questions.
+Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. The [fixed-host rollout](#session-placement-rollout) records generation one and checks it during delivery.
 
 Every Session-targeted command requires a Dispatcher Session record; the record establishes the
 Session to address but is not itself permission to send or wake. When deletion races accepted work,
@@ -293,7 +332,7 @@ within its harness and store; it grants no authority. Central commands route to 
 sampler scope, resolving a named attachment only when an operation needs one.
 
 **Gap to the target:** `CreateSession` still requires an exact environment, including for a
-central Session, and there is no placement generation. Existing native Runtime IDs also allow
+central Session. Placements remain fixed at generation one. Existing native Runtime IDs also allow
 non-UUID strings, so preserving existing identities needs a deliberate transition or alias policy.
 
 - **One placement authority:** the directory is the source of truth for UUID → assigned Session owner and placement generation. That owner is the authority for harness/store/native mapping. Do not let two independently writable records each claim they select the current owner.
@@ -904,7 +943,8 @@ future zero-Environment path has shipped.
 **2. Resolve Session UUIDs to an authoritative placement.**
 
 The Dispatcher Session directory, typed native/central placement and Session-ID command routing
-are implemented. Remaining: a placement generation, routing central Sessions to a stable sampler
+are implemented, including generation checks for fixed hosts. Remaining: fencing in-flight
+requests across reassignment, routing central Sessions to a stable sampler
 scope rather than a fixed executor environment, and a review of the separate database-independent
 integration-tier idea on its own merits. Preserve native UID checks, same-ID idempotency, caller
 authority, queued-versus-owner admission, and existing Sessions. Do not guess an owner from a mutable

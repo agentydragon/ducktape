@@ -1,0 +1,36 @@
+source_matches:
+  - match: |
+      function unescapeLinkLabel(label, rules) {
+        STMT_LIST;
+        for (let i = 0; EXPR; EXPR) {
+          if (EXPR) {
+            let token = rules.inline.code.exec(EXPR);
+            STMT_LIST;
+          }
+          STMT_LIST;
+        }
+        return EXPR;
+      }
+    bindings: [unescapeLinkLabel]
+  - match: |
+      function outputLink(cap, link, raw, lexer, rules) {
+        STMT_LIST;
+        return { type: EXPR, ANYTHING, href: EXPR, ANYTHING, tokens: EXPR };
+      }
+    bindings: [outputLink]
+  - match: |
+      function isLabelEndInsideToken(src, label, start, rules) {
+        if (!label.includes("<")) STMT;
+        STMT_LIST;
+      }
+    bindings: [isLabelEndInsideToken]
+  - match: |
+      var Tokenizer = class {
+        ANYTHING;
+        fences(ANYTHING) {
+          STMT_LIST;
+          if (EXPR) { let DECLARATORS, code = indentCodeCompensation(ARGS, this.rules, ARGS); STMT_LIST; }
+        }
+        ANYTHING;
+      };
+    bindings: [Tokenizer, indentCodeCompensation]

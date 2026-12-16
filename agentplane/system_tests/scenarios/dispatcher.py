@@ -405,7 +405,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
                 await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous_channel).ListDispatches(
-                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(sandbox_uid=uid)), timeout=15
+                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(environment_uid=uid)), timeout=15
                 )
             assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
@@ -431,6 +431,8 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
         waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
         assert waiting.placement.environment_hosted.environment.uid == uid
+        assert created.session.placement_generation == waiting.placement_generation == 1
+        assert not waiting.status.HasField("harness_ready")
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
@@ -498,14 +500,18 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             path.write_text(json.dumps(evidence, indent=2) + "\n")
             raise
         assert admitted.command_id == command
-        assert admitted.sandbox_uid == uid
+        assert admitted.environment_uid == uid
         assert admitted.admission.event.command_admitted.command.command_id == command
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
         assert session_status.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+        assert session_status.session.placement_generation == waiting.placement_generation
+        assert session_status.session.placement == waiting.placement
         observed = await session_until(stub, session, lambda row: row.status.activity.WhichOneof("kind") == "observed")
         assert observed.status.activity.observed.session_id == session
         assert observed.status.activity.observed.WhichOneof("host") == "environment_hosted"
+        assert observed.status.HasField("harness_ready")
+        assert not observed.status.activity.observed.environment_hosted.HasField("continuation")
         evidence["observed_activity"] = str(observed.status.activity)
         if crash_mid_delivery:
             # Runtime dedupe returns the original admission after the pre-crash reply was lost.
@@ -558,6 +564,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.SUSPENDED
                 ),
             )
+            assert not suspended.status.HasField("harness_ready")
             evidence["suspended_activity"] = str(suspended.status.activity)
             deletion_session = str(uuid4())
             deletion_command = str(uuid4())
@@ -610,9 +617,19 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 lambda row: (
                     row.status.activity.WhichOneof("kind") == "environment_down"
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.DELETED
+                    and row.status.detached
                 ),
             )
+            assert not deleted.status.HasField("harness_ready")
+            assert deleted.placement_generation == suspended.placement_generation
+            assert deleted.identity == suspended.identity
             evidence["deleted_activity"] = str(deleted.status.activity)
+            held = pb.SubmitInputRequest(session_id=session, command_id=str(uuid4()), text="Wait for attachment.")
+            pending = await stub.SubmitInput(held, timeout=15)
+            assert pending.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
+            assert pending.dispatch.environment_uid == uid
+            retry = await stub.SubmitInput(held, timeout=15)
+            assert retry.dispatch == pending.dispatch
             for stream in streams:
                 while True:
                     response = await stream.read()
@@ -627,7 +644,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                         break
             retained = await stub.GetDispatch(pb.GetDispatchRequest(command_id=deletion_command), timeout=15)
             assert retained.dispatch.state == pb.DELIVERY_STATE_FAILED
-            assert retained.dispatch.sandbox_uid == uid
+            assert retained.dispatch.environment_uid == uid
             listed = await stub.ListDispatches(
                 pb.ListDispatchesRequest(filter=pb.DispatchFilter(session_id=deletion_session)), timeout=15
             )
@@ -683,6 +700,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 "old_identity": identity["name"],
                 "new_identity": next_identity["name"],
             }
+        await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
         evidence.update(
             {
                 "runner_admitted": True,
@@ -875,6 +893,7 @@ async def _wakes_only_opted_in_sandbox(
                             f"Session did not reach owner acceptance: {materialization}"
                         )
 
+                await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
                 capture_id = uuid4().hex
                 archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{sandbox}-{capture_id}"
                 archive_dir.mkdir(parents=True)

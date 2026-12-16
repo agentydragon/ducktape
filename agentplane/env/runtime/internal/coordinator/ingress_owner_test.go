@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/bootstrap"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
@@ -19,6 +19,7 @@ import (
 	"github.com/cosi-project/runtime/pkg/resource"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/cosi-project/runtime/pkg/state/impl/inmem"
+	"google.golang.org/protobuf/proto"
 )
 
 type pausedRecoveryState struct {
@@ -68,7 +69,7 @@ func (s *pausedRecoveryState) List(ctx context.Context, kind resource.Kind, opts
 func ingressTestRuntime(t *testing.T, store state.State, deps runtimeDeps) *Runtime {
 	t.Helper()
 	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
-	config.Config.HistoryIngress.Target = "history.test:8081"
+	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String("history.test:8081")}
 	r, err := newTestRuntime(t, config.Config, store, deps)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +101,7 @@ func TestRuntimeHistoryStartsAfterSessionRecovery(t *testing.T) {
 		State: state.WrapCore(inmem.NewState()), entered: make(chan struct{}), release: make(chan struct{}),
 	}
 	started := make(chan struct{})
-	r := ingressTestRuntime(t, store, runtimeDeps{runIngress: func(ctx context.Context, _ configuration.Endpoint) error {
+	r := ingressTestRuntime(t, store, runtimeDeps{runIngress: func(ctx context.Context, _ *envconfig.Endpoint) error {
 		close(started)
 		<-ctx.Done()
 		return nil
@@ -145,7 +146,7 @@ func TestRuntimeRecoveryFailureNeverStartsHistoryDelivery(t *testing.T) {
 	started := make(chan struct{})
 	stopping := make(chan struct{})
 	r := ingressTestRuntime(t, store, runtimeDeps{
-		runIngress: func(context.Context, configuration.Endpoint) error {
+		runIngress: func(context.Context, *envconfig.Endpoint) error {
 			close(started)
 			return nil
 		},
@@ -201,7 +202,7 @@ func TestRuntimeHistoryFailureFencesAdmissionAndCloses(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	ingressErr := errors.New("injected History delivery failure")
-	r := ingressTestRuntime(t, nil, runtimeDeps{runIngress: func(context.Context, configuration.Endpoint) error {
+	r := ingressTestRuntime(t, nil, runtimeDeps{runIngress: func(context.Context, *envconfig.Endpoint) error {
 		close(started)
 		<-release
 		return ingressErr
@@ -238,7 +239,7 @@ func TestRuntimeCloseJoinsHistoryBeforeReleasingOwner(t *testing.T) {
 	started := make(chan struct{})
 	canceled := make(chan struct{})
 	release := make(chan struct{})
-	r := ingressTestRuntime(t, nil, runtimeDeps{runIngress: func(ctx context.Context, _ configuration.Endpoint) error {
+	r := ingressTestRuntime(t, nil, runtimeDeps{runIngress: func(ctx context.Context, _ *envconfig.Endpoint) error {
 		close(started)
 		<-ctx.Done()
 		close(canceled)
@@ -295,7 +296,7 @@ func sealedHistoryConfig(t *testing.T) (runtimeTestConfig, heldHistorySeal) {
 		acks: map[string]*ingresspb.Acknowledgement{}, sealSeen: sealSeen, releaseSeal: releaseSeal,
 	}
 	config := lifecycleConfig(t, t.TempDir(), nil, "/bin/false")
-	config.Config.HistoryIngress.Target = startHistoryService(t, history)
+	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startHistoryService(t, history))}
 	return config, heldHistorySeal{received: sealSeen, release: sync.OnceFunc(func() { close(releaseSeal) })}
 }
 
@@ -430,7 +431,7 @@ func TestRuntimeRetainsOwnerWhenHistoryFailsBeforeSealedAcknowledgement(t *testi
 	})
 	config, seal := sealedHistoryConfig(t)
 	config.expectCloseError = true
-	config.deps.runIngress = func(ctx context.Context, endpoint configuration.Endpoint) error {
+	config.deps.runIngress = func(ctx context.Context, endpoint *envconfig.Endpoint) error {
 		select {
 		case <-runtimeReady:
 		case <-ctx.Done():

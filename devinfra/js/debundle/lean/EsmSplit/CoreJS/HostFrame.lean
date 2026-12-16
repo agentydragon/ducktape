@@ -258,11 +258,9 @@ theorem reachFrame_mapSet {r R cells A} (away : Away r R A)
   all_goals exact errors .type _
 
 private theorem reachFrame_regexpWordReplace {r R cells A} (away : Away r R A)
-    (root : A (.obj regexpProto)) (receiver search replacement : Val) (safe : SafeVal A search) :
-    ReachFrame G r R cells A (SafeVal A) (regexpWordReplace receiver search replacement : M W Val) := by
+    (root : A (.obj regexpProto)) (search : Val) (prepared : Option (Bool × JSString)) (safe : SafeVal A search) :
+    ReachFrame G r R cells A (SafeVal A) (regexpWordReplace search prepared : M W Val) := by
   cases search <;> simp only [regexpWordReplace] <;> try exact reachFrame_unknown r R cells A _ _
-  cases receiver <;> try exact reachFrame_unknown r R cells A _ _
-  cases replacement <;> try exact reachFrame_unknown r R cells A _ _
   apply (reachFrame_getNonProxyObj away (safeVal_obj.1 safe)).bind
   intro obj _
   apply (reachFrame_getNonProxyObj away root).bind
@@ -623,7 +621,58 @@ theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val
     · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     · exact hs
 
-theorem reachFrame_hostCall (r R cells A)
+theorem reachFrame_stringReplace {r R cells A} (outside : 0 ≠ r) (text search replacement : JSString) :
+    ReachFrame G r R cells A (SafeVal A) (StringReplace.run text search replacement : M W Val) := by
+  unfold StringReplace.run
+  constructor
+  · intro s H C _ _
+    have same : StringReplace.unhooked (s.put r H C) = StringReplace.unhooked s := by
+      have ne : SpecRealm.stringPrototype.region ≠ r := outside
+      simp [StringReplace.unhooked, State.objAt_put, objectProto, ne, outside]
+    rw [same]
+    split
+    · split <;> rfl
+    · rfl
+  · intro s _ _
+    split
+    · split <;> exact Preserves.refl r R s
+    · exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · split
+      · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+      · exact hs
+    · exact hs
+
+theorem regexpWordReplacement?_put {r R A} (away : Away r R A)
+    (regexpRoot : A (.obj regexpProto)) (s : State W) (H : Array Obj) (C : Array Binding)
+    (name : String) (this : Val) (args : List Val) (safe : ∀ v ∈ args, SafeVal A v) :
+    regexpWordReplacement? (s.put r H C) name this args = regexpWordReplacement? s name this args := by
+  unfold regexpWordReplacement?
+  cases this with
+  | str text =>
+    cases args with
+    | nil => rfl
+    | cons search rest =>
+      cases search with
+      | obj a =>
+        cases rest with
+        | nil => rfl
+        | cons replacement tail =>
+          cases replacement with
+          | str literal =>
+            have searchRoot : A (.obj a) :=
+              (safeVal_obj).mp (safe (.obj a) (by simp))
+            have searchAway : a.region ≠ r := by
+              simpa [HeapNode.addr] using away.region (.obj a) searchRoot
+            have regexpAway : regexpProto.region ≠ r := by
+              simpa [HeapNode.addr] using away.region (.obj regexpProto) regexpRoot
+            simp [State.objAt_put, searchAway, regexpAway]
+          | _ => rfl
+      | _ => rfl
+  | _ => rfl
+
+private theorem reachFrame_hostCallWith (r R cells A) (prepared : Option (Bool × JSString))
     (errors : NativeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
       (defaultProxyTarget a "ownKeys" : M W Addr))
@@ -631,8 +680,8 @@ theorem reachFrame_hostCall (r R cells A)
     (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
     (away : Away r R A) (safeThis : SafeVal A this)
     (safe : ∀ v ∈ args, SafeVal A v) :
-    ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
-  unfold hostCall
+    ReachFrame G r R cells A (SafeVal A) (hostCallWith name this args prepared : M W Val) := by
+  unfold hostCallWith
   by_cases isThrowTypeError : name == IntrinsicName.throwTypeError
   · rw [ite_eq_left isThrowTypeError]
     exact errors .type _
@@ -690,6 +739,8 @@ theorem reachFrame_hostCall (r R cells A)
       | cons a rest => exact safe a (by simp)
     unfold hostCallRemaining
     split
+    · exact reachFrame_stringReplace (away.region (.obj arrayProto) arrayRoot) _ _ _
+    split
     · exact reachFrame_integerViewGetter away errors _ this safeThis
     split
     · unfold regexpWordReplaceCall at *
@@ -697,7 +748,7 @@ theorem reachFrame_hostCall (r R cells A)
       | cons search rest =>
         cases rest with
         | cons replacement _ =>
-          exact reachFrame_regexpWordReplace away regexpRoot this search replacement (safe search (by simp))
+          exact reachFrame_regexpWordReplace away regexpRoot search prepared (safe search (by simp))
         | nil => exact reachFrame_unknown r R cells A _ _
       | nil => exact reachFrame_unknown r R cells A _ _
     split
@@ -706,6 +757,27 @@ theorem reachFrame_hostCall (r R cells A)
       exact
         reachFrame_worldAnswer r R cells A (.call name this args)
           fromWorld (reachFrame_fromWorld r R cells A)
+
+theorem reachFrame_hostCall (r R cells A)
+    (errors : NativeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
+    (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
+      (defaultProxyTarget a "ownKeys" : M W Addr))
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (arrayRoot : A (.obj arrayProto)) (regexpRoot : A (.obj regexpProto))
+    (away : Away r R A) (safeThis : SafeVal A this)
+    (safe : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (hostCall name this args : M W Val) := by
+  have framed (prepared) := reachFrame_hostCallWith r R cells A prepared errors name this args
+    forward outside arrayRoot regexpRoot away safeThis safe
+  constructor
+  · intro s H C hs hr
+    unfold hostCall
+    rw [regexpWordReplacement?_put away regexpRoot s H C name this args safe]
+    exact (framed _).replace s H C hs hr
+  · intro s hs hr
+    exact (framed (regexpWordReplacement? s name this args)).preserves s hs hr
+  · intro s hs hr
+    exact (framed (regexpWordReplacement? s name this args)).accessible s hs hr
 
 theorem reachFrame_requestImport (r R cells A) (target : String) :
     ReachFrame G r R cells A (SafeVal A) (requestImport target : M W Val) :=

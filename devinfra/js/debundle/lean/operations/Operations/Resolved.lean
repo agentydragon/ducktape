@@ -5,6 +5,7 @@ public import Operations.Graph
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
+import Selector.Source
 
 public section
 
@@ -81,22 +82,23 @@ def renames (moves : List Move) : List Rename :=
     else some { chunk := move.chunk, owner := move.owner,
                 operation := { module := move.operation.target, binding, to := readable } }
 
-/-- The source bindings claiming each readable name in a chunk, in reverse rename order. -/
-abbrev RenameClaims := Std.HashMap (String × String) (List String)
+/-- Keep the requests for each readable name in reverse order so a refusal can name every owner. -/
+abbrev RenameClaims := Std.HashMap (String × String) (List Rename)
 
 def renameClaims (renames : List Rename) : RenameClaims :=
   renames.foldl (init := ∅) fun claims r =>
-    claims.alter (r.chunk, r.operation.to) fun names => some (r.operation.binding :: names.getD [])
+    claims.alter (r.chunk, r.operation.to) fun requests => some (r :: requests.getD [])
 
 /-- Refuse every rename whose readable name another rename also claims in the
 same chunk. A chunk is one original module, which has one display table, so
 accepting the first claim would make the outcome depend on order. -/
 def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit := do
-  let names := claims.getD (r.chunk, r.operation.to) []
-  if names.length > 1 then
+  let requests := claims.getD (r.chunk, r.operation.to) []
+  if requests.length > 1 then
+    let sources := requests.reverse.map fun req => s!"`{req.operation.binding}` in `{req.owner}`"
     throw { category := .duplicateName
-            reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
-              ", ".intercalate (names.reverse.map (s!"`{·}`")) }
+            reason := s!"`{r.operation.to}` is the readable name of {requests.length} bindings of chunk {r.chunk}: " ++
+              ", ".intercalate sources ++ ". Choose distinct readable names across all owners in this chunk." }
 
 structure ChunkPlacement where
   chunk : String
@@ -183,8 +185,15 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
+          let imported := match module.nodes[i]!.item with
+            | .import_ decl => decl.specifiers.any (fun spec => Selector.Source.importName spec == source)
+            | _ => false
+          let reason := if imported then
+              s!"cannot move import binding `{source}`; select the declaration that uses it instead"
+            else
+              s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`"
           (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
-            invalid s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
+            invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
     let authored := placement.imports

@@ -1,5 +1,5 @@
 # Build and push standalone container images in parallel, then pin digests atomically.
-# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry.
+# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry and is copied to GitLab.
 #
 # Images:
 #   freecad-test  — FreeCAD test runner (skills/freecad/Dockerfile.test)
@@ -33,7 +33,7 @@ permissions:
 
 env:
   FREECAD_IMAGE: ghcr.io/${{ github.repository_owner }}/freecad-test
-  RTL_TCP_IMAGE: git.allegedly.works/ducktape-ci/rtl-tcp
+  RTL_TCP_IMAGE: registry-gitlab.allegedly.works/agentydragon/ducktape/rtl-tcp
 
 jobs:
   freecad-image:
@@ -72,9 +72,9 @@ jobs:
       - uses: ./.github/actions/oci-build-push
         with:
           image: ${{ env.RTL_TCP_IMAGE }}
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: x/rtl_tcp
 
   pin-digests:

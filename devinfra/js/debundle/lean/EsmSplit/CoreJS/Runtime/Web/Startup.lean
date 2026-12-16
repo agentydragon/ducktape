@@ -284,7 +284,7 @@ continuation stack, so calls can cross the boundary in either direction. -/
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
-  talk := HostDispatch.talk
+  talk := HostDispatch.talk ECMAScriptStartup.receiverName?
     (fun msg s =>
       ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
       ((ECMAScriptStartup.start config.toConfig services callable msg s.toWindow.toState s.input).map fun next =>

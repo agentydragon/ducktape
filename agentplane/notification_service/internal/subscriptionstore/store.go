@@ -20,13 +20,12 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-// Quotas bound what one owner or Session may hold. The service's config holds them under its
-// `quotas` key, named by the mapstructure tags.
+// Quotas bound what one owner or Session may hold.
 type Quotas struct {
 	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have.
-	SessionsPerAccount int `mapstructure:"sessions_per_account"`
+	SessionsPerAccount int
 	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
-	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_session"`
+	ActiveSubscriptionsPerSession int
 }
 
 // Owner identifies the Session execution Identity.

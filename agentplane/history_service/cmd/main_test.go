@@ -37,6 +37,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // callDeadline only bounds a call that stopped making progress, so a hang fails the test.
@@ -151,7 +152,7 @@ func TestAJournalPushedToTheIngressIsFoldedAndReadFromTheAPI(t *testing.T) {
 func TestTheIngressSettlesDeltasOnlyWhenConfigured(t *testing.T) {
 	for _, settleDeltas := range []bool{true, false} {
 		t.Run(strconv.FormatBool(settleDeltas), func(t *testing.T) {
-			service := start(t, func(c *config) { c.Ingress.SettleDeltas = settleDeltas })
+			service := start(t, func(c *config) { c.settings.Ingress.SettleDeltas = proto.Bool(settleDeltas) })
 			sessionID := uuid.New()
 			journal := spans.ClaudeText([]string{"Hel", "lo"}, spans.TextOptions{}).Entries
 			pushJournal(t, service, sessionID, journal...)
@@ -283,7 +284,7 @@ func TestTheServiceReportsNotServingWhenToldToStop(t *testing.T) {
 }
 
 func TestAWatchRenewsAtTheConfiguredLease(t *testing.T) {
-	service := start(t, func(c *config) { c.WatchLeaseSeconds = 0.2 })
+	service := start(t, func(c *config) { c.settings.WatchLeaseS = proto.Float64(0.2) })
 	// A watch that kept the default lease, or took the request timeout's, would not end within this.
 	ctx, cancel := context.WithTimeout(callContext(t), 5*time.Second)
 	defer cancel()
@@ -321,7 +322,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 
 func TestACallThatOutlastsTheConfiguredRequestTimeoutIsAbandoned(t *testing.T) {
 	// Any positive timeout has run out by the time the call reaches the database.
-	service := start(t, func(c *config) { c.RequestTimeoutSeconds = 1e-9 })
+	service := start(t, func(c *config) { c.settings.RequestTimeoutS = proto.Float64(1e-9) })
 	_, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
 	if got := status.Code(err); got != codes.DeadlineExceeded {
 		t.Errorf("%v, want DeadlineExceeded", got)
@@ -332,12 +333,12 @@ func TestRunServesTheReadAPIAndTheIngressOnOneConfiguredListener(t *testing.T) {
 	readerListener, readerAddressFD := listenertest.InheritedTCP(t)
 	ca := peertlstesting.NewCA(t)
 	c := svidConfig(t, ca)
-	c.RPC.ListenAddress = readerAddressFD
+	c.settings.Rpc.ListenAddress = proto.String(readerAddressFD)
 	// The PolicyService is never dialed successfully; the view only starts.
-	c.PolicyService = identitycache.Peer{
+	c.settings.PolicyService = policyServiceSettings(identitycache.Peer{
 		Target: listenertest.RefusingAddress(t),
 		TLS:    *ca.IssueClientTLS(t, peertls.HistoryIngressURI, peertls.PolicyControllerURI),
-	}
+	})
 	grpcserver.StartService(t, callDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	readTarget := readerListener.Addr().String()
 	clientTLS := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.HistoryIngressURI}

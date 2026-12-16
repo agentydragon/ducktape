@@ -27,6 +27,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
+	"google.golang.org/protobuf/proto"
+
 	"go.opentelemetry.io/otel/baggage"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -116,7 +119,7 @@ func identityWorkload(t *testing.T) workloadauthtesting.Workload {
 
 func newIngressTestServer(t *testing.T, backendURL string) *ingressTestServer {
 	t.Helper()
-	return newConfiguredIngressTestServer(t, config{LiteLLMURL: backendURL, LiteLLMKey: testBackendKey})
+	return newConfiguredIngressTestServer(t, testConfig(backendURL))
 }
 
 func newConfiguredIngressTestServer(t *testing.T, c config) *ingressTestServer {
@@ -177,11 +180,16 @@ func identityViewOf(t *testing.T, policyNamespace string) *identitycache.Cache {
 	return policyservice.ForTest(t, policyNamespace, peertls.SessionsURI).View()
 }
 
+// testConfig serves backendURL with the default attribution.
+func testConfig(backendURL string) config {
+	return config{
+		settings:   &llmingressconfig.Settings{LitellmUrl: proto.String(backendURL), Attribution: defaultAttribution()},
+		liteLLMKey: testBackendKey,
+	}
+}
+
 func newConfiguredIngressTestHandler(t *testing.T, c config) *ingressHandler {
 	t.Helper()
-	if len(c.Attribution.JSONHeaders) == 0 && len(c.Attribution.Baggage) == 0 {
-		c.Attribution = defaultAttribution()
-	}
 	callers := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identityViewOf(t, testPolicyNamespace))
 	handler, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -490,7 +498,7 @@ func directCaller(subject auth.Subject) verifiedCaller {
 }
 
 // forwardedHeaders applies what Rewrite applies to the outgoing request headers.
-func forwardedHeaders(headers http.Header, subject auth.Subject, attribution attributionConfig) (http.Header, error) {
+func forwardedHeaders(headers http.Header, subject auth.Subject, attribution *llmingressconfig.Attribution) (http.Header, error) {
 	verified, err := verifiedRequestHeaders(subjectClaims(subject), testBackendKey, attribution, "")
 	if err != nil {
 		return nil, err
@@ -517,11 +525,11 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 		PodName: "sandbox-a", PodUID: "pod-a-uid",
 	}
 	attribution := defaultAttribution()
-	attribution.Baggage = []attributionField{
-		{Key: "litellm.metadata.spend_logs_metadata.agentplane.namespace", Source: verifiedNamespace},
-		{Key: "litellm.metadata.spend_logs_metadata.agentplane.service_account", Source: verifiedServiceAccount},
-		{Key: "litellm.metadata.spend_logs_metadata.agentplane.pod_name", Source: verifiedPodName},
-		{Key: "litellm.metadata.spend_logs_metadata.agentplane.pod_uid", Source: verifiedPodUID},
+	attribution.Baggage = []*llmingressconfig.Field{
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.namespace", verifiedNamespace),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.service_account", verifiedServiceAccount),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_name", verifiedPodName),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_uid", verifiedPodUID),
 	}
 	forwarded, err := forwardedHeaders(headers, principal, attribution)
 	if err != nil {
@@ -549,12 +557,12 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name              string
-		attribution       attributionConfig
+		attribution       *llmingressconfig.Attribution
 		wantSpendMetadata bool
 		wantBaggage       bool
 	}{
 		{name: "spend only", attribution: defaultAttribution(), wantSpendMetadata: true},
-		{name: "baggage only", attribution: attributionConfig{Baggage: attribution.Baggage}, wantBaggage: true},
+		{name: "baggage only", attribution: &llmingressconfig.Attribution{Baggage: attribution.Baggage}, wantBaggage: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			only, err := forwardedHeaders(headers, principal, test.attribution)
@@ -567,9 +575,9 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 			}
 		})
 	}
-	custom := attributionConfig{
-		JSONHeaders: []attributionJSONHeader{{Name: "X-Custom-Verified", Fields: []attributionField{{Key: "Pod.Name", Source: verifiedPodName}}}},
-		Baggage:     []attributionField{{Key: "custom.PodUid", Source: verifiedPodUID}},
+	custom := &llmingressconfig.Attribution{
+		JsonHeaders: []*llmingressconfig.JsonHeader{{Name: proto.String("X-Custom-Verified"), Fields: []*llmingressconfig.Field{claimField("Pod.Name", verifiedPodName)}}},
+		Baggage:     []*llmingressconfig.Field{claimField("custom.PodUid", verifiedPodUID)},
 	}
 	headers.Set("X-Custom-Verified", `{"Pod.Name":"forged"}`)
 	customForwarded, err := forwardedHeaders(headers, principal, custom)
@@ -593,10 +601,10 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 		PodName:  "sandbox-a", PodUID: "pod-a-uid",
 	}
 	attribution := defaultAttribution()
-	attribution.Baggage = []attributionField{
-		{Key: "agentplane.namespace", Source: verifiedNamespace},
-		{Key: "agentplane.identity", Source: verifiedIdentity},
-		{Key: "agentplane.pod_uid", Source: verifiedPodUID},
+	attribution.Baggage = []*llmingressconfig.Field{
+		claimField("agentplane.namespace", verifiedNamespace),
+		claimField("agentplane.identity", verifiedIdentity),
+		claimField("agentplane.pod_uid", verifiedPodUID),
 	}
 	forwarded, err := forwardedHeaders(http.Header{}, subject, attribution)
 	if err != nil {
@@ -667,7 +675,7 @@ func TestRevokedAndDisallowedNamespaceCertificatesAreRefused(t *testing.T) {
 func forwardingWarning(t *testing.T, configure func(*ingressHandler)) map[string]any {
 	t.Helper()
 	caller := identityWorkload(t)
-	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
+	handler := newConfiguredIngressTestHandler(t, testConfig("http://upstream.invalid"))
 	var logs bytes.Buffer
 	handler.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	configure(handler)
@@ -734,7 +742,7 @@ func TestForwardSlotTimeoutWarnsAndPreservesBadGatewayWhenBodyLoggingIsDisabled(
 // makes the Transport abort the backend connection and truncate the response the caller is reading.
 func TestRequestBodyStaysReadableAfterResponseHeadersReachCaller(t *testing.T) {
 	caller := identityWorkload(t)
-	handler := newConfiguredIngressTestHandler(t, config{LiteLLMURL: "http://upstream.invalid", LiteLLMKey: testBackendKey})
+	handler := newConfiguredIngressTestHandler(t, testConfig("http://upstream.invalid"))
 	headersReceived := make(chan struct{})
 	bodyRead := make(chan string, 1)
 	handler.roundTripper = httptransport.RoundTripperFunc(func(request *http.Request) (*http.Response, error) {
@@ -1074,11 +1082,9 @@ func TestBodylessRequestIsForwardedWithRequestLogging(t *testing.T) {
 		_, _ = io.WriteString(writer, request.Method+" "+request.URL.Path)
 	}))
 	t.Cleanup(backend.Close)
-	ingress := newConfiguredIngressTestServer(t, config{
-		LiteLLMURL:     backend.URL,
-		LiteLLMKey:     testBackendKey,
-		LogLLMRequests: true,
-	})
+	c := testConfig(backend.URL)
+	c.settings.LogLlmRequests = proto.Bool(true)
+	ingress := newConfiguredIngressTestServer(t, c)
 	client := ingress.client(t, caller.URI)
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		response, body := request(t, client, method, ingress.URL+"/v1/models", "", http.Header{})
@@ -1109,7 +1115,7 @@ func TestCredentialReadOutageIsSanitizedBeforeBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := newIngressHandler(config{LiteLLMURL: backend.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution()}, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler, err := newIngressHandler(testConfig(backend.URL), callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

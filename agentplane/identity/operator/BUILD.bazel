@@ -1,5 +1,8 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -10,7 +13,11 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
     ],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        "//agentplane/identity/operator:config_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pydantic",
+    ],
 )
 
 go_library(
@@ -18,6 +25,7 @@ go_library(
     srcs = ["verifier.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/identity/operator",
     deps = [
+        ":config_go_proto",
         "//agentplane/observability",
         "@com_github_coreos_go_oidc_v3//oidc",
         "@com_github_go_jose_go_jose_v4//:go-jose",
@@ -34,5 +42,38 @@ go_test(
     deps = [
         "//agentplane/identity/operator/testissuer",
         "@com_github_go_jose_go_jose_v4//:go-jose",
+    ],
+)
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    visibility = ["//agentplane:__subpackages__"],
+    deps = [
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig",
+    proto = ":config_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+    ],
+    deps = [
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )

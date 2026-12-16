@@ -8,7 +8,9 @@ import (
 	"time"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func pendingSubscription(t *testing.T, s *Store, session string) uuid.UUID {
@@ -16,7 +18,7 @@ func pendingSubscription(t *testing.T, s *Store, session string) uuid.UUID {
 	sub, err := s.CreateSubscription(t.Context(), session, SubscriptionSpec{
 		Provider: "github", ProviderSPIFFEID: testStoreCaller().SPIFFEID,
 		Source: []byte{18, 3, 10, 1, 'a'}, Key: uuid.NewString(), Days: 1,
-	}, SubscriptionLimits{PerSession: 64, SessionsPerIdentity: 2}, ownerCaller())
+	}, &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(64), SessionsPerIdentity: proto.Int32(2)}, ownerCaller())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestSubscriptionExpiryReclaimsQuotaAndRenewalRechecksIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	limits := SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1}
+	limits := &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)}
 	newer, err := s.CreateSubscription(ctx, session, SubscriptionSpec{Key: "other", Days: 7, Provider: "actions", ProviderSPIFFEID: testStoreCaller().SPIFFEID, Source: []byte("target")}, limits, ownerCaller())
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +168,7 @@ func TestConcurrentSessionsCompeteForOneSubscriptionSlot(t *testing.T) {
 	if _, err := createSession(s, ctx, "second", "sandbox-m", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	limits := SubscriptionLimits{PerSession: 1, SessionsPerIdentity: 1}
+	limits := &dispatcherconfig.SubscriptionLimits{ActivePerSession: proto.Int32(1), SessionsPerIdentity: proto.Int32(1)}
 	results := make(chan error, 2)
 	start := make(chan struct{})
 	for _, session := range []string{"first", "second"} {

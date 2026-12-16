@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefix
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.EvaluatorOps
 
 @[expose] public section
 
@@ -307,7 +307,7 @@ theorem ordinarySetOutcome_approx (a : Addr) (receiver : Val) (key : PropertyKey
 private theorem setOnReceiverWithOutcome_approx (receiver : Val) (key : PropertyKey) (value : Val) :
     Approx (setOnReceiverWithOutcome call receiver key value)
       fun n => setOnReceiverWithOutcome (F n) receiver key value := by
-  unfold setOnReceiverWithOutcome
+  unfold setOnReceiverWithOutcome ordinarySetWithOwnDescriptorReceiver
   repeat'
     first
     | exact getFrom_approx h _ _ _
@@ -487,6 +487,7 @@ theorem prim_approx (p : Prim) (args : List Val) : Approx (prim call p args) fun
     | exact instanceOf_approx h _ _
     | exact concatSpreadable_approx h _
     | exact objectDefineProperties_approx h args
+    | unfold defineProperty
     | exact h _ _ _
     | exact toDesc_approx h _
     | exact regexpFlags_approx h _ _
@@ -517,7 +518,7 @@ theorem awaitedPromise_approx (value : Val) :
   cases value <;> try exact Approx.refl _
   refine Approx.bind (Approx.refl _) fun obj => ?_
   split
-  · exact Approx.refl _
+  · exact Approx.bind (getFrom_approx h _ _ _) fun _ => Approx.refl _
   · exact Approx.bind (Approx.refl _) fun _ =>
       Approx.bind (AsyncPrefix.resolveObject_approx h _ _) fun _ => Approx.refl _
 

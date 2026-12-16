@@ -39,8 +39,11 @@ POD_CIDR = "10.42.0.0/16"
 CONTAINERD_SOCKET = "/run/k3s/containerd/containerd.sock"
 CONTAINERD_DEBUG_SOCKET = "/run/k3s/containerd/debug.sock"
 WORKING_SET_SAMPLE_SECONDS = 10
-# k3s/defs.bzl imports every fixture and guest image under this repository with a fixture-local tag.
-FIXTURE_IMAGE_REPOSITORY = "git.allegedly.works/ducktape-ci/"
+# k3s/defs.bzl imports every fixture and guest image under these repositories with a fixture-local tag.
+FIXTURE_IMAGE_REPOSITORIES = (
+    "git.allegedly.works/ducktape-ci/",
+    "registry-gitlab.allegedly.works/agentydragon/ducktape/",
+)
 # A kept image store shares the worker's work disk with a file cache that grows toward its cap. Below this
 # much free space an action has too little room for its image imports and one RAM checkpoint, so the
 # store is dropped. Not the scheduler's `EstimatedFreeDiskBytes`: a full cache would then keep the store from ever being kept.
@@ -466,7 +469,7 @@ class K3s:
             image["id"]
             for image in self._unused_images()
             if image.get("repoTags")
-            and all(tag.startswith(FIXTURE_IMAGE_REPOSITORY) and tag not in declared for tag in image["repoTags"])
+            and all(tag.startswith(FIXTURE_IMAGE_REPOSITORIES) and tag not in declared for tag in image["repoTags"])
         )
         if undeclared:
             output = self.crictl("rmi", *undeclared)

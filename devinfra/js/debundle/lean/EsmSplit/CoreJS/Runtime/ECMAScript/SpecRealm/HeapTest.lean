@@ -28,6 +28,12 @@ private def checkAddresses : IO Unit := do
 
 def main : IO Unit := do
   checkAddresses
+  let read := fun (writable configurable : Bool) =>
+    let prop := SpecRealm.Property.data (.str "x") (.number 0) writable true configurable
+    SpecRealm.fixedNumber? [⟨"obj", none, true, .ordinary, [prop]⟩] "obj" "x"
+  require (read false false == some 0) "enumerability does not affect a fixed data property"
+  require (read true false == none) "a writable property can be assigned"
+  require (read false true == none) "a configurable property can be redefined"
   let arrayIterator := builtins[arrayIteratorProto.index]!
   let arrayIteratorNextAddr := SpecRealm.addr "%ArrayIteratorPrototype.next%"
   let arrayIteratorNext := builtins[arrayIteratorNextAddr.index]!
@@ -56,6 +62,10 @@ def main : IO Unit := do
   require (match object.code with | some (.host name) => name == "%Object%" | _ => false) "%Object% must dispatch on its intrinsic name"
   require (object.props.lookup (.str "prototype") == some (Property.data (.obj objectProto) false false false))
     "%Object%.prototype must be the hand-written %Object.prototype%"
+  let string := builtins[(SpecRealm.addr "%String%").index]!
+  require (string.props.lookup (.str "prototype") ==
+      some (Property.data (.obj SpecRealm.stringPrototype) false false false))
+    "string primitives and %String%.prototype must share the same object"
   let global := builtins[globalObject.index]!
   require (global.props.lookup (.str "Object") == some (Property.data (.obj (SpecRealm.addr "%Object%")) true false true))
     "the global Object binding must hold %Object%"

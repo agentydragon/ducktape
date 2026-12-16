@@ -7,14 +7,15 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 )
 
 // Maintenance expires GitHub's optional webhook bodies, cached receipts and observations. It makes no GitHub API
 // calls, and runs even when the GitHub source is disabled. Published mailbox content has its own lifetime.
 type Maintenance struct {
-	Fanout    *fanout.Coordinator
-	Retention settings.Retention
+	Fanout *fanout.Coordinator
+	// Retention reads the GitHub block's retention settings only; an absent block takes their defaults.
+	Retention *notificationconfig.GitHub
 	// Provider is nil when only retention runs.
 	Provider *Provider
 }
@@ -30,14 +31,14 @@ func (m Maintenance) Cleanup(ctx context.Context) error {
 			return err
 		}
 	}
-	if m.Retention.PayloadHours != nil {
-		cutoff := now.Add(-time.Duration(*m.Retention.PayloadHours) * time.Hour)
+	if !m.Retention.GetRetainRawBodiesIndefinitely() {
+		cutoff := now.Add(-time.Duration(m.Retention.GetRawBodyRetentionHours()) * time.Hour)
 		if err := m.Fanout.CleanupPayloads(ctx, cutoff); err != nil {
 			return err
 		}
 	}
-	if m.Retention.Hours != nil {
-		return m.Fanout.Cleanup(ctx, now.Add(-time.Duration(*m.Retention.Hours)*time.Hour))
+	if !m.Retention.GetRetainFactsIndefinitely() {
+		return m.Fanout.Cleanup(ctx, now.Add(-time.Duration(m.Retention.GetFactRetentionHours())*time.Hour))
 	}
 	return nil
 }

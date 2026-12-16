@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function zip() { return transpose(arguments); }"
+    bindings: [zip]

@@ -120,7 +120,8 @@ code-mode host binary, executor-side Codex path, logs, concurrency/deadlines and
 connection uses `auth.type` (`bearer`, `agentplane_ingress` or `anthropic_api_key`). Bearer and
 Anthropic connections require exactly one of `auth.credential` or `auth.credential_file`;
 `agentplane_ingress` also accepts a central sampler service SVID in `tls`, with neither credential
-field set. The Python manifest model validates the same authentication choices as the Go service.
+field set. [`config.proto`](config.proto) is the settings schema; its protovalidate rules and the
+Go checks in `internal/settings` reject invalid settings, and unknown keys are logged as warnings.
 The service reads credential files before each request so projected service-account tokens can
 rotate. `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`
 overrides `database_url` in the JSON settings, so database credentials can stay in a Secret-backed
@@ -161,7 +162,7 @@ unprofiled submissions. Unprofiled Actions keep their existing raw arguments. Se
 Before configuring this client, deploy and pin the Action Service image that serves
 both watches and accepts sampler Session delegation. Enable its explicit sampler trust setting.
 Deploy the sampler image before
-adding `actions` to its strict settings. Rollback removes client activation first, then receiver
+adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
 Set `gateway_target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
@@ -432,6 +433,69 @@ The log reports the opening cursor, the number of digests sent and the locally c
 rechecks its journal, checkpoint and binding before advancing the cursor. A switched
 History database or a restore behind the locally verified cursor requires recovery of the
 pinned History prefix. This command issues protection and leaves all local journal entries intact.
+
+### Reclaim one protected journal page
+
+Reclamation is manual. Before the first deletion, complete the
+[rollout checks](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
+including backup coverage, compatible readers, writers and rollback images. Use the
+[read-only audit](docs/journal_audit.md) to select an idle Session, then protect and verify
+a prefix as above. Read the local floor for this Session and destination:
+
+```sql
+SELECT reclaimed_through, verified_through FROM sampler_journal_protection
+WHERE session_id = :'session_id' AND destination = :'destination';
+```
+
+With the same Sampler settings and SVID, supply the observed floor explicitly:
+
+```bash
+central-sampler reclaim-journal --session "$SESSION_ID" --expected-floor "$FLOOR" --apply
+```
+
+The command keeps at least 4,096 entries (`--recent-tail` can increase this) and removes
+at most 256 entries (`--max-entries` can reduce this). It stops before pending bodies,
+inline diagnostics or a block crossing a limit. It asks the pinned History store to verify
+the exact page again before taking locks. The transaction rechecks local work, checkpoint,
+binding and bytes, then deletes complete rows and advances the floor together.
+
+After an error or lost reply, read the floor again. Retrying with a stale floor fails.
+Check the retained suffix, History reads, WAL and disk pressure before another page.
+Encoded bytes removed do not measure space returned to PostgreSQL.
+
+Exporters check the pinned store and protection before announcing a reclaimed Session.
+Startup and periodic scans also check idle reclaimed Sessions. If History loses coverage,
+restore the original protected prefix before resuming. To roll back to a reader that
+requires the full journal, first rehydrate and verify the missing entries.
+
+### Preview and reclaim multiple journal pages
+
+Use the [guarded Job renderer](../httpbody/maintenance/README.md) for staging. The Job runs
+one explicit mode of `central-sampler bulk-reclaim-journal`. It can process many Sessions
+sequentially without an operator launching each page. It never runs on service startup.
+Keep the [trial gates](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
+in place, including draining older HTTP maintenance Pods before enabling protection.
+
+- **Preview** with `--dry-run --all` or repeat `--session ID` with `--dry-run`. Sampler
+  compares complete physical records against History in bounded, read-only snapshots.
+  It logs the first blocker, recent tail, export lag, matched counts and encoded bytes.
+  A nonempty `range` is a candidate for review. An exact match gives no durable protection.
+- **Apply** with `--apply`, a fresh `--guard-file` and one `--range ID:AFTER:THROUGH`
+  per reviewed Session. `AFTER` must equal the current reclamation floor. `THROUGH` is an
+  inclusive ceiling for protection and deletion. Apply rejects `--all` and `--session`.
+  It checks eligibility, protects each page as needed and runs the same verified deletion
+  transaction as `reclaim-journal`. Each page covers at most 256 entries and 8 MiB decoded.
+  Both modes keep at least 4,096 local entries. Increase this with `--recent-tail`.
+
+The guard waits between transactions. Preview charges the encoded payloads read from both
+databases. Apply charges each planned Sampler page once. The 30-second progress log counts
+Sessions in preview and entries plus one unit per Session in apply. Check the per-Session
+log for confirmed cursor and byte counts. Measure WAL and filesystem use independently.
+
+Apply stops at the first failure. Earlier pages can already be committed, and History can
+have protected a page that Sampler still holds. A lost reply can leave the actual floor
+ahead of the last confirmed cursor in the log. Preview again and review the remaining
+ranges before retrying. Keep the original upper bounds if the Session has since grown.
 
 ## Agentplane opt in
 

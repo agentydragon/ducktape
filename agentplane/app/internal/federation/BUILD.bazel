@@ -10,6 +10,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/federation",
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/auth/session",
         "@com_github_coreos_go_oidc_v3//oidc",
@@ -24,9 +25,12 @@ go_test(
     srcs = ["federation_test.go"],
     embed = [":federation"],
     deps = [
+        "//agentplane/app:config_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/app/internal/auth/session",
+        "//agentplane/identity/operator:config_go_proto",
         "@com_github_go_jose_go_jose_v4//:go-jose",
         "@com_github_go_jose_go_jose_v4//jwt",
+        "@org_golang_google_protobuf//proto",
     ],
 )

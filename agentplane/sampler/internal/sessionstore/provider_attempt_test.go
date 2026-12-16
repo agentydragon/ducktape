@@ -21,7 +21,9 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
@@ -91,12 +93,12 @@ func providerAttemptTestPolicyPointer() *ProviderAttemptPolicy {
 }
 
 func providerAttemptTestPreparation(kind PendingIntentKind) (IntentPayload, *providerrequest.Preparation) {
-	connection := samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}
-	model := samplersettings.ModelConfig{
-		Connection: "fixture-connection", ProviderModel: "fixture-provider-model", API: protocol.APIStyleResponses,
-		ExecEncoding: protocol.ExecEncodingFreeform, Responses: responses.Config{Dialect: responses.DialectLite},
+	connection := &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}
+	model := &samplerconfig.Model{
+		Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
+		ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
 	}
-	return ProviderRequestIntent(kind, connection, model), &providerrequest.Preparation{ModelConfig: model, Compaction: kind == PendingIntentCompaction}
+	return ProviderRequestIntent(kind, connection, model), &providerrequest.Preparation{Model: model, Compaction: kind == PendingIntentCompaction}
 }
 
 func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, commandID string, compact bool) {
@@ -488,10 +490,10 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const coalescingSeconds, retrySeconds = 61, 45
-	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{
-		ProviderProgressLeaseCoalescingSeconds: new(coalescingSeconds),
-		ProviderRetryMaxBackoffSeconds:         new(retrySeconds),
-	})
+	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
+		ProviderProgressLeaseCoalescingSeconds: proto.Int32(int32(coalescingSeconds)),
+		ProviderRetryMaxBackoffSeconds:         proto.Int32(int32(retrySeconds)),
+	}})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())

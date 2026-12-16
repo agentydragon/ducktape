@@ -9,17 +9,12 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-import yaml
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
-from agentplane.action_service import settings as actions
-from agentplane.action_service.catalog import EXECUTOR_BINDING_BY_GROUP, ActionGroup
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlatformRoute,
-    PlatformRoutes,
-    TLSConnectRouteTransport,
-)
+from agentplane.action_service import config_pb2
+from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import GoHistoryService
@@ -74,43 +69,44 @@ async def workload_actions(
             ca_file=ca_file, server_uri=uri, cert_file=client_cert, key_file=client_key, client_uri=ACTIONS_URI
         )
 
-    def peer(target: str, uri: str) -> actions.ServicePeer:
-        return actions.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri))
+    def peer(target: str, uri: str) -> config_pb2.ServicePeer:
+        return config_pb2.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri).config())
 
     async with AsyncExitStack() as stack:
         bound = stack.enter_context(listen_tcp())
         fd = bound.socket.fileno()
         db = stack.enter_context(create_temporary_database(postgres_admin_url, "parent_actions_" + uuid4().hex))
         target = f"localhost:{bound.port}"
-        settings = actions.Settings(
+        settings = config_pb2.Settings(
             rpc=Listener(
                 listen_address=f"fd:{fd}",
                 tls=TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
-            ),
+            ).config(),
             policy_namespace=sandbox.namespace,
-            policy_service=sandbox.policy_controller.peer(ACTIONS_URI),
-            caller_service_account_namespaces={sandbox.namespace},
+            policy_service=sandbox.policy_controller.peer(ACTIONS_URI).config(),
+            caller_service_account_namespaces=[sandbox.namespace],
             action_groups={
-                group: ActionGroup(
+                group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} caller delegation.",
-                    executor=binding(description="Execute as the caller's Identity."),
+                    executor=config_pb2.Executor(kind=kind, description="Execute as the caller's Identity."),
                 )
-                for group, binding in EXECUTOR_BINDING_BY_GROUP.items()
+                for group, kind in EXECUTOR_KIND_BY_GROUP.items()
             },
             session_delegation_dispatcher=peer(dispatcher.target, SESSION_DISPATCHER_URI),
             session_delegation_history=peer(history.read_target, HISTORY_SERVICE_URI),
-            environment_service=actions.EnvironmentServicePeer(
-                target=environments.target, request_timeout_s=10, tls=client_tls(environments.tls.server_uri)
-            ),
+            environment_service=peer(environments.target, environments.tls.server_uri),
         )
-        config = directory / "actions.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        config = directory / "actions.json"
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
         await stack.enter_async_context(
             go_process(
                 runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
-                env={settings.config_file_env: str(config), settings.database_url_env: go_postgres_url(db)},
+                env={
+                    "AGENTPLANE_ACTIONS_CONFIG_FILE": str(config),
+                    "AGENTPLANE_ACTIONS_DATABASE_URL": go_postgres_url(db),
+                },
                 stderr=undeclared_outputs_dir() / "parent-actions.log",
                 readiness=GrpcHealth(bound.port, grpc.ssl_channel_credentials(ca.cert_pem)),
                 grace_s=10,
@@ -126,16 +122,13 @@ async def workload_actions(
         sidecar = await stack.enter_async_context(
             sidecar_process(
                 proxy=sidecar_proxy(ingress.svid.proxy_address, ca_file=ca_file, certificate=workload_certificate),
-                platform_routes=PlatformRoutes(
-                    listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-                    routes={
-                        "actions": PlatformRoute(
-                            service_prefixes=("/agentplane.action_service.ActionService/",),
-                            upstream=target,
-                            transport=TLSConnectRouteTransport(server_uri=ACTIONS_URI),
-                        )
-                    },
-                ),
+                platform_routes={
+                    "actions": PlatformRoute(
+                        service_prefixes=["/agentplane.action_service.ActionService/"],
+                        upstream=target,
+                        transport=RouteTransport(mode="tls_connect", server_uri=ACTIONS_URI),
+                    )
+                },
             )
         )
         route = sidecar.platform_route_listener

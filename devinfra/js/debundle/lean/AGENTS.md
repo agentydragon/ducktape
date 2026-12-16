@@ -2,6 +2,11 @@
 
 The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
 
+For a JavaScript regression, identify the underlying [ECMAScript operation](README.md#modeling-an-ecmascript-algorithm)
+and the other callers that share its law. Use the spec's vocabulary. Keep
+realm setup separate from evaluation. Justify any object-specific rule by
+its spec or host contract and test the boundary where it stops applying.
+
 ## Testing debundle
 
 Follow the [debundler testing policy](../AGENTS.md#testing). For a checker regression,

@@ -8,9 +8,10 @@ from typing import Any, cast
 
 import pytest
 import pytest_bazel
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
-from agentplane.env.config import CodexReadiness, Configuration, SystemdEnvironment
+from agentplane.env import config_pb2
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from cluster.cdk8s import piraeus_storage
 from cluster.cdk8s.agentplane import environment_guest, environment_vm, guest_contract, launcher_relay, staging
@@ -57,21 +58,24 @@ def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None
     assert executor["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
     assert executor["owner"] == {"kind": "systemd"}
     assert executor["placement"] == "systemd"
-    assert staging.STAGING_VM_RESOURCES.executor_workload is not None
-    assert environment["resources"]["executor_workload"] == staging.STAGING_VM_RESOURCES.executor_workload.model_dump()
+    assert (
+        json_format.ParseDict(environment["resources"]["executor_workload"], config_pb2.ResourceLimits())
+        == staging.STAGING_VM_RESOURCES.executor_workload
+    )
 
 
 def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
-    config = Configuration.model_validate(runtime)
+    config = json_format.ParseDict(runtime, config_pb2.Configuration())
     assert config.harness_environment.values["HOME"] == "/state/home"
-    assert config.session_reconcile_concurrency is None
-    assert config.codex_readiness is None
-    assert isinstance(config.environment, SystemdEnvironment)
+    assert not config.HasField("session_reconcile_concurrency")
+    assert not config.HasField("codex_readiness")
+    assert config.environment.supervision == "systemd"
+    assert config.environment.HasField("console_autologin")
     assert config.environment.console_autologin is False
 
 
 def test_runtime_overrides_reach_the_vm_guest() -> None:
-    readiness = CodexReadiness(
+    readiness = config_pb2.CodexReadiness(
         exec_server_ready_timeout_ms=60_000,
         exec_server_probe_timeout_ms=5_000,
         exec_server_dependency_timeout_ms=120_000,
@@ -84,8 +88,8 @@ def test_runtime_overrides_reach_the_vm_guest() -> None:
         codex_readiness=readiness,
         codex_config_values=PRODUCTION_CONFIG,
     )
-    config = Configuration.model_validate_json(data[guest_contract.KUBEVIRT["files"]["runtime_config"]])
-    assert isinstance(config.environment, SystemdEnvironment)
+    config = json_format.Parse(data[guest_contract.KUBEVIRT["files"]["runtime_config"]], config_pb2.Configuration())
+    assert config.environment.supervision == "systemd"
     assert config.environment.console_autologin is True
     assert config.session_reconcile_concurrency == 2048
     assert config.codex_readiness == readiness

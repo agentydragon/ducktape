@@ -18,8 +18,9 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
+from pydantic import AnyHttpUrl
 
-from agentplane.mcp_edge.settings import IdentityClaims, IdentityClaimsMode, Settings
+from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -34,6 +35,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.mcp_routes import add_public_route
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy
@@ -41,8 +43,9 @@ from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "mcp-edge"
+CONFIG_FILE_ENV = "AGENTPLANE_MCP_EDGE_CONFIG_FILE"
 DATABASE_URL_ENV = "AGENTPLANE_MCP_EDGE_DATABASE_URL"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-mcp-edge:unset"
 _SECRET_DIR = "/etc/agentplane-mcp"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 
@@ -68,7 +71,7 @@ class McpEdge(Construct):
         *,
         database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
     ) -> None:
@@ -113,29 +116,30 @@ class McpEdge(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=MCP_EDGE_URI
         )
-        settings_contract = Settings(
+        settings_contract = config_pb2.Settings(
             rpc_tls=ServerTLSListener(
                 listen=f"0.0.0.0:{self.tls.pod_port}",
                 cert_file=Path(serving_tls.cert_file),
                 key_file=Path(serving_tls.key_file),
                 client_ca_file=Path(serving_tls.ca_file),
-            ),
+            ).config(),
             operator_services=[APP_URI],
-            actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
+            actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI).config(),
             actions_target=actions.service(env.namespace).authority,
             docs_url=f"http://{docs.http_service(env.namespace).authority}",
             docs_timeout_seconds=10,
             policy_service=PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
-            ),
-            actions_token_file=None,
-            oauth_file=Path(_SECRET_DIR) / "oauth" if props.oauth_secret_name is not None else None,
+            ).config(),
+            oauth_file=f"{_SECRET_DIR}/oauth" if props.oauth_secret_name is not None else None,
             host="0.0.0.0",
             http_port=self.http.pod_port,
-            operator_oidc=props.operator_oidc,
+            operator_oidc=props.operator_oidc.config(),
             # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
-            identity_claims=IdentityClaims(mode=IdentityClaimsMode.ON, call_timeout_seconds=5, sync_period_seconds=60),
+            identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=60),
+            max_wait_seconds=30,
+            direct_wait_seconds=30,
         )
         settings = SettingsFile(
             self,
@@ -144,7 +148,7 @@ class McpEdge(Construct):
             content=yaml_config(settings_contract),
             path="/etc/agentplane-mcp-edge/settings.yaml",
         )
-        settings.mount_into(workload.container, env=Settings.config_file_env)
+        settings.mount_into(workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         namespace = self.env.namespace
@@ -156,7 +160,7 @@ class McpEdge(Construct):
         if action_hostname is not None:
             if client_metadata is None:
                 raise ValueError("Action Service hostname needs client metadata")
-            metadata_url = client_metadata.url
+            metadata_url = AnyHttpUrl(client_metadata.url)
             if metadata_url.host != action_hostname or metadata_url.port != 443:
                 raise ValueError("mcp_client_metadata.url must use this Action Service's HTTPS hostname")
             assert metadata_url.path is not None

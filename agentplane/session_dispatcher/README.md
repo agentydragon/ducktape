@@ -64,9 +64,9 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 `internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
-- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
-  YAML settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` using the authoring schema in
-  [`settings.py`](settings.py). The database URL comes from the
+- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads YAML
+  settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
+  protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
@@ -245,6 +245,42 @@ continue to use their own storage until the provider workers switch.
 
 Advance provider checkpoints only after the delivery receipt. Retry an uncertain result with
 the original key and bytes. Pending subscriptions still need a decision before delivery.
+
+## Reattaching a native Session
+
+Deleting an Environment interrupts running work. For an open, accepted native Session
+with retained admission, unattempted inputs stay queued and new inputs can join them.
+An unknown outcome remains unknown: check the original command receipt and History
+before deciding whether to submit new work. The last Environment UID is provenance,
+even if a new Environment has the same name.
+
+Use `agentplane session-dispatcher list` to get the placement generation.
+Choose a ready Environment running as the original Identity UID, with the same
+independently retained HarnessStore and any workspace the conversation needs.
+Then run:
+
+```sh
+agentplane session-dispatcher attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID
+```
+
+The destination must prove that the previous Runtime sealed the Session on that
+store and that the journal was acknowledged. Missing proof or a missing native
+conversation ID prevents restore. The Dispatcher reserves one destination for
+that generation, transfers the sealed journal, restores the conversation and
+releases its queue. After a timeout, retry the **same four arguments**. A pending
+reservation blocks closing and archiving so the Identity cannot be released during
+restore. If that destination is lost, retain the store and reservation for
+reconciliation; there is no automatic redirection to another host.
+
+### Rollout
+
+Apply the additive schema first. Roll out detached admission and claim readers
+before enabling retention. Deploy the History writer fence and placement service,
+compatible Runtimes, and all Dispatcher replicas with handoff support before
+configuring `handoff_history`. It requires the History ingress target, trusted
+server URI and Sessions client SVID, plus network access between those services.
+Omitting it disables attachment. Finish outstanding transfers before disabling it.
+Do not roll back to binaries that ignore pending transfers or detached claims.
 
 ## Optional central sampler
 

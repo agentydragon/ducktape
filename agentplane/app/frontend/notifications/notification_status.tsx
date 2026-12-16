@@ -128,7 +128,7 @@ function entryLabel(entry: MailboxEntry): { title: string; content: string } {
     case "message": {
       const message = entry.content.value;
       return {
-        title: `Message from ${message.sender?.name ?? "unknown sender"} (Sandbox ${message.senderSandbox})`,
+        title: `Message from ${message.sender?.name ?? "unknown sender"} (Environment ${message.senderEnvironmentName})`,
         content: storedText(message.body),
       };
     }

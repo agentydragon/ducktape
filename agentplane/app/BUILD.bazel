@@ -21,6 +21,7 @@ proto_library(
     deps = [
         "//agentplane/proto:journal_stats_proto",
         "//agentplane/proto:session_proto",
+        "//agentplane/sandboxes/runtimeconfig:catalog_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_proto",
         "@googleapis//google/api:annotations_proto",
         "@protobuf//:empty_proto",
@@ -41,6 +42,7 @@ go_proto_library(
     deps = [
         "//agentplane/proto:journal_stats_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sandboxes/runtimeconfig:catalog_go_proto",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@org_golang_google_genproto_googleapis_api//annotations",
     ],
@@ -54,6 +56,7 @@ ts_proto_library(
     deps = [
         "//agentplane/proto:journal_stats_pb",
         "//agentplane/proto:session_pb",
+        "//agentplane/sandboxes/runtimeconfig:catalog_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
         "//google/api:annotations_pb",
     ],
@@ -64,23 +67,43 @@ py_proto_library_with_mypy_stubs(
     deps = [":app_service_proto"],
 )
 
-# gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
-# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    deps = [
+        "//agentplane/identity/operator:config_proto",
+        "//agentplane/net/peertls:config_proto",
+        "//agentplane/sandboxes/runtimeconfig:catalog_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
 
-py_library(
-    name = "presets",
-    srcs = ["presets.py"],
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/app/appconfig",
+    proto = ":config_proto",
+    deps = [
+        "//agentplane/identity/operator:config_go_proto",
+        "//agentplane/net/peertls:config_go_proto",
+        "//agentplane/sandboxes/runtimeconfig:catalog_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
     visibility = [
-        "//agentplane/app:__subpackages__",
-        "//agentplane/system_tests:__subpackages__",
+        "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        ":sandbox_models",
-        "//agentplane/env/runtime:harness",
-        "@pypi//pydantic",
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
+
+# gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
+# gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 
 py_test(
     name = "test_external_mcp",
@@ -94,17 +117,16 @@ py_test(
     deps = [
         ":oidc",
         "//:conftest",
-        "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
+        "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
         "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_process",
         "//agentplane/identity/auth:listener",
         "//agentplane/identity/operator:settings",
-        "//agentplane/mcp_edge:oauth_settings",
-        "//agentplane/mcp_edge:settings",
+        "//agentplane/mcp_edge:config_pb2",
         "//agentplane/mcp_edge/api/connection:connection_service_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/policy_controller:settings",
@@ -131,7 +153,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
         "@pypi//tenacity",
         "@pypi//types_grpcio",
         "@pypi//types_protobuf",
@@ -305,18 +326,6 @@ py_library(
 )
 
 py_test(
-    name = "test_oidc",
-    srcs = ["test_oidc.py"],
-    deps = [
-        ":oidc",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_live",
     size = "medium",
     srcs = ["test_live.py"],
@@ -465,66 +474,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-    ],
-)
-
-py_library(
-    name = "sandbox_models",
-    srcs = ["sandbox_models.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "action_federation_settings",
-    srcs = ["action_federation_settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        "//agentplane/identity/operator:settings",
-        "//util:urls",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        ":action_federation_settings",
-        ":oidc",
-        ":presets",
-        ":sandbox_models",
-        "//agentplane:log_levels",
-        "//agentplane/net/peertls:config",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
-        "//util:urls",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_settings",
-    srcs = ["test_settings.py"],
-    deps = [
-        ":action_federation_settings",
-        ":settings",
-        "//:conftest",
-        "//agentplane/identity/operator:settings",
-        "//agentplane/net/peertls:config",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 

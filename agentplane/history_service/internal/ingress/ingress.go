@@ -231,6 +231,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	switch caller := caller.(type) {
 	case identityPusher:
 		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
+		c.history = c.history.ForNativeStream(sessionID, caller.writer, caller.environment)
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
 		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{

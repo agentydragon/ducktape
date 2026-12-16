@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
@@ -35,7 +38,7 @@ func TestWorkloadModelConfigGRPCUsesVerifiedTLSHTTPPeer(t *testing.T) {
 	clientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 	resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
 	service := &countedModelConfigService{delegate: &modelConfigService{
-		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+		models: map[string]*llmingressconfig.Model{"configured": {Model: proto.String("configured"), TotalContextBudgetTokens: proto.Int32(8192)}},
 	}}
 	grpcServer := newModelConfigServer(auth.AnySubject(resolver), service)
 	address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)
@@ -87,7 +90,7 @@ func TestWorkloadModelConfigReadinessWaitsForIdentitySnapshot(t *testing.T) {
 
 	resolver := policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).SVIDResolver(t, []string{testNamespace}, identities)
 	service := &countedModelConfigService{delegate: &modelConfigService{
-		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+		models: map[string]*llmingressconfig.Model{"configured": {Model: proto.String("configured"), TotalContextBudgetTokens: proto.Int32(8192)}},
 	}}
 	grpcServer, healthStatus := newModelConfigServerWithHealth(auth.AnySubject(resolver), service)
 	serviceServer := &EmbeddedService{healthStatus: healthStatus}
@@ -274,8 +277,8 @@ func TestWorkloadModelConfigGRPCRejectsUntrustedExpiredAndUnacceptedLeavesBefore
 			trustedClientCredentials := ca.IssueWithUsage(t, workload.URI, x509.ExtKeyUsageClientAuth)
 			invalidClientCredentials := test.prepare(t, ca, workload)
 			resolver := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
-			service := &countedModelConfigService{delegate: &modelConfigService{models: map[string]modelConfig{
-				"configured": {Model: "configured", TotalContextBudgetTokens: 8192},
+			service := &countedModelConfigService{delegate: &modelConfigService{models: map[string]*llmingressconfig.Model{
+				"configured": {Model: proto.String("configured"), TotalContextBudgetTokens: proto.Int32(8192)},
 			}}}
 			grpcServer := newModelConfigServer(auth.AnySubject(resolver), service)
 			address := serveWorkloadModelConfigHTTP2(t, grpcServer, serverCredentials)

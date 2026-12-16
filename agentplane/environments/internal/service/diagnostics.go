@@ -13,7 +13,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -57,7 +56,7 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 		return nil, status.Error(codes.Aborted, "environment incarnation changed")
 	}
 	return &environmentpb.GetRuntimeDiagnosticsResponse{
-		Target: proto.CloneOf(target), EnvironmentUid: target.GetUid(), IncarnationUid: incarnation,
+		EnvironmentUid: target.GetUid(), IncarnationUid: incarnation,
 		ObservedAt: timestamppb.New(time.Now().UTC()), Status: snapshot,
 	}, nil
 }

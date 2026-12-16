@@ -1,0 +1,22 @@
+// A settings schema exercising the loader: nested and repeated messages and a protovalidate rule.
+edition = "2023";
+
+package agentplane.protosettings.testdata;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/protosettings/testdata/fixture";
+
+message Fixture {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+  Child child = 2;
+  repeated Child children = 3;
+  map<string, string> labels = 4;
+  map<string, Child> named = 5;
+  repeated string tags = 6;
+}
+
+message Child {
+  int32 port = 1 [(buf.validate.field).int32.gte = 1];
+  string note = 2;
+}

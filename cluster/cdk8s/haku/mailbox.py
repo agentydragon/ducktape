@@ -17,7 +17,7 @@ from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, GeneratorOptions
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.haku import mailbox_endpoint, namespace
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -44,7 +44,7 @@ _DB_PASSWORD = DATABASE.app_secret.key("password")
 # (//cluster/k8s/haku/mailbox/image) -- upstream ships the CLI only as a distroless image,
 # unusable from the pod. Published by the push-images workflow; image-pins/ sets the tag Flux
 # image automation tracks.
-_IMAGE = "git.allegedly.works/ducktape-ci/stalwart:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/stalwart:unset"
 # Stalwart's SMTP listener, and the one the ingress's nginx.conf listens on too.
 _SMTP_PORT = 2525
 # Stalwart's HTTP listener: JMAP and the management API.
@@ -125,7 +125,7 @@ def _add_deployment(chart: Chart) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=HTTP.pods.selector),
                 spec=k8s.PodSpec(
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     automount_service_account_token=False,
                     # OVH-only resilience: inbound mail must not depend on Proxmox, and the CNPG
                     # store is pinned to hil-ovh -- co-locate with it (same pin as other
@@ -378,7 +378,6 @@ def chart(app: App) -> Chart:
         },
     )
     _add_store(chart)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     Certificate(
         chart,
         "certificate",

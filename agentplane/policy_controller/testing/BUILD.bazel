@@ -29,6 +29,7 @@ py_library(
         "//agentplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
         "//agentplane/policy/v1:policy_service_pb2",
+        "//agentplane/policy_controller:config_pb2",
         "//agentplane/policy_controller:settings",
         "//agentplane/testing:certificate_crd",
         "//agentplane/testing:go_process",
@@ -38,7 +39,6 @@ py_library(
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
         "@pypi//protobuf",
-        "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
 )

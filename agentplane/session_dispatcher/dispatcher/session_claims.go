@@ -17,11 +17,11 @@ import (
 )
 
 // SessionClaims keeps PolicyService's claims on the Identity incarnations that open Sessions execute as, keyed by
-// Session ID, so an Identity cannot be deleted while an open Session names it. An open Session is one whose Sandbox
-// is not deleted (store.ListOpenSessionClaims).
+// Session ID, so an Identity cannot be deleted while an open Session names it. See store.ListOpenSessionClaims
+// for the lifetime of the claim, including after detachment.
 //
 // The Dispatcher's database transaction cannot include PolicyService, so a claim is registered before the Session
-// commits (Bind), released when the commit fails and when the Session's Sandbox is deleted (Release), and the whole
+// commits (Bind), released when the commit fails and when the Session loses its claim (Release), and the whole
 // set is repaired against the database by Sync. A Service with no SessionClaims makes no claim calls.
 type SessionClaims struct {
 	Client identityclaims.Claims

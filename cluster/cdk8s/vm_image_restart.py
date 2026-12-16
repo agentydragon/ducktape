@@ -19,6 +19,7 @@ from cdk8s_plus_34 import (
     Role,
     RoleBinding,
     RolePolicyRule,
+    Secret,
     ServiceAccount,
 )
 from constructs import Construct
@@ -26,13 +27,13 @@ from kubevirt_virtualmachine_crds.io.kubevirt import VirtualMachine
 
 from cluster.cdk8s import cilium, pod_policy
 from cluster.cdk8s.api_resource import custom_resource, named_resource
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.controllers.vm_image_restart.settings import Settings
 from util.settings_contract import env_name
 
 NAME = "vm-image-restart"
-IMAGE = "git.allegedly.works/ducktape-ci/vm-image-restart:unset"
+IMAGE = f"{image_automation.GITLAB_REGISTRY}/vm-image-restart:unset"
 OPT_IN_ANNOTATION = "ducktape.org/auto-restart-template-changes"
 STATE_CONFIGMAP_NAME = f"{NAME}-state"
 _LABELS = {"app.kubernetes.io/name": NAME}
@@ -104,7 +105,9 @@ class VmImageRestartController(Construct):
             select=False,
             service_account=service_account,
             automount_service_account_token=True,
-            docker_registry_auth=pull_credentials.forgejo_images_creds_secret_ref(self, "image-pull-auth"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             security_context=PodSecurityContextProps(ensure_non_root=True, user=65532, group=65532),
         )
         deployment.select(LabelSelector.of(labels=_LABELS))

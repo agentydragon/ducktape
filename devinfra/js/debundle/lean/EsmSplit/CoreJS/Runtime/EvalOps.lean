@@ -160,10 +160,25 @@ def makeOpaqueGenerator (code part : Nat) (cells : List (Option Addr)) (name : D
   addPrototype a (if async then .asyncGenerator else .generator)
   pure (.obj a)
 
-/-- Ordinary call expressions keep callee and argument evaluation in order. -/
+/-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for ordinary CoreJS
+calls. The caller has resolved the function and `this` before ArgumentListEvaluation.
+Dispatch checks callability and performs Call. Tail call preparation is not modeled. -/
+abbrev evaluateCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
+    (func thisValue : Val) (args : m (List Val)) : m Val := do
+  call func thisValue (← args)
+
+/-- A direct call has no property receiver. -/
 abbrev directExprCall {m : Type → Type} [Monad m] (call : Val → Val → List Val → m Val)
     (callee : m Val) (args : m (List Val)) : m Val := do
-  call (← callee) .undef (← args)
+  evaluateCall call (← callee) .undef args
+
+/-- For an ordinary property reference, GetThisValue is the original base,
+even if evaluating the key, getter or arguments changes the binding. -/
+abbrev evaluateMethodCall (call : Call W) (receiver key : M W Val) (args : M W (List Val)) : M W Val := do
+  let base ← receiver
+  let property ← key
+  let func ← getProp call base property
+  evaluateCall call func base args
 
 /-- A host callback hands the value back only after the inner call returns. -/
 abbrev requestCall {m : Type → Type} [Monad m] (sync : {α : Type} → M W α → m α)

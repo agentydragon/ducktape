@@ -2,7 +2,7 @@ module
 
 import Operations.SelectorCandidates
 import Operations.SelectorSpec
-import NativeJs.Parser
+import NativeJs.Input
 
 open ESTree
 open EsmSplit.Approaches.Operations.AuthoredSpec
@@ -11,13 +11,10 @@ open EsmSplit.Approaches.Operations.SelectorCandidates
 private def check (condition : Bool) (message : String) : IO Unit := do
   unless condition do throw (IO.userError message)
 
-private def parseProgram (source : String) : IO Program :=
-  IO.ofExcept (NativeJs.parse source)
-
 private def moduleSpec (path : String) (spec : Module) : ModuleSpec := { path, spec }
 
 private def mkInput (chunk js : String) (modules : Array ModuleSpec) : IO ChunkProgram := do
-  return { chunk, modules, program := ← parseProgram js }
+  return { chunk, modules, program := (← IO.ofExcept (NativeJs.resolveSource js)).program }
 
 private def bindingMatch (source localName : String) : SourceMatch :=
   { matchSource := source, kind := .bindings ⟨.local localName, #[]⟩ }

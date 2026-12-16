@@ -12,8 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
-
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
@@ -24,6 +23,7 @@ import (
 	"google.golang.org/grpc/codes"
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestForwardRuntimeServesHealthAndFencesStateAndDirectCalls(t *testing.T) {
@@ -137,9 +137,9 @@ func TestRuntimeRejectsControlCertificateForAnotherSandbox(t *testing.T) {
 	wrongTLS := ca.Issue(t, wrongURI)
 	config := Config{
 		StateDir: t.TempDir(),
-		Launch:   configuration.SandboxLaunch{Sandbox: configuration.SandboxIdentity{Namespace: "test", Name: "sandbox", UID: "sandbox-uid"}},
-		Control: configuration.EnvironmentRuntimeControlConfiguration{
-			ListenAddress: "127.0.0.1:8090", Security: environmentruntimetransport.Security{Mode: environmentruntimetransport.MutualTLS, TLS: &wrongTLS},
+		Launch:   &envconfig.Launch{Sandbox: &envconfig.Sandbox{Namespace: proto.String("test"), Name: proto.String("sandbox"), Uid: proto.String("sandbox-uid")}},
+		Control: &envconfig.EnvironmentRuntimeControl{
+			ListenAddress: proto.String("127.0.0.1:8090"), Security: mtlsSecurity(wrongTLS),
 		},
 	}
 	if _, err := New(config); err == nil {
@@ -153,6 +153,7 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	var cancelFirst context.CancelFunc
 	var firstCursor uint64
 	dropFirstReply := true
+	delayed, release := make(chan struct{}), make(chan struct{})
 	unaryInterceptor := func(
 		callCtx context.Context,
 		method string,
@@ -161,6 +162,14 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 		invoke grpc.UnaryInvoker,
 		options ...grpc.CallOption,
 	) error {
+		if input, ok := request.(*harnesshostpb.SubmitInputRequest); ok && input.CommandId == "late" {
+			close(delayed)
+			select {
+			case <-release:
+			case <-callCtx.Done():
+				return callCtx.Err()
+			}
+		}
 		err := invoke(callCtx, method, request, response, connection, options...)
 		if method == harnesshostpb.HarnessHost_SubmitInput_FullMethodName && err == nil && dropFirstReply {
 			dropFirstReply = false
@@ -238,6 +247,30 @@ func TestForwardRuntimeRetriesSameAdmissionAfterLostReplyAndWatchCancellation(t 
 	}
 	if next.GetAdmission().GetCursor() <= firstCursor {
 		t.Fatalf("next input cursor=%d, want greater than retained cursor %d", next.GetAdmission().GetCursor(), firstCursor)
+	}
+
+	// Pause a request already issued by the caller until retirement has
+	// committed. Its Runtime incarnation is still valid; placement is not.
+	bound := callContext(ctx, first.GetEnvironmentRuntimeBootId())
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: "sandbox-uid", PlacementGeneration: 1}
+	late := make(chan error, 1)
+	go func() {
+		_, err := hostClient.SubmitInput(bound, &harnesshostpb.SubmitInputRequest{
+			SessionId: "session-1", CommandId: "late", Text: "stale", Guard: guard,
+		})
+		late <- err
+	}()
+	select {
+	case <-delayed:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, err := hostClient.FenceSession(bound, &harnesshostpb.FenceSessionRequest{SessionId: "session-1", Guard: guard}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-late; status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("admission crossing a completed fence: %v", err)
 	}
 }
 
@@ -507,7 +540,7 @@ func TestPassiveWatchAdoptsReplacementAfterRestoringSealedState(t *testing.T) {
 	if err := closeBacking(); err != nil {
 		t.Fatal(err)
 	}
-	config.HistoryIngress.Target = startAcknowledgingHistory(t)
+	config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	// Start a fresh Runtime without the fixture's ordinary initial Gateway adoption.
 	// It must restore the seal and let the Controller name the replacement Pod.
 	r, err := newTestRuntime(t, config.Config, nil, config.deps)

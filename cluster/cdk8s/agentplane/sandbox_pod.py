@@ -18,18 +18,20 @@ from cdk8s_plus_34 import ConfigMap, Role, RolePolicyRule, k8s
 from constructs import Construct
 
 from agentplane.egress import sidecar_config
-from agentplane.egress.platform_routes import PlatformRoutes
+from agentplane.egress.sidecar.config_pb2 import PlatformRoutes, Proxy, ProxyTransport, Settings, WorkloadRoute
 from agentplane.env.config import CA_BUNDLE, JAVA_TRUST_STORE
 from cluster.cdk8s.agentplane import egress, telemetry
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import RoleBindingGrant, RoleRef
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
-_EGRESS_SIDECAR_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar"
+_EGRESS_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
+# The egress sidecar comes from GitLab; workload images still come from either registry.
+PULL_SECRETS = (pull_credentials.SECRET_NAME, image_automation.GITLAB_PULL_SECRET)
 SIDECAR_LISTEN_PORT = 3128
 # The sidecar's settings file: a ConfigMap per Pod template, mounted on the sidecar alone.
 SIDECAR_SETTINGS_VOLUME_NAME = "egress-sidecar-settings"
@@ -151,40 +153,43 @@ def add_sidecar_settings(
     *,
     name: str,
     platform_routes: PlatformRoutes,
-    proxy_transport: sidecar_config.TLSProxyTransport,
-    workload_routes: Mapping[str, sidecar_config.WorkloadRoute] | None = None,
+    proxy_transport: ProxyTransport,
+    workload_routes: Mapping[str, WorkloadRoute] | None = None,
     listen_address: str | None = None,
 ) -> SettingsFile:
     """Keep the legacy ConfigMap and return the PostgreSQL-enabled map for new Pods.
 
     Every Pod of a template gets the same settings file; nothing in it is per Pod.
     """
-    settings = sidecar_config.Settings(
+    settings = Settings(
         idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
         read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
-        proxy=sidecar_config.Proxy(
+        proxy=Proxy(
             connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,
         ),
+        listen_address=listen_address or sidecar_config.LISTEN_ADDRESS,
         postgres_listen_address=_postgres_listener_address(listen_address),
         readiness_listen_address=sidecar_config.READINESS_LISTEN_ADDRESS,
         platform_routes=platform_routes,
-        workload_routes=dict(workload_routes) if workload_routes is not None else {},
+        workload_routes=workload_routes or {},
     )
-    if listen_address is not None:
-        settings.listen_address = listen_address
     # Keep the old name and content available to existing Pods. An old Sandbox can be restarted
     # from a template that still reads this map, so only newly rendered templates use the suffixed
     # map below. Legacy sidecars also reject server-only routes such as docs.
-    legacy_routes = {key: route for key, route in settings.workload_routes.items() if not route.server_only}
-    legacy_settings = settings.model_copy(update={"postgres_listen_address": None, "workload_routes": legacy_routes})
+    legacy_settings = Settings()
+    legacy_settings.CopyFrom(settings)
+    legacy_settings.ClearField("postgres_listen_address")
+    for key, route in settings.workload_routes.items():
+        if route.server_only:
+            del legacy_settings.workload_routes[key]
     SettingsFile(
         scope,
         f"{name}-settings",
         metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
-        content=yaml_config(legacy_settings, exclude_none=True),
+        content=yaml_config(legacy_settings),
         path=_SIDECAR_SETTINGS_PATH,
     )
     # TODO(SERVICE_SETTINGS_RETHINK): Retire legacy maps after no old Sandbox incarnations can use
@@ -193,7 +198,7 @@ def add_sidecar_settings(
         scope,
         f"{name}-postgres-settings",
         metadata=ApiObjectMetadata(name=f"{name}-postgres", namespace=env.namespace),
-        content=yaml_config(settings, exclude_none=True),
+        content=yaml_config(settings),
         path=_SIDECAR_SETTINGS_PATH,
     )
 
@@ -266,7 +271,7 @@ def pod_spec(
     node_selector: Mapping[str, str] | None = None,
     workload_volumes: Sequence[k8s.Volume] = (),
     sidecar_resources: k8s.ResourceRequirements | None = None,
-    image_pull_secret_name: str | None = SECRET_NAME,
+    image_pull_secret_names: Sequence[str] = PULL_SECRETS,
     enable_telemetry: bool = False,
     keep_sidecar_until_workload_exit: bool = False,
     sidecar_mounts: Sequence[k8s.VolumeMount] = (),
@@ -303,7 +308,7 @@ def pod_spec(
         automount_service_account_token=False,
         # Container restarts create a fresh PID namespace for the isolated Codex executor.
         restart_policy=restart_policy,
-        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_names),
         node_selector=dict(node_selector) if node_selector is not None else None,
         # Do not let a runner or command process inspect another container's processes.
         share_process_namespace=False,
@@ -318,7 +323,7 @@ def relay_pod_spec(
     *,
     sidecar_settings: SettingsFile,
     sidecar_resources: k8s.ResourceRequirements | None,
-    image_pull_secret_name: str | None,
+    image_pull_secret_names: Sequence[str],
     enable_telemetry: bool,
 ) -> k8s.PodSpec:
     """The egress sidecar `pod_spec` gives a runner with these arguments, alone, as an ordinary container,
@@ -331,16 +336,14 @@ def relay_pod_spec(
             _egress_sidecar(env, settings, _sidecar_resources(sidecar_resources), telemetry_enabled=enable_telemetry)
         ],
         automount_service_account_token=False,
-        image_pull_secrets=_image_pull_secrets(image_pull_secret_name),
+        image_pull_secrets=_image_pull_secrets(image_pull_secret_names),
         security_context=_pod_security_context(fs_group_change_policy=None),
         volumes=[settings.volume],
     )
 
 
 def _sidecar_wiring(sidecar_settings: SettingsFile) -> PodWiring:
-    return sidecar_settings.pod_wiring(
-        volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.Settings.config_file_env
-    )
+    return sidecar_settings.pod_wiring(volume_name=SIDECAR_SETTINGS_VOLUME_NAME, env=sidecar_config.CONFIG_FILE_ENV)
 
 
 def _sidecar_resources(resources: k8s.ResourceRequirements | None) -> k8s.ResourceRequirements:
@@ -358,8 +361,8 @@ def _pod_security_context(fs_group_change_policy: str | None) -> k8s.PodSecurity
     )
 
 
-def _image_pull_secrets(name: str | None) -> list[k8s.LocalObjectReference] | None:
-    return [k8s.LocalObjectReference(name=name)] if name is not None else None
+def _image_pull_secrets(names: Sequence[str]) -> list[k8s.LocalObjectReference] | None:
+    return [k8s.LocalObjectReference(name=name) for name in names] or None
 
 
 def render_pod_template(labels: Mapping[str, str], spec: k8s.PodSpec) -> dict[str, Any]:

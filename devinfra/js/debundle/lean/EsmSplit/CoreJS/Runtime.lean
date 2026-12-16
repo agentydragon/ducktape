@@ -13,6 +13,7 @@ public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Integrity
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Reflection
 public import EsmSplit.CoreJS.Runtime.ECMAScript.RegExp.Operations
 public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Operations
+public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Replace
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Symbol
 public import EsmSplit.CoreJS.Runtime.ECMAScript.TypedArrays.Operations
 public import EsmSplit.CoreJS.Runtime.Host.Properties
@@ -81,12 +82,15 @@ def callableToString (this : Val) (args : List Val) : M W Val := fun s =>
   if callableToStringEligible s this args then .ok (.str "[object Function]") s
   else .unknown (.model "Object.prototype.toString needs a verified builtin tag and absent @@toStringTag") s
 
-def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :=
-  if let some key := name.dropPrefix? "get TypedArray.prototype." then
+def hostCallRemaining (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString)) : M W Val :=
+  if let some (text, search, replacement) := StringReplace.args? name this args then
+    StringReplace.run text search replacement
+  else if let some key := name.dropPrefix? "get TypedArray.prototype." then
     integerViewGetter key.toString this
   else if regexpWordReplaceCall name this args then
     match args with
-    | search :: replacement :: _ => regexpWordReplace this search replacement
+    | search :: _ :: _ => regexpWordReplace search prepared
     | _ => unknown "RegExp replacement needs a search value and replacement string"
   else
     match worldArgs name this args with
@@ -96,7 +100,8 @@ def hostCallRemaining (name : String) (this : Val) (args : List Val) : M W Val :
 
 /-- A call of the host function `name`: CoreJS handles the modeled intrinsics and dispatches other supported
 functions to the world's step. -/
-def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
+def hostCallWith (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString)) : M W Val :=
   if name == IntrinsicName.throwTypeError then Error.raiseType "strict arguments callee"
   else if name == IntrinsicName.symbol then symbolCreate (args.headD .undef)
   else if name == IntrinsicName.symbolFor then symbolFor (args.headD .undef)
@@ -115,11 +120,15 @@ def hostCall (name : String) (this : Val) (args : List Val) : M W Val :=
   else if name == Object.freezeHandle then objectFreeze (args.headD .undef)
   else if let some call := IntegrityCall.ofIntrinsic? name then integrityCall call (args.headD .undef)
   else if let some kind := OwnKeyKind.ofIntrinsic? name then reflectedOwnKeys kind (args.headD .undef)
-  else hostCallRemaining name this args
+  else hostCallRemaining name this args prepared
+
+def hostCall (name : String) (this : Val) (args : List Val) : M W Val := fun s =>
+  hostCallWith name this args (regexpWordReplacement? s name this args) s
 
 /-- Does `hostCall` answer this call itself? A call of any other host value is a conversation with the world
 (`Told.host`). -/
-def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val) : Bool :=
+def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
+    (prepared : Option (Bool × JSString) := regexpWordReplacement? state name this args) : Bool :=
   name == IntrinsicName.throwTypeError || name == IntrinsicName.symbol ||
     name == IntrinsicName.symbolFor || name == IntrinsicName.symbolKeyFor ||
     name == (IntrinsicIdentity.constructor "String").handle || name == IntrinsicName.array ||
@@ -129,11 +138,28 @@ def hostAnswers (state : State W) (name : String) (this : Val) (args : List Val)
     (name == Object.freezeHandle && !(args.headD .undef matches .host _ | .error ..)) ||
     ((IntegrityCall.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
     ((OwnKeyKind.ofIntrinsic? name).isSome && !(args.headD .undef matches .host _ | .error ..)) ||
+    (StringReplace.args? name this args).isSome ||
     name.startsWith "get TypedArray.prototype." ||
-    regexpWordReplaceEligible state name this args ||
+    prepared.isSome ||
     (if name == IntrinsicName.object then objectIdentityEligible state (args.headD .undef)
      else if name == Object.prototypeToStringHandle then callableToStringEligible state this args
      else (worldArgs name this args).isSome)
+
+/-- [Map](https://tc39.es/ecma262/#sec-map-iterable) and
+[Set](https://tc39.es/ecma262/#sec-set-iterable) via a derived constructor's
+`super()`. Only their resolved constructor links enter this path. With no
+arguments, no adder or iterator is read. OrdinaryCreateFromConstructor
+first reads the original new target's prototype (including any getter and
+abrupt completion), then allocates fresh empty internal slots. Stop if
+GetPrototypeFromConstructor would need a realm fallback. -/
+def constructCollectionParent (call : Call W) (name : String) (newTarget : Val) (args : List Val) :
+    M W Val := do
+  if args.isEmpty then
+    let proto ← getProp call newTarget (.str "prototype")
+    let .obj parent := proto | unknown "collection subclass requires an object prototype"
+    let kind := if name == CollectionKind.map.identity then CollectionKind.map else .set
+    return .obj (← alloc { collectionObject kind with proto := some parent })
+  else unknown "collection subclass arguments are not modeled"
 
 /-- Construct the intrinsic Array or a supported collection as its own new
 target. `%Array%.prototype` and the collection constructors' `prototype`
@@ -375,12 +401,8 @@ def prim (call : Call W) (p : Prim) (args : List Val) : M W Val := do
         unknown "an engine error is inspected"
       | v =>
         pure v
-  | .defineProperty =>
-    do
-      let a ← requireObj "Object.defineProperty target" (arg 0)
-      let k ← toKey (arg 1)
-      defineOwn a k (← toDesc call (arg 2))
-      pure (arg 0)
+  | .defineProperty => defineProperty call false args
+  | .reflectDefineProperty => defineProperty call true args
 
 end CoreJS
 

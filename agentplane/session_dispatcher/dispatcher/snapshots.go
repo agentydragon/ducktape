@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -21,6 +22,13 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 		Status:    &dispatcherpb.SessionStatus{Activity: describeActivity(row), Materialization: row.State, DeliveryBlocker: row.DeliveryBlocker, WakeAssessment: row.WakeAssessment},
 		CreatedAt: timestamppb.New(row.CreatedAt), UpdatedAt: timestamppb.New(row.UpdatedAt),
 	}
+	attachment := result.Status.Activity.GetObserved().GetEnvironmentHosted().GetHarness()
+	switch attachment.GetState() {
+	case harnesshostpb.HarnessAttachment_STATE_ATTACHED:
+		result.Status.HarnessReady = proto.Bool(true)
+	case harnesshostpb.HarnessAttachment_STATE_STARTING, harnesshostpb.HarnessAttachment_STATE_DETACHED:
+		result.Status.HarnessReady = proto.Bool(false)
+	}
 	if row.ExecutionIdentity != nil {
 		result.Identity = proto.CloneOf(row.ExecutionIdentity)
 	}
@@ -32,6 +40,20 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_AVAILABLE
 	if row.EnvironmentDeletedAt != nil {
 		result.Status.RequiredEnvironment = dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED
+		if row.Placement == placement.EnvironmentHosted {
+			result.Status.Detached = true
+			result.Status.AcceptsDetachedInput = row.RetainDetachedInput && row.ClosedAt == nil
+			result.Status.HasNativeContinuation = row.Continuation.GetNativeSessionId() != "" && row.Continuation.GetHarnessStoreUid() != ""
+			result.Status.HarnessReady = nil
+			result.Status.Activity = &dispatcherpb.SessionActivity{
+				RecordedAt: timestamppb.New(*row.EnvironmentDeletedAt),
+				Kind: &dispatcherpb.SessionActivity_EnvironmentDown_{EnvironmentDown: &dispatcherpb.SessionActivity_EnvironmentDown{
+					Cause: dispatcherpb.SessionActivity_EnvironmentDown_DELETED,
+				}},
+			}
+			result.Status.DeliveryBlocker = nil
+			result.Status.WakeAssessment = nil
+		}
 	}
 	if !row.Placement.MatchesSpec(row.Spec) {
 		return nil, fmt.Errorf("stored Session placement disagrees with its spec")

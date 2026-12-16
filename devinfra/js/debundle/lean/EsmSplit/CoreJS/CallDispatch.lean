@@ -51,9 +51,25 @@ abbrev hostInvoke {m : Type → Type} [Monad m] (sync : {α : Type} → M W α �
     let state ← sync getState
     if state.programGenerator this && IntrinsicName.resumesGenerator name then
       sync (unknown "resuming a generator requires suspension semantics")
-    else if hostAnswers state name this args then sync (hostCall name this args)
     else
-      opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+      -- The guard computes the replacement. Consume it before any intervening effect.
+      let prepared := regexpWordReplacement? state name this args
+      if hostAnswers state name this args prepared then sync (hostCallWith name this args prepared)
+      else opaqueBody hostCode [] (.host name (← sync (toW this)) (← sync (args.mapM toW)) false)
+
+/-- [Object(value)](https://tc39.es/ecma262/#sec-object-value) with the
+active heap function itself as NewTarget. A host code name alone cannot
+identify the spec intrinsic (the ambient heritage link has the same code).
+The caller compares addresses before handing a derived target to the world.
+All arguments have run, even when the first is returned unchanged. -/
+def constructDirectObject (callee : Addr) (args : List Val) : M W Val :=
+  if callee != SpecRealm.addr IntrinsicName.object then
+    unknown "direct Object construction requires the intrinsic heap constructor"
+  else
+    let value := args.headD .undef
+    if value == .undef || value == .null then do
+      pure (.obj (← alloc { proto := some objectProto, props := [] }))
+    else objectIdentity value
 
 /-- An explicit Error realm exposes its intrinsic constructor as a heap object.
 Preserve that exact identity on the return trip to native construction; an

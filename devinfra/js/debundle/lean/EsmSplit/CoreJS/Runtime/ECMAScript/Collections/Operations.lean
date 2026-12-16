@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot
+public import EsmSplit.CoreJS.Runtime.ECMAScript.String.Iterator
 
 @[expose] public section
 
@@ -101,10 +102,18 @@ def iteratorResult (value : Val) (done : Bool) : M W Val := do
     ("value", .data value true true true), ("done", .data (.bool done) true true true)] }
   pure (.obj result)
 
+/-- [Array.prototype.values](https://tc39.es/ecma262/#sec-array.prototype.values)
+applies [ToObject](https://tc39.es/ecma262/#sec-toobject) to its receiver.
+Both saved calls and implicit iteration model only existing heap objects.
+Boxing a primitive is unsupported, not a catchable type error. -/
+def arrayValuesSource : Val → M W Addr
+  | .obj source => pure source
+  | _ => unknown "Array.prototype.values requires a modeled receiver"
+
 /-- CreateArrayIterator for a saved Array.prototype.values. The source is
 live: reading or snapshotting elements here would miss later mutations. -/
 def arrayValues (receiver : Val) : M W Val := do
-  let .obj source := receiver | unknown "Array.values requires a modeled receiver"
+  let source ← arrayValuesSource receiver
   let iterator ← alloc { proto := some arrayIteratorProto, props := [], kind := .mapValueCursor ⟨.array, some source, 0⟩ }
   pure (.obj iterator)
 
@@ -243,12 +252,19 @@ def guardCollectionInput (kind : CollectionKind) (method : String) (iterable : V
     | _ => false
   if intrinsic then read else unknown s!"{kind.global} constructor requires the intrinsic {expected}"
 
-/-- With a non-nullish iterable, the intrinsic Set constructor checks
+/-- The native Set adder always accepts a string. Map and weak collections
+can reject it and require [IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose). -/
+def primitiveSetInput (iterable : Val) : M W (List Primitive) := do
+  if let .str text := iterable then
+    return (← readStringIterator text).map Primitive.str
+  readDenseArray Val.primitive? (UInt32.size - 1) "Set requires a dense array of primitive data" iterable
+
+/-- With a non-nullish iterable, the [Set constructor](https://tc39.es/ecma262/#sec-set-iterable) checks
 `add` before acquiring the iterator. The snapshot is valid only when each
 insertion uses the native implementation. -/
 def primitiveSetEntries (iterable : Val) : M W (List Primitive) :=
   guardCollectionInput .set "add" iterable [] do
-    let values ← readDenseArray Val.primitive? (UInt32.size - 1) "Set requires a dense array of primitive data" iterable
+    let values ← primitiveSetInput iterable
     let reversed := values.foldl (init := []) fun (entries : List Primitive) value =>
       if entries.any (·.sameValueZero value) then entries
       else canonicalCollectionKey value :: entries

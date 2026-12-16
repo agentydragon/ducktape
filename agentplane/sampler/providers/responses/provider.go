@@ -29,9 +29,9 @@ type RequestParams struct {
 	Tools        protocol.ToolSurface
 }
 
-func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEncoding) (Request, error) {
-	if err := config.Validate(); err != nil {
-		return Request{}, err
+func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
+	if dialect != DialectLite && dialect != DialectStandard {
+		return Request{}, fmt.Errorf("unsupported Responses dialect %q: %w", dialect, protocol.ErrInvalid)
 	}
 	if encoding != protocol.ExecEncodingFreeform && encoding != protocol.ExecEncodingJSON {
 		return Request{}, fmt.Errorf("unsupported exec encoding %q: %w", encoding, protocol.ErrInvalid)
@@ -41,7 +41,7 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 		return Request{}, err
 	}
 	input := make([]RequestInput, 0, len(params.Items)+3)
-	if config.Dialect == DialectLite {
+	if dialect == DialectLite {
 		input = append(input, Item{Type: ItemAdditionalTools, Role: "developer", Tools: tools})
 	}
 	if params.Instructions != nil && *params.Instructions != "" {
@@ -51,7 +51,7 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 		}
 		input = append(input, item)
 	}
-	adapted, err := buildInput(params.Items, config, encoding)
+	adapted, err := buildInput(params.Items, dialect, encoding)
 	if err != nil {
 		return Request{}, err
 	}
@@ -60,7 +60,7 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: false,
 		PromptCacheKey: params.Attribution.SessionID, ParallelToolCalls: false,
 	}
-	if config.Dialect == DialectLite {
+	if dialect == DialectLite {
 		body.Reasoning = &ReasoningConfig{Effort: params.Effort, Summary: codexReasoningSummary, Context: "all_turns"}
 		body.Include = []string{"reasoning.encrypted_content"}
 		body.ClientMetadata = &ClientMetadata{SessionID: params.Attribution.SessionID, ThreadID: params.Attribution.ThreadID, TurnID: params.Attribution.TurnID}
@@ -95,11 +95,11 @@ func toolDefinitions(surface protocol.ToolSurface, encoding protocol.ExecEncodin
 	}, nil
 }
 
-func BuildCompactionRequest(params RequestParams, config Config, encoding protocol.ExecEncoding) (Request, error) {
-	if config.Dialect != DialectLite {
+func BuildCompactionRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
+	if dialect != DialectLite {
 		return Request{}, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "compaction requires a Responses Lite route; standard Responses compaction is not supported"}}
 	}
-	body, err := BuildRequest(params, config, encoding)
+	body, err := BuildRequest(params, dialect, encoding)
 	if err != nil {
 		return Request{}, err
 	}
@@ -107,13 +107,13 @@ func BuildCompactionRequest(params RequestParams, config Config, encoding protoc
 	return body, nil
 }
 
-func buildInput(items []Item, config Config, encoding protocol.ExecEncoding) ([]RequestInput, error) {
-	return buildInputFrom(items, config, encoding, map[string]bool{})
+func buildInput(items []Item, dialect Dialect, encoding protocol.ExecEncoding) ([]RequestInput, error) {
+	return buildInputFrom(items, dialect, encoding, map[string]bool{})
 }
 
-func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding, answered map[string]bool) ([]RequestInput, error) {
+func buildInputFrom(items []Item, dialect Dialect, encoding protocol.ExecEncoding, answered map[string]bool) ([]RequestInput, error) {
 	input := make([]RequestInput, 0, len(items))
-	adaptNotifications := config.Dialect == DialectStandard || encoding == protocol.ExecEncodingJSON
+	adaptNotifications := dialect == DialectStandard || encoding == protocol.ExecEncodingJSON
 	for _, item := range items {
 		if adaptNotifications && item.IsToolOutput() {
 			if answered[item.CallID] {
@@ -130,7 +130,7 @@ func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding,
 			}
 			answered[item.CallID] = true
 		}
-		if config.Dialect == DialectStandard && item.Type == ItemFunctionOutput {
+		if dialect == DialectStandard && item.Type == ItemFunctionOutput {
 			texts := make([]string, 0, len(item.Output))
 			for _, part := range item.Output {
 				if part.Type != "input_text" {
@@ -149,9 +149,9 @@ func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding,
 }
 
 // Headers returns the exact non-authentication headers sent for this wire request.
-func Headers(config Config, compaction bool) map[string]string {
+func Headers(dialect Dialect, compaction bool) map[string]string {
 	headers := map[string]string{"content-type": "application/json"}
-	if config.Dialect == DialectLite {
+	if dialect == DialectLite {
 		headers["x-openai-internal-codex-responses-lite"] = "true"
 	}
 	if compaction {
@@ -161,7 +161,7 @@ func Headers(config Config, compaction bool) map[string]string {
 }
 
 // Sample posts body with the given Authorization value and attribution headers.
-func Sample(ctx context.Context, client *http.Client, baseURL, authorization string, encoded []byte, config Config,
+func Sample(ctx context.Context, client *http.Client, baseURL, authorization string, encoded []byte, dialect Dialect,
 	evidence protocol.EvidenceSink, attribution map[string]string, compaction bool, hooks protocol.ProviderHooks,
 ) (*Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/responses", bytes.NewReader(encoded))
@@ -172,7 +172,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
 	}
-	for name, value := range Headers(config, compaction) {
+	for name, value := range Headers(dialect, compaction) {
 		if name != "content-type" {
 			request.Header.Set(name, value)
 		}

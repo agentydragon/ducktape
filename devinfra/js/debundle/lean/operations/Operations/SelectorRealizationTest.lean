@@ -39,7 +39,44 @@ private def gate {ps input initial existing mode}
     return ()
   throw "wrong selector"
 
+private def sharedDeclaration (root : System.FilePath) : IO Unit := do
+  let source := "const {x:a, y:b} = {x:1, y:2}; export const result = a + b;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
+  let a := pin "pair" "a" "first"
+  let b := pin "pair" "b" "second"
+  let both := { a with spec := { a.spec with members := a.spec.members ++ b.spec.members } }
+  let resolve := fun spec => IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
+    { chunk := "main", program := parsed.program, modules := #[spec], importOrder := #["pair"],
+      sourceSha256 := some digest }).mapError (·.reason))
+  let (single, receipt) ← resolve a
+  let (placement, bothReceipt) ← resolve both
+  let chunk : ChunkPlacement := ⟨"main", entry, placement⟩
+  let chosen ← IO.ofExcept (SelectorResolution.certify input #[both] chunk bothReceipt)
+  let checkSingle := fun candidate =>
+    SelectorResolution.certify input #[a] { chunk with placement := candidate } receipt
+  let _ ← IO.ofExcept (checkSingle single)
+  -- The same ordinal and owner are valid for a alone. The second readable
+  -- name must not travel with the unit unless requested too.
+  let repeated := { single with members := single.members.map fun names => names ++ names }
+  for extra in [placement, repeated] do
+    let .error why := checkSingle extra | throw (IO.userError "accepted an extra alias on a claimed unit")
+    unless why.contains "resolved members" do throw (IO.userError why)
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
+    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
+    let staged := gate initialized chosen (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run) plan
+    IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
+    let printed ← IO.FS.readFile (root / "pair" / "main/pair.mjs")
+    unless printed.contains "first" && printed.contains "second" do
+      throw (IO.userError "missing authorized aliases on the same unit")
+
 private def suite (root : System.FilePath) : IO Unit := do
+  sharedDeclaration root
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
   let modules := #[pin "left" "a" "first", pin "right" "b" "second"]
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)

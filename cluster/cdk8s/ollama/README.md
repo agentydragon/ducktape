@@ -3,9 +3,9 @@
 ## Switching between Basalt and TabbyAPI
 
 [WYRM2_BACKEND](backend.py) selects the only GPU Deployment with a replica.
-Basalt takes one 5090. TabbyAPI takes both. The inactive Deployment stays at
-zero, so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays
-at zero independently.
+Either choice reserves both 5090s. The inactive Deployment stays at zero,
+so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays at
+zero independently.
 
 1. Let active generations finish. Check that the target image has a real
    `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
@@ -30,17 +30,37 @@ threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
 ## Basalt
 
 `basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m` is available to Agentplane staging's
-central sampler via Chat Completions and to Wyrm2's OpenCode client.
+central sampler via Chat Completions. On wyrm2, rugged, iguana and atlas,
+Home Manager exposes it to OpenCode under `atlas-inference`.
 The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
 compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
 The picker offers high effort. Basalt uses its own tool handling.
 
-The [server](basalt.py) runs one generation at a time with NVFP4 weights and
-KV, RAM for PLE, DFlash2 and `--answer-room 0` to avoid shortening reasoning
-under small output caps. Kubernetes can assign either card. Readiness checks
-the `loaded` field because HTTP 200 alone also occurs during startup.
+The [server](basalt.py) runs one engine with its layers
+[split](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/docs/configuration/gpus.md)
+across both 5090s: layers 0–17 on GPU 0, 18–39 on GPU 1. Both cards work on
+every token. Every routed expert has a VRAM slot, and four request slots share
+the KV pool on what is left, about 13 GiB. Two agents at 900K tokens each still
+left 7.5/5.6 GiB free and never evicted an expert.
+[Run report](../../docs/inference/runs/2026-12-15_basalt_long_agents/README.md).
+
+Pool mode (one engine per card) lost this test. Its elastic KV took expert
+slots from the busy engine and refilled them only from RAM, so after the long
+conversations ended decode stayed at about 140 tok/s instead of about 560.
+
+The engine uses NVFP4 weights and KV, the MTP drafter (a layer split does not
+run DFlash 2) and `--answer-room 0` to preserve high effort under small output
+caps. `--ple-io ram` keeps the 10.7 GiB n-gram table in RAM.
+
+[Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
+shows the two GPUs, container working set, queue, throughput, first-token latency,
+prefix reuse, draft acceptance and the share of experts in VRAM. Alloy scrapes `/metrics?format=prometheus`
+every 15 seconds. The live decode gauge can miss short requests. Use the
+five-minute rates for throughput including idle time. Latency and ratio charts
+have gaps when there are no observations.
+
 See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
-for the tool and context checks and limits of the speed comparisons.
+for tool and context checks.
 
 The pod mounts a retained local volume read-only. To stage a missing pack on
 Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4
@@ -131,12 +151,13 @@ On wyrm2, rugged, iguana and atlas, Home Manager exposes these routes to OpenCod
 opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
 ```
 
-Each machine has its own `atlas-inference-<machine>` virtual key for the three
-Flash-Next routes. The Qwen4 grant is specific to Wyrm2. Flux and each
-machine read its SOPS Secret. OpenCode reads the decrypted file at runtime.
+Each machine has its own `atlas-inference-<machine>` virtual key for Basalt
+Qwen4 and the three Flash-Next routes. Wyrm2 also has TabbyAPI Qwen4 EXL3.
+Flux and each machine read its SOPS Secret. OpenCode reads the decrypted
+file at runtime.
 For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
-The routes share a generation slot, and switching checkpoints reloads weights and can
-disrupt concurrent requests.
+The TabbyAPI routes share a generation slot. Switching checkpoints reloads
+weights and can disrupt concurrent requests.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
 on the wyrm2 NVMe read-only. For Flash-Next only, the ConfigMap overlays a chat template that supports

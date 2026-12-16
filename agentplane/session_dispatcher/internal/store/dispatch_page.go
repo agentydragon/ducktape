@@ -65,7 +65,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 				next = DispatchPageCursor{Before: last, Frontier: cursor.Frontier}
 				break
 			}
-			summary := &dispatcherpb.Dispatch{SessionId: sessionID, Sandbox: name, SandboxUid: uid}
+			summary := &dispatcherpb.Dispatch{SessionId: sessionID, Sandbox: name, SandboxUid: uid, EnvironmentUid: uid}
 			var state dispatcherpb.DeliveryState
 			var created, updated time.Time
 			if err := rows.Scan(&last, &summary.CommandId, &summary.Operation, &state, &summary.Reason, &created, &updated, &summary.ReceiptVersion); err != nil {
@@ -113,7 +113,7 @@ func (s *Store) BatchGetDispatches(ctx context.Context, sessionID string, caller
 		if !protected {
 			return status.Error(codes.FailedPrecondition, "retained Dispatch reads are unavailable")
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT version,command_id,session_id,sandbox_name,sandbox_uid::text,
+		rows, err := tx.QueryContext(ctx, `SELECT version,command_id,session_id,COALESCE(receipt_name,sandbox_name),COALESCE(receipt_uid,sandbox_uid)::text,
             operation_value,state_value,reason,admission,delivery_blocker,wake_assessment,created_at,updated_at,command,false
             FROM dispatch WHERE session_id=$1 AND sandbox_name=$2 AND sandbox_uid=$3 AND command_id=ANY($4)
             UNION ALL

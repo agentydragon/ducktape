@@ -32,7 +32,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on,
 )
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -42,7 +42,7 @@ NAME = "authentik-jwt-rotation"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/authentik-jwt-rotation"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/authentik-jwt-rotation-image-pins"
 NAMESPACE = "agents-infra"
-_IMAGE = "git.allegedly.works/ducktape-ci/authentik-jwt-rotation:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/authentik-jwt-rotation:unset"
 _PUBLISHED_SECRETS_READER = "authentik-jwt-rotation-published-secrets-reader"
 _CONFIG_FILE = "rotations.yaml"
 
@@ -127,7 +127,6 @@ def _published_secrets_reader(chart: Chart) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.RECOMMEND, labels={"name": NAMESPACE})
     k8s.KubeServiceAccount(
         chart, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
@@ -157,7 +156,7 @@ def chart(app: App) -> Chart:
                 )
             },
         ),
-        image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
     )
     _published_secrets_reader(chart)
     _cronjob(chart)

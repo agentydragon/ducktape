@@ -180,7 +180,6 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             response = await operator_client.request(method, path)
             assert response.status_code == 404, response.text
 
-        target = f"/upstream/policy/v1/sandboxes/{sandbox.namespace}/{sandbox.name}/policy-bindings"
         grant = await operator_client.post(
             "/upstream/policy/v1/identities/example/policy-bindings",
             json={"identityUid": "identity-uid", "policySets": ["example"]},
@@ -188,7 +187,7 @@ async def test_policy_mutations_require_the_generated_operator_facade(
         assert grant.status_code == 403, grant.text
 
         revoke = await operator_client.delete(
-            f"{target}/operator-grant", params={"sandboxUid": sandbox.uid, "bindingUid": "binding-uid"}
+            f"/upstream/policy/v1/sandbox-uids/{sandbox.uid}/policy-bindings/binding-uid"
         )
         assert revoke.status_code == 403, revoke.text
 
@@ -197,7 +196,7 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
     frontend = await http.get("/upstream/app-config/v1/frontend-config")
     assert frontend.status_code == 200, frontend.text
     # The generated gateway encodes unset message fields as ProtoJSON null; the frontend adapter maps both to null.
-    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None}}
+    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None, "headlamp": None}}
 
     models = await http.get("/upstream/app-config/v1/models")
     assert models.status_code == 200, models.text
@@ -208,6 +207,8 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
                 "model": name,
                 "displayName": "Test " + name.removeprefix("test-").replace("-", " ").title(),
                 "reasoningEfforts": ["low", "medium", "high"],
+                # An unset explicit-presence field is ProtoJSON null under the gateway's EmitUnpopulated.
+                "defaultReasoningEffort": None,
             }
             for name in model_names
         ],

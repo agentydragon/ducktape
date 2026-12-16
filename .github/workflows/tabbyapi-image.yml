@@ -22,8 +22,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/oci-build-push
         with:
-          image: git.allegedly.works/ducktape-ci/tabbyapi
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: cluster/cdk8s/ollama/tabbyapi-image

@@ -129,7 +129,7 @@ py_library(
         "//cluster/cdk8s:rotator_cron_job",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/forgejo:secret_copy",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/rotators/forgejo_token_rotation:config",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",

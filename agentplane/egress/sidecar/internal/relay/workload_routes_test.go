@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -31,6 +32,7 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(t *testing.T) {
@@ -63,7 +65,7 @@ func TestWorkloadHTTPDefaultPortRoutePresentsSVIDThroughOpaqueConnectAndStreams(
 		}
 	}))
 	central, observed := workloadCentral(t, ca, uri, strings.TrimPrefix(destination.URL, "https://"))
-	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: strings.TrimPrefix(destination.URL, "https://"), ServerURI: peertls.EgressProxyURI})
+	address := workloadSidecar(t, central, credential, workloadRouteSettings(strings.TrimPrefix(destination.URL, "https://"), peertls.EgressProxyURI, false))
 	proxyURL, err := url.Parse("http://" + address)
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +130,7 @@ func TestPublicWorkloadRouteVerifiesServerWithoutPresentingClientCertificate(t *
 	credential := ca.Issue(t, uri)
 	upstream := strings.TrimPrefix(destination.URL, "https://")
 	central, _ := workloadCentral(t, ca, uri, upstream)
-	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: upstream, ServerURI: peertls.DocsURI, ServerOnly: true})
+	address := workloadSidecar(t, central, credential, workloadRouteSettings(upstream, peertls.DocsURI, true))
 	proxyURL, err := url.Parse("http://" + address)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +166,7 @@ func TestWorkloadRouteDoesNotRetryWrongServiceIdentityAsPlaintext(t *testing.T) 
 	t.Cleanup(destination.Close)
 	credential := ca.Issue(t, uri)
 	central, observed := workloadCentral(t, ca, uri, strings.TrimPrefix(destination.URL, "https://"))
-	address := workloadSidecar(t, central, credential, workloadRouteConfig{Upstream: strings.TrimPrefix(destination.URL, "https://"), ServerURI: peertls.EgressProxyURI})
+	address := workloadSidecar(t, central, credential, workloadRouteSettings(strings.TrimPrefix(destination.URL, "https://"), peertls.EgressProxyURI, false))
 	proxyURL, err := url.Parse("http://" + address)
 	if err != nil {
 		t.Fatal(err)
@@ -285,11 +287,11 @@ func workloadCentral(t *testing.T, ca *peertlstesting.CA, clientURI, target stri
 	return server, requests
 }
 
-func workloadSidecar(t *testing.T, central *httptest.Server, proxyCredential peertls.Config, route workloadRouteConfig) string {
+func workloadSidecar(t *testing.T, central *httptest.Server, proxyCredential peertls.Config, route *sidecarconfig.WorkloadRoute) string {
 	return workloadSidecarFor(t, central, proxyCredential, "rules.test.invalid:80", route)
 }
 
-func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential peertls.Config, authority string, route workloadRouteConfig) string {
+func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential peertls.Config, authority string, route *sidecarconfig.WorkloadRoute) string {
 	t.Helper()
 	centralURL, err := url.Parse(central.URL)
 	if err != nil {
@@ -300,7 +302,7 @@ func workloadSidecarFor(t *testing.T, central *httptest.Server, proxyCredential 
 		t.Fatal(err)
 	}
 	c := testSidecarConfig(net.JoinHostPort(host, port), proxyCredential)
-	c.WorkloadRoutes[authority] = route
+	c.WorkloadRoutes = map[string]*sidecarconfig.WorkloadRoute{authority: route}
 	sidecar, err := newSidecar(c)
 	if err != nil {
 		t.Fatal(err)
@@ -375,9 +377,7 @@ func TestWorkloadGRPCConnectRoutePresentsRunnerSVIDAndCarriesNativeMetadata(t *t
 	destination := grpcserver.Serve(t, server)
 	central, observed := workloadCentral(t, ca, uri, destination)
 	target := "session-dispatcher.test.invalid:8080"
-	proxyAddress := workloadSidecarFor(t, central, clientCredential, target, workloadRouteConfig{
-		Upstream: destination, ServerURI: serviceURI,
-	})
+	proxyAddress := workloadSidecarFor(t, central, clientCredential, target, workloadRouteSettings(destination, serviceURI, false))
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	connection, err := grpc.DialContext(ctx, "passthrough:///"+target,
@@ -430,4 +430,12 @@ func TestWorkloadConnectRefusalForwardsCentralDiagnostics(t *testing.T) {
 		}
 
 	}
+}
+
+func workloadRouteSettings(upstream, serverURI string, serverOnly bool) *sidecarconfig.WorkloadRoute {
+	route := &sidecarconfig.WorkloadRoute{Upstream: proto.String(upstream), ServerUri: proto.String(serverURI)}
+	if serverOnly {
+		route.ServerOnly = proto.Bool(true)
+	}
+	return route
 }

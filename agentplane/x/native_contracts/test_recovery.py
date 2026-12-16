@@ -13,7 +13,7 @@ import pytest
 import pytest_bazel
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -22,7 +22,6 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import MTLS
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -314,16 +313,13 @@ async def test_workload_reads_the_live_session_after_history_restarts(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    control: EnvironmentRuntimeControl,
+    control: config_pb2.EnvironmentRuntimeControl,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    assert isinstance(control.security, MTLS)
+    assert control.security.mode == "mtls"
     tls = control.security.tls
-    assert tls.ca_file is not None
-    assert tls.key_file is not None
-    assert tls.cert_file is not None
     credentials = grpc.ssl_channel_credentials(
         root_certificates=await asyncio.to_thread(Path(tls.ca_file).read_bytes),
         private_key=await asyncio.to_thread(Path(tls.key_file).read_bytes),

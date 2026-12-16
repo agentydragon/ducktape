@@ -2,7 +2,7 @@ module
 
 public import Operations.DisplayMove
 public import Operations.GraphTrace
-public import Operations.MachineCheckpoint
+public import Operations.CheckpointSelection
 public import Operations.PublicIdentity
 public import Operations.SelectorRealization
 

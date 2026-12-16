@@ -37,7 +37,7 @@ from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.home_assistant.db import DATABASE
@@ -82,9 +82,9 @@ IMAGE = "ghcr.io/home-assistant/home-assistant:2026.12.0"
 _ONBOARDING = "home-assistant-onboarding"
 _ONBOARDING_JOB = "onboarding"
 _TOKEN_PROVISIONER = "token-provisioner"
-_COMPONENT_INSTALLER_IMAGE = "git.allegedly.works/ducktape-ci/homeassistant-component-installer:unset"
-_ONBOARDING_IMAGE = "git.allegedly.works/ducktape-ci/homeassistant-onboarding:unset"
-_TOKEN_PROVISIONER_IMAGE = "git.allegedly.works/ducktape-ci/homeassistant-token-provisioner:unset"
+_COMPONENT_INSTALLER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-component-installer:unset"
+_ONBOARDING_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-onboarding:unset"
+_TOKEN_PROVISIONER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/homeassistant-token-provisioner:unset"
 # Each provisioner container mounts its settings ConfigMap here.
 _SETTINGS_DIR = "/etc/provisioner"
 # Where the config volume mounts, in Home Assistant and in its component installer.
@@ -199,7 +199,7 @@ def _deployment(scope: Construct, configuration: ConfigMap, caddy_config: Config
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     host_network=True,
                     dns_policy="ClusterFirstWithHostNet",
                     node_selector=node_scheduling.OPTIPLEX.node_selector,
@@ -346,7 +346,7 @@ def _onboarding_job(scope: Construct) -> None:
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     restart_policy="OnFailure",
                     containers=[
                         k8s.Container(
@@ -426,7 +426,7 @@ def _token_provisioner(scope: Construct) -> None:
                     template=k8s.PodTemplateSpec(
                         metadata=k8s.ObjectMeta(labels=labels),
                         spec=k8s.PodSpec(
-                            image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                            image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                             restart_policy="OnFailure",
                             service_account_name=_TOKEN_PROVISIONER,
                             automount_service_account_token=True,
@@ -569,7 +569,6 @@ def chart(app: App) -> Chart:
             size=capacity,
             annotations={"kustomize.toolkit.fluxcd.io/prune": "disabled"},
         )
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     _metrics_token(chart)
     # Fixed names preserve Reloader updates for these mounted files.
     config_dir = Runfiles.CreateOrRaise().root() / "ducktape" / _OUTPUT_DIR

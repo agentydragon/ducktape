@@ -6,6 +6,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   archiveThread,
   batchGetDispatches,
+  dispatchFromJson,
   interruptTurn,
   setSessionAdmission,
   changeModel,
@@ -509,7 +510,7 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
   });
 });
 const input = { commandId: "immutable-command", text: "keep this input" };
-const target = { sandbox: "original-sandbox", sandboxUid: "original-uid" };
+const target = { environmentUid: "original-uid" };
 
 it.each([
   [504, 4],
@@ -639,15 +640,6 @@ it.each([
   { dispatch: { commandId: input.commandId, sessionId: "thread", ...target } },
   {
     dispatch: {
-      commandId: input.commandId,
-      sessionId: "thread",
-      ...target,
-      sandboxUid: "",
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-    },
-  },
-  {
-    dispatch: {
       commandId: "other-command",
       sessionId: "thread",
       ...target,
@@ -687,6 +679,17 @@ it("retries the same Session command and payload after a lost transport reply", 
   }
 });
 
+it("reads the Environment UID of a Dispatch from an older app or local record", () => {
+  const dispatch = dispatchFromJson({
+    commandId: input.commandId,
+    sessionId: "thread",
+    sandbox: "original-sandbox",
+    sandboxUid: "original-uid",
+    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+  });
+  expect(dispatch.environmentUid).toBe("original-uid");
+});
+
 const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";
 const legacyReceipt = {
   commandId: "legacy",
@@ -699,7 +702,7 @@ const legacyReceipt = {
 
 it("reads current receipts, legacy deletion receipts, and misses in exact command ID order", async () => {
   const ids = ["current", "legacy", "missing"];
-  const current = { ...legacyReceipt, commandId: "current", sandbox: "demo", sandboxUid: "sandbox-id" };
+  const current = { ...legacyReceipt, commandId: "current", environmentUid: "sandbox-id" };
   const fetch = vi.fn((input: RequestInfo | URL) => {
     const url = new URL(String(input), window.location.href);
     expect(url.pathname).toBe(`/upstream/dispatcher/v1/sessions/${batchSessionId}/dispatches:batchGet`);
@@ -739,7 +742,7 @@ it.each([
     error: "mismatched Dispatcher destination or command",
   },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, sandbox: "demo", sandboxUid: "sandbox-id" } },
+    result: { legacyDeletionReceipt: { ...legacyReceipt, environmentUid: "sandbox-id" } },
     error: "Invalid legacy deletion receipt",
   },
   {

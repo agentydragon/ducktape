@@ -641,12 +641,16 @@ the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
     (originals : List CoreJS.Module) where
   installed : Program
+  /-- Reuse the installed link at startup. Initialization may still have
+  a linker error; a successful move has already linked its candidate. -/
+  link : Except String (CheckedLink installed World.probe [])
   proof : MoveProof promises baseline installed
   publicExports : PreservesPublicExports originals baseline installed
   /-- The accepted selections, in request order, independent of the planner's modules. -/
   moves : List MoveOperation := []
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
+@[expose]
 def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
   layout.proof.strength
 
@@ -779,11 +783,12 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
+  let original := checkLink installed
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
-           originalLink := (checkLink installed).map fun link =>
+           originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed)
+           layout := { installed, link := original, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed) none
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
@@ -1000,6 +1005,33 @@ private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
               units := exportUnits original candidate a b
               backEdges := backEdges parts original candidate a b }
 
+/-- IDs index the original graph's flattened nodes, independently of evaluation
+order. A comma-separated declaration shares one statement span across units;
+use the individual declarator. Synthetic units have no source range. -/
+def unitRange (nodes : Array ESTree.TopLevel) (id : Nat) : Option (Nat × Nat) := do
+  let node ← nodes[id]?
+  let span := match ESTreeUnits.declarators node with
+    | #[d] => d.span <|> node.span
+    | _ => node.span
+  span.map fun s => (s.start, s.stop)
+
+private def locateSource (nodes : Array ESTree.TopLevel) (unit : ScheduleUnit) : ScheduleUnit :=
+  { unit with source := { unit.source with range := unitRange nodes unit.id } }
+
+private def ScheduleFailure.withSources (failure : ScheduleFailure) (nodes : Array ESTree.TopLevel) :
+    ScheduleFailure :=
+  { failure with
+    namedUnits := failure.namedUnits.map (locateSource nodes)
+    movedUnits := failure.movedUnits.map (locateSource nodes)
+    crossedUnits := failure.crossedUnits.map (locateSource nodes) }
+
+private def AllOutcomesFailure.withSources (failure : AllOutcomesFailure) (nodes : Array ESTree.TopLevel) :
+    AllOutcomesFailure :=
+  { failure with
+    namedUnits := failure.namedUnits.map (locateSource nodes)
+    exchangeInventory := Thunk.mk fun _ => failure.exchangeInventory.get.map fun inventory =>
+      { inventory with units := inventory.units.map (locateSource nodes) } }
+
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
@@ -1023,13 +1055,15 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
       (incoming := shared.incoming)).mapError
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
-         scheduleFailure := refused.scheduleFailure } : Refused)
+         scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
     installed := candidate
+    link := .ok pair.after
     moves := requested
     proof := checked.proof
-    allOutcomesFailure := checked.allOutcomesFailure
+    allOutcomesFailure := checked.allOutcomesFailure.map fun detail =>
+      Thunk.mk fun _ => detail.get.withSources state.nodes
     publicExports := by
       intro w display sourceLink candidateLink m hm cells resolved
       have beforeScopes : sourceLink.linked = pair.before.linked :=
