@@ -339,7 +339,7 @@ theorem Rule.construct_approx (target callee : Val) (args : List Val) :
         cases selected
         · exact h.args env no
         · exact h.args env yes
-  simp only [Rule.construct]
+  simp only [Rule.construct, dispatchConstruct]
   unfold constructParent initDerivedFields hostNew constructHost constructCollectionParent
   rule_approx h
   exact superArgs _ _

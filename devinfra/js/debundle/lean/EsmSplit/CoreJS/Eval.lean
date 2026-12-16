@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AsyncPrefix
 public import EsmSplit.CoreJS.CallDispatch
+public import EsmSplit.CoreJS.ConstructDispatch
 public import EsmSplit.CoreJS.Iterator
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Error.Calls
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
@@ -407,93 +408,8 @@ def callFn : Nat → Val → Val → List Val → M W Val
 def constructTarget : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, newTarget, callee, args =>
-    match callee with
-    | .obj a => do
-      match (← getNonProxyObj a).code with
-      | some .derived =>
-        constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
-      | some (.derivedFields closed fields) =>
-        do
-          let receiver ← constructParent (constructTarget n newTarget) (← getNonProxyObj a).proto args
-          initDerivedFields (evalFields n) closed receiver fields
-          pure receiver
-      | some (.derivedBody before superArgs body closed fields) =>
-        do
-          let captured := capturesDerivedReceiver before superArgs
-          let env ←
-            enterFunction (derivedScope before superArgs body captured) closed .undef args newTarget
-          match ← execStmts n env before with
-          | .normal =>
-            do
-              let parent := (← getNonProxyObj a).proto
-              let argv ← evalSuperArguments (evalArgs n env) env args superArgs
-              -- ECMA-262 selects the superclass before evaluating arguments. V8 can select it after.
-              if (← getNonProxyObj a).proto != parent then
-                unknown "superclass changed while evaluating super arguments"
-              else
-                do
-                  let receiver ← constructParent (constructTarget n newTarget) parent argv
-                  initCapturedReceiver env receiver captured
-                  initDerivedFields (evalFields n) closed receiver fields
-                  match ← execStmts n { env with this := receiver } body.body with
-                  | .ret (.obj r) =>
-                    pure (.obj r)
-                  | .ret (.error k msg) =>
-                    pure (.error k msg)
-                  | .ret (.host name) =>
-                    unknown s!"host value {name} is inspected"
-                  | .ret .undef | .normal =>
-                    pure receiver
-                  | .ret _ =>
-                    throwErr .type "derived constructor returned a non-object"
-                  | _ =>
-                    unknown "invalid derived constructor control flow"
-          | _ =>
-            unknown "invalid derived constructor control flow before super"
-      | some (.closure f closed fields) =>
-        if f.kind != .normal && f.kind != .classCtor then
-          throwErr .type "not a constructor"
-        else
-          do
-            let proto ← getProp (callFn n) newTarget (.str "prototype")
-            let this ← constructorReceiver proto
-            evalFields n { closed with this := .obj this } this fields
-            let result ←
-              match f.opaqueBody with
-              | some (_, _, _, .refused reason) =>
-                unknown s!"deferred function {f.name}: {reason}"
-              | some (_, _, _, .suspended) =>
-                unknown "model: a generator is not a constructor"
-              | some (code, part, free, .world) =>
-                converse n code (free.map (closed.vars.lookup ·))
-                    (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
-              | none =>
-                let env ← enterFunction f closed (.obj this) args newTarget
-                match ← execStmts n env f.body with
-                | .ret value =>
-                  pure value
-                | _ =>
-                  pure .undef
-            baseConstructorResult (.obj this) result
-      | some (.opaque _ _ _ false) =>
-        throwErr .type "not a constructor"
-      | some (.opaque code part cells true) =>
-        do
-          let proto ← getProp (callFn n) newTarget (.str "prototype")
-          let this ← constructorReceiver proto
-          let result ←
-            converse n code cells
-              (.run code part (← toW callee) (← toW (.obj this)) (← args.mapM toW) true)
-          baseConstructorResult (.obj this) result
-      | some (.host name) =>
-        if name == IntrinsicName.object && newTarget == .obj a then constructDirectObject a args
-        else if name == CollectionKind.map.identity || name == CollectionKind.set.identity then
-          constructCollectionParent (callFn n) name newTarget args
-        else hostNew (converse n) name newTarget args
-      | some (.awaitResume ..) | some (.awaitContinuation ..) | none =>
-        throwErr .type "not a constructor"
-    | .host name => constructHost (hostNew (converse n) name newTarget args) name newTarget args
-    | _ => throwErr .type "not a constructor"
+    dispatchConstruct (callFn n) (constructTarget n) (converse n) (execStmts n) (evalArgs n)
+      (evalFields n) newTarget callee args
 def bindPattern : Nat → Env → DeclKind → BindingPattern → Val → M W Unit
   | 0, _, _, _, _ => outOfFuel
   | _ + 1, env, kind, .name x, value =>

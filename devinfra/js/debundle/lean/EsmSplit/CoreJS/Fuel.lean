@@ -248,7 +248,7 @@ theorem Mono.construct_succ (target callee : Val) (args : List Val) :
         cases selected
         · exact ih.args env no
         · exact ih.args env yes
-  unfold constructTarget constructParent initDerivedFields hostNew constructHost constructCollectionParent
+  unfold constructTarget dispatchConstruct constructParent initDerivedFields hostNew constructHost constructCollectionParent
   mono ih
   exact superArgsMono _ _
 
