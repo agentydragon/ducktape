@@ -611,6 +611,9 @@ async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture)
     await view.page.wait_for_selector(
         '[aria-label="Session detached · previous Environment deleted"]', state="attached"
     )
+    await expect(
+        view.page.get_by_text("Session detached. The previous Environment was deleted.", exact=False)
+    ).to_be_visible()
     await view.capture()
 
 
