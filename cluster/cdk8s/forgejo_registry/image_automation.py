@@ -52,8 +52,6 @@ IMAGES = (
     "agentplane-sandbox",
     "agentplane-sandbox-build",
     "agentplane-sessions",
-    "ai-session-archive-importer",
-    "ai-session-archive-web",
     "aiquota-api",
     "airlock",
     "att-gateway-exporter",
@@ -110,7 +108,7 @@ MAIN_IMAGES = ("attendant",)
 GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
 # Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
 GITLAB_PULL_SECRET = "ducktape-images-gitlab"
-GITLAB_IMAGES = ("github-graphql-rate-exporter",)
+GITLAB_IMAGES = ("ai-session-archive-importer", "ai-session-archive-web", "github-graphql-rate-exporter")
 
 # Repository path for the entries whose image is not named after their policy.
 _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop"}
