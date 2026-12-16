@@ -635,7 +635,7 @@ py_library(
         ":session_backup",
         "//ai_session_archive:web_settings",
         "//cluster/cdk8s/cnpg:cluster",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//util:settings_contract",
