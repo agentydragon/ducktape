@@ -16227,7 +16227,7 @@ template:
             value: http://127.0.0.1:3130
           - name: TZ
             value: America/Los_Angeles
-        image: git.allegedly.works/ducktape-ci/agentplane-sandbox:unset
+        image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox:unset
         name: sandbox
         resources:
           limits:
