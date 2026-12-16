@@ -3,7 +3,7 @@
 # Start a Basalt candidate on Wyrm2's GPUs with the production pod's memory limits, run agents.py
 # against it, and keep requests, samples and logs in $RESULTS/LABEL. Stop the production pod first.
 # Environment: RESULTS (default ./results), DRAFTER (default dflash2), AGENTS_ARGS (extra agents.py flags),
-# MODELS (default /games/llm-models/basalt-qwen4-nvfp4).
+# MODELS (default /games/llm-models/basalt-qwen4-nvfp4), PACK (default Qwen4-35B-A3B-NVFP4.basalt).
 set -euo pipefail
 label=$1
 image=$2
@@ -17,9 +17,9 @@ docker rm -f "$name" >/dev/null 2>&1 || true
 docker run -d --name "$name" --device nvidia.com/gpu=all --network host \
   --memory 52g --memory-swap 52g --shm-size 8g \
   -v "${MODELS:-/games/llm-models/basalt-qwen4-nvfp4}:/models:ro" "$image" \
-  /models/Qwen4-35B-A3B-NVFP4.basalt --alias qwen4-35b-a3b-nvfp4-1m --host 127.0.0.1 --port $port \
+  "/models/${PACK:-Qwen4-35B-A3B-NVFP4.basalt}" --alias qwen4-35b-a3b-nvfp4-1m --host 127.0.0.1 --port $port \
   --max-context 1048576 --kv nvfp4 --drafter "${DRAFTER:-dflash2}" --answer-room 0 "$@" >/dev/null
-echo "$image --drafter ${DRAFTER:-dflash2} $*" >"$out/flags.txt"
+echo "$image ${PACK:-Qwen4-35B-A3B-NVFP4.basalt} --drafter ${DRAFTER:-dflash2} $*" >"$out/flags.txt"
 
 ready() {
   curl -fsS -m 3 "http://127.0.0.1:$port/metrics" | python3 -c '

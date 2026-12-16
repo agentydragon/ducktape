@@ -19,6 +19,13 @@ table; a known dead end is a result.
 
 ## Basalt GPU modes on Wyrm2
 
+[Two agents growing toward 1M tokens](runs/2026-12-15_basalt_long_agents/README.md)
+(`local~`) overturn the pool choice below. After two 880K conversations, pool decoded short
+requests at 98–139 tok/s: its busy engine's evicted experts stayed on the CPU. One engine split
+across both cards kept all 10,240 experts in VRAM, recovered to 561–584 tok/s, reached ~1,090
+tok/s on eight short streams and left 7.3/5.5 GiB free. The 2 GiB host cache, adequate for short
+prompts below, is what kept pool from refilling.
+
 [Peer versus pool on Qwen4 NVFP4](runs/2026-12-15_basalt_peer/README.md)
 (`local~`). Across two starts, pool delivered 1,853–1,892 tok/s vs
 1,328–1,491 with peer across eight short streams. Solo rankings reversed
