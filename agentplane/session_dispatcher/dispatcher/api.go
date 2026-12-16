@@ -400,20 +400,24 @@ func (s *Service) sandbox(ctx context.Context, name string) (SandboxSnapshot, er
 	return current, nil
 }
 
-// commandTarget verifies the Session's recorded placement and live execution Identity.
-func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller) (*store.Session, SandboxSnapshot, error) {
+// Detached input is authorized against the durable Session owner. Never look
+// up a replacement Sandbox by name to authorize a retained Session.
+func (s *Service) commandTarget(ctx context.Context, sessionID string, caller store.Caller, input bool) (*store.Session, error) {
 	session, err := s.Store.GetSessionForCaller(ctx, sessionID, caller)
 	if err != nil {
-		return nil, SandboxSnapshot{}, apiError(err)
+		return nil, apiError(err)
+	}
+	if session.RetainDetachedInput && input {
+		return session, nil
 	}
 	current, err := s.sandbox(ctx, session.SandboxName)
 	if err != nil {
-		return nil, SandboxSnapshot{}, err
+		return nil, err
 	}
 	if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
-		return nil, SandboxSnapshot{}, err
+		return nil, err
 	}
-	return session, current, nil
+	return session, nil
 }
 
 func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, command *commandpb.Command) (dispatch *dispatcherpb.Dispatch, resultErr error) {
@@ -429,7 +433,7 @@ func (s *Service) enqueue(ctx context.Context, commandID, sessionID string, comm
 	if err := required(commandID, sessionID); err != nil {
 		return nil, err
 	}
-	session, _, err := s.commandTarget(ctx, sessionID, caller)
+	session, err := s.commandTarget(ctx, sessionID, caller, command.GetSubmitInput() != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -752,15 +756,7 @@ func (s *Service) CancelDispatch(ctx context.Context, request *dispatcherpb.Canc
 		return nil, apiError(err)
 	}
 	if !store.Privileged(caller) {
-		session, openErr := s.Store.GetSession(ctx, queued.SessionID)
-		if openErr != nil {
-			return nil, apiError(openErr)
-		}
-		current, err := s.sandbox(ctx, session.SandboxName)
-		if err != nil {
-			return nil, err
-		}
-		if err := s.requireLiveExecution(ctx, session, current, caller); err != nil {
+		if _, err := s.commandTarget(ctx, queued.SessionID, caller, queued.Command.GetSubmitInput() != nil); err != nil {
 			return nil, err
 		}
 	}

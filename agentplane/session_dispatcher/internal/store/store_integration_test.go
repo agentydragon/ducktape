@@ -603,6 +603,40 @@ func TestDeliveryAttemptAndDeletionFenceOrderings(t *testing.T) {
 	}
 }
 
+func TestDetachedInputUsesExactSessionOwner(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	id := uuid.NewString()
+	owner := IdentityCaller{Identity: testExecutionIdentity(), Proof: IdentitySVID{}}
+	if _, err := createSessionForCaller(store, ctx, id, "gone", sandboxUID, &sessionpb.SessionSpec{}, nil, owner.Identity, owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.EndSandbox(ctx, sandboxUID); err != nil {
+		t.Fatal(err)
+	}
+	command := input("after-deletion", "hold until attached")
+	send := func(c Caller) (*Dispatch, error) {
+		return store.Enqueue(ctx, id, "gone", sandboxUID, command, c)
+	}
+	if _, err := send(owner); !errors.Is(err, ErrSandboxDeleted) {
+		t.Fatalf("legacy deletion accepted input: %v", err)
+	}
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET retain_detached_input=true, state_value=$2 WHERE session_id=$1", id, SessionAcceptedState); err != nil {
+		t.Fatal(err)
+	}
+	foreign := IdentityCaller{Identity: &identitypb.Identity{Name: owner.Identity.Name, Uid: uuid.NewString()}, Proof: IdentitySVID{}}
+	if _, err := send(foreign); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("replacement Identity gained access: %v", err)
+	}
+	first, err := send(owner)
+	if err != nil || first.State != QueueState {
+		t.Fatalf("detached send: %+v %v", first, err)
+	}
+	if retry, err := send(owner); err != nil || retry.Position != first.Position {
+		t.Fatalf("detached retry: %+v %v", retry, err)
+	}
+}
+
 func TestSessionTransactionChecksRetainedAuthorityBeforeConflict(t *testing.T) {
 	store := testStore(t, 3)
 	owner := &identitypb.Identity{Name: "transaction-owner", Uid: "00000000-0000-4000-8000-00000000a006"}
