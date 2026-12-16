@@ -1,5 +1,6 @@
 module
 
+public import Operations.CheckpointSelection
 public import Operations.SuspendExchange
 public import Operations.MachineSites
 

@@ -1,5 +1,6 @@
 module
 
+import Operations.CheckpointSelection
 import Operations.IntrinsicMove
 import Operations.Rename
 import Operations.Reference

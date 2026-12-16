@@ -1,7 +1,7 @@
 module
 
 public import Operations.UnitTrace
-public import EsmSplit.CoreJS.Machine
+public import Operations.MachineCheckpoint
 public import EsmSplit.CoreJS.HostAdmission
 public import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.PrefixProjection
@@ -167,14 +167,6 @@ theorem machineTrace_normal {w fuel start units s count final}
   change Res.ok () final = (Machine.runUnits true fuel units >>= pure) s at same
   rw [bind_pure] at same
   exact same.symm
-
-/-- Machine checkpoint immediately before the FIFO drain. A throw keeps the
-pending queue; no handler is run by a read of this checkpoint. -/
-@[expose]
-def beforeJobs (w : World) (d : Display) (fuel : Nat) (p : Program) : Res w Unit :=
-  (do
-    let linked ← link p
-    Machine.runUnits true fuel (unitsOf linked)) (initialState w p.regions d)
 
 theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
     (machineTrace fuel 0 (unitsOf l.linked) l.ready).thenRun (pure ()) =
