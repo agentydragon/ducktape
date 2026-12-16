@@ -226,7 +226,7 @@ def _readonly_provisioner(chart: Chart) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, POSTGRES.name, disable_resource_name_hashes=True)
-    # Finance sandboxes already query the mirror through read-only pgweb. Grant only
+    # Finance sandboxes already query the mirror with psql through the egress proxy. Grant only
     # control-plane metadata needed to diagnose sync, Service, and CNPG health;
     # never grant Secret/ConfigMap reads, logs, exec, or database credentials.
     k8s.KubeRole(

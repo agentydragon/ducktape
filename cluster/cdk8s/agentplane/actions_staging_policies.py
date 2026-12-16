@@ -48,7 +48,6 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     HAKU_GITLAB_POLICY,
     HAKU_MAILBOX_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
-    PLAID_PGWEB_CREDENTIAL,
     POSTSCANMAIL_READ_POLICY,
     QUEST_SCHEDULER_READ_POLICY,
     THRIVE_READ_POLICY,
@@ -108,7 +107,6 @@ ASSIGNABLE_EGRESS_RULES = {
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
-    access.PLAID_DIAGNOSTICS_POLICY: access.plaid_pgweb_egress_rules(credential=PLAID_PGWEB_CREDENTIAL),
     access.CLUSTER_DIAGNOSTICS_POLICY: access.seaweedfs_status_egress_rules(),
 }
 

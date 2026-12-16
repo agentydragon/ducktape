@@ -248,7 +248,7 @@ Sandbox Identity launch config selects the shared diagnostics use set and the pr
 roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
 rules. The `claude-ai` and `haku-agent` standing Identities and their `k8s-account-<name>` grants
 also use this model. Their PolicyBindings use pure-egress
-`coinbase-identity` and `plaid-diagnostics-identity` siblings plus the account use set; the exact
+a `coinbase-identity` sibling plus the account use set; the exact
 role sets remain `coinbase` and `plaid-diagnostics`. The single baseline keeps its existing
 `basic-identity` name so retained Identity grants continue to resolve; the older mixed `basic`
 policy and projected workload-token route are retired. The rendered contract does not by itself
@@ -300,8 +300,8 @@ Static identities select individual grants. Both use the [deployment grant defin
 | `public-coder-agent/openclaw` ServiceAccount        | Pod account for the paused OpenClaw Deployment. Its backend Identity holds the Action PolicyBinding.  |
 
 The managed finance and Haku presets and the standing `claude-ai` and `haku-agent` Identity
-bindings select `plaid-diagnostics-identity` for pgweb's `plaid_ro` read-only egress path, and
-their named Kubernetes accounts receive the `plaid-diagnostics` role set. It grants a namespaced
+bindings give their named Kubernetes accounts the `plaid-diagnostics` role set. It has no egress
+rules. It grants a namespaced
 `plaid-mcp` RoleBinding for read-only control-plane metadata (Pods, Services,
 EndpointSlices, workloads, events, PVCs, and CNPG Cluster status). The Role excludes Secrets,
 ConfigMaps, Pod logs/exec and every mutation. This grant diagnoses sync and Postgres health without

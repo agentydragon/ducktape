@@ -62,7 +62,7 @@ from cluster.cdk8s.external_secrets.single_secret_store import single_secret_sto
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
-from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
+from cluster.cdk8s.plaid_mcp import db as plaid_db
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
@@ -94,7 +94,6 @@ AIQUOTA_READ_POLICY = "aiquota-read"
 QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
 POSTSCANMAIL_READ_POLICY = "postscanmail-read"
-PLAID_PGWEB_CREDENTIAL = "plaid-pgweb"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
 AGENTPLANE_POSTGRES_READ_POLICY = "agentplane-postgres-read"
 _PLAID_CA = "agentplane-plaid-postgres-ca"
@@ -175,7 +174,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
     _thrive_read(construct, namespace=namespace)
     _haku_mailbox(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _buildbuddy(construct, credentials_namespace=credentials_namespace)
-    _plaid_pgweb(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _postgres_read(
         construct,
         env=env,
@@ -224,7 +222,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
             platform_sessions.SERVICE.egress(),  # _quest_scheduler_read: public Gateway's read-only API backend.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
-            plaid_pgweb.SERVICE.egress(),  # _plaid_pgweb.
             plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
             mimir.GATEWAY.egress(),  # `mimir-reads` (actions_staging_policies.py): credentialless metric reads.
             # `cluster-diagnostics-identity` (agent_access_profiles.seaweedfs_status_egress_rules): GET status reads.
@@ -994,34 +991,6 @@ def _buildbuddy(scope: Construct, *, credentials_namespace: str) -> None:
         source="buildbuddy-api-key",
         key="api-key",
         store=external_creds.STORE_NAME,
-    )
-
-
-def _plaid_pgweb(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    source = _copy_secret(
-        scope,
-        "plaid-pgweb",
-        reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace=plaid_pgweb.AUTH.secret.namespace,
-        source=plaid_pgweb.AUTH.secret.name,
-        key=plaid_pgweb.AUTH.key,
-    )
-    _credential(
-        scope,
-        PLAID_PGWEB_CREDENTIAL,
-        namespace=namespace,
-        credential=PLAID_PGWEB_CREDENTIAL,
-        description=(
-            f"The HTTP Basic password of pgweb's `{plaid_pgweb.AUTH_USER}` user "
-            "(cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by "
-            "ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres "
-            "role that can only SELECT from the Plaid mirror -- every linked account's balances, "
-            "transactions and holdings -- and Agentplane's egress rules present the password only on "
-            "pgweb's query API."
-        ),
-        source=source,
-        targets=[_BASIC_PASSWORD],
     )
 
 

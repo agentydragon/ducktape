@@ -399,11 +399,7 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         assert ref.credential_name in presets[preset].policy_sets
         assert (ref.namespace, ref.name) in account_grants
 
-    for name in (
-        agent_access_profiles.COINBASE_POLICY,
-        agent_access_profiles.OVH_BILLING_POLICY,
-        agent_access_profiles.PLAID_DIAGNOSTICS_POLICY,
-    ):
+    for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
         assert name not in policies
         find_resource(staging_manifests, "KubernetesRoleSet", name)
         identity_rules = policies[f"{name}-identity"]

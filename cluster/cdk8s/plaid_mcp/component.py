@@ -16,7 +16,7 @@ from cluster.cdk8s.flux import (
 )
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.plaid_mcp import app, db, pgweb, spend
+from cluster.cdk8s.plaid_mcp import app, db, spend
 
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/plaid-mcp"
 _NAMESPACE = db.NAMESPACE
@@ -29,7 +29,6 @@ def write_directory(root: Path, artifact: ArtifactGeneratorSpecArtifacts) -> Ren
         partial(generation.namespace_chart, name=_NAMESPACE, vpa=Vpa.RECOMMEND),
         app.chart,
         db.chart,
-        pgweb.chart,
         spend.chart,
         siblings=["plaid-client-credentials.sops.yaml"],
         components=["image-pins"],

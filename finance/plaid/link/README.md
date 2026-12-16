@@ -1,7 +1,7 @@
 # Plaid Link management service
 
 FastAPI web UI, signed webhook receiver and queued Item sync worker. The synced database is
-queried through pgweb (Agentplane) and read-only in-cluster Postgres (Haku); there is no Plaid
+queried with `psql` as `plaid_ro` through the Agentplane egress proxy (finance-agent) and directly in-cluster (Haku); there is no Plaid
 MCP endpoint. Manifests: [`cluster/k8s/agents/plaid-mcp/`](../../../cluster/k8s/agents/plaid-mcp/README.md).
 
 ## Entrypoints
