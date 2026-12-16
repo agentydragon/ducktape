@@ -1,4 +1,4 @@
-import { Accordion, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
+import { Accordion, Anchor, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
@@ -276,12 +276,32 @@ function SandboxDetails({
             <>
               {podPhase(sandbox) ?? "phase unknown"}
               {podIp(sandbox) ? ` at ${podIp(sandbox)}` : ""}
-              {pod.nodeName ? ` on ${pod.nodeName}` : ", not placed"}
+              {pod.nodeName ? (
+                <>
+                  {" on "}
+                  {headlampTargets?.node ? (
+                    <Anchor href={headlampTargets.node} target="_blank" rel="noreferrer">
+                      {pod.nodeName}
+                    </Anchor>
+                  ) : (
+                    pod.nodeName
+                  )}
+                </>
+              ) : (
+                ", not placed"
+              )}
               {pod.deleting ? " · deleting" : ""}
               {rawString(pod.status?.reason) ? `: ${rawString(pod.status?.reason)}` : ""}
               {rawString(pod.status?.message) ? ` (${rawString(pod.status?.message)})` : ""}
               <Text size="xs" c="dimmed">
-                {pod.namespace}/{pod.name} · UID {pod.uid}
+                {headlampTargets ? (
+                  <Anchor href={headlampTargets.pod} target="_blank" rel="noreferrer" inherit>
+                    {pod.namespace}/{pod.name}
+                  </Anchor>
+                ) : (
+                  `${pod.namespace}/${pod.name}`
+                )}{" "}
+                · UID {pod.uid}
                 {startedAt && (
                   <>
                     {" "}

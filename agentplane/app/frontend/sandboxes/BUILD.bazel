@@ -261,6 +261,7 @@ ts_library(
         "//agentplane/app/frontend/sessions:thread_status",
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",

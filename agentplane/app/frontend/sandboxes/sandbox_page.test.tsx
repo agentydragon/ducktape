@@ -661,6 +661,10 @@ it("puts Headlamp icons on the Pod row of the Status tab", async () => {
   );
   expect(headlampIcon("Node")?.href).toBe("https://headlamp.test.invalid/c/test-cluster/nodes/test-node");
   expect(headlampIcon("VirtualMachine")).toBeNull();
+  const nameLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "agentplane-test/startup-test");
+  expect(nameLink?.href).toBe(headlampIcon("Pod")?.href);
+  const nodeLink = [...container.querySelectorAll("a")].find((a) => a.textContent === "test-node");
+  expect(nodeLink?.href).toBe(headlampIcon("Node")?.href);
 });
 
 it("shows no Headlamp icons on the Status tab when Headlamp is unconfigured", async () => {
@@ -1521,10 +1525,10 @@ it("links the Sandbox and its Threads to their scoped Grafana trace searches", a
 
 it("links the Sandbox's Pod and Node into Headlamp", async () => {
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
-  expect((menuItem("Open Pod in Headlamp") as HTMLAnchorElement).href).toBe(
+  expect((menuItem("Pod Headlamp") as HTMLAnchorElement).href).toBe(
     "https://headlamp.test.invalid/c/test-cluster/pods/agentplane-test/startup-test"
   );
-  expect((menuItem("Open Node in Headlamp") as HTMLAnchorElement).href).toBe(
+  expect((menuItem("Node Headlamp") as HTMLAnchorElement).href).toBe(
     "https://headlamp.test.invalid/c/test-cluster/nodes/test-node"
   );
   await act(async () => sandboxMenuButton.click());
@@ -1534,7 +1538,7 @@ it("hides Headlamp links when the app leaves Headlamp unconfigured", async () =>
   headlampSettings = null;
   const sandboxMenuButton = await openSandboxActionsMenuForTraceSearch();
   expect(
-    [...document.querySelectorAll('[role="menuitem"]')].some((node) => node.textContent?.includes("in Headlamp"))
+    [...document.querySelectorAll('[role="menuitem"]')].some((node) => node.textContent?.includes("Headlamp"))
   ).toBe(false);
   await act(async () => sandboxMenuButton.click());
 });
