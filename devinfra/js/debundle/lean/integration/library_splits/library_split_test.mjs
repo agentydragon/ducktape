@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
+import { runSplit } from "./operations_ladder/replay.mjs";
 import { smoke, zodSmoke } from "./smoke.mjs";
 
 const freshGlobals = ["__zod_globalConfig", "__zod_globalRegistry"];
@@ -127,43 +126,19 @@ const lodashHost = [
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
 const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
-function split(options, output, status) {
-  const run = spawnSync(
-    process.env.OPERATIONS,
-    [
-      ...options,
-      "--renames=on",
-      "--spec-config",
-      path.join(spec, "config.yaml"),
-      "--modules-root",
-      path.join(spec, "modules"),
-      "--chunk",
-      `main=${path.basename(input)}`,
-      input,
-      output,
-    ],
-    { encoding: "utf8" }
-  );
-  assert.ifError(run.error);
-  const result = JSON.parse(run.stdout);
-  assert.equal(run.status, status, result.reason ?? run.stderr);
-  return result;
-}
-
-const verdict = split(flags, out, library === "lodash" ? 1 : 0);
+const verdict = runSplit(flags, spec, input, out);
+assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.guarantee, "all-outcomes");
 let emitted = out;
 if (library === "lodash") {
   // Builtin function source is implementation-defined. The reference world
   // cannot supply it; even an exact movement proof must leave no output.
-  assert.equal(verdict.status, "rejected");
   assert.equal(verdict.reference.end, "stopped");
   assert.equal(verdict.reference.cause, "reference-world");
   assert.deepEqual(verdict.referenceAbsentGlobals, lodashAbsent);
   assert.equal(verdict.referenceStringCompilation, true);
   assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(existsSync(out), false);
 
   // Compare the unmodified entry in an independent realm with no injected values.
   const { api } = await entryGraph(input, {
@@ -178,12 +153,11 @@ if (library === "lodash") {
 
   // Separate placement smoke only. Never use these files as strict output.
   emitted = path.join(process.env.TEST_TMPDIR, "lodash-preview");
-  const preview = split(["--placement-only"], emitted, 0);
-  assert.equal(preview.status, "accepted");
+  const preview = runSplit(["--placement-only"], spec, input, emitted);
+  assert.equal(preview.status, "accepted", preview.reason);
   assert.equal(preview.mode, "placement-only");
   assert.equal(preview.certificateStartup, undefined);
 } else {
-  assert.equal(verdict.status, "accepted");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 }
 

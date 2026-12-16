@@ -88,6 +88,7 @@ _LIBRARY_SOURCES = [":real_bundles/" + variant + ".mjs" for variant in _LIBRARY_
             library + "/config.yaml",
             library + "/js-files.txt",
             "entry_graph.mjs",
+            "operations_ladder/replay.mjs",
             "smoke.mjs",
             ":real_bundles/" + library + ".min.mjs",
             "//devinfra/js/debundle/lean:operations",
