@@ -46,7 +46,7 @@ private def tinyBounds : IO Unit := do
 
 public def main (args : List String) : IO Unit := do
   tinyBounds
-  let [file] := args | throw (IO.userError "expected an entry file")
+  let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -86,13 +86,22 @@ public def main (args : List String) : IO Unit := do
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
   checkDelivery right 42
-  -- Redirect only the capture. Both bindings start at 40, but the
-  -- continuation changes twin to 10 before reading the imported alias.
+  -- Redirect only one capture. Both bindings start at 40. After the
+  -- job writes twin, changing the uncalled reader leaves startup intact.
+  let retained := flags == ["retained"]
+  let (localName, other) := if retained then ("twin", "alias") else ("alias", "twin")
   let wrong := { output with modules := output.modules.map fun m =>
     if m.name != entry.name then m else
       { m with imports := m.imports.map fun i =>
-        { i with names := i.names.map fun (src, dst) => (if dst == "alias" then "twin" else src, dst) } } }
+        { i with names := i.names.map fun (src, dst) => (if dst == localName then other else src, dst) } } }
   let redirected ← IO.ofExcept (checked wrong)
-  checkDelivery redirected 12
+  checkDelivery redirected (if retained then 42 else 12)
+  if retained then
+    let reader := fun (u : LinkedUnit) => u.stmt matches .decl .const "read" (.func _)
+    let [u] := (OrderedMachine.active left).filter reader | throw (IO.userError "missing reader")
+    let [v] := (OrderedMachine.active right).filter reader | throw (IO.userError "missing split reader")
+    let [z] := (OrderedMachine.active redirected).filter reader | throw (IO.userError "missing wrong reader")
+    unless u.env != v.env && v.env.vars.lookup "twin" != z.env.vars.lookup "twin" do
+      throw (IO.userError "expected a changed scope and a redirected capture")
   if (transferSchedule [.ecmascript] left redirected 248).isSome then
-    throw (IO.userError "accepted a changed asynchronous capture")
+    throw (IO.userError "accepted a changed capture")
