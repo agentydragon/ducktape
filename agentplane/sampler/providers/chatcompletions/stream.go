@@ -63,8 +63,8 @@ type toolCallDelta struct {
 }
 
 type streamedCall struct {
-	id, kind, name string
-	arguments      strings.Builder
+	id, kind        string
+	name, arguments strings.Builder
 }
 
 type frame struct {
@@ -269,9 +269,10 @@ func (s *stream) appendToolDelta(fragment toolCallDelta) error {
 		s.calls = append(s.calls, new(streamedCall))
 	}
 	call := s.calls[i]
-	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) || !mergeStable(&call.name, fragment.Function.Name) {
+	if !mergeStable(&call.id, fragment.ID) || !mergeStable(&call.kind, fragment.Type) {
 		return malformed("tool call identity changed")
 	}
+	call.name.WriteString(fragment.Function.Name)
 	call.arguments.WriteString(fragment.Function.Arguments)
 	return nil
 }
@@ -311,7 +312,7 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
 	m.ToolCalls = make([]toolCall, len(s.calls))
 	for i, call := range s.calls {
-		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name, Arguments: call.arguments.String()}}
+		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
 	}
 	if err := inspect(&protocol.CallIndex{}, []message{m}, 0); err != nil {
 		return nil, malformed(err.Error())

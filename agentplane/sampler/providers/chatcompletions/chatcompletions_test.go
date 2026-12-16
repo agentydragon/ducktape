@@ -206,8 +206,8 @@ func sse(frames ...string) *strings.Reader {
 func TestStreamingToolCallsAndReplay(t *testing.T) {
 	sink := &observationSink{}
 	result, err := readStream(t.Context(), sse(
-		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"exec","arguments":"{\"code\":"}}]}}]}`,
-		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"arguments":"\"return 3\"}"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"checking","tool_calls":[{"index":0,"id":"a","type":"function","function":{"name":"ex","arguments":"{\"code\":"}}]}}]}`,
+		`{"id":"chat","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"exec","arguments":"{}"}},{"index":0,"function":{"name":"ec","arguments":"\"return 3\"}"}}]}}]}`,
 		`{"id":"chat","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
 		`{"id":"chat","choices":[],"usage":{"total_tokens":251}}`,
 		`[DONE]`,
@@ -273,20 +273,15 @@ func TestStreamCompletion(t *testing.T) {
 	const callFinish = `{"id":"chat","choices":[{"delta":{},"finish_reason":"tool_calls"}]}`
 	const reasoning = `{"id":"chat","choices":[{"delta":{"reasoning_content":"checking"}}]}`
 	const stop = `{"id":"chat","choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}`
-	// Later fragments of a call repeat its name; some servers resend it with each argument chunk.
-	const nameRepeat = `{"id":"chat","choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"exec","arguments":""}}]}}]}`
 	for _, tc := range []struct {
 		name   string
 		frames []string
 		// failure is the expected ProviderFailure kind; empty means the stream completes.
-		failure  protocol.ProviderFailureKind
-		toolName string
+		failure protocol.ProviderFailureKind
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
 		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
 		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
-		{name: "repeated name fragment", frames: []string{tool, nameRepeat, callFinish, "[DONE]"}, toolName: "exec"},
-		{name: "changed name fragment", frames: []string{tool, strings.Replace(nameRepeat, `"name":"exec"`, `"name":"other"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
 		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
 		{name: "truncated after tool delta", frames: []string{tool}, failure: protocol.ProviderFailureTruncated},
 		{name: "truncated after finish reason", frames: []string{tool, callFinish}, failure: protocol.ProviderFailureTruncated},
@@ -311,13 +306,6 @@ func TestStreamCompletion(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
-			}
-			if tc.toolName != "" {
-				var m message
-				if err := json.Unmarshal(result.Record, &m); err != nil || len(m.ToolCalls) != 1 || m.ToolCalls[0].Function.Name != tc.toolName {
-					t.Fatalf("record=%s, want one call named %q: %v", result.Record, tc.toolName, err)
-				}
-				return
 			}
 			c := &Context{}
 			if err := c.AppendRecords([]json.RawMessage{result.Record}); err != nil || !c.TurnComplete() {
