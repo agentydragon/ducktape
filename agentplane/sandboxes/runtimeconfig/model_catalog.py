@@ -7,6 +7,7 @@ from enum import StrEnum
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentplane.env.runtime.harness import Harness
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 
 
 class Provenance(StrEnum):
@@ -26,6 +27,14 @@ class ModelOption(BaseModel):
     default_reasoning_effort: str | None = Field(
         default=None, description="The initial reasoning effort selected for a new thread, when supported."
     )
+
+    def config(self) -> catalog_pb2.ModelOption:
+        return catalog_pb2.ModelOption(
+            model=self.model,
+            display_name=self.display_name,
+            reasoning_efforts=self.reasoning_efforts,
+            default_reasoning_effort=self.default_reasoning_effort,
+        )
 
 
 class ModelCatalog(BaseModel):
@@ -58,6 +67,12 @@ class ModelCatalog(BaseModel):
                 raise ValueError(f"{harness} references models outside ModelCatalog.models: {unknown}")
         return self
 
+    def config(self) -> catalog_pb2.ModelCatalog:
+        message = catalog_pb2.ModelCatalog(models=[option.config() for option in self.models])
+        for harness, models in self.harnesses.items():
+            message.harnesses[harness].extend(models)
+        return message
+
 
 class TemplateRuntimeConfig(BaseModel):
     """Facts tied to one template actually rendered by deployment config."""
@@ -69,14 +84,30 @@ class TemplateRuntimeConfig(BaseModel):
     workspace_root_enforced: bool = False
     creates_missing_cwd: bool = False
 
+    def config(self) -> catalog_pb2.TemplateRuntimeConfig:
+        return catalog_pb2.TemplateRuntimeConfig(
+            workspace_root=self.workspace_root,
+            workspace_provenance=self.workspace_provenance,
+            workspace_root_enforced=self.workspace_root_enforced,
+            creates_missing_cwd=self.creates_missing_cwd,
+        )
+
 
 class Catalog(BaseModel):
     """Runtime offers plus the templates to which deployment guidance applies."""
 
+    # CLEANUP(added 2026-12-16): Delete these models once the app's settings come from its config.proto
+    #   (agentplane/sandboxes/runtimeconfig/catalog.proto holds `Catalog`); `config()` bridges until then.
     model_config = ConfigDict(extra="forbid")
 
     models: ModelCatalog
     templates: dict[str, TemplateRuntimeConfig]
+
+    def config(self) -> catalog_pb2.Catalog:
+        return catalog_pb2.Catalog(
+            models=self.models.config(),
+            templates={name: template.config() for name, template in self.templates.items()},
+        )
 
 
 WORKSPACE_ROOT = "/state/workspaces"

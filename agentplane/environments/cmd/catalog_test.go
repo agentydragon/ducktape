@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -17,6 +18,7 @@ import (
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"google.golang.org/grpc"
 	corev1 "k8s.io/api/core/v1"
@@ -30,8 +32,7 @@ func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
 }
 
-func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+`environment_service:
+const catalogSettings = `environment_service:
   policy_namespace: agentplane
   rpc:
     listen_address: ":8082"
@@ -52,13 +53,35 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
         workspace_provenance: DEPLOYMENT_CONFIG
         workspace_root_enforced: false
         creates_missing_cwd: true
-`))
+`
+
+// Harness lists are ListValues, which protovalidate-py cannot inspect, so Go checks them.
+func TestRuntimeCatalogHarnessesListConfiguredModels(t *testing.T) {
+	for name, harness := range map[string]string{
+		"unknown model": "HARNESS_CLAUDE: [model-a, model-b]",
+		"non-string":    "HARNESS_CLAUDE: [model-a, 7]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, validSettings+strings.Replace(catalogSettings, "HARNESS_CLAUDE: [model-a]", harness, 1)))
+			if _, err := loadConfig(); err == nil {
+				t.Fatal("accepted a harness listing no configured model")
+			}
+		})
+	}
+}
+
+func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, validSettings+catalogSettings))
 	c, err := loadConfig()
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := c.EnvironmentService
-	if got := config.RuntimeCatalog.Models.Harnesses; len(got) != 1 || len(got["HARNESS_CLAUDE"]) != 1 || got["HARNESS_CLAUDE"][0] != "model-a" {
+	config := c.settings.GetEnvironmentService()
+	catalog, err := runtimeconfig.CatalogFromConfig(config.GetRuntimeCatalog())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := catalog.Models.Harnesses; len(got) != 1 || len(got["HARNESS_CLAUDE"]) != 1 || got["HARNESS_CLAUDE"][0] != "model-a" {
 		t.Fatalf("loadConfig returned noncanonical harness catalog: %#v", got)
 	}
 
@@ -86,15 +109,15 @@ func TestConfiguredHarnessNamesRoundTripThroughEnvironmentService(t *testing.T) 
 		t.Fatal(err)
 	}
 	service, err := environmentservice.New(
-		"agentplane", objects, identities, config.RuntimeCatalog, lifecycleManager,
+		"agentplane", objects, identities, catalog, lifecycleManager,
 		environmentservice.Options{
-			Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.ServiceReaders...), Records: rows,
+			Claims: sandboxclaims.Disabled(), ServiceReaders: sets.New(config.GetServiceReaders()...), Records: rows,
 		},
 	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.Callers{Readers: config.ServiceReaders}.Methods(nil)
+	methods, err := environmentservice.Callers{Readers: config.GetServiceReaders()}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

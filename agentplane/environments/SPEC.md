@@ -7,9 +7,10 @@ Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
 
 ## Deployment settings
 
-The controller reads strict YAML settings from the read-only file named by
-`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`. Unknown keys, missing required values or invalid configuration
-fail startup. Metrics and health bind addresses default to `:8080` and `:8081`. Reloader restarts the
+The controller reads YAML settings from the read-only file named by
+`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto). Missing required values or
+invalid configuration fail startup; unknown keys are logged and ignored, so a pod on the previous release can read a
+file written for the next. Metrics and health bind addresses default to `:8080` and `:8081`. Reloader restarts the
 Deployment when the cdk8s-authored settings ConfigMap changes.
 
 ## EnvironmentService listener

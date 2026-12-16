@@ -13,6 +13,18 @@ func ClientTLSFromConfig(settings *peertlsconfig.ClientTLS) *ClientTLS {
 	}
 }
 
+// SecurityFromConfig is the runtime form of a `Security` settings block.
+func SecurityFromConfig(settings *peertlsconfig.Security) Security {
+	security := Security{Mode: SecurityMode(settings.GetMode())}
+	if tls := settings.GetTls(); tls != nil {
+		security.TLS = &Config{
+			CertFile: tls.GetCertFile(), KeyFile: tls.GetKeyFile(), CAFile: tls.GetCaFile(),
+			ClientCAFile: tls.GetClientCaFile(), WorkloadAPISocket: tls.GetWorkloadApiSocket(),
+		}
+	}
+	return security
+}
+
 // ServerTLSListenerFromConfig is the runtime form of a settings block; absent stays nil.
 func ServerTLSListenerFromConfig(settings *peertlsconfig.ServerTLSListener) *ServerTLSListener {
 	if settings == nil {

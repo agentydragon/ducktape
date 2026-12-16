@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCurrentKeepsOriginalScrapeTimeAndDropsUnusableSamples(t *testing.T) {
@@ -26,7 +29,9 @@ func TestCurrentKeepsOriginalScrapeTimeAndDropsUnusableSamples(t *testing.T) {
 		]}}`, VolumeAvailable, at.Add(-time.Second).Unix(), at.Unix(), stale.Unix(), at.Unix(), at.Unix())
 	}))
 	defer server.Close()
-	client := New(Config{URL: server.URL + "/prometheus/", RequestTimeoutSeconds: 2, MaxSampleAgeSeconds: 120})
+	client := New(&environmentsconfig.ResourceMetrics{
+		Url: proto.String(server.URL + "/prometheus/"), RequestTimeoutSeconds: proto.Int32(2), MaxSampleAgeSeconds: proto.Int32(120),
+	})
 	got, err := client.Current(t.Context(), "staging")
 	if err != nil {
 		t.Fatal(err)
@@ -38,7 +43,7 @@ func TestCurrentKeepsOriginalScrapeTimeAndDropsUnusableSamples(t *testing.T) {
 
 func TestInvalidEndpoint(t *testing.T) {
 	for _, endpoint := range []string{"", "/prometheus", "file:///tmp", "https://user:pw@metrics", "http://metrics?namespace=foo"} {
-		if err := (Config{URL: endpoint, RequestTimeoutSeconds: 2, MaxSampleAgeSeconds: 120}).Validate(); err == nil {
+		if err := ValidateURL(endpoint); err == nil {
 			t.Errorf("accepted invalid endpoint %q", endpoint)
 		}
 	}

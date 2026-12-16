@@ -1,0 +1,225 @@
+// The Sandbox Controller settings file. The Environments database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.environments;
+
+import "agentplane/identity/auth/delegation.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/sandboxes/runtimeconfig/catalog.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.runner_gateway_caller"
+    message: "the runner Gateway caller needs exactly one of a bearer token file and the controller's service SVID"
+    expression: "has(this.runner_gateway_tls.client_uri) != has(this.runner_gateway_token_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.runner_gateway_svid"
+    message: "runner_gateway_tls.client_uri must be the Sandbox Controller's"
+    expression: "!has(this.runner_gateway_tls.client_uri) || this.runner_gateway_tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the Sandbox Controller's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+
+  // Absent with a bearer token file: plaintext.
+  agentplane.net.peertls.ClientTLS runner_gateway_tls = 1;
+  agentplane.net.peertls.Security runner_security = 2 [(buf.validate.field).required = true];
+  // Every-replica RPC settings; absent serves no EnvironmentService.
+  EnvironmentService environment_service = 3;
+  // Where the reconciler and EnvironmentService follow Identities through PolicyService.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 4 [(buf.validate.field).required = true];
+  // Whether Sandboxes claim the Identities they name, so PolicyService refuses to delete them.
+  IdentityClaims identity_claims = 5 [(buf.validate.field).required = true];
+  // Namespace where the Sandboxes, their templates, Pods and state PVCs live.
+  string namespace = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Where Prometheus metrics are served; absent means `:8080`.
+  string metrics_bind_address = 7 [(buf.validate.field).string.min_len = 1];
+  // Where /healthz and /readyz are served; absent means `:8081`.
+  string health_probe_bind_address = 8 [(buf.validate.field).string.min_len = 1];
+  // Where the controller quiesces a Sandbox's Runtime through the Environments proxy Service: one target, or a
+  // template such as `environments.{namespace}.svc:8082`.
+  string runner_gateway_target = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Projected token path; absent when the controller presents its service SVID.
+  string runner_gateway_token_file = 10 [(buf.validate.field).string.min_len = 1];
+  // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
+  RecordStore record_store = 11 [(buf.validate.field).required = true];
+}
+
+// Disabled makes no claim call and takes no limits; enabled takes both.
+message IdentityClaims {
+  option (buf.validate.message).cel = {
+    id: "identity_claims.limits"
+    message: "identity_claims: enabled needs positive request_timeout_s and sync_interval_s; disabled takes neither"
+    expression: "this.mode == 'enabled' ? (this.request_timeout_s > 0 && this.sync_interval_s > 0) : !(has(this.request_timeout_s) || has(this.sync_interval_s))"
+  };
+
+  string mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "enabled",
+        "disabled"
+      ]
+    }
+  ];
+  // Bounds each claim call and a whole claim sync.
+  int32 request_timeout_s = 2;
+  // Period of the claim sync that repairs drift.
+  int32 sync_interval_s = 3;
+}
+
+// The Environments database: the templates Sandboxes name, and every Sandbox record.
+message RecordStore {
+  // Bounds the database pool.
+  int32 database_max_connections = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+}
+
+message EnvironmentService {
+  option (buf.validate.message).cel = {
+    id: "environment_service.delegatable_methods"
+    message: "service_delegation methods must be delegatable EnvironmentService methods"
+    expression: "this.service_delegation.methods.all(method, method in ['/agentplane.environments.v1.EnvironmentService/ListEnvironments', '/agentplane.environments.v1.EnvironmentService/WatchEnvironments', '/agentplane.environments.v1.EnvironmentService/GetEnvironment', '/agentplane.environments.v1.EnvironmentService/WatchEnvironment', '/agentplane.environments.v1.EnvironmentService/ResumeEnvironment'])"
+  };
+
+  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  string policy_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  repeated string service_readers = 3 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string service_managers = 4 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string service_launchers = 5 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string service_operators = 6 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  // Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
+  repeated string wake_service_callers = 7 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  // Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.
+  repeated string wake_executors = 8 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
+  RuntimeProxy runtime_proxy = 10;
+  // Absent reports no resource measurements.
+  ResourceMetrics resource_metrics = 11;
+  agentplane.sandboxes.runtimeconfig.Catalog runtime_catalog = 12;
+  bool independent_volume_defaults = 13;
+  // Exact service SVIDs that may read and write templates through the template RPCs.
+  repeated string template_writers = 14 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+
+  // Retired; a file still carrying it gets the unknown-key warning.
+  reserved 15;
+  reserved resolve_workloads_via_policy_service;
+}
+
+// The optional Runtime proxy receiver. Only the four exact service allowlists confer authority.
+message RuntimeProxy {
+  option (buf.validate.message).cel = {
+    id: "runtime_proxy.file_credentials"
+    message: "Runtime proxy runner_security requires file-backed client credentials"
+    expression: "this.runner_security.mode != 'mtls' || !has(this.runner_security.tls.workload_api_socket)"
+  };
+
+  agentplane.net.peertls.Security runner_security = 1 [(buf.validate.field).required = true];
+  repeated string readers = 2 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string session_callers = 3 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string controller_callers = 4 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+  repeated string executor_callers = 5 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+    }
+  }];
+
+  // Retired; a file still carrying it gets the unknown-key warning.
+  reserved 6;
+  reserved audience;
+}
+
+// A Prometheus-compatible instant-query endpoint. URL rules live in Go.
+message ResourceMetrics {
+  string url = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  int32 request_timeout_seconds = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 30
+    }
+  ];
+  int32 max_sample_age_seconds = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 300
+    }
+  ];
+}

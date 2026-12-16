@@ -2,11 +2,14 @@ package serving
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
@@ -29,8 +32,9 @@ type runtimeProxy struct {
 }
 
 // newRuntimeProxy reads Sandboxes from rows and every other kind from its informers.
-func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, rows *recordstore.Store) (*runtimeProxy, error) {
-	if err := c.ValidateCredentials(); err != nil {
+func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme, identities auth.IdentityUIDReader, rows *recordstore.Store) (*runtimeProxy, error) {
+	security := peertls.SecurityFromConfig(settings.GetRunnerSecurity())
+	if err := validateRuntimeProxyCredentials(security); err != nil {
 		return nil, err
 	}
 	health := watchhealth.New()
@@ -54,9 +58,9 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 	// No bearer accounts or workload SVID resolver are installed on the proxy's methods.
 	// Only the four exact service allowlists confer authority; delegation stays absent.
 	server, err := runtimeproxy.New(runtimeproxy.Config{
-		Namespace: namespace, RunnerSecurity: c.RunnerSecurity,
-		RuntimeReaders: c.Readers, SessionServices: c.SessionCallers,
-		ControllerServices: c.ControllerCallers, ExecutorServices: c.ExecutorCallers,
+		Namespace: namespace, RunnerSecurity: security,
+		RuntimeReaders: settings.GetReaders(), SessionServices: settings.GetSessionCallers(),
+		ControllerServices: settings.GetControllerCallers(), ExecutorServices: settings.GetExecutorCallers(),
 	}, recordstore.Reader{Store: rows, Objects: inventory}, rows, health, identities)
 	if err != nil {
 		return nil, err
@@ -69,6 +73,24 @@ func newRuntimeProxy(c RuntimeProxyConfig, namespace string, apiConfig *rest.Con
 		return nil, err
 	}
 	return &runtimeProxy{server: server, cache: inventory, health: health, rows: rows}, nil
+}
+
+// validateRuntimeProxyCredentials requires the dedicated proxy identity for file-backed mTLS.
+func validateRuntimeProxyCredentials(security peertls.Security) error {
+	if err := security.Validate(); err != nil {
+		return fmt.Errorf("runner_security: %w", err)
+	}
+	if security.Mode != peertls.MutualTLS {
+		return nil
+	}
+	identity, err := security.TLS.LocalIdentity(x509.ExtKeyUsageClientAuth)
+	if err != nil {
+		return fmt.Errorf("runner_security client identity: %w", err)
+	}
+	if identity != peertls.RuntimeProxyURI {
+		return fmt.Errorf("runner_security client identity must be %q", peertls.RuntimeProxyURI)
+	}
+	return nil
 }
 
 func (p *runtimeProxy) run(ctx context.Context) error {

@@ -6,7 +6,6 @@ from typing import Any
 from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
-from agentplane.environments.settings import Settings as EnvironmentSettings
 from agentplane.history_service.settings import Settings as HistorySettings
 
 # Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
@@ -14,10 +13,12 @@ from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONT
 from agentplane.sampler.settings import Settings as SamplerSettings
 from agentplane.session_dispatcher.settings import Settings as SessionSettings
 
-# Aliased: this module's own `llm_ingress()`, `mcp_edge()` and `notifications()` readers take the modules' names.
+# Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `llm_ingress()`, `mcp_edge()` and
+# `notifications()` readers take the modules' names.
 from cluster.cdk8s.agentplane.llm_ingress import CONFIG_FILE_ENV as LLM_INGRESS_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.mcp_edge import CONFIG_FILE_ENV as MCP_EDGE_CONFIG_FILE_ENV
 from cluster.cdk8s.agentplane.notifications import CONFIG_FILE_ENV as NOTIFICATIONS_CONFIG_FILE_ENV
+from cluster.cdk8s.agentplane.sandbox_controller import CONFIG_FILE_ENV as ENVIRONMENTS_CONFIG_FILE_ENV
 from cluster.cdk8s.testing.manifests import mounted_config_text, mounted_config_yaml
 
 type Document = dict[str, Any]
@@ -40,7 +41,7 @@ def egress(docs: Sequence[Document]) -> Document:
 
 
 def environments(docs: Sequence[Document]) -> Document:
-    return mounted_config_yaml(docs, "environments", "environments", EnvironmentSettings.config_file_env)
+    return mounted_config_yaml(docs, "environments", "environments", ENVIRONMENTS_CONFIG_FILE_ENV)
 
 
 def history(docs: Sequence[Document]) -> Document:
