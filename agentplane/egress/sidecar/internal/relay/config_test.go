@@ -2,11 +2,14 @@ package relay
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -64,6 +67,64 @@ postgres_listen_address: 127.0.0.1:15432
 		route.GetTransport().GetMode() != platformRoutePlaintext || route.GetTransport().GetTokenFile() != "/var/run/control/token" ||
 		len(route.GetServicePrefixes()) != 1 || route.GetServicePrefixes()[0] != "/agentplane.test.Service/" {
 		t.Fatalf("platform route = %v", route)
+	}
+}
+
+// durationSettings is a valid file whose three timeouts are given as the caller's YAML lines.
+func durationSettings(t *testing.T, proxyTimeout, timeouts string) string {
+	t.Helper()
+	return configtest.WriteSettings(t, `
+proxy:
+  address: egress.example:9001
+  max_connect_refusal_body_bytes: 4096
+  transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}
+`+proxyTimeout+timeouts)
+}
+
+func TestLoadConfigReadsDurationOrLegacySeconds(t *testing.T) {
+	for _, tc := range []struct {
+		name, proxyTimeout, timeouts string
+	}{
+		{"legacy seconds", "  connect_handshake_timeout_seconds: 17\n", "read_header_timeout_seconds: 7\nidle_timeout_seconds: 42\n"},
+		{"Duration", "  connect_handshake_timeout: 17s\n", "read_header_timeout: \"7s\"\nidle_timeout: 42.0s\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, err := loadConfig(durationSettings(t, tc.proxyTimeout, tc.timeouts))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := validate(config); err != nil {
+				t.Fatal(err)
+			}
+			server := (&sidecar{config: config}).newProxyServer(nil)
+			if got := connectLimits(config.GetProxy()).HandshakeTimeout; got != 17*time.Second || server.ReadHeaderTimeout != 7*time.Second || server.IdleTimeout != 42*time.Second {
+				t.Fatalf("handshake %v, header %v, idle %v", got, server.ReadHeaderTimeout, server.IdleTimeout)
+			}
+		})
+	}
+}
+
+func TestValidateRejectsInvalidDurationSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, proxyTimeout, timeouts, rule string
+	}{
+		{"both forms", "  connect_handshake_timeout: 17s\n  connect_handshake_timeout_seconds: 17\n", "read_header_timeout: 7s\nidle_timeout: 42s\n", "proxy.connect_handshake_timeout_required"},
+		{"neither form", "  connect_handshake_timeout: 17s\n", "idle_timeout: 42s\n", "settings.read_header_timeout_required"},
+		{"zero", "  connect_handshake_timeout: 17s\n", "read_header_timeout: 7s\nidle_timeout: 0s\n", "duration.gt"},
+		{"negative", "  connect_handshake_timeout: -1s\n", "read_header_timeout: 7s\nidle_timeout: 42s\n", "duration.gt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, err := loadConfig(durationSettings(t, tc.proxyTimeout, tc.timeouts))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var invalid *protovalidate.ValidationError
+			if err := validate(config); !errors.As(err, &invalid) || !slices.ContainsFunc(invalid.Violations, func(v *protovalidate.Violation) bool {
+				return v.Proto.GetRuleId() == tc.rule
+			}) {
+				t.Fatalf("error %v, want rule %s", err, tc.rule)
+			}
+		})
 	}
 }
 

@@ -7,22 +7,38 @@ edition = "2023";
 package agentplane.egress.sidecar;
 
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig";
 
 message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.read_header_timeout_required"
+    message: "set exactly one of read_header_timeout and read_header_timeout_seconds"
+    expression: "has(this.read_header_timeout) != has(this.read_header_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.idle_timeout_required"
+    message: "set exactly one of idle_timeout and idle_timeout_seconds"
+    expression: "has(this.idle_timeout) != has(this.idle_timeout_seconds)"
+  };
+
   // The central egress proxy hop.
   Proxy proxy = 1 [(buf.validate.field).required = true];
-  // Time allowed to read each workload proxy request's headers.
+  // Deprecated: use read_header_timeout. CLEANUP(added 2026-12-16): remove after producers write read_header_timeout (contract PRs).
   int32 read_header_timeout_seconds = 2 [
-    (buf.validate.field).required = true,
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed to read each workload proxy request's headers.
+  google.protobuf.Duration read_header_timeout = 9 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use idle_timeout. CLEANUP(added 2026-12-16): remove after producers write idle_timeout (contract PRs).
+  int32 idle_timeout_seconds = 3 [
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
   // Time a workload proxy connection can stay idle between requests.
-  int32 idle_timeout_seconds = 3 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).int32.gt = 0
-  ];
+  google.protobuf.Duration idle_timeout = 10 [(buf.validate.field).duration.gt = {}];
   // Exact HTTP origin to service-owned SVID TLS through an opaque central CONNECT.
   map<string, WorkloadRoute> workload_routes = 4;
   // One local gRPC listener dispatching allowlisted service prefixes to isolated upstream connections and their own
@@ -39,6 +55,12 @@ message Settings {
 
 // Central proxy endpoint, hop authentication, and connection transport.
 message Proxy {
+  option (buf.validate.message).cel = {
+    id: "proxy.connect_handshake_timeout_required"
+    message: "set exactly one of connect_handshake_timeout and connect_handshake_timeout_seconds"
+    expression: "has(this.connect_handshake_timeout) != has(this.connect_handshake_timeout_seconds)"
+  };
+
   // Central proxy host:port.
   string address = 1 [
     (buf.validate.field).required = true,
@@ -46,12 +68,14 @@ message Proxy {
   ];
   // mTLS to the proxy, presenting the workload SVID.
   ProxyTransport transport = 2 [(buf.validate.field).required = true];
-  // Time allowed for the CONNECT exchange after dialing the proxy. For TLS routes, a value above 10 seconds also
-  // extends the overall setup budget.
+  // Deprecated: use connect_handshake_timeout. CLEANUP(added 2026-12-16): remove after producers write connect_handshake_timeout (contract PRs).
   int32 connect_handshake_timeout_seconds = 3 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
+  // Time allowed for the CONNECT exchange after dialing the proxy. For TLS routes, a value above 10 seconds also
+  // extends the overall setup budget.
+  google.protobuf.Duration connect_handshake_timeout = 5 [(buf.validate.field).duration.gt = {}];
   // Maximum central proxy CONNECT refusal body the sidecar will read and relay.
   int32 max_connect_refusal_body_bytes = 4 [
     (buf.validate.field).required = true,

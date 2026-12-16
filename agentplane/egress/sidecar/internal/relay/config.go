@@ -129,7 +129,7 @@ func proxySVID(proxy *sidecarconfig.Proxy) peertls.Config {
 
 func connectLimits(proxy *sidecarconfig.Proxy) httpconnect.Limits {
 	return httpconnect.Limits{
-		HandshakeTimeout:    time.Duration(proxy.GetConnectHandshakeTimeoutSeconds()) * time.Second,
+		HandshakeTimeout:    protosettings.Duration(proxy.GetConnectHandshakeTimeout(), proxy.GetConnectHandshakeTimeoutSeconds(), time.Second),
 		MaxRefusalBodyBytes: int64(proxy.GetMaxConnectRefusalBodyBytes()),
 	}
 }
