@@ -1551,6 +1551,7 @@ lean_library(
         ":corejs_runtime",
         ":corejs_runtime_ecmascript_regexp_anchored",
         ":corejs_runtime_ecmascript_regexp_capture",
+        ":corejs_runtime_ecmascript_regexp_match",
     ],
 )
 
