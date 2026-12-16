@@ -3197,6 +3197,13 @@ lean_library(
 )
 
 executable_test(
+    name = "operations_machine_projection_test",
+    src = "Operations/MachineProjectionTest.lean",
+    module_system = True,
+    deps = [":operations_startup_transfer"],
+)
+
+executable_test(
     name = "operations_effect_bridge_test",
     src = "Operations/EffectBridgeTest.lean",
     module_system = True,
