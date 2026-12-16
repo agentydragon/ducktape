@@ -34,15 +34,17 @@ structure Write (u : LinkedUnit) where
     CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
 
+private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+    ∀ obj, v ≠ .obj obj := by
+  cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst v <;> simp
+
 private def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     if lexical : kind ≠ .var then
       match lit : e.literalValue?, dest : env.vars.lookup x with
       | some v, some a =>
-        have primitive : ∀ obj, v ≠ .obj obj := by
-          cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-            subst v <;> simp
-        return ⟨a, v, primitive, by
+        return ⟨a, v, literalPrimitive lit, by
           intro w n s
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
           cases kind with
@@ -118,9 +120,8 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simp only [initVar, destLookup]
     rfl
 
-/-- Both aliases and constant calls depend on one live binding. A call also
-depends on the closure in the reached heap. An independent literal write
-changes neither fact. -/
+/-- Aliases, constant calls and literal assignments to a hoisted var depend on
+one live binding. A call also depends on the closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   source : Addr
@@ -174,6 +175,34 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
         | none => none
       | _ => none
     else none
+  | (id, .decl .var x e, env) => do
+    match lit : e.literalValue?, dest : env.vars.lookup x with
+    | some v, some a =>
+      -- writeVar inspects the destination binding, so include it in the reads.
+      match live : s.cellAt a with
+      | some ⟨some old, true⟩ =>
+        return ⟨a, a, v, fun obj h => (literalPrimitive lit obj h).elim, by
+          intro t same _
+          let localState := { t with region := id + 1 }
+          have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
+          have write : writeVar env x v localState = .ok () (localState.assign a v) := by
+            simp only [writeVar, dest, M.bind_apply, getState, active]
+            rfl
+          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
+          change inRegion id ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
+            Machine.run true (n+5) >>= Ret.flow?) t = _
+          have next : ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) : M w Next)
+              localState =
+              .ok (.ret (.flow .normal), []) (localState.assign a v) := by
+            change (guarded (do writeVar env x v; give (.flow .normal)) >>= fun next =>
+              pure (Next.over [] next)) localState = _
+            simp only [M.bind_apply, guarded, attempt, write]
+            rfl
+          simp only [CoreJS.inRegion, M.bind_apply, modifyState]
+          rw [next]
+          rfl⟩
+      | _ => none
+    | _, _ => none
   | _ => none
 
 /-- A reached initializer may read the listed live bindings and inspect

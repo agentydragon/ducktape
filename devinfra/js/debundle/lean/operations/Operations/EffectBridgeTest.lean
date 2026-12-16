@@ -12,7 +12,28 @@ private def require (ok : Bool) (why : String) : IO Unit :=
 private def row (x : String) (reads : List String := []) : UnitSummary :=
   { src := "", defs := [x], eager := reads }
 
+private def checkVarLiteral : IO Unit := do
+  let p := Program.single [.decl .const "a" (.num 1), .decl .var "b" (.num 2)]
+  let .ok linked s := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "var link"
+  let [a, b] := unitsOf linked | throw <| IO.userError "var schedule"
+  let some dest := b.env.vars.lookup "b" | throw <| IO.userError "var destination"
+  let some effect := MachineExchange.effect? 40 s b | throw <| IO.userError "var literal effect"
+  require (effect.reads == [dest]) "var assignment depends on its binding"
+  require (MachineExchange.checkSchedule? [a, b] [b, a] 40 s).isSome "direct var exchange"
+  require (MachineExchange.checkStatic? [a, b] [b, a]).isNone "var requires a reached binding"
+  require (MachineExchange.checkFootprintSchedule? [row "a", row "b"] [a, b] [b, a] 40 s).isNone
+    "explicit summaries cannot omit the binding read"
+  let depends : LinkedUnit := (a.id, .decl .const "a" (.var "b"), a.env)
+  require (MachineExchange.checkSchedule? [depends, b] [b, depends] 40 s).isNone
+    "moving b changes a from undefined to 2"
+  let invalid : LinkedUnit := (b.id, .decl .var "a" (.num 2), a.env)
+  require (MachineExchange.effect? 40 s invalid).isNone "uninitialized destination"
+  let .ok () reached := Machine.runUnits true 48 [a] s | throw <| IO.userError "const prefix"
+  require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
+
 def main : IO Unit := do
+  checkVarLiteral
   let p := Program.single [
     .decl .const "source" (.obj []),
     .decl .const "left" (.var "source"),

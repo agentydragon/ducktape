@@ -23,7 +23,7 @@ function source(writes, reverse = false) {
     export function mark(value) { live = value; return value; }`;
 }
 
-function aliasSource(kind) {
+function aliasSource(kind, spareKind = "const") {
   return `
     export async function start() {
       const delta = await Promise.resolve(2);
@@ -31,7 +31,7 @@ function aliasSource(kind) {
     }
     export const result = start();
     export ${kind} seed = 32;
-    export const spare = 5;
+    export ${spareKind} spare = 5;
     export const alias = seed;`;
 }
 
@@ -90,32 +90,65 @@ for (const writes of [false, true]) {
   });
 }
 
-test("exchange an initialized alias after suspension", async () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-alias-"));
-  const entry = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operations.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, aliasSource("var"));
-  writeFileSync(
-    operations,
-    JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2, 4], importOrder: [] }])
-  );
-  const original = await import(pathToFileURL(entry));
-  assert.equal(original.alias, 32);
-  assert.equal(await original.result, 34);
-  execFileSync(process.env.MACHINE_EXCHANGE, [entry, "alias"]);
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
-    encoding: "utf8",
+for (const dependent of [false, true]) {
+  test(dependent ? "refuse moving var before its reader" : "exchange a var literal with a constant", async () => {
+    const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-var-"));
+    const entry = path.join(root, "entry.mjs");
+    const operations = path.join(root, "operations.json");
+    const out = path.join(root, "out");
+    writeFileSync(entry, `const a = ${dependent ? "b" : "1"}; var b = 2; export { a, b };`);
+    writeFileSync(
+      operations,
+      JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [1], importOrder: [] }])
+    );
+    const original = await import(pathToFileURL(entry));
+    assert.equal(original.a, dependent ? undefined : 1);
+    assert.equal(original.b, 2);
+    const run = spawnSync(process.env.OPERATIONS, [entry, operations, out], { encoding: "utf8" });
+    assert.equal(run.status, dependent ? 1 : 0, run.stdout + run.stderr);
+    const verdict = JSON.parse(run.stdout);
+    if (dependent) {
+      assert.equal(verdict.status, "rejected");
+      assert.ok(verdict.refusal.scheduleFailure);
+      assert.equal(existsSync(out), false);
+    } else {
+      assert.equal(verdict.mode, "certified-startup");
+      assert.equal(verdict.guarantee, "all-outcomes");
+      const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
+      assert.equal(candidate.a, original.a);
+      assert.equal(candidate.b, original.b);
+    }
   });
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
-  const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
-  assert.equal(candidate.alias, 32);
-  assert.equal(await candidate.result, 34);
-});
+}
+
+for (const spareKind of ["const", "var"]) {
+  test(`exchange an initialized alias with a ${spareKind} literal after suspension`, async () => {
+    const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-alias-"));
+    const entry = path.join(root, "entry.mjs");
+    const operations = path.join(root, "operations.json");
+    const out = path.join(root, "out");
+    writeFileSync(entry, aliasSource("var", spareKind));
+    writeFileSync(
+      operations,
+      JSON.stringify([{ source: "entry.mjs", target: "values.mjs", units: [0, 1, 2, 4], importOrder: [] }])
+    );
+    const original = await import(pathToFileURL(entry));
+    assert.equal(original.alias, 32);
+    assert.equal(await original.result, 34);
+    execFileSync(process.env.MACHINE_EXCHANGE, [entry, "alias"]);
+    const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const verdict = JSON.parse(run.stdout);
+    assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+    assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "values.mjs"]);
+    const candidate = await import(pathToFileURL(path.join(out, "entry.mjs")));
+    assert.equal(candidate.alias, 32);
+    assert.equal(await candidate.result, 34);
+  });
+}
 
 test("compose an initialized alias exchange with an independent literal exchange", async () => {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "machine-exchange-mixed-"));
