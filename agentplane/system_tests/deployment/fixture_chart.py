@@ -719,7 +719,7 @@ def add_backend_services(
         orchestration_callers=orchestration_caller,
         delegation_actor=actions_actor if actions.session_dispatcher_delegation_enabled(env) else None,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
-        sessions_image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+        sessions_image="git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
         registry_secret_name=None,
         placement=None,
         container_env=database_env,

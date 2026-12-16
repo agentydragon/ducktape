@@ -49,7 +49,7 @@ from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cert_manager import cluster_ca
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -260,7 +260,7 @@ def environment_chart(
             else None
         ),
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
+        registry_secret_name=pull_credentials.SECRET_NAME,
     ).add_platform_resources()
     mcp_edge.McpEdge(
         chart, "mcp-edge", env, database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace)

@@ -170,11 +170,6 @@ jobs:
           echo "$FORGEJO_IMAGES_PASSWORD" | skopeo login git.allegedly.works \
             -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
 
-      - uses: ./.github/actions/gitlab-registry-login
-        with:
-          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
-
       - name: Push ${{ matrix.image }}
         id: push
         env:
@@ -186,9 +181,8 @@ jobs:
           echo "repository=$repository" >> "$GITHUB_OUTPUT"
           echo "name=${repository##*/}" >> "$GITHUB_OUTPUT"
 
-      # Mirrors images still published to Forgejo. Skipped when `latest` already held the image;
-      # copy-images-to-gitlab.yml backfills those.
-      - if: steps.push.outputs.tag != '' && startsWith(steps.push.outputs.repository, 'git.allegedly.works/')
+      # Skipped when `latest` already held the image; copy-images-to-gitlab.yml backfills those.
+      - if: steps.push.outputs.tag != ''
         uses: ./.github/actions/push-to-gitlab
         with:
           source: ${{ steps.push.outputs.repository }}:${{ steps.push.outputs.tag }}

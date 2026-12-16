@@ -101,7 +101,7 @@ spec:
               value: parentbased_always_on
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE
               value: /etc/agentplane-sessions/settings/settings.yaml
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset
+          image: git.allegedly.works/ducktape-ci/agentplane-sessions:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             exec:
@@ -180,7 +180,7 @@ spec:
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
-        - name: ducktape-images-gitlab
+        - name: forgejo-images-creds
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       restartPolicy: Always

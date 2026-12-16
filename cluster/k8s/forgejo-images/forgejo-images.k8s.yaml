@@ -68,6 +68,11 @@ spec:
   resourceFilter: req.action == 'created' && req.package.type == 'container'
   resources:
     - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'agentplane-action-service'
+      kind: ImageRepository
+      name: agentplane-action-service
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'agentplane-environment-firecracker'
       kind: ImageRepository
       name: agentplane-environment-firecracker
@@ -78,9 +83,19 @@ spec:
       name: agentplane-environment-vm
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'agentplane-sandbox'
+      kind: ImageRepository
+      name: agentplane-sandbox
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'agentplane-sandbox-build'
       kind: ImageRepository
       name: agentplane-sandbox-build
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      filter: req.package.name == 'agentplane-sessions'
+      kind: ImageRepository
+      name: agentplane-sessions
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       filter: req.package.name == 'basalt'

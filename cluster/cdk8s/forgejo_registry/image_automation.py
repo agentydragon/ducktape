@@ -33,9 +33,12 @@ REGISTRY = "git.allegedly.works/ducktape-ci"
 # across every directory that pins the image -- not a rename here.
 IMAGES = (
     # keep-sorted start
+    "agentplane-action-service",
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
+    "agentplane-sandbox",
     "agentplane-sandbox-build",
+    "agentplane-sessions",
     "basalt",
     "cpap-gateway",
     "environment-tools",
@@ -54,7 +57,6 @@ GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
 GITLAB_PULL_SECRET = "ducktape-images-gitlab"
 GITLAB_IMAGES = (
     # keep-sorted start
-    "agentplane-action-service",
     "agentplane-app",
     "agentplane-central-sampler",
     "agentplane-egress-proxy",
@@ -68,8 +70,6 @@ GITLAB_IMAGES = (
     "agentplane-notification-service",
     "agentplane-policy-controller",
     "agentplane-runner-disk",
-    "agentplane-sandbox",
-    "agentplane-sessions",
     "ai-session-archive-importer",
     "ai-session-archive-web",
     "aiquota-api",

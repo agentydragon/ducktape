@@ -65,7 +65,7 @@
       "smoke": null
     },
     "agentplane-sandbox-image": {
-      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox",
+      "repository": "git.allegedly.works/ducktape-ci/agentplane-sandbox",
       "paths": [
         "agentplane/cli/package.nix",
         "agentplane/env/images/sandbox.nix",

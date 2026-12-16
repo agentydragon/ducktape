@@ -12260,7 +12260,7 @@ spec:
               value: parentbased_always_on
             - name: AGENTPLANE_ACTIONS_CONFIG_FILE
               value: /etc/agentplane-actions/settings.yaml
-          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset
+          image: git.allegedly.works/ducktape-ci/agentplane-action-service:unset
           imagePullPolicy: Always
           livenessProbe:
             exec:
@@ -12355,7 +12355,7 @@ spec:
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
-        - name: ducktape-images-gitlab
+        - name: forgejo-images-creds
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       restartPolicy: Always
@@ -16227,7 +16227,7 @@ template:
             value: http://127.0.0.1:3130
           - name: TZ
             value: America/Los_Angeles
-        image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox:unset
+        image: git.allegedly.works/ducktape-ci/agentplane-sandbox:unset
         name: sandbox
         resources:
           limits:

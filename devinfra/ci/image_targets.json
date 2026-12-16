@@ -197,7 +197,7 @@
     "agentplane-action-service": {
       "target": "//agentplane/action_service:service_image",
       "test": "//agentplane/action_service/...",
-      "registries": ["gitlab"]
+      "registries": ["forgejo", "gitlab"]
     },
     "agentplane-central-sampler": {
       "target": "//agentplane/sampler/cmd:service_image",
@@ -252,7 +252,7 @@
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
       "test": "//agentplane/session_dispatcher/...",
-      "registries": ["gitlab"]
+      "registries": ["forgejo", "gitlab"]
     },
     "agentplane-runner-disk": {
       "target": "//agentplane/env/images:disk_image",
