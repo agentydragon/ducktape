@@ -10,16 +10,16 @@ const config = path.join(import.meta.dirname, "fixtures/resolved/config.yaml");
 const modules = path.join(import.meta.dirname, "fixtures/resolved/modules");
 const tmp = process.env.TEST_TMPDIR;
 
-function run(name, { entry = source, flags = [], selectorFlags = [] } = {}) {
+function run(name, { entry = source, spec = config, owners = modules, flags = [], selectorFlags = [] } = {}) {
   const out = path.join(tmp, name);
   const result = spawnSync(
     process.env.OPERATIONS,
     [
       ...flags,
       "--spec-config",
-      config,
+      spec,
       "--modules-root",
-      modules,
+      owners,
       "--chunk",
       "main=main.js",
       ...selectorFlags,
@@ -87,6 +87,71 @@ async function load(dir, file) {
   writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n');
   return import(pathToFileURL(path.join(dir, file)));
 }
+
+test("enter the catchall first so registration captures its later live binding", async () => {
+  const root = path.join(tmp, "lazy-facade");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    entry,
+    `const register = get => get;
+     export const read = register(() => late);
+     const tag = typeof Error;
+     const make = message => new Error(message);
+     let late = tag === "function" ? make : null;
+     export const ready = read() === make;
+     export function replace(next) { late = next; }`
+  );
+  writeFileSync(
+    path.join(owners, "main/reg.yaml"),
+    `imports: [{module: body}]
+members:
+  - selector: {binding: {name: register, kind: variable_declarator}}
+  - selector: {binding: {name: read, kind: variable_declarator}}
+`
+  );
+  writeFileSync(
+    path.join(owners, "main/mid.yaml"),
+    `members:
+  - selector: {binding: {name: tag, kind: variable_declarator}}
+  - selector: {binding: {name: make, kind: variable_declarator}}
+`
+  );
+  writeFileSync(path.join(owners, "main/body.yaml"), "imports: [{module: reg}, {module: mid}]\n");
+  function split(name, first, second) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: body}}
+import_order: {main: [reg, mid, body]}
+chunk_imports:
+  main: [{module: ${first}}, {module: ${second}}, {module: mid}]
+`
+    );
+    return run(name, { entry, spec, owners, flags: ["--host-promise", "ecmascript"] });
+  }
+
+  const good = split("body-first", "body", "reg");
+  certified(good);
+  for (const dir of [root, good.out]) {
+    const api = await load(dir, "main.js");
+    assert.deepEqual(Object.keys(api), ["read", "ready", "replace"]);
+    assert.equal(api.ready, true);
+    assert.equal(api.read()("ok").message, "ok");
+    api.replace(42);
+    assert.equal(api.read(), 42);
+  }
+
+  // Entering through reg would call read in body before registration runs.
+  const bad = split("reg-first", "reg", "body");
+  assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+  assert.match(bad.verdict.reason, /cannot exchange units 1 and 2/);
+  assert.equal(existsSync(bad.out), false);
+});
 
 test("an import priority cannot silently lose a selector before resolution", async () => {
   const root = path.join(tmp, "requested-pair");
