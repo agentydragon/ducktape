@@ -159,6 +159,13 @@ theorem run_eq_of_ordered_links {source candidate : Program} {w : World} (fuel :
   rw [run_after_link fuel sourceLink, run_after_link fuel candidateLink, ready, ←
     runUnits_capture fuel (unitsOf sourceLink.linked), schedule, runUnits_capture]
 
+theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
+    (h : ScheduleEquivalent level worlds a b) (sub : ∀ w, worlds' w → worlds w) :
+    ScheduleEquivalent level worlds' a b := by
+  cases level with
+  | allOutcomes => exact fun w hw => h w (sub w hw)
+  | normalCompletion => exact fun w hw => h w (sub w hw)
+
 end CoreJS.LinkedBehavior
 
 end

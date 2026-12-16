@@ -28,6 +28,27 @@ module_inputs_test(
 )
 
 module_excludes_inputs_test(
-    name = "host_promise_excludes_eval_test",
+    name = "host_promise_excludes_throw_relations_test",
+    excluded = [
+        "LinkedBehavior.olean",
+        "ThrowEquivalent.olean",
+    ],
     target_under_test = "//devinfra/js/debundle/lean:corejs_host_promise",
+)
+
+lean_library(
+    name = "host_engine_error",
+    testonly = True,
+    srcs = ["HostEngineError.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_object_model"],
+)
+
+module_excludes_inputs_test(
+    name = "host_engine_error_excludes_eval_test",
+    excluded = [
+        "Eval.olean",
+        "ThrowEquivalent.olean",
+    ],
+    target_under_test = ":host_engine_error",
 )
