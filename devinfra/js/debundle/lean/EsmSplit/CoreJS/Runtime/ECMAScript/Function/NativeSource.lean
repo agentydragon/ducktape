@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.HostPremises
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Intrinsics
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Host.Interaction
 
 @[expose] public section
@@ -103,7 +104,7 @@ separately checks the current data property on that prototype. -/
 def withToStringCall (base : World) : World :=
   { base with
     hostRef := fun ref s =>
-      if ref = .property Object.prototypeToStringHandle "call" then some (.identity IntrinsicName.functionCall, s)
+      if ref = HostPremises.objectToStringCall.1 then some (HostPremises.objectToStringCall.2, s)
       else base.hostRef ref s }
 
 /-- Even after resolving ambient promises, any new answer has exactly
@@ -121,9 +122,10 @@ theorem withToStringCall_changed {base : World} {facts : HostPremises} {ref : Ho
     simp only [HostPremises.specialize, found]
     rfl
   | none =>
-    by_cases hit : ref = .property Object.prototypeToStringHandle "call"
+    by_cases hit : ref = HostPremises.objectToStringCall.1
     · subst ref
-      simp [HostPremises.specialize, found, withToStringCall]
+      simp only [HostPremises.specialize, found, withToStringCall, ↓reduceIte]
+      exact ⟨rfl, rfl⟩
     · exact False.elim (changed (by simp [HostPremises.specialize, found, withToStringCall, hit]))
 
 theorem recognizes_iff (observed : Receiver) (msg : Told) :

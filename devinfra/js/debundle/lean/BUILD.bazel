@@ -1829,7 +1829,10 @@ lean_library(
 lean_proof_test(
     name = "corejs_inherited_call_axioms_test",
     modules = ["EsmSplit.CoreJS.InheritedCall"],
-    required_theorems = ["CoreJS.getProp_toString_call_iff"],
+    required_theorems = [
+        "CoreJS.getProp_toString_call_iff",
+        "CoreJS.readInheritedHostMethod_iff",
+    ],
     deps = [":corejs_inherited_call"],
 )
 
@@ -3872,6 +3875,7 @@ lean_library(
         ":corejs_host_premises",
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_host",
     ],
 )
@@ -4146,6 +4150,7 @@ lean_library(
         ":corejs_runtime_ecmascript_collections",
         ":corejs_runtime_ecmascript_function_prototypes",
         ":corejs_runtime_ecmascript_object_prototype",
+        ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_ecmascript_symbol",
         ":corejs_runtime_ecmascript_typed_array_prototypes",
         ":corejs_runtime_host",
