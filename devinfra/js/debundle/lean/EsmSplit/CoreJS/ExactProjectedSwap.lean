@@ -1164,6 +1164,13 @@ private def settles? (ready : State World.probe) (u : LinkedUnit) : Option (PLif
         else none
     | _ => none
 
+/-- Give a caller with a concrete successful prefix the bounded outcomes
+of an initializer, without exposing the checker's reachability invariant. -/
+def settlesAfter? (ready : State World.probe) (u : LinkedUnit) :
+    Option (PLift (∀ w n d pre (s : State w), runUnits n pre (linkState w d ready) = .ok () s →
+      (∃ f t, unitStep n u s = .ok f t) ∨ unitStep n u s = .fuel)) :=
+  (settles? ready u).map fun ⟨h⟩ => ⟨fun w n d pre s run => h w n s ⟨d, pre, run⟩⟩
+
 /-- Two local units that each settle after every linked prefix are independent
 (`IndepSwap.Indep`), so they exchange in every outcome. -/
 private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
@@ -1445,30 +1452,41 @@ def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUni
     current := (current.set! index b).set! (index + 1) a
   return (script.length, failures)
 
+/-- Each step and the full schedule use the same class of admitted worlds. -/
+abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=
+  ∀ w, P w → ∀ display n, runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready)
+
+abbrev RuleFor (P : World → Prop) :=
+  (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
+    Option (PLift (RunsFor P ready (pre ++ [a, b]) (pre ++ [b, a])))
+
+def liftRule (P : World → Prop) (rule : ExchangeRule) : RuleFor P :=
+  fun ready pre a b => (rule ready pre a b).map fun ⟨step⟩ => ⟨fun w _ => step w⟩
+
 /-- Prove each step in its current prefix. Its untouched suffix receives the
 same bounded result, even if the prefix throws or exhausts fuel. -/
-private def replay (extra : ExchangeRule) (ready : State World.probe) (units : List LinkedUnit) :
+private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (units : List LinkedUnit) :
     List Nat →
-    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (EqualRuns ready units out))
-  | [] => .ok ⟨units, 0, ⟨fun _ _ _ => rfl⟩⟩
+    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (RunsFor P ready units out))
+  | [] => .ok ⟨units, 0, ⟨fun _ _ _ _ => rfl⟩⟩
   | index :: rest => do
     match groupedVarCallExchange? ready units (index :: rest) with
     | some grouped => do
       let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready grouped.out grouped.remaining
       return ⟨out, steps + 1, ⟨by
-        intro w display n
-        exact (grouped.runs w display n).trans (more w display n)⟩⟩
+        intro w hw display n
+        exact (grouped.runs w display n).trans (more w hw display n)⟩⟩
     | none => do
       match restEq : units.drop index with
       | a :: b :: tail =>
         let pre := units.take index
-        match extra ready pre a b <|> checkExchange ready pre a b with
+        match extra ready pre a b <|> liftRule P checkExchange ready pre a b with
         | some ⟨step⟩ => do
           let next := pre ++ b :: a :: tail
           let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready next rest
           return ⟨out, steps + 1, ⟨by
-            intro w display n
-            refine Eq.trans ?_ (more w display n)
+            intro w hw display n
+            refine Eq.trans ?_ (more w hw display n)
             have h := List.take_append_drop index units
             -- Expose the common suffix so the checked prefix equality rewrites the bind.
             rw [restEq] at h
@@ -1476,7 +1494,7 @@ private def replay (extra : ExchangeRule) (ready : State World.probe) (units : L
             have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
             rw [split, moved]
             rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-            simp only [M.bind_apply, step w display n]⟩⟩
+            simp only [M.bind_apply, step w hw display n]⟩⟩
         | none =>
           throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
                   units := [a.id, b.id] }
@@ -1489,14 +1507,19 @@ decreasing_by
 /-- Check the complete requested schedule and its final lexical captures.
 The step count distinguishes a grouped proof from singleton fallback.
 Projected expressions are discarded after each proof. -/
-def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit) :
-    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
+def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (RunsFor P ready before after)) := do
   let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
   let ⟨out, steps, ⟨runs⟩⟩ ← replay extra ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
-  return (steps, ⟨fun w display n => (runs w display n).trans (congrFun (runUnits_same n same) _)⟩)
+  return (steps, ⟨fun w hw display n => (runs w hw display n).trans (congrFun (runUnits_same n same) _)⟩)
+
+def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
+  let (count, ⟨runs⟩) ← checkScheduleFor (liftRule (fun _ => True) extra) ready before after
+  return (count, ⟨fun w => runs w trivial⟩)
 
 def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
     Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) :=

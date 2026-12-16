@@ -92,3 +92,51 @@ test("a throwing constructor can expose the reader before the write", async () =
     return true;
   });
 });
+
+const factory = "function build(s) { return new RegExp(s); } ";
+const invoke = "var aux = build('x');";
+
+test("a closed factory can cross independent initializers without invoking a stored reader", async () => {
+  for (const [value, expected] of [
+    ["/tag/", /tag/],
+    ["7", 7],
+    ["{tag: 1}", { tag: 1 }],
+  ]) {
+    const source = factory + reader + invoke + ` var item = ${value}; export {box, aux, item};`;
+    const { entry, operation, out } = stageMove(source, [3]);
+    certifyMove(entry, operation, out, nativeGlobals);
+    for (const file of [entry, path.join(out, "entry.mjs")]) {
+      const { box, aux, item } = await import(pathToFileURL(file));
+      assert.equal(box.read(), item);
+      assert.deepEqual(item, expected);
+      assert.equal(aux.source, "x");
+    }
+  }
+  refuseMove(factory + reader + invoke + marker, [3]);
+});
+
+test("factory arguments, side effects and changes to the callee can observe an early write", async () => {
+  for (const [source, index, observe] of [
+    [factory + reader + "var aux = build(box.read());" + marker, 3, ({ aux }) => assert.equal(aux.source, "(?:)")],
+    [
+      "function build(s) { box.seen = box.read(); return new RegExp(s); } " + reader + invoke + marker,
+      3,
+      ({ box }) => assert.equal(box.seen, undefined),
+    ],
+    [factory + reader + "build = () => box.read();" + invoke + marker, 4, ({ aux }) => assert.equal(aux, undefined)],
+  ]) {
+    const { entry, operation, out } = stageMove(source, [index]);
+    refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+    observe(await import(pathToFileURL(entry)));
+  }
+});
+
+test("a shadowed factory constructor can throw the reader before initialization", async () => {
+  const source = "function RegExp() { throw box; } " + factory + reader + invoke + marker;
+  const { entry, operation, out } = stageMove(source, [4]);
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  await assert.rejects(import(pathToFileURL(entry)), (box) => {
+    assert.equal(box.read(), undefined);
+    return true;
+  });
+});
