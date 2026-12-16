@@ -18,13 +18,13 @@ open LinkedBehavior
 
 variable {w : World}
 
-def body (p : Name) : Expr :=
+@[expose] def body (p : Name) : Expr :=
   .new (.prim (.globalRef "RegExp") []) [.var p]
 
-private def factory (label : DisplayName) (self : Bool) (p : Name) (site : Option (Nat × Nat)) : Func :=
+@[expose] def factory (label : DisplayName) (self : Bool) (p : Name) (site : Option (Nat × Nat)) : Func :=
   .mk label .normal self [p] [.ret (body p)] site
 
-private theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
+theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
     (site : Option (Nat × Nat)) (text : JSString)
     (noArgs : "arguments" ∉ freeStmts [.ret (body p)])
     (noTarget : newTargetName ∉ freeStmts [.ret (body p)]) :
@@ -57,7 +57,7 @@ theorem body_eval {s : State w} {env : Env} {p : Name} {cell : Addr}
   rw [valid]
   rfl
 
-private def allocate (text : JSString) (data : RegExpData) : M w Val := do
+@[expose] def allocate (text : JSString) (data : RegExpData) : M w Val := do
   let _ ← newCell { value := some (.str text), mutable := true }
   let a ← alloc (regexpObject data)
   pure (.obj a)

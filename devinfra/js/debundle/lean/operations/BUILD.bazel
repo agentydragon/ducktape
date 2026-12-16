@@ -3177,12 +3177,48 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_construction",
+    testonly = False,
+    srcs = ["Operations/MachineConstruction.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_reduction",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_construction_axioms_test",
+    modules = ["Operations.MachineConstruction"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineConstruction.direct",
+        "EsmSplit.Approaches.Operations.MachineConstruction.callDecl",
+        "EsmSplit.Approaches.Operations.MachineConstruction.reduce?",
+    ],
+    deps = [":operations_machine_construction"],
+)
+
+executable_test(
+    name = "machine_construction_test",
+    src = "Operations/MachineConstructionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_construction",
         ":operations_machine_local_call",
         ":operations_machine_projection",
         ":operations_machine_reduction",
