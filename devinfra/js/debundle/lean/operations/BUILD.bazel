@@ -2660,9 +2660,10 @@ lean_library(
     srcs = ["Operations/SharedPrefix.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_constant_call_swap",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":operations_ordered_machine",
+        "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_reachability",
     ],
 )
 
@@ -2671,7 +2672,7 @@ lean_proof_test(
     modules = ["Operations.SharedPrefix"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
-        "EsmSplit.Approaches.Operations.SharedPrefix.direct",
+        "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.check?",
     ],
     deps = [":operations_shared_prefix"],
@@ -2691,6 +2692,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
+)
+
+executable_test(
+    name = "operations_shared_prefix_test",
+    src = "Operations/SharedPrefixTest.lean",
+    module_system = True,
+    deps = [":operations_suspend_exchange"],
 )
 
 lean_proof_test(
