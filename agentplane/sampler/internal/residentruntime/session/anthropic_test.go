@@ -255,9 +255,9 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 		invalidStart,
 	)
 	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
-		t.Fatalf("invalid block start outcome=%+v err=%v; want known rejection", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("invalid block start outcome=%+v err=%v; want malformed output", response, err)
 	}
 
 	journal, err := store.Events(t.Context(), session.ID, 0, 4096)
