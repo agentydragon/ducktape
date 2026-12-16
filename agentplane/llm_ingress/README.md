@@ -28,9 +28,9 @@ object is:
 
 `attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
 `pod_name`, `pod_uid`, `identity`, `identity_uid` or `session_id`. Identity callers have no `namespace` or
-`service_account` claims; only a delegated central-sampler call has a `session_id`. A field the caller lacks is omitted, never sent empty. The default sends all six as `agentplane.*` JSON members in
+`service_account` claims; only a delegated central-sampler call has a `session_id`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
-four `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
+the `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom
 JSON field can be configured as:
 
@@ -174,7 +174,7 @@ its service certificate. The `agentplane-delegation-bin` envelope names the effe
 name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
 incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.
 
-Attribution contains that Identity and `agentplane.session_id` from the envelope. The ingress strips
+Attribution carries that Identity and, through the `session_id` source, the Session from the envelope. The ingress strips
 the envelope and all caller-provided attribution before forwarding. Duplicate, malformed, stale or
 absent delegation proof, unlisted actors, Action provenance and combined bearer credentials fail
 closed. `x-agentplane-session-id` is refused, including beside a valid envelope. Central Sessions do

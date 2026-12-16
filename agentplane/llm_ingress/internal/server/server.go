@@ -508,41 +508,6 @@ func verifiedRequestHeaders(
 		}
 		forwarded.Set("baggage", value)
 	}
-	if sessionID == "" {
-		return forwarded, nil
-	}
-	// CLEANUP(added 2026-12-16): Remove the rest of this function once staging's attribution lists the
-	//   `session_id` source for the JSON header and baggage keys it needs; those fields then produce
-	//   what the two hardcoded members below produce.
-	// This claim is supplied by an explicitly trusted sampler, not inferred from
-	// its service certificate. Workload attribution comes from the verified SVID.
-	members := map[string]string{}
-	if value := forwarded.Get("x-litellm-spend-logs-metadata"); value != "" {
-		if err := json.Unmarshal([]byte(value), &members); err != nil {
-			return nil, err
-		}
-	}
-	members["agentplane.session_id"] = sessionID
-	encoded, err := json.Marshal(members)
-	if err != nil {
-		return nil, err
-	}
-	forwarded.Set("x-litellm-spend-logs-metadata", string(encoded))
-	// LiteLLM creates its pre-call span before spend-log metadata promotion.
-	// Extend only the freshly verified baggage; caller baggage was stripped.
-	verifiedBaggage, err := baggage.Parse(forwarded.Get("baggage"))
-	if err != nil {
-		return nil, err
-	}
-	member, err := baggage.NewMemberRaw("litellm.metadata.spend_logs_metadata.agentplane.session_id", sessionID)
-	if err != nil {
-		return nil, err
-	}
-	verifiedBaggage, err = verifiedBaggage.SetMember(member)
-	if err != nil {
-		return nil, err
-	}
-	forwarded.Set("baggage", verifiedBaggage.String())
 	return forwarded, nil
 }
 

@@ -34,6 +34,7 @@ def default_attribution() -> config_pb2.Attribution:
                     config_pb2.Field(key="agentplane.pod_uid", source=VerifiedClaim.POD_UID),
                     config_pb2.Field(key="agentplane.identity", source=VerifiedClaim.IDENTITY),
                     config_pb2.Field(key="agentplane.identity_uid", source=VerifiedClaim.IDENTITY_UID),
+                    config_pb2.Field(key="agentplane.session_id", source=VerifiedClaim.SESSION_ID),
                 ],
             )
         ]

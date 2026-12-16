@@ -716,6 +716,7 @@ _SPEND_LOGS_FIELDS = {
     "agentplane.pod_uid": VerifiedClaim.POD_UID,
     "agentplane.identity": VerifiedClaim.IDENTITY,
     "agentplane.identity_uid": VerifiedClaim.IDENTITY_UID,
+    "agentplane.session_id": VerifiedClaim.SESSION_ID,
 }
 
 
@@ -959,6 +960,8 @@ def environment() -> Environment:
                     config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
                     for key, source in _SPEND_LOGS_FIELDS.items()
                 ],
+                # LiteLLM's Langfuse exporter reports this header as the trace's Session.
+                headers=[config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)],
             ),
         ),
         egress=EgressProps(
