@@ -1,7 +1,6 @@
 """Archiver settings from `LLM_ARCHIVE_*` environment variables.
 
-S3 credentials come from boto3's standard `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`, the
-repository passphrase from Borg's own `BORG_PASSPHRASE`.
+S3 credentials come from boto3's standard `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`.
 """
 
 from __future__ import annotations
@@ -19,7 +18,7 @@ class Settings(BaseSettings):
     bucket: str = Field(description="Source bucket.")
     prefix: str = Field(description="Key prefix whose children are `YYYY/MM/DD/` UTC day folders; ends in `/`.")
     label: str = Field(description="Archive name prefix: a day's archive is `<label>-YYYY-MM-DD`.")
-    repository: Path = Field(description="Initialized Borg repository.")
+    repository: Path = Field(description="Borg repository; created unencrypted if absent.")
     live_window_days: int = Field(ge=1, description="Days kept in the bucket; older archived days may be deleted.")
     delete_source: bool = Field(
         description="Delete verified, archived days older than the live window from the bucket."

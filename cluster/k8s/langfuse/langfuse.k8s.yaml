@@ -150,6 +150,12 @@ spec:
         - List
         - Tagging
       user: langfuse
+    - actions:
+        - Read
+        - Write
+        - List
+        - Tagging
+      user: langfuse-archive
   adoptExisting: true
   clusterRef:
     name: seaweedfs
@@ -483,3 +489,193 @@ spec:
           key: s3-secret-access-key
           name: langfuse-seaweedfs-credentials
       storageProvider: s3
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Identity
+metadata:
+  name: langfuse-archive
+  namespace: langfuse
+spec:
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: S3Credentials
+metadata:
+  name: langfuse-archive
+  namespace: langfuse
+spec:
+  identityRef:
+    name: langfuse-archive
+  reclaimPolicy: Retain
+  seaweedRef:
+    name: seaweedfs
+    namespace: seaweedfs
+  secretRef:
+    accessKeyField: AWS_ACCESS_KEY_ID
+    name: langfuse-archive-s3-credentials
+    secretKeyField: AWS_SECRET_ACCESS_KEY
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: forgejo-images-creds
+  namespace: langfuse
+spec:
+  dataFrom:
+    - extract:
+        key: forgejo-images-creds
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: kubernetes-forgejo-images-secret-store
+  target:
+    name: forgejo-images-creds
+    template:
+      mergePolicy: Merge
+      type: kubernetes.io/dockerconfigjson
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    description: Borg repository of archived Langfuse raw events, and Borg's cache.
+  name: langfuse-archive
+  namespace: langfuse
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 200Gi
+  storageClassName: piraeus-hdd-2
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    description: "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository. Suspended: runs only when triggered by hand."
+  labels:
+    app.kubernetes.io/name: langfuse-archive
+  name: langfuse-archive
+  namespace: langfuse
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 604800
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: langfuse-archive
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - env:
+                - name: LLM_ARCHIVE_S3_ENDPOINT_URL
+                  value: http://seaweedfs-s3.seaweedfs.svc:8333
+                - name: LLM_ARCHIVE_BUCKET
+                  value: langfuse
+                - name: LLM_ARCHIVE_PREFIX
+                  value: events/otel/langfuse-litellm-project/
+                - name: LLM_ARCHIVE_LABEL
+                  value: langfuse-otel
+                - name: LLM_ARCHIVE_REPOSITORY
+                  value: /var/lib/llm-archive/repository
+                - name: LLM_ARCHIVE_LIVE_WINDOW_DAYS
+                  value: "90"
+                - name: LLM_ARCHIVE_DELETE_SOURCE
+                  value: "false"
+                - name: BORG_BASE_DIR
+                  value: /var/lib/llm-archive/borg-home
+                - name: TMPDIR
+                  value: /tmp
+                - name: AWS_ACCESS_KEY_ID
+                  valueFrom:
+                    secretKeyRef:
+                      key: AWS_ACCESS_KEY_ID
+                      name: langfuse-archive-s3-credentials
+                - name: AWS_SECRET_ACCESS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      key: AWS_SECRET_ACCESS_KEY
+                      name: langfuse-archive-s3-credentials
+              image: git.allegedly.works/ducktape-ci/llm-archive:unset
+              imagePullPolicy: IfNotPresent
+              name: archive
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: 4Gi
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: false
+              volumeMounts:
+                - mountPath: /var/lib/llm-archive
+                  name: data
+                - mountPath: /tmp
+                  name: tmp
+          imagePullSecrets:
+            - name: forgejo-images-creds
+          nodeSelector:
+            topology.kubernetes.io/zone: hil-ovh
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: langfuse-archive
+            - emptyDir:
+                sizeLimit: 2Gi
+              name: tmp
+  schedule: 0 2 * * *
+  successfulJobsHistoryLimit: 3
+  suspend: true
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-archive
+  namespace: langfuse
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/component: s3
+            app.kubernetes.io/name: seaweedfs
+            k8s:io.kubernetes.pod.namespace: seaweedfs
+      toPorts:
+        - ports:
+            - port: "8333"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse-archive
+      k8s:io.kubernetes.pod.namespace: langfuse
+  ingress: []

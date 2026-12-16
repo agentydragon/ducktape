@@ -1,8 +1,11 @@
-load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
     name = "settings",
     srcs = ["settings.py"],
+    # The deployment renders its env var names from `Settings`.
+    visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
         "@pypi//pydantic",
         "@pypi//pydantic_settings",
@@ -50,11 +53,11 @@ py_library(
     ],
 )
 
-py_binary(
-    name = "cli_bin",
+# Also declares `:cli_bin`, the launcher for local runs.
+py_oci_image(
+    name = "image",
     data = ["//third_party/borg"],
-    main_module = "llm_archive.cli",
-    deps = [":cli"],
+    module = "cli",
 )
 
 py_test(

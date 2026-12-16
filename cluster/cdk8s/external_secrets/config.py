@@ -138,6 +138,7 @@ def chart(app: App) -> Chart:
             "haku-gitlab-ci",
             "haku-mailbox",
             "home-assistant",
+            "langfuse",
             "litellm",
             "loki-read-proxy",
             "matrix",

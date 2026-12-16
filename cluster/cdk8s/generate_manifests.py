@@ -1517,14 +1517,6 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
     )
-    langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
-    langfuse.langfuse(
-        flux_chart,
-        write_directory(root, langfuse_artifact, langfuse.chart, siblings=["langfuse-secrets.sops.yaml"]),
-        cnpg_kustomization,
-        valkey_kustomization,
-        seaweedfs_operator_kustomization,
-    )
     talos_logs_artifact = artifact("vector-talos-logs", talos_logs.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -1603,6 +1595,22 @@ def generate_manifests(root: Path) -> None:
             "kubernetes-forgejo-images-secret-store) + Crossplane Workspace that "
             "provisions the Forgejo user."
         ),
+    )
+    langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
+    langfuse.langfuse(
+        flux_chart,
+        write_directory(
+            root,
+            langfuse_artifact,
+            langfuse.chart,
+            siblings=["langfuse-secrets.sops.yaml"],
+            components=["./image-pins"],
+        ),
+        cnpg_kustomization,
+        valkey_kustomization,
+        seaweedfs_operator_kustomization,
+        external_secrets_operator_kustomization,
+        forgejo_images_kustomization,
     )
     crossplane_litellm_provider_artifact = artifact(
         crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR

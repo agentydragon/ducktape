@@ -272,6 +272,11 @@
       "target": "//agentplane/firecracker:image",
       "test": "//agentplane/firecracker/...",
       "registries": ["forgejo"]
+    },
+    "llm-archive": {
+      "target": "//llm_archive:image",
+      "test": "//llm_archive/...",
+      "registries": ["forgejo"]
     }
   }
 }

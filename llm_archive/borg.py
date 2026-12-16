@@ -60,6 +60,16 @@ class BorgRepository:
             raise BorgError(arguments, result.returncode, result.stderr)
         return result.stdout
 
+    def create_if_missing(self) -> None:
+        """Create the repository, unencrypted, unless its directory exists. The parent must exist,
+        so an unmounted volume fails instead of silently receiving a fresh repository."""
+        if self._location.exists():
+            return
+        if not self._location.parent.is_dir():
+            raise FileNotFoundError(f"repository parent is not a directory: {self._location.parent=}")
+        # Unencrypted: the source bucket is plaintext, and a key would be one more thing to lose.
+        self._run("init", "--encryption", "none", str(self._location))
+
     def archive_names(self) -> set[str]:
         listing = _ArchiveList.model_validate_json(self._run("list", "--json", str(self._location)))
         return {archive.name for archive in listing.archives}

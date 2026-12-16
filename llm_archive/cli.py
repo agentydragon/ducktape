@@ -16,9 +16,11 @@ from llm_archive.settings import Settings
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings()
+    borg = BorgRepository(binary=find_pinned_borg_binary(), location=settings.repository)
+    borg.create_if_missing()
     run(
         store=ObjectStore(client=boto3.client("s3", endpoint_url=settings.s3_endpoint_url), bucket=settings.bucket),
-        borg=BorgRepository(binary=find_pinned_borg_binary(), location=settings.repository),
+        borg=borg,
         settings=settings,
         now=datetime.now(UTC),
     )
