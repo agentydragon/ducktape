@@ -9,6 +9,7 @@ import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig";
 
@@ -63,8 +64,8 @@ message Settings {
 message IdentityClaims {
   option (buf.validate.message).cel = {
     id: "identity_claims.limits"
-    message: "identity_claims: enabled needs positive request_timeout_s and sync_interval_s; disabled takes neither"
-    expression: "this.mode == 'enabled' ? (this.request_timeout_s > 0 && this.sync_interval_s > 0) : !(has(this.request_timeout_s) || has(this.sync_interval_s))"
+    message: "identity_claims: enabled needs one positive request_timeout(_s) and one positive sync_interval(_s); disabled takes none"
+    expression: "this.mode == 'enabled' ? (has(this.request_timeout) ? !has(this.request_timeout_s) : this.request_timeout_s > 0) && (has(this.sync_interval) ? !has(this.sync_interval_s) : this.sync_interval_s > 0) : !(has(this.request_timeout_s) || has(this.sync_interval_s) || has(this.request_timeout) || has(this.sync_interval))"
   };
 
   string mode = 1 [
@@ -76,10 +77,14 @@ message IdentityClaims {
       ]
     }
   ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
+  int32 request_timeout_s = 2 [deprecated = true];
+  // Deprecated: use sync_interval. CLEANUP(added 2026-12-16): remove after producers write sync_interval (contract PRs).
+  int32 sync_interval_s = 3 [deprecated = true];
   // Bounds each claim call and a whole claim sync.
-  int32 request_timeout_s = 2;
+  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
   // Period of the claim sync that repairs drift.
-  int32 sync_interval_s = 3;
+  google.protobuf.Duration sync_interval = 5 [(buf.validate.field).duration.gt = {}];
 }
 
 // The Environments database: the templates Sandboxes name, and every Sandbox record.
@@ -204,22 +209,43 @@ message RuntimeProxy {
 
 // A Prometheus-compatible instant-query endpoint. URL rules live in Go.
 message ResourceMetrics {
+  option (buf.validate.message).cel = {
+    id: "resource_metrics.request_timeout_required"
+    message: "set exactly one of request_timeout and request_timeout_seconds"
+    expression: "has(this.request_timeout) != has(this.request_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "resource_metrics.max_sample_age_required"
+    message: "set exactly one of max_sample_age and max_sample_age_seconds"
+    expression: "has(this.max_sample_age) != has(this.max_sample_age_seconds)"
+  };
+
   string url = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   int32 request_timeout_seconds = 2 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 30
     }
   ];
+  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 30}
+  }];
+  // Deprecated: use max_sample_age. CLEANUP(added 2026-12-16): remove after producers write max_sample_age (contract PRs).
   int32 max_sample_age_seconds = 3 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32 = {
       gte: 1
       lte: 300
     }
   ];
+  google.protobuf.Duration max_sample_age = 5 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 300}
+  }];
 }
