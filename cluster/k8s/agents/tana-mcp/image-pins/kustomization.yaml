@@ -6,4 +6,4 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-firebase-resigner
     newTag: devel-20261216025035-9e6bab8 # {"$imagepolicy": "flux-system:tana-firebase-resigner:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade
-    newTag: devel-20261216025119-9e6bab8 # {"$imagepolicy": "flux-system:mcp-oauth-facade:tag"}
+    newTag: devel-20261216063407-6ec10cc # {"$imagepolicy": "flux-system:mcp-oauth-facade:tag"}
