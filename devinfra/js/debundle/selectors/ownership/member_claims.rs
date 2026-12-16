@@ -157,9 +157,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
                         },
                     },
                 );
-                bail!(selector_outcome::SelectorFailure::Single(Box::new(
-                    duplicate
-                )));
+                bail!(selector_outcome::SelectorFailure(Box::new(duplicate)));
             }
             continue;
         }
@@ -183,9 +181,7 @@ pub fn project_member_claims(input: MemberClaimInput<'_>) -> Result<MemberClaimP
 
 fn record_frontend_outcome(outcome: &SelectorOutcome, fail_fast: bool) -> Result<()> {
     if fail_fast && outcome.severity() == Severity::Error {
-        bail!(selector_outcome::SelectorFailure::Single(Box::new(
-            outcome.clone()
-        )));
+        bail!(selector_outcome::SelectorFailure(Box::new(outcome.clone())));
     }
     Ok(())
 }

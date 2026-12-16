@@ -211,11 +211,11 @@ pub fn member_outcome(
 ) -> SelectorOutcome {
     SelectorOutcome {
         chunk: chunk.to_string(),
-        placement: Some(Placement {
+        placement: Placement {
             logical_module: logical_module.to_string(),
             entity: Some(Entity::Export(export_name.to_string())),
             selector_kind: selector.kind(),
-        }),
+        },
         target_binding: selector
             .source_match()
             .and_then(|selector| selector.target_binding.clone()),

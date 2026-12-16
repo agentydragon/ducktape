@@ -11,8 +11,6 @@ plans and evidence live here:
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
 - <plans/selector_language.md> — the remaining selector-language work.
-- <plans/automated_spec_workflows.md> — single-input selector authoring and
-  diagnostic workflows.
 
 Planning hygiene: keep active dispatch order here. When a plan's core work is
 complete, summarize only its remaining tail here instead of leaving the plan as
@@ -40,12 +38,11 @@ of safe reordering. A refusal alone does not imply a move is unsafe.
    `VisualPage.capture()` for PR review. See the [public corpus and current
    browser checks](excalidraw/README.md).
 
-### Automation product flows over the solver
+### Selector outcome diagnostics
 
-Design and milestones: <plans/automated_spec_workflows.md> — single-input
-selector synthesis, diagnostics and reviewed edits. Every candidate is scoped
-to one exact source/spec pair and held to the interactive budget in
-<docs/selector_resolution.md> § Interactive budget.
+Resolver outcomes for one exact source/spec pair (<SPEC.md> § Input and spec
+scope), held to the interactive budget in <docs/selector_resolution.md>
+§ Interactive budget.
 
 1. **Selector diagnostics.** Sharper first-mismatch reasons for `no_match`'s
    `nearest_unclaimed`: the first unmatched item of a multi-declaration range,
@@ -54,6 +51,9 @@ to one exact source/spec pair and held to the interactive budget in
    for multi-statement templates. Outcomes also do not yet record name-pin debt
    annotated with `note:`, or `alpha_all` readable names that are free
    references rather than local binders.
+   Truncated `ambiguous` results should still show useful differentiators;
+   `duplicate_claim` should distinguish binding-group collapse, cross-module
+   group support and genuine ownership conflicts.
 2. **Cross-module binding groups.** All captures listed under one
    `source_matches[]` entry's `bindings[]` list belong to the module containing
    that selector. Declarations present only in its `match:` context are not part
