@@ -1,0 +1,13 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "settingstest",
+    testonly = True,
+    srcs = ["settingstest.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/protosettings/settingstest",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["@build_buf_go_protovalidate//:protovalidate"],
+)
