@@ -1,0 +1,17 @@
+// Test messages for config_format's map rendering: maps at nested depth, inside repeated messages, and of a
+// well-known type that renders as a JSON value.
+edition = "2023";
+
+package cluster.cdk8s.config_format_fixture;
+
+import "google/protobuf/struct.proto";
+
+message Outer {
+  map<string, Inner> inners = 1;
+  map<string, google.protobuf.ListValue> lists = 2;
+  repeated Inner items = 3;
+}
+
+message Inner {
+  map<string, string> labels = 1;
+}
