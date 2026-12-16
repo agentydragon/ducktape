@@ -64,7 +64,7 @@ theorem spin_fuel (w : World) (d : Display) (n : Nat) :
   change runUnits n [u] (initialState w 1 d) = .fuel
   rw [runUnits_cons_apply]
   simp only [unitStep, u, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, runUnit,
-    inRegion, M.bind_apply, modifyState, step]
+    CoreJS.inRegion, M.bind_apply, modifyState, step]
 
 /-- Once some bound reaches a non-fuel result, any stop witness must describe it. -/
 theorem stops_iff {w : World} {d : Display} {p : Program} {r : Res w Unit}
