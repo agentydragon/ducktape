@@ -31,7 +31,6 @@ from cluster.cdk8s.flux_webhook import WEBHOOK_HOST
 from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation, pull_credentials
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.platform_sessions import remote as platform_sessions_remote
 from cluster.cdk8s.providers.flux.notification import ReceiverResource
 from cluster.cdk8s.secret_ref import SecretRef
 
@@ -121,11 +120,7 @@ def chart(app: App) -> Chart:
                         namespace=forgejo_image_automation.NAMESPACE,
                         filter=f"req.package.name == '{forgejo_image_automation.package_name(image)}'",
                     )
-                    for image in (
-                        *forgejo_image_automation.IMAGES,
-                        *forgejo_image_automation.MAIN_IMAGES,
-                        *platform_sessions_remote.PROVIDER_IMAGES,
-                    )
+                    for image in forgejo_image_automation.IMAGES
                 ),
                 ReceiverResource.image_update_automation(AUTOMATION_NAME, namespace=forgejo_image_automation.NAMESPACE),
             ],

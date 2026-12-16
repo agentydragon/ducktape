@@ -121,7 +121,6 @@ def chart(app: App) -> Chart:
         namespaces=[
             # keep-sorted start
             "agentplane-staging",
-            "attendant",
             "buildbuddy-executor",  # prebuilt KVM worker containerDisks
             "cpap-sync",
             "flux-system",

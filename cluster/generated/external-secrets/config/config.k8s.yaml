@@ -131,7 +131,6 @@ spec:
   conditions:
     - namespaces:
         - agentplane-staging
-        - attendant
         - buildbuddy-executor
         - cpap-sync
         - flux-system

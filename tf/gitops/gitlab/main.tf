@@ -636,6 +636,7 @@ locals {
     "agentplane-staging",
     "agents-infra",
     "airlock",
+    "attendant",
     "claude-session-sync",
     "cli-proxy-api",
     "cpap-sync",
@@ -664,6 +665,7 @@ locals {
     "ssh-mcp",
     "study-casino",
     "tana-mcp",
+    "thrive-scraper", # gaffer-private
   ])
 }
 

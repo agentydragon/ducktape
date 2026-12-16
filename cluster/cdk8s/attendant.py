@@ -16,6 +16,7 @@ from cdk8s_plus_34 import (
     PersistentVolumeClaim,
     PodSecurityContextProps,
     Probe,
+    Secret,
     Service,
     ServicePort,
     Volume,
@@ -26,7 +27,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from cluster.cdk8s import gateway, namespaces, node_scheduling, piraeus_storage, pod_policy
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -40,7 +41,6 @@ PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAME, vpa=namespaces.Vpa.RECOMMEND)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "pull-credentials", namespace=NAME)
     profile = PersistentVolumeClaim(
         chart,
         "profile",
@@ -69,7 +69,7 @@ def chart(app: App) -> Chart:
         metadata=metadata,
         replicas=1,
         strategy=DeploymentStrategy.recreate(),
-        docker_registry_auth=pull_credentials.forgejo_images_creds_secret_ref(chart, "pull-secret"),
+        docker_registry_auth=Secret.from_secret_name(chart, "pull-secret", image_automation.GITLAB_PULL_SECRET),
         security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000, fs_group=1000),
     )
     deployment.scheduling.attract(
@@ -82,7 +82,7 @@ def chart(app: App) -> Chart:
     health = Probe.from_http_get("/healthz", port=port)
     desktop = deployment.add_container(
         name=NAME,
-        image=f"{image_automation.REGISTRY}/{NAME}:unset",
+        image=f"{image_automation.GITLAB_REGISTRY}/{NAME}:unset",
         args=[
             "--state-dir",
             "/data/attendant",

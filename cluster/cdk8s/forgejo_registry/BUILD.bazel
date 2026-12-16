@@ -53,7 +53,6 @@ py_library(
         "//cluster/cdk8s:opentofu",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/platform_sessions:app",
         "//cluster/cdk8s/providers/flux:notification",
         "//cluster/cdk8s/providers/flux:receiver",
         "@pypi//cdk8s",
