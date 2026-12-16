@@ -250,6 +250,10 @@ func (s *Store) update(id string, change func(*Record)) error {
 	return nil
 }
 
+func (s *Store) FenceAdmission(id string) error {
+	return s.update(id, func(record *Record) { record.AdmissionFenced = true })
+}
+
 func (s *Store) UpdateNativeSessionID(id, native string) error {
 	return s.update(id, func(record *Record) { record.NativeSessionId = &native })
 }

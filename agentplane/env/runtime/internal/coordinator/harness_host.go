@@ -20,6 +20,13 @@ func (h *harnessHost) CreateSession(ctx context.Context, request *harnesshostpb.
 	return &harnesshostpb.CreateSessionResponse{Attached: attached}, err
 }
 
+func (h *harnessHost) FenceSession(ctx context.Context, request *harnesshostpb.FenceSessionRequest) (*harnesshostpb.FenceSessionResponse, error) {
+	if err := h.runtime.fenceSession(ctx, request); err != nil {
+		return nil, err
+	}
+	return &harnesshostpb.FenceSessionResponse{}, nil
+}
+
 func (h *harnessHost) SubmitInput(ctx context.Context, request *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
 	admission, err := h.runtime.submitInput(ctx, request.GetGuard(), request.GetSessionId(), request.GetCommandId(), request.GetText())
 	return &harnesshostpb.SubmitInputResponse{Admission: admission}, err

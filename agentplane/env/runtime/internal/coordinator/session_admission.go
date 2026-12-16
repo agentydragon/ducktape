@@ -89,7 +89,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		if err != nil {
 			return nil, rpcError(err)
 		}
-		if err := checkContinuation(request.GetGuard(), record); err != nil {
+		if err := checkDelivery(request.GetGuard(), record); err != nil {
 			return nil, err
 		}
 		if request.SetupScript != nil && !retained.MatchesSetupScript(record, request.GetSetupScript()) {
@@ -111,6 +111,9 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		}
 		return attached, nil
 	}
+	if guard := request.GetGuard(); guard != nil && (guard.PlacementGeneration != 1 || guard.EnvironmentUid != r.config.Launch.Sandbox.UID) {
+		return nil, status.Error(codes.FailedPrecondition, "only initial placement can reserve a new Session")
+	}
 	if request.GetGuard().GetContinuation() != nil {
 		return nil, status.Error(codes.FailedPrecondition, "original Session record unavailable")
 	}
@@ -126,6 +129,7 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 		return nil, rpcError(err)
 	}
 	record.ExecutionIdentity = proto.CloneOf(request.GetExecutionIdentity())
+	record.PlacementGeneration = 1
 	admitted := false
 	s, err := r.sessions.ReserveFresh(r.lifecycleContext, request.SessionId, func() error {
 		return r.withSessionAdmission(ctx, true, &expected, func() error {
@@ -154,7 +158,59 @@ func (r *Runtime) createSession(ctx context.Context, request *harnesshostpb.Crea
 	return s.Attached(), nil
 }
 
-func checkContinuation(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.FenceSessionRequest) (resultErr error) {
+	if _, err := r.authorizeSession(ctx, false); err != nil {
+		return err
+	}
+	if request.GetGuard() == nil || request.GetSessionId() == "" {
+		return status.Error(codes.InvalidArgument, "placement guard and Session ID required")
+	}
+	r.createMu.Lock()
+	defer r.createMu.Unlock()
+	r.deliveryMu.Lock()
+	defer r.deliveryMu.Unlock()
+	if err := r.withSessionAdmission(ctx, false, nil, func() error {
+		return r.changeAdmissionsLocked(1)
+	}); err != nil {
+		return rpcError(err)
+	}
+	defer r.finishAdmission(&resultErr)
+	record, err := r.store.Read(request.SessionId)
+	if err != nil {
+		return rpcError(err)
+	}
+	if err := matchPlacement(request.Guard, record); err != nil {
+		return err
+	}
+	if record.AdmissionFenced {
+		return nil
+	}
+	if err := r.store.FenceAdmission(request.SessionId); err != nil {
+		// The durable write may have succeeded even if the process-local
+		// view did not advance. Fail closed until a restart reloads it.
+		r.fail(err)
+		return rpcError(err)
+	}
+	return nil
+}
+
+func checkDelivery(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+	if record.AdmissionFenced {
+		return status.Error(codes.FailedPrecondition, "Session placement retired")
+	}
+	return matchPlacement(guard, record)
+}
+
+func matchPlacement(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
+	generation := record.PlacementGeneration
+	if generation == 0 {
+		generation = 1
+	}
+	// A pre-upgrade Dispatcher can only address the original placement.
+	if guard == nil && generation != 1 || guard != nil && (guard.PlacementGeneration != generation ||
+		guard.EnvironmentUid != record.GetPlacement().GetEnvironment().GetUid()) {
+		return status.Error(codes.FailedPrecondition, "Session placement changed")
+	}
 	pin := guard.GetContinuation()
 	if pin != nil && (pin.HarnessStoreUid == "" || pin.HarnessStoreUid != record.GetHarnessStoreUid() ||
 		pin.Harness != record.GetPlacement().GetHarness() ||
@@ -209,14 +265,16 @@ func (r *Runtime) admit(ctx context.Context, guard *harnesshostpb.DeliveryGuard,
 	if err != nil {
 		return nil, rpcError(err)
 	}
-	if guard.GetContinuation() != nil {
-		record, err := r.store.Read(id)
-		if err != nil {
-			return nil, rpcError(err)
-		}
-		if err := checkContinuation(guard, record); err != nil {
-			return nil, err
-		}
+	// Recheck after loading, under the same barrier as FenceSession. An RPC
+	// that waited behind retirement cannot append to the journal.
+	r.deliveryMu.RLock()
+	defer r.deliveryMu.RUnlock()
+	record, err := r.store.Read(id)
+	if err != nil {
+		return nil, rpcError(err)
+	}
+	if err := checkDelivery(guard, record); err != nil {
+		return nil, err
 	}
 	entry, err = s.Admit(r.lifecycleContext, c, lameduck)
 	return entry, rpcError(err)

@@ -31,6 +31,10 @@ func (p *harnessHostProxy) CreateSession(ctx context.Context, request *harnessho
 	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.CreateSession)
 }
 
+func (p *harnessHostProxy) FenceSession(ctx context.Context, request *harnesshostpb.FenceSessionRequest) (*harnesshostpb.FenceSessionResponse, error) {
+	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.FenceSession)
+}
+
 func (p *harnessHostProxy) SubmitInput(ctx context.Context, request *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
 	return forwardCommand(p, ctx, request, harnesshostpb.HarnessHostClient.SubmitInput)
 }

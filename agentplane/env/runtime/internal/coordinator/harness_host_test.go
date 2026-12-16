@@ -82,7 +82,7 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
-	pinned := &harnesshostpb.DeliveryGuard{Continuation: &harnesshostpb.NativeContinuation{
+	pinned := &harnesshostpb.DeliveryGuard{PlacementGeneration: 1, EnvironmentUid: r.config.Launch.Sandbox.UID, Continuation: &harnesshostpb.NativeContinuation{
 		HarnessStoreUid: "c806968a-ece4-4cad-a891-62f0ad175de9", NativeSessionId: "original", Harness: request.Spec.GetPlacement().GetEnvironmentHosted().GetHarness(),
 	}}
 	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
@@ -281,4 +281,39 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLifecycle(t, r, func() bool { return currentSessionLifecycleStatus(r).Stage == lifecycle.Quiesced }, "Quiesce to finish after the exact seal acknowledgement")
+}
+
+func TestFenceRetiresOnlyTheExpectedPlacement(t *testing.T) {
+	r, s := lifecycleTestSession(t)
+	host := &harnessHost{runtime: r}
+	ctx := sessionCallContext(r, t.Context())
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: r.config.Launch.Sandbox.UID, PlacementGeneration: 1}
+	stale := &harnesshostpb.DeliveryGuard{EnvironmentUid: guard.EnvironmentUid, PlacementGeneration: 2}
+	fence := func(g *harnesshostpb.DeliveryGuard) error {
+		_, err := host.FenceSession(ctx, &harnesshostpb.FenceSessionRequest{SessionId: s.ID(), Guard: g})
+		return err
+	}
+	submit := func(g *harnesshostpb.DeliveryGuard) error {
+		_, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: s.ID(), CommandId: "late", Text: "late", Guard: g})
+		return err
+	}
+	if err := fence(stale); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong fence: %v", err)
+	}
+	if err := submit(stale); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong generation: %v", err)
+	}
+	for range 2 {
+		if err := fence(guard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []*harnesshostpb.DeliveryGuard{guard, nil} {
+		if err := submit(g); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("retired placement: %v", err)
+		}
+	}
+	if cmd, err := s.EventJournal().GetCommand(ctx, "late"); err != nil || cmd != nil {
+		t.Fatalf("late command reached journal: %v, %v", cmd, err)
+	}
 }
