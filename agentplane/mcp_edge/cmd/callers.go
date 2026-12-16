@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/connections"
@@ -27,10 +26,6 @@ func startIdentities(ctx context.Context, c config) (identitySource, func(), err
 		return nil, nil, err
 	}
 	return cachedIdentities{cache}, stop, nil
-}
-
-func secondsDuration(seconds float64) time.Duration {
-	return time.Duration(seconds * float64(time.Second))
 }
 
 // startClaims returns the Claimer the settings select: one over its own connection to PolicyService, authenticated by
