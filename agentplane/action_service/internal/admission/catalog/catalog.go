@@ -376,7 +376,7 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	case "pod":
 		return PodBinding{
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
-			MaxTimeoutSeconds: int(protosettings.Duration(s.GetMaxTimeout(), time.Duration(s.GetMaxTimeoutSeconds())*time.Second) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
+			MaxTimeoutSeconds: int(protosettings.Duration(s.GetMaxTimeout(), s.GetMaxTimeoutSeconds(), time.Second) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
 	case "orchestration_v1":
 		presets, err := jsonObject(s.GetPresets())

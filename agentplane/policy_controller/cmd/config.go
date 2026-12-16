@@ -64,11 +64,11 @@ func (c config) validate() error {
 }
 
 func bindingSweepInterval(s *policycontrollerconfig.Settings) time.Duration {
-	return protosettings.Duration(s.GetBindingSweepInterval(), time.Duration(s.GetBindingSweepIntervalSeconds())*time.Second)
+	return protosettings.Duration(s.GetBindingSweepInterval(), s.GetBindingSweepIntervalSeconds(), time.Second)
 }
 
 func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer) time.Duration {
-	return protosettings.Duration(p.GetRequestTimeout(), time.Duration(p.GetRequestTimeoutS()*float64(time.Second)))
+	return protosettings.Duration(p.GetRequestTimeout(), p.GetRequestTimeoutS(), time.Second)
 }
 
 func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {
