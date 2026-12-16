@@ -2,7 +2,7 @@ load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
@@ -19,18 +19,7 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
     ],
-    deps = [
-        "//agentplane/action_service:config_pb2",
-        "//agentplane/action_service/environments:binding",
-        "//agentplane/action_service/history:binding",
-        "//agentplane/action_service/orchestration_v1:binding",
-        "//agentplane/action_service/sandbox:binding",
-        "//agentplane/action_service/session_dispatcher:binding",
-        "@pypi//mcp",
-        "@pypi//mcp_types",
-        "@pypi//protobuf",
-        "@pypi//pydantic",
-    ],
+    deps = ["@pypi//pydantic"],
 )
 
 py_library(
@@ -38,22 +27,6 @@ py_library(
     testonly = True,
     srcs = ["conftest.py"],
     deps = ["//testing:postgres_fixtures"],
-)
-
-py_test(
-    name = "test_catalog",
-    srcs = ["test_catalog.py"],
-    data = ["testdata/configured_action_groups.yaml"],
-    deps = [
-        ":catalog",
-        ":conftest",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
-        "@rules_python//python/runfiles",
-    ],
 )
 
 pkg_tar(

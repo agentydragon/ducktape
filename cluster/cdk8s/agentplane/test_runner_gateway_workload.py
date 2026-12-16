@@ -11,7 +11,7 @@ from cdk8s import App
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -185,7 +185,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             staging.ENV.actions,
             orchestration_v1=None,
             execution_profiles={
-                "broker-reviewed": ExecutionProfile(
+                "broker-reviewed": config_pb2.ExecutionProfile(
                     mode="action_service", description="Request an operator-reviewed model or effort change."
                 )
             },

@@ -33,7 +33,6 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.agentplane import actions
@@ -159,16 +158,17 @@ def add_oauth_fixture(scope: Construct, *, authorization_server: str, jwks_uri: 
     )
 
 
-def everything_group() -> ActionGroup:
+def everything_group() -> config_pb2.ActionGroup:
     """An Action group calling `mcp-everything`."""
-    return ActionGroup(
+    return config_pb2.ActionGroup(
         title="Upstream Everything",
         description="Credentialless MCP reference server for testing acceptance.",
-        executor=McpExecutorBinding(
+        executor=config_pb2.Executor(
             kind="mcp",
             description="Community-built Everything image; no user account, workload token, or mounted credentials.",
             config={"transport": "streamable-http", "url": _MCP_EVERYTHING_URL, "auth": "none"},
         ),
+        available=True,
     )
 
 
@@ -186,12 +186,12 @@ def oauth_fixture_server(server_id: str, *, client_id: str, redirect_uri: str) -
     )
 
 
-def oauth_fixture_group(server_id: str) -> ActionGroup:
+def oauth_fixture_group(server_id: str) -> config_pb2.ActionGroup:
     """An Action group calling `oauth-fixture` with the operator's linkage to the MCP server `server_id`."""
-    return ActionGroup(
+    return config_pb2.ActionGroup(
         title="OAuth Example",
         description="Dex-backed OAuth-linked MCP fixture for testing acceptance of the linkage flow.",
-        executor=McpExecutorBinding(
+        executor=config_pb2.Executor(
             kind="mcp",
             description="MCP tool protected by Dex-issued JWTs; no real credentials.",
             config={
@@ -201,4 +201,5 @@ def oauth_fixture_group(server_id: str) -> ActionGroup:
                 "auth": "oauth",
             },
         ),
+        available=True,
     )

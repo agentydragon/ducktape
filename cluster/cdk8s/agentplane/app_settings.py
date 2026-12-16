@@ -5,15 +5,10 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from google.protobuf import struct_pb2
 from more_itertools import one
 from pydantic import AnyHttpUrl
 
-from agentplane.action_service.orchestration_v1.binding import (
-    LaunchPreset,
-    PresetLaunch,
-    PresetSession,
-    PresetSessionSpec,
-)
 from agentplane.app import config_pb2
 from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
@@ -305,26 +300,28 @@ def settings(
 
 def orchestration_presets(
     *, sandbox_presets: Iterable[config_pb2.SandboxPreset], thread_presets: Mapping[str, config_pb2.ThreadPreset]
-) -> dict[str, LaunchPreset]:
-    """The app's presets as Orchestration launch presets, in the app's launch-form order."""
-    presets = {}
+) -> struct_pb2.Struct:
+    """The app's presets as the orchestration_v1 executor's launch presets (orchestration_v1/presets.go)."""
+    presets = struct_pb2.Struct()
     for sandbox in sandbox_presets:
         thread = thread_presets[sandbox.thread_preset]
-        spec = PresetSessionSpec(
-            harness=Harness(thread.harness),
-            model=thread.model,
-            cwd=thread.cwd,
-            reasoning_effort=thread.reasoning_effort,
-            instructions=thread.instructions,
-        )
-        presets[sandbox.name] = LaunchPreset(
-            title=sandbox.title,
-            launch=PresetLaunch(
-                template=sandbox.template,
-                policy_sets=list(sandbox.policy_sets),
-                inbox_tags=list(sandbox.inbox_tags),
-                bootstrap=sandbox.bootstrap,
-            ),
-            create_session=PresetSession(spec=spec, setup_script=thread.setup_script),
-        )
+        presets[sandbox.name] = {
+            "title": sandbox.title,
+            "launch": {
+                "template": sandbox.template,
+                "policy_sets": list(sandbox.policy_sets),
+                "inbox_tags": list(sandbox.inbox_tags),
+                "bootstrap": sandbox.bootstrap,
+            },
+            "create_session": {
+                "spec": {
+                    "harness": str(Harness(thread.harness)),
+                    "model": thread.model,
+                    "cwd": thread.cwd,
+                    "reasoning_effort": thread.reasoning_effort,
+                    "instructions": thread.instructions,
+                },
+                "setup_script": thread.setup_script,
+            },
+        }
     return presets

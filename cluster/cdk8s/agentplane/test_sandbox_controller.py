@@ -11,7 +11,6 @@ from google.protobuf.json_format import ParseDict
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.catalog import ExecutionProfile
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
@@ -259,7 +258,9 @@ def test_session_profile_environment_authority(action: str, needs_reader: bool) 
     env = staging.ENV
     configured = replace(
         env.actions,
-        execution_profiles={"operator": ExecutionProfile(mode="action_service", description="Use service authority")},
+        execution_profiles={
+            "operator": config_pb2.ExecutionProfile(mode="action_service", description="Use service authority")
+        },
         environments=None,
         sessions=ServiceActionGroupProps(action_profiles={action: frozenset({"operator"})}),
         history=None,

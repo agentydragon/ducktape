@@ -24,7 +24,6 @@ from agentplane.action_service.api.contracts import (
     operator_action_service_pb2 as operator_pb,
     operator_action_service_pb2_grpc as operator_rpc,
 )
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.identity.auth import listener
 from agentplane.identity.auth.listener import Listener, SPIFFEAuth
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -161,14 +160,15 @@ async def action_fixture(
                 issuer=issuer.origin, audience=_AUDIENCE, jwks_uri=f"{issuer.origin}/jwks"
             ).config(),
             action_groups={
-                _GROUP: ActionGroup(
+                _GROUP: config_pb2.ActionGroup(
                     title="Echo",
                     description="Wait for approval before echoing",
-                    executor=McpExecutorBinding(
+                    executor=config_pb2.Executor(
+                        kind="mcp",
                         description="Echo the supplied text",
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),
-                ).config()
+                )
             },
         )
         config = tmp_path / "actions.json"

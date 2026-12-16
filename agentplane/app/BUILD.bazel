@@ -114,7 +114,6 @@ py_test(
     deps = [
         ":oidc",
         "//:conftest",
-        "//agentplane/action_service:catalog",
         "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",

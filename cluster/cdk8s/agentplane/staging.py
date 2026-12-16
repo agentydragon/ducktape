@@ -35,8 +35,6 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
-from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -210,14 +208,14 @@ _CALLER_ACTIONS = {
 _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROFILE})
 
 _ACTION_EXECUTION_PROFILES = {
-    _CALLER_IDENTITY_PROFILE: ExecutionProfile(
+    _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
         mode="caller_identity",
         description=(
             "Delegate the Identity that submitted this Action. "
             "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
         ),
     ),
-    _ACTION_SERVICE_PROFILE: ExecutionProfile(
+    _ACTION_SERVICE_PROFILE: action_config_pb2.ExecutionProfile(
         mode="action_service",
         description=(
             "Use the Agentplane Action Service workload SVID. "
@@ -402,11 +400,12 @@ def _static_bearer_group(
     url: str,
     presentation_binding_id: str | None = None,
     presentation_contracts: dict[str, str] | None = None,
-) -> ActionGroup:
-    return ActionGroup(
+) -> action_config_pb2.ActionGroup:
+    return action_config_pb2.ActionGroup(
+        available=True,
         title=title,
         description=description,
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description=executor_description,
             config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
@@ -581,10 +580,11 @@ _GOOGLE_CALENDAR_PRESENTATION_CONTRACTS = _presentation_contracts(
 )
 
 _ACTION_GROUPS = {
-    "github": ActionGroup(
+    "github": action_config_pb2.ActionGroup(
+        available=True,
         title="GitHub MCP",
         description="GitHub's operator-linked MCP tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="GitHub MCP executed with the linked operator GitHub account.",
             config={
@@ -602,13 +602,14 @@ _ACTION_GROUPS = {
             presentation_contracts=_GITHUB_PRESENTATION_CONTRACTS,
         ),
     ),
-    "kubernetes_admin": ActionGroup(
+    "kubernetes_admin": action_config_pb2.ActionGroup(
+        available=True,
         title="Kubernetes admin",
         description=(
             "The Kubernetes API with the linked operator's own permissions. Use it only for what your own "
             "Kubernetes identity cannot do; each call waits for the operator's approval."
         ),
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.",
             config={
@@ -621,10 +622,11 @@ _ACTION_GROUPS = {
             presentation_contracts={"pods_exec": "shell.pods_exec"},
         ),
     ),
-    "grocy_sf": ActionGroup(
+    "grocy_sf": action_config_pb2.ActionGroup(
+        available=True,
         title="Grocy SF MCP",
         description="Grocy SF household MCP tools; every Action remains subject to operator approval.",
-        executor=McpExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="mcp",
             description="Grocy SF MCP executed with the linked operator Grocy account.",
             config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
@@ -632,22 +634,25 @@ _ACTION_GROUPS = {
             presentation_contracts=_GROCY_PRESENTATION_CONTRACTS,
         ),
     ),
-    actions.SANDBOX_GROUP: ActionGroup(
+    actions.SANDBOX_GROUP: action_config_pb2.ActionGroup(
+        available=True,
         title="Sandbox",
         description=(
             "Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A "
             "sandbox reaches what its caller's egress bindings allow and is admitted back to this "
             "service as that same caller, so it confers no authority the caller did not hold."
         ),
-        executor=PodExecutorBinding(
+        executor=action_config_pb2.Executor(
             kind="pod",
             description="Created and exec'd by this service, as the caller, in its own namespace.",
             namespace=STAGING_NAMESPACE,
             templates=command_sandbox.TEMPLATES,
+            max_timeout_seconds=1800,
+            max_output_bytes=200_000,
         ),
         # claude.ai and Claude Code reach these as MCP tools of their own, where `sandbox-self`
         # auto-approves them for the Connection's claude-ai account.
-        direct_tools=frozenset(action.value for action in Action),
+        direct_tools=sorted(action.value for action in Action),
     ),
     "ssh": _static_bearer_group(
         _SSH_MCP_MOUNT,

@@ -14,7 +14,7 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -447,8 +447,8 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
 def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
     assert staging.ENV.actions.orchestration_v1 is not None
     profiles = {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "broker": ExecutionProfile(mode="action_service", description="Use Action Service authority."),
+        "caller": config_pb2.ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "broker": config_pb2.ExecutionProfile(mode="action_service", description="Use Action Service authority."),
     }
     orchestration = replace(
         staging.ENV.actions.orchestration_v1,
@@ -489,8 +489,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
 
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
     profiles = dict(staging.ENV.actions.execution_profiles) | {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "service": ExecutionProfile(mode="action_service", description="Use History's service reader role."),
+        "caller": config_pb2.ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
+        "service": config_pb2.ExecutionProfile(mode="action_service", description="Use History's service reader role."),
     }
     history_actions = {
         "get_session_summary": frozenset({"caller", "service"}),
