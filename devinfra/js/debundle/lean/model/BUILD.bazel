@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_binary", "js_library", "js_test")
 load("@bazel_skylib//rules:write_file.bzl", "write_file")
+load("@rules_lean//lean:defs.bzl", "lean_library")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
 
@@ -564,7 +565,7 @@ executable_test(
     src = "HostPropertyAssignmentTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
@@ -666,7 +667,7 @@ test_runner(
     src = "PrimitiveMathTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -678,12 +679,20 @@ js_test(
     env = {"PRIMITIVE_MATH": "$(rootpath :primitive_math_test_runner)"},
 )
 
+lean_library(
+    name = "model_machine_expr",
+    testonly = True,
+    srcs = ["ModelMachineExpr.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
 test_runner(
     name = "primitive_set_test_runner",
     src = "PrimitiveSetTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_set_for_each",
     ],
@@ -828,7 +837,8 @@ test_runner(
     src = "ErrorRealmTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
@@ -1019,7 +1029,7 @@ executable_test(
     src = "IntrinsicTruthinessTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_premises",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],

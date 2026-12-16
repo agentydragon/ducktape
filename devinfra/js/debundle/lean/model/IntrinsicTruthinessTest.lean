@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
@@ -12,7 +12,7 @@ private def standard : World :=
   HostPremises.ecmascript.specialize ECMAScriptStartup.world
 
 private def evaluate (expr : Expr) :=
-  evalExpr 100 ⟨[], .undef, none⟩ expr (initialState standard 0 [])
+  CoreJS.ModelTest.runExpr 100 ⟨[], .undef, none⟩ expr (initialState standard 0 [])
 
 private def global (name : String) : Expr := .prim (.globalRef name) []
 
@@ -25,7 +25,7 @@ def main : IO Unit := do
       ("Math == null", .binary .eq (global "Math") .null, .bool false),
       ("undefined == Object.getOwnPropertySymbols", .binary .eq .undef symbols, .bool false)] do
     match evaluate expr with
-    | .ok value _ => unless value == expected do throw (IO.userError s!"{what} gave the wrong value")
+    | .ok (.ret value) _ => unless value == expected do throw (IO.userError s!"{what} gave the wrong value")
     | _ => throw (IO.userError s!"{what} did not complete")
   -- A host value the realm does not classify still stops.
   match evaluate (.unary .not (.host "unclassified")) with
