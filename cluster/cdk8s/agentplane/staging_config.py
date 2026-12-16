@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic import AnyHttpUrl
 
-from agentplane.app import config_pb2
+from agentplane.app import config_pb2, public_config_pb2
 from agentplane.env.runtime.harness import Harness
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s import agent_access_profiles, headlamp
@@ -124,8 +124,8 @@ def config(
             SANDBOX_SELF_SET,
             *_launch_sets("public-coder", namespace=namespace),
         ],
-        frontend_config=config_pb2.FrontendConfig(
-            trace_search=config_pb2.TraceSearch(
+        frontend_config=public_config_pb2.FrontendConfig(
+            trace_search=public_config_pb2.TraceSearch(
                 grafana_base_url=str(AnyHttpUrl(GRAFANA_BASE_URL)),
                 tempo_datasource_uid=TEMPO_DATASOURCE_UID,
                 deployment_environment=namespace,
@@ -136,7 +136,7 @@ def config(
                 identity_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity",
                 identity_uid_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.identity_uid",
             ),
-            headlamp=config_pb2.Headlamp(
+            headlamp=public_config_pb2.Headlamp(
                 base_url=str(AnyHttpUrl(headlamp.BASE_URL)), cluster_name=headlamp.CLUSTER_NAME
             ),
         ),
@@ -281,6 +281,6 @@ def config(
         launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
     # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_sandbox_defaults.CopyFrom(
-        config_pb2.NewSandboxDefaults(wake_on_send=True, idle_suspend_after_seconds=15 * 60)
+        public_config_pb2.NewSandboxDefaults(wake_on_send=True, idle_suspend_after_seconds=15 * 60)
     )
     return cfg

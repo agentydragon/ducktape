@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -47,8 +47,8 @@ type ThreadOpener interface {
 }
 
 type Dependencies struct {
-	SandboxPresets map[string]*appconfig.SandboxPreset
-	ThreadPresets  map[string]*appconfig.ThreadPreset
+	SandboxPresets map[string]*publicconfig.SandboxPreset
+	ThreadPresets  map[string]*publicconfig.ThreadPreset
 	Environments   EnvironmentReader
 	Identities     IdentityReader
 	Dispatcher     Dispatcher
@@ -61,8 +61,8 @@ type Handler struct {
 	// intentionally implements only Session methods; all other RPCs stay unimplemented here and are
 	// not mounted by RegisterRoutes.
 	apppb.UnimplementedAppServiceServer
-	sandboxPresets map[string]*appconfig.SandboxPreset
-	threadPresets  map[string]*appconfig.ThreadPreset
+	sandboxPresets map[string]*publicconfig.SandboxPreset
+	threadPresets  map[string]*publicconfig.ThreadPreset
 	environments   EnvironmentReader
 	identities     IdentityReader
 	dispatcher     Dispatcher
@@ -194,7 +194,7 @@ func sessionUpstreamRPCError(code codes.Code, message string, cause error, opera
 	}
 }
 
-func sessionDefaults(sandboxPresets map[string]*appconfig.SandboxPreset, threadPresets map[string]*appconfig.ThreadPreset, sandbox *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
+func sessionDefaults(sandboxPresets map[string]*publicconfig.SandboxPreset, threadPresets map[string]*publicconfig.ThreadPreset, sandbox *environmentpb.EnvironmentDescriptor, setupWasSet bool, requestedSetup *string) (*sessionpb.SessionSpec, *string, error) {
 	defaults := &sessionpb.SessionSpec{}
 	var setupScript *string
 	if presetName := sandbox.GetConfiguration().GetPreset(); presetName != "" {

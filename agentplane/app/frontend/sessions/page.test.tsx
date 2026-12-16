@@ -20,12 +20,7 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 
 import { create, toJson } from "@bufbuild/protobuf";
-import {
-  FrontendConfigSchema,
-  TraceSearchSettingsSchema,
-  type LangfuseSearchSettings,
-  type TraceSearchSettings,
-} from "../../app_service_pb";
+import { FrontendConfigSchema, TraceSearchSchema, type LangfuseSearch, type TraceSearch } from "../../public_config_pb";
 import { TEST_REASONING_EFFORTS, testModelCatalog } from "./testing/model_catalog";
 import { act, type JSX } from "react";
 import { MemoryRouter } from "react-router";
@@ -142,13 +137,13 @@ let inventoryDrops = false;
 let sharedFeed: FeedStatus = FeedStatus.ACTIVE;
 let sharedThread: ThreadViewInit = {};
 let eventStreamUrls: string[] = [];
-const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSchema, {
+const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
   deploymentEnvironment: "agentplane-test",
 });
-let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
-let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
+let traceSearchSettings: TraceSearch | null = TRACE_SEARCH_SETTINGS;
+let langfuseSearchSettings: LangfuseSearch | null = LANGFUSE_SEARCH_SETTINGS;
 // The Dispatcher watches the page opened, which a test answers itself.
 let dispatchWatches: ServedWatch[] = [];
 let sendWorksetOnOpen: boolean;

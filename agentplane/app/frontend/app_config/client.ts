@@ -2,17 +2,20 @@ import { create, fromJsonString } from "@bufbuild/protobuf";
 
 import { createAppServiceClient } from "../transport/app_service_client";
 import {
-  FrontendConfigSchema,
   GetFrontendConfigResponseSchema,
   GetSandboxFormResponseSchema,
   ListModelsResponseSchema,
   ListSandboxPresetsResponseSchema,
-  type FrontendConfig,
   type GetSandboxFormResponse,
   type ListModelsResponse,
-  type NewSandboxDefaults,
   type SandboxPreset,
 } from "../../app_service_pb";
+import {
+  FrontendConfigSchema,
+  NewSandboxDefaultsSchema,
+  type FrontendConfig,
+  type NewSandboxDefaults,
+} from "../../public_config_pb";
 import { Harness } from "../../../proto/session_pb";
 
 const APP_CONFIG_PATH = "/upstream/app-config/v1";
@@ -46,9 +49,8 @@ export async function getFrontendConfig(): Promise<FrontendConfig> {
   return response.frontendConfig ?? create(FrontendConfigSchema);
 }
 
+/** Settings without new_sandbox_defaults leave every starting value at its default. */
 export async function getSandboxForm(): Promise<GetSandboxFormResponse & { newSandboxDefaults: NewSandboxDefaults }> {
   const response = fromJsonString(GetSandboxFormResponseSchema, await appConfigClient.getText("/sandbox-form"));
-  const defaults = response.newSandboxDefaults;
-  if (defaults === undefined) throw new Error("App configuration omitted Sandbox defaults.");
-  return { ...response, newSandboxDefaults: defaults };
+  return { ...response, newSandboxDefaults: response.newSandboxDefaults ?? create(NewSandboxDefaultsSchema) };
 }

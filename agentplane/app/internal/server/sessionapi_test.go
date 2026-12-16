@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 
 	"google.golang.org/grpc"
@@ -124,8 +124,8 @@ func sessionTestGateway(t *testing.T, peer *sessionTestPeer) (http.Handler, *tes
 	authentication := fixture.Auth
 	server := newHTTPServer(authentication)
 	handler := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxPresets: map[string]*appconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}},
-		ThreadPresets: map[string]*appconfig.ThreadPreset{"default": {
+		SandboxPresets: map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}},
+		ThreadPresets: map[string]*publicconfig.ThreadPreset{"default": {
 			Harness: proto.String("HARNESS_CODEX"), Model: proto.String("preset-model"), Cwd: proto.String("/work/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("preset"), SetupScript: proto.String("setup"),
 		}},

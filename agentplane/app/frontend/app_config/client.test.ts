@@ -36,7 +36,6 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
             langfuseSearch: {
               baseUrl: "https://langfuse.example.test/",
               projectId: "fixture-project",
-              sessionMetadataKey: "session",
               sandboxIdentityMetadataKey: "identity",
               sandboxIdentityUidMetadataKey: "identity_uid",
             },
@@ -46,7 +45,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
       if (path.endsWith("/sandbox-form")) {
         return Response.json({
           policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfterSeconds: "900" },
+          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfterSeconds: 900 },
         });
       }
       return Response.json({
@@ -82,6 +81,10 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   ]);
   const config = await getFrontendConfig();
   expect(config.traceSearch?.grafanaBaseUrl).toBe("https://grafana.example.test/");
+  // An unset explicit-presence field reads as its config.proto default.
+  expect(config.langfuseSearch?.sessionMetadataKey).toBe(
+    "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id"
+  );
   expect(config.langfuseSearch?.sandboxIdentityMetadataKey).toBe("identity");
   expect(config.langfuseSearch?.sandboxIdentityUidMetadataKey).toBe("identity_uid");
   const [preset] = await listSandboxPresets();
@@ -89,7 +92,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   expect(preset?.sessionDefaults?.reasoningEffort).toBe("medium");
   const form = await getSandboxForm();
   expect(form.policySets).toEqual(["alpha", "zeta"]);
-  expect(form.newSandboxDefaults.idleSuspendAfterSeconds).toBe(900n);
+  expect(form.newSandboxDefaults.idleSuspendAfterSeconds).toBe(900);
   expect(paths).toEqual([
     "/upstream/app-config/v1/models",
     "/upstream/app-config/v1/frontend-config",

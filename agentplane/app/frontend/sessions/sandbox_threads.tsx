@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Menu, Stack, Table, Text } from "@mantine/core";
-import type { TraceSearchSettings } from "../../app_service_pb";
+import type { TraceSearch } from "../../public_config_pb";
 import type { ThreadView } from "./client";
 import { GrafanaIcon } from "../ui/brand_icons";
 import { IconDotsVertical } from "../ui/icons";
@@ -23,7 +23,7 @@ export function SandboxThreadsTable({
   onArchive,
 }: {
   threads: ThreadView[];
-  traceSearch: TraceSearchSettings | null;
+  traceSearch: TraceSearch | null;
   /** Whether the snapshot's Thread states are being kept current. */
   fresh: boolean;
   onOpen: (threadId: string) => void;

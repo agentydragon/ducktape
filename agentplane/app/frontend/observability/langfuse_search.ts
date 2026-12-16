@@ -1,4 +1,4 @@
-import type { LangfuseSearchSettings } from "../../app_service_pb";
+import type { LangfuseSearch } from "../../public_config_pb";
 
 export type LangfuseSandboxIdentity = { name: string; uid: string };
 
@@ -9,10 +9,7 @@ function metadataFilter(key: string, value: string): string {
 }
 
 /** Build a Langfuse v4 trace-list URL filtered to the Sandbox's bound Identity incarnation. */
-export function langfuseSandboxTraceUrl(
-  settings: LangfuseSearchSettings,
-  identity: LangfuseSandboxIdentity
-): string | null {
+export function langfuseSandboxTraceUrl(settings: LangfuseSearch, identity: LangfuseSandboxIdentity): string | null {
   if (
     !settings.sandboxIdentityMetadataKey ||
     !settings.sandboxIdentityUidMetadataKey ||
@@ -36,7 +33,7 @@ export function langfuseSandboxTraceUrl(
 }
 
 /** Central sampling belongs to the conversation even when its executor changes or disappears. */
-export function langfuseSessionTraceUrl(settings: LangfuseSearchSettings, sessionId: string): string {
+export function langfuseSessionTraceUrl(settings: LangfuseSearch, sessionId: string): string {
   const base = settings.baseUrl.endsWith("/") ? settings.baseUrl : `${settings.baseUrl}/`;
   const url = new URL(`project/${encodeURIComponent(settings.projectId)}/traces`, base);
   url.searchParams.set("dateRange", "1d");

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
@@ -17,8 +17,8 @@ import (
 )
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
-	sandboxPresets := map[string]*appconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
-	threadPresets := map[string]*appconfig.ThreadPreset{
+	sandboxPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
+	threadPresets := map[string]*publicconfig.ThreadPreset{
 		"default": {
 			Harness: proto.String("HARNESS_CODEX"), Model: proto.String("model-a"), Cwd: proto.String("/state/workspaces/{session_id}"),
 			ReasoningEffort: proto.String("high"), Instructions: proto.String("from preset"), SetupScript: proto.String("setup"),
@@ -96,8 +96,8 @@ func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
 		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
 	}
 	defaults, _, err := sessionDefaults(
-		map[string]*appconfig.SandboxPreset{"work": {ThreadPreset: proto.String("central")}},
-		map[string]*appconfig.ThreadPreset{"central": {Harness: proto.String("HARNESS_CENTRAL_SAMPLER")}},
+		map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("central")}},
+		map[string]*publicconfig.ThreadPreset{"central": {Harness: proto.String("HARNESS_CENTRAL_SAMPLER")}},
 		sandbox, false, nil,
 	)
 	if err != nil {

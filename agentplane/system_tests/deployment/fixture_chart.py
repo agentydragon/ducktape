@@ -68,7 +68,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 # Aliased: several packages name their schema module `config_pb2`.
 from agentplane.action_service import config_pb2 as action_config
-from agentplane.app import config_pb2 as app_config
+from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -298,7 +298,7 @@ def app_props(
         connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
         thread_presets=_THREAD_PRESETS,
         sandbox_preset_list=_SANDBOX_PRESETS,
-        new_sandbox_defaults=app_config.NewSandboxDefaults(wake_on_send=False),
+        new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI).config(),
         sandbox_namespace=NAMESPACE,
@@ -322,8 +322,8 @@ def app_props(
             issuer=OPERATOR_TOKENS.issuer, public_base_url=app_origin, static_ed25519_keys=[operator_token_key]
         ),
         action_federation=dex.action_federation(operator_oidc),
-        frontend_config=app_config.FrontendConfig(
-            trace_search=app_config.TraceSearch(
+        frontend_config=public_config_pb2.FrontendConfig(
+            trace_search=public_config_pb2.TraceSearch(
                 grafana_base_url="https://grafana.example.test/",
                 tempo_datasource_uid="fixture-tempo",
                 deployment_environment="system-test",

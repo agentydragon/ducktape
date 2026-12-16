@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 )
@@ -157,7 +158,7 @@ func validateHTTPSOrLoopbackURL(name, raw string) error {
 }
 
 // validateCatalog checks what reads the parsed harness lists: protovalidate-py has no ListValue-to-list conversion.
-func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[string]*appconfig.ThreadPreset) error {
+func validateCatalog(catalog runtimeconfig.ModelCatalog, threadPresets map[string]*publicconfig.ThreadPreset) error {
 	hasOffer := false
 	for _, models := range catalog.Harnesses {
 		hasOffer = hasOffer || len(models) > 0
