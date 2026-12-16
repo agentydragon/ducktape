@@ -5,6 +5,31 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-15: check the origin of the claim
+
+- **Placement can be wrong even when the consumer succeeds.** In a
+  [strict CLI probe](https://app.buildbuddy.io/invocation/5c606e0c-2e28-4de4-9d21-b686c17ef09f),
+  `const a=5; const b=9,c=()=>a; export const result=b+c(5);` returned
+  14 on both sides. An anonymous statement selector matched the reference
+  to `a` in the packed declaration. It silently selected `b`, the first
+  unit, even though a different owner claimed `c`. Coverage and readback
+  preserved that wrong selection. Check the final matched source node
+  before projecting its ordinal. Even a wildcard can match a declaration.
+  Use binding selectors for declarators. Preserve a whole control statement
+  with a nested `var` as a possible [anonymous statement](../../docs/selectors.md#anonymous-side-effect-statements).
+- **Carry routing through resolution.** [Catchall routing](https://github.com/agentydragon/ducktape/pull/25142)
+  checks the residual units. A [test caller](https://app.buildbuddy.io/invocation/4726bcb9-167d-479f-b529-e043ef0e44f5)
+  could omit an optional policy argument and thereby skip the check.
+  [Bind the policy to the selector receipt](https://github.com/agentydragon/ducktape/pull/25151)
+  and require the production checker to consume that value.
+- **Audit clients as well as producers.** [Preview reporting](https://github.com/agentydragon/ducktape/pull/25141)
+  exposed an [editor fixture](../integration/excalidraw/editor_init_runner_certificate_test.mjs)
+  requesting placement only while asserting a certificate. The same
+  fixture [passed in strict mode](https://app.buildbuddy.io/invocation/d8869c23-5f02-416a-a7b1-967299c15892)
+  with the event registration and random input observations intact.
+  Omitting the promise about `require` now fails at the reference read.
+  [Removed the unused log route](https://github.com/agentydragon/ducktape/pull/25144).
+
 ## 2026-12-15: publication and proof boundaries
 
 Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080e1c33415d3b626b194b216ef97f11385e9787).
