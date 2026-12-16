@@ -193,6 +193,25 @@ func TestSessionLeaseDoesNotRequireAnEnvironment(t *testing.T) {
 	}
 }
 
+func TestDetachedInputIsInvisibleToDelivery(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	row, err := enqueueWithSession(t, store, ctx, "detached", "gone", sandboxUID, input("held", "pending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a retained queue independently of deletion settlement.
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET environment_deleted_at=now() WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
+		t.Fatalf("recovery scheduled detached work: %+v %v", work, err)
+	}
+	if session, command, err := store.SessionHead(ctx, row.SessionID); err != nil || session != nil || command != nil {
+		t.Fatalf("detached delivery head: %+v %+v %v", session, command, err)
+	}
+}
+
 func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()

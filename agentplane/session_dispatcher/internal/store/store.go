@@ -894,7 +894,7 @@ func (s *Store) querySessions(ctx context.Context, query string, args ...any) ([
 // in-process queue never decides ordering or whether a Session is complete.
 func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *Dispatch, error) {
 	session, err := scanSession(s.DB.QueryRowContext(ctx,
-		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL", sessionID, SessionWaitingState))
+		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL AND environment_deleted_at IS NULL", sessionID, SessionWaitingState))
 	if err == nil {
 		return session, nil, nil
 	}
@@ -905,7 +905,7 @@ func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *D
 		AND NOT EXISTS (SELECT 1 FROM dispatch earlier WHERE earlier.session_id=d.session_id
 			AND earlier.position<d.position AND earlier.state_value IN ($2,$3))
 		AND NOT EXISTS (SELECT 1 FROM session o WHERE o.session_id=d.session_id
-			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
+			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL OR o.environment_deleted_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
@@ -935,8 +935,8 @@ func (s *Store) WakeCommands(ctx context.Context, sessionID, sandboxName, sandbo
 // SessionsWithPendingWork includes stranded in-flight work even when no lease row exists.
 func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error) {
 	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session
-		WHERE session.state_value = ANY($1) OR EXISTS (
-			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2))`,
+		WHERE session.environment_deleted_at IS NULL AND (session.state_value = ANY($1) OR EXISTS (
+			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2)))`,
 		pq.Array([]dispatcherpb.SessionStatus_Materialization{SessionWaitingState, SessionInProgressState}), pq.Array([]dispatcherpb.DeliveryState{QueueState, DeliveringState}))
 }
 
