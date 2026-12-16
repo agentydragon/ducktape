@@ -23,5 +23,9 @@ import_order:
       v4/core/versions,
       v4/core/schemas,
       v4/core/memoizer,
+      v4/locales/ar,
+      v4/locales/az,
+      v4/locales/be,
+      v4/locales/index,
       body,
     ]
