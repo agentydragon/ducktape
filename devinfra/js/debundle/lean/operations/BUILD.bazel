@@ -2460,6 +2460,25 @@ js_test(
 )
 
 lean_library(
+    name = "operations_machine_scope",
+    testonly = False,
+    srcs = ["Operations/MachineScope.lean"],
+    module_system = True,
+    deps = [":operations_ordered_global_read"],
+)
+
+lean_proof_test(
+    name = "machine_scope_axioms_test",
+    modules = ["Operations.MachineScope"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
+        "EsmSplit.Approaches.Operations.MachineScope.statement",
+    ],
+    deps = [":operations_machine_scope"],
+)
+
+lean_library(
     name = "operations_ordered_call",
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
