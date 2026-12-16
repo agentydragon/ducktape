@@ -942,7 +942,9 @@ def main (args : List String) : IO UInt32 := do
     return fields
   let finish (fields : List (String × Json)) : IO UInt32 := do
     let refusedAny := !(← kept.get).refused.isEmpty
-    let evidence := (← startup.get).toList.map fun result => ("certificateStartup", result)
+    -- A deployment replay can succeed for a weaker placement preview.
+    let certificate ← if flagged.placementOnly then pure none else startup.get
+    let evidence := certificate.toList.map fun result => ("certificateStartup", result)
     let evidence := evidence ++ (← frameMap.get).toList.map fun result => ("frameMap", result)
     IO.println (verdict (if refusedAny then "partial" else "accepted") (← report (fields ++ evidence))).compress
     return if refusedAny then 2 else 0

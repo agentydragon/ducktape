@@ -271,6 +271,28 @@ test("authored keep-going certifies the accepted edits and reports a refused ren
   assert.deepEqual(observe(path.join(preview.out, "main.js")), observe(source));
 });
 
+test("Window replay checks a weak preview without certifying it", () => {
+  const deployment = path.join(tmp, "weak-window.json");
+  const flags = ["--lower-all", "--deployment", deployment];
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: {} }));
+  refusedExchange(run("weak-window-strict", { flags }));
+
+  const preview = [...flags, "--placement-only"];
+  const { status, verdict, out } = run("weak-window-preview", { flags: preview });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.equal(verdict.status, "accepted");
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  assert.equal(verdict.certificateStartup, undefined);
+  assert.deepEqual(observe(path.join(out, "main.js")), observe(source));
+
+  writeFileSync(deployment, JSON.stringify({ version: 1, profile: "window", startup: { now: [123] } }));
+  const unused = run("weak-window-unused", { flags: preview });
+  assert.equal(unused.status, 1, JSON.stringify(unused.verdict));
+  assert.match(unused.verdict.reason, /unused Date\.now deployment inputs/);
+  assert.equal(existsSync(unused.out), false);
+});
+
 test("a string read implies Window presence, but an undefined read does not", () => {
   const deployment = path.join(tmp, "presence.json");
   const entry = path.join(tmp, "main.js");
