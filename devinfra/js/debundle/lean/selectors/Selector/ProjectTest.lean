@@ -130,6 +130,11 @@ def main : IO Unit := do
       "function target() { { absent = 1; } use(other); }"
   check assignmentScope.isNone "assignment target did not share the function-scope reference mapping"
 
+  let some _ ← projectMatch
+      "function update(input) { let x, rest; ({ANYTHING, key: x, ...rest} = input); return x; }"
+      "function f(o) { let a, b; ({extra: b, key: a, ...b} = o); return a; }" |
+    throw (IO.userError "object assignment lost its property gap or identifier correspondence")
+
   let declarators ← projectMatch "let first = 1, DECLARATORS;" "let a = 1, b, c = 3;"
   check declarators.isSome "DECLARATORS did not match a run without initializers"
 

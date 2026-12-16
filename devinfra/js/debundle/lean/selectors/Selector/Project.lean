@@ -231,14 +231,7 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
       | some p => children := children.push (item (← patternTree mode role p))
     return node .pattern "ArrayPattern" #[item (listNode "elements" children)]
   | .object properties =>
-    let mut children := #[]
-    for property in properties do
-      match property with
-      | .property (.identifier key) (.identifier value) true =>
-        if mode == .pattern && isKeyword key.name "ANYTHING" && isKeyword value.name "ANYTHING" then
-          children := children.push TreePart.gap
-        else children := children.push (item (← patternPropertyTree mode property))
-      | _ => children := children.push (item (← patternPropertyTree mode property))
+    let children ← properties.mapM (patternPropertyPart mode role)
     return node .pattern "ObjectPattern" #[item (listNode "properties" children)]
   | .rest argument =>
     return node .pattern "RestElement" #[item (← patternTree mode role argument)]
@@ -248,19 +241,20 @@ partial def patternTree (mode : Mode) (role : IdentifierRole) (pattern : ESTree.
   | .member member =>
     return node .pattern "MemberTarget" #[item (← memberTree mode member)]
 
-partial def patternPropertyTree (mode : Mode) (property : PatternProperty) : Except String Tree := do
+partial def patternPropertyPart (mode : Mode) (role : IdentifierRole) (property : PatternProperty) :
+    Except String TreePart := do
   match property with
   | .property key value shorthand =>
     match key, value with
     | .identifier keyId, .identifier valueId =>
       if mode == .pattern && shorthand && isKeyword keyId.name "ANYTHING" &&
           isKeyword valueId.name "ANYTHING" then
-        return node .property "PatternPropertyRun" #[]
+        return .gap
     | _, _ => pure ()
-    return node .property "Property" #[
-      item (← propertyKeyTree mode key), item (← patternTree mode .binding value)]
+    return item (node .property "Property" #[
+      item (← propertyKeyTree mode key), item (← patternTree mode role value)])
   | .rest argument =>
-    return node .property "RestProperty" #[item (← patternTree mode .binding argument)]
+    return item (node .property "RestProperty" #[item (← patternTree mode role argument)])
 
 partial def propertyKeyTree (mode : Mode) (key : PropertyKey) : Except String Tree := do
   match key with

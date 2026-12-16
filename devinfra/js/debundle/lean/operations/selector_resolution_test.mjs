@@ -194,6 +194,35 @@ test("a binding guard skips a shadowing local and finds a captured module bindin
   assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
 });
 
+test("binding guards distinguish object assignments from shadowing declarations", async () => {
+  const state = `source_matches:
+  - match: 'let value = 5;'
+    bindings: [value]
+  - match: 'function write() { AST_CONTAINS_BINDING(value); }'
+    bindings: [write]
+`;
+  const attempt = (label, body) => {
+    const source = `let a = 5;
+      function local() { const { x: a = 9 } = {}; return a; }
+      function update() { ${body} }
+      export const result = update && a + local();`;
+    return runSpec(label, source, [["state", state]], []);
+  };
+  rejected(await attempt("destructuring-local", "let a; ({ x: a = 9 } = {});"), /noMatch/);
+  for (const [label, body, expected] of [
+    ["property-write", "({ x: a = 9 } = {});", 9],
+    ["rest-write", "({ ...a } = { x: 9 });", { x: 9 }],
+  ]) {
+    const { out, status, verdict } = await attempt(label, body);
+    assert.equal(status, 0, verdict.reason);
+    assert.equal((await import(pathToFileURL(path.join(out, "main.mjs")))).result, 14);
+    const split = await import(pathToFileURL(path.join(out, "main/state.mjs")));
+    assert.equal(split.value, 5);
+    split.write();
+    assert.deepEqual(split.value, expected);
+  }
+});
+
 test("interleaved owners keep a checked exchange when exact startup order is impossible", async () => {
   const source = "const a = 2; const b = 3; const c = 9; export const result = a + b + c;";
   const pair = `members:
