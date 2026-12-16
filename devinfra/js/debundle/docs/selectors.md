@@ -481,8 +481,7 @@ and the target together in `match`. They must be adjacent in the source; only
 the final statement is claimed. Context declarations can be claimed by other
 selectors. Repeating the same context and target window is ambiguous.
 
-Such an entry also takes `comment:` (emitted above the statement), `note:`, and
-`no_reentry_call:` (<../SPEC.md>). The module's anonymous statements are
+Such an entry also takes `comment:` (emitted above the statement) and `note:`. The module's anonymous statements are
 numbered by their order among its `claim_statement` entries; ownership subsets
 and diagnostics (`anonymous_statements[i]`) use that index.
 

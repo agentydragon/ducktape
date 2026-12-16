@@ -20,8 +20,6 @@ inputs:
   root: extracted
   js_list_path: js-files.txt
 
-write_js_tree: true
-
 unassigned_mode:
   cli: { kind: inline_in_entry }
   print: { kind: inline_in_entry }
@@ -87,8 +85,7 @@ reading another module, add it here or the operations CLI refuses the move.
 ## Comments and notes
 
 Module YAMLs, binding annotations, and `claim_statement` entries accept
-optional `comment:` and `note:` strings; the config's `host_behavior` block
-accepts `note:` only. Use `comment:` for intent, invariants and module
+optional `comment:` and `note:` strings. Use `comment:` for intent, invariants and module
 relationships; keep debt rationale and provenance in `note:`. Lean parses
 module and `claim_statement` comments and validates annotation comments without
 keeping them; emission of comments into generated JS is unconfirmed on the Lean

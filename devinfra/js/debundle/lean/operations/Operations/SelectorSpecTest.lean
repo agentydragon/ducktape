@@ -27,8 +27,6 @@ private def testModule : IO Unit := do
     "  - match: 'register(local);'",
     "    claim_statement: true",
     "    exact: true",
-    "    no_reentry_call:",
-    "      callback_arguments: [0, 1]",
     "    comment: Registration call.",
     "  - match: 'use(alpha, beta, gamma);'",
     "    bindings: [alpha,",
@@ -36,7 +34,6 @@ private def testModule : IO Unit := do
     "annotations:",
     "  selectedLocal:",
     "    note: author metadata is retained as YAML data",
-    "    purity: pure",
     "imports:",
     "  - module: /Helpers/Invoke/",
     "  - chunk: vendor",
@@ -56,9 +53,8 @@ private def testModule : IO Unit := do
       "source binding mapping was decoded incorrectly"
   | .claimStatement .. => throw (IO.userError "binding selector was decoded as an anonymous claim")
   match module.sourceMatches[1]!.kind with
-  | .claimStatement exact noReentryCall comment => do
+  | .claimStatement exact comment => do
     check exact "anonymous statement exact flag was not retained"
-    check (noReentryCall == some ⟨#[0, 1]⟩) "no_reentry_call callback positions were not read"
     check (comment == some "Registration call.") "anonymous statement comment was not retained"
   | .bindings .. => throw (IO.userError "anonymous claim was decoded as a binding selector")
   match module.sourceMatches[2]!.kind with
@@ -120,13 +116,9 @@ private def testConfig : IO Unit := do
     "    - {chunk: vendor}",
     "    - {module: Modules/Runtime}",
     "  empty: []",
-    "host_behavior:",
-    "  reentry_free_builtin_modules: [buffer, path]",
-    "  note: retained config metadata",
-    "program_premises:",
-    "  intrinsics_never_written:",
-    "    families:",
-    "      [function, object]"]
+    "chunk_renames:",
+    "  static/app:",
+    "    members: []"]
   let config ← IO.ofExcept (parseAuthoringConfig configYaml)
   check (config.mainChunkId == "static/app") "main_chunk_id was not read"
   check (config.moduleRoots == #[("chunks/entry", "static/app"), ("chunks/vendor", "vendor")])
@@ -155,8 +147,8 @@ private def testConfig : IO Unit := do
     "inputs and unassigned mode were not retained"
   check (config.unassignedMode.filterMap (·.2.catchall) == #["shared/rest", "residual/unhandled"])
     "catchall targets did not follow import_order path rules and defaults"
-  let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")
-  check (host != .mapping #[]) "unrelated config metadata was dropped"
+  let renames ← IO.ofExcept (Yaml.find (.mapping config.metadata) "chunk_renames")
+  check (renames != .mapping #[]) "unrelated config metadata was dropped"
   let defaultRootsYaml := String.intercalate "\n" [
     "main_chunk_id: main",
     "inputs: { root: snapshot, js_list_path: chunks.txt }",

@@ -1,3 +1,0 @@
-static/app.js
-static/peer.js
-static/other.js

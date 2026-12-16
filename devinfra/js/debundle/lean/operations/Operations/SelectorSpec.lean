@@ -68,13 +68,9 @@ structure SourceBindings where
 def SourceBindings.toArray (bindings : SourceBindings) : Array SourceBinding :=
   #[bindings.first] ++ bindings.rest
 
-structure NoReentryCall where
-  callbackArguments : Array Nat
-  deriving Repr, Inhabited, BEq
-
 inductive SourceMatchKind where
   | bindings (bindings : SourceBindings)
-  | claimStatement (exact : Bool) (noReentryCall : Option NoReentryCall) (comment : Option String)
+  | claimStatement (exact : Bool) (comment : Option String)
   deriving Repr, Inhabited, BEq
 
 structure SourceMatch where
@@ -114,34 +110,9 @@ private def optionalBool (value : Yaml) (key : String) (default : Bool) : Except
   | some (.scalar "false") => pure false
   | some _ => throw s!"{key}: expected `true` or `false`"
 
-private def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) : Except String Unit := do
-  match ← Yaml.find? value key with
-  | none => pure ()
-  | some raw =>
-    let spelling ← Yaml.string raw
-    unless allowed.contains spelling do
-      throw s!"{key}: unsupported value {reprStr spelling}"
-
 private def validateAnnotations (value : Yaml) : Except String Unit := do
   for (_, annotation) in (← Yaml.entries value) do
-    knownKeys annotation "annotations[]"
-      ["retained_record_factory", "purity", "initializer_purity", "initializer_binding_effects",
-        "initializer_external_effects", "effect", "pure_members", "no_sync_callback_members",
-        "comment", "note"]
-    let _retainedRecordFactory ← optionalBool annotation "retained_record_factory" false
-    validateOptionalEnum annotation "purity" ["default", "pure", "pure_new"]
-    validateOptionalEnum annotation "initializer_purity" ["default", "pure"]
-    validateOptionalEnum annotation "initializer_binding_effects" ["source_only"]
-    validateOptionalEnum annotation "initializer_external_effects" ["isolated", "private_metadata"]
-    validateOptionalEnum annotation "effect"
-      ["default", "typescript_decorate_helper", "typescript_metadata_decorate_helper",
-        "typescript_metadata_decorate_helper_with_member_decorators",
-        "typescript_metadata_decorate_helper_three_args"]
-    for key in ["pure_members", "no_sync_callback_members"] do
-      match ← Yaml.find? annotation key with
-      | none => pure ()
-      | some names =>
-        let _members ← (← Yaml.valuesOrEmpty names).mapM Yaml.string
+    knownKeys annotation "annotations[]" ["comment", "note"]
     let _comment ← optionalString annotation "comment"
     let _note ← optionalString annotation "note"
 
@@ -171,23 +142,9 @@ private def parseSourceBinding (value : Yaml) : Except String SourceBinding := d
     pure (.detailed localName name)
   | _ => throw "source_matches[].bindings[]: expected a string or mapping"
 
-private def parseNoReentry (value : Yaml) : Except String NoReentryCall := do
-  knownKeys value "no_reentry_call" ["callback_arguments"]
-  let raw ← Yaml.find value "callback_arguments"
-  let args ← Yaml.values raw
-  if args.isEmpty then throw "no_reentry_call.callback_arguments must be nonempty"
-  let args ← args.mapM fun arg => do
-    let .scalar text := arg | throw "no_reentry_call.callback_arguments must contain integers"
-    let some position := text.toNat? | throw "no_reentry_call.callback_arguments must contain natural numbers"
-    pure position
-  for arg in args do
-    if (args.toList.filter (· == arg)).length > 1 then
-      throw s!"no_reentry_call.callback_arguments contains duplicate position {arg}"
-  pure { callbackArguments := args }
-
 private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   knownKeys value "source_matches[]"
-    ["match", "bindings", "claim_statement", "exact", "no_reentry_call", "note", "comment"]
+    ["match", "bindings", "claim_statement", "exact", "note", "comment"]
   let matchSource ← Yaml.getString value "match"
   let bindings ← match ← Yaml.find? value "bindings" with
     | none => pure #[]
@@ -201,14 +158,9 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
     throw "source_matches[]: claim_statement cannot be combined with bindings"
   if claimStatement then
     let exact ← optionalBool value "exact" false
-    let noReentryCall ← match ← Yaml.find? value "no_reentry_call" with
-      | none => pure none
-      | some raw => some <$> parseNoReentry raw
-    pure { matchSource, kind := .claimStatement exact noReentryCall comment, note }
+    pure { matchSource, kind := .claimStatement exact comment, note }
   else if (← optionalBool value "exact" false) then
     throw "source_matches[].exact requires claim_statement: true"
-  else if (← Yaml.find? value "no_reentry_call").isSome then
-    throw "source_matches[].no_reentry_call requires claim_statement: true"
   else if comment.isSome then
     throw "source_matches[].comment requires claim_statement: true"
   else if let some first := bindings[0]? then
@@ -324,9 +276,8 @@ private def parseUnassignedModes (value : Yaml) : Except String (Array (String �
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
   knownKeys raw "authoring config"
-    ["main_chunk_id", "module_roots", "inputs", "host_behavior", "program_premises",
-      "browser_harness", "write_js_tree", "unassigned_mode", "chunk_analysis_options",
-      "chunk_export_purity", "chunk_renames", "import_order", "chunk_imports"]
+    ["main_chunk_id", "module_roots", "inputs", "unassigned_mode", "chunk_renames", "import_order",
+      "chunk_imports"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]

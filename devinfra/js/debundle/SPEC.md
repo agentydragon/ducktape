@@ -201,13 +201,12 @@ An original chunk's public export names do not change: the printer writes
 
 `annotations:` is keyed by the final readable binding name. Each key must be
 unique within its module YAML; duplicate keys are rejected while loading the
-spec. Operations validates annotation values and otherwise ignores them.
+spec. An annotation takes only `comment:` and `note:`.
 
-## Accepted but not interpreted
+## Retired keys
 
-The config's `host_behavior`, `program_premises`, `chunk_analysis_options`,
-`chunk_export_purity`, `browser_harness` and `write_js_tree` blocks, and
-module `annotations:` values, configured the retired Rust analysis. The
-resolver still parses them (`spec/spec.rs`); Operations accepts and ignores
-them. Their former semantics:
+The config blocks `host_behavior`, `program_premises`, `chunk_analysis_options`,
+`chunk_export_purity`, `browser_harness` and `write_js_tree`, the analysis keys
+of `annotations:` entries, and `claim_statement`'s `no_reentry_call` configured
+the retired Rust analysis and are rejected. Former semantics:
 [Rust pipeline SPEC at `c9c6b1c577`](https://github.com/agentydragon/ducktape/blob/c9c6b1c577f658b63314dbe25b40a87259d18fe2/devinfra/js/debundle/rust_pipeline/SPEC.md).

@@ -10,10 +10,8 @@ use spec::vendor_marks::{
     PartialSwapPackage, PartialSwapSymbol, SwapMark, VendorLevel, VendorMark,
 };
 use spec::{
-    ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
-    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport, ModulePath,
-    PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
-    WriteJsTreeConfig,
+    ChunkRenames, LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport,
+    ModulePath, PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
 
@@ -37,35 +35,12 @@ struct AuthoringConfig {
     #[serde(default)]
     module_roots: BTreeMap<PathBuf, String>,
     inputs: AuthoringInputs,
-    #[serde(default)]
-    host_behavior: spec::HostBehavior,
-    #[serde(default)]
-    program_premises: spec::ProgramPremises,
-    /// Optional: only meaningful for a browser-delivered chunk. Omit for a
-    /// target with no HTML entry point (e.g. a Node CLI bundle) to skip the
-    /// browser-harness emit step entirely.
-    #[serde(default)]
-    browser_harness: Option<BrowserHarnessPolicy>,
-    /// Write the materialized JS tree, independent of `browser_harness`.
-    /// A browser target gets this for free as a side effect of
-    /// `emit_browser_harness` and doesn't need to also set this; a target
-    /// with no HTML entry point (e.g. a Node CLI bundle) needs this to get
-    /// any emitted JS output at all. Default false.
-    #[serde(default)]
-    write_js_tree: bool,
     /// Per-chunk `unassigned_mode` policy. Required: every chunk this
     /// authoring tree materialises must appear here. The downstream
     /// pipeline validator enforces the same invariant on the compiled
     /// `TransformSpec`; declaring it in the authoring config keeps
     /// the policy next to the modules tree it governs.
     unassigned_mode: BTreeMap<String, UnassignedMode>,
-    /// Per-chunk opt-ins for conditionally-correct analyses (SPEC.md § Accepted but not interpreted).
-    #[serde(default)]
-    chunk_analysis_options: BTreeMap<String, DependencyGraphOptions>,
-    /// Author-asserted pure exports, keyed by defining chunk. See
-    /// `TransformSpec::chunk_export_purity`.
-    #[serde(default)]
-    chunk_export_purity: BTreeMap<String, ChunkExportPurity>,
     /// Canonical per-chunk in-place renames from `TransformSpec`.
     /// Entries may target any configured input chunk.
     #[serde(default)]
@@ -141,12 +116,6 @@ struct AuthoringInputs {
     js_list_path: PathBuf,
     #[serde(default)]
     embedded_loaders_path: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserHarnessPolicy {
-    asset_summary_path: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -227,11 +196,8 @@ pub fn compile_spec_tree_with_roots(
     )?;
     let source_root = options.source_root.as_deref();
     let inputs = resolve_inputs(config.inputs, source_root);
-    let input_root = inputs.input_root.clone();
     let layout = DebundleOutputLayout::new(&options.out_root);
     let spec = TransformSpec {
-        host_behavior: config.host_behavior,
-        program_premises: config.program_premises,
         inputs,
         vendor,
         logical_modules,
@@ -239,8 +205,6 @@ pub fn compile_spec_tree_with_roots(
         import_order: config.import_order,
         chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
-        chunk_analysis_options: config.chunk_analysis_options,
-        chunk_export_purity: config.chunk_export_purity,
         swap_vendor_chunks: SwapVendorChunksConfig {
             output_manifest_path: Some(layout.vendor_swaps_report()),
             output_wrapper_dir: Some(layout.app_root().join("vendors/generated")),
@@ -252,16 +216,6 @@ pub fn compile_spec_tree_with_roots(
             report_out_dir: Some(layout.tree_root()),
             target_dir: String::new(),
         },
-        write_js_tree: config.write_js_tree.then(|| WriteJsTreeConfig {
-            out_dir: options.out_root.clone(),
-        }),
-        emit_browser_harness: config.browser_harness.map(|browser_harness| {
-            EmitBrowserHarnessConfig {
-                asset_summary_path: source_path(source_root, browser_harness.asset_summary_path),
-                out_dir: options.out_root.clone(),
-                snapshot_root: input_root,
-            }
-        }),
     };
     Ok((spec, roots))
 }
@@ -641,8 +595,6 @@ mod tests {
 inputs:
   root: snapshots/test
   js_list_path: extracted/js-files.txt
-browser_harness:
-  asset_summary_path: extracted/asset-summary.json
 unassigned_mode:
   static/main:
     kind: inline_in_entry
@@ -767,16 +719,9 @@ module_roots:
 inputs:
   root: snapshots/test
   js_list_path: extracted/js-files.txt
-host_behavior:
-  note: host audit
-program_premises:
-  note: program audit
 unassigned_mode:
   static/main:
     kind: inline_in_entry
-chunk_analysis_options:
-  static/main:
-    local_property_effects: true
 import_order:
   static/main: [Core/Runtime, utils/date]
   empty: []
@@ -826,7 +771,6 @@ import_order:
             Path::new("out/override/reports/vendor_swaps.json")
         );
         assert_eq!(spec.vendor["static/vendor.js"].identity, "example");
-        assert!(spec.emit_browser_harness.is_some());
     }
 
     #[test]
@@ -1010,31 +954,6 @@ unassigned_mode:
             spec.inputs.js_list_path,
             Path::new("/execroot/extracted/js-files.txt")
         );
-        assert_eq!(
-            spec.emit_browser_harness.unwrap().asset_summary_path,
-            Path::new("/execroot/extracted/asset-summary.json")
-        );
-    }
-
-    #[test]
-    fn omits_browser_harness_when_not_configured() {
-        let temp = tempfile::tempdir().unwrap();
-        let options = write_config_tree(
-            temp.path(),
-            r#"main_chunk_id: static/main
-inputs:
-  root: snapshots/test
-  js_list_path: extracted/js-files.txt
-unassigned_mode:
-  static/main:
-    kind: inline_in_entry
-"#,
-        );
-
-        let spec = compile_spec_tree(&options).unwrap();
-
-        assert!(spec.emit_browser_harness.is_none());
-        assert!(spec.write_js_tree.is_none());
     }
 
     #[test]

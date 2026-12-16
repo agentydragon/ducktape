@@ -20,6 +20,3 @@ chunk_renames:
           binding:
             name: "cx"
             kind: "import_specifier"
-    annotations:
-      getMobxGlobalState:
-        purity: "pure"

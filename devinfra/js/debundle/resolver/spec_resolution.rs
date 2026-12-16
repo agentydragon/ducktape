@@ -10,7 +10,6 @@ use selector_resolve::{
 };
 use source_match::ParsedSourceMatchSelector;
 use source_unit_census::SourceUnit;
-use spec::annotations::BindingAnnotation;
 use spec::{LogicalModule, UnassignedMode};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,8 +34,6 @@ pub struct LogicalRequest {
 #[derive(Debug, Clone)]
 pub struct AnonymousStatementRequest {
     pub parsed_selector: source_match::ParsedSourceMatchSelector,
-    /// Optional timing premise for this exact selected anonymous call.
-    pub no_reentry_call: Option<spec::annotations::NoReentryCall>,
     /// Optional `comment:` text from the anonymous statement spec
     /// entry. `note:` is not emitted; it remains YAML scratch
     /// metadata.
@@ -53,8 +50,6 @@ pub struct MemberRequest {
     /// How the member names its declaration. Every selector but an import
     /// specifier name pin resolves through the global selector solver.
     pub selector: MemberSelector,
-    /// Module annotation selected by this claim's readable export name.
-    pub annotation: BindingAnnotation,
     /// Short spec-facing description of how this member claim was authored.
     /// Used only in diagnostics after source-match selectors have resolved to
     /// concrete source bindings.
@@ -105,7 +100,6 @@ pub fn logical_requests_for_chunk(
                     )?;
                     Ok(AnonymousStatementRequest {
                         parsed_selector,
-                        no_reentry_call: stmt.no_reentry_call.clone(),
                         comment: stmt.comment.clone(),
                     })
                 })
@@ -165,7 +159,6 @@ pub fn build_members(
                 export_name,
                 explicit_export_name: m.name.is_some(),
                 selector,
-                annotation: BindingAnnotation::default(),
                 claim_origin,
             })
         })
@@ -186,19 +179,19 @@ pub fn build_members(
                 export_name,
                 explicit_export_name: true,
                 selector: MemberSelector::SourceMatch(parsed_selector),
-                annotation: BindingAnnotation::default(),
                 claim_origin,
             });
         }
     }
 
-    apply_binding_annotations(request_id, &mut requests, annotations)?;
+    validate_annotation_keys(request_id, &requests, annotations)?;
     Ok(requests)
 }
 
-fn apply_binding_annotations(
+/// Each `annotations:` key must name exactly one claimed readable binding.
+fn validate_annotation_keys(
     request_id: &str,
-    requests: &mut [MemberRequest],
+    requests: &[MemberRequest],
     annotations: &BTreeMap<String, spec::annotations::BindingAnnotation>,
 ) -> Result<()> {
     let mut by_export_name = BTreeMap::<String, Vec<usize>>::new();
@@ -209,7 +202,7 @@ fn apply_binding_annotations(
             .push(idx);
     }
 
-    for (export_name, annotation) in annotations {
+    for export_name in annotations.keys() {
         let Some(indices) = by_export_name.get(export_name) else {
             return Err(ClaimValidationError::UnknownAnnotation {
                 logical_module: request_id.to_string(),
@@ -225,7 +218,6 @@ fn apply_binding_annotations(
             }
             .into());
         }
-        requests[indices[0]].annotation = annotation.clone();
     }
     Ok(())
 }
