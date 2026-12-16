@@ -153,6 +153,30 @@ def chart(app: App) -> Chart:
                     ],
                 ),
                 group(
+                    "seaweedfs-volume-density",
+                    [
+                        # At most floor(bytes / MiB) replicas can each hold >= 1 MiB. Bound each
+                        # pod separately so one full disk cannot mask tiny replicas on another.
+                        Rule.record(
+                            "seaweedfs:small_volume_replicas:lower_bound",
+                            (_PROMQL_DIR / "sparse-replicas.promql").read_text(),
+                        ),
+                        # Replication 001 grows by six IDs (12 physical replicas) at a time.
+                        Rule.alert(
+                            "SeaweedFSSparseVolumes",
+                            "seaweedfs:small_volume_replicas:lower_bound >= 36",
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB",
+                            description=(
+                                "Three growth batches worth of tiny replicas persisted for an hour. Check volume.list "
+                                "and volume-server outages before planning consolidation. Small replicas can contain "
+                                "live data. See Storage workload and collector details."
+                            ),
+                        ),
+                    ],
+                ),
+                group(
                     "seaweedfs-replication",
                     [
                         # SeaweedFS master does not self-heal under-replicated volumes. The operator's

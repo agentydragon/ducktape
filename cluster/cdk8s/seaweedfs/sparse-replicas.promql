@@ -1,0 +1,7 @@
+sum by (collection) (
+  clamp_min(
+    max by (collection, pod) (SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection!=""})
+    - floor(max by (collection, pod) (SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection!=""}) / 1048576),
+    0
+  )
+)

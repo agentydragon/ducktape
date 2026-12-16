@@ -2386,7 +2386,187 @@
       "fields": {
         "$recorded_ref": "value_204"
       }
-    }
+    },
+    "sparse_fields_1": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-1"
+        },
+        "config": {
+          "displayNameFromDS": "collection-1"
+        }
+      }
+    ],
+    "sparse_fields_2": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-2"
+        },
+        "config": {
+          "displayNameFromDS": "collection-2"
+        }
+      }
+    ],
+    "sparse_fields_3": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-3"
+        },
+        "config": {
+          "displayNameFromDS": "collection-3"
+        }
+      }
+    ],
+    "sparse_fields_4": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-4"
+        },
+        "config": {
+          "displayNameFromDS": "collection-4"
+        }
+      }
+    ],
+    "sparse_fields_5": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-5"
+        },
+        "config": {
+          "displayNameFromDS": "collection-5"
+        }
+      }
+    ],
+    "sparse_fields_6": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-6"
+        },
+        "config": {
+          "displayNameFromDS": "collection-6"
+        }
+      }
+    ],
+    "sparse_fields_7": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-7"
+        },
+        "config": {
+          "displayNameFromDS": "collection-7"
+        }
+      }
+    ],
+    "sparse_fields_8": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-8"
+        },
+        "config": {
+          "displayNameFromDS": "collection-8"
+        }
+      }
+    ],
+    "sparse_fields_9": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-9"
+        },
+        "config": {
+          "displayNameFromDS": "collection-9"
+        }
+      }
+    ],
+    "sparse_fields_10": [
+      {
+        "$recorded_ref": "value_004"
+      },
+      {
+        "name": "Value",
+        "type": "number",
+        "typeInfo": {
+          "frame": "float64"
+        },
+        "labels": {
+          "collection": "collection-10"
+        },
+        "config": {
+          "displayNameFromDS": "collection-10"
+        }
+      }
+    ]
   },
   "fixture": {
     "panels": {
@@ -8762,6 +8942,394 @@
             }
           ]
         }
+      },
+      "21": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_1"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [44]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_2"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [40]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_3"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [36]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_4"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [36]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_5"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [24]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_6"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [20]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_7"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [8]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_8"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [6]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_9"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [6]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_002"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_10"
+                }
+              },
+              "data": {
+                "values": [[1738411200000], [5]]
+              }
+            }
+          ]
+        }
+      },
+      "22": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_1"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44,
+                    44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44,
+                    44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44,
+                    44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44, 44
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_2"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+                    40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+                    40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
+                    40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 41, 40, 40, 40, 40, 40, 40, 40, 40, 40
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_3"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 24,
+                    24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 34, 34, 36, 36, 36
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_4"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36,
+                    36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36,
+                    36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36,
+                    36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36, 36
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_5"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20,
+                    20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 20, 24,
+                    24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_6"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    6, 6, 6, 6, 6, 6, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22,
+                    22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22,
+                    22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22,
+                    22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 22, 20, 20, 20, 20, 20, 20, 20, 20
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_7"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 5,
+                    5, 5, 5, 5, 11, 11, 11, 10, 10, 9, 9, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_8"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
+                    6, 6, 6, 6, 6, 6, 6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+                    5, 5, 5, 5, 5, 5, 11, 10, 8, 8, 8, 7, 7, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_9"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+                    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+                    5, 5, 5, 5, 5, 5, 11, 7, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6
+                  ]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "$recorded_ref": "value_134"
+                },
+                "fields": {
+                  "$recorded_ref": "sparse_fields_10"
+                }
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_135"
+                  },
+                  [
+                    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+                    5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
+                    5, 5, 5, 5, 5, 5, 5, 5, 7, 7, 7, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5
+                  ]
+                ]
+              }
+            }
+          ]
+        }
       }
     },
     "variables": {
@@ -8789,7 +9357,8 @@
     },
     "capture_notes": {
       "time_range": "Captured from one historical 24-hour window with All selected; identifying labels anonymized.",
-      "cnpg_table_metrics": "CNPG table-size and positive-growth results captured over five minutes shortly after collection was enabled. Namespace, job, database, schema, and table labels were anonymized. The measured sample spacing and byte magnitudes were retained, and timestamps were shifted to the deterministic fixture clock. The rolling one-hour gauge delta uses the available samples until a full hour of history accumulates."
+      "cnpg_table_metrics": "CNPG table-size and positive-growth results captured over five minutes shortly after collection was enabled. Namespace, job, database, schema, and table labels were anonymized. The measured sample spacing and byte magnitudes were retained, and timestamps were shifted to the deterministic fixture clock. The rolling one-hour gauge delta uses the available samples until a full hour of history accumulates.",
+      "sparse_replicas": "Top ten anonymized collections from Mimir using the expanded recording expression. The 24-hour series use 15-minute steps shifted to the fixture clock."
     }
   }
 }
