@@ -73,6 +73,7 @@ go_test(
     name = "config_test",
     srcs = [
         "config_test.go",
+        "duration_test.go",
         "schema_test.go",
     ],
     embed = [":main_lib"],

@@ -110,7 +110,7 @@ func run(c config) error {
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
 	if peer := s.GetEnvironmentService(); peer != nil {
-		connection, err := bearer.Dial(peer.GetTarget(), "", time.Duration(peer.GetRequestTimeoutS()*float64(time.Second)), peertls.ClientTLSFromConfig(peer.GetTls()))
+		connection, err := bearer.Dial(peer.GetTarget(), "", environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}
@@ -184,7 +184,7 @@ func run(c config) error {
 		group.Go(func() error { return runnable.Start(ctx) })
 	}
 	group.Go(func() error {
-		return policycontroller.RunCatalogExpiry(ctx, store, time.Duration(s.GetBindingSweepIntervalSeconds())*time.Second)
+		return policycontroller.RunCatalogExpiry(ctx, store, bindingSweepInterval(s))
 	})
 	return group.Wait()
 }
@@ -243,7 +243,7 @@ func setupKubernetes(
 	if err != nil {
 		return nil, err
 	}
-	sweepInterval := time.Duration(s.GetBindingSweepIntervalSeconds()) * time.Second
+	sweepInterval := bindingSweepInterval(s)
 	reconciler := &policycontroller.Reconciler{
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),

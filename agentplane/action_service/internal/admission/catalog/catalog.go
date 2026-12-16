@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -375,7 +376,7 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 	case "pod":
 		return PodBinding{
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
-			MaxTimeoutSeconds: int(s.GetMaxTimeoutSeconds()), MaxOutputBytes: int(s.GetMaxOutputBytes()),
+			MaxTimeoutSeconds: int(protosettings.Duration(s.GetMaxTimeout(), s.GetMaxTimeoutSeconds(), time.Second) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
 	case "orchestration_v1":
 		presets, err := jsonObject(s.GetPresets())
