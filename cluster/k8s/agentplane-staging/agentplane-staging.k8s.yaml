@@ -14963,6 +14963,7 @@ metadata:
 data:
   settings.yaml: |
     namespace: agentplane-staging
+    discover_dispatcher_watches: true
     source_workers: 4
     database_max_open: 16
     database_max_idle: 8

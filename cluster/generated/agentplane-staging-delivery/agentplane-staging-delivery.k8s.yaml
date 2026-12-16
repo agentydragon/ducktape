@@ -294,6 +294,9 @@ data:
     mailbox_notice_max_wait_seconds: 10
     unacknowledged_mailbox_messages_per_sender: 128
     runner_request_timeout_seconds: 10
+    subscription_limits:
+      active_per_session: 64
+      sessions_per_identity: 64
     central_sampler:
       target: central-sampler.agentplane-staging.svc.cluster.local:8083
       tls:
