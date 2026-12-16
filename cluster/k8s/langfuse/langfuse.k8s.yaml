@@ -639,6 +639,7 @@ spec:
             runAsUser: 1000
             seccompProfile:
               type: RuntimeDefault
+          terminationGracePeriodSeconds: 120
           volumes:
             - name: data
               persistentVolumeClaim:

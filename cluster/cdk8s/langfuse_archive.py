@@ -98,6 +98,8 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                         metadata=k8s.ObjectMeta(labels=pods.selector),
                         spec=k8s.PodSpec(
                             restart_policy="Never",
+                            # Room for Borg to roll back its transaction after SIGTERM.
+                            termination_grace_period_seconds=120,
                             automount_service_account_token=False,
                             image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
                             security_context=k8s.PodSecurityContext(
