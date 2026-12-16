@@ -29,7 +29,6 @@ py_library(
     deps = [
         "//agentplane/app:config_pb2",
         "//agentplane/env/runtime:harness",
-        "//cluster/cdk8s/agentplane:app_settings",
         "@pypi//protobuf",
     ],
 )
