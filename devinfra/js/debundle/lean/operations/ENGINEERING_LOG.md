@@ -5,6 +5,32 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: scope transfer across the library splits
+
+All six [instrumented splits](https://app.buildbuddy.io/invocation/ff276bd4-2ce0-4c1a-8a41-341efb782ad5)
+passed strict startup with ordered active units. All six used the shared
+fragment. The counters scanned every active unit in each final accepted
+layout on `fcbac0af34` plus the proposed machine prefix transfer. This
+baseline uses the 44-file YAML spec. All 797 environments differed.
+The last column counts units outside the direct scope proof.
+
+| Input    | Active | Unsupported |
+| -------- | -----: | ----------: |
+| Acorn    |    401 |         338 |
+| SemVer   |     58 |          49 |
+| D3 Array |     14 |          10 |
+| D3 Shape |     63 |          49 |
+| Marked   |    121 |         103 |
+| yaml     |    140 |         100 |
+
+Try SemVer first: 48 direct calls and one nested property read. Across
+these splits 352 of the 649 gaps are property assignments. Count by
+outer syntax only to prioritize work. A proof for the outer expression
+can still require proofs for its children. A getter can have effects in
+both layouts. Agreeing on the receiver, key and continuation can justify
+running it under either scope, but says nothing about moving it across
+another effect.
+
 ## 2026-12-16: which checks should share work?
 
 The [ordinary selector path](Operations/SelectorReadback.lean) first tries
