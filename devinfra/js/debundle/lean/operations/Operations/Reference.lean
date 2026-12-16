@@ -123,10 +123,34 @@ def ReferenceRun.select {p : Program} (link : CheckedLink p World.probe []) (pro
         (link.forWorld w []).ready promises
       return ⟨evidence.admitted⟩⟩
 
+/-- One scheduled machine step, with the unit's allocation region. -/
+private def machineUnit (fuel : Nat) (u : LinkedUnit) : M w Flow :=
+  inRegion u.id (Machine.execStmt true fuel u.env u.stmt)
+
 /-- Trace the actual suspending steps. Stop before draining so that failures
 of queued jobs do not get attributed to the last synchronous unit. -/
 def machineTrace (fuel count : Nat) (units : List LinkedUnit) (s : State w) : GraphTrace w :=
-  traceWith (fun u => inRegion u.id (Machine.execStmt true fuel u.env u.stmt)) count units s
+  traceWith (machineUnit fuel) count units s
+
+/-- Site checks can refuse or record receipts but cannot change a machine step.
+A successful replay proves the exact pre-drain trace, including abrupt exits. -/
+def replayUnits {α : Type} (fuel : Nat)
+    (check : LinkedUnit → State w → Except String (Option α))
+    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
+    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (machineTrace fuel count units s = r)) := do
+  match us : units with
+  | [] => return ⟨.normal count s, sites, ⟨by simp [us, machineTrace, traceWith]⟩⟩
+  | u :: rest =>
+    let site ← check u s
+    let sites := site.elim sites (fun a => sites.push (count, a))
+    match step : machineUnit fuel u s with
+    | .ok _ t =>
+      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel check (count + 1) rest t sites
+      return ⟨out, receipts, ⟨by simpa only [us, machineTrace, traceWith, step] using done⟩⟩
+    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
+    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, machineTrace, traceWith, step]⟩⟩
 
 /-- Continue only after the last unit returns. Preserve the exact state on
 a synchronous throw or model stop, including any jobs still queued. -/
@@ -147,7 +171,7 @@ theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUni
   | nil => rfl
   | cons unit rest ih =>
     rcases unit with ⟨id, stmt, env⟩
-    simp only [machineTrace, traceWith, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
+    simp only [machineTrace, traceWith, machineUnit, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, Machine.runUnits,
       M.bind_apply]
     cases inRegion id (Machine.execStmt (W := w) true fuel env stmt) s <;> first | rfl | exact ih _ _
 
