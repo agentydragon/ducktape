@@ -9,7 +9,7 @@ public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
 public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.OrdinaryEnumMove
+public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
 

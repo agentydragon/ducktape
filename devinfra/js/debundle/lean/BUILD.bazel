@@ -2223,12 +2223,29 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ordinary_enum_admission",
+    srcs = ["EsmSplit/CoreJS/OrdinaryEnumAdmission.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_host_promise",
+        ":corejs_program_link",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_ordinary_enum_admission_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_ordinary_enum_admission"],
+)
+
+lean_library(
     name = "corejs_ordinary_enum",
     srcs = ["EsmSplit/CoreJS/OrdinaryEnum.lean"],
     module_system = True,
     deps = [
         ":corejs_fresh_enum",
         ":corejs_guarded_property_write",
+        ":corejs_ordinary_enum_admission",
         ":corejs_property_read_footprint",
         ":corejs_ready_completion",
     ],
@@ -2249,6 +2266,7 @@ lean_proof_test(
     name = "ordinary_enum_axioms_test",
     modules = [
         "EsmSplit.CoreJS.OrdinaryEnum",
+        "EsmSplit.CoreJS.OrdinaryEnumAdmission",
         "EsmSplit.CoreJS.OrdinaryEnumMove",
     ],
     required_theorems = [
@@ -3181,7 +3199,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_linked_pivot_reads",
-        ":corejs_ordinary_enum_move",
+        ":corejs_ordinary_enum_admission",
         ":corejs_prefix_projection",
     ],
 )

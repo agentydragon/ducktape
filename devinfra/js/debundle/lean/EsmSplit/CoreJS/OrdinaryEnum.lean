@@ -2,39 +2,13 @@ module
 
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.GuardedPropertyWrite
+public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.PropertyReadFootprint
 public import EsmSplit.CoreJS.ReadyCompletion
 
 public section
 
 namespace CoreJS.OrdinaryEnum
-
-/-- The leaves and comma nodes of the lowered return expression. ESTree
-lowering balances long comma sequences, so the proof follows that tree. -/
-inductive Body where
-  | receiver
-  | field (key : String) (value : JSString)
-  | numeric (key : String) (value : Float)
-  | seq (left right : Body)
-
-@[expose] def Body.expr (param : Name) : Body → Expr
-  | .receiver => .var param
-  | .field key value => .assign (.member (.var param) (.str (.text key))) (.str value)
-  | .numeric key value => .assign (.member (.var param)
-      (.assign (.member (.var param) (.str (.text key))) (.num value))) (.str (.text key))
-  | .seq left right => .seq (left.expr param) (right.expr param)
-
-@[expose] def Body.keys : Body → List String
-  | .receiver => []
-  | .field key _ => [key]
-  | .numeric key value => [key, Num.toString value]
-  | .seq left right => left.keys ++ right.keys
-
-@[expose] def Body.depth : Body → Nat
-  | .receiver => 1
-  | .field .. => 3
-  | .numeric .. => 5
-  | .seq left right => max left.depth right.depth + 1
 
 @[expose] def Body.result (a : Addr) : Body → Val
   | .receiver => .obj a
@@ -193,36 +167,12 @@ theorem evalBody_short (b : Body) (env : Env) (param : Name) {c a : Addr}
         rw [doneLeft]
         exact ihRight n (by omega) _ rest kept (distinct.sublist (List.sublist_append_right _ _))
 
-/-- Check every leaf against the actual parameter. The caller checks the
-final operand for receiver identity and the decoded keys for distinctness. -/
-def body? (param : Name) : (e : Expr) → Option ((b : Body) ×' e = b.expr param)
-  | .var x => if h : x = param then some ⟨.receiver, by cases h; rfl⟩ else none
-  | .assign (.member (.var x) (.str (.text key))) (.str value) =>
-    if h : x = param then some ⟨.field key value, by cases h; rfl⟩ else none
-  | .assign (.member (.var x) (.assign (.member (.var y) (.str (.text key))) (.num value))) (.str (.text name)) =>
-    if h : x = param ∧ y = param ∧ name = key then
-      some ⟨.numeric key value, by obtain ⟨rfl, rfl, rfl⟩ := h; rfl⟩
-    else none
-  | .seq left right => do
-    let ⟨l, le⟩ ← body? param left
-    let ⟨r, re⟩ ← body? param right
-    return ⟨.seq l r, by rw [le, re]; rfl⟩
-  | _ => none
-
-@[expose] def Body.returnsReceiver : Body → Bool
-  | .receiver => true
-  | .field .. | .numeric .. => false
-  | .seq _ right => right.returnsReceiver
-
 theorem Body.result_of_receiver (b : Body) (h : b.returnsReceiver = true) (a : Addr) :
     b.result a = .obj a := by
   induction b with
   | receiver => rfl
   | field | numeric => cases h
   | seq _ _ _ ih => exact ih h
-
-@[expose] def factory (display : DisplayName) (param : Name) (b : Body) : Func :=
-  .mk display .arrow false [param] [.ret (b.expr param)]
 
 private def closure (env : Env) (f : Func) : Obj :=
   { proto := some f.intrinsicProto, code := some (.closure f (env.capture f.closes) []),
