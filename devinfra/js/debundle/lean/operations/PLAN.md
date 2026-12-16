@@ -155,14 +155,19 @@ that use case, not a general interaction proof.
    a weaker placement to certified startup to recover coverage.
 
 **Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
-pass on a development branch that refuses ordered startup without a
-machine proof. Finish the CLI controls and remove exchange replay.
-Agreement on free cells permits evaluating an expression in a changed
-scope at the same point. Moving it past another effect needs a proof
-at the reached state. First cover independent allocations and primitive
-computations, then reads through aliases and property descriptors.
-Retain the refusal tests for uninitialized cells, changed receivers and
-abrupt completion. Check the untouched suffix after the last exchange.
+passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
+exposed gaps the library splits did not. Repeat the full matrix with
+replay deleted and the fixes combined. Then remove the machine's unused
+non-suspending mode and the placement dependency on the depth evaluator.
+
+Keep one linked schedule and one script. For unchanged order, transport
+evaluation through the change of scope. For a swap, prove that each
+action preserves what the other reads at the reached prefix. Check the
+untouched suffix too. A stale script, an uninitialized cell or a changed
+receiver must not pass on the strength of matching final reports.
+Record which proofs cover every world and which require an admitted
+world, a particular display or a bound. The latter cannot discharge
+universal placement obligations.
 
 **Deletion test.** First exclude `Eval` from the checked links, scope
 laws, checkpoint and machine fuel proofs. Then make the layout checker

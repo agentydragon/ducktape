@@ -5,6 +5,29 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: removing exchange replay
+
+The [baseline](https://app.buildbuddy.io/invocation/8df9f0ac-760a-4793-b9ef-502916874b60)
+passed 142 targets: 130 JavaScript test targets, six minified splits
+and six Lean tests and proof audits. [Refusing exchange replay](https://app.buildbuddy.io/invocation/ceebe07b-31e2-480e-ba71-15a995ff8984)
+on the same tree left 14 failing cases in eight targets. All six splits
+still passed. Keep a control that actually changes the order.
+
+The [development build without the bridge to shared execution](https://app.buildbuddy.io/invocation/ad6b5d4d-a4a7-411d-bf98-867658d79332)
+passed 52 of 54 focused targets. Two failures illustrate different risks:
+
+- Moving a literal ahead of a call that appends to a log needs a proof
+  about the call's binding and parameter allocation. [The focused fix](https://app.buildbuddy.io/invocation/477ca754-3494-4d39-b995-7e97a5abac0e)
+  lets a Window preview check its deployment while strict startup still
+  rejects the weaker placement.
+- A direct machine constructor proof imported the evaluator's swap
+  checker through a factory lemma. Only the dependency test caught it.
+  Put shared runtime facts below both callers and audit the import closure.
+
+The [bridge deletion](https://app.buildbuddy.io/invocation/7751218d-a646-4740-9996-fdbbcccc8416)
+passed 28 uncached checks on a separate branch. This removes the old
+simulation proofs. Placement still depends on the recursive evaluator.
+
 ## 2026-12-16: six ordered splits
 
 [The integration run](https://app.buildbuddy.io/invocation/01e12012-4f01-4fe7-a234-540307730bba)
