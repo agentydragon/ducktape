@@ -794,6 +794,20 @@ must not trigger replay.
 Sampler exports result events unchanged. Check direct and exported reads before changing the
 audit shape. Preserve the correlation and source links used to reconcile partial items.
 
+#### Minimize completed results
+
+In a staging sample, all 15 completed Responses attempts repeated the terminal object in
+`response.completed` and the result event. The [successful audit](../sampler/providers/responses/responses.go)
+also carries that object into the intent. Measure what remains after compression. Compare retaining
+one body per store with recording only the outcome, usage and source references where those
+satisfy readers. A reference must survive as long as its reader needs the body. An expiring
+HTTP fragment or a reclaimed Sampler journal entry cannot back a durable result.
+
+Test [commit readback](../sampler/internal/sessionstore/provider_recovery.go) after a lost
+reply. A completed attempt must stay distinguishable from pending work even after its
+diagnostics expire. Check sampling and compaction separately, including retry ancestry,
+partial streams and tool results. Keep History reads independent of Sampler availability.
+
 #### Previous reductions and follow-up measurements
 
 A November 12 staging sample found 17 OpenAI responses retaining 370 KB of `instructions`
