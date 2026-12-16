@@ -111,8 +111,14 @@ count as a successful split.
 - [x] [Recover minified SemVer](README.md#recover-minified-semver) from
       hand-written YAML. Compare version and range queries through the
       split entry with the original in an isolated realm.
-- [ ] Cover ordinary built-in reads and replacements in the standalone
-      realm. Check saved references and lexical shadowing.
+- [x] [Standalone bindings](standalone_builtins_test.mjs): replace each
+      writable global during argument evaluation. Compare the current
+      call or construction, a fresh lookup and a saved reference. Check
+      lexical shadowing separately.
+- [ ] Share [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall)
+      between the evaluator and its rules. Preserve the receiver and
+      the effects of GetValue across argument evaluation. Check agreement
+      with the suspending machine even if an argument throws.
 - [x] [Exchange independent literal arrays](machine_exchange_test.mjs)
       while a continuation is pending. Preserve distinct identities and
       sparse holes, resume to 42, and refuse a read of the earlier array.
@@ -122,11 +128,9 @@ count as a successful split.
 - [x] [Lazy registration](https://github.com/agentydragon/ducktape/pull/25148):
       a getter sees a later replacement through the live binding. Entering
       the cycle through the wrong module fails before publication.
-- [ ] Close the [anonymous statement gap](ENGINEERING_LOG.md#2026-12-15-check-the-origin-of-the-claim).
-      Require one eligible source statement even under a wildcard. Keep
-      declarations in the preceding match context and require binding
-      claims for declarators. Test a packed declaration and a control
-      statement with a nested hoisted variable.
+- [x] [Anonymous statements](https://github.com/agentydragon/ducktape/pull/25156)
+      require one eligible source statement even under a wildcard. Keep
+      declarations as match context and use binding claims for declarators.
 
 The decision procedure should establish preservation when it succeeds.
 Exact state equality suffices for some exchanges. Other proofs can use

@@ -53,12 +53,37 @@ function checkObservation(builtin, setup, observation) {
   split(`${source} if (!observed) throw "marked"; export const result = [observed];`, [0], [true]);
 }
 
+// EvaluateCall and EvaluateNew get the callee before ArgumentListEvaluation.
+// The replacement affects only the fresh lookup. Exercise direct calls,
+// property references and construction through the same observation.
+for (const [name, method, argument, replacement, expected] of [
+  ["String", "", "7", "() => 99", '"7"'],
+  ["Math", ".max", "4", "{ max: () => 99 }", "4"],
+  ["Array", ".isArray", "[]", "{ isArray: () => 99 }", "true"],
+]) {
+  checkObservation(
+    name,
+    `const during = ${name}${method}((${name} = ${replacement}, ${argument}));
+     const fresh = ${name}${method}(${argument});
+     const original = saved${method}(${argument});
+     ${name} = saved;`,
+    `during === ${expected} && fresh === 99 && original === ${expected}`
+  );
+}
+
+for (const name of ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]) {
+  checkObservation(
+    name,
+    `const during = new ${name}((${name} = Array, 1));
+     const fresh = new ${name}(1);
+     const original = new saved(1);
+     ${name} = saved;`,
+    "during.constructor === saved && fresh.constructor === Array && original.constructor === saved"
+  );
+}
+
 for (const [setup, observation] of [
   ["", '"abc".toLocaleUpperCase === saved.prototype.toLocaleUpperCase'],
-  [
-    'const during = String((String = () => "new", 7)); const fresh = String; String = saved;',
-    'during === "7" && fresh(7) === "new" && saved(7) === "7"',
-  ],
   ['String = Uint16Array; saved.prototype.marker = 7; const read = "".marker; String = saved;', "read === 7"],
   ["saved.prototype.constructor = 7;", '"".constructor === 7'],
   ["saved.prototype.endsWith = () => false;", '!"abc".endsWith("c")'],
@@ -93,16 +118,6 @@ split(
    export const result = [pi, shadow];`,
   [0],
   [Math.PI, 42]
-);
-
-// Math.max is resolved before its argument replaces the global binding.
-checkObservation(
-  "Math",
-  `const during = Math.max(1, (Math = { max: () => 99 }, 4));
-   const fresh = Math.max(1, 4);
-   const original = saved.max(1, 4);
-   Math = saved;`,
-  "during === 4 && fresh === 99 && original === 4"
 );
 
 // Reading the replacement before the assignment would change both the

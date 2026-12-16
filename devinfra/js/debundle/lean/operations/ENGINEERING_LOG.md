@@ -5,6 +5,24 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-15: find the shared operation
+
+- A [Math replacement](https://github.com/agentydragon/ducktape/pull/25153)
+  exercises the point at which a call captures its callee. The same
+  [CLI controls](https://app.buildbuddy.io/invocation/9a9a261c-a363-4657-b8df-459304d430ea)
+  apply to direct calls, methods and constructors. The evaluator's
+  [writable global laws](../EsmSplit/CoreJS/WritableGlobal.lean) need a
+  data descriptor and a saved cell. Only initial realm facts need the
+  built-in catalog. These are evaluator lemmas; the CLI runs the machine.
+- Reentry can separate a decision from its application. In a
+  [Reflect.set comparison](https://app.buildbuddy.io/invocation/0fc0b4b3-98a5-4de5-9516-39380ca9bb2d),
+  a getter for the Proxy's `defineProperty` trap deleted an existing
+  property. [OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+  had already chosen a value-only descriptor. Repeating that decision
+  after the deletion made the recreated property writable. A second
+  write succeeded in CoreJS and failed in Node. Preserve the descriptor
+  across the getter, then validate it against the current target.
+
 ## 2026-12-15: check the origin of the claim
 
 - **Placement can be wrong even when the consumer succeeds.** In a

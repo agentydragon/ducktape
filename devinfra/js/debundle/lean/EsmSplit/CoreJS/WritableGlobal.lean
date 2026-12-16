@@ -23,25 +23,29 @@ theorem read {s : State W} {o : Obj} {value : Val} (key : String) (env : Env) (n
     evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s = .ok value s := by
   exact getProp_ownData (callFn (n + 2)) record ordinary field
 
-/-- If the saved cell and the global agree when construction starts, both
-expressions pass that value as callee and new target. Argument evaluation
-may replace the global, return, or throw with its writes still visible. -/
+private theorem savedValue {s : State W} {value : Val} {cell : Addr} {env : Env} {saved : Name}
+    (n : Nat) (binding : env.vars.lookup saved = some cell)
+    (captured : s.cellAt cell = some ⟨some value, false⟩) :
+    evalExpr (n + 3) env (.var saved) s = .ok value s := by
+  change readVar env saved s = _
+  simp only [readVar, binding, M.bind_apply, getState, captured]
+  rfl
+
+/-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) obtains the constructor with GetValue before
+ArgumentListEvaluation. Neither the constructor nor newTarget is read
+again, even if an argument replaces the global. -/
 theorem newBeforeArguments {s : State W} {o : Obj} {value : Val} {cell : Addr}
-    (kind : IntegerViewKind) (env : Env) (n : Nat) (saved : Name) (args : List Expr)
+    (key : String) (env : Env) (n : Nat) (saved : Name) (args : List Expr)
     (record : s.objAt globalObject = some o) (ordinary : o.proxy = none)
-    (field : o.props.lookup (.str kind.name) = some (.data value true false true))
+    (field : o.props.lookup (.str key) = some (.data value true false true))
     (binding : env.vars.lookup saved = some cell)
     (captured : s.cellAt cell = some ⟨some value, false⟩) :
     let result := (evalArgs (n + 3) env args >>= constructTarget (n + 3) value value) s
-    evalExpr (n + 4) env (.new (.get (.prim .globalObject []) (.str kind.name)) args) s = result ∧
+    evalExpr (n + 4) env (.new (.get (.prim .globalObject []) (.str key)) args) s = result ∧
     evalExpr (n + 4) env (.new (.var saved) args) s = result := by
-  have lexical : evalExpr (n + 3) env (.var saved) s = .ok value s := by
-    change readVar env saved s = _
-    simp only [readVar, binding, M.bind_apply, getState, captured]
-    rfl
   constructor
-  · rw [evalExpr, M.bind_apply, read kind.name env n record ordinary field]
-  · rw [evalExpr, M.bind_apply, lexical]
+  · rw [evalExpr, M.bind_apply, read key env n record ordinary field]
+  · rw [evalExpr, M.bind_apply, savedValue n binding captured]
 
 /-- The initial Array binding shares the hand-written prototype's host
 constructor. Other enabled ordinary globals use their spec heap objects. -/
@@ -224,34 +228,29 @@ theorem overwrite {s mid : State W} {o : Obj} {old v : Val}
     rfl
   · simp [f, replace, lookup_setOwn]
 
-/-- After assigning an object, the source expression `saved === Uint8Array`
-compares the saved constructor's address with the actual RHS address. This
-covers both replacement and restoring the same constructor. -/
-theorem savedComparison {s mid : State W} {o : Obj} {old : Val} {replacement cell : Addr}
-    (kind : IntegerViewKind) (env : Env) (n : Nat) (rhs : Expr) (saved : Name)
-    (evaluated : evalExpr (n + 3) env rhs s = .ok (.obj replacement) mid)
+/-- After [PutValue](https://tc39.es/ecma262/#sec-putvalue), strict equality compares the saved value with the
+actual RHS value. Use the evaluator's comparison, including its treatment
+of NaN, host identities and unsupported comparisons. -/
+theorem savedComparison {s mid : State W} {o : Obj} {old original replacement : Val} {cell : Addr}
+    (key : String) (env : Env) (n : Nat) (rhs : Expr) (saved : Name)
+    (evaluated : evalExpr (n + 3) env rhs s = .ok replacement mid)
     (binding : env.vars.lookup saved = some cell)
-    (captured : mid.cellAt cell = some ⟨some (.obj (integerViewConstructor kind)), false⟩)
+    (captured : mid.cellAt cell = some ⟨some original, false⟩)
     (record : mid.objAt globalObject = some o)
     (plain : o.proxy = none) (ordinary : o.array = false) (noView : o.integerView = none)
-    (field : o.props.lookup (.str kind.name) = some (.data old true false true))
+    (field : o.props.lookup (.str key) = some (.data old true false true))
     (unsealed : W.sealedBy globalObject = none) :
     ∃ t, evalExpr (n + 4) env
-        (.assign (.member (.prim .globalObject []) (.str kind.name)) rhs) s = .ok (.obj replacement) t ∧
+        (.assign (.member (.prim .globalObject []) (.str key)) rhs) s = .ok replacement t ∧
       evalExpr (n + 4) env (.binary .strictEq (.var saved)
-        (.get (.prim .globalObject []) (.str kind.name))) t =
-          .ok (.bool (integerViewConstructor kind == replacement)) t := by
+        (.get (.prim .globalObject []) (.str key))) t =
+          applyBinary (callFn (n + 3)) .strictEq original replacement t := by
   obtain ⟨t, assigned, fresh, cells, _⟩ :=
-    overwrite kind.name env n rhs evaluated record plain ordinary noView field unsealed
+    overwrite key env n rhs evaluated record plain ordinary noView field unsealed
   have kept : t.cellAt cell = mid.cellAt cell := by simp only [State.cellAt, cells]
-  have lexical : evalExpr (n + 3) env (.var saved) t = .ok (.obj (integerViewConstructor kind)) t := by
-    change readVar env saved t = _
-    simp only [readVar, binding, M.bind_apply, getState, kept, captured]
-    rfl
   refine ⟨t, assigned, ?_⟩
-  rw [evalExpr, M.bind_apply, lexical]
+  rw [evalExpr, M.bind_apply, savedValue n binding (kept.trans captured)]
   simp only [M.bind_apply, fresh]
-  rfl
 
 end CoreJS.WritableGlobal
 
