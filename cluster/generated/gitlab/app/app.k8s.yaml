@@ -320,6 +320,10 @@ spec:
   resources:
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-action-service
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-app
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
