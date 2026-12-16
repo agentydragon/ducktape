@@ -745,7 +745,12 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"xz".replace(/(x).*?(?=z)/gs, "<$1>")', "<x>z"],
     ['"ax".replace(/(x)/i, "$1")', "ax"],
     ['const r = /(x)/g; r.exec = () => null; "ax".replace(r, "$1!")', "ax"],
-    ['const r = /(x)/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "$1")', "hook"],
+    [
+      `const r = /(x)/g;
+       const replace = "ax".replace;
+       replace.call("ax", r, (r[Symbol.replace] = () => "hook", "$1"))`,
+      "hook",
+    ],
     ['const r = /(x)/g; r.lastIndex = 1; "xx".replace(r, "$1!") + r.lastIndex', "x!x!0"],
     ['"ax".replace(/x/g, "$1")', "a$1"],
     ['"none".replace(/x/g, "$1")', "none"],
