@@ -20,56 +20,25 @@ const (
 	databaseURLEnv = settingPrefix + "DATABASE_URL"
 )
 
-// config is the standalone edge's runtime settings: the settings file (config.proto) in runtime types, plus the
-// database URL, which is supplied separately from a Secret.
+// config is the settings file (config.proto) plus what the file does not hold: the database URL, which a Secret
+// supplies, and the OAuth block when the settings name an oauth_file.
 type config struct {
-	ActionsTLS         *peertls.ClientTLS
-	RPCTLS             *peertls.ServerTLSListener
-	DatabaseURL        string
-	ActionsTarget      string
-	DocsURL            string
-	DocsTimeoutSeconds float64
-	// PolicyService supplies Identities through PolicyService.WatchIdentities.
-	PolicyService identitycache.Peer
-	// ActionsTokenFile is the rotating Action-audience token.
-	ActionsTokenFile  string
-	Host              string
-	HTTPPort          int
-	OperatorOIDC      operator.Settings
-	IdentityClaims    identityClaims
-	OperatorServices  []string
-	OAuth             *oauthSettings
-	MaxWaitSeconds    float64
-	DirectWaitSeconds float64
-}
-
-// identityClaims is whether Connections claim the Identity incarnation they are bound to with PolicyService, so it
-// refuses to delete that Identity. `off` makes no claim call at all.
-type identityClaims struct {
-	Mode string
-	// CallTimeoutSeconds ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.
-	CallTimeoutSeconds float64
-	// SyncPeriodSeconds is the time between syncs that repair a stray or missing claim.
-	SyncPeriodSeconds float64
+	settings *mcpedgeconfig.Settings
+	// oauth is the inline oauth block or the oauth_file's; nil disables the OAuth facade.
+	oauth       *mcpedgeconfig.OAuth
+	databaseURL string
 }
 
 const identityClaimsOn = "on"
 
-func (i identityClaims) enabled() bool { return i.Mode == identityClaimsOn }
-
-type oauthSettings struct {
-	UpstreamClientID         string
-	UpstreamClientSecretFile string
-	BaseURL                  string
-	IntegrationAppURL        string
-	UpstreamIssuer           string
-	UpstreamSubject          string
-	ApprovingOperator        operatorPrincipal
+// identityClaimsEnabled is whether Connections claim the Identity incarnation they are bound to with PolicyService, so
+// it refuses to delete that Identity. `off` makes no claim call at all.
+func (c config) identityClaimsEnabled() bool {
+	return c.settings.GetIdentityClaims().GetMode() == identityClaimsOn
 }
 
-type operatorPrincipal struct {
-	Issuer  string
-	Subject string
+func (c config) policyService() identitycache.Peer {
+	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
 }
 
 func loadConfig() (config, error) {
@@ -88,36 +57,7 @@ func loadConfig() (config, error) {
 			return config{}, protosettings.Redact("MCP edge OAuth", err)
 		}
 	}
-	claims := settings.GetIdentityClaims()
-	c := config{
-		ActionsTLS:         peertls.ClientTLSFromConfig(settings.GetActionsTls()),
-		RPCTLS:             peertls.ServerTLSListenerFromConfig(settings.GetRpcTls()),
-		DatabaseURL:        os.Getenv(databaseURLEnv),
-		ActionsTarget:      settings.GetActionsTarget(),
-		DocsURL:            settings.GetDocsUrl(),
-		DocsTimeoutSeconds: settings.GetDocsTimeoutSeconds(),
-		PolicyService:      identitycache.PeerFromConfig(settings.GetPolicyService()),
-		ActionsTokenFile:   settings.GetActionsTokenFile(),
-		Host:               settings.GetHost(),
-		HTTPPort:           int(settings.GetHttpPort()),
-		OperatorOIDC:       operator.SettingsFromConfig(settings.GetOperatorOidc()),
-		IdentityClaims: identityClaims{
-			Mode: claims.GetMode(), CallTimeoutSeconds: claims.GetCallTimeoutSeconds(), SyncPeriodSeconds: claims.GetSyncPeriodSeconds(),
-		},
-		OperatorServices:  settings.GetOperatorServices(),
-		MaxWaitSeconds:    settings.GetMaxWaitSeconds(),
-		DirectWaitSeconds: settings.GetDirectWaitSeconds(),
-	}
-	if oauth != nil {
-		c.OAuth = &oauthSettings{
-			UpstreamClientID: oauth.GetUpstreamClientId(), UpstreamClientSecretFile: oauth.GetUpstreamClientSecretFile(),
-			BaseURL: oauth.GetBaseUrl(), IntegrationAppURL: oauth.GetIntegrationAppUrl(),
-			UpstreamIssuer: oauth.GetUpstreamIssuer(), UpstreamSubject: oauth.GetUpstreamSubject(),
-			ApprovingOperator: operatorPrincipal{
-				Issuer: oauth.GetApprovingOperator().GetIssuer(), Subject: oauth.GetApprovingOperator().GetSubject(),
-			},
-		}
-	}
+	c := config{settings: &settings, oauth: oauth, databaseURL: os.Getenv(databaseURLEnv)}
 	if err := c.validate(); err != nil {
 		return config{}, errors.New("invalid MCP edge settings")
 	}
@@ -126,43 +66,46 @@ func loadConfig() (config, error) {
 
 // validate holds the rules config.proto can't state: URL shapes, SPIFFE identities and the Secret-backed database URL.
 func (c config) validate() error {
-	if strings.TrimSpace(c.DatabaseURL) == "" {
+	s := c.settings
+	if strings.TrimSpace(c.databaseURL) == "" {
 		return errors.New("database_url is required")
 	}
-	guideURL, err := url.Parse(c.DocsURL)
+	guideURL, err := url.Parse(s.GetDocsUrl())
 	if err != nil || guideURL.Host == "" || guideURL.User != nil || guideURL.RawQuery != "" || guideURL.Fragment != "" || (guideURL.Scheme != "http" && guideURL.Scheme != "https") {
 		return errors.New("docs_url must be an HTTP origin without credentials, query, or fragment")
 	}
-	if err := c.PolicyService.Validate(peertls.MCPEdgeURI); err != nil {
+	if err := c.policyService().Validate(peertls.MCPEdgeURI); err != nil {
 		return err
 	}
-	if err := c.OperatorOIDC.Validate(); err != nil {
+	if err := operator.SettingsFromConfig(s.GetOperatorOidc()).Validate(); err != nil {
 		return err
 	}
-	if err := c.RPCTLS.Validate(); err != nil {
+	if err := peertls.ServerTLSListenerFromConfig(s.GetRpcTls()).Validate(); err != nil {
 		return fmt.Errorf("rpc_tls: %w", err)
 	}
-	if err := auth.ValidateServiceCallers(c.OperatorServices); err != nil {
+	if err := auth.ValidateServiceCallers(s.GetOperatorServices()); err != nil {
 		return fmt.Errorf("invalid operator_services: %w", err)
 	}
-	if c.OAuth == nil {
+	if c.oauth == nil {
 		return nil
 	}
-	if err := c.ActionsTLS.ValidateCaller(c.ActionsTokenFile, peertls.MCPEdgeURI); err != nil {
+	if err := peertls.ClientTLSFromConfig(s.GetActionsTls()).ValidateCaller(s.GetActionsTokenFile(), peertls.MCPEdgeURI); err != nil {
 		return fmt.Errorf("Actions caller authentication: %w", err)
 	}
-	o := c.OAuth
-	for _, value := range []string{o.BaseURL, o.IntegrationAppURL, o.UpstreamIssuer, o.ApprovingOperator.Issuer} {
+	o := c.oauth
+	for _, value := range []string{o.GetBaseUrl(), o.GetIntegrationAppUrl(), o.GetUpstreamIssuer(), o.GetApprovingOperator().GetIssuer()} {
 		parsed, err := url.Parse(value)
 		if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" || (parsed.Scheme != "https" && !(parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "::1"))) {
 			return errors.New("oauth endpoints must use https or loopback http")
 		}
 	}
-	issuer, _ := url.Parse(o.BaseURL)
+	issuer, _ := url.Parse(o.GetBaseUrl())
 	if issuer.Path != "" || issuer.RawQuery != "" {
 		return errors.New("oauth.base_url must be an origin")
 	}
 	return nil
 }
 
-func (c config) httpAddress() string { return fmt.Sprintf("%s:%d", c.Host, c.HTTPPort) }
+func (c config) httpAddress() string {
+	return fmt.Sprintf("%s:%d", c.settings.GetHost(), c.settings.GetHttpPort())
+}

@@ -194,5 +194,17 @@ def test_messages_must_satisfy_their_rules(render: Any) -> None:
         render(message)
 
 
+@pytest.mark.parametrize("render", [yaml_config, json_config])
+def test_waived_required_fields_may_be_absent_but_keep_their_other_rules(render: Any) -> None:
+    fragment = config_pb2.ClientTLS(ca_file="/ca/ca.crt")
+    with pytest.raises(protovalidate.ValidationError):
+        render(fragment)
+    assert "server_uri" not in render(fragment, waive_required={"server_uri"})
+    with pytest.raises(protovalidate.ValidationError):
+        render(config_pb2.ClientTLS(ca_file="/ca/ca.crt", server_uri="not-spiffe"), waive_required={"server_uri"})
+    with pytest.raises(protovalidate.ValidationError):
+        render(config_pb2.ClientTLS(server_uri="spiffe://agentplane/actions"), waive_required={"server_uri"})
+
+
 if __name__ == "__main__":
     pytest_bazel.main()

@@ -86,8 +86,8 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != "postgres://edge" {
-		t.Fatalf("database URL = %q", c.DatabaseURL)
+	if c.databaseURL != "postgres://edge" {
+		t.Fatalf("database URL = %q", c.databaseURL)
 	}
 }
 
@@ -115,8 +115,8 @@ operator_services:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.RPCTLS == nil || c.RPCTLS.ClientCAFile == "" || len(c.OperatorServices) != 1 || c.OperatorServices[0] != "spiffe://agentplane/app" {
-			t.Fatalf("operator TLS settings = %+v / %v", c.RPCTLS, c.OperatorServices)
+		if s := c.settings; s.GetRpcTls().GetClientCaFile() == "" || len(s.GetOperatorServices()) != 1 || s.GetOperatorServices()[0] != "spiffe://agentplane/app" {
+			t.Fatalf("operator TLS settings = %v / %v", s.GetRpcTls(), s.GetOperatorServices())
 		}
 	})
 	for name, settings := range map[string]string{
@@ -158,8 +158,8 @@ func TestIdentityClaimsModeSelectsClaiming(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.IdentityClaims.enabled() != enabled {
-				t.Fatalf("enabled = %v", c.IdentityClaims.enabled())
+			if c.identityClaimsEnabled() != enabled {
+				t.Fatalf("enabled = %v", c.identityClaimsEnabled())
 			}
 		})
 	}
@@ -218,7 +218,7 @@ func TestStaticEnvironmentDoesNotOverrideFileSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.HTTPPort != 8081 || c.ActionsTarget != "actions:8080" || c.OAuth != nil {
+	if c.settings.GetHost() != "0.0.0.0" || c.settings.GetHttpPort() != 8081 || c.settings.GetActionsTarget() != "actions:8080" || c.oauth != nil {
 		t.Fatalf("static settings were changed by environment variables: %+v", c)
 	}
 }
@@ -231,11 +231,11 @@ func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OAuth == nil || c.OAuth.UpstreamSubject != "SubjectCaseSensitive" || c.OAuth.ApprovingOperator.Subject != "OperatorCaseSensitive" {
-		t.Fatalf("OAuth identity values were not preserved exactly: %+v", c.OAuth)
+	if c.oauth.GetUpstreamSubject() != "SubjectCaseSensitive" || c.oauth.GetApprovingOperator().GetSubject() != "OperatorCaseSensitive" {
+		t.Fatalf("OAuth identity values were not preserved exactly: %v", c.oauth)
 	}
-	if c.OAuth.UpstreamClientSecretFile != "/etc/agentplane-mcp/client-secret" {
-		t.Fatalf("OAuth client secret file = %q", c.OAuth.UpstreamClientSecretFile)
+	if c.oauth.GetUpstreamClientSecretFile() != "/etc/agentplane-mcp/client-secret" {
+		t.Fatalf("OAuth client secret file = %q", c.oauth.GetUpstreamClientSecretFile())
 	}
 }
 
@@ -316,6 +316,6 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheEdge(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.MCPEdgeURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		settingsFile(t, settingsWithoutPolicyService+block)
 		c, err := loadConfig()
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }

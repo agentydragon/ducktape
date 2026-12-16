@@ -1,6 +1,7 @@
 package host
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +16,10 @@ import (
 	"syscall"
 
 	"github.com/google/uuid"
+
+	"github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -24,7 +29,6 @@ const (
 	configSourceDirectory = "/run/agentplane/config"
 	launchSourceDirectory = "/run/agentplane/sandbox"
 	trustSourceDirectory  = "/run/agentplane/trust"
-	configDigestDomain    = "agentplane-firecracker-config/v3\x00"
 	bytesPerMiB           = 1024 * 1024
 )
 
@@ -33,17 +37,18 @@ type FileRecord struct {
 }
 
 type Manifest struct {
-	PodUID            string                `json:"pod_uid"`
-	SandboxUID        string                `json:"sandbox_uid"`
-	BootID            string                `json:"boot_id"`
-	ConfigSHA256      string                `json:"config_sha256"`
+	PodUID     string `json:"pod_uid"`
+	SandboxUID string `json:"sandbox_uid"`
+	BootID     string `json:"boot_id"`
+	// Config is the launcher settings the checkpoint was taken under (protojson); a resume needs equal settings.
+	Config            json.RawMessage       `json:"config"`
 	FirecrackerSHA256 string                `json:"firecracker_sha256"`
 	Generation        string                `json:"generation"`
 	Files             map[string]FileRecord `json:"files"`
 }
 
 type Storage struct {
-	config       Config
+	config       *firecrackerconfig.Config
 	firecracker  string
 	Work         string
 	Paths        map[string]string
@@ -56,10 +61,10 @@ type Storage struct {
 	trustSourceDirectory  string
 }
 
-func NewStorage(config Config, binary string) *Storage {
+func NewStorage(config *firecrackerconfig.Config, binary string) *Storage {
 	work := filepath.Join(stateDirectory, "firecracker")
 	workspace := workspaceImage
-	if config.WorkspaceKind == WorkspaceKindBlockFilesystem {
+	if config.GetWorkspaceKind() == WorkspaceKindBlockFilesystem {
 		workspace = workspaceBlock
 	}
 	live := filepath.Join(work, "live")
@@ -131,10 +136,10 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 		name   string
 		source string
 	}{
-		{name: "kernel", source: filepath.Join(storage.config.BootDirectory, "vmlinux")},
-		{name: "rootfs", source: filepath.Join(storage.config.BootDirectory, "rootfs.ext4")},
-		{name: "runner", source: filepath.Join(storage.config.RunnerDirectory, "disk", "runner.img")},
-		{name: "initrd", source: filepath.Join(storage.config.BootDirectory, "initramfs.cpio")},
+		{name: "kernel", source: filepath.Join(storage.config.GetBootDirectory(), "vmlinux")},
+		{name: "rootfs", source: filepath.Join(storage.config.GetBootDirectory(), "rootfs.ext4")},
+		{name: "runner", source: filepath.Join(storage.config.GetRunnerDirectory(), "disk", "runner.img")},
+		{name: "initrd", source: filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")},
 	} {
 		destination, present := storage.Paths[image.name]
 		if !present {
@@ -154,14 +159,14 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := createExt4(ctx, storage.Paths["state"], int64(storage.config.StateSizeMiB)*bytesPerMiB, "APSTATE"); err != nil {
+	if err := createExt4(ctx, storage.Paths["state"], int64(storage.config.GetStateSizeMib())*bytesPerMiB, "APSTATE"); err != nil {
 		return err
 	}
-	if storage.config.WorkspaceKind == WorkspaceKindRawDiskImage {
+	if storage.config.GetWorkspaceKind() == WorkspaceKindRawDiskImage {
 		if err := os.MkdirAll(filepath.Dir(storage.Paths["workspace"]), 0o700); err != nil {
 			return err
 		}
-		if err := createExt4(ctx, storage.Paths["workspace"], int64(storage.config.WorkspaceSizeMiB)*bytesPerMiB, "APWORKSPACE"); err != nil {
+		if err := createExt4(ctx, storage.Paths["workspace"], int64(storage.config.GetWorkspaceSizeMib())*bytesPerMiB, "APWORKSPACE"); err != nil {
 			return err
 		}
 	} else if err := prepareWorkspaceBlock(ctx, storage.Paths["workspace"]); err != nil {
@@ -186,7 +191,7 @@ func (storage *Storage) Prepare(ctx context.Context) error {
 // Boot images may supply an initramfs for kernels with modular boot drivers.
 // Include it in the same checkpoint file set on cold boot and launcher restart.
 func (storage *Storage) selectInitrd() error {
-	path := filepath.Join(storage.config.BootDirectory, "initramfs.cpio")
+	path := filepath.Join(storage.config.GetBootDirectory(), "initramfs.cpio")
 	info, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		delete(storage.Paths, "initrd")
@@ -223,7 +228,7 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 		}
 		return nil, fmt.Errorf("decode checkpoint manifest trailer: %w", err)
 	}
-	if manifest.PodUID != storage.config.PodUID || manifest.SandboxUID != storage.config.SandboxUID {
+	if manifest.PodUID != storage.config.GetPodUid() || manifest.SandboxUID != storage.config.GetSandboxUid() {
 		return nil, fmt.Errorf("checkpoint belongs to a different Pod or Sandbox")
 	}
 	if manifest.BootID == "" {
@@ -233,8 +238,15 @@ func (storage *Storage) ReadManifest() (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
-	if manifest.ConfigSHA256 != storage.configDigest() || manifest.FirecrackerSHA256 != binaryDigest {
-		return nil, fmt.Errorf("checkpoint configuration or Firecracker binary changed")
+	saved := &firecrackerconfig.Config{}
+	if err := protojson.Unmarshal(manifest.Config, saved); err != nil {
+		return nil, fmt.Errorf("decode checkpoint configuration: %w", err)
+	}
+	if !proto.Equal(saved, storage.config) {
+		return nil, fmt.Errorf("checkpoint configuration changed: %s", strings.Join(changedFields(saved, storage.config), ", "))
+	}
+	if manifest.FirecrackerSHA256 != binaryDigest {
+		return nil, fmt.Errorf("checkpoint Firecracker binary changed")
 	}
 	if !validGeneration(manifest.Generation) {
 		return nil, fmt.Errorf("invalid checkpoint generation")
@@ -250,7 +262,7 @@ func (storage *Storage) MarkActive() error {
 	if err != nil {
 		return err
 	}
-	_, writeErr := marker.WriteString(storage.config.PodUID)
+	_, writeErr := marker.WriteString(storage.config.GetPodUid())
 	syncErr := marker.Sync()
 	closeErr := marker.Close()
 	if err := errors.Join(writeErr, syncErr, closeErr); err != nil {
@@ -355,11 +367,20 @@ func (storage *Storage) Checkpoint(ctx context.Context, memory, vmstate, bootID 
 	if err != nil {
 		return nil, err
 	}
+	encoded, err := protojson.Marshal(storage.config)
+	if err != nil {
+		return nil, err
+	}
+	// protojson's spacing varies by design; the stored manifest is compact, so the returned one matches it.
+	var config bytes.Buffer
+	if err := json.Compact(&config, encoded); err != nil {
+		return nil, err
+	}
 	manifest := &Manifest{
-		PodUID:            storage.config.PodUID,
-		SandboxUID:        storage.config.SandboxUID,
+		PodUID:            storage.config.GetPodUid(),
+		SandboxUID:        storage.config.GetSandboxUid(),
 		BootID:            bootID,
-		ConfigSHA256:      storage.configDigest(),
+		Config:            config.Bytes(),
 		FirecrackerSHA256: binaryDigest,
 		Generation:        generation,
 		Files:             files,
@@ -404,12 +425,18 @@ func (storage *Storage) FinishCheckpoint(manifest *Manifest, capture string) err
 	return syncPath(storage.Work)
 }
 
-func (storage *Storage) configDigest() string {
-	data, _ := json.Marshal(storage.config)
-	hash := sha256.New()
-	_, _ = io.WriteString(hash, configDigestDomain)
-	_, _ = hash.Write(data)
-	return hex.EncodeToString(hash.Sum(nil))
+// changedFields names the settings fields whose presence or value differs between a and b.
+func changedFields(a, b *firecrackerconfig.Config) []string {
+	var changed []string
+	left, right := a.ProtoReflect(), b.ProtoReflect()
+	fields := left.Descriptor().Fields()
+	for i := range fields.Len() {
+		field := fields.Get(i)
+		if left.Has(field) != right.Has(field) || !left.Get(field).Equal(right.Get(field)) {
+			changed = append(changed, string(field.Name()))
+		}
+	}
+	return changed
 }
 
 func validGeneration(generation string) bool {
