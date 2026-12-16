@@ -24,7 +24,7 @@ func Run() int {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
 	}
-	logger := configureLogging(c.LogLevels)
+	logger := configureLogging(c.settings.GetLogLevels())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	shutdownTracing, err := observability.Init(ctx, "llm-ingress")
@@ -42,7 +42,7 @@ func Run() int {
 }
 
 func serve(ctx context.Context, c config) error {
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(c.settings.GetPolicyService()), identitycache.StandardGrace)
 	if err != nil {
 		return err
 	}

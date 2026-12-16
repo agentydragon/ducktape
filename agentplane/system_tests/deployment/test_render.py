@@ -17,7 +17,6 @@ from python.runfiles import Runfiles
 
 from agentplane.egress.settings import Settings as EgressSettings
 from agentplane.env.runtime.harness import Harness
-from agentplane.llm_ingress.settings import Settings as LlmIngressSettings
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -882,17 +881,17 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     llm_container = llm_pod["containers"][0]
     llm_env = {entry["name"]: entry for entry in llm_container["env"]}
     assert {name for name in llm_env if name.startswith("AGENTPLANE_LLM_INGRESS_")} == {
-        LlmIngressSettings.config_file_env,
-        LlmIngressSettings.litellm_key_env,
+        llm_ingress.CONFIG_FILE_ENV,
+        llm_ingress.LITELLM_KEY_ENV,
     }
-    assert llm_env[LlmIngressSettings.litellm_key_env]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
+    assert llm_env[llm_ingress.LITELLM_KEY_ENV]["valueFrom"]["secretKeyRef"]["key"] == "api-key"
     llm_config = mounted_settings.llm_ingress(docs)
     assert llm_config["allowed_service_account_namespaces"] == [NAMESPACE]
     assert llm_config["central_sampler_identity_callers"] is True
     assert llm_config["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
     assert {mode["mode"] for mode in llm_config["rpc"]["auth"]} == {"spiffe"}
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
-    assert llm_config["log_levels"] == {}
+    assert "log_levels" not in llm_config
     assert "litellm_key" not in llm_config
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config

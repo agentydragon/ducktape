@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -59,17 +62,14 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	cert := ca.Issue(t, peertls.LLMIngressURI)
 	backend := newFakeLiteLLM(t)
-	service := &EmbeddedService{config: config{
-		AllowedServiceAccountNamespaces: []string{testNamespace},
-		LiteLLMURL:                      backend.URL,
-		LiteLLMKey:                      testBackendKey,
-		Attribution:                     defaultAttribution(),
-		RPC: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: cert.CertFile, KeyFile: cert.KeyFile},
-			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-		},
-	}}
+	c := testConfig(backend.URL)
+	c.settings.AllowedServiceAccountNamespaces = []string{testNamespace}
+	c.settings.Rpc = &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(cert.CertFile), KeyFile: proto.String(cert.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(ca.RootFile)}},
+	}
+	service := &EmbeddedService{config: c}
 	server, grpcServer, closeIdle, err := service.NewHTTPServer(policypb.NewPolicyServiceClient(connection), policy.View())
 	if err != nil {
 		t.Fatal(err)

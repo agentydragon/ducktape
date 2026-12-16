@@ -170,7 +170,6 @@ py_test(
         "//:conftest",
         "//agentplane/egress:settings",
         "//agentplane/env/runtime:harness",
-        "//agentplane/llm_ingress:settings",
         "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/sampler:settings",

@@ -24,7 +24,8 @@ from agentplane.egress.settings import FeatureGates
 from agentplane.env.config import Executor, GuestResources
 from agentplane.eventblock.settings import EventBlockProfile
 from agentplane.identity.operator.settings import OperatorOidcSettings
-from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
+from agentplane.llm_ingress import config_pb2
+from agentplane.llm_ingress.models import default_attribution
 from agentplane.sampler import settings
 from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
 from cluster.cdk8s.secret_ref import SecretKey
@@ -45,10 +46,10 @@ class ReplicaProfile:
 @dataclass(frozen=True)
 class LlmIngressProps:
     litellm_key_secret_name: str
-    models: Sequence[ModelConfig]
+    models: Sequence[config_pb2.Model]
     # The routes the Codex harness offers; the ingress serves Codex a catalog entry for those that need one.
     codex_routes: Sequence[Route]
-    attribution: AttributionConfig = field(default_factory=default_attribution)
+    attribution: config_pb2.Attribution = field(default_factory=default_attribution)
     log_llm_requests: bool = False
 
 

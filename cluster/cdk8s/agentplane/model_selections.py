@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from agentplane.llm_ingress.models import ModelConfig
+from agentplane.llm_ingress import config_pb2
 from cluster.cdk8s.ollama.backend import WYRM2_BACKEND, Backend
 from model_catalog.catalog import (
     ANTHROPIC_API_ROUTES,
@@ -86,7 +86,7 @@ HAKU_MODEL_ROUTE = BASALT_QWEN4 if WYRM2_BACKEND is Backend.BASALT else TABBYAPI
 HAKU_REASONING_EFFORT = "high" if WYRM2_BACKEND is Backend.BASALT else "medium"
 
 # Client context budgets, not inferred from Ollama num_ctx or provider limits. The ingress serves
-# Claude's as `ModelConfig`; `codex_models.py` turns Codex's into catalog entries.
+# Claude's as `Model` settings; `codex_models.py` turns Codex's into catalog entries.
 RUNNER_CONTEXT_OVERRIDES = {
     TABBYAPI_QWEN_318: 256 * 1024,
     TABBYAPI_QWEN_ABLITERATED: 256 * 1024,
@@ -94,9 +94,9 @@ RUNNER_CONTEXT_OVERRIDES = {
 }
 
 
-def model_configs(models: HarnessRoutes) -> list[ModelConfig]:
+def model_configs(models: HarnessRoutes) -> list[config_pb2.Model]:
     return [
-        ModelConfig(model=route.id, total_context_budget_tokens=RUNNER_CONTEXT_OVERRIDES[route])
+        config_pb2.Model(model=route.id, total_context_budget_tokens=RUNNER_CONTEXT_OVERRIDES[route])
         for route in sorted(models.claude, key=lambda route: route.id)
         if route in RUNNER_CONTEXT_OVERRIDES
     ]
