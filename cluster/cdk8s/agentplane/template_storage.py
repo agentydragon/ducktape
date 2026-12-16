@@ -38,7 +38,7 @@ def state_volume(
     # Firecracker keeps its guest state disk and checkpoints on this claim.
     return EnvironmentTemplateSpecForProviderStateVolume(
         name=STATE,
-        claim=_claim(storage_class, "100Gi" if raw_disk else "10Gi", volume_mode),
+        claim=_claim(storage_class, "100Gi" if raw_disk else "5Gi", volume_mode),
         layout=EnvironmentTemplateSpecForProviderStateVolumeLayout(
             type=EnvironmentTemplateSpecForProviderStateVolumeLayoutType.RAW_DISK_IMAGE
             if raw_disk
@@ -55,7 +55,7 @@ def workspace_volume(
         name=WORKSPACE,
         claim=_claim(
             storage_class,
-            "10Gi",
+            "50Gi",
             "Block"
             if layout == EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM
             else "Filesystem",

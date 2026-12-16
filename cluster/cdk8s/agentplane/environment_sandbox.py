@@ -99,6 +99,11 @@ _CONFIG_VOLUME = "environment-runtime-config"
 _SVID_ROUTE_AUTH_VALUE = "unused"
 
 
+def _empty_dir(size_limit: str) -> k8s.EmptyDirVolumeSource:
+    """Exceeding `size_limit` evicts the Pod, so the bound must sit well above observed use."""
+    return k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string(size_limit))
+
+
 @dataclass(frozen=True)
 class KeyFile:
     """One Secret a runner's workload containers read as a file: the Secret to project, where to mount
@@ -227,7 +232,9 @@ class EnvironmentSandboxTemplate(Construct):
                 self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
             ),
             resources=self.executor_resources
-            or container_resources(cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
+            or container_resources(
+                cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="8Gi", ephemeral_storage="2Gi"
+            ),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
             volume_mounts=[
@@ -335,7 +342,7 @@ class EnvironmentSandboxTemplate(Construct):
                 ],
             ),
             resources=self.environment_runtime_resources
-            or container_resources(cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
+            or container_resources(cpu="50m", memory="256Mi", cpu_limit="1", memory_limit="2Gi"),
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
                 *self._execution_mounts(),
@@ -412,9 +419,9 @@ class EnvironmentSandboxTemplate(Construct):
                     k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
                     *(
                         [
-                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
+                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=_empty_dir("5Gi")),
+                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=_empty_dir("20Gi")),
+                            k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=_empty_dir("1Gi")),
                         ]
                         if self.env.isolated_codex_executor
                         else []
