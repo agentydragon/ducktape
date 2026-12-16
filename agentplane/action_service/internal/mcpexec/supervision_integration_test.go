@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
@@ -301,10 +303,10 @@ func (f fixture) link(t *testing.T, serverID, token string, expiresAt *time.Time
 // linkages are the OAuth linkages of the database, where testGroup is the one server configured.
 func (f fixture) linkages(t *testing.T) *linkage.Authority {
 	t.Helper()
-	authority, err := linkage.New(f.db, map[string]linkage.Server{testGroup: {
-		ServerID: testGroup, ServerURL: "https://mcp.test.example/mcp", ClientID: new("test-client"),
-		RedirectURI: "https://actions.test.example/callback",
-	}}, linkage.ClientMetadata{})
+	authority, err := linkage.New(f.db, map[string]*actionconfig.McpServer{testGroup: {
+		ServerId: new(testGroup), ServerUrl: new("https://mcp.test.example/mcp"), ClientId: new("test-client"),
+		RedirectUri: new("https://actions.test.example/callback"),
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

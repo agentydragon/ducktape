@@ -140,7 +140,7 @@ py_test(
         ":testing",
         "//:conftest",
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2_grpc",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
@@ -166,7 +166,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
-        "@pypi//pyyaml",
         "@pypi//types_grpcio",
         "@pypi//types_protobuf",
         "@rules_python//python/runfiles",
@@ -370,7 +369,7 @@ py_library(
     srcs = ["parent_actions_fixture.py"],
     deps = [
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/egress/sidecar:config_pb2",
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/env/e2e/testing:history_ingress",
@@ -387,7 +386,6 @@ py_library(
         "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pyyaml",
         "@rules_python//python/runfiles",
     ],
 )

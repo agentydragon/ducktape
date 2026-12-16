@@ -15,7 +15,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policies"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -57,13 +56,7 @@ func TestIdentitySVIDCannotClaimSameNamedAccountRequest(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
-		c.RPC = listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
-			Auth: []*listener.SPIFFEAuth{
-				{CAFile: serving.CAFile},
-			},
-		}
+		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
 	_, err := service.Store.Submit(t.Context(), store.CallerPrincipal{
@@ -181,16 +174,10 @@ func TestSVIDIdentityCallerActsByItsIdentityBindings(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
-		c.PolicyService = policyFixture.Peer()
-		c.ConnectionDelegationService = peertls.MCPEdgeURI
-		c.SessionDelegationService = peertls.CentralSamplerURI
-		c.RPC = listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
-			Auth: []*listener.SPIFFEAuth{
-				{CAFile: serving.CAFile},
-			},
-		}
+		c.settings.PolicyService = policyServiceSettings(policyFixture.Peer())
+		c.settings.ConnectionDelegationService = new(peertls.MCPEdgeURI)
+		c.settings.SessionDelegationService = new(peertls.CentralSamplerURI)
+		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
 	awaitMCPHealth(t, groups, "test-mcp", func(h *action_servicepb.McpHealth) bool {
@@ -438,8 +425,8 @@ func TestServiceReaderAdmissionIsReadOnlyAndNotAnOperator(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
-		c.ServiceReaders = []string{peertls.NotificationsURI}
-		c.RPC = listener.Config{ListenAddress: "127.0.0.1:0", TLS: &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}, Auth: []*listener.SPIFFEAuth{{CAFile: serving.CAFile}}}
+		c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+		c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, serving.CAFile)
 	})
 	waitReady(t, service)
 	for _, actor := range []string{peertls.NotificationsURI, peertls.MCPEdgeURI} {

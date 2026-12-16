@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
@@ -55,13 +56,13 @@ func TestTheServiceDeliversWebPushAndGatesWebPushService(t *testing.T) {
 	}
 	var databaseURL string
 	service := startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, d *deps) {
-		c.WebPush = push.Settings{
-			PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
-			Subject:       "mailto:test-vapid@agentplane.test", PublicBaseURL: "https://app.test/",
+		c.webPushPrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+		c.settings.WebPush = &actionconfig.WebPush{
+			Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"),
 			AllowedPushHosts: []string{"push.test"},
 		}
 		d.PushTransport = transport
-		databaseURL = c.DatabaseURL
+		databaseURL = c.databaseURL
 	})
 
 	db := postgres.Open(t, databaseURL)

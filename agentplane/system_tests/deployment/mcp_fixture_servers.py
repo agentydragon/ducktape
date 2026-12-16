@@ -32,8 +32,8 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 
+from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
-from agentplane.action_service.mcp_settings import McpOAuthServer
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.agentplane import actions
@@ -172,14 +172,15 @@ def everything_group() -> ActionGroup:
     )
 
 
-def oauth_fixture_server(server_id: str, *, client_id: str, redirect_uri: str) -> McpOAuthServer:
+def oauth_fixture_server(server_id: str, *, client_id: str, redirect_uri: str) -> config_pb2.McpServer:
     """`oauth-fixture` as the MCP server `server_id`, linked through the Dex client `client_id`, whose
     secret the Action Service mounts from `actions.mcp_oauth_secret`."""
-    return McpOAuthServer(
+    return config_pb2.McpServer(
         server_id=server_id,
         server_url=_OAUTH_FIXTURE_MCP_URL,
         client_id=client_id,
-        client_secret_file=Path(actions.MCP_OAUTH_DIR, "client-secret"),
+        use_shared_cimd=False,
+        client_secret_file=str(Path(actions.MCP_OAUTH_DIR, "client-secret")),
         redirect_uri=redirect_uri,
         scopes=["openid"],
     )

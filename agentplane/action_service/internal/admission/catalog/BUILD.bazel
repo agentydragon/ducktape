@@ -11,13 +11,14 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog",
     deps = [
+        "//agentplane/action_service:config_go_proto",
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/executionprofile",
         "@com_github_dlclark_regexp2_v2//:regexp2",
         "@com_github_google_uuid//:uuid",
         "@com_github_invopop_jsonschema//:jsonschema",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
-        "@in_gopkg_yaml_v3//:yaml_v3",
+        "@org_golang_google_protobuf//types/known/structpb",
     ],
 )
 
@@ -32,10 +33,11 @@ go_test(
     embed = [":catalog"],
     embedsrcs = ["golden.json"],
     deps = [
+        "//agentplane/action_service:config_go_proto",
+        "//agentplane/action_service/testing/settingstest",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/yamltest",
         "@com_github_santhosh_tekuri_jsonschema_v6//:jsonschema",
-        "@in_gopkg_yaml_v3//:yaml_v3",
     ],
 )
 

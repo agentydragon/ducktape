@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/push"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
@@ -57,11 +58,10 @@ func servePush(t *testing.T, s *served, configured bool) *pushServed {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if identity, err = push.NewIdentity(push.Settings{
-			PrivateKeyPEM: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
-			Subject:       "mailto:test-vapid@agentplane.test", PublicBaseURL: "https://app.test/",
+		if identity, err = push.NewIdentity(&actionconfig.WebPush{
+			Subject: new("mailto:test-vapid@agentplane.test"), PublicBaseUrl: new("https://app.test/"),
 			AllowedPushHosts: []string{"push.test"},
-		}); err != nil {
+		}, string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))); err != nil {
 			t.Fatal(err)
 		}
 		p.applicationServerKey = base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())

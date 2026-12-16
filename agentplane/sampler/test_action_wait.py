@@ -13,11 +13,11 @@ from uuid import uuid4
 import grpc
 import pytest
 import pytest_bazel
-import yaml
 from fastmcp import FastMCP
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
-from agentplane.action_service import settings as actions_settings
+from agentplane.action_service import config_pb2
 from agentplane.action_service.api.contracts import (
     action_service_pb2 as actions_pb,
     action_service_pb2_grpc as actions_rpc,
@@ -144,20 +144,20 @@ async def action_fixture(
         bound = stack.enter_context(listen_tcp())
         fd = bound.socket.fileno()
         target = f"localhost:{bound.port}"
-        settings = actions_settings.Settings(
+        settings = config_pb2.Settings(
             rpc=Listener(
                 listen_address=f"fd:{fd}",
                 tls=listener.TLS(cert_file=server_cert, key_file=server_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
-            ),
+            ).config(),
             service_readers=[APP_URI],
             operator_services=[APP_URI],
             session_delegation_service=CENTRAL_SAMPLER_URI,
             policy_namespace=policy.namespace,
-            policy_service=policy.peer(ACTIONS_URI),
+            policy_service=policy.peer(ACTIONS_URI).config(),
             operator_oidc=OperatorOidcSettings(
                 issuer=issuer.origin, audience=_AUDIENCE, jwks_uri=f"{issuer.origin}/jwks"
-            ),
+            ).config(),
             action_groups={
                 _GROUP: ActionGroup(
                     title="Echo",
@@ -166,15 +166,15 @@ async def action_fixture(
                         description="Echo the supplied text",
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),
-                )
+                ).config()
             },
         )
-        config = tmp_path / "actions.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        config = tmp_path / "actions.json"
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
         await stack.enter_async_context(
             go_process(
                 Runfiles.CreateOrRaise().root() / "ducktape/agentplane/action_service/cmd/actions_/actions",
-                env={settings.config_file_env: str(config), settings.database_url_env: database()},
+                env={"AGENTPLANE_ACTIONS_CONFIG_FILE": str(config), "AGENTPLANE_ACTIONS_DATABASE_URL": database()},
                 stderr=undeclared_outputs_dir() / "actions.log",
                 readiness=GrpcHealth(bound.port, operator_creds),
                 grace_s=10,

@@ -34,8 +34,9 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
+# Aliased: the LLM ingress's config_pb2 is also imported.
+from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, McpExecutorBinding
-from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
 from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app.action_federation_settings import ExchangeFederationSettings
@@ -362,20 +363,22 @@ _ACTION_FEDERATION = ExchangeFederationSettings(
     scope="openid",
 )
 _MCP_SERVERS = {
-    "github": McpOAuthServer(
+    "github": action_config_pb2.McpServer(
         server_id="github",
         server_url=_GITHUB_MCP_URL,
-        client_id_file=Path("/etc/agentplane-github/client_id"),
-        client_secret_file=Path("/etc/agentplane-github/client_secret"),
+        client_id_file="/etc/agentplane-github/client_id",
+        use_shared_cimd=False,
+        client_secret_file="/etc/agentplane-github/client_secret",
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
-    "kubernetes_admin": McpOAuthServer(
+    "kubernetes_admin": action_config_pb2.McpServer(
         server_id="kubernetes_admin",
         server_url=_KUBERNETES_MCP_URL,
         client_id="kubectl-passthrough-mcp",
+        use_shared_cimd=False,
         redirect_uri=f"https://{_HOSTNAME}/mcp-linkage/callback",
     ),
-    "grocy_sf": McpOAuthServer(
+    "grocy_sf": action_config_pb2.McpServer(
         server_id="grocy_sf",
         server_url=_GROCY_SF_MCP_URL,
         use_shared_cimd=True,
@@ -1008,8 +1011,8 @@ def environment() -> Environment:
             mcp_servers=_MCP_SERVERS,
             action_groups=_ACTION_GROUPS,
             execution_profiles=_ACTION_EXECUTION_PROFILES,
-            mcp_client_metadata=McpClientMetadataSettings(
-                url=AnyHttpUrl(_MCP_CLIENT_METADATA_URL), client_name="Agentplane staging"
+            mcp_client_metadata=action_config_pb2.McpClientMetadata(
+                url=_MCP_CLIENT_METADATA_URL, client_name="Agentplane staging"
             ),
             web_push=WebPushProps(
                 subject="mailto:agentydragon@gmail.com",

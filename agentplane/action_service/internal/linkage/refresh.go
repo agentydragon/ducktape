@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/google/uuid"
 	"github.com/sethvargo/go-retry"
 	"golang.org/x/oauth2"
@@ -116,7 +118,7 @@ type claim struct {
 // refreshIfDue refreshes the server's token when it is due and no replica holds a claim on it, and records the
 // outcome. A token is due within refreshSkew of its expiry, unless the provider refused its last refresh or the next
 // retry is not due yet. A token without an expiry is never refreshed. It fails only when the database does.
-func (a *Authority) refreshIfDue(ctx context.Context, server Server) error {
+func (a *Authority) refreshIfDue(ctx context.Context, server *actionconfig.McpServer) error {
 	at := now()
 	var c claim
 	err := a.db.QueryRowContext(
@@ -129,7 +131,7 @@ func (a *Authority) refreshIfDue(ctx context.Context, server Server) error {
 			AND (token.refresh_retry_at IS NULL OR token.refresh_retry_at <= $3)
 			AND (token.refresh_claim_expires_at IS NULL OR token.refresh_claim_expires_at <= $3)
 		RETURNING token.refresh_claim_id, token.id, token.token_revision, token.refresh_token, linkage.token_endpoint`,
-		server.ServerID, uuid.New(), at, at.Add(claimTTL), at.Add(refreshSkew), string(RefreshRetrying),
+		server.GetServerId(), uuid.New(), at, at.Add(claimTTL), at.Add(refreshSkew), string(RefreshRetrying),
 	).Scan(&c.id, &c.stateID, &c.revision, &c.refreshToken, &c.tokenEndpoint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -151,7 +153,7 @@ func (a *Authority) refreshIfDue(ctx context.Context, server Server) error {
 	return a.storeRefreshed(ctx, c, token)
 }
 
-func (a *Authority) refresh(ctx context.Context, server Server, c claim) (*oauth2.Token, error) {
+func (a *Authority) refresh(ctx context.Context, server *actionconfig.McpServer, c claim) (*oauth2.Token, error) {
 	if c.tokenEndpoint == nil {
 		return nil, &tokenError{action: RefreshReconnect, message: "no token endpoint was discovered for this server"}
 	}
@@ -183,7 +185,7 @@ func (a *Authority) storeRefreshed(ctx context.Context, c claim, token *oauth2.T
 
 // storeFailure records the failed refresh on the claimed token, unless the claim was lost meanwhile: what the
 // provider answered, and when to try again unless the account must be linked again.
-func (a *Authority) storeFailure(ctx context.Context, server Server, c claim, failure *tokenError) error {
+func (a *Authority) storeFailure(ctx context.Context, server *actionconfig.McpServer, c claim, failure *tokenError) error {
 	stored := false
 	err := a.transaction(ctx, func(tx *sql.Tx) error {
 		var failures int
@@ -215,7 +217,7 @@ func (a *Authority) storeFailure(ctx context.Context, server Server, c claim, fa
 		return notify(ctx, tx)
 	})
 	if stored && err == nil {
-		slog.WarnContext(ctx, "MCP OAuth token refresh failed", "server", server.ServerID, "action", failure.action,
+		slog.WarnContext(ctx, "MCP OAuth token refresh failed", "server", server.GetServerId(), "action", failure.action,
 			"error", failure.message)
 	}
 	return err

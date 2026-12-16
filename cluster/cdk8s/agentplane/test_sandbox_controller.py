@@ -10,8 +10,8 @@ import pytest_bazel
 from google.protobuf.json_format import ParseDict
 from more_itertools import one
 
+from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import ExecutionProfile
-from agentplane.action_service.settings import Settings as ActionSettings
 from agentplane.app.settings import Settings as AppSettings
 from agentplane.environments.config_pb2 import Settings
 from agentplane.net.peertls.config import (
@@ -202,12 +202,12 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
 def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
-    settings = ActionSettings.model_validate(mounted_settings.actions(staging_manifests))
+    settings = ParseDict(mounted_settings.actions(staging_manifests), config_pb2.Settings())
+    assert settings.HasField("environment_service")
     peer = settings.environment_service
-    assert peer is not None
     assert peer.target == _environments_grpc_target(staging_manifests)
     receiver = controller_settings.environment_service
-    assert peer.tls is not None
+    assert peer.HasField("tls")
     assert peer.tls.client_uri in receiver.service_launchers
     assert receiver.HasField("service_delegation")
     assert peer.tls.client_uri in {actor.spiffe_id for actor in receiver.service_delegation.actors}
@@ -215,10 +215,10 @@ def test_actions_environment_peer_matches_receiver_and_separates_dispatcher(
     assert certificate["spec"]["uris"] == [peer.tls.server_uri]
     client_certificate = find_resource(staging_manifests, "Certificate", f"{actions.NAME}-workload")
     assert client_certificate["spec"]["uris"] == [peer.tls.client_uri]
+    assert settings.HasField("session_dispatcher")
+    assert settings.HasField("session_delegation_dispatcher")
     for dispatcher in (settings.session_dispatcher, settings.session_delegation_dispatcher):
-        assert dispatcher is not None
         assert dispatcher.target != peer.target
-        assert dispatcher.tls is not None
         assert dispatcher.tls.server_uri == SESSION_DISPATCHER_URI
 
 

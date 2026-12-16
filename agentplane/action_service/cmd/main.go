@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -45,6 +47,8 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	// Aliased: agentplane/net/listener is also `listener`.
+	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
@@ -101,10 +105,10 @@ func runtimeDeps(c config, loadKubernetes func() (*rest.Config, error)) (deps, e
 // needsKubernetes reports whether a configured executor needs a Kubernetes client. Workload SVIDs
 // are always resolved through PolicyService, and service-only listeners need no Kubernetes reads.
 func (c config) needsKubernetes() bool {
-	if c.ActionGroups == nil {
+	if c.actionGroups == nil {
 		return false
 	}
-	for _, group := range c.ActionGroups.Groups() {
+	for _, group := range c.actionGroups.Groups() {
 		switch group.Executor.(type) {
 		case catalog.PodBinding:
 			return true
@@ -116,14 +120,14 @@ func (c config) needsKubernetes() bool {
 // run serves on the configured address until ctx ends, authenticating workload and service SVIDs
 // and reading the cluster's policy objects.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate Action Service database: %w", err)
 	}
 	cluster, err := inClusterDeps(c)
 	if err != nil {
 		return err
 	}
-	ln, err := listener.Open(c.RPC.ListenAddress)
+	ln, err := listener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return err
 	}
@@ -289,13 +293,13 @@ func serviceExecutors(
 	})
 }
 
-func dialDelegated(p peer) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(p.Target, p.TokenFile, time.Duration(p.RequestTimeoutSeconds*float64(time.Second)), p.TLS, workloadgrpc.ClientInterceptors{})
+func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
+	return workloadgrpc.DialDelegated(p.GetTarget(), p.GetTokenFile(), seconds(p.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(p.GetTls()), workloadgrpc.ClientInterceptors{})
 }
 
 // dial connects to p as this service's workload.
-func dial(p peer) (*grpc.ClientConn, error) {
-	return bearer.Dial(p.Target, p.TokenFile, time.Duration(p.RequestTimeoutSeconds*float64(time.Second)), p.TLS)
+func dial(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
+	return bearer.Dial(p.GetTarget(), p.GetTokenFile(), seconds(p.GetRequestTimeoutS()), peertls.ClientTLSFromConfig(p.GetTls()))
 }
 
 // mcpExecutors builds the Executor of each MCP group, which withdraws the group's Actions until its server lists them:
@@ -322,41 +326,42 @@ func mcpExecutors(
 // webPush is the service's Web Push identity and the Notifier that delivers under it, both nil while Web Push is not
 // configured.
 func webPush(c config, d deps, db *sql.DB, requests *store.Store) (*push.Identity, *push.Notifier, error) {
-	if !c.WebPush.Configured() {
+	settings := c.settings.GetWebPush()
+	if settings == nil {
 		return nil, nil, nil
 	}
-	identity, err := push.NewIdentity(c.WebPush)
+	identity, err := push.NewIdentity(settings, c.webPushPrivateKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	notifier, err := push.NewNotifier(db, requests, identity, c.WebPush.PublicBaseURL, d.PushTransport, push.DefaultTiming())
+	notifier, err := push.NewNotifier(db, requests, identity, settings.GetPublicBaseUrl(), d.PushTransport, push.DefaultTiming())
 	return identity, notifier, err
 }
 
 // gate admits workload Identities and exact service SVIDs, with separately verified operator OIDC.
 func gate(c config, d deps, callers grpcgate.Callers, policyClient policypb.PolicyServiceClient, identities auth.IdentityUIDReader) (*grpcgate.Gate, error) {
 	var err error
-	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.ServiceReaders, OperatorServices: c.OperatorServices}
-	if c.ConnectionDelegationService != "" {
-		options.ConnectionDelegation, err = actionConnectionDelegation(c.ConnectionDelegationService, identities)
+	options := grpcgate.Options{ErrorMapper: rpc.Failure, Callers: callers, ServiceReaders: c.settings.GetServiceReaders(), OperatorServices: c.settings.GetOperatorServices()}
+	if service := c.settings.GetConnectionDelegationService(); service != "" {
+		options.ConnectionDelegation, err = actionConnectionDelegation(service, identities)
 		if err != nil {
 			return nil, fmt.Errorf("configure MCP Connection delegation: %w", err)
 		}
 	}
-	if c.SessionDelegationService != "" {
+	if c.settings.GetSessionDelegationService() != "" {
 		options.SessionDelegation, err = actionSessionDelegation(identities)
 		if err != nil {
 			return nil, fmt.Errorf("configure Central Sampler Session delegation: %w", err)
 		}
 	}
-	if c.RPC.HasSPIFFE() && len(c.CallerServiceAccountNamespaces) > 0 {
-		options.SVID, err = policyworkload.SVIDResolver(policyClient, c.CallerServiceAccountNamespaces)
+	if namespaces := c.settings.GetCallerServiceAccountNamespaces(); len(namespaces) > 0 {
+		options.SVID, err = policyworkload.SVIDResolver(policyClient, namespaces)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if c.operatorsEnabled() {
-		if options.Operators, err = operator.NewVerifier(c.OperatorOIDC); err != nil {
+	if oidc := c.settings.GetOperatorOidc(); oidc != nil {
+		if options.Operators, err = operator.NewVerifier(operator.SettingsFromConfig(oidc)); err != nil {
 			return nil, err
 		}
 	}
@@ -426,7 +431,7 @@ func actionSessionDelegation(identities auth.IdentityUIDReader) (auth.Methods, e
 // the MCP groups, the refreshes and Web Push delivery drain from then on, beside the listener's shutdown, and serve
 // returns once they have and the policy watches have stopped.
 func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("connect to PolicyService: %w", err)
 	}
@@ -436,13 +441,13 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	db, err := openDatabase(ctx, c.DatabaseURL)
+	db, err := openDatabase(ctx, c.databaseURL)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	hub, err := wakeups.Listen(
-		ctx, c.DatabaseURL, store.UpdatesChannel, store.DispatchChannel, push.UpdatesChannel, linkage.UpdatesChannel,
+		ctx, c.databaseURL, store.UpdatesChannel, store.DispatchChannel, push.UpdatesChannel, linkage.UpdatesChannel,
 	)
 	if err != nil {
 		return fmt.Errorf("Action Service PostgreSQL listener unavailable: %w", err)
@@ -459,7 +464,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 	defer unsubscribeLinkages()
-	linkages, err := linkage.New(db, c.MCPServers, c.MCPClientMetadata)
+	linkages, err := linkage.New(db, c.settings.GetMcpServers(), c.settings.GetMcpClientMetadata())
 	if err != nil {
 		return err
 	}
@@ -470,21 +475,21 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	if err != nil {
 		return err
 	}
-	byGroup, err := sandboxExecutors(ctx, c.ActionGroups, d.Kube, c.argumentPatternBudget(), registrations)
+	byGroup, err := sandboxExecutors(ctx, c.actionGroups, d.Kube, c.argumentPatternBudget(), registrations)
 	if err != nil {
 		return err
 	}
 	var orchestrationEnvironment environmentpb.EnvironmentServiceClient
 	var orchestrationDispatcher dispatcherpb.SessionDispatcherClient
-	if c.SessionDispatcher != nil {
-		dispatcher, err := dial(*c.SessionDispatcher)
+	if c.settings.GetSessionDispatcher() != nil {
+		dispatcher, err := dial(c.settings.GetSessionDispatcher())
 		if err != nil {
 			return err
 		}
 		defer dispatcher.Close()
 		environmentConnection := dispatcher
-		if c.EnvironmentService != nil {
-			environmentConnection, err = dial(*c.EnvironmentService)
+		if c.settings.GetEnvironmentService() != nil {
+			environmentConnection, err = dial(c.settings.GetEnvironmentService())
 			if err != nil {
 				return fmt.Errorf("dial Environment Service: %w", err)
 			}
@@ -495,23 +500,23 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	profilePeers := serviceexec.Peers{Identities: policyClient}
 	if c.serviceProfileRequirements().Environment {
-		conn, err := dial(*c.EnvironmentService)
+		conn, err := dial(c.settings.GetEnvironmentService())
 		if err != nil {
 			return fmt.Errorf("dial service-principal Environment Service: %w", err)
 		}
 		defer conn.Close()
 		profilePeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
 	}
-	if c.SessionServiceDispatcher != nil {
-		conn, err := dial(*c.SessionServiceDispatcher)
+	if c.settings.GetSessionServiceDispatcher() != nil {
+		conn, err := dial(c.settings.GetSessionServiceDispatcher())
 		if err != nil {
 			return fmt.Errorf("dial service-principal Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
 		profilePeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
 	}
-	if c.SessionServiceHistory != nil {
-		conn, err := dial(*c.SessionServiceHistory)
+	if c.settings.GetSessionServiceHistory() != nil {
+		conn, err := dial(c.settings.GetSessionServiceHistory())
 		if err != nil {
 			return fmt.Errorf("dial service-principal History Service: %w", err)
 		}
@@ -519,48 +524,48 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		profilePeers.History = historypb.NewHistoryServiceClient(conn)
 	}
 	var callerPeers serviceexec.Peers
-	if c.SessionDelegationDispatcher != nil {
-		conn, err := dialDelegated(*c.SessionDelegationDispatcher)
+	if c.settings.GetSessionDelegationDispatcher() != nil {
+		conn, err := dialDelegated(c.settings.GetSessionDelegationDispatcher())
 		if err != nil {
 			return fmt.Errorf("dial delegated Session Dispatcher: %w", err)
 		}
 		defer conn.Close()
 		callerPeers.Dispatcher = dispatcherpb.NewSessionDispatcherClient(conn)
-		if c.EnvironmentService == nil {
+		if c.settings.GetEnvironmentService() == nil {
 			callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
 		}
 	}
-	if c.EnvironmentService != nil && c.delegatedPeerRequirements().Environment {
-		conn, err := dialDelegated(*c.EnvironmentService)
+	if c.settings.GetEnvironmentService() != nil && c.delegatedPeerRequirements().Environment {
+		conn, err := dialDelegated(c.settings.GetEnvironmentService())
 		if err != nil {
 			return fmt.Errorf("dial delegated Environment Service: %w", err)
 		}
 		defer conn.Close()
 		callerPeers.Environment = environmentpb.NewEnvironmentServiceClient(conn)
 	}
-	if c.SessionDelegationHistory != nil {
-		conn, err := dialDelegated(*c.SessionDelegationHistory)
+	if c.settings.GetSessionDelegationHistory() != nil {
+		conn, err := dialDelegated(c.settings.GetSessionDelegationHistory())
 		if err != nil {
 			return fmt.Errorf("dial delegated History Service: %w", err)
 		}
 		defer conn.Close()
 		callerPeers.History = historypb.NewHistoryServiceClient(conn)
 	}
-	native, err := serviceExecutors(c.ActionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
+	native, err := serviceExecutors(c.actionGroups, callerPeers, profilePeers, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
 	maps.Copy(byGroup, native)
-	if c.SessionDispatcher != nil {
-		orchestrators, err := orchestrationExecutors(c.ActionGroups, policyClient,
-			orchestrationEnvironment, orchestrationDispatcher, time.Duration(c.DirectWaitSeconds*float64(time.Second)), c.argumentPatternBudget(), callerPeers)
+	if c.settings.GetSessionDispatcher() != nil {
+		orchestrators, err := orchestrationExecutors(c.actionGroups, policyClient,
+			orchestrationEnvironment, orchestrationDispatcher, seconds(c.settings.GetDirectWaitSeconds()), c.argumentPatternBudget(), callerPeers)
 		if err != nil {
 			return err
 		}
 		maps.Copy(byGroup, orchestrators)
 	}
 	requests := store.New(db)
-	supervisors, err := mcpExecutors(c.ActionGroups, linkages, c.argumentPatternBudget())
+	supervisors, err := mcpExecutors(c.actionGroups, linkages, c.argumentPatternBudget())
 	if err != nil {
 		return err
 	}
@@ -580,7 +585,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		}
 		defer unsubscribe()
 	}
-	actions := executors{catalog: c.ActionGroups, byGroup: byGroup}
+	actions := executors{catalog: c.actionGroups, byGroup: byGroup}
 	dispatcher, err := worker.New(requests, actions, worker.DefaultTiming())
 	if err != nil {
 		return err
@@ -590,7 +595,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		return err
 	}
 
-	policyInformer, err := informer.New(policyClient, policy, c.PolicyNamespace, identities)
+	policyInformer, err := informer.New(policyClient, policy, c.settings.GetPolicyNamespace(), identities)
 	if err != nil {
 		return err
 	}
@@ -620,7 +625,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		observability.GRPCServerOption(),
 		grpc.ChainUnaryInterceptor(admission.UnaryInterceptor), grpc.ChainStreamInterceptor(admission.StreamInterceptor),
 	}
-	transport, err := c.RPC.ServerCredentialsWithServices(peertls.ActionsURI)
+	transport, err := authlistener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.ActionsURI)
 	if err != nil {
 		return fmt.Errorf("Action Service RPC TLS: %w", err)
 	}
@@ -629,7 +634,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	}
 	grpcServer := grpc.NewServer(grpcOptions...)
 	healthpb.RegisterHealthServer(grpcServer, health)
-	actionAPI := rpc.NewService(requests, hub, c.ActionGroups, admission, policy, rpc.Submissions{
+	actionAPI := rpc.NewService(requests, hub, c.actionGroups, admission, policy, rpc.Submissions{
 		Executors: actions, Provider: policies.NewProvider(visibility),
 	})
 	action_servicepb.RegisterActionServiceServer(grpcServer, actionAPI)
@@ -638,7 +643,7 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 		GoogleCalendar: make(map[string]rpc.CalendarPreviewProvider),
 		Gmail:          make(map[string]rpc.GmailPreviewProvider), Grocy: make(map[string]rpc.GrocyPreviewProvider),
 	}
-	for key, group := range c.ActionGroups.Groups() {
+	for key, group := range c.actionGroups.Groups() {
 		if binding, ok := group.Executor.(catalog.MCPBinding); ok && binding.PresentationBindingID != "" {
 			previews.GitHub[binding.PresentationBindingID] = supervisors[key]
 			previews.Tana[binding.PresentationBindingID] = supervisors[key]
@@ -677,14 +682,14 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	// Executor ready.
 	wakeups := make(chan struct{}, 1)
 	go func() {
-		changed := c.ActionGroups.Changed()
+		changed := c.actionGroups.Changed()
 		for {
 			select {
 			case <-working.Done():
 				return
 			case <-dispatches:
 			case <-changed:
-				changed = c.ActionGroups.Changed()
+				changed = c.actionGroups.Changed()
 			}
 			select {
 			case wakeups <- struct{}{}:

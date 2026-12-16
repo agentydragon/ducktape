@@ -445,13 +445,14 @@ py_library(
     srcs = ["mcp_fixture_servers.py"],
     deps = [
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:mcp_settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s/agentplane:actions",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

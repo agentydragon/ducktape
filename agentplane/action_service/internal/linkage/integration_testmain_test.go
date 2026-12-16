@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
@@ -41,16 +43,16 @@ func newFixture(t *testing.T) fixture {
 }
 
 // authority is a replica's Authority of the servers, which use no shared Client ID Metadata Document.
-func (f fixture) authority(t *testing.T, servers ...linkage.Server) *linkage.Authority {
+func (f fixture) authority(t *testing.T, servers ...*actionconfig.McpServer) *linkage.Authority {
 	t.Helper()
-	return f.authorityWith(t, linkage.ClientMetadata{}, servers...)
+	return f.authorityWith(t, nil, servers...)
 }
 
-func (f fixture) authorityWith(t *testing.T, metadata linkage.ClientMetadata, servers ...linkage.Server) *linkage.Authority {
+func (f fixture) authorityWith(t *testing.T, metadata *actionconfig.McpClientMetadata, servers ...*actionconfig.McpServer) *linkage.Authority {
 	t.Helper()
-	configured := map[string]linkage.Server{}
+	configured := map[string]*actionconfig.McpServer{}
 	for _, server := range servers {
-		configured[server.ServerID] = server
+		configured[server.GetServerId()] = server
 	}
 	if err := linkage.Validate(configured, metadata); err != nil {
 		t.Fatal(err)

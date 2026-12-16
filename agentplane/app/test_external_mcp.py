@@ -15,7 +15,6 @@ import grpc
 import httpx
 import pytest
 import pytest_bazel
-import yaml
 from fastmcp import FastMCP
 from google.protobuf import json_format
 from more_itertools import one
@@ -23,7 +22,8 @@ from playwright.async_api import Playwright, expect
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
-from agentplane.action_service import settings as actions_settings
+# Aliased: the MCP edge's config_pb2 is also imported.
+from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
 from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
@@ -199,18 +199,18 @@ async def external_mcp(
         action_fd = action_listener.socket.fileno()
         action_target = f"{action_listener.host}:{action_listener.port}"
         actions_cert, actions_key = service_certificates[ACTIONS_URI]
-        actions = actions_settings.Settings(
+        actions = action_config_pb2.Settings(
             rpc=Listener(
                 listen_address=f"fd:{action_fd}",
                 tls=TLS(cert_file=actions_cert, key_file=actions_key),
                 auth=[SPIFFEAuth(ca_file=ca_file)],
-            ),
+            ).config(),
             service_readers=[MCP_EDGE_URI],
             operator_services=[APP_URI],
             connection_delegation_service=MCP_EDGE_URI,
             policy_namespace=policy.namespace,
-            policy_service=policy.peer(ACTIONS_URI),
-            operator_oidc=operator,
+            policy_service=policy.peer(ACTIONS_URI).config(),
+            operator_oidc=operator.config(),
             action_groups={
                 _ACTION_GROUP: ActionGroup(
                     title="Echo",
@@ -222,15 +222,15 @@ async def external_mcp(
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),
                     direct_tools=frozenset({_ACTION_NAME}),
-                )
+                ).config()
             },
         )
         app_cert, app_key = service_certificates[APP_URI]
         await start_service(
             runfiles / "ducktape/agentplane/action_service/cmd/actions_/actions",
-            config_file_env=actions.config_file_env,
-            settings=yaml.safe_dump(actions.model_dump(mode="json", exclude_none=True)),
-            database_env=actions.database_url_env,
+            config_file_env="AGENTPLANE_ACTIONS_CONFIG_FILE",
+            settings=json_format.MessageToJson(actions, preserving_proto_field_name=True),
+            database_env="AGENTPLANE_ACTIONS_DATABASE_URL",
             pass_fds=(action_fd,),
             readiness=GrpcHealth(
                 action_listener.port,
