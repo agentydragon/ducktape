@@ -617,9 +617,19 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 lambda row: (
                     row.status.activity.WhichOneof("kind") == "environment_down"
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.DELETED
+                    and row.status.detached
                 ),
             )
+            assert not deleted.status.HasField("harness_ready")
+            assert deleted.placement_generation == suspended.placement_generation
+            assert deleted.identity == suspended.identity
             evidence["deleted_activity"] = str(deleted.status.activity)
+            held = pb.SubmitInputRequest(session_id=session, command_id=str(uuid4()), text="Wait for attachment.")
+            pending = await stub.SubmitInput(held, timeout=15)
+            assert pending.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
+            assert pending.dispatch.environment_uid == uid
+            retry = await stub.SubmitInput(held, timeout=15)
+            assert retry.dispatch == pending.dispatch
             for stream in streams:
                 while True:
                     response = await stream.read()
