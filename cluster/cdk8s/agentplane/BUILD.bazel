@@ -310,7 +310,7 @@ py_library(
         ":service_workload",
         ":workload_tls",
         "//agentplane:subjects",
-        "//agentplane/history_service:settings",
+        "//agentplane/history_service:config_pb2",
         "//agentplane/identity/auth:delegation",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:cilium",
@@ -323,6 +323,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -1075,6 +1076,7 @@ py_library(
     testonly = True,
     srcs = ["mounted_settings.py"],
     deps = [
+        ":history_service",
         ":llm_ingress",
         ":mcp_edge",
         ":notifications",
@@ -1082,7 +1084,6 @@ py_library(
         "//agentplane/action_service:settings",
         "//agentplane/app:settings",
         "//agentplane/egress:settings",
-        "//agentplane/history_service:settings",
         "//agentplane/policy_controller:settings",
         "//agentplane/sampler:settings",
         "//agentplane/session_dispatcher:settings",

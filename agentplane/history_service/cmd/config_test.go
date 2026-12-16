@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -20,21 +21,26 @@ func TestSettingsLoadFromTheFileAndRuntimeSecretWithTheirDefaults(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != "postgres://test-user:never-print-this@test-database/history" ||
-		c.Ingress.WriterNamespaces[0] != "test-agentplane" {
+	if c.databaseURL != "postgres://test-user:never-print-this@test-database/history" ||
+		c.settings.GetIngress().GetWriterNamespaces()[0] != "test-agentplane" {
 		t.Errorf("settings were not read: %+v", c)
 	}
-	if c.Ingress.CommitEntryLimit != 512 || c.Ingress.CommitByteLimit != 2<<20 || c.Ingress.FrameQueueLimit != 8 {
+	ingress := c.settings.GetIngress()
+	if ingress.GetCommitEntryLimit() != 512 || ingress.GetCommitByteLimit() != 2<<20 || ingress.GetFrameQueueLimit() != 8 {
 		t.Error("ingress limits were not decoded")
 	}
-	if c.Ingress.AllowSamplerProtection {
+	if ingress.GetAllowSamplerProtection() {
 		t.Error("default ingress can issue prefix protections")
 	}
 	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  allow_sampler_protection: true\n  writer_namespaces", 1)); err == nil {
 		t.Error("accepted protection without a Sampler actor")
 	}
-	if !c.Ingress.SettleDeltas {
+	if !ingress.GetSettleDeltas() {
 		t.Error("default ingress does not settle deltas")
+	}
+	if s := c.settings; s.GetRequestTimeoutS() != 15 || s.GetMigrationTimeoutS() != 600 || s.GetFoldConcurrency() != 4 ||
+		s.GetFoldPageSize() != 1000 || s.GetFoldIntervalS() != 2 || s.GetNativeFrameReadBatchSize() != 200 || s.GetWatchLeaseS() != 300 {
+		t.Errorf("omitted settings did not take their defaults: %v", s)
 	}
 }
 
@@ -61,10 +67,11 @@ service_delegation:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(c.ReaderServiceCallers, []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
-		c.ServiceDelegation == nil || len(c.ServiceDelegation.Actors) != 1 ||
-		c.ServiceDelegation.Actors[0].SPIFFEID != "spiffe://agentplane/actions" ||
-		c.Ingress.SamplerServiceActor != "spiffe://agentplane/central-sampler" || !c.Ingress.AllowSamplerProtection {
+	s := c.settings
+	if !slices.Equal(s.GetReaderServiceCallers(), []string{"spiffe://agentplane/app", "spiffe://agentplane/actions"}) ||
+		len(s.GetServiceDelegation().GetActors()) != 1 ||
+		s.GetServiceDelegation().GetActors()[0].GetSpiffeId() != "spiffe://agentplane/actions" ||
+		s.GetIngress().GetSamplerServiceActor() != "spiffe://agentplane/central-sampler" || !s.GetIngress().GetAllowSamplerProtection() {
 		t.Fatalf("service caller settings were not decoded: %+v", c)
 	}
 	for name, file := range map[string]string{
@@ -84,7 +91,7 @@ service_delegation:
 func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsHistory(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.HistoryIngressURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		c, err := loadTestConfig(t, requiredHead+block+requiredTail)
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }
 
@@ -94,14 +101,14 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.ListenAddress != "127.0.0.1:9000" || c.WatchLeaseSeconds != 1.5 || c.FoldConcurrency != 7 {
+	if s := c.settings; s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetWatchLeaseS() != 1.5 || s.GetFoldConcurrency() != 7 {
 		t.Errorf("settings file values changed under environment overrides: %+v", c)
 	}
 	c, err = loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  settle_deltas: false\n  writer_namespaces", 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Ingress.SettleDeltas {
+	if c.settings.GetIngress().GetSettleDeltas() {
 		t.Error("settle_deltas: false was not applied")
 	}
 }
@@ -112,24 +119,24 @@ func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.NativeFrameReadBatchSize != 17 {
-		t.Fatalf("file setting = %d, want 17", c.NativeFrameReadBatchSize)
+	if c.settings.GetNativeFrameReadBatchSize() != 17 {
+		t.Fatalf("file setting = %d, want 17", c.settings.GetNativeFrameReadBatchSize())
 	}
 
 	c, err = loadTestConfig(t, fileSetting, settingPrefix+"NATIVE_FRAME_READ_BATCH_SIZE=3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.NativeFrameReadBatchSize != 17 {
-		t.Fatalf("environment changed file setting to %d, want 17", c.NativeFrameReadBatchSize)
+	if c.settings.GetNativeFrameReadBatchSize() != 17 {
+		t.Fatalf("environment changed file setting to %d, want 17", c.settings.GetNativeFrameReadBatchSize())
 	}
 }
 
 func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t *testing.T) {
 	for _, value := range []string{"none", "indefinite", "24h", "7d", "30m", "60s"} {
 		c, err := loadTestConfig(t, requiredFile+"  http_body_retention: "+value+"\n")
-		if err != nil || c.Ingress.HTTPBodyRetention == nil || *c.Ingress.HTTPBodyRetention != value {
-			t.Errorf("http_body_retention %q: config=%+v, err=%v", value, c.Ingress.HTTPBodyRetention, err)
+		if err != nil || c.httpBodyRetention == nil || c.settings.GetIngress().GetHttpBodyRetention() != value {
+			t.Errorf("http_body_retention %q: config=%v, err=%v", value, c.settings.GetIngress(), err)
 		}
 	}
 	for _, value := range []string{"", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"} {
@@ -138,8 +145,8 @@ func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t 
 		}
 	}
 	c, err := loadTestConfig(t, requiredFile)
-	if err != nil || c.Ingress.HTTPBodyRetention != nil {
-		t.Fatalf("omitted http_body_retention = %v, error = %v", c.Ingress.HTTPBodyRetention, err)
+	if err != nil || c.httpBodyRetention != nil {
+		t.Fatalf("omitted http_body_retention = %v, error = %v", c.httpBodyRetention, err)
 	}
 }
 
@@ -148,13 +155,10 @@ func TestHTTPBodyGCSettingsOverrideFoldFallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Ingress.HTTPBodyGCBatchSize != nil || c.Ingress.HTTPBodyGCIntervalSeconds != nil {
-		t.Fatalf("omitted HTTP body GC settings were populated: %+v", c.Ingress)
+	if got := c.httpBodyGCBatchSize(); got != 1000 {
+		t.Fatalf("default HTTP body GC batch=%d, want the fold page size 1000", got)
 	}
-	if got := c.Ingress.httpBodyGCBatchSize(c.FoldPageSize); got != c.FoldPageSize {
-		t.Fatalf("default HTTP body GC batch=%d, want fold page size %d", got, c.FoldPageSize)
-	}
-	if got := c.Ingress.httpBodyGCInterval(c.FoldIntervalSeconds); got != 2*time.Second {
+	if got := c.httpBodyGCInterval(); got != 2*time.Second {
 		t.Fatalf("default HTTP body GC interval=%s, want fold interval 2s", got)
 	}
 
@@ -162,9 +166,8 @@ func TestHTTPBodyGCSettingsOverrideFoldFallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if configured.Ingress.httpBodyGCBatchSize(configured.FoldPageSize) != 64 ||
-		configured.Ingress.httpBodyGCInterval(configured.FoldIntervalSeconds) != 1500*time.Millisecond {
-		t.Fatalf("HTTP body GC overrides were not applied: %+v", configured.Ingress)
+	if configured.httpBodyGCBatchSize() != 64 || configured.httpBodyGCInterval() != 1500*time.Millisecond {
+		t.Fatalf("HTTP body GC overrides were not applied: %v", configured.settings.GetIngress())
 	}
 
 	for name, value := range map[string]string{
@@ -192,8 +195,8 @@ func TestHTTPBodyGCSettingsOverrideFoldFallbacks(t *testing.T) {
 
 func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+"migration_timeout_s: 45\n", settingPrefix+"MIGRATION_TIMEOUT_S=90")
-	if err != nil || c.MigrationTimeoutSeconds != 45 {
-		t.Fatalf("settings file timeout %v, error %v", c.MigrationTimeoutSeconds, err)
+	if err != nil || c.settings.GetMigrationTimeoutS() != 45 {
+		t.Fatalf("settings file timeout %v, error %v", c.settings.GetMigrationTimeoutS(), err)
 	}
 	for _, value := range []string{"0", "NaN", "86401", "invalid"} {
 		if _, err := loadTestConfig(t, requiredFile+"migration_timeout_s: "+value+"\n"); err == nil {
@@ -207,9 +210,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"missing entry limit":              strings.Replace(requiredFile, "  commit_entry_limit: 512\n", "", 1),
 		"zero queue":                       strings.Replace(requiredFile, "frame_queue_limit: 8", "frame_queue_limit: 0", 1),
 		"oversized commit":                 strings.Replace(requiredFile, "commit_byte_limit: 2097152", "commit_byte_limit: 4194305", 1),
-		"retired kubeconfig":               requiredFile + "kubeconfig: /run/legacy/kubeconfig\n",
-		"retired reader selector":          requiredFile + "resolve_workloads_via_policy_service: false\n",
-		"runtime secret in file":           requiredFile + "database_url: postgres://file.invalid/history\n",
 		"no writer namespaces":             strings.Replace(requiredFile, "  writer_namespaces: [test-agentplane]\n", "", 1),
 		"request timeout too long":         requiredFile + "request_timeout_s: 61\n",
 		"fold page larger than served":     requiredFile + "fold_page_size: 1001\n",
@@ -268,23 +268,49 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	packers, err := c.Ingress.packers()
+	packers, err := eventPackers(c.settings.GetIngress())
 	if err != nil {
 		t.Fatal(err)
 	}
 	boundary := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD]
 	ordinary := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED]
-	if !c.Ingress.EventBlockWrites || boundary == nil || ordinary == nil || boundary.NextSizes([]int{300}, false).N != 0 || ordinary.NextSizes([]int{300}, false).N != 1 {
+	if !c.settings.GetIngress().GetEventBlockWrites() || boundary == nil || ordinary == nil || boundary.NextSizes([]int{300}, false).N != 0 || ordinary.NextSizes([]int{300}, false).N != 1 {
 		t.Fatal("incorrect configured packing profiles")
 	}
-	c.Ingress.EventBlockTargetBytesByKind["TYPO"] = 100
-	if _, err := c.Ingress.packers(); err == nil {
+	c.settings.GetIngress().GetEventBlockTargetBytesByKind()["TYPO"] = 100
+	if _, err := eventPackers(c.settings.GetIngress()); err == nil {
 		t.Fatal("accepted unknown event kind")
 	}
 }
 
-func TestSettingsIgnoreAdditions(t *testing.T) {
-	if _, err := loadTestConfig(t, requiredFile+"future_setting: {mode: future}\n"); err != nil {
+func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+`future_setting: {mode: future}
+kubeconfig: /run/legacy/kubeconfig
+resolve_workloads_via_policy_service: false
+database_url: postgres://file.invalid/history
+`)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if c.databaseURL != "postgres://test-user:never-print-this@test-database/history" {
+		t.Error("a database URL in the file replaced the Secret's")
+	}
+}
+
+func TestEventBlockProfileDefaultsApplyPerField(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile+"  event_block_profile: {level: 2}\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packers, err := eventPackers(c.settings.GetIngress())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 32, Codec: "zstd", Level: 2}
+	if got := packers[historypb.EventKind_EVENT_KIND_HARNESS_STARTED].Profile(); got != want {
+		t.Errorf("profile = %+v, want %+v", got, want)
+	}
+	if got := packers[historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD].Profile().TargetBytes; got != 2<<20 {
+		t.Errorf("boundary record target = %d, want 2 MiB", got)
 	}
 }
