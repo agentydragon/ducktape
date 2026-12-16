@@ -7,16 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"golang.org/x/time/rate"
 )
+
+// unknownEventLog bounds warnings about new provider stream event types to one a minute.
+var unknownEventLog = rate.Sometimes{First: 1, Interval: time.Minute}
 
 func messageFields(record json.RawMessage) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
@@ -504,6 +510,14 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			return providerio.ErrComplete
 		default:
 			// Anthropic may add stream event types; the deferred record keeps the raw event.
+			unknownEventLog.Do(func() {
+				// The type is provider-supplied; bound what reaches the log.
+				eventType := string(event.Type)
+				if len(eventType) > 64 {
+					eventType = strings.ToValidUTF8(eventType[:64], "")
+				}
+				slog.WarnContext(ctx, "ignoring unknown Anthropic stream event", "type", eventType)
+			})
 			return nil
 		}
 
