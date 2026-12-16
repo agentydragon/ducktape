@@ -70,8 +70,10 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
     | throw (IO.userError "expected all outcomes")
   have allowed : HostPromise.Worlds graph.promises w := by simp [empty, HostPromise.Worlds]
   let d := graph.startupDisplay
-  let l := (← IO.ofExcept (checkLink graph.installed)).forWorld w d
-  let r := (← IO.ofExcept (checkLink graph.layout.installed)).forWorld w d
+  let pair : CheckedProbePair graph.installed graph.layout.installed :=
+    ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept graph.layout.link⟩
+  let l := pair.before.forWorld w d
+  let r := pair.after.forWorld w d
   let some _ := transferSchedule graph.promises l r (referenceFuel - 8)
     | throw (IO.userError "no schedule transfer")
   let result := checkWorldStartup d graph.layout.holds allowed
@@ -81,7 +83,7 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
       match hit : Machine.runProgram true w d referenceFuel graph.installed with
       | .ok () final => pure ⟨allowed, final, hit⟩
       | _ => throw (IO.userError "expected normal reference run")
-    let _ ← IO.ofExcept (checkStartup source graph.layout.holds exactLevel)
+    let _ ← IO.ofExcept (checkStartup source ⟨pair, graph.layout.proof⟩ exactLevel)
 
 public def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected the denial fixture")

@@ -135,12 +135,13 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     | .ok candidate =>
       let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
         throw "published layout differs from the checked installed program"
-      let split ← CoreJS.LinkedBehavior.checkLink candidate
-      let split := split.forWorld world state.startupDisplay
+      let saved ← state.layout.link
+      let schedule : CheckedSchedule state.promises state.installed candidate :=
+        same.symm ▸ (⟨⟨original.link, saved⟩, state.layout.proof⟩ :
+          CheckedSchedule state.promises state.installed state.layout.installed)
+      let split := schedule.pair.after.forWorld world state.startupDisplay
       let candidateSites ← collectionSites premises (unitsOf split.linked)
-      have holds : state.layout.strength.Holds (HostPromise.Worlds state.promises)
-          state.installed candidate := same.symm ▸ state.layout.holds
-      let ⟨equal⟩ ← checkMachineTransfer holds admitted link split (referenceFuel - 8)
+      let ⟨equal⟩ ← checkMachineTransfer schedule.proof.holds admitted link split (referenceFuel - 8) (some schedule)
       match outcome : Machine.runProgram true world state.startupDisplay referenceFuel candidate with
       | .ok () observed =>
         checkConsumed deployment.replay observed.world.state

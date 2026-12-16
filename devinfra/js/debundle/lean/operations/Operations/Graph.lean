@@ -641,12 +641,16 @@ the template objects' provider. -/
 structure CheckedLayout (promises : List HostPromise) (baseline : Program)
     (originals : List CoreJS.Module) where
   installed : Program
+  /-- Reuse the installed link at startup. Initialization may still have
+  a linker error; a successful move has already linked its candidate. -/
+  link : Except String (CheckedLink installed World.probe [])
   proof : MoveProof promises baseline installed
   publicExports : PreservesPublicExports originals baseline installed
   /-- The accepted selections, in request order, independent of the planner's modules. -/
   moves : List MoveOperation := []
   allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none
 
+@[expose]
 def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
   layout.proof.strength
 
@@ -779,11 +783,12 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
   -- A site keeps its binding wherever its unit moves, so both layouts read the
   -- one template object the registry allocates for it.
   let installed ← LinkedInput.installTemplates before templates.toList
+  let original := checkLink installed
   return { promises, entry, nodes, parts, templates := templates.toList, uses, before, installed, widths := input.widths
-           originalLink := (checkLink installed).map fun link =>
+           originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed)
+           layout := { installed, link := original, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed)
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
@@ -1054,6 +1059,7 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
   let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
   return {
     installed := candidate
+    link := .ok pair.after
     moves := requested
     proof := checked.proof
     allOutcomesFailure := checked.allOutcomesFailure.map fun detail =>
