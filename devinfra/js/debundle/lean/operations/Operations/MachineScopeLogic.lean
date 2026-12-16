@@ -42,7 +42,7 @@ theorem Scoped.unary (op : UnOp) (operand : Scoped a) : Scoped (.unary op a) := 
   cases n with
   | zero => rfl
   | succ n =>
-    have usual := operand agree (effect ret (.unaryOperand op)
+    have usual := operand agree (ret.effect (.unaryOperand op)
       (fun _ v => do lift (unop (← getState) op v))
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)) n
     cases op <;> try exact usual

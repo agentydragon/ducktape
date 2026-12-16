@@ -66,7 +66,7 @@ theorem Scoped.delete (receiver : Scoped base) (property : Scoped key) :
     refine operands receiver property agree ret (fun env => .deleteBase env key)
       Frame.deleteKey ?_ (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
     intro obj
-    exact effect ret _ (fun _ v => deleteProp obj v)
+    exact ret.effect _ (fun _ v => deleteProp obj v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
 
 /-- Relate the effects of a frame before handing control to the rest
