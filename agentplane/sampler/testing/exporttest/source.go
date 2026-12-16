@@ -11,6 +11,7 @@ import (
 	"time"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
@@ -52,6 +53,26 @@ func (s *Source) PruneLegacyHTTPBodies(ctx context.Context, id string, probe *hi
 }
 
 func (s *Source) Outbox() historyexport.Outbox { return s.store }
+
+// ReclaimJournal exercises the operator's read-only comparison and protected
+// deletion against the test ingress. Small pages and a one-entry tail force
+// multiple transactions on the short fixture journal.
+func (s *Source) ReclaimJournal(ctx context.Context, historyDB *sql.DB, id, target string, client ingresspb.SamplerJournalRetentionClient) (uint64, error) {
+	options := sessionstore.JournalBulkOptions{
+		JournalProtectionOptions: sessionstore.JournalProtectionOptions{MaxEntries: 3, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget},
+		Destination:              target, RecentTail: 1,
+		BeforeBatch: func(ctx context.Context, _ int64) error { return ctx.Err() },
+	}
+	preview, err := s.store.PreviewJournalPrefix(ctx, historyDB, id, options)
+	if err != nil {
+		return 0, err
+	}
+	if preview.ExactMatchedEntries == 0 || preview.ExactMatchedThrough+1 != preview.Cursor {
+		return 0, fmt.Errorf("incomplete journal preview: matched through %d of %d, blocker %s", preview.ExactMatchedThrough, preview.Cursor, preview.Blocker)
+	}
+	result, err := s.store.ReclaimJournalRange(ctx, client, id, preview.ReclaimedThrough, preview.ExactMatchedThrough, options)
+	return result.Through, err
+}
 
 // LostOwnership reports whether an error is the Store's owner-generation fence error.
 func LostOwnership(err error) bool {

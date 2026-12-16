@@ -78,29 +78,9 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 		return result, err
 	}
 
-	// A page or diagnostic boundary may land inside a block. Do not
-	// re-encode its suffix or submit a partial block for verification.
-	result.Stopped = page.stopped
-	limit := state.reclaimed + uint64(len(page.digests))
-	for _, row := range page.sources {
-		if row.first != result.Through+1 {
-			return JournalReclaimResult{}, ErrJournalBatchChanged
-		}
-		if row.last > limit {
-			if result.Stopped == "" {
-				result.Stopped = "block crosses boundary"
-			}
-			break
-		}
-		if row.block {
-			result.Blocks++
-		} else {
-			result.Rows++
-		}
-		result.Through = row.last
-	}
-	if result.Through == state.reclaimed {
-		return result, nil
+	result, err = page.wholeRecords(state.reclaimed)
+	if err != nil || result.Through == state.reclaimed {
+		return result, err
 	}
 	sources := page.sources[:result.Rows+result.Blocks]
 	result.EncodedBytes = journalPayloadBytes(sources)
@@ -160,6 +140,31 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 	})
 	if err != nil {
 		return JournalReclaimResult{}, err
+	}
+	return result, nil
+}
+
+func (page journalProofPage) wholeRecords(after uint64) (JournalReclaimResult, error) {
+	// A page or diagnostic boundary may land inside a block. Do not
+	// re-encode its suffix or submit a partial block for verification.
+	result := JournalReclaimResult{Through: after, Stopped: page.stopped}
+	limit := after + uint64(len(page.digests))
+	for _, row := range page.sources {
+		if row.first != result.Through+1 {
+			return JournalReclaimResult{}, ErrJournalBatchChanged
+		}
+		if row.last > limit {
+			if result.Stopped == "" {
+				result.Stopped = "block crosses boundary"
+			}
+			break
+		}
+		if row.block {
+			result.Blocks++
+		} else {
+			result.Rows++
+		}
+		result.Through = row.last
 	}
 	return result, nil
 }

@@ -10,6 +10,7 @@ go_library(
     name = "main_lib",
     srcs = [
         "audit_journal.go",
+        "bulk_reclaim_journal.go",
         "compact_journal.go",
         "main.go",
         "ownership.go",
@@ -26,6 +27,7 @@ go_library(
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/httpbody/maintenance",
         "//agentplane/httpbody/maintenance/progress",
+        "//agentplane/journalmaintenance",
         "//agentplane/journalstats",
         "//agentplane/net/listener",
         "//agentplane/net/peertls",
@@ -60,6 +62,7 @@ go_library(
 go_test(
     name = "main_test",
     srcs = [
+        "bulk_reclaim_journal_test.go",
         "compact_journal_test.go",
         "main_test.go",
         "protect_journal_test.go",

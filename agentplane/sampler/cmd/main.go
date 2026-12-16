@@ -262,6 +262,13 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "bulk-reclaim-journal" {
+		if err := runBulkReclaimJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler bulk journal scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "audit-journal" {
 		if err := runAuditJournal(ctx, os.Args[2:]); err != nil {
 			slog.Error("central sampler journal audit stopped", "error", err)

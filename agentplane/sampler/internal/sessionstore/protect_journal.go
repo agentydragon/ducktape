@@ -84,6 +84,13 @@ func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.Sampl
 	if err != nil {
 		return result, err
 	}
+	return s.protectJournalPage(ctx, client, state, destination, options)
+}
+
+// The bulk runner supplies the exact state from its eligibility check. A
+// concurrent advance cannot shift a bounded request past the reviewed end.
+func (s *Store) protectJournalPage(ctx context.Context, client ingresspb.SamplerJournalRetentionClient, state journalProtectionState, destination string, options JournalProtectionOptions) (JournalProtectionResult, error) {
+	var result JournalProtectionResult
 	result.After, result.VerifiedThrough, result.Checkpoint = state.verified, state.verified, state.checkpoint
 	result.StoreID = state.storeID.UUID
 	if err := state.validate(destination); err != nil {
@@ -107,7 +114,7 @@ func (s *Store) ProtectJournalPrefix(ctx context.Context, client ingresspb.Sampl
 		result.Stopped = "completed export or History cursor"
 		return result, nil
 	}
-	readCtx, cancel = context.WithTimeout(ctx, s.operationTimeout)
+	readCtx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	page, err := prepareJournalProofPage(readCtx, s.db, state.binding, state.verified+1, last)
 	cancel()
 	if err != nil {
