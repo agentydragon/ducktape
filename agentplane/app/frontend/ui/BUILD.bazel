@@ -38,6 +38,15 @@ genrule(
     cmd = "sed 's|<svg$$|<svg xmlns=\"http://www.w3.org/2000/svg\"|' $< > $@",
 )
 
+# Langfuse's `icon.svg` is a 512x512 canvas with the mark covering ~402x254 of it, so at a menu icon's size it looks small
+# next to the others. Crop the canvas to the mark (bounding box of its paths).
+genrule(
+    name = "langfuse_icon_cropped",
+    srcs = ["@langfuse_icon_svg//file"],
+    outs = ["langfuse_cropped.svg"],
+    cmd = "sed 's|width=\"512\" height=\"512\" viewBox=\"0 0 512 512\"|width=\"402\" height=\"254\" viewBox=\"55 129 402 254\"|' $< > $@ && grep -q 'viewBox=\"55 129' $@",
+)
+
 data_uri_module(
     name = "brand_icon_data",
     consts = {
@@ -46,7 +55,7 @@ data_uri_module(
         "GRAFANA_ICON_DATA_URI": "@grafana_icon_svg//file",
         "HEADLAMP_ICON_ON_DARK_DATA_URI": ":headlamp_icon_on_dark_with_xmlns",
         "HEADLAMP_ICON_ON_LIGHT_DATA_URI": "@headlamp_icon_on_light_svg//file",
-        "LANGFUSE_ICON_DATA_URI": "@langfuse_icon_svg//file",
+        "LANGFUSE_ICON_DATA_URI": ":langfuse_icon_cropped",
     },
     tsconfig = "//agentplane/app/frontend:tsconfig",
 )
