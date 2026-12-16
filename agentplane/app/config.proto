@@ -64,8 +64,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.sandbox_preset_names"
-    message: "every sandbox_preset_list entry has a unique name"
-    expression: "this.sandbox_preset_list.map(preset, preset.name).unique()"
+    message: "every sandbox_preset_list entry has a unique non-empty name"
+    expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
   };
   // Each caller presents the app SVID to the service its TLS block names.
   option (buf.validate.message).cel = {

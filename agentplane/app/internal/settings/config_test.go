@@ -442,7 +442,7 @@ func TestSandboxPresetsKeepTheListOrder(t *testing.T) {
 		},
 		"unnamed entry": {
 			func(s map[string]any) { s["sandbox_preset_list"] = []any{preset("")} },
-			"sandbox_preset_list[0].name",
+			"settings.sandbox_preset_names",
 		},
 	} {
 		t.Run(name, func(t *testing.T) { refused(t, test.change, test.want) })
