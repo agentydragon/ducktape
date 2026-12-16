@@ -6,15 +6,18 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"time"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -62,8 +65,13 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
 	}
+	configured := h.config.Settings.GetNewSandboxDefaults()
+	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}
+	if idle, ok := h.config.IdleSuspendAfter(); ok {
+		defaults.IdleSuspendAfterSeconds = proto.Int32(int32(idle / time.Second))
+	}
 	return &apppb.GetSandboxFormResponse{
-		PolicySets: sets.GetNames(), NewSandboxDefaults: h.config.Settings.GetNewSandboxDefaults(),
+		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,
 	}, nil
 }
 

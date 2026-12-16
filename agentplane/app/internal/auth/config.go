@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -83,10 +85,10 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	c := &OIDCConfig{
 		Issuer: settings.GetIssuer(), ClientID: secrets[0], ClientSecret: secrets[1], SessionSecret: secrets[2],
 		PublicBaseURL:              settings.GetPublicBaseUrl(),
-		SessionMaxSeconds:          int(settings.GetSessionMaxSeconds()),
-		SessionIdleSeconds:         int(settings.GetSessionIdleSeconds()),
-		SessionActivityStepSeconds: int(settings.GetSessionActivityStepSeconds()),
-		TokenRenewBeforeSeconds:    int(settings.GetTokenRenewBeforeSeconds()),
+		SessionMaxSeconds:          wholeSeconds(settings.GetSessionMax(), settings.GetSessionMaxSeconds()),
+		SessionIdleSeconds:         wholeSeconds(settings.GetSessionIdle(), settings.GetSessionIdleSeconds()),
+		SessionActivityStepSeconds: wholeSeconds(settings.GetSessionActivityStep(), settings.GetSessionActivityStepSeconds()),
+		TokenRenewBeforeSeconds:    wholeSeconds(settings.GetTokenRenewBefore(), settings.GetTokenRenewBeforeSeconds()),
 	}
 	keys, err := staticKeys(settings.GetIssuer(), settings.GetStaticEd25519Keys())
 	if err != nil {
@@ -97,6 +99,11 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// wholeSeconds resolves an oidc duration from its Duration field or the deprecated seconds field beside it.
+func wholeSeconds(value *durationpb.Duration, legacySeconds int32) int {
+	return int(protosettings.Duration(value, time.Duration(legacySeconds)*time.Second) / time.Second)
 }
 
 // staticKeys decodes keys pinned for a test issuer. Only an issuer under the reserved `.test` domain
