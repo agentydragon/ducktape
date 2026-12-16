@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
+	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/cosistate"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
@@ -193,6 +194,34 @@ func (r *Runtime) fenceSession(ctx context.Context, request *harnesshostpb.Fence
 		return rpcError(err)
 	}
 	return nil
+}
+
+// prepareSuccessor verifies the source records while the destination holds
+// exclusive access to the retained store. Never synthesize a new conversation
+// or event source when the former host did not seal cleanly.
+func prepareSuccessor(record *retained.Record, envSeal cosistate.EnvironmentSeal, ack *retained.Acknowledgement, owner *identitypb.Identity, previous *harnesshostpb.DeliveryGuard, destination *sessionpb.ExactEnvironment) (*retained.Record, *sessionpb.Sealed, error) {
+	if record == nil || envSeal.IncarnationUID == "" || ack == nil || !ack.Sealed {
+		return nil, nil, status.Error(codes.FailedPrecondition, "previous Environment did not seal this Session")
+	}
+	if owner.GetName() == "" || owner.GetUid() == "" || !proto.Equal(owner, record.ExecutionIdentity) {
+		return nil, nil, status.Error(codes.FailedPrecondition, "Session execution Identity changed")
+	}
+	if previous.GetContinuation().GetNativeSessionId() == "" || previous.GetEnvironmentUid() == "" ||
+		record.EventSourceId == "" || destination.GetName() == "" || destination.GetUid() == "" ||
+		destination.GetUid() == previous.GetEnvironmentUid() {
+		return nil, nil, status.Error(codes.FailedPrecondition, "incomplete native handoff")
+	}
+	if err := matchPlacement(previous, record); err != nil {
+		return nil, nil, err
+	}
+	next := proto.CloneOf(record)
+	next.Placement.Environment = proto.CloneOf(destination)
+	next.PlacementGeneration = previous.PlacementGeneration + 1
+	if next.PlacementGeneration <= 1 {
+		return nil, nil, status.Error(codes.FailedPrecondition, "placement generation exhausted")
+	}
+	next.AdmissionFenced = false
+	return next, &sessionpb.Sealed{Cursor: ack.Cursor, IncarnationUid: &envSeal.IncarnationUID}, nil
 }
 
 func checkDelivery(guard *harnesshostpb.DeliveryGuard, record *retained.Record) error {
