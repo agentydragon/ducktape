@@ -665,6 +665,7 @@ locals {
     "ssh-mcp",
     "study-casino",
     "tana-mcp",
+    "thrive-scraper", # gaffer-private
   ])
 }
 
