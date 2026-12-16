@@ -55,7 +55,6 @@ impl Projection {
             anonymous,
             member_references,
             pin_places,
-            templates,
             ..
         } = self;
         for (target, module_index, position) in anonymous {
@@ -82,7 +81,6 @@ impl Projection {
         }
         Ok(Resolution {
             outcomes: recorded,
-            templates,
             member_references,
         })
     }
