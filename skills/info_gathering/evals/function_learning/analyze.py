@@ -77,11 +77,14 @@ def _skill_vs_noskill(df: pd.DataFrame) -> list[tuple[str, float, float, str]]:
     return rows
 
 
-def _token_totals(df: pd.DataFrame) -> pd.Series:
-    return df[list(_TOKEN_COLUMNS)].sum()
+def _token_totals(df: pd.DataFrame) -> dict[str, float]:
+    # Sum column by column: with numpy unresolvable (rules_mypy stubs venv),
+    # pandas-stubs multi-key indexer overloads degrade and .loc/[] column-list
+    # selection resolves to the wrong return type.
+    return {column: df[column].sum() for column in _TOKEN_COLUMNS}
 
 
-def _cost(totals: pd.Series, prices: tuple[float, float, float, float]) -> float:
+def _cost(totals: dict[str, float], prices: tuple[float, float, float, float]) -> float:
     return float(sum(totals[column] / 1e6 * price for column, price in zip(_TOKEN_COLUMNS, prices, strict=True)))
 
 
@@ -121,13 +124,14 @@ def _print_cost(df: pd.DataFrame) -> None:
         f" cache_write={totals['cache_write']:,} cache_read={totals['cache_read']:,}\n"
     )
 
+    per_model = {model: _token_totals(model_df) for model, model_df in df.groupby("model")}
     print(f"{'Model':<30} {'Actual':>8}  (projected)")
     print("-" * 55)
     for model, prices in _PRICING.items():
         projected = _cost(totals, prices)
-        model_df = df[df["model"] == model]
-        if not model_df.empty:
-            print(f"{model:<30} ${_cost(_token_totals(model_df), prices):>7.3f}  (${projected:.3f})")
+        model_totals = per_model.get(model)
+        if model_totals is not None:
+            print(f"{model:<30} ${_cost(model_totals, prices):>7.3f}  (${projected:.3f})")
         else:
             print(f"{model:<30} {'—':>8}  (${projected:.3f})")
 

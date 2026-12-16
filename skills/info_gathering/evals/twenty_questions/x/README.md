@@ -16,7 +16,7 @@ The runners share the [simulator prompt](../sim.txt), [opening message](../first
 | ----------------- | -------- | ------------------ | ---------------------------------------------------------------------------------------------------- |
 | PydanticAI        | Python   | `pydantic_ai/`     | Structured tool calls with optional MCP scratch execution                                            |
 | LangGraph         | Python   | <langgraph.md>     | Removed: `langchain-mcp-adapters` has no mcp-sdk >=2.0-compatible release (#5786); doc summarizes it |
-| Agent Framework   | Python   | `agent_framework/` | Disabled: `agent-framework-core`'s MCP tracing has no mcp-sdk >=2.0-compatible release (#5786)       |
+| Agent Framework   | Python   | `agent_framework/` | Implemented                                                                                          |
 | CrewAI            | Python   | <crewai.md>        | Removed: `crewai` has no mcp-sdk >=2.0-compatible release (#5786); doc summarizes it                 |
 | OpenAI Agents SDK | Python   | `openai_agents/`   | Implemented                                                                                          |
 | Rig               | Rust     | `rig/`             | Implemented                                                                                          |
