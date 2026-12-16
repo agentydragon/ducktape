@@ -183,6 +183,11 @@ def _volume_topology(
         # LevelDB indexes on HDD 102453 took 6m38s to first heartbeat and 7m09s to Ready.
         # The shared HDD was 99.9% busy during the measured six minutes. The other servers
         # gained 116 volume IDs during the restart (agentydragon/ducktape#25207).
+        # With in-memory maps, 102453 reached first heartbeat in 1m41s and Ready in 2m57s.
+        # Mean container working sets (MiB) on HDDs 102453, 103656, 103711 respectively:
+        # LevelDB 1,260 / 1,275 / 1,124 over 8 min before rollout, in-memory 517 / 332 / 274
+        # over 5 min after rollout. Workloads differed, so these are whole-server observations,
+        # not estimates of the memory occupied by the needle maps alone.
         # Compaction and replication/balance I/O caps: HDD p50 writes 6-8 MiB/s, p99 ~270 MiB/s
         # (read and write together, i.e. compaction/copy); 50 MB/s leaves most of the disk
         # to client traffic and still compacts a 16 GB volume in ~6 min.
