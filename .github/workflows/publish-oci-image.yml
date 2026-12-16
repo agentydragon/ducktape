@@ -94,18 +94,11 @@ jobs:
           printf '%s\n' "$FORGEJO_IMAGES_PASSWORD" |
             crane auth login git.allegedly.works -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
 
-      - name: Authenticate to GitLab registry
-        if: inputs.registry == 'gitlab'
-        shell: bash
-        env:
-          GITLAB_IMAGES_USERNAME: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          GITLAB_IMAGES_PASSWORD: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
-        run: |
-          set -euo pipefail
-          test -n "$GITLAB_IMAGES_USERNAME"
-          test -n "$GITLAB_IMAGES_PASSWORD"
-          printf '%s\n' "$GITLAB_IMAGES_PASSWORD" |
-            crane auth login registry-gitlab.allegedly.works -u "$GITLAB_IMAGES_USERNAME" --password-stdin
+      - if: inputs.registry == 'gitlab'
+        uses: ./.github/actions/gitlab-registry-login
+        with:
+          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 
       - name: Resolve image output path
         id: paths

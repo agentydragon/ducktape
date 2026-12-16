@@ -37,6 +37,9 @@ outputs:
   digest:
     description: Digest Buildx pushed, so a later job can pin it without querying the registry
     value: ${{ steps.build.outputs.digest }}
+  tags:
+    description: Space-separated tags pushed, without the repository
+    value: ${{ steps.meta.outputs.names }}
 
 runs:
   using: composite
@@ -48,10 +51,13 @@ runs:
         SHA="${{ github.sha }}"
         TS="$(date -u +%Y%m%d%H%M%S)"
         PINNED_TAG="${GITHUB_REF_NAME}-${TS}-${SHA:0:7}"
-        TAGS="${{ inputs.image }}:$SHA,${{ inputs.image }}:$PINNED_TAG"
+        NAMES="$SHA $PINNED_TAG"
         if [[ "${{ github.event_name }}" != "workflow_call" ]]; then
-          TAGS="$TAGS,${{ inputs.image }}:latest"
+          NAMES="$NAMES latest"
         fi
+        TAGS=""
+        for name in $NAMES; do TAGS="${TAGS:+$TAGS,}${{ inputs.image }}:$name"; done
+        echo "names=$NAMES" >> "$GITHUB_OUTPUT"
         echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
 
     - name: Log in to the registry

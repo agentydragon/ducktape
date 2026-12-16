@@ -24,7 +24,11 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
   [Nix image workflow](../../.github/workflows/nix-images.yml)
 - **Bespoke workflows.** Use a dedicated GitHub Actions workflow when neither build path fits. Authenticate to
   the destination registry before pushing. For GHCR, grant `packages: write`. Forgejo uses the Actions secrets
-  described below. The Props agent publisher has a separate registry proxy and digest/tag scheme. Its workflow
+  described below. While images move to GitLab, a workflow that pushes to Forgejo copies the pushed image to
+  GitLab with the shared action, keeping its digest and tags; the copy workflow backfills images pushed before.
+  [GitLab copy action](../../.github/actions/push-to-gitlab/action.yml) ·
+  [Backfill workflow](../../.github/workflows/copy-images-to-gitlab.yml)
+  The Props agent publisher has a separate registry proxy and digest/tag scheme. Its workflow
   job is parked and records the prerequisites for revival.
   [Props publisher job](../../.github/workflows/push-images.yml)
 
