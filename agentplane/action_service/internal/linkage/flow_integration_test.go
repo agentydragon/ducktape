@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
@@ -70,7 +72,7 @@ func TestTheAuthorizationURLKeepsTheEndpointsQueryButTheFlowsParameters(t *testi
 			query := authorization.Query()
 			want := url.Values{
 				"response_type": {"code"}, "client_id": {oauthprovider.ClientID}, "redirect_uri": {oauthprovider.RedirectURI},
-				"scope": {"test-read test-write"}, "code_challenge_method": {"S256"}, "resource": {server.ServerURL},
+				"scope": {"test-read test-write"}, "code_challenge_method": {"S256"}, "resource": {server.GetServerUrl()},
 			}
 			if existing != "" {
 				want["tenant"], want["tag"], want["empty"] = []string{"a+b&c"}, []string{"one", "two"}, []string{""}
@@ -213,16 +215,16 @@ func TestACallbackItCannotFinishIsRefused(t *testing.T) {
 
 const testDocumentURL = "https://test-actions.example/oauth/client-metadata.json"
 
-func cimdServer(provider *oauthprovider.Provider, serverID, redirectURI string) linkage.Server {
+func cimdServer(provider *oauthprovider.Provider, serverID, redirectURI string) *actionconfig.McpServer {
 	server := provider.Server(serverID)
-	server.ClientID, server.UseSharedCIMD, server.RedirectURI = nil, true, redirectURI
+	server.ClientId, server.UseSharedCimd, server.RedirectUri = nil, new(true), new(redirectURI)
 	return server
 }
 
 func TestTheSharedClientIDMetadataDocumentNamesEveryRedirectOfItsServers(t *testing.T) {
 	f := newFixture(t)
 	provider := oauthprovider.New(t, oauthprovider.Options{})
-	authority := f.authorityWith(t, linkage.ClientMetadata{URL: testDocumentURL, ClientName: "Test application"},
+	authority := f.authorityWith(t, &actionconfig.McpClientMetadata{Url: new(testDocumentURL), ClientName: new("Test application")},
 		cimdServer(provider, "test-first", "https://test-actions.example/other-callback"),
 		cimdServer(provider, "test-second", oauthprovider.RedirectURI),
 		cimdServer(provider, "test-third", oauthprovider.RedirectURI),
@@ -262,7 +264,7 @@ func must[T any](value T, err error) T {
 
 func TestASharedCIMDServerLinksAsTheDocumentsPublicClient(t *testing.T) {
 	f := newFixture(t)
-	metadata := linkage.ClientMetadata{URL: testDocumentURL, ClientName: "Test application"}
+	metadata := &actionconfig.McpClientMetadata{Url: new(testDocumentURL), ClientName: new("Test application")}
 	provider := oauthprovider.New(t, oauthprovider.Options{Metadata: true, CIMD: true})
 	authority := f.authorityWith(t, metadata, cimdServer(provider, testServer, oauthprovider.RedirectURI))
 	started, err := authority.Start(t.Context(), testServer, nil, operator)
@@ -361,7 +363,7 @@ func TestTheLinkagesAreTheConfiguredServersByID(t *testing.T) {
 	if len(linkages) != 2 || linkages[0].GetServerId() != "test-first" ||
 		linkages[0].GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_LINKED || linkages[1].GetServerId() != "test-second" ||
 		linkages[1].GetStatus() != operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED ||
-		!slices.Equal(linkages[1].GetScopes(), second.Scopes) || linkages[1].GetServerUrl() != second.ServerURL {
+		!slices.Equal(linkages[1].GetScopes(), second.GetScopes()) || linkages[1].GetServerUrl() != second.GetServerUrl() {
 		t.Errorf("the linkages are %v", linkages)
 	}
 	// The linked token's expiry is when a view next changes with no commit.
@@ -375,11 +377,11 @@ func TestRemovingAServerFromTheSettingsDiscardsItsLinkage(t *testing.T) {
 	provider := oauthprovider.New(t, oauthprovider.Options{})
 	kept, removed := provider.Server("test-kept"), provider.Server("test-removed")
 	before := f.authority(t, kept, removed)
-	link(t, before, kept.ServerID)
+	link(t, before, kept.GetServerId())
 	f.changed(t, "a link")
-	link(t, before, removed.ServerID)
+	link(t, before, removed.GetServerId())
 	f.changed(t, "a link")
-	if _, err := before.Start(t.Context(), removed.ServerID, nil, operator); err != nil {
+	if _, err := before.Start(t.Context(), removed.GetServerId(), nil, operator); err != nil {
 		t.Fatal(err)
 	}
 
@@ -395,7 +397,7 @@ func TestRemovingAServerFromTheSettingsDiscardsItsLinkage(t *testing.T) {
 	for _, table := range []string{"mcp_server_linkage", "mcp_oauth_token_state", "mcp_linkage_flow"} {
 		var ofKept, all int
 		if err := f.db.QueryRowContext(t.Context(), "SELECT count(*) FILTER (WHERE server_id = $1), count(*) FROM "+table,
-			kept.ServerID).Scan(&ofKept, &all); err != nil {
+			kept.GetServerId()).Scan(&ofKept, &all); err != nil {
 			t.Fatal(err)
 		}
 		if ofKept != 1 || all != 1 {
@@ -410,7 +412,7 @@ func TestLinkageScopeSnapshotsPreserveNUL(t *testing.T) {
 	server := provider.Server(testServer)
 	server.Scopes = []string{"before\x00after"}
 	got := link(t, f.authority(t, server), testServer)
-	if !slices.Equal(got.GetScopes(), server.Scopes) {
+	if !slices.Equal(got.GetScopes(), server.GetScopes()) {
 		t.Fatalf("linkage scopes = %q", got.GetScopes())
 	}
 	for _, query := range []string{

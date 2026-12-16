@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
@@ -95,9 +96,10 @@ def test_action_client_metadata_route_targets_mcp_edge(staging_manifests: list[d
     metadata = staging.ENV.actions.mcp_client_metadata
     assert metadata is not None
     edge = mcp_edge.http_service(staging.ENV.namespace)
-    assert route["spec"]["hostnames"] == [metadata.url.host]
+    url = urlsplit(metadata.url)
+    assert route["spec"]["hostnames"] == [url.hostname]
     rule = one(route["spec"]["rules"])
-    assert one(rule["matches"])["path"] == {"type": "Exact", "value": metadata.url.path}
+    assert one(rule["matches"])["path"] == {"type": "Exact", "value": url.path}
     backend = one(rule["backendRefs"])
     assert backend["name"] == edge.name
     assert backend["port"] == edge.port.number

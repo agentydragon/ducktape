@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -109,7 +111,7 @@ func serve(t *testing.T) *served {
 }
 
 // serveWith serves the API with a policy index and live Identity credentials of its own.
-func serveWith(t *testing.T, groups *catalog.Catalog, servers ...linkage.Server) *served {
+func serveWith(t *testing.T, groups *catalog.Catalog, servers ...*actionconfig.McpServer) *served {
 	t.Helper()
 	namespace := newPolicyNamespace(t)
 	index := namespace.watch(t)
@@ -229,7 +231,7 @@ func (s *served) submissions(t *testing.T) Submissions {
 // serveWithPolicy serves the API over real TLS, reading policy from the supplied index.
 func serveWithPolicy(
 	t *testing.T, groups *catalog.Catalog, namespace policyNamespace, index *informer.Index,
-	servers ...linkage.Server,
+	servers ...*actionconfig.McpServer,
 ) *served {
 	t.Helper()
 	return serveWithPolicyOptions(t, groups, namespace, index, nil, IntegrationPreviews{}, servers...)
@@ -242,7 +244,7 @@ func serveWithGateOptions(t *testing.T, configure func(*grpcgate.Options, policy
 }
 
 func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace policyNamespace, index *informer.Index,
-	configure func(*grpcgate.Options, policyNamespace), previews IntegrationPreviews, servers ...linkage.Server,
+	configure func(*grpcgate.Options, policyNamespace), previews IntegrationPreviews, servers ...*actionconfig.McpServer,
 ) *served {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
@@ -254,15 +256,15 @@ func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace pol
 		store: store.New(db), db: db, issuer: testissuer.New(t), policy: namespace.name, namespace: namespace, index: index, databaseURL: dsn,
 	}
 	s.operatorToken = s.issuer.Token(t, nil)
-	configured := map[string]linkage.Server{}
+	configured := map[string]*actionconfig.McpServer{}
 	for _, server := range servers {
-		configured[server.ServerID] = server
+		configured[server.GetServerId()] = server
 	}
-	if err := linkage.Validate(configured, linkage.ClientMetadata{}); err != nil {
+	if err := linkage.Validate(configured, nil); err != nil {
 		t.Fatal(err)
 	}
 	var err error
-	if s.linkages, err = linkage.New(db, configured, linkage.ClientMetadata{}); err != nil {
+	if s.linkages, err = linkage.New(db, configured, nil); err != nil {
 		t.Fatal(err)
 	}
 	operators, err := operatoroidc.NewVerifier(s.issuer.Settings(operatoroidc.ProfileAuthentik))

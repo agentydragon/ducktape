@@ -1,6 +1,9 @@
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_oci//oci:defs.bzl", "oci_image")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -17,6 +20,7 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/environments:binding",
         "//agentplane/action_service/history:binding",
         "//agentplane/action_service/orchestration_v1:binding",
@@ -24,6 +28,7 @@ py_library(
         "//agentplane/action_service/session_dispatcher:binding",
         "@pypi//mcp",
         "@pypi//mcp_types",
+        "@pypi//protobuf",
         "@pypi//pydantic",
     ],
 )
@@ -51,72 +56,6 @@ py_test(
     ],
 )
 
-py_library(
-    name = "mcp_settings",
-    srcs = ["mcp_settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        ":catalog",
-        "//util:urls",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
-    name = "push_settings",
-    srcs = ["push_settings.py"],
-    deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        ":catalog",
-        ":mcp_settings",
-        ":push_settings",
-        "//agentplane/action_service/orchestration_v1:binding",
-        "//agentplane/identity/auth:listener",
-        "//agentplane/identity/operator:settings",
-        "//agentplane/net/peertls:config",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_mcp_settings",
-    srcs = ["test_mcp_settings.py"],
-    deps = [
-        ":conftest",
-        ":mcp_settings",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
-    name = "test_settings",
-    srcs = ["test_settings.py"],
-    deps = [
-        ":conftest",
-        ":settings",
-        "//:conftest",
-        "//agentplane/net/peertls:config",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 pkg_tar(
     name = "service_binary_layer",
     srcs = ["//agentplane/action_service/cmd:actions"],
@@ -135,4 +74,41 @@ oci_image(
     user = "1000:1000",
     visibility = ["//visibility:public"],
     workdir = "/",
+)
+
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    deps = [
+        "//agentplane/identity/auth:listener_proto",
+        "//agentplane/identity/operator:config_proto",
+        "//agentplane/net/peertls:config_proto",
+        "@protobuf//:struct_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig",
+    proto = ":config_proto",
+    deps = [
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/identity/operator:config_go_proto",
+        "//agentplane/net/peertls:config_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/structpb",
+    ],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
 )

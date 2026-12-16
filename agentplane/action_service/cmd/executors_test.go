@@ -63,7 +63,7 @@ func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) 
 }
 
 func TestKubernetesBackedExecutorsRequireKubernetes(t *testing.T) {
-	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `null`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
+	if _, err := sandboxExecutors(t.Context(), sandboxGroups(t, "test-agentplane", `[]`), nil, time.Second, nil); err == nil || !strings.Contains(err.Error(), "requires Kubernetes") {
 		t.Fatalf("sandboxExecutors without Kubernetes = %v; want fail closed", err)
 	}
 }
@@ -94,7 +94,7 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 		directTools    string
 		refused        func(error) bool
 	}{
-		{"whose template exposes a ServiceAccount token", true, "null", unsafe},
+		{"whose template exposes a ServiceAccount token", true, "[]", unsafe},
 		{"whose direct tools name an Action it does not offer", false, `["create", "test-unoffered"]`, func(err error) bool { return err != nil }},
 	} {
 		t.Run(test.name, func(t *testing.T) {

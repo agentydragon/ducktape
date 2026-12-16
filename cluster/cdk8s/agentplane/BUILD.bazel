@@ -671,7 +671,7 @@ py_library(
         "//agentplane:crd_group",
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/orchestration_v1:binding",
         "//agentplane/net/peertls:config",
         "//cluster/cdk8s:api_resource",
@@ -688,6 +688,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 
@@ -733,6 +734,7 @@ py_library(
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
+        "@pypi//pydantic",
     ],
 )
 
@@ -855,7 +857,7 @@ py_library(
     ],
     deps = [
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:mcp_settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/orchestration_v1:binding",
         "//agentplane/app:settings",
         "//agentplane/egress:config_pb2",
@@ -1008,7 +1010,7 @@ py_library(
         ":workload_tls",
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:mcp_settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/sandbox:binding",
         "//agentplane/action_service/sandbox/contract:actions",
         "//agentplane/app:action_federation_settings",
@@ -1076,13 +1078,13 @@ py_library(
     testonly = True,
     srcs = ["mounted_settings.py"],
     deps = [
+        ":actions",
         ":history_service",
         ":llm_ingress",
         ":mcp_edge",
         ":notifications",
         ":runner_gateway_workload",
         ":sandbox_controller",
-        "//agentplane/action_service:settings",
         "//agentplane/app:settings",
         "//agentplane/egress:settings",
         "//agentplane/policy_controller:settings",
@@ -1507,7 +1509,7 @@ py_test(
         "//:conftest",
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
-        "//agentplane/action_service:settings",
+        "//agentplane/action_service:config_pb2",
         "//agentplane/app:settings",
         "//agentplane/environments:config_pb2",
         "//agentplane/net/peertls:config",

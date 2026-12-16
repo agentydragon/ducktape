@@ -18,6 +18,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
@@ -96,7 +98,7 @@ type Token struct {
 // Authority links operators' accounts to the configured MCP servers, refreshes their tokens and serves them.
 type Authority struct {
 	db      *sql.DB
-	servers map[string]Server
+	servers map[string]*actionconfig.McpServer
 	// sharedClientID is the shared Client ID Metadata Document's URL; empty when no server uses it.
 	sharedClientID string
 	// document is the shared Client ID Metadata Document, as served; nil when no server uses it.
@@ -106,27 +108,27 @@ type Authority struct {
 }
 
 // New is the Authority of the servers, over the database db. servers and metadata must pass Validate.
-func New(db *sql.DB, servers map[string]Server, metadata ClientMetadata) (*Authority, error) {
+func New(db *sql.DB, servers map[string]*actionconfig.McpServer, metadata *actionconfig.McpClientMetadata) (*Authority, error) {
 	a := &Authority{
-		db: db, servers: servers, sharedClientID: metadata.URL,
+		db: db, servers: servers, sharedClientID: metadata.GetUrl(),
 		discovery: httpClient(discoveryTimeout), tokens: httpClient(tokenTimeout),
 	}
-	if metadata == (ClientMetadata{}) {
+	if metadata == nil {
 		return a, nil
 	}
 	redirects := map[string]bool{}
 	for _, server := range servers {
-		if server.UseSharedCIMD {
-			redirects[server.RedirectURI] = true
+		if server.GetUseSharedCimd() {
+			redirects[server.GetRedirectUri()] = true
 		}
 	}
 	document, err := json.Marshal(struct {
 		ClientID string `json:"client_id"`
 		oauthex.ClientRegistrationMetadata
-	}{metadata.URL, oauthex.ClientRegistrationMetadata{
+	}{metadata.GetUrl(), oauthex.ClientRegistrationMetadata{
 		RedirectURIs: slices.Sorted(maps.Keys(redirects)), TokenEndpointAuthMethod: "none",
 		GrantTypes: []string{"authorization_code", "refresh_token"}, ResponseTypes: []string{"code"},
-		ClientName: metadata.ClientName,
+		ClientName: metadata.GetClientName(),
 	}})
 	if err != nil {
 		return nil, err
@@ -145,20 +147,20 @@ func httpClient(timeout time.Duration) *http.Client {
 	}
 }
 
-func (a *Authority) server(serverID string) (Server, error) {
+func (a *Authority) server(serverID string) (*actionconfig.McpServer, error) {
 	server, configured := a.servers[serverID]
 	if !configured {
-		return Server{}, ErrUnknownServer
+		return nil, ErrUnknownServer
 	}
 	return server, nil
 }
 
 // clientID is the client the server's authorization server knows this service as.
-func (a *Authority) clientID(server Server) string {
-	if server.UseSharedCIMD {
+func (a *Authority) clientID(server *actionconfig.McpServer) string {
+	if server.GetUseSharedCimd() {
 		return a.sharedClientID
 	}
-	return *server.ClientID
+	return server.GetClientId()
 }
 
 // now is the time a write records: PostgreSQL keeps microseconds, so a value read back equals the one written.
@@ -257,10 +259,10 @@ func (a *Authority) views(ctx context.Context, tx *sql.Tx, serverIDs []string) (
 }
 
 // view is the server's linkage at the time at, from its row, which is nil when the server never had a linkage.
-func view(server Server, row *stored, at time.Time) (*operator_action_servicepb.McpServerLinkage, error) {
+func view(server *actionconfig.McpServer, row *stored, at time.Time) (*operator_action_servicepb.McpServerLinkage, error) {
 	v := &operator_action_servicepb.McpServerLinkage{
-		ServerId: server.ServerID, ServerUrl: server.ServerURL, Status: operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED,
-		Scopes: server.Scopes,
+		ServerId: server.GetServerId(), ServerUrl: server.GetServerUrl(), Status: operator_action_servicepb.McpLinkageStatus_MCP_LINKAGE_STATUS_UNLINKED,
+		Scopes: server.GetScopes(),
 	}
 	if row == nil {
 		return v, nil
@@ -305,7 +307,7 @@ func (a *Authority) Disconnect(ctx context.Context, serverID string) (*operator_
 	if err != nil {
 		return nil, err
 	}
-	scopes, err := scopesJSON(server.Scopes)
+	scopes, err := scopesJSON(server.GetScopes())
 	if err != nil {
 		return nil, err
 	}

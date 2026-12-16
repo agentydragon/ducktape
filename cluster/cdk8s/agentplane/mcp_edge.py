@@ -18,6 +18,7 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
+from pydantic import AnyHttpUrl
 
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
@@ -158,7 +159,7 @@ class McpEdge(Construct):
         if action_hostname is not None:
             if client_metadata is None:
                 raise ValueError("Action Service hostname needs client metadata")
-            metadata_url = client_metadata.url
+            metadata_url = AnyHttpUrl(client_metadata.url)
             if metadata_url.host != action_hostname or metadata_url.port != 443:
                 raise ValueError("mcp_client_metadata.url must use this Action Service's HTTPS hostname")
             assert metadata_url.path is not None

@@ -2,21 +2,24 @@ package catalog
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 )
 
-// parse decodes document as the service decodes its settings file, and builds the catalog.
-func parse(document string) (*Catalog, error) {
-	var settings Settings
-	decoder := yaml.NewDecoder(strings.NewReader(document))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&settings); err != nil {
+// parse decodes document, the `action_groups` setting, as the service decodes and checks its settings file, and builds
+// the catalog.
+func parse(document string) (*Catalog, error) { return parseWith(document, nil) }
+
+func parseWith(document string, profiles map[string]*actionconfig.ExecutionProfile) (*Catalog, error) {
+	settings, err := settingstest.ActionGroups(document, profiles)
+	if err != nil {
 		return nil, err
 	}
-	return New(settings, nil, testPatternBudget)
+	return New(settings.GetActionGroups(), settings.GetExecutionProfiles(), testPatternBudget)
 }
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
@@ -49,35 +52,40 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 }
 
 func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
-	var settings Settings
-	if err := yaml.Unmarshal([]byte(`
+	profiles := map[string]*actionconfig.ExecutionProfile{
+		"user":     {Mode: new("caller_identity"), Description: new("Use caller authority")},
+		"operator": {Mode: new("action_service"), Description: new("Use service authority")},
+	}
+	for _, tc := range []struct {
+		allowed, pin string
+		want         *string
+	}{
+		{allowed: "[user]", want: new("user")},
+		{allowed: "[user, operator]"},
+		{allowed: "[user, operator]", pin: "user", want: new("user")},
+		{allowed: "[operator]", pin: "user"},
+	} {
+		pin := ""
+		if tc.pin != "" {
+			pin = ", direct_tool_profile_id: " + tc.pin
+		}
+		c, err := parseWith(fmt.Sprintf(`
 sessions:
   title: Sessions
   description: Control a Session
   executor: {kind: session_dispatcher, description: Dispatcher}
+  actions: {change_model: {allowed_profiles: %s%s}}
   direct_tools: [change_model]
-`), &settings); err != nil {
-		t.Fatal(err)
-	}
-	profiles := ExecutionProfiles{
-		"user":     {Mode: "caller_identity", Description: "Use caller authority"},
-		"operator": {Mode: "action_service", Description: "Use service authority"},
-	}
-	for _, tc := range []struct {
-		allowed []string
-		pin     *string
-		valid   bool
-	}{
-		{[]string{"user"}, nil, true},
-		{[]string{"user", "operator"}, nil, false},
-		{[]string{"user", "operator"}, new("user"), true},
-		{[]string{"operator"}, new("user"), false},
-	} {
-		group := settings["sessions"]
-		group.Actions = map[string]actionSettings{"change_model": {AllowedProfiles: &tc.allowed, DirectToolProfileID: tc.pin}}
-		settings["sessions"] = group
-		if _, err := New(settings, profiles, testPatternBudget); (err == nil) != tc.valid {
-			t.Errorf("direct tool with profiles %v: err = %v", tc.allowed, err)
+`, tc.allowed, pin), profiles)
+		if (err == nil) != (tc.want != nil) {
+			t.Errorf("direct tool with profiles %s pinned to %q: err = %v", tc.allowed, tc.pin, err)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if group, _ := c.Group("sessions"); *group.DirectTools["change_model"] != *tc.want {
+			t.Errorf("direct tool with profiles %s pinned to %q uses %q", tc.allowed, tc.pin, *group.DirectTools["change_model"])
 		}
 	}
 }
@@ -106,7 +114,7 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	}
 }
 
-// New's own refusals of what yaml.v3 decodes; config_test holds yaml.v3's.
+// Refusals of the schema and of New.
 func TestRefusalsDoNotEchoValues(t *testing.T) {
 	for name, document := range map[string]string{
 		"server_id":                 `{"g": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e", "config": {"server_id": "never-print-this"}}}}`,
@@ -115,11 +123,7 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 		"direct tool":               `{"g": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"}, "direct_tools": ["never-print-this.x"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			var settings Settings
-			if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
-				t.Fatal(err)
-			}
-			_, err := New(settings, nil, testPatternBudget)
+			_, err := parse(document)
 			if err == nil {
 				t.Fatal("accepted")
 			}

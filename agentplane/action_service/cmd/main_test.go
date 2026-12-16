@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -117,21 +118,22 @@ func start(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog) runni
 // startConfigured is start with the configuration and deps configure changes.
 func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Catalog, configure func(*config, *deps)) running {
 	t.Helper()
-	c := defaultConfig()
-	c.ActionGroups = groups
-	c.DatabaseURL = integrationDatabase.Clone(t)
+	c := testConfig()
+	c.actionGroups = groups
+	c.databaseURL = integrationDatabase.Clone(t)
 	ca := transporttesting.NewCA(t)
 	serving := ca.Issue(t, peertls.ActionsURI)
-	c.RPC = listener.Config{ListenAddress: "127.0.0.1:0", TLS: &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile}, Auth: []*listener.SPIFFEAuth{{CAFile: ca.RootFile}}}
-	c.ServiceReaders = []string{peertls.NotificationsURI}
-	c.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
-	c.PolicyNamespace = policyNamespace
-	c.PolicyService = actionsPolicyForTest(t).Peer()
+	c.settings.Rpc = spiffeListener("127.0.0.1:0", serving.CertFile, serving.KeyFile, ca.RootFile)
+	c.settings.ServiceReaders = []string{peertls.NotificationsURI}
+	c.settings.CallerServiceAccountNamespaces = []string{readerAccount.Namespace}
+	c.settings.PolicyNamespace = new(policyNamespace)
+	c.settings.PolicyService = policyServiceSettings(actionsPolicyForTest(t).Peer())
 	cluster := deps{Kube: kubeConfig}
 	configure(&c, &cluster)
-	db := postgres.Open(t, c.DatabaseURL)
-	updates := testwakeups.ListenWakeups(t, c.DatabaseURL, store.UpdatesChannel)[store.UpdatesChannel]
-	rpcListener, err := net.Listen("tcp", c.RPC.ListenAddress)
+	db := postgres.Open(t, c.databaseURL)
+	updates := testwakeups.ListenWakeups(t, c.databaseURL, store.UpdatesChannel)[store.UpdatesChannel]
+	rpc := c.settings.GetRpc()
+	rpcListener, err := net.Listen("tcp", rpc.GetListenAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,18 +144,18 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RPC.TLS != nil {
-		if !c.RPC.HasSPIFFE() {
+	if rpc.GetTls() != nil {
+		if len(rpc.GetAuth()) == 0 || rpc.GetAuth()[0].GetMode() != listener.SPIFFE {
 			t.Fatal("test TLS listener must supply SPIFFE roots for its client")
 		}
-		clientCredentials, err = (&peertls.ClientTLS{CAFile: c.RPC.Auth[0].CAFile, ServerURI: peertls.ActionsURI}).Credentials()
+		clientCredentials, err = (&peertls.ClientTLS{CAFile: rpc.GetAuth()[0].GetCaFile(), ServerURI: peertls.ActionsURI}).Credentials()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 	connection := dialService(t, rpcListener.Addr().String(), clientCredentials)
 	var reader action_servicepb.ActionServiceClient
-	if c.RPC.TLS.CertFile == serving.CertFile {
+	if rpc.GetTls().GetCertFile() == serving.CertFile {
 		reader = action_servicepb.NewActionServiceClient(dialServiceAs(t, rpcListener.Addr().String(), ca, peertls.NotificationsURI))
 	}
 	return running{
@@ -233,7 +235,7 @@ func startWithoutPolicyService(t *testing.T) running {
 	t.Helper()
 	target := listenertest.RefusingAddress(t)
 	return startConfigured(t, kube.Config, &catalog.Catalog{}, func(c *config, _ *deps) {
-		c.PolicyService.Target = target
+		c.settings.PolicyService.Target = new(target)
 	})
 }
 
@@ -300,7 +302,7 @@ func TestTheServiceRunsASandboxGroupsActions(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	policy := actionsPolicyForTest(t, namespace)
 	live := policy.CreateIdentityAndWait(t, "box-"+uuid.NewString())
-	service := start(t, kube.Config, sandboxGroups(t, namespace, "null"))
+	service := start(t, kube.Config, sandboxGroups(t, namespace, "[]"))
 	caller := store.IdentityPrincipal{Identity: store.Identity{Name: live.Name, UID: live.UID}}
 	id := service.allow(t, caller, store.ActionIdentity{Group: "test-sandbox", Name: "create"},
 		`{"name": "test-box", "template": "test-template"}`)
@@ -426,12 +428,14 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 		"config": {"transport": "streamable-http", "url": "`+echoUpstream(t, &down)+`", "server_id": "test-linked", "auth": "oauth"}}}}`)
 	provider := oauthprovider.New(t, oauthprovider.Options{ExpiresIn: 3600})
 	shared := provider.Server("test-shared")
-	shared.ClientID, shared.UseSharedCIMD = nil, true
-	servers := map[string]linkage.Server{"test-linked": provider.Server("test-linked"), "test-shared": shared}
-	metadata := linkage.ClientMetadata{URL: "https://test-actions.example" + linkage.ClientMetadataPath, ClientName: "Test application"}
+	shared.ClientId, shared.UseSharedCimd = nil, new(true)
+	servers := map[string]*actionconfig.McpServer{"test-linked": provider.Server("test-linked"), "test-shared": shared}
+	metadata := &actionconfig.McpClientMetadata{
+		Url: new("https://test-actions.example" + linkage.ClientMetadataPath), ClientName: new("Test application"),
+	}
 	var databaseURL string
 	service := startConfigured(t, kube.Config, groups, func(c *config, _ *deps) {
-		c.MCPServers, c.MCPClientMetadata, databaseURL = servers, metadata, c.DatabaseURL
+		c.settings.McpServers, c.settings.McpClientMetadata, databaseURL = servers, metadata, c.databaseURL
 	})
 	unlinked := func(h *action_servicepb.McpHealth) bool { return h.GetDetail() == "no account is linked" }
 	awaitMCPHealth(t, groups, "test-linked", unlinked)
@@ -491,7 +495,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 	var document struct {
 		ClientID string `json:"client_id"`
 	}
-	if err != nil || json.Unmarshal(metadataResponse.GetJsonDocument(), &document) != nil || document.ClientID != metadata.URL {
+	if err != nil || json.Unmarshal(metadataResponse.GetJsonDocument(), &document) != nil || document.ClientID != metadata.GetUrl() {
 		t.Fatalf("the gRPC metadata document answered %q, %v", metadataResponse.GetJsonDocument(), err)
 	}
 }

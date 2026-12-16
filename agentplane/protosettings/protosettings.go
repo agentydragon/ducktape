@@ -62,6 +62,9 @@ func decode(path string, message proto.Message, validator protoyaml.Validator) e
 	for _, unknown := range unknownFields(&document, message.ProtoReflect().Descriptor(), "") {
 		slog.Warn("ignoring unknown settings field", "path", path, "field", unknown)
 	}
+	if null := nullString(&document, message.ProtoReflect().Descriptor(), ""); null != "" {
+		return fmt.Errorf("%w: %s: null is not a string", ErrInvalidSettings, null)
+	}
 	options := protoyaml.UnmarshalOptions{Path: path, DiscardUnknown: true, Validator: validator}
 	if err := options.Unmarshal(contents, message); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidSettings, err)
@@ -117,6 +120,61 @@ func unknownFields(node *yaml.Node, descriptor protoreflect.MessageDescriptor, p
 		}
 	}
 	return unknown
+}
+
+// nullString is the dotted path of the first string set to YAML null, or "". protoyaml would decode it as the text
+// "null"; JSON values (`google.protobuf.Struct`) keep their nulls.
+func nullString(node *yaml.Node, descriptor protoreflect.MessageDescriptor, prefix string) string {
+	if node.Kind == yaml.DocumentNode {
+		if len(node.Content) == 0 {
+			return ""
+		}
+		return nullString(node.Content[0], descriptor, prefix)
+	}
+	if node.Kind != yaml.MappingNode || descriptor.FullName().Parent() == "google.protobuf" {
+		return ""
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i].Value, node.Content[i+1]
+		field := descriptor.Fields().ByJSONName(key)
+		if field == nil {
+			field = descriptor.Fields().ByTextName(key)
+		}
+		path := prefix + key
+		switch {
+		case field == nil:
+		case field.IsMap() && value.Kind == yaml.MappingNode:
+			for j := 0; j+1 < len(value.Content); j += 2 {
+				if null := nullValue(value.Content[j+1], field.MapValue(), path+"."+value.Content[j].Value); null != "" {
+					return null
+				}
+			}
+		case field.IsList() && value.Kind == yaml.SequenceNode:
+			for index, item := range value.Content {
+				if null := nullValue(item, field, path+"."+strconv.Itoa(index)); null != "" {
+					return null
+				}
+			}
+		case !field.IsMap() && !field.IsList():
+			if null := nullValue(value, field, path); null != "" {
+				return null
+			}
+		}
+	}
+	return ""
+}
+
+// nullValue checks one value of field, which is a singular field, a list element or a map value.
+func nullValue(node *yaml.Node, field protoreflect.FieldDescriptor, path string) string {
+	switch field.Kind() {
+	case protoreflect.StringKind, protoreflect.BytesKind:
+		if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
+			return path
+		}
+	case protoreflect.MessageKind, protoreflect.GroupKind:
+		return nullString(node, field.Message(), path+".")
+	}
+	return ""
 }
 
 // Redact names the failed loading stage without input or file details, for services whose settings errors must not

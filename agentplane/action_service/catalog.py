@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
+from google.protobuf import json_format
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints, field_serializer, model_validator
 
+from agentplane.action_service import config_pb2
 from agentplane.action_service.environments.binding import (
     SERVICE_PROFILE_PEERS as ENVIRONMENTS_SERVICE_PROFILE_PEERS,
     EnvironmentsExecutorBinding,
@@ -105,6 +107,10 @@ class ExecutionProfile(BaseModel):
     mode: Literal["caller_identity", "action_service"]
     description: str = Field(min_length=1, max_length=2000)
 
+    # CLEANUP(added 2026-12-16): Delete once producers build `config_pb2.ExecutionProfile` directly.
+    def config(self) -> config_pb2.ExecutionProfile:
+        return json_format.ParseDict(self.model_dump(mode="json"), config_pb2.ExecutionProfile())
+
 
 class McpExecutorBinding(BaseModel):
     """Where an ActionGroup's Actions execute. Reviewed runtime configuration, not a live registry."""
@@ -199,3 +205,9 @@ class ActionGroup(BaseModel):
     @field_serializer("hidden_actions")
     def _sorted_hidden_actions(self, actions: frozenset[str] | None) -> list[str] | None:
         return None if actions is None else sorted(actions)
+
+    # CLEANUP(added 2026-12-16): Delete this model, its Actions' and its executor bindings once producers build
+    #   `config_pb2.ActionGroup` directly.
+    def config(self) -> config_pb2.ActionGroup:
+        """The group as config.proto holds it, with every default the model renders set explicitly."""
+        return json_format.ParseDict(self.model_dump(mode="json"), config_pb2.ActionGroup())

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/dispatchtest"
@@ -19,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
-	"gopkg.in/yaml.v3"
 )
 
 var integrationDatabase *postgres.Database
@@ -38,13 +39,13 @@ const testGroup = "test-group"
 // mcpGroup is a catalog of one MCP group, testGroup, whose server config is the JSON config.
 func mcpGroup(t *testing.T, config string) *catalog.Catalog {
 	t.Helper()
-	var settings catalog.Settings
 	document := `{"` + testGroup + `": {"title": "t", "description": "d",
 		"executor": {"kind": "mcp", "description": "e", "config": ` + config + `}}}`
-	if err := yaml.Unmarshal([]byte(document), &settings); err != nil {
+	settings, err := settingstest.ActionGroups(document, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	groups, err := catalog.New(settings, nil, time.Second)
+	groups, err := catalog.New(settings.GetActionGroups(), nil, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

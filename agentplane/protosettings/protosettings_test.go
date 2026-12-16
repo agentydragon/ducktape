@@ -45,6 +45,27 @@ func TestLoadWarnsAboutUnknownFieldsAndKeepsKnownOnes(t *testing.T) {
 	}
 }
 
+func TestNullStringsAreRefusedRatherThanReadAsText(t *testing.T) {
+	for _, contents := range []string{
+		"name: null\n",
+		"name: ~\n",
+		"name: x\nchild: {port: 1, note: null}\n",
+		"name: x\nchildren:\n  - {port: 1, note: null}\n",
+		"name: x\nlabels: {a: null}\n",
+		"name: x\nnamed: {a: {port: 1, note: null}}\n",
+		"name: x\ntags: [a, null]\n",
+	} {
+		if err := Load(write(t, contents), &fixture.Fixture{}); !errors.Is(err, ErrInvalidSettings) {
+			t.Errorf("Load(%q) = %v; want ErrInvalidSettings", contents, err)
+		}
+	}
+	// The text "null", quoted, is a string.
+	var settings fixture.Fixture
+	if err := Load(write(t, "name: 'null'\nfuture: null\n"), &settings); err != nil || settings.GetName() != "null" {
+		t.Fatalf("Load() = %v, %v", &settings, err)
+	}
+}
+
 func TestLoadReportsViolationPosition(t *testing.T) {
 	err := Load(write(t, "name: current\nchild:\n  port: 0\n"), &fixture.Fixture{})
 	if !errors.Is(err, ErrInvalidSettings) || !strings.Contains(err.Error(), "settings.yaml:3:9") {

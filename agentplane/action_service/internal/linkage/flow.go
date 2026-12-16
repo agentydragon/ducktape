@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/google/uuid"
@@ -68,7 +70,7 @@ func (a *Authority) Start(ctx context.Context, serverID string, requested []stri
 	if err != nil {
 		return nil, err
 	}
-	if server.UseSharedCIMD && !found.cimd {
+	if server.GetUseSharedCimd() && !found.cimd {
 		return nil, &UnusableError{Reason: "MCP OAuth metadata does not advertise Client ID Metadata Document support"}
 	}
 	scopes, err := chooseScopes(requested, found.scopes)
@@ -116,7 +118,7 @@ func chooseScopes(requested, allowed []string) ([]string, error) {
 
 // authorizationURL is the authorization endpoint with the flow's PKCE authorization request in its query, which
 // keeps the endpoint's own parameters but for those the request sets.
-func (a *Authority) authorizationURL(server Server, found discovered, scopes []string, state, verifier string) (string, error) {
+func (a *Authority) authorizationURL(server *actionconfig.McpServer, found discovered, scopes []string, state, verifier string) (string, error) {
 	endpoint, err := url.Parse(found.authorizationEndpoint)
 	if err != nil {
 		return "", err
@@ -124,7 +126,7 @@ func (a *Authority) authorizationURL(server Server, found discovered, scopes []s
 	query := endpoint.Query()
 	endpoint.RawQuery = ""
 	config := oauth2.Config{
-		ClientID: a.clientID(server), Endpoint: oauth2.Endpoint{AuthURL: endpoint.String()}, RedirectURL: server.RedirectURI,
+		ClientID: a.clientID(server), Endpoint: oauth2.Endpoint{AuthURL: endpoint.String()}, RedirectURL: server.GetRedirectUri(),
 		Scopes: scopes,
 	}
 	authorization, err := url.Parse(config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier),
@@ -176,8 +178,8 @@ func (a *Authority) Callback(ctx context.Context, state, code string) (*operator
 
 // spend marks the flow state names consumed, unless it is unknown, spent or expired, or its server is no longer
 // configured.
-func (a *Authority) spend(ctx context.Context, state string) (Server, flow, error) {
-	var server Server
+func (a *Authority) spend(ctx context.Context, state string) (*actionconfig.McpServer, flow, error) {
+	var server *actionconfig.McpServer
 	var f flow
 	err := a.transaction(ctx, func(tx *sql.Tx) error {
 		var id uuid.UUID
@@ -213,7 +215,7 @@ func (a *Authority) spend(ctx context.Context, state string) (Server, flow, erro
 // link stores the token as the server's and answers with the server's linkage. A new token's revision is 1; a relink
 // increases it, which fences a refresh claimed before it. Columns nothing reads (the token type, updated_at, the
 // linkage's server_url and revision) are written only where the table requires a value.
-func (a *Authority) link(ctx context.Context, server Server, f flow, token *oauth2.Token) (*operator_action_servicepb.McpServerLinkage, error) {
+func (a *Authority) link(ctx context.Context, server *actionconfig.McpServer, f flow, token *oauth2.Token) (*operator_action_servicepb.McpServerLinkage, error) {
 	scopes, err := scopesJSON(f.scopes)
 	if err != nil {
 		return nil, err
@@ -233,7 +235,7 @@ func (a *Authority) link(ctx context.Context, server Server, f flow, token *oaut
 				refresh_claim_expires_at = NULL, refresh_failure_count = 0, refresh_failure_action = NULL,
 				refresh_retry_at = NULL, refresh_failure_error = NULL
 			RETURNING id`,
-			uuid.New(), server.ServerID, token.AccessToken, refreshToken(token), token.Type(), scopes, expiry(token), now(),
+			uuid.New(), server.GetServerId(), token.AccessToken, refreshToken(token), token.Type(), scopes, expiry(token), now(),
 		).Scan(&stateID); err != nil {
 			return err
 		}
@@ -243,14 +245,14 @@ func (a *Authority) link(ctx context.Context, server Server, f flow, token *oaut
 			VALUES ($1, $2, 1, $3, $4, $5, $6)
 			ON CONFLICT (server_id) DO UPDATE SET scopes = excluded.scopes, token_state_id = excluded.token_state_id,
 				token_endpoint = excluded.token_endpoint, resource = excluded.resource`,
-			server.ServerID, server.ServerURL, scopes, stateID, f.tokenEndpoint, f.resource,
+			server.GetServerId(), server.GetServerUrl(), scopes, stateID, f.tokenEndpoint, f.resource,
 		); err != nil {
 			return err
 		}
 		if err := notify(ctx, tx); err != nil {
 			return err
 		}
-		views, _, err = a.views(ctx, tx, []string{server.ServerID})
+		views, _, err = a.views(ctx, tx, []string{server.GetServerId()})
 		return err
 	})
 	if err != nil {
@@ -288,20 +290,20 @@ func (e *tokenError) Error() string { return e.message }
 // requestToken runs request against the server's token endpoint, as the server's client and over an HTTP client that
 // follows no redirect. A token endpoint that does not grant a token fails with a *tokenError.
 func (a *Authority) requestToken(
-	ctx context.Context, operation string, server Server, tokenEndpoint string,
+	ctx context.Context, operation string, server *actionconfig.McpServer, tokenEndpoint string,
 	request func(context.Context, *oauth2.Config) (*oauth2.Token, error),
 ) (*oauth2.Token, error) {
 	var secret string
 	if server.ClientSecretFile != nil {
 		read, err := os.ReadFile(*server.ClientSecretFile)
 		if err != nil {
-			slog.ErrorContext(ctx, "MCP OAuth client secret unreadable", "server", server.ServerID, "error", err)
+			slog.ErrorContext(ctx, "MCP OAuth client secret unreadable", "server", server.GetServerId(), "error", err)
 			return nil, &tokenError{action: RefreshRetrying, message: "the client secret could not be read"}
 		}
 		secret = strings.TrimSpace(string(read))
 	}
 	config := &oauth2.Config{
-		ClientID: a.clientID(server), ClientSecret: secret, RedirectURL: server.RedirectURI,
+		ClientID: a.clientID(server), ClientSecret: secret, RedirectURL: server.GetRedirectUri(),
 		Endpoint: oauth2.Endpoint{TokenURL: tokenEndpoint, AuthStyle: oauth2.AuthStyleInParams},
 	}
 	started := time.Now()

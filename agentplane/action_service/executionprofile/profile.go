@@ -26,9 +26,9 @@ func (m Mode) Known() bool {
 // Profile holds non-secret authority metadata. Settings supply the ID as the map key. Requests retain a
 // snapshot of the selected profile, including its ID, when they are admitted.
 type Profile struct {
-	ID          string `json:"id" yaml:"-"`
-	Mode        Mode   `json:"mode" yaml:"mode"`
-	Description string `json:"description" yaml:"description"`
+	ID          string `json:"id"`
+	Mode        Mode   `json:"mode"`
+	Description string `json:"description"`
 }
 
 func (p *Profile) Proto() *action_servicepb.ExecutionProfile {
