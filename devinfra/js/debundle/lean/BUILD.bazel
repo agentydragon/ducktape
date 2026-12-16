@@ -1805,8 +1805,8 @@ lean_library(
 
 assert_no_deps(
     name = "corejs_host_promise_no_eval_test",
-    forbidden = [":corejs_eval"],
-    targets = [":corejs_host_promise"],
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval"],
+    targets = ["//devinfra/js/debundle/lean:corejs_host_promise"],
 )
 
 lean_library(
@@ -2068,6 +2068,7 @@ lean_library(
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
+        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2118,6 +2119,7 @@ lean_library(
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
+        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2225,6 +2227,7 @@ lean_library(
         ":corejs_literal_value",
         ":corejs_ready_completion",
         ":corejs_record_initializer",
+        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2743,6 +2746,7 @@ lean_library(
         ":corejs_linked_cells",
         ":corejs_opaque_frame",
         ":corejs_ready_completion",
+        ":corejs_stable_intrinsic",
     ],
 )
 
