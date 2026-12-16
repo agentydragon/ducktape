@@ -756,6 +756,24 @@ var (
 	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
 
+func TestNativeStreamCannotWriteAfterHostChange(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, testIdentitySandbox, nil); err != nil {
+		t.Fatal(err)
+	}
+	old := store.ForNativeStream(id, testIdentityWriter, testIdentitySandbox)
+	if _, err := store.db.ExecContext(ctx, "UPDATE session_history SET environment_uid=$2 WHERE id=$1", id, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := old.Append(ctx, id, nil)
+	assertError(t, err, ErrEnvironmentMismatch)
+	_, err = old.ReopenSealed(ctx, id, uuid.NewString(), 0)
+	assertError(t, err, ErrEnvironmentMismatch)
+	assertError(t, old.RecordFeedState(ctx, id, nil), ErrEnvironmentMismatch)
+}
+
 func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
 	store := testStore(t)
 	sessionID := uuid.New()
