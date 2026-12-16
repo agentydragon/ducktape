@@ -1,7 +1,7 @@
 import { ActionIcon } from "@mantine/core";
 import type { JSX } from "react";
 
-import { IconLamp } from "../ui/icons";
+import { HeadlampIcon } from "../ui/brand_icons";
 
 /** A small icon that opens one Kubernetes object in Headlamp. */
 export function HeadlampLink({ url, object }: { url: string; object: string }): JSX.Element {
@@ -18,7 +18,7 @@ export function HeadlampLink({ url, object }: { url: string; object: string }): 
       aria-label={label}
       title={label}
     >
-      <IconLamp size={14} />
+      <HeadlampIcon size={12} />
     </ActionIcon>
   );
 }

@@ -1,6 +1,6 @@
 import type { CSSProperties, JSX } from "react";
 
-import { GMAIL_ICON_DATA_URI, GOOGLE_CALENDAR_ICON_DATA_URI } from "./brand_icon_data";
+import { GMAIL_ICON_DATA_URI, GOOGLE_CALENDAR_ICON_DATA_URI, HEADLAMP_ICON_DATA_URI } from "./brand_icon_data";
 
 // Gmail's and Google Calendar's own multicolor app icons. They identify links and previews for the
 // app, where a generic mail or calendar glyph would be ambiguous. Their
@@ -14,4 +14,9 @@ export function GmailIcon(): JSX.Element {
 
 export function GoogleCalendarIcon(): JSX.Element {
   return <img src={GOOGLE_CALENDAR_ICON_DATA_URI} alt="" style={inline} />;
+}
+
+/** Headlamp's lamp mark, sized in pixels for icon buttons. */
+export function HeadlampIcon({ size }: { size: number }): JSX.Element {
+  return <img src={HEADLAMP_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
 }
