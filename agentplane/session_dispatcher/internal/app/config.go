@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -82,4 +83,22 @@ func (c config) gatewayTLS() *peertls.ClientTLS {
 
 func (c config) environmentServiceTarget() string {
 	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
+}
+
+// durations resolves each duration setting from its google.protobuf.Duration field or its deprecated number of seconds.
+type durations struct {
+	identityClaimSyncInterval, identityClaimTimeout, dispatcherWatchLease time.Duration
+	mailboxNoticeQuiet, mailboxNoticeMaxWait, runnerRequestTimeout        time.Duration
+}
+
+func (c config) durations() durations {
+	s := c.settings
+	return durations{
+		identityClaimSyncInterval: protosettings.Duration(s.GetIdentityClaimSyncInterval(), s.GetIdentityClaimSyncIntervalSeconds(), time.Second),
+		identityClaimTimeout:      protosettings.Duration(s.GetIdentityClaimTimeout(), s.GetIdentityClaimTimeoutSeconds(), time.Second),
+		dispatcherWatchLease:      protosettings.Duration(s.GetDispatcherWatchLease(), s.GetDispatcherWatchLeaseSeconds(), time.Second),
+		mailboxNoticeQuiet:        protosettings.Duration(s.GetMailboxNoticeQuiet(), s.GetMailboxNoticeQuietSeconds(), time.Second),
+		mailboxNoticeMaxWait:      protosettings.Duration(s.GetMailboxNoticeMaxWait(), s.GetMailboxNoticeMaxWaitSeconds(), time.Second),
+		runnerRequestTimeout:      protosettings.Duration(s.GetRunnerRequestTimeout(), s.GetRunnerRequestTimeoutSeconds(), time.Second),
+	}
 }

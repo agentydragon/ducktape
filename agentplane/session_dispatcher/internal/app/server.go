@@ -88,6 +88,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer db.Close()
 	s := c.settings
+	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
 	if cutover := s.GetSubscriptionCutoverBefore(); cutover != "" {
 		before, err := time.Parse(time.RFC3339, cutover)
@@ -106,7 +107,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer stopIdentities()
 	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
-	runnerTimeout := time.Duration(s.GetRunnerRequestTimeoutSeconds()) * time.Second
+	runnerTimeout := timing.runnerRequestTimeout
 	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), s.GetRunnerTokenFile(), runnerTimeout, c.gatewayTLS())
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
@@ -129,7 +130,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	var claims *dispatcher.SessionClaims
 	if s.GetIdentityClaims() == identityClaimsEnabled {
 		claims = dispatcher.NewSessionClaims(identityclaims.NewClient(policyClient), queueStore,
-			time.Duration(s.GetIdentityClaimTimeoutSeconds())*time.Second, time.Duration(s.GetIdentityClaimSyncIntervalSeconds())*time.Second)
+			timing.identityClaimTimeout, timing.identityClaimSyncInterval)
 		go claims.Run(ctx)
 	}
 	go func() {
@@ -188,8 +189,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	go func() { reportUnexpected(ctx, failed, "Dispatcher delivery", worker.Run(ctx)) }()
 	noticeDebounce := store.NoticeDebounce{
-		Quiet:   time.Duration(s.GetMailboxNoticeQuietSeconds() * float64(time.Second)),
-		MaxWait: time.Duration(s.GetMailboxNoticeMaxWaitSeconds() * float64(time.Second)),
+		Quiet: timing.mailboxNoticeQuiet, MaxWait: timing.mailboxNoticeMaxWait,
 	}
 	noticeWorker := &dispatcher.MailboxNoticeWorker{
 		Store: queueStore, Hub: hub, Caller: store.ServiceCaller{SPIFFEID: peertls.SessionsURI}, Debounce: noticeDebounce,
@@ -223,7 +223,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
 		Sandboxes:    catalog,
 		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,
-		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: time.Duration(s.GetDispatcherWatchLeaseSeconds()) * time.Second,
+		CentralTarget: s.GetCentralSampler(), Hub: hub, WatchLease: timing.dispatcherWatchLease,
 		SubscriptionLimits: s.GetSubscriptionLimits(),
 		MailboxLimits: store.MailboxLimits{
 			MessageBodyBytes:                int(s.GetMailboxMessageBodyLimitBytes()),
