@@ -475,7 +475,7 @@ func TestSandboxPresetsKeepTheListOrderOrTheMapsNameOrder(t *testing.T) {
 		},
 		"named map value": {
 			func(s map[string]any) { section(section(s, "sandbox_presets"), "work-space")["name"] = "other" },
-			"settings.sandbox_preset_names",
+			"the map key names the preset",
 		},
 		"unknown ThreadPreset in the list": {
 			func(s map[string]any) {
