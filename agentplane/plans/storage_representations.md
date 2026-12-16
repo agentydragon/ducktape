@@ -864,10 +864,11 @@ provider to store a response does not by itself shorten the next request or remo
 route supports stored Responses end to end. Confirm the deployment permits provider retention
 of earlier turns before opting in.
 
-The subscription route has two constraints. The pinned CLIProxyAPI Codex
-[translator](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
-sets `store` to false and its [HTTP stream executor](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/internal/runtime/executor/codex_executor_stream.go#L90)
-removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/router-for-me/CLIProxyAPI/blob/466d4c96b57575601b078317a09e5ee12a142f54/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
+Compare [Responses WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
+on direct and subscription routes. The pinned CLIProxyAPI Codex
+[translator](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
+sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/runtime/executor/codex_executor_stream.go#L90)
+removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
 can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
 removes `Upgrade`. In a two-call test with a mock upstream, LiteLLM 1.112.1 relayed the
 incremental input but dropped the Responses Lite and exclusion headers during the WebSocket
@@ -878,6 +879,22 @@ Test a tool round trip using only the new items and the last response ID. Compar
 actually forwarded upstream, returned usage detail and retained bytes with a full replay.
 Keep enough local state to send a complete request after a reconnect, compaction or route change.
 Only retry an outstanding call if its outcome is known to permit replay.
+
+### Anthropic Message Threads
+
+[Sampler](../sampler/providers/anthropic/anthropic.go) sends the full `messages` array.
+Its `diagnostics.previous_message_id` only explains prompt cache misses.
+Anthropic's [Message Threads beta](https://github.com/anthropics/anthropic-sdk-python/blob/4bc3abba437360599a7e86dd275b05ab2ab59980/src/anthropic/types/beta/message_create_params.py#L290-L297)
+holds conversation state on the server. With [`message-threads-2026-08-12`](https://github.com/anthropics/anthropic-sdk-python/blob/4bc3abba437360599a7e86dd275b05ab2ab59980/src/anthropic/lib/threads/_thread_state.py#L584-L587),
+send `thread.type: create` with the initial history, system prompt and tools. Continue with
+`thread.type: continue`, `thread.previous_message_id` and only new messages. Omit `system` and
+`tools` on continuation.
+
+Check the direct route's retention policy, supported models and compatibility with thinking
+and compaction. Use synthetic messages to compare a streamed tool call and its result against
+full replay. Keep enough local state to start a new thread after compaction or expiry.
+Distinguish a missing thread from a continuation already in flight or accepted. Never retry an
+uncertain effect just because the thread cannot continue.
 
 ### Share bodies across events and projections
 

@@ -1229,6 +1229,8 @@ flowchart LR
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT[Unscheduled: evaluate incremental input for OpenAI Responses]
+    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Unscheduled: evaluate Anthropic Message Threads]
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1496,6 +1498,26 @@ dialect and exec encoding; standard mode sends top-level function tools and reje
 Do not silently strip required tool behavior, retry arbitrary HTTP 400s with progressively different
 payloads, or replay already dispatched effects. Independent of the [deployed Anthropic adapter](../sampler/docs/anthropic_acceptance.md);
 no implementation or rollout is scheduled by this entry.
+
+### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — evaluate incremental input for OpenAI Responses
+
+**Unscheduled. No prerequisites.** Compare full input with `previous_response_id` plus new
+items on [direct and subscription routes](storage_representations.md#can-we-send-less-context-on-each-responses-call).
+Evaluate same-connection WebSocket continuation with `store: false`. Keep provider storage deferred.
+
+**Exit.** For each route, report the upstream request bytes for a tool round trip or the
+hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
+resume from local context after connection loss without repeating a tool call.
+
+### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — evaluate Anthropic Message Threads
+
+**Unscheduled. No prerequisites.** Check the [Message Threads beta](storage_representations.md#anthropic-message-threads)
+on Sampler's direct Messages route. Establish model support and provider retention terms
+before proposing an opt-in.
+
+**Exit.** Compare the request bytes for a streamed tool exchange with full history and with
+only the new messages. Record any incompatible beta or route restriction. Check signed
+thinking, tool pairing and safe recovery when the provider loses the thread.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
