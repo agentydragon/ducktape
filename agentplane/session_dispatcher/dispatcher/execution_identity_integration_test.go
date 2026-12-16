@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -76,12 +77,12 @@ func serveIdentitySVIDsWithPolicy(
 	}
 	ca := transporttesting.NewCA(t)
 	serverCredential := ca.IssueWithUsage(t, peertls.SessionDispatcherURI, x509.ExtKeyUsageServerAuth)
-	listenerConfig := listener.Config{
-		ListenAddress: ":8080",
-		TLS:           &listener.TLS{CertFile: serverCredential.CertFile, KeyFile: serverCredential.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+	listenerConfig := &listenerconfig.Listener{
+		ListenAddress: new(":8080"),
+		Tls:           &listenerconfig.TLS{CertFile: new(serverCredential.CertFile), KeyFile: new(serverCredential.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new(ca.RootFile)}},
 	}
-	serverTLS, err := listenerConfig.TLSConfig(peertls.SessionDispatcherURI)
+	serverTLS, err := listener.TLSConfig(listenerConfig, peertls.SessionDispatcherURI)
 	if err != nil {
 		t.Fatal(err)
 	}

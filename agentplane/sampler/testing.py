@@ -18,7 +18,8 @@ from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, w
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, ClientTLS, ServerTLSListener
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
@@ -45,7 +46,7 @@ class SamplerTestClient:
     admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
     store: Store
     target: str
-    client_tls: ClientTLS
+    client_tls: peertls_config_pb2.ClientTLS
 
 
 class Endpoint(ModelEndpoint[Request]):
@@ -77,19 +78,19 @@ def settings(
     logs: Path,
     *,
     gateway_target: str | None = None,
-    gateway_tls: ClientTLS | None = None,
+    gateway_tls: peertls_config_pb2.ClientTLS | None = None,
     history_target: str | None = None,
-    history_tls: ClientTLS | None = None,
+    history_tls: peertls_config_pb2.ClientTLS | None = None,
 ) -> config_pb2.Settings:
     return config_pb2.Settings(
         environment_namespace="test",
         database_url=database_url,
-        listen_tls=ServerTLSListener(
+        listen_tls=peertls_config_pb2.ServerTLSListener(
             listen="127.0.0.1:0",
             cert_file=Path("/fixture/tls.crt"),
             key_file=Path("/fixture/tls.key"),
             client_ca_file=Path("/fixture/ca.crt"),
-        ).config(),
+        ),
         connections={
             "provider": config_pb2.Connection(
                 base_url=endpoint, auth=config_pb2.Auth(type="bearer", credential="test-key")
@@ -103,9 +104,9 @@ def settings(
         executor_codex=codex_binary,
         logs=str(logs),
         history_target=history_target,
-        history_tls=history_tls.config() if history_tls is not None else None,
+        history_tls=history_tls,
         gateway_target=gateway_target,
-        gateway_tls=gateway_tls.config() if gateway_tls is not None else None,
+        gateway_tls=gateway_tls,
         direct_executor_target=executor_target,
         direct_executor_insecure_localtest=executor_target is not None,
         max_live_sessions=2,
@@ -224,7 +225,7 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
                     admin=sampler_admin_pb2_grpc.SamplerAdminStub(channel),
                     store=Store(engine),
                     target=target,
-                    client_tls=ClientTLS(
+                    client_tls=peertls_config_pb2.ClientTLS(
                         ca_file=ca_file,
                         server_uri=CENTRAL_SAMPLER_URI,
                         cert_file=client_cert,

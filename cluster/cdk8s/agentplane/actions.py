@@ -27,6 +27,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from agentplane.action_service import config_pb2
 from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -37,7 +38,6 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    PolicyServicePeer,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -82,7 +82,7 @@ def _peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_
         # The empty token file is spelled out, as the file has always stated it.
         token_file="",
         request_timeout_s=timeout_seconds,
-        tls=workload_tls.service_client_tls(server_uri, client_uri=ACTIONS_URI).config(),
+        tls=workload_tls.service_client_tls(server_uri, client_uri=ACTIONS_URI),
     )
 
 
@@ -369,7 +369,7 @@ class Actions(Construct):
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
             content=yaml_config(
                 config_pb2.Settings(
-                    rpc=rpc.config(),
+                    rpc=rpc,
                     service_readers=[NOTIFICATIONS_URI],
                     operator_services=[APP_URI],
                     connection_delegation_service=MCP_EDGE_URI,
@@ -377,15 +377,15 @@ class Actions(Construct):
                     if props.central_sampler_session_delegation
                     else None,
                     policy_namespace=env.namespace,
-                    policy_service=PolicyServicePeer(
+                    policy_service=peertls_config_pb2.PolicyServicePeer(
                         target=policy_controller.tls_service(env.namespace).authority,
                         tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=ACTIONS_URI),
-                    ).config(),
+                    ),
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
                     direct_wait_seconds=30,
                     argument_pattern_budget_seconds=1,
-                    operator_oidc=props.operator_oidc.config() if props.operator_oidc is not None else None,
+                    operator_oidc=props.operator_oidc,
                     action_groups=groups,
                     execution_profiles=props.execution_profiles,
                     mcp_servers=props.mcp_servers,

@@ -15,7 +15,7 @@ import grpc
 from agentplane.env import config_pb2
 from agentplane.env.runtime.control import environment_runtime_pb2, environment_runtime_pb2_grpc
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
-from agentplane.net.peertls.config import MTLS, TLS
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.proto import environment_runtime_state_pb2, identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -285,12 +285,12 @@ class Gateway:
     sandbox: SandboxCluster
     ca: CertificateAuthority
     execution_identity: identity_pb2.Identity
-    runtime_tls: TLS
+    runtime_tls: peertls_config_pb2.TLS
 
     @property
     def endpoint(self) -> config_pb2.EnvironmentRuntimeControl:
         return config_pb2.EnvironmentRuntimeControl(
-            listen_address=self.target, security=MTLS(tls=self.runtime_tls).config()
+            listen_address=self.target, security=peertls_config_pb2.Security(mode="mtls", tls=self.runtime_tls)
         )
 
 
@@ -302,7 +302,7 @@ async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterat
     tls_directory.mkdir()
     ca_file, _ = write_ca(ca, tls_directory, "ca")
     runtime_cert, runtime_key = issue_workload_leaf(ca, sandbox.environment_runtime_identity_uri, tls_directory)
-    runtime_tls = TLS(
+    runtime_tls = peertls_config_pb2.TLS(
         cert_file=str(runtime_cert), key_file=str(runtime_key), ca_file=str(ca_file), client_ca_file=str(ca_file)
     )
     gateway_directory = directory / "gateway-client-tls"

@@ -21,11 +21,11 @@ const StandardGrace = 30 * time.Second
 
 // Peer is a service's `policy_service` settings block: PolicyService reached over mutual TLS with the service's SVID.
 //
-// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
-// through a config.proto (agentplane/protosettings); PeerFromConfig is then the only source.
+// CLEANUP(added 2026-12-15): Drop the struct tags once no Go test harness serializes a Peer into a service settings
+// file (e.g. policyservice.Fixture.PeerFor into YAML); the harnesses then write config.proto messages.
 type Peer struct {
-	Target string            `mapstructure:"target" json:"target" yaml:"target"`
-	TLS    peertls.ClientTLS `mapstructure:"tls" json:"tls" yaml:"tls"`
+	Target string            `json:"target" yaml:"target"`
+	TLS    peertls.ClientTLS `json:"tls" yaml:"tls"`
 }
 
 // PeerFromConfig is the runtime form of a `policy_service` settings block.

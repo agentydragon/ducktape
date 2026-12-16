@@ -18,14 +18,9 @@ from agentplane.egress.sidecar.config_pb2 import PlatformRoute, RouteTransport
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.env.e2e.testing.history_ingress import history_ingress
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    EGRESS_PROXY_URI,
-    HISTORY_SERVICE_URI,
-    SESSION_DISPATCHER_URI,
-    ClientTLS,
-)
+from agentplane.identity.auth import listener_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import ACTIONS_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, SESSION_DISPATCHER_URI
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess
 from agentplane.testing.go_process import GrpcHealth, go_process
@@ -64,13 +59,17 @@ async def workload_actions(
     client_cert, client_key = leaf("client", ACTIONS_URI)
     workload_certificate = leaf("workload", sandbox.environment_runtime_identity_uri)
 
-    def client_tls(uri: str) -> ClientTLS:
-        return ClientTLS(
-            ca_file=ca_file, server_uri=uri, cert_file=client_cert, key_file=client_key, client_uri=ACTIONS_URI
+    def client_tls(uri: str) -> peertls_config_pb2.ClientTLS:
+        return peertls_config_pb2.ClientTLS(
+            ca_file=str(ca_file),
+            server_uri=uri,
+            cert_file=str(client_cert),
+            key_file=str(client_key),
+            client_uri=ACTIONS_URI,
         )
 
     def peer(target: str, uri: str) -> config_pb2.ServicePeer:
-        return config_pb2.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri).config())
+        return config_pb2.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri))
 
     async with AsyncExitStack() as stack:
         bound = stack.enter_context(listen_tcp())
@@ -78,13 +77,13 @@ async def workload_actions(
         db = stack.enter_context(create_temporary_database(postgres_admin_url, "parent_actions_" + uuid4().hex))
         target = f"localhost:{bound.port}"
         settings = config_pb2.Settings(
-            rpc=Listener(
+            rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
-                tls=TLS(cert_file=server_cert, key_file=server_key),
-                auth=[SPIFFEAuth(ca_file=ca_file)],
-            ).config(),
+                tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
+                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+            ),
             policy_namespace=sandbox.namespace,
-            policy_service=sandbox.policy_controller.peer(ACTIONS_URI).config(),
+            policy_service=sandbox.policy_controller.peer(ACTIONS_URI),
             caller_service_account_namespaces=[sandbox.namespace],
             action_groups={
                 group: config_pb2.ActionGroup(

@@ -5,7 +5,7 @@ Every Agentplane SVID comes from the workload CA, and both directions verify aga
 server SVID. A `cluster-internal-ca` leaf naming an Agentplane URI therefore authenticates to neither.
 """
 
-from pathlib import Path
+from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, Container, Secret, Volume
@@ -17,8 +17,8 @@ from cert_manager_crds.io.cert_manager import (
 )
 from constructs import Construct
 
-from agentplane.identity.auth import listener
-from agentplane.net.peertls.config import TLS, ClientTLS
+from agentplane.identity.auth import listener_pb2
+from agentplane.net.peertls import config_pb2
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateKey
@@ -30,26 +30,32 @@ KEY_FILE = f"{_CERT_PATH}/tls.key"
 TRUST_BUNDLE_FILE = f"{_TRUST_PATH}/{cluster_ca.BUNDLE_KEY}"
 
 
-class MountedCertificate(TLS):
+@dataclass(frozen=True)
+class MountedCertificate:
     """The file-backed form of peer TLS used by these Deployments."""
 
     cert_file: str
     key_file: str
     ca_file: str
 
-    def spiffe_listener(self, port: int) -> listener.Listener:
-        return listener.Listener(
-            listen_address=f"0.0.0.0:{port}",
-            tls=listener.TLS(cert_file=Path(self.cert_file), key_file=Path(self.key_file)),
-            auth=[listener.SPIFFEAuth(ca_file=Path(self.ca_file))],
+    def mtls(self) -> config_pb2.Security:
+        return config_pb2.Security(
+            mode="mtls", tls=config_pb2.TLS(cert_file=self.cert_file, key_file=self.key_file, ca_file=self.ca_file)
         )
 
-    def client_tls(self, server_uri: str, *, client_uri: str) -> ClientTLS:
-        return ClientTLS(
-            ca_file=Path(self.ca_file),
+    def spiffe_listener(self, port: int) -> listener_pb2.Listener:
+        return listener_pb2.Listener(
+            listen_address=f"0.0.0.0:{port}",
+            tls=listener_pb2.TLS(cert_file=self.cert_file, key_file=self.key_file),
+            auth=[listener_pb2.Auth(mode="spiffe", ca_file=self.ca_file)],
+        )
+
+    def client_tls(self, server_uri: str, *, client_uri: str) -> config_pb2.ClientTLS:
+        return config_pb2.ClientTLS(
+            ca_file=self.ca_file,
             server_uri=server_uri,
-            cert_file=Path(self.cert_file),
-            key_file=Path(self.key_file),
+            cert_file=self.cert_file,
+            key_file=self.key_file,
             client_uri=client_uri,
         )
 
@@ -68,7 +74,7 @@ def mount_trust_bundle(scope: Construct, container: Container) -> None:
     container.mount(_TRUST_PATH, trust, read_only=True)
 
 
-def service_client_tls(server_uri: str, *, client_uri: str) -> ClientTLS:
+def service_client_tls(server_uri: str, *, client_uri: str) -> config_pb2.ClientTLS:
     """Use the service SVID mounted by `service_certificate` and verify an exact receiver."""
     return _SERVICE_CERTIFICATE.client_tls(server_uri, client_uri=client_uri)
 

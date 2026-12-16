@@ -7,13 +7,13 @@ from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, Memor
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    PolicyServicePeer,
 )
 from agentplane.notification_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
@@ -123,21 +123,21 @@ class Notifications(Construct):
             operator_reader_services=[APP_URI],
             actions=config_pb2.Actions(
                 url=str(AnyHttpUrl(f"https://{actions.authority}")),
-                tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI).config(),
+                tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI),
                 request_timeout_s=5,
             ),
             session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
-                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI).config(),
+                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
                 request_timeout_s=15,
             ),
             quotas=config_pb2.Quotas(sessions_per_account=64, active_subscriptions_per_session=64),
             request_timeout_s=15,
             host="0.0.0.0",
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=NOTIFICATIONS_URI),
-            ).config(),
+            ),
             github=config_pb2.GitHub(
                 app_id=github.app_id,
                 async_receipts=True,
@@ -158,7 +158,7 @@ class Notifications(Construct):
             if github is not None
             else None,
             http_port=http.pod_port,
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
         )
         settings_file = SettingsFile(
             self,

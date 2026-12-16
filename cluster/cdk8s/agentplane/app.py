@@ -107,15 +107,13 @@ class App(Construct):
         settings.CopyFrom(self.props.config)
         # These operator-token facades are optional in the settings file, so the workload mounts
         # decide them here rather than in each environment's authored config.
-        settings.actions_tls.CopyFrom(workload_tls.service_client_tls(ACTIONS_URI, client_uri=APP_URI).config())
-        settings.connection_service_tls.CopyFrom(
-            workload_tls.service_client_tls(MCP_EDGE_URI, client_uri=APP_URI).config()
-        )
+        settings.actions_tls.CopyFrom(workload_tls.service_client_tls(ACTIONS_URI, client_uri=APP_URI))
+        settings.connection_service_tls.CopyFrom(workload_tls.service_client_tls(MCP_EDGE_URI, client_uri=APP_URI))
         if env.central_sampler is not None:
             settings.sampler_stats.CopyFrom(
                 config_pb2.SamplerStatsPeer(
                     target=central_sampler.service(env.namespace).authority,
-                    tls=workload_tls.service_client_tls(CENTRAL_SAMPLER_URI, client_uri=APP_URI).config(),
+                    tls=workload_tls.service_client_tls(CENTRAL_SAMPLER_URI, client_uri=APP_URI),
                 )
             )
         config = SettingsFile(

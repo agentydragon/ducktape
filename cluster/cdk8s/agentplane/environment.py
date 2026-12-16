@@ -28,7 +28,7 @@ from agentplane.egress.config_pb2 import FeatureGates
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.env import config_pb2 as env_config
 from agentplane.history_service import config_pb2 as history_config
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import default_attribution
 
@@ -207,7 +207,7 @@ class ServiceActionGroupProps:
 class ActionsProps:
     """This environment's Actions settings and secret wiring."""
 
-    operator_oidc: OperatorOidcSettings | None
+    operator_oidc: operator_config_pb2.OperatorOidc | None
     # Its own namespace included; the Action Service watches policies in its own.
     caller_service_account_namespaces: frozenset[str]
     mcp_servers: Mapping[Key, action_config_pb2.McpServer]
@@ -239,7 +239,7 @@ class ActionsProps:
 class McpEdgeProps:
     """The independently staged MCP/Connection authority; no Actions settings imply its scope."""
 
-    operator_oidc: OperatorOidcSettings
+    operator_oidc: operator_config_pb2.OperatorOidc
     oauth_secret_name: str | None
     hostname: str | None
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)

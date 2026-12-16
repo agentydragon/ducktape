@@ -65,6 +65,7 @@ py_library(
         "//agentplane/history_service:client",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",

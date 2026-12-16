@@ -57,7 +57,8 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 from agentplane.egress.config_pb2 import APIServer, Postgres, Settings
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
-from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import APP_URI, EGRESS_PROXY_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
     actions,
@@ -624,7 +625,7 @@ class Egress(Construct):
             feature_gates=env.egress.feature_gates,
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             github_stack_pr_lookup_parallelism=env.egress.github_stack_pr_lookup_parallelism,
-            forward=_SVID.spiffe_listener(self.proxy.pod_port).config(),
+            forward=_SVID.spiffe_listener(self.proxy.pod_port),
             idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
             read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
@@ -640,10 +641,10 @@ class Egress(Construct):
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
             # it may impersonate there is kubernetes_accounts.py's Role, not this.
             local_api_server=APIServer(host=KUBERNETES_HOST, port=443, token_file=_API_SERVER_TOKEN_FILE),
-            policy_service=PolicyServicePeer(
+            policy_service=config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=_SVID.client_tls(POLICY_CONTROLLER_URI, client_uri=EGRESS_PROXY_URI),
-            ).config(),
+            ),
         )
         # Keep this ConfigMap unchanged for Pods from the previous ReplicaSet that may restart
         # while the Deployment rolls out the PostgreSQL-enabled settings.

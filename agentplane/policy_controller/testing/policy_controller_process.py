@@ -26,6 +26,7 @@ from agentplane.environments.testing.environment_service_endpoint import (
     environment_service_endpoint,
 )
 from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -35,9 +36,6 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ClientTLS,
-    PolicyServicePeer,
-    ServerTLSListener,
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
@@ -79,9 +77,9 @@ class PolicyController:
     # Where its namespace's Sandboxes are recorded, which its Sandbox checks read through the namespace's
     # EnvironmentService; None for a controller with no Kubernetes, which checks no Sandbox.
     sandbox_records: SandboxRecords | None
-    _peers: Mapping[ServiceSPIFFEID, PolicyServicePeer]
+    _peers: Mapping[ServiceSPIFFEID, peertls_config_pb2.PolicyServicePeer]
 
-    def peer(self, client_uri: ServiceSPIFFEID) -> PolicyServicePeer:
+    def peer(self, client_uri: ServiceSPIFFEID) -> peertls_config_pb2.PolicyServicePeer:
         """PolicyService as `client_uri` reaches it."""
         return self._peers[client_uri]
 
@@ -90,12 +88,11 @@ class PolicyController:
         """Open a mutual-TLS PolicyService channel as the given service."""
         peer = self.peer(uri)
         tls = peer.tls
-        assert tls.key_file is not None
-        assert tls.cert_file is not None
+        root_certificates, private_key, certificate_chain = await asyncio.gather(
+            *(asyncio.to_thread(Path(path).read_bytes) for path in (tls.ca_file, tls.key_file, tls.cert_file))
+        )
         credentials = grpc.ssl_channel_credentials(
-            root_certificates=tls.ca_file.read_bytes(),
-            private_key=tls.key_file.read_bytes(),
-            certificate_chain=tls.cert_file.read_bytes(),
+            root_certificates=root_certificates, private_key=private_key, certificate_chain=certificate_chain
         )
         async with grpc.aio.secure_channel(peer.target, credentials) as channel:
             yield channel
@@ -275,12 +272,12 @@ async def policy_controller(
             accounts_namespace=f"{policy_namespace}-accounts" if kubeconfig is not None else None,
             metrics_bind_address="0",
             health_probe_bind_address=f"fd:{probe.socket.fileno()}",
-            grpc_tls=ServerTLSListener(
+            grpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"fd:{grpc_listener.socket.fileno()}",
-                cert_file=server_cert,
-                key_file=server_key,
-                client_ca_file=ca_file,
-            ).config(),
+                cert_file=str(server_cert),
+                key_file=str(server_key),
+                client_ca_file=str(ca_file),
+            ),
             reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,
             claim_owners=claims,
@@ -315,13 +312,13 @@ async def policy_controller(
                 namespace=policy_namespace,
                 sandbox_records=environments[1] if environments is not None else None,
                 _peers={
-                    uri: PolicyServicePeer(
+                    uri: peertls_config_pb2.PolicyServicePeer(
                         target=f"localhost:{grpc_listener.port}",
-                        tls=ClientTLS(
-                            ca_file=ca_file,
+                        tls=peertls_config_pb2.ClientTLS(
+                            ca_file=str(ca_file),
                             server_uri=POLICY_CONTROLLER_URI,
-                            cert_file=cert_file,
-                            key_file=key_file,
+                            cert_file=str(cert_file),
+                            key_file=str(key_file),
                             client_uri=uri,
                         ),
                     )

@@ -21,14 +21,8 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from pydantic import AnyHttpUrl
 
 from agentplane.mcp_edge import config_pb2
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    APP_URI,
-    MCP_EDGE_URI,
-    POLICY_CONTROLLER_URI,
-    PolicyServicePeer,
-    ServerTLSListener,
-)
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import actions, app as app_component, database, docs, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -118,25 +112,25 @@ class McpEdge(Construct):
             self, env, container=workload.container, name=NAME, uri=MCP_EDGE_URI
         )
         settings_contract = config_pb2.Settings(
-            rpc_tls=ServerTLSListener(
+            rpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"0.0.0.0:{self.tls.pod_port}",
                 cert_file=Path(serving_tls.cert_file),
                 key_file=Path(serving_tls.key_file),
                 client_ca_file=Path(serving_tls.ca_file),
-            ).config(),
+            ),
             operator_services=[APP_URI],
-            actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI).config(),
+            actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
             actions_target=actions.service(env.namespace).authority,
             docs_url=f"http://{docs.http_service(env.namespace).authority}",
             docs_timeout_seconds=10,
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
-            ).config(),
+            ),
             oauth_file=f"{_SECRET_DIR}/oauth" if props.oauth_secret_name is not None else None,
             host="0.0.0.0",
             http_port=self.http.pod_port,
-            operator_oidc=props.operator_oidc.config(),
+            operator_oidc=props.operator_oidc,
             # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
             identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=60),
             max_wait_seconds=30,

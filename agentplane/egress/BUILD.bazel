@@ -59,6 +59,7 @@ py_test(
         "//agentplane/egress/testing:sidecar_process",
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/policy_controller/testing:workload_registrations",
@@ -214,6 +215,7 @@ py_test(
         "//agentplane/egress:config_pb2",
         "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//protovalidate",
         "@pypi//pytest",

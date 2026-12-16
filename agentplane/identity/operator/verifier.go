@@ -29,15 +29,12 @@ const (
 
 // Settings pin whose tokens an operator OIDC verifier accepts. They are reviewed configuration, never read from
 // a presented token.
-//
-// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
-// through a config.proto (agentplane/protosettings); SettingsFromConfig is then the only source.
 type Settings struct {
 	// Issuer is compared with a token's `iss` exactly, unnormalized (RFC 7519 section 4.1.1).
-	Issuer       string       `mapstructure:"issuer" yaml:"issuer"`
-	Audience     string       `mapstructure:"audience" yaml:"audience"`
-	JWKSURI      string       `mapstructure:"jwks_uri" yaml:"jwks_uri"`
-	TokenProfile TokenProfile `mapstructure:"token_profile" yaml:"token_profile"`
+	Issuer       string
+	Audience     string
+	JWKSURI      string
+	TokenProfile TokenProfile
 }
 
 // SettingsFromConfig is the runtime form of an `operator_oidc` settings block.

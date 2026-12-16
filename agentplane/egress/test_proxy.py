@@ -44,7 +44,8 @@ from agentplane.egress.testing.go_replica import GoReplica, go_replica
 from agentplane.egress.testing.policy_service import egress_policy_controller
 from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.identity.auth import listener_pb2
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, PolicyServicePeer
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyController
 from agentplane.policy_controller.testing.workload_registrations import (
@@ -193,7 +194,7 @@ class SeededSandbox:
 def replica_settings(
     *,
     api_config: Path,
-    policy: PolicyServicePeer,
+    policy: config_pb2.PolicyServicePeer,
     ca: tuple[Path, Path],
     svid_cert: tuple[Path, Path],
     svid_ca_file: Path,
@@ -214,7 +215,7 @@ def replica_settings(
         allowed_service_account_namespaces=[SANDBOX_NAMESPACE],
         credentials_namespace=CREDENTIALS_NAMESPACE,
         kubeconfig=str(api_config),
-        policy_service=policy.config(),
+        policy_service=policy,
         ca_cert=str(cert),
         ca_key=str(key),
         upstream_ca_file=None if upstream_ca_file is None else str(upstream_ca_file),

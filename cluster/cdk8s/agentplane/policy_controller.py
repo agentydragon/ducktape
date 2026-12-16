@@ -12,6 +12,7 @@ from google.protobuf import struct_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -24,7 +25,6 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ServerTLSListener,
     ServiceSPIFFEID,
 )
 from agentplane.policy_controller import config_pb2
@@ -103,12 +103,12 @@ class PolicyController(Construct):
             accounts_namespace=accounts_namespace,
             metrics_bind_address=f":{endpoint.port.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
-            grpc_tls=ServerTLSListener(
+            grpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f":{grpc_tls_service.pod_port}",
                 cert_file=Path(workload_tls.CERT_FILE),
                 key_file=Path(workload_tls.KEY_FILE),
                 client_ca_file=Path(workload_tls.TRUST_BUNDLE_FILE),
-            ).config(),
+            ),
             workload_issuer=WORKLOAD_ISSUER.name,
             # policy_controller_rbac.py grants the issuer the same namespaces.
             workload_namespaces=sorted(workload_namespaces),
@@ -148,7 +148,7 @@ class PolicyController(Construct):
             environment_service=config_pb2.EnvironmentServicePeer(
                 target=environment_service.environments_service(namespace).authority,
                 request_timeout_s=_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI).config(),
+                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
             ),
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,

@@ -1,24 +1,9 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
-load("//devinfra/python:defs.bzl", "py_library")
 load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
-
-py_library(
-    name = "listener",
-    srcs = ["listener.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-    deps = [
-        "//agentplane/identity/auth:listener_pb2",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pydantic",
-    ],
-)
 
 go_library(
     name = "auth",
@@ -68,6 +53,7 @@ go_test(
     embed = [":auth"],
     tags = ["requires_docker"],
     deps = [
+        ":listener_go_proto",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
         "//agentplane/identity/credentials/api/v1alpha1",
@@ -90,21 +76,6 @@ go_test(
         "@org_golang_google_grpc//status",
         "@org_golang_google_protobuf//encoding/protowire",
         "@org_golang_google_protobuf//proto",
-    ],
-)
-
-py_library(
-    name = "delegation",
-    srcs = ["delegation.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-    deps = [
-        "//agentplane/identity/auth:delegation_pb2",
-        "//agentplane/net/peertls:config",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pydantic",
     ],
 )
 

@@ -6,7 +6,8 @@ import pytest_bazel
 
 from agentplane.egress.config_pb2 import FeatureGates, Postgres, Settings
 from agentplane.identity.auth import listener_pb2
-from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
 
 
 def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
@@ -23,18 +24,16 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         read_header_timeout_seconds=30,
         ca_cert="/ca.crt",
         ca_key="/ca.key",
-        policy_service=PolicyServicePeer.model_validate(
-            {
-                "target": "policy-controller.test:8443",
-                "tls": {
-                    "ca_file": "/svid/ca.crt",
-                    "server_uri": POLICY_CONTROLLER_URI,
-                    "cert_file": "/svid/tls.crt",
-                    "key_file": "/svid/tls.key",
-                    "client_uri": client_uri,
-                },
-            }
-        ).config(),
+        policy_service=config_pb2.PolicyServicePeer(
+            target="policy-controller.test:8443",
+            tls=config_pb2.ClientTLS(
+                ca_file="/svid/ca.crt",
+                server_uri=POLICY_CONTROLLER_URI,
+                cert_file="/svid/tls.crt",
+                key_file="/svid/tls.key",
+                client_uri=client_uri,
+            ),
+        ),
     )
 
 

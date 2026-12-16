@@ -202,6 +202,7 @@ py_library(
         "//agentplane/env:config_pb2",
         "//agentplane/history_service/testing:fixtures",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",

@@ -22,7 +22,8 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -33,7 +34,6 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    PolicyServicePeer,
 )
 from agentplane.session_dispatcher import config_pb2
 from agentplane.subjects import ServiceAccountRef
@@ -217,15 +217,15 @@ class RunnerGateway(Construct):
         central_sampler_target = (
             config_pb2.CentralSampler(
                 target=central_sampler.service(namespace).authority,
-                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
+                tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             )
             if env.central_sampler is not None
             else None
         )
         dispatcher_service_delegation = None
         if delegation_actor is not None:
-            dispatcher_service_delegation = ServiceDelegation(
-                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+            dispatcher_service_delegation = delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
                 methods=(
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
@@ -244,7 +244,7 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListDispatches",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
                 ),
-            ).config()
+            )
         sessions_settings = config_pb2.Settings(
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64)
             if env.subscription_rollout != "legacy"
@@ -256,12 +256,12 @@ class RunnerGateway(Construct):
             identity_claims="enabled",
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
-            ).config(),
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
-            gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
+            ),
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
+            gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
             dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
@@ -276,7 +276,7 @@ class RunnerGateway(Construct):
             central_sampler=central_sampler_target,
             handoff_history=config_pb2.HandoffHistory(
                 target=handoff_history_target,
-                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI).config(),
+                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI),
             )
             if handoff_history_target
             else None,

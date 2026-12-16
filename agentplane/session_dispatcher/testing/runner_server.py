@@ -11,7 +11,8 @@ import grpc
 from cryptography import x509
 
 from agentplane.env.runtime.control import environment_runtime_pb2
-from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI, TLS
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI
 from agentplane.proto import environment_runtime_state_pb2
 
 # gazelle:include_dep @pypi//protobuf
@@ -66,7 +67,7 @@ class _WatchStateInterceptor(grpc.aio.ServerInterceptor):
 
 @asynccontextmanager
 async def runner_server(
-    listen_address: str, tls: TLS, add_services: Callable[[grpc.aio.Server], None], *, boot_id: str
+    listen_address: str, tls: config_pb2.TLS, add_services: Callable[[grpc.aio.Server], None], *, boot_id: str
 ) -> AsyncIterator[grpc.aio.Server]:
     """Serve the scripted Runner RPCs on `listen_address` until the context exits.
 
@@ -74,7 +75,7 @@ async def runner_server(
     `add_services` registers the scripted Runner methods; WatchState is supplied by this fixture
     with the same `boot_id` that the scripted Runtime returns in GetStatus.
     """
-    if tls.ca_file is None or tls.key_file is None or tls.cert_file is None:
+    if not all(tls.HasField(field) for field in ("ca_file", "key_file", "cert_file")):
         raise ValueError("scripted Runner requires file-backed TLS credentials")
     root_certificates, private_key, certificate_chain = await asyncio.gather(
         asyncio.to_thread(Path(tls.ca_file).read_bytes),

@@ -12,7 +12,8 @@ from constructs import Construct
 from pydantic import AnyHttpUrl
 
 from agentplane.llm_ingress import config_pb2
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import central_sampler, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.codex_models import codex_catalog
@@ -132,10 +133,10 @@ class LlmIngress(Construct):
         )
         static_settings = config_pb2.Settings(
             allowed_service_account_namespaces=[env.namespace],
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
-            ).config(),
+            ),
             central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
             central_sampler_identity_callers=env.central_sampler is not None,
             log_llm_requests=env.llm_ingress.log_llm_requests,
@@ -143,7 +144,7 @@ class LlmIngress(Construct):
             attribution=env.llm_ingress.attribution,
             codex_model_catalog_file=None if catalog_map is None else str(_CODEX_CATALOG_PATH),
             litellm_url=str(AnyHttpUrl(litellm_url)),
-            rpc=serving_tls.spiffe_listener(self.service.pod_port).config(),
+            rpc=serving_tls.spiffe_listener(self.service.pod_port),
         )
         settings = SettingsFile(
             self,
