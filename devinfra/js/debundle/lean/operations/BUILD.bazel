@@ -4210,7 +4210,7 @@ lean_library(
     deps = [
         ":operations_callable_source",
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
