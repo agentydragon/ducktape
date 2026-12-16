@@ -144,6 +144,7 @@ func TestMonitorRejectsUnscopedCommands(t *testing.T) {
 		{"publish", "--pod=http-body-prune-abcde", "--primary=postgres-1"},
 		{"publish", "--context=test", "--pod=central-sampler-abcde", "--primary=postgres-1"},
 		{"sample", "--context=test", "--primary=other"},
+		{"sample", "--context=test", "--primary=postgres-1", "--disk-max-age=0"},
 		{"sample", "--context=test", "--primary=postgres-1", "--pod=http-body-prune-abcde"},
 	} {
 		if err := run(t.Context(), args); err == nil {
@@ -169,9 +170,11 @@ func TestRenderBulk(t *testing.T) {
 		{"history", []string{"--history-image=" + history}, []string{"history"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			age := "--disk-max-age=1m15s"
 			deadline, rate, floor := 172800, "--bytes-per-second=1048576", "--min-archive-free-bytes=94489280512"
 			if tc.apply {
-				tc.args = append(tc.args, "--apply", "--deadline-seconds=1234", "--bytes-per-second=777", "--backup-reserve-gib=64")
+				age = "--disk-max-age=1m30s"
+				tc.args = append(tc.args, "--disk-max-age=90s", "--apply", "--deadline-seconds=1234", "--bytes-per-second=777", "--backup-reserve-gib=64")
 				deadline, rate, floor = 1234, "--bytes-per-second=777", "--min-archive-free-bytes=77309411328"
 			}
 			var out bytes.Buffer
@@ -197,7 +200,7 @@ func TestRenderBulk(t *testing.T) {
 			if control.Name != "control" || control.RestartPolicy != "Always" || len(control.Env) != 0 ||
 				len(control.VolumeMounts) != 1 || control.VolumeMounts[0].Name != "control" ||
 				monitor.Name != "monitor" || monitor.RestartPolicy != "Always" || monitor.Image != registry+owner+tag ||
-				!slices.Equal(monitor.Args, []string{"monitor-http-body-prune"}) ||
+				!slices.Equal(monitor.Args, []string{"monitor-http-body-prune", age}) ||
 				len(monitor.Env) != 1 || monitor.Env[0].Name != "HTTP_BODY_MONITOR_DATABASE_URL" ||
 				monitor.Env[0].ValueFrom.Secret.Name != "postgres-http-body-monitor" || monitor.Env[0].ValueFrom.Secret.Key != "uri" ||
 				len(monitor.VolumeMounts) != 1 || monitor.VolumeMounts[0].Name != "health" || monitor.VolumeMounts[0].ReadOnly {
@@ -247,6 +250,8 @@ func TestRenderBulkInvalid(t *testing.T) {
 		{valid, "--history-image="},
 		{"--sampler-image=", "--history-image=" + registry + "history-service" + tag},
 		{"--history-image=" + registry + "central-sampler" + tag},
+		{valid, "--disk-max-age=0"},
+		{valid, "--disk-max-age=-1s"},
 		{valid, "--backup-reserve-gib=0"},
 		{valid, "--backup-reserve-gib=8589934584"},
 		{valid, "--deadline-seconds=0"},

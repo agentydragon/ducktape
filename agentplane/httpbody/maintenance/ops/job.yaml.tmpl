@@ -84,7 +84,7 @@ spec:
         - name: monitor
           restartPolicy: Always
           image: {{$owner.Image}}
-          args: ["monitor-http-body-prune"]
+          args: ["monitor-http-body-prune", "--disk-max-age={{.DiskMaxAge}}"]
           env:
             - name: HTTP_BODY_MONITOR_DATABASE_URL
               valueFrom:

@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"syscall"
 	"text/template"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
@@ -39,7 +40,8 @@ func (p phase) validateImage() error {
 }
 
 type job struct {
-	Deadline int64
+	Deadline   int64
+	DiskMaxAge time.Duration
 	// With two phases the first runs to completion as an init container.
 	First *phase
 	Main  phase
@@ -71,6 +73,7 @@ func renderBulk(out io.Writer, args []string) error {
 	apply := flags.Bool("apply", false, "prune eligible bodies, default is dry-run")
 	deadline := flags.Int64("deadline-seconds", 48*60*60, "total Job deadline including pauses")
 	rate := flags.Int64("bytes-per-second", 1<<20, "source bytes per second")
+	diskMaxAge := maintenance.DiskMaxAgeFlag(flags)
 	reserve := flags.Int64("backup-reserve-gib", 80, "headroom for backups and live traffic above the 8 GiB archive floor")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -83,6 +86,9 @@ func renderBulk(out io.Writer, args []string) error {
 			emptyImage = true
 		}
 	})
+	if *diskMaxAge <= 0 {
+		return errors.New("--disk-max-age must be positive")
+	}
 	if flags.NArg() != 0 || emptyImage || (*sampler == "" && *history == "") || *deadline <= 0 || *rate <= 0 ||
 		*reserve <= 0 || *reserve > (math.MaxInt64>>30)-8 {
 		return errors.New("provide deployed image(s) and positive deadline, rate and backup reserve")
@@ -90,7 +96,7 @@ func renderBulk(out io.Writer, args []string) error {
 	if (legacySession != "") != (legacyWriter != "" && *sampler != "") {
 		return errors.New("--legacy-sampler-session is required exactly when combining --legacy-sampler-writer and --sampler-image")
 	}
-	j := job{Deadline: *deadline}
+	j := job{Deadline: *deadline, DiskMaxAge: *diskMaxAge}
 	for _, p := range []phase{
 		{Name: "sampler", Service: "central-sampler", Image: *sampler, Sampler: true},
 		{Name: "history", Service: "history-service", Image: *history},

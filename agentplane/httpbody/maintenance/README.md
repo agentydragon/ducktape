@@ -66,8 +66,11 @@ cluster-wide statistics. Connections use read-only transactions. The monitor pub
 memory-backed volume mounted read-only by both cleanup phases.
 
 - Both phases pause between batches on unsafe, incomplete or stale measurements. The monitor
-  withdraws the file on probe failure and retries automatically. Disk scrapes must be at most
-  60 seconds old at the start of a round. Each phase rejects rounds older than 30 seconds.
+  withdraws the file on probe failure and retries automatically. Set `--disk-max-age=75s` on `render-bulk`
+  to allow the default one-minute scrape interval plus 15 seconds for ingestion jitter.
+  The monitor checks the oldest disk reading at the start of each round. Each phase still
+  rejects rounds older than 30 seconds, so a disk reading can be up to 105 seconds old
+  by default. Use images that support the new monitor flag when rendering a new Job.
   Inspect `monitor` logs for measurement failures and phase logs for the reason for a pause.
 - The default `--backup-reserve-gib=80` adds 80 GiB to the 8 GiB archive floor on **each**
   archive volume and backing pool. Size it for the next compressed base backup and live writes.
@@ -190,8 +193,9 @@ Keep one publisher running. It samples every five seconds and atomically replace
 a memory-backed volume mounted read-only by `prune`. Each round starts a 30-second clock
 before querying Mimir and PostgreSQL. Staging scrapes disk capacity once a minute. The publisher
 checks the oldest source timestamp across both database PVCs, both SSD pools, all three archive
-disks and their HDD pools. If it is over 60 seconds old at the start of the round, the publisher
-sends a pause until fresh readings arrive. This bounds disk age at 90 seconds even on disconnect.
+disks and their HDD pools. The `sample` and `publish` commands accept the same positive
+`--disk-max-age` duration as `render-bulk` (default 75 seconds). Older readings produce a pause
+until fresh readings arrive. The independent 30-second round expiry also applies on disconnect.
 A missing series, a failed query, a primary restart or loss of the primary role stops publication.
 The publisher tries to remove the file on error or interruption. The Job checks expiry independently.
 
