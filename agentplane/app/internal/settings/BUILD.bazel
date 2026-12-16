@@ -8,6 +8,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/settings",
     deps = [
         "//agentplane/app:config_go_proto",
+        "//agentplane/app:public_config_go_proto",
         "//agentplane/app/internal/auth",
         "//agentplane/protosettings",
         "//agentplane/sandboxes/runtimeconfig",

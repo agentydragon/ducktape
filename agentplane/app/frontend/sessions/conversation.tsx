@@ -16,8 +16,8 @@ import {
   Text,
   UnstyledButton,
 } from "@mantine/core";
-import type { LangfuseSearchSettings, TraceSearchSettings } from "../../app_service_pb";
 import type { ModelOption } from "../../../sandboxes/runtimeconfig/catalog_pb";
+import type { LangfuseSearch, TraceSearch } from "../../public_config_pb";
 import { setSessionAdmission, type ThreadView } from "./client";
 import { Operation } from "../../../proto/command_pb";
 import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
@@ -228,8 +228,8 @@ interface ThreadConversationProps {
   composerPlaceholder: string;
   onResumeSandbox: () => void;
   onOpenDeliveryHistory: () => void;
-  traceSearch: TraceSearchSettings | null;
-  langfuseSearch: LangfuseSearchSettings | null;
+  traceSearch: TraceSearch | null;
+  langfuseSearch: LangfuseSearch | null;
   sandbox?: EnvironmentDescriptor;
   delivery: ThreadDeliveryState;
 }

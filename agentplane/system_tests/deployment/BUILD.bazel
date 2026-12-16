@@ -27,7 +27,7 @@ py_library(
     name = "launch_preset",
     srcs = ["launch_preset.py"],
     deps = [
-        "//agentplane/app:config_pb2",
+        "//agentplane/app:public_config_pb2",
         "//agentplane/env/runtime:harness",
         "@pypi//protobuf",
     ],
@@ -271,6 +271,7 @@ py_library(
         "//agentplane:subjects",
         "//agentplane/action_service:config_pb2",
         "//agentplane/app:config_pb2",
+        "//agentplane/app:public_config_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:settings",

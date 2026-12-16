@@ -5,7 +5,7 @@ import {
   CreateVolumeRequestSchema,
   type Volume,
 } from "../../../environments/v1/environment_service_pb";
-import { create as createProto } from "@bufbuild/protobuf";
+import { create as createProto, isFieldSet } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import {
   ActionIcon,
@@ -31,7 +31,8 @@ import { useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { getSandboxForm, listSandboxPresets } from "../app_config/client";
-import type { NewSandboxDefaults, SandboxPreset } from "../../app_service_pb";
+import type { SandboxPreset } from "../../app_service_pb";
+import { NewSandboxDefaultsSchema, type NewSandboxDefaults } from "../../public_config_pb";
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
@@ -74,8 +75,9 @@ type DefaultFields = Pick<NewSandboxForm, "wake_on_send" | "idle_suspend_after_s
 function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
   return {
     wake_on_send: defaults.wakeOnSend,
-    idle_suspend_after_seconds:
-      defaults.idleSuspendAfterSeconds === undefined ? null : Number(defaults.idleSuspendAfterSeconds),
+    idle_suspend_after_seconds: isFieldSet(defaults, NewSandboxDefaultsSchema.field.idleSuspendAfterSeconds)
+      ? defaults.idleSuspendAfterSeconds
+      : null,
   };
 }
 // The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.

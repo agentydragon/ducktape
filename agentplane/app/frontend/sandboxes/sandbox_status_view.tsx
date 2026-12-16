@@ -10,7 +10,7 @@ import {
   EnvironmentPhase,
 } from "../../../environments/v1/environment_service_pb";
 
-import type { HeadlampSettings } from "../../app_service_pb";
+import type { Headlamp } from "../../public_config_pb";
 import { displayableError } from "../transport/client";
 import { HeadlampLink } from "./headlamp_link";
 import { headlampUrls } from "./headlamp_links";
@@ -249,7 +249,7 @@ function SandboxDetails({
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
-  headlamp: HeadlampSettings | null;
+  headlamp: Headlamp | null;
   onError: (message: string | null) => void;
 }): JSX.Element {
   const pod = sandbox.kubernetesDiagnostics?.pod;
@@ -624,7 +624,7 @@ export function StatusView({
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
-  headlamp: HeadlampSettings | null;
+  headlamp: Headlamp | null;
   active: boolean;
   onError: (message: string | null) => void;
 }): JSX.Element {

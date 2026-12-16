@@ -188,7 +188,8 @@ import {
 import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/fixture";
 
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
-import { HeadlampSettingsSchema, ThreadMetadataSchema } from "../../app_service_pb";
+import { ThreadMetadataSchema } from "../../app_service_pb";
+import { HeadlampSchema } from "../../public_config_pb";
 import { WatchSubscriptionsResponseSchema } from "../../../notification_service/api/notifications/notifications_pb";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
@@ -3220,7 +3221,7 @@ const visualHarness = {
       <div style={{ width, marginInline: "auto" }}>
         <StatusView
           sandbox={sandbox}
-          headlamp={create(HeadlampSettingsSchema, {
+          headlamp={create(HeadlampSchema, {
             baseUrl: "https://headlamp.test.invalid",
             clusterName: "test-cluster",
           })}

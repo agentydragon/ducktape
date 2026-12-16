@@ -9,7 +9,7 @@ from google.protobuf import struct_pb2
 from more_itertools import one
 from pydantic import AnyHttpUrl
 
-from agentplane.app import config_pb2
+from agentplane.app import config_pb2, public_config_pb2
 from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -156,8 +156,8 @@ def thread_preset(
     reasoning_effort: str | None = None,
     instructions: str = "",
     setup_script: str = "",
-) -> config_pb2.ThreadPreset:
-    return config_pb2.ThreadPreset(
+) -> public_config_pb2.ThreadPreset:
+    return public_config_pb2.ThreadPreset(
         title=title,
         harness=harness,
         model=model,
@@ -176,8 +176,8 @@ def sandbox_preset(
     thread_preset: str,
     policy_sets: list[str] | None = None,
     bootstrap: str = "",
-) -> config_pb2.SandboxPreset:
-    return config_pb2.SandboxPreset(
+) -> public_config_pb2.SandboxPreset:
+    return public_config_pb2.SandboxPreset(
         name=name,
         title=title,
         template=template,
@@ -187,7 +187,7 @@ def sandbox_preset(
     )
 
 
-def sandbox_preset_named(settings: config_pb2.Settings, name: str) -> config_pb2.SandboxPreset:
+def sandbox_preset_named(settings: config_pb2.Settings, name: str) -> public_config_pb2.SandboxPreset:
     return one(preset for preset in settings.sandbox_preset_list if preset.name == name)
 
 
@@ -205,8 +205,8 @@ def oidc(*, issuer: str, public_base_url: str, static_ed25519_keys: list[str] | 
 
 def langfuse_search(
     *, base_url: HttpEndpointUrl, project_id: str, identity_key: str, identity_uid_key: str
-) -> config_pb2.LangfuseSearch:
-    return config_pb2.LangfuseSearch(
+) -> public_config_pb2.LangfuseSearch:
+    return public_config_pb2.LangfuseSearch(
         base_url=str(base_url),
         project_id=project_id,
         session_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
@@ -227,7 +227,7 @@ def settings(
     app_origin: str,
     oidc_issuer: str,
     electric_url: HttpEndpointUrl,
-    frontend_config: config_pb2.FrontendConfig,
+    frontend_config: public_config_pb2.FrontendConfig,
 ) -> config_pb2.Settings:
     configured = config_pb2.Settings(
         models=runtime_catalog.models,
@@ -267,7 +267,7 @@ def settings(
                 ),
             )
         ],
-        new_sandbox_defaults=config_pb2.NewSandboxDefaults(wake_on_send=False),
+        new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
         # Asked for each sandbox's recent decisions; the page shows the rules alone when it does not answer.
         egress_admin_url=str(AnyHttpUrl(egress.admin(namespace).url)),
         connection_service_url=str(connection_service_url),
@@ -299,7 +299,9 @@ def settings(
 
 
 def orchestration_presets(
-    *, sandbox_presets: Iterable[config_pb2.SandboxPreset], thread_presets: Mapping[str, config_pb2.ThreadPreset]
+    *,
+    sandbox_presets: Iterable[public_config_pb2.SandboxPreset],
+    thread_presets: Mapping[str, public_config_pb2.ThreadPreset],
 ) -> struct_pb2.Struct:
     """The app's presets as the orchestration_v1 executor's launch presets (orchestration_v1/presets.go)."""
     presets = struct_pb2.Struct()

@@ -13,6 +13,7 @@ import (
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
@@ -37,31 +38,31 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 				Model: proto.String("model-a"), DisplayName: proto.String("Model A"), ReasoningEfforts: []string{"low", "high"},
 				DefaultReasoningEffort: proto.String("high"),
 			}}},
-			FrontendConfig: &appconfig.FrontendConfig{
-				TraceSearch: &appconfig.TraceSearch{
+			FrontendConfig: &publicconfig.FrontendConfig{
+				TraceSearch: &publicconfig.TraceSearch{
 					GrafanaBaseUrl: proto.String("https://grafana.example.test/"), TempoDatasourceUid: proto.String("fixture-tempo"),
 					DeploymentEnvironment: proto.String("fixture"),
 				},
-				LangfuseSearch: &appconfig.LangfuseSearch{
+				LangfuseSearch: &publicconfig.LangfuseSearch{
 					BaseUrl: proto.String("https://langfuse.example.test/"), ProjectId: proto.String("fixture-project"),
 					SessionMetadataKey: proto.String("session"), SandboxIdentityMetadataKey: proto.String("identity"),
 					SandboxIdentityUidMetadataKey: proto.String("identity_uid"),
 				},
-				Headlamp: &appconfig.Headlamp{BaseUrl: proto.String("https://headlamp.example.test/"), ClusterName: proto.String("fixture")},
+				Headlamp: &publicconfig.Headlamp{BaseUrl: proto.String("https://headlamp.example.test/"), ClusterName: proto.String("fixture")},
 			},
-			ThreadPresets: map[string]*appconfig.ThreadPreset{
+			ThreadPresets: map[string]*publicconfig.ThreadPreset{
 				"default": {
 					Harness: proto.String("HARNESS_CODEX"), Model: proto.String("model-a"), Cwd: proto.String("/workspace"),
 					Instructions: proto.String(""), SetupScript: proto.String(""),
 				},
 			},
-			SandboxPresetList: []*appconfig.SandboxPreset{
+			SandboxPresetList: []*publicconfig.SandboxPreset{
 				{
 					Name: proto.String("work"), Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
 					ThreadPreset: proto.String("default"),
 				},
 			},
-			NewSandboxDefaults: &appconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfterSeconds: proto.Int32(900)},
+			NewSandboxDefaults: &publicconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfterSeconds: proto.Int32(900)},
 		},
 	}
 	server := newHTTPServer(authentication)
@@ -102,7 +103,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 		},
 		{
 			path: "/upstream/app-config/v1/sandbox-form",
-			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfterSeconds":"900"}}`,
+			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfterSeconds":900}}`,
 		},
 	} {
 		request := httptest.NewRequest(http.MethodGet, test.path, nil)

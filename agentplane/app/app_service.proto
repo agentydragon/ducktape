@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package agentplane.app;
 
+import "agentplane/app/public_config.proto";
 import "agentplane/proto/journal_stats.proto";
 import "agentplane/proto/session.proto";
 import "agentplane/sandboxes/runtimeconfig/catalog.proto";
@@ -162,48 +163,14 @@ enum SystemComponentState {
 message GetFrontendConfigRequest {}
 
 message GetFrontendConfigResponse {
-  FrontendConfig frontend_config = 1;
+  agentplane.app.config.FrontendConfig frontend_config = 1;
 }
 
-message FrontendConfig {
-  TraceSearchSettings trace_search = 1;
-  LangfuseSearchSettings langfuse_search = 2;
-  HeadlampSettings headlamp = 3;
-}
-
-message TraceSearchSettings {
-  string grafana_base_url = 1;
-  string tempo_datasource_uid = 2;
-  string deployment_environment = 3;
-}
-
-message HeadlampSettings {
-  string base_url = 1;
-  // Headlamp's name for the cluster, the `/c/<name>` path segment.
-  string cluster_name = 2;
-}
-
-message LangfuseSearchSettings {
-  string base_url = 1;
-  string project_id = 2;
-  string session_metadata_key = 3;
-  reserved 4, 5;
-  reserved "sandbox_namespace_metadata_key", "sandbox_service_account_metadata_key";
-  // Langfuse metadata keys populated from the Sandbox's authenticated bound Identity. Both may be
-  // empty while an older App image's settings are being read; Sandbox links stay hidden then.
-  string sandbox_identity_metadata_key = 6;
-  string sandbox_identity_uid_metadata_key = 7;
-}
 message GetSandboxFormRequest {}
 
 message GetSandboxFormResponse {
   repeated string policy_sets = 1;
-  NewSandboxDefaults new_sandbox_defaults = 2;
-}
-
-message NewSandboxDefaults {
-  bool wake_on_send = 1;
-  optional int64 idle_suspend_after_seconds = 2;
+  agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
 }
 
 message SandboxPreset {

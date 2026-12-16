@@ -195,8 +195,8 @@ async def test_policy_mutations_require_the_generated_operator_facade(
 async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.AsyncClient) -> None:
     frontend = await http.get("/upstream/app-config/v1/frontend-config")
     assert frontend.status_code == 200, frontend.text
-    # The generated gateway encodes unset message fields as ProtoJSON null; the frontend adapter maps both to null.
-    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None, "headlamp": None}}
+    # The generated gateway encodes an unset message field as ProtoJSON null.
+    assert frontend.json() == {"frontendConfig": None}
 
     models = await http.get("/upstream/app-config/v1/models")
     assert models.status_code == 200, models.text

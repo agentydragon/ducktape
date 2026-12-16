@@ -7,18 +7,20 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 import { clone, create, toJson, type MessageInitShape } from "@bufbuild/protobuf";
 import {
-  FrontendConfigSchema,
   HarnessModelOffersSchema,
   GetFrontendConfigResponseSchema,
   SandboxPresetSchema,
   ThreadMetadataSchema,
-  HeadlampSettingsSchema,
-  TraceSearchSettingsSchema,
-  type HeadlampSettings,
-  type LangfuseSearchSettings,
   type SessionDefaultsSchema,
-  type TraceSearchSettings,
 } from "../../app_service_pb";
+import {
+  FrontendConfigSchema,
+  HeadlampSchema,
+  TraceSearchSchema,
+  type Headlamp,
+  type LangfuseSearch,
+  type TraceSearch,
+} from "../../public_config_pb";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
 import {
   EgressBindingDiagnosticsSchema,
@@ -179,18 +181,18 @@ let centralSamplerEnabled = false;
 let presetDefaults: SessionDefaultsInit = { ...DEFAULT_PRESET_DEFAULTS };
 let modelCatalogResponse: Promise<Response> | null = null;
 let availablePolicySets: string[] = [];
-const TRACE_SEARCH_SETTINGS: TraceSearchSettings = create(TraceSearchSettingsSchema, {
+const TRACE_SEARCH_SETTINGS: TraceSearch = create(TraceSearchSchema, {
   grafanaBaseUrl: "https://grafana.test.invalid",
   tempoDatasourceUid: "tempo-test",
   deploymentEnvironment: "agentplane-test",
 });
-let traceSearchSettings: TraceSearchSettings | null = TRACE_SEARCH_SETTINGS;
-let langfuseSearchSettings: LangfuseSearchSettings | null = LANGFUSE_SEARCH_SETTINGS;
-const HEADLAMP_SETTINGS: HeadlampSettings = create(HeadlampSettingsSchema, {
+let traceSearchSettings: TraceSearch | null = TRACE_SEARCH_SETTINGS;
+let langfuseSearchSettings: LangfuseSearch | null = LANGFUSE_SEARCH_SETTINGS;
+const HEADLAMP_SETTINGS: Headlamp = create(HeadlampSchema, {
   baseUrl: "https://headlamp.test.invalid",
   clusterName: "test-cluster",
 });
-let headlampSettings: HeadlampSettings | null = HEADLAMP_SETTINGS;
+let headlampSettings: Headlamp | null = HEADLAMP_SETTINGS;
 afterEach(async () => {
   await cleanupMounted();
   vi.useRealTimers();

@@ -31,7 +31,7 @@ ts_library(
     name = "trace_search",
     srcs = ["trace_search.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = ["//agentplane/app:app_service_pb"],
+    deps = ["//agentplane/app:public_config_pb"],
 )
 
 agentplane_vitest_test(
@@ -40,7 +40,7 @@ agentplane_vitest_test(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/observability:trace_search",
     ],
 )
@@ -49,7 +49,7 @@ ts_library(
     name = "langfuse_search",
     srcs = ["langfuse_search.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
-    deps = ["//agentplane/app:app_service_pb"],
+    deps = ["//agentplane/app:public_config_pb"],
 )
 
 agentplane_vitest_test(
@@ -57,7 +57,7 @@ agentplane_vitest_test(
     srcs = ["langfuse_search.test.ts"],
     deps = [
         "//:node_modules/vitest",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/observability:langfuse_search",
         "//agentplane/app/frontend/observability:langfuse_search_fixture",
     ],
@@ -70,7 +70,7 @@ ts_library(
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
         "//:node_modules/@bufbuild/protobuf",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
     ],
 )
 

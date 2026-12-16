@@ -1,4 +1,4 @@
-import type { HeadlampSettings } from "../../app_service_pb";
+import type { Headlamp } from "../../public_config_pb";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { launcherVmi } from "./sandbox_status";
 
@@ -16,7 +16,7 @@ export type HeadlampUrls = {
  * Where Headlamp shows the Sandbox's Pod (the KubeVirt launcher Pod for a VM), its Node, and for a VM the
  * VirtualMachine and its instance. Null while no Pod exists.
  */
-export function headlampUrls(settings: HeadlampSettings, sandbox: EnvironmentDescriptor): HeadlampUrls | null {
+export function headlampUrls(settings: Headlamp, sandbox: EnvironmentDescriptor): HeadlampUrls | null {
   const pod = sandbox.kubernetesDiagnostics?.pod;
   if (!pod) return null;
   const cluster = (...path: string[]): string => {
@@ -36,7 +36,7 @@ export function headlampUrls(settings: HeadlampSettings, sandbox: EnvironmentDes
 }
 
 /** The menu's links to those objects. */
-export function headlampLinks(settings: HeadlampSettings, sandbox: EnvironmentDescriptor): HeadlampLink[] {
+export function headlampLinks(settings: Headlamp, sandbox: EnvironmentDescriptor): HeadlampLink[] {
   const urls = headlampUrls(settings, sandbox);
   if (!urls) return [];
   const vm = urls.virtualMachine !== null;

@@ -6,12 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import {
-  GetSandboxFormResponseSchema,
-  NewSandboxDefaultsSchema,
-  SandboxPresetSchema,
-  type NewSandboxDefaults,
-} from "../../app_service_pb";
+import { GetSandboxFormResponseSchema, SandboxPresetSchema } from "../../app_service_pb";
+import { NewSandboxDefaultsSchema, type NewSandboxDefaults } from "../../public_config_pb";
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
@@ -328,7 +324,7 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
 
 it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
   const { container } = await render(
-    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfterSeconds: 900n })
+    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfterSeconds: 900 })
   );
   const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");

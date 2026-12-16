@@ -18,6 +18,7 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/transport:app_service_client",
         "//agentplane/proto:session_pb",
     ],
@@ -40,7 +41,7 @@ ts_library(
     deps = [
         "//:node_modules/@types/react",
         "//:node_modules/react",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/app_config:client",
     ],
 )

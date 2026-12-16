@@ -15,7 +15,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -63,13 +62,8 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
 	}
-	configured := h.config.Settings.GetNewSandboxDefaults()
-	defaults := &apppb.NewSandboxDefaults{WakeOnSend: configured.GetWakeOnSend()}
-	if configured.IdleSuspendAfterSeconds != nil {
-		defaults.IdleSuspendAfterSeconds = proto.Int64(int64(configured.GetIdleSuspendAfterSeconds()))
-	}
 	return &apppb.GetSandboxFormResponse{
-		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,
+		PolicySets: sets.GetNames(), NewSandboxDefaults: h.config.Settings.GetNewSandboxDefaults(),
 	}, nil
 }
 
@@ -116,24 +110,5 @@ func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (
 }
 
 func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontendConfigRequest) (*apppb.GetFrontendConfigResponse, error) {
-	configured := h.config.Settings.GetFrontendConfig()
-	config := &apppb.FrontendConfig{}
-	if settings := configured.GetTraceSearch(); settings != nil {
-		config.TraceSearch = &apppb.TraceSearchSettings{
-			GrafanaBaseUrl: settings.GetGrafanaBaseUrl(), TempoDatasourceUid: settings.GetTempoDatasourceUid(),
-			DeploymentEnvironment: settings.GetDeploymentEnvironment(),
-		}
-	}
-	if settings := configured.GetLangfuseSearch(); settings != nil {
-		config.LangfuseSearch = &apppb.LangfuseSearchSettings{
-			BaseUrl: settings.GetBaseUrl(), ProjectId: settings.GetProjectId(),
-			SessionMetadataKey:            settings.GetSessionMetadataKey(),
-			SandboxIdentityMetadataKey:    settings.GetSandboxIdentityMetadataKey(),
-			SandboxIdentityUidMetadataKey: settings.GetSandboxIdentityUidMetadataKey(),
-		}
-	}
-	if settings := configured.GetHeadlamp(); settings != nil {
-		config.Headlamp = &apppb.HeadlampSettings{BaseUrl: settings.GetBaseUrl(), ClusterName: settings.GetClusterName()}
-	}
-	return &apppb.GetFrontendConfigResponse{FrontendConfig: config}, nil
+	return &apppb.GetFrontendConfigResponse{FrontendConfig: h.config.Settings.GetFrontendConfig()}, nil
 }

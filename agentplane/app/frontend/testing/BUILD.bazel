@@ -151,6 +151,7 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions/testing:proto_fixtures",
         "//agentplane/app/frontend/actions/testing:visual_fixtures",

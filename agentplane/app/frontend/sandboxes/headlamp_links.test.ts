@@ -1,12 +1,12 @@
 import { create } from "@bufbuild/protobuf";
 import { expect, it } from "vitest";
 
-import { HeadlampSettingsSchema } from "../../app_service_pb";
+import { HeadlampSchema } from "../../public_config_pb";
 import { EnvironmentPodSchema } from "../../../environments/v1/environment_service_pb";
 import { changedSandbox, readySandbox, suspendedSandbox } from "../testing/sandbox";
 import { headlampLinks } from "./headlamp_links";
 
-const settings = create(HeadlampSettingsSchema, {
+const settings = create(HeadlampSchema, {
   baseUrl: "https://headlamp.test.invalid/ui",
   clusterName: "test cluster",
 });
