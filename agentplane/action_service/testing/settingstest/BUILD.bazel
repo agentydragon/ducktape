@@ -11,6 +11,5 @@ go_library(
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls:config_go_proto",
         "//agentplane/protosettings",
-        "@build_buf_go_protoyaml//:protoyaml",
     ],
 )

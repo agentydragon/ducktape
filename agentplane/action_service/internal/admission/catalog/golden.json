@@ -1789,21 +1789,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "null"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2299,26 +2285,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "description": "test pod executor",
-      "kind": "pod",
-      "max_output_bytes": 200000,
-      "max_timeout_seconds": 1800,
-      "namespace": "test-namespace",
-      "templates": {
-       "test-template": "null"
-      }
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "description": "test group description",

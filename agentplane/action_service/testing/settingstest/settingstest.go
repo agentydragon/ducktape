@@ -3,9 +3,10 @@
 package settingstest
 
 import (
+	"errors"
+	"os"
 	"strings"
 
-	"buf.build/go/protoyaml"
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
@@ -21,7 +22,18 @@ const PolicyNamespace = "test-agentplane"
 func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionProfile) (*actionconfig.Settings, error) {
 	settings := &actionconfig.Settings{}
 	indented := "action_groups:\n  " + strings.ReplaceAll(strings.TrimSpace(document), "\n", "\n  ") + "\n"
-	if err := (protoyaml.UnmarshalOptions{DiscardUnknown: true}).Unmarshal([]byte(indented), settings); err != nil {
+	file, err := os.CreateTemp("", "settingstest-*.yaml")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.WriteString(indented); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	if err := protosettings.Decode(file.Name(), settings); err != nil {
 		return nil, err
 	}
 	settings.ExecutionProfiles = profiles
