@@ -7,10 +7,31 @@ package agentplane.egress;
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/egress/egressconfig";
 
 message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.github_author_timeout_once"
+    message: "set github_author_timeout or github_author_timeout_seconds, not both"
+    expression: "!(has(this.github_author_timeout) && has(this.github_author_timeout_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.idle_timeout_required"
+    message: "set exactly one of idle_timeout and idle_timeout_seconds"
+    expression: "has(this.idle_timeout) != has(this.idle_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.read_header_timeout_required"
+    message: "set exactly one of read_header_timeout and read_header_timeout_seconds"
+    expression: "has(this.read_header_timeout) != has(this.read_header_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.decision_retention_once"
+    message: "set decision_retention or decision_retention_days, not both"
+    expression: "!(has(this.decision_retention) && has(this.decision_retention_days))"
+  };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the egress proxy's"
@@ -47,7 +68,12 @@ message Settings {
   repeated string tls_passthrough_targets = 4;
   FeatureGates feature_gates = 5;
   Postgres postgres = 6;
-  int32 github_author_timeout_seconds = 7 [(buf.validate.field).int32.gt = 0];
+  // Deprecated: use github_author_timeout. CLEANUP(added 2026-12-16): remove after producers write github_author_timeout (contract PRs).
+  int32 github_author_timeout_seconds = 7 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration github_author_timeout = 26 [(buf.validate.field).duration.gt = {}];
   // Maximum simultaneous PR detail reads per GitHub stack write.
   int32 github_stack_pr_lookup_parallelism = 8 [(buf.validate.field).int32 = {
     gte: 1
@@ -55,18 +81,22 @@ message Settings {
   }];
   // The one forward listener, transport and accepted hop credentials. The listener's SPIFFE auth requires TLS.
   agentplane.identity.auth.listener.Listener forward = 9 [(buf.validate.field).required = true];
+  // Deprecated: use idle_timeout. CLEANUP(added 2026-12-16): remove after producers write idle_timeout (contract PRs).
+  int32 idle_timeout_seconds = 10 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
   // Time a forward connection or intercepted tunnel may wait between requests. Set above the clients' idle connection
   // pool limits to reduce races when a client reuses a connection.
-  int32 idle_timeout_seconds = 10 [
-    (buf.validate.field).required = true,
+  google.protobuf.Duration idle_timeout = 27 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use read_header_timeout. CLEANUP(added 2026-12-16): remove after producers write read_header_timeout (contract PRs).
+  int32 read_header_timeout_seconds = 11 [
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
   // Time to read HTTP request headers on the forward listener or inside an intercepted tunnel, and to wait for the
   // first byte after CONNECT.
-  int32 read_header_timeout_seconds = 11 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).int32.gt = 0
-  ];
+  google.protobuf.Duration read_header_timeout = 28 [(buf.validate.field).duration.gt = {}];
   // Shared gRPC listener address serving rules, health and, when configured, EgressAdmin. Absent means 0.0.0.0:8081.
   string admin_listen_address = 12 [(buf.validate.field).string.min_len = 1];
   // Exact service SPIFFE IDs admitted to EgressAdmin methods; empty disables that API. Service-ID rules live in the
@@ -107,10 +137,15 @@ message Settings {
     gte: 1
     lte: 1000
   }];
-  // Absent means 7.
+  // Deprecated: use decision_retention. CLEANUP(added 2026-12-16): remove after producers write decision_retention (contract PRs).
   int32 decision_retention_days = 20 [(buf.validate.field).int32 = {
     gte: 1
     lte: 365
+  }];
+  // Absent means 7 days.
+  google.protobuf.Duration decision_retention = 29 [(buf.validate.field).duration = {
+    gte: {seconds: 86400}
+    lte: {seconds: 31536000}
   }];
   // Absent means 2000.
   int32 decision_queue_size = 21 [(buf.validate.field).int32 = {
@@ -142,6 +177,21 @@ message FeatureGates {
 // Enables PostgreSQL egress with bounded sessions, cancellation workers and setup.
 message Postgres {
   option (buf.validate.message).cel = {
+    id: "postgres.cancel_timeout_required"
+    message: "set exactly one of cancel_timeout and cancel_timeout_seconds"
+    expression: "has(this.cancel_timeout) != has(this.cancel_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "postgres.setup_timeout_required"
+    message: "set exactly one of setup_timeout and setup_timeout_seconds"
+    expression: "has(this.setup_timeout) != has(this.setup_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "postgres.drain_grace_required"
+    message: "set exactly one of drain_grace and drain_grace_seconds"
+    expression: "has(this.drain_grace) != has(this.drain_grace_seconds)"
+  };
+  option (buf.validate.message).cel = {
     id: "postgres.cancel_workers"
     message: "PostgreSQL cancel workers must not exceed cancellation capacity"
     expression: "this.cancel_workers <= this.cancel_capacity"
@@ -161,18 +211,24 @@ message Postgres {
       lte: 32
     }
   ];
+  // Deprecated: use cancel_timeout. CLEANUP(added 2026-12-16): remove after producers write cancel_timeout (contract PRs).
   int32 cancel_timeout_seconds = 3 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
+  google.protobuf.Duration cancel_timeout = 6 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use setup_timeout. CLEANUP(added 2026-12-16): remove after producers write setup_timeout (contract PRs).
   int32 setup_timeout_seconds = 4 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
+  google.protobuf.Duration setup_timeout = 7 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use drain_grace. CLEANUP(added 2026-12-16): remove after producers write drain_grace (contract PRs).
   int32 drain_grace_seconds = 5 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
+  google.protobuf.Duration drain_grace = 8 [(buf.validate.field).duration.gt = {}];
 }
 
 // An API server the proxy acts on by ServiceAccount impersonation.

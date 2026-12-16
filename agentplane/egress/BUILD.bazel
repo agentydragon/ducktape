@@ -177,6 +177,7 @@ proto_library(
     deps = [
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/net/peertls:config_proto",
+        "@protobuf//:duration_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
