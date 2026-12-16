@@ -58,6 +58,16 @@ public def main (args : List String) : IO Unit := do
     (checkLink p).map (·.forWorld world [])
   let left ← IO.ofExcept (checked graph.installed)
   let us := OrderedMachine.active left
+  if mode == "arrays" || mode == "array-read" then
+    let [start, a, b] := us | throw (IO.userError "unexpected array schedule")
+    let swapped := [start, b, a]
+    unless (MachineExchange.checkSchedule? us swapped 248 left.ready).isSome == (mode == "arrays") do
+      throw (IO.userError "wrong array exchange verdict")
+    if mode == "array-read" then return
+    if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
+      throw (IO.userError "array exchange bypassed supplied rows")
+    deliveryAlias left us 42
+    return
   if mode == "noop" || mode == "overwrite" then
     let [call, pivot] := us | throw (IO.userError "unexpected var/call schedule")
     let swapped := [pivot, call]
