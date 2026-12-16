@@ -47,10 +47,10 @@ func ParseProviderRetryAfter(value string) time.Duration {
 	return 0
 }
 
-// ProviderStatusError types a non-success provider HTTP response: transient, with its Retry-After
-// hint, for HTTP 408, 429 and 5xx; otherwise a known failure carrying bounded status metadata.
-// requestIDHeader identifies the provider's request ID header. Raw bodies remain in WireBytes
-// evidence when capture is enabled; they are never copied into error evidence or messages.
+// ProviderStatusError reports a non-success provider HTTP response as a ProviderFailure whose
+// kind comes from the status and any recognized error code. requestIDHeader identifies the
+// provider's request ID header. Raw bodies remain in WireBytes evidence when capture is enabled;
+// the message carries only a bounded error summary.
 func ProviderStatusError(ctx context.Context, response *http.Response, api protocol.APIStyle, requestIDHeader string, limit int64) error {
 	// Drain through the normal capture path even when only a prefix is needed
 	// for classification. Keep the original per-API response size limits.
@@ -63,11 +63,6 @@ func ProviderStatusError(ctx context.Context, response *http.Response, api proto
 		return ProviderTransportError(ctx, err)
 	}
 	status := response.StatusCode
-	evidence := map[string]any{
-		"category":    "provider_http_error",
-		"provider":    string(api),
-		"http_status": status,
-	}
 	message := fmt.Sprintf("%s returned HTTP %d", api.DisplayName(), status)
 	var envelope struct {
 		Error json.RawMessage `json:"error"`
@@ -78,23 +73,35 @@ func ProviderStatusError(ctx context.Context, response *http.Response, api proto
 	if summary := ErrorSummary(envelope.Error); summary != "" {
 		message += ": " + summary
 	}
-	requestID := boundedHeaderValue(response.Header.Get(requestIDHeader), 256)
-	if requestID != "" {
-		evidence["provider_request_id"] = requestID
+	if requestID := boundedHeaderValue(response.Header.Get(requestIDHeader), 256); requestID != "" {
 		message += " (request ID " + requestID + ")"
 	}
-	if status == http.StatusRequestTimeout || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
-		return &protocol.ProviderTransientError{Cause: errors.New(message), RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After"))}
+	return &protocol.ProviderFailure{
+		Kind: statusFailureKind(status, ErrorCode(envelope.Error)), Message: message,
+		RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After")),
 	}
-	if code := ErrorCode(envelope.Error); code != "" {
-		evidence["error_code"] = code
+}
+
+func statusFailureKind(status int, code string) protocol.ProviderFailureKind {
+	switch {
+	case code == "insufficient_quota" || code == "billing_error":
+		return protocol.ProviderFailureQuotaExhausted
+	case status == http.StatusRequestTimeout:
+		return protocol.ProviderFailureRequestTimeout
+	case status == http.StatusTooManyRequests:
+		return protocol.ProviderFailureRateLimited
+	// Anthropic reports overload as HTTP 529.
+	case status == 529:
+		return protocol.ProviderFailureOverloaded
+	case status >= http.StatusInternalServerError:
+		return protocol.ProviderFailureServerError
 	}
-	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
+	return protocol.ProviderFailureRejected
 }
 
 // ErrorSummary renders a provider error object (`{"code", "type", "message"}`) for a failure
-// reason. Deviation from ErrorCode's evidence allowlist: the operator accepts a bounded snippet of
-// the provider's own message, which can echo model input, for debuggability.
+// reason. It includes a bounded snippet of the provider's own message, which can echo model
+// input; the operator accepts that for debuggability.
 func ErrorSummary(object json.RawMessage) string {
 	var fields struct {
 		Code    any    `json:"code"`
@@ -143,8 +150,7 @@ func boundedText(text string, limit int) string {
 }
 
 // ErrorCode returns the recognized classification of a provider error object
-// (`{"code": ..., "type": ...}`), or "". Free-form messages and unknown fields can echo model
-// input. Keep only recognized classifications that an operator can act on, even with capture off.
+// (`{"code": ..., "type": ...}`), or "".
 func ErrorCode(object json.RawMessage) string {
 	var fields struct {
 		Code string `json:"code"`
@@ -201,5 +207,5 @@ func ProviderTransportError(ctx context.Context, err error) error {
 	if errors.As(err, &evidenceErr) || errors.As(err, &phaseErr) || ctx.Err() != nil {
 		return err
 	}
-	return &protocol.ProviderTransientError{Cause: err}
+	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureTransport, Message: "provider connection failed", Cause: err}
 }

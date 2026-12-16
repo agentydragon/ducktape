@@ -18,6 +18,7 @@ func TestProviderErrorsPreserveTheirCauses(t *testing.T) {
 	cause := errors.New("provider operation failed")
 	errorsWithCause := []error{
 		&ProviderTransientError{Cause: cause},
+		&ProviderFailure{Kind: ProviderFailureTransport, Message: "fixture", Cause: cause},
 		&ProviderPhaseTimeoutError{Phase: ProviderTimeoutSemanticIdle, Timeout: time.Second, Cause: cause},
 		&ProviderEvidencePersistenceError{Cause: cause},
 	}

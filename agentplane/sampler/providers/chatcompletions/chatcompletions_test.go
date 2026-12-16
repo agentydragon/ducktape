@@ -88,21 +88,12 @@ func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
 			sink := &observationSink{}
 			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
 				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
-			var known *protocol.KnownFailureError
-			if !errors.As(err, &known) {
-				t.Fatalf("HTTP 400 error=%v, want known provider failure", err)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
 			}
-			encoded, err := json.Marshal(known.Evidence)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, expected := range []string{`"category":"provider_http_error"`, `"http_status":400`, `"provider_request_id":"req_chat_fixture"`} {
-				if !strings.Contains(string(encoded), expected) {
-					t.Fatalf("provider error evidence %s missing %s", encoded, expected)
-				}
-			}
-			if strings.Contains(string(encoded), body) || strings.Contains(string(encoded), `"body"`) {
-				t.Fatalf("provider error evidence duplicated raw response body: %s", encoded)
+			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_chat_fixture") || strings.Contains(reason, body) {
+				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
 			}
 			wantWire := body
 			if omitCapture {
@@ -125,9 +116,9 @@ func TestProviderRetryAfterSurvivesHTTPBodyCaptureOptOut(t *testing.T) {
 
 	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), &observationSink{}, nil, false,
 		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
-	var transient *protocol.ProviderTransientError
-	if !errors.As(err, &transient) || transient.RetryAfter != 5*time.Second {
-		t.Fatalf("HTTP 429 error=%v, want transient with Retry-After 5s", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRateLimited || failure.RetryAfter != 5*time.Second {
+		t.Fatalf("HTTP 429 error=%v, want rate-limited failure with Retry-After 5s", err)
 	}
 }
 
@@ -304,7 +295,9 @@ func TestStreamCompletion(t *testing.T) {
 			result, err := readStream(t.Context(), sse(tc.frames...), nil, false, protocol.ProviderHooks{})
 			if tc.fails {
 				var transient *protocol.ProviderTransientError
-				if result != nil || err == nil || errors.As(err, &transient) != tc.transient {
+				var failure *protocol.ProviderFailure
+				retryable := errors.As(err, &transient) || errors.As(err, &failure) && failure.Kind == protocol.ProviderFailureTransport
+				if result != nil || err == nil || retryable != tc.transient {
 					t.Fatalf("result=%+v error=%v", result, err)
 				}
 				return
