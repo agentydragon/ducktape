@@ -108,7 +108,7 @@ private def scheduleTest : IO Unit := do
     unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
       throw (IO.userError "an inert declaration obscured preserved executable order")
   let exchanged := split [second, first]
-  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source exchanged true
+  let .ok (.exchanged _ proof none _) := checkMoveSchedule [] source exchanged true
     | throw (IO.userError "expected an exact exchange of the independent initializers")
   if exactRun : proof.strength = .allOutcomes then
     match normal : runProgram World.probe [] 16 source with
@@ -151,7 +151,7 @@ private def throwTest : IO Unit := do
   let source : CoreJS.Program := ⟨"entry", [⟨"entry", [], a :: b :: tail, names⟩]⟩
   let candidate : CoreJS.Program := ⟨"entry", [
     ⟨"entry", [⟨"first", []⟩], a :: tail, names⟩, ⟨"first", [], [b], []⟩]⟩
-  let .ok (.exchanged _ proof none) := checkMoveSchedule [] source candidate true
+  let .ok (.exchanged _ proof none _) := checkMoveSchedule [] source candidate true
     | throw (IO.userError "expected an exchange before the throw")
   let original ← IO.ofExcept (checkLink source)
   match trace : traceUnits 32 0 (unitsOf original.linked) original.ready with

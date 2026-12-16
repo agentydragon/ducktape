@@ -698,6 +698,11 @@ def exchanges (remaining : List Nat) (start : Nat) : List Nat → Option (List N
     let more ← exchanges (remaining.erase id) (start + 1) ids
     return ((List.range width).reverse.map (start + ·)) ++ more
 
+/-- Plan once on the active units. The indices are only a proposal:
+each consumer proves its own swaps and checks the resulting target. -/
+def scriptFor (before after : List LinkedUnit) : Option (List Nat) :=
+  exchanges (before.map (·.id)) 0 (after.map (·.id))
+
 /-- Why a schedule was refused, and the units it names. -/
 structure ExchangeRefusal where
   reason : String
@@ -1409,9 +1414,8 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
 
 /-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
 The result supplies no proof about the requested schedule. -/
-def diagnoseExchanges (ready : State World.probe) (before after : List LinkedUnit) :
+def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
     Option (Nat × Array (Nat × Nat)) := do
-  let script ← exchanges (before.map (·.id)) 0 (after.map (·.id))
   let mut current := before.toArray
   let mut failures := #[]
   for index in script do
@@ -1478,26 +1482,30 @@ decreasing_by
 /-- Check the complete requested schedule and its final lexical captures.
 The step count distinguishes a grouped proof from singleton fallback.
 Projected expressions are discarded after each proof. -/
-def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit) :
+def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (RunsFor P ready before after)) := do
-  let some script := exchanges (before.map (·.id)) 0 (after.map (·.id)) |
+  let some script := plan |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
   let ⟨out, steps, ⟨runs⟩⟩ ← replay extra ready before script
   let some ⟨same⟩ := sameUnits? out after |
     throw ("move changes executable source order or captures" : ExchangeRefusal)
   return (steps, ⟨fun w hw display n => (runs w hw display n).trans (congrFun (runUnits_same n same) _)⟩)
 
-def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit) :
+def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
-  let (count, ⟨runs⟩) ← checkScheduleFor (liftRule (fun _ => True) extra) ready before after
+  let (count, ⟨runs⟩) ← checkScheduleFor (liftRule (fun _ => True) extra) ready before after plan
   return (count, ⟨fun w => runs w trivial⟩)
 
-def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit) :
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) :=
-  checkScheduleWith (fun _ _ _ _ => none) ready before after
+  checkScheduleWith (fun _ _ _ _ => none) ready before after plan
 
-def checkSchedule (ready : State World.probe) (before after : List LinkedUnit) :
+def checkSchedule (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
-  (checkScheduleSteps ready before after).map Prod.snd
+  (checkScheduleSteps ready before after plan).map Prod.snd
 
 end CoreJS.ExactProjectedSwap

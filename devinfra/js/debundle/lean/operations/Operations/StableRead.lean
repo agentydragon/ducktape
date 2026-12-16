@@ -104,13 +104,14 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
 
 /-- Retry the exact checker on proof-only projections. Preserve the original
 diagnostic on failure; no substituted unit reaches the emitter. -/
-def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) :
+def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
+    (plan : Option (List Nat)) :
     Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w, HostPromise.Worlds ps w → ∀ display n,
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready))) := do
   let rule : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps) := fun state pre x y =>
     ExactProjectedSwap.liftRule _ LexicalExchange.check? state pre x y <|>
       RegExpFactory.check? ps state pre x y
-  match ExactProjectedSwap.checkScheduleFor rule ready a b with
+  match ExactProjectedSwap.checkScheduleFor rule ready a b plan with
   | .ok (_, ⟨runs⟩) => return ⟨runs⟩
   | .error reason =>
     unless !ps.isEmpty && a.any (fun u => match u.stmt with
@@ -118,7 +119,7 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
         | _ => false) do throw reason
     let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleFor rule ready
-        (projected ps a) (projected ps b) |
+        (projected ps a) (projected ps b) plan |
       throw reason
     return ⟨by
       intro w hw display n

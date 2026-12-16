@@ -21,6 +21,9 @@ private def checkVarLiteral : IO Unit := do
   let some effect := MachineExchange.effect? 40 s b | throw <| IO.userError "var literal effect"
   require (effect.reads == [dest]) "var assignment depends on its binding"
   require (MachineExchange.checkSchedule? [a, b] [b, a] 40 s).isSome "direct var exchange"
+  for stale in [[], [1], [0, 0]] do
+    require (MachineExchange.checkSchedule? [a, b] [b, a] 40 s (some stale)).isNone
+      "reused exchanges must reach the requested target"
   require (MachineExchange.checkStatic? [a, b] [b, a]).isNone "var requires a reached binding"
   require (MachineExchange.checkFootprintSchedule? [row "a", row "b"] [a, b] [b, a] 40 s).isNone
     "explicit summaries cannot omit the binding read"

@@ -23,6 +23,16 @@ Keep both actual probe links with the decision, then specialize them to
 the final world and display. Retaining the last candidate costs memory.
 These are call counts, not timings.
 
+After [retaining the links](https://github.com/agentydragon/ducktape/pull/25225),
+the same YAML workload took three links: one original and two proposals.
+The ordered and exchanged two-declaration controls each took two links.
+None ran the layout checker again at startup. The instrumented and
+uninstrumented binaries agreed byte for byte on reports and emitted files.
+For an exchange, keep the proposed adjacent indices through projection,
+diagnostics and machine replay. Each replay still proves its steps and
+checks the final target. An empty script, an invalid index and a swap
+followed by its inverse all fail to prove a required single swap.
+
 The YAML layout also needed the shared-fragment fallback. A structural
 capture proof alone does not justify execution under changed scopes
 across a suspension. The fallback runs both schedules on the restricted
