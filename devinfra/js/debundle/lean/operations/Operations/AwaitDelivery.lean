@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCheckpoint
+public import Operations.CheckpointSelection
 public import Operations.PublicIdentity
 public import EsmSplit.CoreJS.MachineJob
 

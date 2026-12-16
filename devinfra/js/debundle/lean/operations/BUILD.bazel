@@ -1598,7 +1598,7 @@ lean_library(
     srcs = ["Operations/AwaitDelivery.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_checkpoint",
+        ":operations_checkpoint_selection",
         ":operations_public_identity",
         "//devinfra/js/debundle/lean:corejs_machine_job",
     ],
@@ -2535,7 +2535,7 @@ lean_library(
     srcs = ["Operations/MachineCheckpoint.lean"],
     module_system = True,
     deps = [
-        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_transition",
     ],
 )
@@ -2548,9 +2548,26 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.production",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.of_drain",
-        "EsmSplit.Approaches.Operations.MachineCheckpoint.select",
     ],
     deps = [":operations_machine_checkpoint"],
+)
+
+lean_library(
+    name = "operations_checkpoint_selection",
+    testonly = False,
+    srcs = ["Operations/CheckpointSelection.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "checkpoint_selection_axioms_test",
+    modules = ["Operations.CheckpointSelection"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineCheckpoint.select"],
+    deps = [":operations_checkpoint_selection"],
 )
 
 lean_library(
@@ -2718,6 +2735,7 @@ lean_library(
     srcs = ["Operations/MachineFamily.lean"],
     module_system = True,
     deps = [
+        ":operations_checkpoint_selection",
         ":operations_machine_sites",
         ":operations_suspend_exchange",
     ],
@@ -3346,9 +3364,9 @@ lean_library(
     srcs = ["Operations/SelectorBindings.lean"],
     module_system = True,
     deps = [
+        ":operations_checkpoint_selection",
         ":operations_display_move",
         ":operations_graph_trace",
-        ":operations_machine_checkpoint",
         ":operations_public_identity",
         ":operations_selector_realization",
     ],
@@ -3607,10 +3625,10 @@ lean_library(
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_checkpoint",
         ":operations_unit_trace",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
@@ -5500,6 +5518,7 @@ test_runner(
     src = "Operations/IntrinsicMoveTest.lean",
     module_system = True,
     deps = [
+        ":operations_checkpoint_selection",
         ":operations_intrinsic_move",
         ":operations_reference",
         ":operations_rename",
