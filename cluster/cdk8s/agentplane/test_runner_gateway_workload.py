@@ -17,6 +17,7 @@ from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -56,11 +57,14 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     assert auth["mode"] == "spiffe"
     gateway = settings["gateway_tls"]
     sampler = settings["central_sampler"]["tls"]
+    history = settings["handoff_history"]["tls"]
+    assert history["server_uri"] == HISTORY_SERVICE_URI
+    assert history["client_uri"] == GATEWAY_SESSIONS_URI
     assert gateway["server_uri"] == SANDBOX_CONTROLLER_URI
     assert sampler["server_uri"] == CENTRAL_SAMPLER_URI
     assert gateway["client_uri"] == sampler["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
-        assert sampler[field] == gateway[field]
+        assert history[field] == sampler[field] == gateway[field]
     assert auth["ca_file"] == gateway["ca_file"]
 
     for tls, expected_uri in ((rpc["tls"], SESSION_DISPATCHER_URI), (gateway, GATEWAY_SESSIONS_URI)):
@@ -138,6 +142,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",

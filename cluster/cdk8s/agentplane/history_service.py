@@ -21,7 +21,15 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import actions, central_sampler, database, egress, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import (
+    actions,
+    central_sampler,
+    database,
+    egress,
+    policy_controller,
+    runner_gateway,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -177,6 +185,11 @@ class HistoryService(Construct):
             ingress=[
                 *(pods.admit(endpoint.pod_port) for pods in self.callers.values()),
                 proxy.pods.admit(endpoint.pod_port),
+                *(
+                    [runner_gateway.sessions_service(env.namespace).pods.admit(endpoint.pod_port)]
+                    if env.native_session_handoff
+                    else []
+                ),
                 *(
                     [central_sampler.pods(env.namespace).admit(endpoint.pod_port)]
                     if env.central_sampler is not None
