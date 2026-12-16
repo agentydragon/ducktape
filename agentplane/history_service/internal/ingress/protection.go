@@ -14,6 +14,47 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+type NativeJournalPlacement struct {
+	ingresspb.UnimplementedNativeJournalPlacementServer
+	History        *storage.Store
+	RequestTimeout time.Duration
+}
+
+func (s *NativeJournalPlacement) TransferSealed(ctx context.Context, req *ingresspb.TransferSealedRequest) (*ingresspb.TransferSealedResponse, error) {
+	admission, err := auth.Admitted(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := admission.(auth.ServiceAdmission); !ok {
+		return nil, status.Error(codes.PermissionDenied, "placement requires a direct service call")
+	}
+	identity, target := req.GetExecutionIdentity(), req.GetDestination()
+	for _, value := range []string{req.GetPreviousEnvironmentUid(), target.GetUid(), identity.GetUid(), req.GetSeal().GetIncarnationUid()} {
+		if id, err := uuid.Parse(value); err != nil || id == uuid.Nil || id.String() != value {
+			return nil, status.Error(codes.InvalidArgument, "placement requires canonical UUIDs")
+		}
+	}
+	id, err := uuid.Parse(req.GetSessionId())
+	if err != nil || id == uuid.Nil || id.String() != req.GetSessionId() {
+		return nil, status.Error(codes.InvalidArgument, "invalid Session ID")
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.RequestTimeout)
+	defer cancel()
+	err = s.History.TransferSealedNative(ctx, id, storage.Identity{Name: identity.GetName(), UID: identity.GetUid()},
+		req.GetPreviousEnvironmentUid(), storage.Environment{Name: target.GetName(), UID: target.GetUid()}, req.GetSeal())
+	switch {
+	case err == nil:
+		return &ingresspb.TransferSealedResponse{}, nil
+	case errors.Is(err, storage.ErrInvalidArgument):
+		return nil, status.Error(codes.InvalidArgument, "invalid native journal binding")
+	case errors.Is(err, storage.ErrNotFound), errors.Is(err, storage.ErrWriterMismatch), errors.Is(err, storage.ErrEnvironmentMismatch), errors.Is(err, storage.ErrConflict):
+		return nil, status.Error(codes.FailedPrecondition, "no matching sealed native journal")
+	default:
+		slog.ErrorContext(ctx, "transfer sealed native journal", "session_id", id, "error", err)
+		return nil, status.Error(codes.Unavailable, "journal transfer unavailable")
+	}
+}
+
 type SamplerJournalRetention struct {
 	ingresspb.UnimplementedSamplerJournalRetentionServer
 	History        *storage.Store
