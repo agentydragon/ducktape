@@ -523,6 +523,18 @@ async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFi
     # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
     for icon in await icons.all():
         await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
+        box = await icon.bounding_box()
+        assert box is not None
+        assert box["width"] >= 8, f"{box=}"
+    # The icon must not move the link's text off the baseline of the text around it.
+    node_link = pod_row.get_by_role("link", name="harness-node")
+    offset = await node_link.evaluate(
+        """link => {
+            const box = node => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
+            return box(link.lastChild).bottom - box(link.parentElement.firstChild).bottom;
+        }"""
+    )
+    assert abs(offset) < 0.5, f"{offset=}"
     await view.capture(target=pod_row)
 
 

@@ -24,11 +24,14 @@ export function GoogleCalendarIcon(): JSX.Element {
   return <img src={GOOGLE_CALENDAR_ICON_DATA_URI} alt="" style={inline} />;
 }
 
-/** Headlamp's lamp mark, sized in pixels for icon buttons. Like Headlamp's own UI, it swaps variants with the theme. */
-export function HeadlampIcon({ size }: { size: number }): JSX.Element {
+/**
+ * Headlamp's lamp mark, `size` wide (a CSS length or pixels). Like Headlamp's own UI, it swaps variants with the theme.
+ * `style` overrides the default, e.g. to set `vertical-align` when the icon sits inside running text.
+ */
+export function HeadlampIcon({ size, style }: { size: number | string; style?: CSSProperties }): JSX.Element {
   const dark = useComputedColorScheme("light") === "dark";
   const src = dark ? HEADLAMP_ICON_ON_DARK_DATA_URI : HEADLAMP_ICON_ON_LIGHT_DATA_URI;
-  return <img src={src} alt="" width={size} style={{ height: "auto" }} />;
+  return <img src={src} alt="" style={{ width: size, height: "auto", ...style }} />;
 }
 
 /** Grafana's mark, sized in pixels for menu items. */
