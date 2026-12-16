@@ -25,19 +25,6 @@ theorem sharedEnd (l : CheckedLink p w d) {r : Res w Unit}
   · exact False.elim (nf (same.symm.trans h))
   · exact ⟨k, (hk k (Nat.le_refl _)).trans same, nf⟩
 
-/-- Both schedules ran only common steps. Their existing preservation
-proof therefore identifies the entire state entering the FIFO drain. -/
-theorem sharedStartup {strength : Strength}
-    (holds : strength.Holds (HostPromise.Worlds ps) p q) (hw : HostPromise.Worlds ps w)
-    (l : CheckedLink p w d) (r : CheckedLink q w d) {s t : State w}
-    (left : Machine.runUnits .shared fuel (unitsOf l.linked) l.ready = .ok () s)
-    (right : Machine.runUnits .shared fuel (unitsOf r.linked) r.ready = .ok () t) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q := by
-  obtain ⟨hn, hl⟩ := sharedEnd l left (by simp)
-  obtain ⟨hm, hr⟩ := sharedEnd r right (by simp)
-  have same := ((holds.preserves.1 w hw d s).mp hn).unique hm
-  exact MachineCheckpoint.transfer (hl.trans (same.trans hr.symm))
-
 /-- A reached-state script can mix literal, alias and constant-call exchanges.
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
@@ -58,12 +45,6 @@ def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : Check
     rw [filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
       filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
     exact runs⟩
-
-def reachedTransferUnits? (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) :
-    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
-  reachedFrom (← (checkProbePair p q).toOption) l r n
 
 /-- Try a world-independent rule through the last reordered unit first.
 Conditional reads and calls instead need the state reached in this world. -/
