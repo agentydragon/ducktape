@@ -171,32 +171,27 @@ private theorem scan_correct {choices template parts n initial input output}
     | cons c tail =>
       cases h : first (choices initial c) (c :: tail) with
       | none =>
-        cases next : scan choices parts n false tail with
-        | none => simp [scan, h, next] at ok
-        | some out =>
-          simp [scan, h, next] at ok
-          subst output
-          obtain ⟨rest, size⟩ := ih next
-          refine ⟨.miss (first_missed h) rest, ?_⟩
-          simp only [List.length_cons, Nat.succ_mul]
-          omega
+        simp only [scan, h] at ok
+        obtain ⟨_, next, eq⟩ := Option.bind_eq_some_iff.mp ok
+        cases eq
+        obtain ⟨rest, size⟩ := ih next
+        refine ⟨.miss (first_missed h) rest, ?_⟩
+        simp only [List.length_cons, Nat.succ_mul]
+        omega
       | some selected =>
-        by_cases fits : (selected.slot.getD []).length ≤ selected.matched.length
-        · cases next : scan choices parts n false selected.rest with
-          | none => simp [scan, h, guard, fits, next] at ok
-          | some out =>
-            simp [scan, h, guard, fits, next] at ok
-            subst output
-            obtain ⟨earlier, b, later, order, failed, found⟩ := first_ordered h
-            obtain ⟨progress, split, slot, _⟩ := attempt_consumes found
-            obtain ⟨rest, size⟩ := ih next
-            rw [slot] at fits ⊢
-            have sub := RegExpSubstitution.expand_correct parsed selected.matched b.slot
-            refine ⟨.hit order failed found progress split sub rest, ?_⟩
-            rw [List.length_append, split, List.length_append, Nat.add_mul]
-            exact Nat.add_le_add (Nat.le_trans (expansion_length sub progress fits)
-              (Nat.mul_le_mul_left _ (Nat.le_max_right _ _))) size
-        · simp [scan, h, guard, fits, show (failure : Option Unit) = none from rfl] at ok
+        simp only [scan, h] at ok
+        obtain ⟨fits, ok⟩ := RegExpSubstitution.guard_success ok
+        obtain ⟨_, next, eq⟩ := Option.bind_eq_some_iff.mp ok
+        cases eq
+        obtain ⟨earlier, b, later, order, failed, found⟩ := first_ordered h
+        obtain ⟨progress, split, slot, _⟩ := attempt_consumes found
+        obtain ⟨rest, size⟩ := ih next
+        rw [slot] at fits ⊢
+        have sub := RegExpSubstitution.expand_correct parsed selected.matched b.slot
+        refine ⟨.hit order failed found progress split sub rest, ?_⟩
+        rw [List.length_append, split, List.length_append, Nat.add_mul]
+        exact Nat.add_le_add (Nat.le_trans (expansion_length sub progress fits)
+          (Nat.mul_le_mul_left _ (Nat.le_max_right _ _))) size
 
 /-- Every successful scan, including the start-or-class prefix path, fits
 the same total output budget as 1024 units with a 256-unit template. -/
@@ -204,21 +199,15 @@ theorem replaceWith_correct {choices bound} {text replacement result : JSString}
     (replaced : replaceWith choices bound text replacement = some result) :
     Replaced choices replacement.units true text.units result.units ∧
       result.units.length ≤ 1024 * 256 := by
-  cases budget : withinBudget text.units.length replacement.units.length bound with
-  | false => simp [replaceWith, guard, budget, show (failure : Option Unit) = none from rfl] at replaced
-  | true =>
-    cases parsed : RegExpSubstitution.parse true replacement.units with
-    | none => simp [replaceWith, guard, budget, parsed] at replaced
-    | some parts =>
-      cases scanned : scan choices parts text.units.length true text.units with
-      | none => simp [replaceWith, guard, budget, parsed, scanned] at replaced
-      | some output =>
-        simp [replaceWith, guard, budget, parsed, scanned] at replaced
-        subst result
-        rw [JSString.units_ofUnits]
-        obtain ⟨deriv, size⟩ := scan_correct parsed scanned
-        simp only [withinBudget, Bool.and_eq_true, decide_eq_true_eq] at budget
-        exact ⟨deriv, Nat.le_trans size budget.1.2⟩
+  unfold replaceWith at replaced
+  obtain ⟨budget, replaced⟩ := RegExpSubstitution.guard_success replaced
+  obtain ⟨parts, parsed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨output, scanned, resultEq⟩ := Option.bind_eq_some_iff.mp replaced
+  cases resultEq
+  rw [JSString.units_ofUnits]
+  obtain ⟨deriv, size⟩ := scan_correct parsed scanned
+  simp only [withinBudget, Bool.and_eq_true, decide_eq_true_eq] at budget
+  exact ⟨deriv, Nat.le_trans size budget.1.2⟩
 
 /-- Recover ordered non-overlapping matches from the actual evaluator result. -/
 theorem replace_correct {obj proto : Obj} {rx : RegExpData} {choices}
