@@ -19,17 +19,26 @@ import pytest_bazel
 
 from devinfra.buildbuddy.bbr import (
     _STALE_BASE_ERROR_THRESHOLD,
+    Incident,
     _bazelrc_args,
     _bb_environment,
     _extract_invocation_id_file,
     build_command,
     check_base_branch_freshness,
     check_remote_fetch_url,
+    incident_notice,
     main,
 )
 
 BB = "/usr/bin/bb"
 USER_INVOCATION_ID = "12345678-1234-1234-1234-123456789abc"
+
+
+@pytest.fixture(autouse=True)
+def _no_incident_lookup(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep tests off the network and out of the user's cache; the incident tests opt back in."""
+    monkeypatch.setenv("BBR_SKIP_INCIDENT_CHECK", "1")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
 def _make_repo(tmp_path: Path) -> pygit2.Repository:
@@ -401,6 +410,89 @@ class TestCheckBaseBranchFreshness:
         repo.config["buildbuddy.remote-bazel-default-branch"] = "devel"
         repo.set_head(base)
         assert check_base_branch_freshness(repo) is None
+
+
+INCIDENT = Incident(title="Intermittent failures for remote build execution", url="https://example.test/issues/1")
+
+
+def test_notice_names_each_open_incident() -> None:
+    notice = incident_notice(lambda: [INCIDENT])
+    assert notice is not None
+    assert INCIDENT.title in notice
+    assert INCIDENT.url in notice
+
+
+def test_no_notice_without_incidents() -> None:
+    assert incident_notice(list) is None
+
+
+def test_failed_lookup_is_reported_not_hidden() -> None:
+    def fail() -> list[Incident]:
+        raise OSError("network unreachable")
+
+    notice = incident_notice(fail)
+    assert notice is not None
+    assert "could not check" in notice
+    assert "network unreachable" in notice
+
+
+def test_lookup_is_cached() -> None:
+    calls: list[int] = []
+
+    def fetch() -> list[Incident]:
+        calls.append(1)
+        return [INCIDENT]
+
+    assert incident_notice(fetch) == incident_notice(fetch)
+    assert len(calls) == 1
+
+
+def test_failed_lookup_is_not_cached() -> None:
+    def fail() -> list[Incident]:
+        raise OSError("down")
+
+    incident_notice(fail)
+    assert incident_notice(lambda: [INCIDENT]) is not None
+
+
+def test_run_warns_but_proceeds_during_an_incident(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _make_repo(tmp_path)
+    monkeypatch.chdir(Path(repo.workdir))
+    monkeypatch.delenv("BBR_SKIP_INCIDENT_CHECK")
+    monkeypatch.setattr("devinfra.buildbuddy.bbr._fetch_open_incidents", lambda: [INCIDENT])
+    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+    ran: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setattr(sys, "argv", ["bbr", "test", "//foo"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert INCIDENT.title in capsys.readouterr().err
+    assert ran
+
+
+def test_dry_run_does_not_look_up_incidents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _make_repo(tmp_path)
+    monkeypatch.chdir(Path(repo.workdir))
+    monkeypatch.delenv("BBR_SKIP_INCIDENT_CHECK")
+
+    def fail() -> list[Incident]:
+        raise AssertionError("looked up incidents during --dry-run")
+
+    monkeypatch.setattr("devinfra.buildbuddy.bbr._fetch_open_incidents", fail)
+    monkeypatch.setattr("devinfra.buildbuddy.bbr._find_bb", lambda: BB)
+    monkeypatch.setattr(sys, "argv", ["bbr", "--dry-run", "test", "//foo"])
+    main()
+    assert "incident" not in capsys.readouterr().err
 
 
 if __name__ == "__main__":
