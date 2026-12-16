@@ -5,6 +5,33 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: ordered transfer without replay
+
+[SemVer](https://app.buildbuddy.io/invocation/604f83d8-23f7-4ba8-ac1b-9b39b72c06aa)
+passed with the shared fallback replaced by a refusal in a scratch build
+with the call and assignment rules. This tests the final layout on one
+pin. It does not remove the recursive placement guarantee.
+
+In a [second scratch run](https://app.buildbuddy.io/invocation/238e8a4e-96f0-44b5-a851-cba1ddaf178b)
+with method calls and branching, D3 Shape passed. Disabling replay
+exposed three remaining units in D3 Array (one class and two derived
+classes), 13 in Acorn (including `new RegExp`), 54 in yaml and 78 in
+Marked. These counts identify enclosing statements, not necessarily
+the unsupported subexpressions. Zod, outside the six-package baseline,
+had 90. The scratch run failed where the diagnostic replaced replay.
+
+Two small controls explain what the machine proof needs:
+
+- [Staged await](Operations/StagedAwaitTest.lean): both `40` and `39 + 1`
+  transfer across the scope change. The live cell starts undefined. The
+  queued continuation writes 42 and fulfills the promise with 42. Equality
+  of startup values before the drain would miss a wrong continuation.
+- [One tick](Operations/OrderedAliasTest.lean): putting an inert declaration
+  before an unsupported pause delays the stop. [Ordered evidence](https://github.com/agentydragon/ducktape/pull/25246)
+  preserves the exact non-fuel result in every world and display. The
+  first tick can still differ. Matching stops never supplies the normal
+  completion required by the CLI.
+
 ## 2026-12-16: scope transfer across the library splits
 
 All six [instrumented splits](https://app.buildbuddy.io/invocation/ff276bd4-2ce0-4c1a-8a41-341efb782ad5)
