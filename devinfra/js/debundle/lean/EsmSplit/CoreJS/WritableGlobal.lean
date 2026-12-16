@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ClassParents
 public import EsmSplit.CoreJS.HostProfile
+public import EsmSplit.CoreJS.Runtime.GlobalReference
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap
 
 public section

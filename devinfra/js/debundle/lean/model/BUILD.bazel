@@ -433,6 +433,7 @@ executable_test(
     src = "WindowEnvironmentTest.lean",
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_operators",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
         "//devinfra/js/debundle/lean:corejs_runtime_web_window_bindings",

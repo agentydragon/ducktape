@@ -394,15 +394,38 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_runtime_global_reference",
+    srcs = ["EsmSplit/CoreJS/Runtime/GlobalReference.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_runtime_object_access",
+        ":corejs_runtime_operators",
+    ],
+)
+
+lean_library(
     name = "corejs_global_resolution",
     srcs = ["EsmSplit/CoreJS/GlobalResolution.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_runtime_global_reference"],
+)
+
+lean_library(
+    name = "corejs_global_resolution_eval",
+    srcs = ["EsmSplit/CoreJS/GlobalResolutionEval.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_global_resolution",
+    ],
 )
 
 lean_proof_test(
     name = "global_resolution_axioms_test",
-    modules = ["EsmSplit.CoreJS.GlobalResolution"],
+    modules = [
+        "EsmSplit.CoreJS.GlobalResolution",
+        "EsmSplit.CoreJS.GlobalResolutionEval",
+    ],
     required_theorems = [
         "CoreJS.GlobalResolution.absent",
         "CoreJS.GlobalResolution.definedUndefined",
@@ -411,7 +434,10 @@ lean_proof_test(
         "CoreJS.GlobalResolution.readBinding_unanswered",
         "CoreJS.GlobalResolution.readBinding_undefined",
     ],
-    deps = [":corejs_global_resolution"],
+    deps = [
+        ":corejs_global_resolution",
+        ":corejs_global_resolution_eval",
+    ],
 )
 
 lean_library(
@@ -926,6 +952,7 @@ lean_library(
         ":corejs_class_parents",
         ":corejs_host_profile",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
+        ":corejs_runtime_global_reference",
     ],
 )
 
