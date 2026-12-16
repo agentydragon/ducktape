@@ -163,11 +163,14 @@ a constructor as an argument needs its value at initialization.
    Trace the cycle through the locales and recover the intervening
    namespace and implementations. Check ownership against upstream.
 2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
-   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/dba64c41-854f-44af-9ad6-afccacc6adf5)
-   with the ECMAScript promise alone. The split recovers 11 of 73
-   contributing files, including `NodeBase` and its three direct subclasses.
-   Next, move `Pair`, `YAMLMap` and `YAMLSeq` with their dependencies.
-   Check that the [namespace still registers before the visitors](https://app.buildbuddy.io/invocation/e95aeb3f-26d5-43b4-9283-9797471a474b).
+   [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/1a1aa278-457b-4baa-ae66-a0e6748584dd)
+   with the ECMAScript promise alone. The split recovers 24 of 73
+   contributing files. Moving `Pair` and the collection classes alone
+   [put a visitor before namespace registration](https://app.buildbuddy.io/invocation/e95aeb3f-26d5-43b4-9283-9797471a474b).
+   Including the intervening stringification and merge helpers
+   [preserved the order](https://app.buildbuddy.io/invocation/0370c35d-8e29-4b98-8d84-b04ffd7c4758)
+   with just `import_order`. Next, recover the schema definitions from
+   the 149 units left in the public entry.
 
 ### Reducing the cost of the next split
 
