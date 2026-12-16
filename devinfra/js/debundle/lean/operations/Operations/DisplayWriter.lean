@@ -79,10 +79,10 @@ def writer (key : DisplayKey) (target : Name) (bit : Bool) (mode : Exit) (site :
 variable {w : World} {s : State w}
 
 /-- Read the actual own name descriptor, including the display lookup. -/
-theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
+theorem readNameWith {a : Addr} {o : Obj} {key : DisplayKey}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
-    (field : o.props.lookup (.str "name") = some (.named key false false true)) (n : Nat) :
-    getProp (callFn n) (.obj a) (.str "name") s = .ok (.str (s.display.render key)) s := by
+    (field : o.props.lookup (.str "name") = some (.named key false false true)) (call : Call w) :
+    getProp call (.obj a) (.str "name") s = .ok (.str (s.display.render key)) s := by
   have noProxy : proxyLookup s a "name" = none := by
     cases count : s.objectCount with
     | zero => simp [proxyLookup, count, findOnPrototype]
@@ -94,10 +94,16 @@ theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
     | zero => simp [count] at enough
     | succ n => simp [findProp, propertyAt, obj, field, hostConstructorLookup, hostConstructorLookupStep,
         count, findOnPrototype]
-  change getFrom (callFn n) a (.obj a) "name" s = _
-  rw [getFrom_of_noProxy (callFn n) _ noProxy]
+  change getFrom call a (.obj a) "name" s = _
+  rw [getFrom_of_noProxy call _ noProxy]
   simp only [getOrdinaryFromWith, M.bind_apply, lookup]
   rfl
+
+theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
+    (obj : s.objAt a = some o) (plain : o.proxy = none)
+    (field : o.props.lookup (.str "name") = some (.named key false false true)) (n : Nat) :
+    getProp (callFn n) (.obj a) (.str "name") s = .ok (.str (s.display.render key)) s :=
+  readNameWith obj plain field _
 
 /-- Both deliveries execute the same assignment before the tail can read
 a late binding. Leave that read to the caller. -/
