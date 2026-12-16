@@ -174,6 +174,7 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
 		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
 		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+		`{"type":"error","code":"fixture_unlisted","message":"Our servers are currently overloaded. Please try again later."}`,
 		// Observed terminal of staging response resp_pbjPcNco… on 2026-12-16; see requestBlocked.
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`,
 	} {
