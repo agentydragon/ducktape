@@ -2,6 +2,7 @@ package providerio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -58,6 +59,24 @@ func TestHTTPFailureKinds(t *testing.T) {
 		var failure *protocol.ProviderFailure
 		if !errors.As(err, &failure) || failure.Kind != test.kind || failure.RetryAfter != 4*time.Second {
 			t.Fatalf("HTTP %d %s: failure=%#v, want kind %s with Retry-After 4s", test.status, test.body, err, test.kind)
+		}
+	}
+}
+
+func TestErrorKind(t *testing.T) {
+	for _, test := range []struct {
+		object string
+		kind   protocol.ProviderFailureKind
+	}{
+		{`{"type":"overloaded_error","message":"fixture"}`, protocol.ProviderFailureOverloaded},
+		{`{"code":"server_is_overloaded"}`, protocol.ProviderFailureOverloaded},
+		{`{"code":"rate_limit_exceeded","type":"requests"}`, protocol.ProviderFailureRateLimited},
+		{`{"code":400,"type":"api_error"}`, protocol.ProviderFailureServerError},
+		{`{"code":"fixture_unlisted","type":"invalid_request_error"}`, ""},
+		{`"not an object"`, ""},
+	} {
+		if got := ErrorKind(json.RawMessage(test.object)); got != test.kind {
+			t.Fatalf("ErrorKind(%s) = %q, want %q", test.object, got, test.kind)
 		}
 	}
 }
