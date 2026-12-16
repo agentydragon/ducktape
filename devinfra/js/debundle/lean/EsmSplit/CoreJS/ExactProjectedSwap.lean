@@ -113,7 +113,7 @@ private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f :
     simp [Array.getElem?_modify, found, same]
   · simp [Array.getElem?_modify, h]
 
-private theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
+theorem assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
     (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
     s.assign a value = s := by
   obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found

@@ -255,6 +255,39 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
+/-- At the reached state even the region reset must be a no-op. -/
+private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
+  let .decl .var _ .undef := u.stmt | none
+  let x ← effect? n s u
+  if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
+    return ⟨by
+      have step := x.step s (.refl _ _) rfl
+      rw [ok.2.1, ExactProjectedSwap.assign_same ok.2.2 (value := .undef) rfl] at step
+      have reset : {s with region := 0} = s := by rw [← ok.1]
+      rw [reset] at step
+      obtain ⟨id, stmt, env⟩ := u
+      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
+      simp only [Machine.runUnits, M.bind_apply, step]
+      rfl⟩
+  else none
+
+/-- Run the call once. The second identity check uses its actual returned state,
+including any queued continuation. The layout proof checks isolation separately. -/
+private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
+    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
+      Machine.runUnits true (n+8) [b, a] s)) := do
+  let .decl _ _ (.call (.var _) _) := b.stmt | none
+  let ⟨before⟩ ← skipUndefined? n s a
+  match ran : Machine.runUnits true (n+8) [b] s with
+  | .ok () t =>
+    let ⟨after⟩ ← skipUndefined? n t a
+    return ⟨by
+      change Machine.runUnits true (n+8) ([a] ++ [b]) s = Machine.runUnits true (n+8) ([b] ++ [a]) s
+      rw [append, append]
+      simp only [M.bind_apply, before, ran, after]⟩
+  | _ => none
+
 /-- Only the two exchanged units have to be total. The surrounding
 schedule can suspend, throw, stop or leave work in the FIFO. -/
 theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.cell ≠ y.cell)
@@ -346,7 +379,10 @@ private def replayAt (rows : Option UnitSummaries) (n : Nat) (initial : State w)
         (do
           match ran : Machine.runUnits true (n+8) pre initial with
           | .ok () reached =>
-            let ⟨pair⟩ ← independent? rows a b n reached
+            let ⟨pair⟩ ← independent? rows a b n reached <|> (do
+              guard rows.isNone
+              skipAcrossCall? n reached a b <|>
+                (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
             have left : us = pre ++ ([a, b] ++ tail) := by
               have cut := List.take_append_drop index us
               rw [split] at cut
