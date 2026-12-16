@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -234,11 +235,14 @@ func newSamplerExportFixtureWithOptions(t *testing.T, options storage.Options, p
 	methods := auth.Methods{
 		session_ingresspb.SessionJournalIngress_Push_FullMethodName:             pushRule,
 		session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName: maintenanceRule,
+		session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName:  maintenanceRule,
+		session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName:  maintenanceRule,
 	}
 	server := grpc.NewServer(append(methods.ServerOptions(admissionTimeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
 	ingressServer := &samplerExportIngressServer{service: service, plans: plans}
 	session_ingresspb.RegisterSessionJournalIngressServer(server, ingressServer)
 	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &HTTPBodyMaintenance{History: history, RequestTimeout: callDeadline})
+	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &SamplerJournalRetention{History: history, RequestTimeout: callDeadline, AllowProtect: true})
 	address := grpcserver.Serve(t, server)
 
 	return samplerExportFixture{
@@ -425,6 +429,74 @@ func assertSamplerPending(t *testing.T, f samplerExportFixture, sessionID string
 	}
 	if found != want {
 		t.Fatalf("session pending=%t, want %t; pending Sessions %v", found, want, pending)
+	}
+}
+
+type dropJournalProofReply struct {
+	session_ingresspb.SamplerJournalRetentionClient
+}
+
+func (c dropJournalProofReply) ProtectPrefix(ctx context.Context, req *session_ingresspb.ProtectPrefixRequest, opts ...grpc.CallOption) (*session_ingresspb.ProtectPrefixResponse, error) {
+	if _, err := c.SamplerJournalRetentionClient.ProtectPrefix(ctx, req, opts...); err != nil {
+		return nil, err
+	}
+	return nil, status.Error(codes.Unavailable, "lost committed proof reply")
+}
+
+func TestBulkJournalReclamationWithHistory(t *testing.T) {
+	ctx := t.Context()
+	f := newSamplerExportFixtureWithOptions(t, storage.Options{SamplerServiceActor: transport.CentralSamplerURI},
+		newSamplerExportPlan(0, 0, false), newSamplerExportPlan(0, 0, false))
+	id := f.openSession(t)
+	if err := f.source.ChangeModels(ctx, id, 6, "before-reclamation"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := f.source.Outbox().Events(ctx, id, 0, 100)
+	if err != nil || len(original) <= 4 {
+		t.Fatalf("original journal: %d entries, %v", len(original), err)
+	}
+	tail := uint64(len(original))
+	exportSamplerHistoryThrough(t, f, id, tail)
+	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, "", f.tls, callDeadline)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	client := session_ingresspb.NewSamplerJournalRetentionClient(conn)
+	floor, err := f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, dropJournalProofReply{client})
+	if status.Code(err) != codes.Unavailable || floor != 0 {
+		t.Fatalf("lost reply left floor %d: %v", floor, err)
+	}
+	if n := postgres.Count(t, f.historyDB, "SELECT count(*) FROM session_history WHERE id=$1 AND protected_through=3", id); n != 1 {
+		t.Fatal("History did not commit the first proof")
+	}
+	if events, err := f.source.Outbox().Events(ctx, id, 0, 100); err != nil || len(events) != len(original) {
+		t.Fatalf("lost reply shortened Sampler journal: %d entries, %v", len(events), err)
+	}
+	floor, err = f.source.ReclaimJournal(ctx, f.historyDB, id, f.target, client)
+	if err != nil || floor != tail-1 {
+		t.Fatalf("retry through %d of %d: %v", floor, tail, err)
+	}
+	if _, err := f.source.Outbox().Events(ctx, id, 0, 100); !errors.Is(err, historyexport.ErrJournalReclaimed) {
+		t.Fatalf("read below reclaimed floor: %v", err)
+	}
+	if err := f.source.ChangeModels(ctx, id, 1, "after-reclamation"); err != nil {
+		t.Fatal(err)
+	}
+	suffix, err := f.source.Outbox().Events(ctx, id, tail, 100)
+	if err != nil || len(suffix) == 0 {
+		t.Fatalf("missing new events: %v", err)
+	}
+	want := append(original, suffix...)
+	exportSamplerHistoryThrough(t, f, id, uint64(len(want)))
+	page, err := f.history.ReadPage(ctx, uuid.MustParse(id), 0, 100)
+	if err != nil || len(page.GetEntries()) != len(want) || page.GetFeedState().GetAttached().GetSpec().GetModel() != "after-reclamation" {
+		t.Fatalf("History after reclamation: %d entries, %v", len(page.GetEntries()), err)
+	}
+	for i, event := range want {
+		if !proto.Equal(page.GetEntries()[i], event) {
+			t.Fatalf("History changed event %d", i+1)
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
 	"github.com/google/uuid"
 )
 
@@ -28,6 +29,9 @@ type phase struct {
 	Name, Service, Image, Session string
 	LegacyWriter                  string
 	Sampler, All, Apply, Bulk     bool
+	Journal, HistoryRead          bool
+	JournalScope                  journalmaintenance.Scope
+	RecentTail                    uint64
 	Rate, ArchiveFloor            int64
 }
 
@@ -122,6 +126,48 @@ func renderBulk(out io.Writer, args []string) error {
 	return j.write(out)
 }
 
+func renderJournal(out io.Writer, args []string) error {
+	flags := flag.NewFlagSet("render-journal", flag.ContinueOnError)
+	sampler := flags.String("sampler-image", "", "include Sampler using this deployed image")
+	var scope journalmaintenance.Scope
+	scope.Flags(flags)
+	apply := flags.Bool("apply", false, "reclaim selected journal ranges, default is dry-run")
+	dryRun := flags.Bool("dry-run", false, "explicitly render a non-mutating preview")
+	deadline := flags.Int64("deadline-seconds", 48*60*60, "total Job deadline including pauses")
+	rate := flags.Int64("bytes-per-second", 1<<20, "source bytes per second")
+	diskMaxAge := maintenance.DiskMaxAgeFlag(flags)
+	reserve := flags.Int64("backup-reserve-gib", 80, "headroom for backups and live traffic above the 8 GiB archive floor")
+	recentTail := flags.Uint64("recent-tail", journalmaintenance.MinRecentTail, "recent journal entries to keep out of reclamation")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *sampler == "" || (*apply && *dryRun) || *deadline <= 0 || *rate <= 0 ||
+		*diskMaxAge <= 0 || *reserve <= 0 || *reserve > (math.MaxInt64>>30)-8 {
+		return errors.New("provide a deployed Sampler image and positive deadline, rate, disk age and backup reserve")
+	}
+	if err := scope.Validate(*apply, *recentTail); err != nil {
+		return err
+	}
+	p := phase{
+		Name:         "sampler",
+		Service:      "central-sampler",
+		Image:        *sampler,
+		Sampler:      true,
+		Bulk:         true,
+		Journal:      true,
+		HistoryRead:  !*apply,
+		JournalScope: scope,
+		RecentTail:   *recentTail,
+		Apply:        *apply,
+		Rate:         *rate,
+		ArchiveFloor: (*reserve + 8) << 30,
+	}
+	if err := p.validateImage(); err != nil {
+		return err
+	}
+	return (job{Deadline: *deadline, DiskMaxAge: *diskMaxAge, Main: p}).write(out)
+}
+
 func render(out io.Writer, args []string) error {
 	j := phase{Name: "prune"}
 	var deadline int64
@@ -161,13 +207,15 @@ func run(ctx context.Context, args []string) error {
 		switch args[0] {
 		case "render-bulk":
 			return renderBulk(os.Stdout, args[1:])
+		case "render-journal":
+			return renderJournal(os.Stdout, args[1:])
 		case "render":
 			return render(os.Stdout, args[1:])
 		case "sample", "publish":
 			return monitor(ctx, args[0], args[1:])
 		}
 	}
-	return errors.New("use render-bulk -h or render -h to prepare a Job, sample -h to inspect health or publish -h to feed the guard")
+	return errors.New("use render-bulk -h, render-journal -h or render -h to prepare a Job, sample -h to inspect health or publish -h to feed the guard")
 }
 
 func main() {

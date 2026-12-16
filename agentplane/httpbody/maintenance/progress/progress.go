@@ -1,4 +1,4 @@
-// Package progress reports the progress of bulk legacy HTTP body scans.
+// Package progress reports the progress of guarded maintenance scans.
 package progress
 
 import (
@@ -28,23 +28,39 @@ const (
 // Scan reports one sequential bulk scan. Each phase estimates its remaining
 // time from its measured cursor throughput. The heartbeat also runs during guard waits.
 type Scan struct {
-	logger       *slog.Logger
-	started      time.Time
-	stop, done   chan struct{}
-	mu           sync.Mutex
-	last         time.Time
-	phases       []scanPhase
-	sessions     [scanSessionOutcomeCount]uint64
-	scannedBytes int64
-	savedBytes   int64
+	logger            *slog.Logger
+	message, byteAttr string
+	started           time.Time
+	stop, done        chan struct{}
+	mu                sync.Mutex
+	last              time.Time
+	phases            []scanPhase
+	sessions          [scanSessionOutcomeCount]uint64
+	scannedBytes      int64
+	savedBytes        int64
 }
 
 // Start takes opening work estimates from Session metadata. Pass one total
 // per sequential phase and include one unit per Session in the first phase.
 func Start(ctx context.Context, service string, apply bool, totals ...uint64) *Scan {
+	return start(ctx, service, apply, "HTTP cleanup progress", "payload_bytes_saved", totals...)
+}
+
+// StartJournal measures preview work in Sessions and apply work in reviewed
+// entries plus one unit per Session. Preview bytes are unprotected candidates.
+func StartJournal(ctx context.Context, apply bool, total uint64) *Scan {
+	attr := "candidate_encoded_bytes"
+	if apply {
+		attr = "removed_encoded_bytes"
+	}
+	return start(ctx, "central-sampler", apply, "sampler journal progress", attr, total)
+}
+
+func start(ctx context.Context, service string, apply bool, message, byteAttr string, totals ...uint64) *Scan {
 	now := time.Now()
 	p := &Scan{
 		logger:  slog.With("service", service, "apply", apply),
+		message: message, byteAttr: byteAttr,
 		started: now, last: now,
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
@@ -114,7 +130,7 @@ func (p *Scan) log(ctx context.Context, ended bool) {
 		slog.Uint64("scan_units_done", done),
 		slog.Uint64("scan_units_estimated_total", total),
 		slog.Int64("scanned_payload_bytes", p.scannedBytes),
-		slog.Int64("payload_bytes_saved", p.savedBytes),
+		slog.Int64(p.byteAttr, p.savedBytes),
 	}
 	if p.scannedBytes > 0 && elapsed > 0 {
 		attrs = append(attrs, slog.Float64("scanned_payload_bytes_per_second", math.Round(float64(p.scannedBytes)/elapsed)))
@@ -125,7 +141,7 @@ func (p *Scan) log(ctx context.Context, ended bool) {
 		}
 	}
 	p.mu.Unlock()
-	p.logger.LogAttrs(ctx, slog.LevelInfo, "HTTP cleanup progress", attrs...)
+	p.logger.LogAttrs(ctx, slog.LevelInfo, p.message, attrs...)
 }
 
 func scanTotals(phases []scanPhase) (total, done uint64, elapsed time.Duration) {

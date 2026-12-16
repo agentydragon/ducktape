@@ -97,6 +97,42 @@ stopped run, stop that exact Pod and wait for it to disappear before creating th
 Check the Job condition, both summaries and skipped ranges. Verify the result with a fresh
 preview. A restart scans from the beginning and leaves completed replacements intact.
 
+## Reclaim selected Sampler journal ranges
+
+The `render-journal` command prepares a guarded Job with the same fixed
+`http-body-prune` name. Finish and remove any HTTP cleanup Job before creating this one because
+the two maintenance paths cannot run together. Follow the Sampler's [preview and reclaim
+multiple journal pages](../../sampler/README.md#preview-and-reclaim-multiple-journal-pages)
+procedure to select and review ranges.
+
+```bash
+sampler_image=$(deployed_image central-sampler)
+session=12345678-1234-4321-8000-123456789abc
+after=0
+through=42
+another_session=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+another_after=10
+another_through=99
+prune_ops render-journal --sampler-image "$sampler_image" --all > "$workdir/journal-all-preview.yaml"
+prune_ops render-journal --sampler-image "$sampler_image" --session "$session" \
+  --session "$another_session" > "$workdir/journal-session-preview.yaml"
+prune_ops render-journal --sampler-image "$sampler_image" \
+  --range "$session:$after:$through" --range "$another_session:$another_after:$another_through" \
+  --apply > "$workdir/journal-apply.yaml"
+```
+
+The default is a dry run. Preview either all Sessions or repeat `--session` for selected
+canonical UUIDs. Apply only accepts repeated `--range=UUID:after:through` values with distinct
+Session IDs and `after < through`. Apply rejects `--all` and `--session`. `--recent-tail`
+defaults to 4096 entries and is bounded to 4096–2147483647. The preview's Sampler container
+uses the existing read-only History credential. Apply uses the Sampler workload certificate
+for live History protection and verification. Its Sampler container receives no direct History
+SQL credential.
+
+Review the image, ranges, backup coverage and headroom as for the HTTP body Job. The journal
+Job uses the same control and monitor sidecars and disk guard. Use the create, inspect, save-log
+and delete procedure above before reusing the fixed Job name.
+
 ## Clean up a former Sampler ServiceAccount
 
 An old History journal can identify its writer by Kubernetes ServiceAccount even when the

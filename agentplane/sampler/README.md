@@ -467,6 +467,35 @@ Startup and periodic scans also check idle reclaimed Sessions. If History loses 
 restore the original protected prefix before resuming. To roll back to a reader that
 requires the full journal, first rehydrate and verify the missing entries.
 
+### Preview and reclaim multiple journal pages
+
+Use the [guarded Job renderer](../httpbody/maintenance/README.md) for staging. The Job runs
+one explicit mode of `central-sampler bulk-reclaim-journal`. It can process many Sessions
+sequentially without an operator launching each page. It never runs on service startup.
+Keep the [trial gates](../plans/sampler_journal_retention.md#implementation-and-validation-gates)
+in place, including draining older HTTP maintenance Pods before enabling protection.
+
+- **Preview** with `--dry-run --all` or repeat `--session ID` with `--dry-run`. Sampler
+  compares complete physical records against History in bounded, read-only snapshots.
+  It logs the first blocker, recent tail, export lag, matched counts and encoded bytes.
+  A nonempty `range` is a candidate for review. An exact match gives no durable protection.
+- **Apply** with `--apply`, a fresh `--guard-file` and one `--range ID:AFTER:THROUGH`
+  per reviewed Session. `AFTER` must equal the current reclamation floor. `THROUGH` is an
+  inclusive ceiling for protection and deletion. Apply rejects `--all` and `--session`.
+  It checks eligibility, protects each page as needed and runs the same verified deletion
+  transaction as `reclaim-journal`. Each page covers at most 256 entries and 8 MiB decoded.
+  Both modes keep at least 4,096 local entries. Increase this with `--recent-tail`.
+
+The guard waits between transactions. Preview charges the encoded payloads read from both
+databases. Apply charges each planned Sampler page once. The 30-second progress log counts
+Sessions in preview and entries plus one unit per Session in apply. Check the per-Session
+log for confirmed cursor and byte counts. Measure WAL and filesystem use independently.
+
+Apply stops at the first failure. Earlier pages can already be committed, and History can
+have protected a page that Sampler still holds. A lost reply can leave the actual floor
+ahead of the last confirmed cursor in the log. Preview again and review the remaining
+ranges before retrying. Keep the original upper bounds if the Session has since grown.
+
 ## Agentplane opt in
 
 Staging selects the sampler service SVID for Gateway Executor and History export. History retains

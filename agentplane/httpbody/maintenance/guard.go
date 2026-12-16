@@ -1,5 +1,5 @@
-// Package maintenance paces the temporary Sampler and History inline HTTP
-// body cleanup commands. It is never started by the serving processes.
+// Package maintenance paces operator-run Sampler and History maintenance
+// commands. It is never started by the serving processes.
 package maintenance
 
 import (
@@ -43,7 +43,7 @@ func (g *Guard) Validate(apply bool) error {
 	}
 	if g.interval <= 0 || g.maxAge <= 0 || g.rate <= 0 || g.minFree <= 0 || g.minArchiveFree <= 0 ||
 		g.maxLag < 0 || g.maxRetained < 0 || g.maxPending < 0 {
-		return errors.New("invalid HTTP cleanup guard interval, rate or threshold")
+		return errors.New("invalid maintenance guard interval, rate or threshold")
 	}
 	return nil
 }
@@ -127,17 +127,17 @@ func (g *Guard) BeforeBatch(ctx context.Context, sourceBytes int64) error {
 		}
 		reason, err := g.pauseReason()
 		if err != nil {
-			return fmt.Errorf("check HTTP cleanup guard: %w", err)
+			return fmt.Errorf("check maintenance guard: %w", err)
 		}
 		if reason == "" {
 			if paused != "" {
-				slog.InfoContext(ctx, "HTTP cleanup resumed")
+				slog.InfoContext(ctx, "maintenance resumed")
 			}
 			g.next = time.Now().Add(time.Duration(float64(time.Second) * float64(sourceBytes) / float64(g.rate)))
 			return nil
 		}
 		if reason != paused {
-			slog.WarnContext(ctx, "HTTP cleanup paused", "reason", reason)
+			slog.WarnContext(ctx, "maintenance paused", "reason", reason)
 			paused = reason
 		}
 		if err := wait(ctx, g.interval); err != nil {

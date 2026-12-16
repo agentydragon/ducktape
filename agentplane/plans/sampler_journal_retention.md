@@ -120,6 +120,10 @@ The local reader audit and PostgreSQL tests cover these paths.
   [Proof tests](../sampler/internal/sessionstore/protect_journal_test.go) ·
   [Deletion tests](../sampler/internal/sessionstore/reclaim_journal_test.go) ·
   [History protection tests](../history_service/internal/storage/protection_integration_test.go)
+- The [cross-service PostgreSQL test](../history_service/internal/ingress/sampler_export_test.go)
+  drops a reply after History commits protection. It checks that Sampler still has the prefix,
+  retries through the real ingress, reclaims several pages, admits another command and verifies
+  the original entries and new suffix through History's page reader.
 
 Record the deployed Sampler, History, and database maintenance image digests and each supported
 rollback image before trial. After protection, History rollback must honor the protected prefix
@@ -128,7 +132,7 @@ projections and use the floor-aware export and maintenance paths. A backup resto
 replacement requires pausing reclamation first. Resume only after the same History binding reports
 protection through every reclaimed floor. A rollback to older Sampler code requires rehydrating and
 verifying the local prefixes first. The code audit and focused tests leave mixed-image overlap,
-the deployed rollback set, an end-to-end History read after deletion, and the restore procedure to
+the deployed rollback set, an operator read through the deployed History API, and restore drills to
 verify before enabling reclamation.
 
 ## Proof of retention in History
@@ -211,7 +215,13 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-**Proposed first trial:** retain 4,096 entries per Session. In the
+The [manual bulk Job](../httpbody/maintenance/README.md#reclaim-selected-sampler-journal-ranges)
+can now preview all Sessions and apply only explicit, reviewed ranges. Each page still uses
+the [protection and deletion checks](../sampler/README.md#preview-and-reclaim-multiple-journal-pages).
+Running a preview does not enable proof issuance. Continuous retention and a zero-entry local
+tail remain future work.
+
+**Proposed first trial.** Retain 4,096 entries per Session. In the
 [same-snapshot comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
 this kept 16 times the 256-entry tail for about 157 MiB more local payload. The remaining
 23.04 GiB is an upper bound before exact verification and protection.
