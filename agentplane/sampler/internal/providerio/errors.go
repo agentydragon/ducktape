@@ -86,6 +86,10 @@ func statusFailureKind(status int, code string) protocol.ProviderFailureKind {
 	switch {
 	case code == "insufficient_quota" || code == "billing_error":
 		return protocol.ProviderFailureQuotaExhausted
+	case code == "context_length_exceeded":
+		return protocol.ProviderFailureContextOverflow
+	case code == "content_filter":
+		return protocol.ProviderFailureContentFilter
 	case status == http.StatusRequestTimeout:
 		return protocol.ProviderFailureRequestTimeout
 	case status == http.StatusTooManyRequests:
