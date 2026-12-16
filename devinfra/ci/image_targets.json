@@ -3,266 +3,266 @@
     "ai-session-archive-importer": {
       "target": "//ai_session_archive:ingest_image",
       "test": "//ai_session_archive/...",
-      "registry": "forgejo"
+      "registries": ["forgejo", "gitlab"]
     },
     "ai-session-archive-web": {
       "target": "//ai_session_archive:web_image",
       "test": "//ai_session_archive/...",
-      "registry": "forgejo"
+      "registries": ["forgejo", "gitlab"]
     },
     "airlock": {
       "target": "//airlock:image",
       "test": "//airlock/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "aiquota-api": {
       "target": "//aiquota:api_image",
       "test": "//aiquota:all",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "aw-server": {
       "target": "@ducktape_activitywatch//:image",
       "test": "@ducktape_activitywatch//:tests",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "cli-proxy-api": {
       "target": "@ducktape_cli_proxy_api//:image",
       "test": "//third_party/cli_proxy_api_tests:tests",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "roaming-node-controller": {
       "target": "//cluster/roaming_node_controller:image",
       "test": "//cluster/roaming_node_controller/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "loki-read-proxy": {
       "target": "//cluster/proxies/loki_read_proxy:image",
       "test": "//cluster/proxies/loki_read_proxy/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "platform-sessions-gateway": {
       "target": "//platform_sessions/management/gateway/cmd:image",
       "test": "//platform_sessions/management/gateway:gateway_test",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "crossplane-provider-buildbuddy": {
       "target": "//cluster/providers/buildbuddy:image",
       "test": "//cluster/providers/buildbuddy/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "crossplane-provider-agentplane": {
       "target": "//cluster/providers/agentplane:image",
       "test": "//cluster/providers/agentplane/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "props-backend": {
       "target": "//props/backend:image",
       "test": "//props/backend/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "props-llm-proxy": {
       "target": "//props/llm_proxy:image",
       "test": "//props/llm_proxy/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "props-registry-proxy": {
       "target": "//props/registry_proxy:image",
       "test": "//props/registry_proxy/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "tana-firebase-resigner": {
       "target": "//tana/firebase_resigner:image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "tana-litellm-proxy": {
       "target": "//tana/litellm_proxy:image",
       "test": "//tana/litellm_proxy/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "mcp-oauth-facade": {
       "target": "//x/mcp_oauth_facade:image",
       "test": "//x/mcp_oauth_facade/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "grocy-mcp": {
       "target": "//grocy_mcp:server_image",
       "test": "//grocy_mcp/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "github-graphql-rate-exporter": {
       "target": "//cluster/exporters/github_graphql_rate_limit:image",
       "test": "//cluster/exporters/github_graphql_rate_limit/...",
-      "registry": "gitlab"
+      "registries": ["gitlab"]
     },
     "att-gateway-exporter": {
       "target": "//att_gateway:image",
       "test": "//att_gateway/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "haku-console": {
       "target": "//haku/console:server_image",
       "test": "//haku/console/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "haku-console-static": {
       "target": "//haku/console:static_image",
       "test": "//haku/console/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "plaid-mcp-server": {
       "target": "//finance/plaid/link:server_image",
       "test": "//finance/plaid/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "plaid-mcp-sync": {
       "target": "//finance/plaid/sync:sync_image",
       "test": "//finance/plaid/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "plaid-spend": {
       "target": "//finance/plaid/spend:server_image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "study-casino": {
       "target": "//study_casino:image",
       "test": "//study_casino/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "authentik-jwt-rotation": {
       "target": "//cluster/rotators/authentik_jwt_rotation:image",
       "test": "//cluster/rotators/authentik_jwt_rotation/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "forgejo-token-rotation": {
       "target": "//cluster/rotators/forgejo_token_rotation:image",
       "test": "//cluster/rotators/forgejo_token_rotation/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "attic-jwt-rotation": {
       "target": "//cluster/rotators/attic_jwt_rotation:image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "homeassistant-component-installer": {
       "target": "//homeassistant/provisioner/components:image",
       "test": "//homeassistant/provisioner/components/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "homeassistant-onboarding": {
       "target": "//homeassistant/provisioner/onboarding:image",
       "test": "//homeassistant/provisioner/onboarding/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "homeassistant-token-provisioner": {
       "target": "//homeassistant/provisioner/tokens:image",
       "test": "//homeassistant/provisioner/tokens/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "grocy-user-perms-provisioner": {
       "target": "//cluster/provisioners/grocy_user_perms:image",
       "test": "//cluster/provisioners/grocy_user_perms/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "matrix-user-provisioner": {
       "target": "//cluster/provisioners/matrix_user_provisioner:image",
       "test": "//cluster/provisioners/matrix_user_provisioner/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "stalwart": {
       "target": "//cluster/k8s/haku/mailbox/image:image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "cpap-sync": {
       "target": "//cpap:image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "vm-image-restart": {
       "target": "//cluster/controllers/vm_image_restart:image",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "claude-session-sync": {
       "target": "//devinfra/claude/session_export:image",
       "test": "//devinfra/claude/session_export/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-app": {
       "target": "//agentplane/app:image",
       "test": "//agentplane/app/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-frontend": {
       "target": "//agentplane/app/frontend/serving:static_image",
       "test": "//agentplane/app/frontend/serving/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-action-service": {
       "target": "//agentplane/action_service:service_image",
       "test": "//agentplane/action_service/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-central-sampler": {
       "target": "//agentplane/sampler/cmd:service_image",
       "test": "//agentplane/sampler/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-mcp-edge": {
       "target": "//agentplane/mcp_edge:service_image",
       "test": "//agentplane/mcp_edge/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "ssh-mcp": {
       "target": "//ssh_mcp_server:image",
       "test": "//ssh_mcp_server/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "google-mcp": {
       "target": "//x/google_mcp_server:image",
       "test": "//x/google_mcp_server/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-egress-proxy": {
       "target": "//agentplane/egress/cmd:image",
       "test": "//agentplane/egress/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-egress-sidecar": {
       "target": "//agentplane/egress:sidecar_image",
       "test": "//agentplane/egress/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-llm-ingress": {
       "target": "//agentplane/llm_ingress:image",
       "test": "//agentplane/llm_ingress/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-history-service": {
       "target": "//agentplane/history_service:service_image",
       "test": "//agentplane/history_service/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-policy-controller": {
       "target": "//agentplane/policy_controller:image",
       "test": "//agentplane/policy_controller/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-environments": {
       "target": "//agentplane/environments:image",
       "test": "//agentplane/environments/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
       "test": "//agentplane/session_dispatcher/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-runner-disk": {
       "target": "//agentplane/env/images:disk_image",
       "test": "//agentplane/env/e2e/... //agentplane/env/images:test_disk",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "agentplane-notification-service": {
       "target": "//agentplane/notification_service:service_image",
       "test": "//agentplane/notification_service/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     },
     "tf-runner": {
       "target": "//cluster/tf_runner:image",
@@ -271,7 +271,7 @@
     "agentplane-firecracker-launcher": {
       "target": "//agentplane/firecracker:image",
       "test": "//agentplane/firecracker/...",
-      "registry": "forgejo"
+      "registries": ["forgejo"]
     }
   }
 }

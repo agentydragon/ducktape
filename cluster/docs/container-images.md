@@ -10,7 +10,8 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
 
 - **Bazel.** Declare the `oci_image` and `oci_load`, set the `org.opencontainers.image.source` label, and add
   the published name to the image roster. Set `target` to the OCI image label, `test` to the applicable test
-  gate, and `registry` to `forgejo`. Omitting `registry` selects GHCR. On devel the planner and push job
+  gate, and `registries` to `["forgejo"]`. Omitting `registries` selects GHCR. Each listed registry is
+  planned and pushed separately, so adding one publishes the current build there. On devel the planner and push job
   compare the image digest with the registry's `latest` tag. A changed digest gets a pinned
   `devel-<timestamp>-<sha7>` tag. [Build example](../../third_party/activitywatch/BUILD.bazel) ·
   [Python images](../../devinfra/oci/docs/adr_python_oci_images.md) ·

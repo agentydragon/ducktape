@@ -181,9 +181,28 @@ def test_load_images_rejects_a_field_it_does_not_understand(tmp_path: Path) -> N
 
 def test_load_images_rejects_an_unknown_registry(tmp_path: Path) -> None:
     spec = tmp_path / "image_targets.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registry": "dockerhub"}}}))
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["dockerhub"]}}}))
     with pytest.raises(ValueError, match="unknown registry"):
         load_images(spec)
+
+
+@pytest.mark.parametrize("registries", [[], ["forgejo", "forgejo"]])
+def test_load_images_rejects_empty_or_repeated_registries(tmp_path: Path, registries: list[str]) -> None:
+    spec = tmp_path / "image_targets.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
+    with pytest.raises(ValueError, match="distinct registries"):
+        load_images(spec)
+
+
+def test_each_registry_is_planned_against_its_own_latest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Publishing to a second registry backfills it: the image is unchanged on the
+    first registry, but the second has never seen it."""
+    spec = tmp_path / "images.json"
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["forgejo", "gitlab"]}}}))
+    images = load_images(spec)
+    crane = FakeCrane({images[0].repo: {"latest": "sha256:same"}})
+    decisions = [decide(subject, {"a": "sha256:same"}, crane) for subject in images]
+    assert [row["registry"] for row in matrix_include(decisions, NO_CI)] == ["gitlab"]
 
 
 def test_every_checked_in_image_declares_a_usable_target() -> None:
