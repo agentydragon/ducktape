@@ -56,6 +56,15 @@ def importName : ESTree.ImportSpecifier → String
   | .default id | .namespace id => id.name
   | .named _ id => id.name
 
+/-- An anonymous claim moves a whole statement. A control-flow statement
+can contain hoisted `var` bindings, but a declaration itself needs a named
+selector. Imports and exports are module items, not anonymous statements. -/
+def isAnonymousStatement (node : ESTree.TopLevel) : Bool :=
+  match node.item with
+  | .statement (.declaration _) | .statement (.unknown ..) => false
+  | .statement _ => true
+  | _ => false
+
 /-- Index the parsed chunk once, without rewriting its AST or reparsing it. -/
 def index (program : ESTree.Program) : Except String Index := do
   unless program.sourceType == .module do throw "selector input is not a module"

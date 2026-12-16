@@ -284,6 +284,57 @@ test("exclusion and retry leave explicit claims out of the default catchall", as
   }
 });
 
+test("anonymous claims require a whole statement after matching the source", async () => {
+  const packed = "const a=5; const b=9,c=()=>a; ";
+  const result = "export const result=b+c(5);";
+  const pattern = "const n=9,read=AST_CONTAINS_BINDING(first);";
+  const claim = (match) => `source_matches:
+  - match: '${match}'
+    claim_statement: true
+`;
+  const first = pin(pins[0]);
+  const invalid = /claim_statement requires one anonymous statement/;
+
+  // The guard sees c, already pinned by this owner. It cannot claim b by
+  // projecting the enclosing declaration onto the first split unit.
+  const [, last] = pin(["pair", "c", "last"]);
+  for (const [label, match] of [
+    ["packed", pattern],
+    ["hole", "const base=5; STMT;"],
+  ]) {
+    rejected(await runSpec("anonymous-" + label, packed + result, [first, ["pair", last + claim(match)]], []), invalid);
+  }
+  rejected(
+    await runSpec("anonymous-single", "const b=14; export {b as result};", [["only", claim("const n=14;")]], []),
+    invalid
+  );
+
+  // Both declarators may be owned by name and serve as context for an
+  // anonymous statement in another module. Only a real capture satisfies it.
+  const [, middle] = pin(["pair", "b", "middle"]);
+  const pair =
+    middle +
+    `source_matches:
+  - match: '${pattern}'
+    bindings: [read]
+`;
+  const owners = [first, ["pair", pair], ["effect", claim(pattern + " void AST_CONTAINS_BINDING(first);")]];
+  const attempt = (label, callback) => runSpec(label, packed + `void (${callback}); ` + result, owners, []);
+  rejected(await attempt("anonymous-shadow", "a=>a"), /anonymous_statement.*noMatch/);
+  const { status, verdict, out } = await attempt("anonymous-capture", "()=>a");
+  assert.equal(status, 0, verdict.reason);
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.deepEqual(
+    verdict.moves.map(({ owner, units, members }) => [owner, units, members]),
+    [
+      ["left", [0], { 0: { a: "first" } }],
+      ["pair", [1, 2], { 1: { b: "middle" }, 2: { c: "read" } }],
+      ["effect", [3], {}],
+    ]
+  );
+  assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+});
+
 test("a binding guard skips a shadowing local and finds a captured module binding", async () => {
   const reader = `source_matches:
   - match: 'function reader() { AST_CONTAINS_BINDING(first); }'

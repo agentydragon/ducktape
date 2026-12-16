@@ -72,8 +72,7 @@ def placed (chunk : ChunkPlacement) (hit : Matched) : Bool :=
     | none => true
     | some (_, alias) => hit.binding.any fun n => (names chunk hit.ordinal).contains (n, alias)
 
-/-- Inspect the graph's actual split node, independently of selector
-placement. Anonymous claims still need a real ordinal and no binding. -/
+/-- Inspect the graph's actual split node, independently of selector placement. -/
 def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option ESTree.TopLevel := do
   let (source, _, _) ← input.files.find? (·.1.name == file)
   source.nodes[ordinal]?
@@ -81,7 +80,7 @@ def sourceNode (input : GraphInput) (file : String) (ordinal : Nat) : Option EST
 def witnesses (hit : Matched) (node : ESTree.TopLevel) : Bool :=
   match hit.target.names, hit.binding with
   | some _, some binding => (declaredNames node).contains binding
-  | none, none => true
+  | none, none => Selector.Source.isAnonymousStatement node
   | _, _ => false
 
 def witnessed (input : GraphInput) (file : String) (hit : Matched) :=
@@ -195,6 +194,22 @@ theorem Checked.witness (source : Checked input) {hit : Matched} (mem : hit ∈ 
   cases eq : sourceNode input source.chunk.file hit.ordinal with
   | none => simp [eq] at ok
   | some node => exact ⟨node, rfl, by simpa [eq] using ok⟩
+
+/-- An authored anonymous claim has a real statement at the owned ordinal,
+even when the same owner also requested named declarations. -/
+theorem Checked.anonymousStatement (source : Checked input) {target : MatchTarget}
+    (wanted : target ∈ targets source.modules) (unnamed : target.names = none) :
+    ∃ hit ∈ source.receipt.hits, hit.target = target ∧ hit.binding = none ∧
+      row source.chunk hit.ordinal = some (hit.ordinal, some target.owner) ∧
+      ∃ node, sourceNode input source.chunk.file hit.ordinal = some node ∧
+        Selector.Source.isAnonymousStatement node = true := by
+  obtain ⟨hit, mem, same, owned⟩ := source.matched wanted
+  obtain ⟨node, found, valid⟩ := source.witness mem
+  cases binding : hit.binding with
+  | some _ => simp [witnesses, same, unnamed, binding] at valid
+  | none =>
+    exact ⟨hit, mem, same, binding, by simpa [placed, same, unnamed] using owned,
+      node, found, by simpa [witnesses, same, unnamed, binding] using valid⟩
 
 theorem Checked.binding (source : Checked input) (pin : Pin) (direct : pin ∈ pins source.modules) :
     ∃ i, (declarations input source.chunk.file).getD pin.binding [] = [i] ∧
