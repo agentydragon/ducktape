@@ -1179,8 +1179,24 @@ are read once. The host must load every file as an ES module in both trees.
 For example, run the input and output under a Node package scope with
 `"type": "module"`. The command preserves original filenames and emits a
 module tree, so package metadata belongs to the deployment. New output
-files must end in `.mjs`. Namespace imports and re-exports from another
-module are unsupported.
+files must end in `.mjs`.
+
+Operations does not support namespace imports or `export … from` forms
+such as `export { current as level } from "./counter.mjs"`. A local export
+list can expose an imported binding under a public alias. Here `level`
+tracks changes to `current` in the provider:
+
+```js
+import { current as counterCell } from "./counter.mjs";
+export { counterCell as level };
+```
+
+If you replace a named re-export by hand, choose a local name that
+neither conflicts with a declaration nor captures an existing reference.
+Direct `eval` can also observe the new binding. Preserve the order of
+module requests and update unit ordinals in the operation log to account
+for the extra statement.
+
 For a graph, a move can name any reachable original module or a module
 created earlier in the log. Its units use ordinals in the owner's original
 source file, including import and export slots. A statement keeps its ordinal

@@ -3210,6 +3210,7 @@ lean_library(
         ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
+        "//devinfra/js/debundle/lean/selectors:source",
     ],
 )
 

@@ -62,6 +62,26 @@ const structural = `source_matches:
     bindings: [first]
 `;
 
+test("pin the declaration that uses an import, not the imported binding", async () => {
+  const source = 'import { helper as h } from "./dep.mjs"; const result = h; export { result };';
+  const attempt = (label, binding) => {
+    const root = path.join(process.env.TEST_TMPDIR, label);
+    mkdirSync(root);
+    writeFileSync(path.join(root, "dep.mjs"), "export const helper = 14;");
+    const spec = `members: [{selector: {binding: {${binding}}}}]\n`;
+    return runSpec(label, source, [["part", spec]], ["--lower-all"]);
+  };
+  const refused = await attempt("import-pin", "name: h, kind: import_specifier");
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /cannot move import binding `h`; select the declaration that uses it/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = await attempt("import-user", "name: result");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual(accepted.verdict.moves[0].units, [1]);
+  assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
+});
+
 test("a module with no claims cannot import a moved owner", async () => {
   const source = "const a = 5; const b = 9; export const result = a + b;";
   const attempt = (label, spec) => runSpec(label, source, [pin(pins[0]), ["Empty", spec]], []);
