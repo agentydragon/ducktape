@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefix
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Runtime.EvaluatorOps
 
 @[expose] public section
 

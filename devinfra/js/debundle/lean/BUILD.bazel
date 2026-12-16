@@ -464,16 +464,26 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_async_prefix",
-        ":corejs_eval",
         ":corejs_iterator",
+        ":corejs_runtime_evaluator_ops",
     ],
+)
+
+lean_library(
+    name = "corejs_operation_fuel",
+    srcs = ["EsmSplit/CoreJS/OperationFuel.lean"],
+    module_system = True,
+    deps = [":corejs_approx"],
 )
 
 lean_library(
     name = "corejs_fuel",
     srcs = ["EsmSplit/CoreJS/Fuel.lean"],
     module_system = True,
-    deps = [":corejs_approx"],
+    deps = [
+        ":corejs_eval",
+        ":corejs_operation_fuel",
+    ],
 )
 
 lean_library(
@@ -481,8 +491,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MachineFuel.lean"],
     module_system = True,
     deps = [
-        ":corejs_fuel",
         ":corejs_machine",
+        ":corejs_operation_fuel",
     ],
 )
 
