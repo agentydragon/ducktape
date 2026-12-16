@@ -79,7 +79,7 @@ theorem declaration {env : Env} {es : List Expr} {vs : List Val} {fuel n : Nat} 
 
 abbrev Native (w : World) := w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)
 
-private theorem regexpConstruct (valid : regexpConstructorData [.str text] = .ok data) (n : Nat) :
+theorem regexpConstruct (valid : regexpConstructorData [.str text] = .ok data) (n : Nat) :
     (Machine.construct true (n+1) (.host IntrinsicName.regExp) (.host IntrinsicName.regExp)
       [.str text] : M w Val) = (alloc (regexpObject data) >>= fun a => pure (.obj a)) := by
   change constructRegExp [.str text] = _
@@ -138,14 +138,6 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
   | _ => rfl
 
 
-theorem direct (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
-    (env : Env) (x : Name) (n : Nat) :
-    (Machine.execStmt true (n+27) env
-      (.decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text])) : M w Flow) =
-        store env x (alloc (regexpObject data) >>= fun a => pure (.obj a)) := by
-  exact declaration (fuel := n+21) (n := n+12) read (by decide)
-    (fun _ _ => rfl) (regexpConstruct valid (n+14)) x
-
 theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}
     (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
@@ -181,25 +173,74 @@ theorem localStore {r : Nat} {R : Addr → Prop} {env : Env} {x : Name} {make : 
   h.bind' fun v => (local_writeVar (fun _ h => LinkedBehavior.inRegion_owns own h) v).bind' fun _ =>
     local_pure _
 
-/-- [RegExp ( pattern, flags )](https://tc39.es/ecma262/#sec-regexp-pattern-flags)
-with one validated string and implicit flags, either directly or via a
-one-parameter ordinary closure returning just this construction. The
-factory allocates a parameter cell even though it never escapes. -/
+/-- A direct construction that allocates one object. The resolved constructor
+must allocate this object with itself as newTarget at the remaining fuel.
+Neither the literal argument nor the allocation reads the peer region. -/
+def direct {i peer n : Nat} {env : Env} {x : Name} {arg : Expr} {v : Val}
+    {s : State w} {o : Obj}
+    (own : LinkedBehavior.inRegion (i+1) env x)
+    (read : w.StableRead (.binding binding) (.identity identity))
+    (plain : modeledRealmAddr? (.host identity) = none)
+    (args : ∀ t : State w, Arguments t env [arg] [v] (n+21) (n+15))
+    (construct : Machine.construct true (n+15) (.host identity) (.host identity) [v] =
+      (alloc o >>= fun a => pure (.obj a) : M w Val)) :
+    MachineReduction.Reduction peer s (n+19)
+      (i, .decl .var x (.new (.prim (.globalRef binding) []) [arg]), env) :=
+  ⟨store env x (alloc o >>= fun a => pure (.obj a)),
+    localStore own ((local_alloc _).bind' fun _ => local_pure _),
+    fun t _ => congrFun (declaration (n := n+12) read plain args construct x) t⟩
+
+/-- [Array ( ...values )](https://tc39.es/ecma262/#sec-array):
+one Number is a uint32 length with no own indices. Other single
+arguments are elements, even when they look like numbers. -/
+theorem arrayLength (d : Float)
+    (valid : (d == Float.ofNat (Num.truncInt d).toNat && (Num.truncInt d).toNat ≤ 4294967295) = true)
+    (n : Nat) :
+    (Machine.construct true (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
+      [.num d] : M w Val) =
+      (alloc (constructedArrayObject (Num.truncInt d).toNat []) >>= fun a => pure (.obj a)) := by
+  change constructArray [.num d] = _
+  simp only [constructArray, valid, ↓reduceIte, map_eq_pure_bind]
+
+theorem arrayString (n : Nat) :
+    (Machine.construct true (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
+      [.str text] : M w Val) =
+      (alloc (constructedArrayObject 1 [.str text]) >>= fun a => pure (.obj a)) := by
+  change (Val.obj <$> alloc (constructedArrayObject 1 [.str text]) : M w Val) = _
+  rw [map_eq_pure_bind]
+
+/-- Direct Array and [RegExp](https://tc39.es/ecma262/#sec-regexp-pattern-flags)
+initializers need their own binding evidence. The RegExp factory additionally
+allocates a parameter cell even though it never escapes. -/
 def reduce? (lookup : ∀ binding identity : String,
     Option (PLift (w.StableRead (.binding binding) (.identity identity)))) (s : State w) (peer : Nat) :
     (n : Nat) → (a : LinkedUnit) → Option (MachineReduction.Reduction peer s n a)
   | n+19, (i, .decl .var x e, env) => do
-    let ⟨read⟩ ← lookup "RegExp" IntrinsicName.regExp
     if own : LinkedBehavior.inRegion (i+1) env x then
       match shape : e with
+      | .new (.prim (.globalRef "Array") []) [.num d] =>
+        let ⟨read⟩ ← lookup "Array" IntrinsicName.array
+        let len := (Num.truncInt d).toNat
+        if valid : d == Float.ofNat len && len ≤ 4294967295 then
+          return by
+            subst e
+            exact direct own read (by decide) (fun _ _ => rfl) (arrayLength d valid (n+14))
+        else none
+      | .new (.prim (.globalRef "Array") []) [.str text] =>
+        let ⟨read⟩ ← lookup "Array" IntrinsicName.array
+        return by
+          subst e
+          exact direct own read (by decide) (fun _ _ => rfl) (arrayString (text := text) (n+14))
       | .new (.prim (.globalRef "RegExp") []) [.str text] =>
+        let ⟨read⟩ ← lookup "RegExp" IntrinsicName.regExp
         match valid : regexpConstructorData [.str text] with
         | .error _ => none
         | .ok data =>
-          return ⟨store env x (alloc (regexpObject data) >>= fun a => pure (.obj a)),
-            localStore own ((local_alloc _).bind' fun _ => local_pure _),
-            by subst e; exact fun t _ => congrFun (direct read valid env x n) t⟩
+          return by
+            subst e
+            exact direct own read (by decide) (fun _ _ => rfl) (regexpConstruct valid (n+14))
       | .call (.var f) [.str text] =>
+        let ⟨read⟩ ← lookup "RegExp" IntrinsicName.regExp
         match valid : regexpConstructorData [.str text], linked : env.vars.lookup f with
         | .ok data, some src =>
           match cell : s.cellAt src with
