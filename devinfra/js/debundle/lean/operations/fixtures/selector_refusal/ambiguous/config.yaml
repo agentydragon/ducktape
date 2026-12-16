@@ -4,7 +4,6 @@ module_roots:
 inputs:
   root: extracted
   js_list_path: extracted/js-files.txt
-write_js_tree: true
 unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:

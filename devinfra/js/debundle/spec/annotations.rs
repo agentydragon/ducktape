@@ -1,16 +1,7 @@
-use crate::InitializerBindingEffects;
-use crate::InitializerExternalEffects;
-use crate::InitializerPurity;
-use crate::MemberEffect;
-use crate::MemberPurity;
 use crate::SourceMatchBindingDetail;
 use crate::SourceMatchIdentifierMode;
-use crate::is_default_initializer_purity;
-use crate::is_default_member_effect;
-use crate::is_default_member_purity;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 
 /// Co-mover spec for a top-level anonymous side-effect statement: an authored
 /// `claim_statement: true` entry of `source_matches[]`.
@@ -23,10 +14,6 @@ pub struct AnonymousStatement {
     /// `Exact` (authored `exact: true`) pins the chunk's identifiers, a
     /// minified-name pin (selector debt); `AlphaAll` alpha-renames.
     pub identifiers: SourceMatchIdentifierMode,
-    /// Author assertion that the selected top-level call (bare or the rightmost
-    /// operand of `&&`) cannot synchronously invoke callbacks or read caller
-    /// lexical state. Arguments remain exposed after the call; not purity.
-    pub no_reentry_call: Option<NoReentryCall>,
     /// Optional YAML-only note. Use this for provenance,
     /// uncertainty, and other scratch reverse-engineering notes that
     /// should survive spec edits without appearing in generated JS.
@@ -40,77 +27,10 @@ pub struct AnonymousStatement {
     pub comment: Option<String>,
 }
 
-/// Callback positions on one source-selected top-level call. The matched
-/// source supplies the argument count; every other argument must satisfy the
-/// existing inert-primitive syntax admission.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct NoReentryCall {
-    pub callback_arguments: Vec<usize>,
-}
-
-impl<'de> Deserialize<'de> for NoReentryCall {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct NoReentryCallFields {
-            callback_arguments: Vec<usize>,
-        }
-
-        let fields = NoReentryCallFields::deserialize(deserializer)?;
-        if fields.callback_arguments.is_empty() {
-            return Err(serde::de::Error::custom(
-                "no_reentry_call must list at least one callback argument position",
-            ));
-        }
-        let mut seen = BTreeSet::new();
-        for position in &fields.callback_arguments {
-            if !seen.insert(*position) {
-                return Err(serde::de::Error::custom(format!(
-                    "duplicate no_reentry_call callback argument position {position}"
-                )));
-            }
-        }
-        Ok(Self {
-            callback_arguments: fields.callback_arguments,
-        })
-    }
-}
-
 #[derive(Debug, Clone, Deserialize, Serialize, Eq, PartialEq, Default)]
 #[serde(deny_unknown_fields)]
 pub struct BindingAnnotation {
-    /// Audited prototype premises for a source-checked unary local constructor
-    /// factory: missing input fields are actually absent and instance assignments
-    /// successfully create ordinary own data properties. Source execution, eager reads and
-    /// effects remain checked; this does not imply purity or native integrity.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub retained_record_factory: bool,
-    /// Spec-level purity annotation for the annotated binding.
-    #[serde(default, skip_serializing_if = "is_default_member_purity")]
-    pub purity: MemberPurity,
-    /// Trust assertion for evaluation of one selected simple top-level
-    /// variable initializer; it says nothing about later calls or construction.
-    #[serde(default, skip_serializing_if = "is_default_initializer_purity")]
-    pub initializer_purity: InitializerPurity,
-    /// Source-only lexical effect assertion for one selected top-level
-    /// variable initializer. Omission makes no assertion.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initializer_binding_effects: Option<InitializerBindingEffects>,
-    /// Audited external-state contract for this initializer's evaluation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub initializer_external_effects: Option<InitializerExternalEffects>,
-    /// Spec-level local-effect annotation for the annotated binding.
-    #[serde(default, skip_serializing_if = "is_default_member_effect")]
-    pub effect: MemberEffect,
-    /// Property names whose member calls are author-asserted pure.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub pure_members: Vec<String>,
-    /// Property names whose calls do not synchronously invoke callback
-    /// arguments.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub no_sync_callback_members: Vec<String>,
-    /// Optional human-readable comment emitted above the matched binding's
-    /// source_unit statement in generated JS.
+    /// Optional human-readable comment about the annotated binding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
     /// Optional YAML-only note. Preserved by spec edits but never emitted.

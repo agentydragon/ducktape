@@ -73,7 +73,7 @@ private def structuralWitness : IO Unit := do
 private def anonymousWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
     path := "part"
-    spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none none }] }
+    spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none }] }
   }]
   let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9; const a=1,b=2;" modules)
   let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)

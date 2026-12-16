@@ -20,7 +20,7 @@ private def bindingMatch (source localName : String) : SourceMatch :=
   { matchSource := source, kind := .bindings ⟨.local localName, #[]⟩ }
 
 private def claimMatch (source : String) (exact := false) : SourceMatch :=
-  { matchSource := source, kind := .claimStatement exact none none }
+  { matchSource := source, kind := .claimStatement exact none }
 
 private def onlyChunk (input : ChunkProgram) (useIndex := true) : IO ChunkCandidates := do
   let chunks ← IO.ofExcept (generate #[input] 100000 useIndex)
