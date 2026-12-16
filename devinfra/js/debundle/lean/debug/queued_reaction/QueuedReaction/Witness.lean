@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
 

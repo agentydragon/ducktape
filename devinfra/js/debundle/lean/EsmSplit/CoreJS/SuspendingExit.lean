@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.SuspendingEquivalence
 
 @[expose] public section
