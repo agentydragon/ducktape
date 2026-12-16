@@ -120,16 +120,15 @@ structure Checked (input : GraphInput) where
   index : Std.HashMap String (List Nat)
   indexed : index = declarations input chunk.file
   checked : (pins modules).all (atRow chunk index) = true
-  catchall : Option String
   remaining : List Nat
-  computed : remaining = if catchall.isNone then [] else
+  computed : remaining = if receipt.mode.isInline then [] else
     unclaimed input chunk.file index (pins modules) receipt.hits
-  assigned : remaining.all (routed chunk catchall) = true
+  assigned : remaining.all (routed chunk receipt.mode.catchall) = true
 
 /-- Run at the authored boundary, including for an excluded or refused owner.
 The resolver cannot redirect a name by changing both the rows and the log. -/
 def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec) (chunk : ChunkPlacement)
-    (receipt : Receipt) (catchall : Option String := none) : Except String (Checked input) := do
+    (receipt : Receipt) : Except String (Checked input) := do
   let .isTrue origin := (inferInstance : Decidable
     (receipt.chunkId = chunk.chunk ∧ receipt.source = graphSource input chunk.file)) |
     throw s!"{chunk.chunk}: selector decisions belong to another source"
@@ -140,10 +139,17 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
     if complete : hits.map (·.target) = targets modules then
       if placedAll : hits.all (placed chunk) = true then
         if observed : hits.all (witnessed input chunk.file) = true then
-          let remaining := if catchall.isNone then [] else unclaimed input chunk.file index direct hits
-          if assigned : remaining.all (routed chunk catchall) = true then
+          let remaining := if receipt.mode.isInline then [] else unclaimed input chunk.file index direct hits
+          if let i :: _ := remaining then
+            let unsupported := fun (kind : String) =>
+              s!"{chunk.chunk}: {kind} is unsupported for unclaimed executable unit {i}; claim all units or use inline_in_entry"
+            match receipt.mode with
+            | .perAtomicGroup => throw (unsupported "per_atomic_group")
+            | .coarseAtomicGroups _ => throw (unsupported "coarse_atomic_groups")
+            | _ => pure ()
+          if assigned : remaining.all (routed chunk receipt.mode.catchall) = true then
             return ⟨chunk, modules, receipt, origin, complete, placedAll, observed, index, rfl, h,
-              catchall, remaining, rfl, assigned⟩
+              remaining, rfl, assigned⟩
           throw s!"{chunk.chunk}: catchall ownership differs from unclaimed executable units"
         throw s!"{chunk.chunk}: structural decision lacks a matching source node"
       throw s!"{chunk.chunk}: resolved ownership or alias differs from structural decisions"
@@ -158,23 +164,23 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
 variable {input : GraphInput}
 
 theorem Checked.remaining_iff (source : Checked input) {owner : String} {i : Nat}
-    (mode : source.catchall = some owner) :
+    (mode : source.receipt.mode = .catchallFile owner) :
     i ∈ source.remaining ↔ i ∈ executable input source.chunk.file ∧
       (claimed (declarations input source.chunk.file) (pins source.modules) source.receipt.hits).contains i = false := by
   rw [source.computed, source.indexed, mode]
-  simp [unclaimed]
+  simp [unclaimed, UnassignedMode.isInline]
 
 /-- An unclaimed executable unit must go to the configured catchall without
 a synthetic rename. Explicit units are covered by `binding` and `matched`,
 including when the catchall is also their explicit owner. -/
 theorem Checked.residual (source : Checked input) {owner : String} {i : Nat}
-    (mode : source.catchall = some owner) (slot : i ∈ executable input source.chunk.file)
+    (mode : source.receipt.mode = .catchallFile owner) (slot : i ∈ executable input source.chunk.file)
     (free : (claimed (declarations input source.chunk.file) (pins source.modules)
       source.receipt.hits).contains i = false) :
     i ∈ source.remaining ∧ row source.chunk i = some (i, some owner) ∧ names source.chunk i = [] := by
   have mem := (source.remaining_iff mode).2 ⟨slot, free⟩
   have ok := List.all_eq_true.mp source.assigned i mem
-  exact ⟨mem, by simpa [routed, mode] using ok⟩
+  exact ⟨mem, by simpa [routed, mode, UnassignedMode.catchall] using ok⟩
 
 theorem Checked.matched (source : Checked input) {target : MatchTarget} (wanted : target ∈ targets source.modules) :
     ∃ hit ∈ source.receipt.hits, hit.target = target ∧ placed source.chunk hit = true := by

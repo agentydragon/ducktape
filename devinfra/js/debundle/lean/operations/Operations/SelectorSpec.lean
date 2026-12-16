@@ -270,6 +270,14 @@ inductive UnassignedMode where
   | coarseAtomicGroups (complete : Array String)
   deriving Repr, Inhabited, BEq
 
+@[expose] def UnassignedMode.isInline : UnassignedMode → Bool
+  | .inlineInEntry => true
+  | _ => false
+
+@[expose] def UnassignedMode.catchall : UnassignedMode → Option String
+  | .catchallFile owner => some owner
+  | _ => none
+
 structure AuthoringConfig where
   mainChunkId : String
   moduleRoots : Array (String × String)
@@ -280,10 +288,10 @@ structure AuthoringConfig where
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
 
-def AuthoringConfig.catchalls (config : AuthoringConfig) : Array (String × String) :=
-  config.unassignedMode.filterMap fun (chunk, mode) => match mode with
-    | .catchallFile owner => some (chunk, owner)
-    | _ => none
+/-- Non-inline policies need the source even when the chunk has no selectors. -/
+def AuthoringConfig.routingChunks (config : AuthoringConfig) : Array String :=
+  config.unassignedMode.filterMap fun (chunk, mode) =>
+    if mode.isInline then none else some chunk
 
 private def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
@@ -310,7 +318,7 @@ private def parseUnassignedModes (value : Yaml) : Except String (Array (String �
       let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
         | none => pure #[]
         | some owners => (← Yaml.valuesOrEmpty owners).mapM Yaml.string
-      return (chunk, .coarseAtomicGroups complete)
+      return (chunk, .coarseAtomicGroups (← complete.mapM canonicalModulePath))
     | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
 
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
