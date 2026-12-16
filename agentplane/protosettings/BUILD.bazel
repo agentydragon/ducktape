@@ -29,6 +29,7 @@ go_test(
     ],
     embed = [":protosettings"],
     deps = [
+        "//agentplane/protosettings/settingstest",
         "//agentplane/protosettings/testdata:fixture_go_proto",
         "@org_golang_google_protobuf//types/known/durationpb",
     ],
