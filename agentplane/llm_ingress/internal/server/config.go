@@ -48,6 +48,7 @@ func defaultAttribution() *llmingressconfig.Attribution {
 			claimField("agentplane.pod_uid", verifiedPodUID),
 			claimField("agentplane.identity", verifiedIdentity),
 			claimField("agentplane.identity_uid", verifiedIdentityUID),
+			claimField("agentplane.session_id", verifiedSessionID),
 		},
 	}}}
 }

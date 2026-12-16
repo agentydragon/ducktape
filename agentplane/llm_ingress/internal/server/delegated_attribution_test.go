@@ -62,6 +62,10 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	c := testConfig(backend.URL)
 	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
+	c.settings.Attribution.Baggage = []*llmingressconfig.Field{
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", verifiedIdentity),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.session_id", verifiedSessionID),
+	}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
