@@ -32,6 +32,57 @@ theorem exact_result (s : State W) (n : Nat) (text search replacement result : J
   cases guard : unhooked s <;> cases answer : replace text search replacement <;>
     simp [run, guard, answer]
 
+/-- The ordinary state dispatcher makes exactly the choice described by
+the live RegExp guard. The object argument rules out a primitive world step.
+A refusal hands off the full argument list to the caller's conversation;
+only a successful global replacement attempts the lastIndex write. -/
+theorem regexp_dispatch {s : State W} {a : Addr} {obj proto : Obj}
+    (found : s.objAt a = some obj) (plain : obj.proxy = none)
+    (root : s.objAt regexpProto = some proto) (ordinary : proto.proxy = none)
+    (body : Nat → List (Option Addr) → Told → M W Val) (text replacement : JSString) (rest : List Val) :
+    hostInvoke (fun run => run) body "String.prototype.replace" (.str text)
+      (.obj a :: .str replacement :: rest) s =
+      match guardedWordReplacement obj proto text replacement with
+      | some (true, result) => (writeObj a id >>= fun _ => pure (Val.str result)) s
+      | some (false, result) => .ok (.str result) s
+      | none => (do
+          let receiver ← toW (.str text)
+          let args ← (Val.obj a :: .str replacement :: rest).mapM toW
+          body hostCode [] (.host "String.prototype.replace" receiver args false)) s := by
+  let args := Val.obj a :: .str replacement :: rest
+  have primitive : worldArgs "String.prototype.replace" (.str text) args = none := by
+    unfold worldArgs
+    cases worldFunction "String.prototype.replace" with
+    | none => rfl
+    | some method => cases method <;> rfl
+  have other : "String.prototype.replace".startsWith "get TypedArray.prototype." = false :=
+    String.startsWith_string_eq_false_iff.mpr (by decide)
+  have answered : hostAnswers s "String.prototype.replace" (.str text) args =
+      (guardedWordReplacement obj proto text replacement).isSome := by
+    unfold hostAnswers
+    rw [other, primitive]
+    simp only [args, regexpWordReplaceEligible, found, root]
+    cases guardedWordReplacement obj proto text replacement <;> rfl
+  change (if hostAnswers s "String.prototype.replace" (.str text) args then
+      hostCall "String.prototype.replace" (.str text) args
+    else (do
+      let receiver ← toW (.str text)
+      let inputs ← args.mapM toW
+      body hostCode [] (.host "String.prototype.replace" receiver inputs false))) s = _
+  rw [answered]
+  cases guard : guardedWordReplacement obj proto text replacement with
+  | none => rfl
+  | some pair =>
+    have notGetter : "String.prototype.replace".dropPrefix? "get TypedArray.prototype." = none := by
+      rw [String.dropPrefix?_eq_dropPrefix?_toSlice, String.Slice.dropPrefix?_eq_none_iff,
+        String.startsWith_toSlice, other]
+    change hostCallRemaining "String.prototype.replace" (.str text) args s = _
+    simp only [hostCallRemaining, notGetter]
+    change regexpWordReplace (.str text) (.obj a) (.str replacement) s = _
+    simp only [regexpWordReplace, M.bind_apply, getNonProxyObj, found, plain, root, ordinary,
+      Option.isSome_none, Bool.false_eq_true, ↓reduceIte, guard]
+    rcases pair with ⟨_ | _, result⟩ <;> rfl
+
 end CoreJS.StringReplace
 
 end

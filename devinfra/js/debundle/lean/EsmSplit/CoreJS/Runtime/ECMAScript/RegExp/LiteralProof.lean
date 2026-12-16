@@ -90,45 +90,29 @@ theorem replace_correct {obj proto : Obj} {rx : RegExpData}
       piece.length ≤ outputLimit ∧ result.units.length ≤ outputLimit := by
   obtain ⟨written, _, replaced⟩ := RegExpSubstitution.guarded_result slots ok
   rw [RegExpData.replaceString_literal prior words] at replaced
-  by_cases flags : rx.flags = "" ∨ rx.flags = "g"
-  · have eq : write = (rx.flags == "g") := by
-      rcases flags with h | h <;> simpa [h] using written
-    refine ⟨flags, eq, ?_⟩
-    rw [eq]
-    by_cases bounds : rx.pattern.length ≤ 256 ∧ text.units.length ≤ 4096 ∧ replacement.units.length ≤ 4096
-    · simp only [replace, guard, flags, bounds, ↓reduceIte, pure_bind] at replaced
-      cases read : RegExpCapture.literal rx.pattern.toList with
-      | none => simp [read] at replaced
-      | some pair =>
-        obtain ⟨needle, tail⟩ := pair
-        cases tail with
-        | cons => simp [read] at replaced
-        | nil =>
-          by_cases work : needle ≠ [] ∧ text.units.length * needle.length ≤ 524288
-          · simp [read, work.1, work.2] at replaced
-            cases parsed : RegExpSubstitution.parse false replacement.units with
-            | none => simp [parsed] at replaced
-            | some parts =>
-              by_cases fits : pieceLength needle.length parts ≤ outputLimit
-              · cases scanned : scan (rx.flags == "g") needle (RegExpSubstitution.expand parts needle none)
-                    text.units.length outputLimit text.units with
-                | none => simp [parsed, fits, scanned] at replaced
-                | some out =>
-                  simp [parsed, fits, scanned] at replaced
-                  subst result
-                  rw [JSString.units_ofUnits]
-                  obtain ⟨derivation, bound⟩ := scan_correct scanned
-                  exact ⟨needle, _, rfl, work.1, RegExpSubstitution.expand_correct parsed needle none,
-                    derivation, by rw [pieceLength_correct]; exact fits, bound⟩
-              · simp [parsed, fits] at replaced
-                cases replaced
-          · simp [read] at replaced
-            rw [ite_eq_right work] at replaced
-            cases replaced
-    · simp [replace, guard, flags, bounds] at replaced
-      cases replaced
-  · simp [replace, guard, flags] at replaced
-    cases replaced
+  have passed {p : Prop} [Decidable p] {u : Unit} (h : (guard p : Option Unit) = some u) : p := by
+    by_cases no : p
+    · exact no
+    simp [guard, no, show (failure : Option Unit) = none from rfl] at h
+  unfold replace at replaced
+  obtain ⟨_, allowed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨_, _, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  obtain ⟨⟨needle, tail⟩, read, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+  cases tail with
+  | cons => contradiction
+  | nil =>
+    obtain ⟨_, work, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+    obtain ⟨parts, parsed, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+    obtain ⟨_, fits, replaced⟩ := Option.bind_eq_some_iff.mp replaced
+    obtain ⟨out, scanned, resultEq⟩ := Option.bind_eq_some_iff.mp replaced
+    have eq : write = (rx.flags == "g") := by
+      rcases passed allowed with h | h <;> simpa [h] using written
+    cases resultEq
+    rw [eq, JSString.units_ofUnits]
+    obtain ⟨derivation, bound⟩ := scan_correct scanned
+    exact ⟨passed allowed, rfl, needle, _, read, (passed work).1,
+      RegExpSubstitution.expand_correct parsed needle none, derivation,
+      by rw [pieceLength_correct]; exact passed fits, bound⟩
 
 theorem declined_ineligible {W : World} {s : State W} {a : Addr} {obj : Obj}
     {rx : RegExpData} {text replacement : JSString}

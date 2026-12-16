@@ -118,6 +118,9 @@ abbrev Choices := Bool → UInt16 → List Branch
     match first (choices initial c) (c :: tail) with
     | none => return c :: (← scan choices parts n false tail)
     | some hit =>
+      -- The compiled slot is a slice of the match. Enforce its size even
+      -- for arbitrary Choices before expanding any repeated $1 tokens.
+      guard ((hit.slot.getD []).length ≤ hit.matched.length)
       let piece := RegExpSubstitution.expand parts hit.matched hit.slot
       return piece ++ (← scan choices parts n false hit.rest)
 
@@ -130,12 +133,15 @@ An over-budget request must decline before choosing any alternative. -/
     | none => 0
     | some s => n * (s.delimiter.length + 1)).sum
 
-/-- One step per original input unit suffices, since every match is
-nonempty. Bound the input and template before allocating the result. -/
+/-- Each template unit emits at most the width of the nonempty match.
+Misses copy one unit even with an empty template. Trade input length against
+template length within the original worst-case expansion budget. -/
+@[expose] def withinBudget (n width bound : Nat) : Bool :=
+  n ≤ 4096 && width ≤ 256 && n * max 1 width ≤ 1024 * 256 && bound ≤ 1048576
+
 @[expose] def replaceWith (choices : Choices) (bound : Nat) (text replacement : JSString) : Option JSString := do
   let input := text.units
-  guard (input.length ≤ 1024 && replacement.units.length ≤ 256 &&
-    bound ≤ 1048576)
+  guard (withinBudget input.length replacement.units.length bound)
   let parts ← RegExpSubstitution.parse true replacement.units
   return JSString.ofUnits (← scan choices parts input.length true input)
 

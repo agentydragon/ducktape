@@ -4349,6 +4349,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.StringReplace.direct",
         "CoreJS.StringReplace.exact_result",
+        "CoreJS.StringReplace.regexp_dispatch",
         "CoreJS.StringReplace.unhooked_iff",
         "CoreJS.reachFrame_stringReplace",
     ],
