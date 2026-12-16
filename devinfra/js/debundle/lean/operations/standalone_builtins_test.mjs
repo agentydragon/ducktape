@@ -48,6 +48,10 @@ split(
 // to Object.prototype. The other polarity requires an executable split.
 for (const [setup, observation] of [
   ["", '"abc".toLocaleUpperCase === saved.prototype.toLocaleUpperCase'],
+  [
+    'const during = String((String = () => "new", 7)); const fresh = String; String = saved;',
+    'during === "7" && fresh(7) === "new" && saved(7) === "7"',
+  ],
   ['String = Uint16Array; saved.prototype.marker = 7; const read = "".marker; String = saved;', "read === 7"],
   ["saved.prototype.constructor = 7;", '"".constructor === 7'],
   ["saved.prototype.endsWith = () => false;", '!"abc".endsWith("c")'],
@@ -107,11 +111,7 @@ for (const array of ["[]", "Array()", "[1,2].slice(1)", "new Array(3)"]) {
   const source = `const saved = Array; const values = ${array};
     if (values.constructor === saved) throw "same constructor";
     export { values };`;
-  assert.throws(
-    () => runInNewContext(source.replace("export { values };", "")),
-    (e) => e === "same constructor"
-  );
-  assert.equal(split(source, [0], null).reference.end, "threw");
+  split(source, [0], null, "same constructor");
 }
 
 split(
