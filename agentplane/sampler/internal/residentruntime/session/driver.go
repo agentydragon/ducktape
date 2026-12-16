@@ -479,10 +479,10 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		}
 		var turnCtx context.Context
 		var cancel context.CancelFunc
-		if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
+		if timeout, ok := r.settings.TurnTimeout(); ok {
 			if timedCommand != command.ID {
 				timedCommand = command.ID
-				turnDeadline = time.Now().Add(time.Duration(*seconds) * time.Second)
+				turnDeadline = time.Now().Add(timeout)
 			}
 			turnCtx, cancel = context.WithDeadline(commandCtx, turnDeadline)
 		} else {
@@ -642,8 +642,8 @@ func (r *Driver) settleExpiredProviderCommand(ctx context.Context, owner session
 		return false, err
 	}
 	reason := "turn time limit reached"
-	if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
-		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", time.Duration(*seconds)*time.Second)
+	if timeout, ok := r.settings.TurnTimeout(); ok {
+		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", timeout)
 	}
 	if attempt != nil {
 		if attempt.CommandID != commandID {

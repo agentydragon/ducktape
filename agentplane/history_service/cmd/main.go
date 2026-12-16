@@ -103,7 +103,7 @@ func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, co
 
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.databaseURL, migrations.Up, migrate.WithMigrationTimeout(seconds(c.settings.GetMigrationTimeoutS()))); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
 		return err
 	}
 	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
@@ -195,7 +195,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		Access:         resolve,
 		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: int(c.settings.GetNativeFrameReadBatchSize())},
 		Wakeups:        hub,
-		RequestTimeout: seconds(c.settings.GetRequestTimeoutS()), WatchLease: seconds(c.settings.GetWatchLeaseS()),
+		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
 	})
 	methods := auth.HealthMethods()
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
@@ -244,7 +244,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	methods[session_ingresspb.SessionJournalIngress_Push_FullMethodName] = pushRule
-	options := append(methods.ServerOptions(seconds(c.settings.GetRequestTimeoutS())), observability.GRPCServerOption(),
+	options := append(methods.ServerOptions(c.requestTimeout()), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 			MinTime: 30 * time.Second, PermitWithoutStream: false,
 		}))
@@ -268,13 +268,13 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	}
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
 	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
-		History: ingressHistory, RequestTimeout: seconds(c.settings.GetRequestTimeoutS()),
+		History: ingressHistory, RequestTimeout: c.requestTimeout(),
 	})
 	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
-		History: history, RequestTimeout: seconds(c.settings.GetRequestTimeoutS()),
+		History: history, RequestTimeout: c.requestTimeout(),
 	})
 	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
-		History: ingressHistory, RequestTimeout: seconds(c.settings.GetRequestTimeoutS()), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
+		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
 	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
 		History:             ingressHistory,
@@ -306,7 +306,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	go func() {
 		defer close(folded)
 		projection.NewFoldRunner(foldDB, history, int(c.settings.GetFoldConcurrency()), int(c.settings.GetFoldPageSize())).
-			Run(foldContext, seconds(c.settings.GetFoldIntervalS()), changes, healthServer)
+			Run(foldContext, c.foldInterval(), changes, healthServer)
 	}()
 
 	failed := make(chan error, 1)
@@ -374,7 +374,7 @@ func main() {
 	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
 		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Up,
-			migrate.WithMigrationTimeout(seconds(c.settings.GetMigrationTimeoutS())))
+			migrate.WithMigrationTimeout(c.migrationTimeout()))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)
 			os.Exit(1)
