@@ -83,11 +83,6 @@ require (
 	github.com/xdg-go/stringprep v1.0.4 // indirect
 )
 
-// Direct dependencies for Agentplane service configuration
-require (
-	github.com/go-viper/mapstructure/v2 v2.5.0
-)
-
 // Direct dependencies for the generated HTTP facades of agentplane services
 require github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0
 

@@ -114,6 +114,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
         "//agentplane/net/peertls",
@@ -174,6 +175,7 @@ go_test(
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/auth/grpc",
         "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",

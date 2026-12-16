@@ -1,33 +1,30 @@
 """config.proto's cross-field rules hold under protovalidate-py, which checks the settings cdk8s renders."""
 
-from pathlib import Path
-
 import protovalidate
 import pytest
 import pytest_bazel
 from google.protobuf.message import Message
 
-from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
+from agentplane.identity.auth import listener_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    ClientTLS,
-    PolicyServicePeer,
 )
 from agentplane.notification_service import config_pb2
 
-_CA = Path("/test/ca.pem")
+_CA = "/test/ca.pem"
 
 
-def _svid(server_uri: str, client_uri: str = NOTIFICATIONS_URI) -> ClientTLS:
-    return ClientTLS(
+def _svid(server_uri: str, client_uri: str = NOTIFICATIONS_URI) -> peertls_config_pb2.ClientTLS:
+    return peertls_config_pb2.ClientTLS(
         ca_file=_CA,
         server_uri=server_uri,
-        cert_file=Path("/test/notifications.crt"),
-        key_file=Path("/test/notifications.key"),
+        cert_file="/test/notifications.crt",
+        key_file="/test/notifications.key",
         client_uri=client_uri,
     )
 
@@ -39,12 +36,14 @@ def _settings(**overrides: object) -> config_pb2.Settings:
         session_dispatcher=config_pb2.SessionDispatcher(
             target="dispatcher.test:8080", token_file="/test/tokens/dispatcher"
         ),
-        rpc=Listener(
+        rpc=listener_pb2.Listener(
             listen_address="0.0.0.0:8080",
-            tls=TLS(cert_file=Path("/test/tls.crt"), key_file=Path("/test/tls.key")),
-            auth=[SPIFFEAuth(ca_file=_CA)],
-        ).config(),
-        policy_service=PolicyServicePeer(target="policy.test:8443", tls=_svid(POLICY_CONTROLLER_URI)).config(),
+            tls=listener_pb2.TLS(cert_file="/test/tls.crt", key_file="/test/tls.key"),
+            auth=[listener_pb2.Auth(mode="spiffe", ca_file=_CA)],
+        ),
+        policy_service=peertls_config_pb2.PolicyServicePeer(
+            target="policy.test:8443", tls=_svid(POLICY_CONTROLLER_URI)
+        ),
     )
     for name, value in overrides.items():
         if isinstance(value, Message):
@@ -64,9 +63,9 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
         pytest.param(_settings(), id="bearer peers"),
         pytest.param(
             _settings(
-                actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI).config()),
+                actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI)),
                 session_dispatcher=config_pb2.SessionDispatcher(
-                    target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI).config()
+                    target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
                 ),
             ),
             id="SVID peers",
@@ -93,16 +92,14 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
         pytest.param(
             _settings(
                 actions=config_pb2.Actions(
-                    url="https://actions.test", tls=_svid(ACTIONS_URI).config(), token_file="/test/tokens/actions"
+                    url="https://actions.test", tls=_svid(ACTIONS_URI), token_file="/test/tokens/actions"
                 )
             ),
             "actions.caller",
             id="SVID with bearer fallback",
         ),
         pytest.param(
-            _settings(
-                actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI, ACTIONS_URI).config())
-            ),
+            _settings(actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI, ACTIONS_URI))),
             "actions.caller",
             id="another caller SVID",
         ),
@@ -114,7 +111,7 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
         pytest.param(
             _settings(
                 session_dispatcher=config_pb2.SessionDispatcher(
-                    target="dispatcher.test:8080", tls=_svid(SANDBOX_CONTROLLER_URI).config()
+                    target="dispatcher.test:8080", tls=_svid(SANDBOX_CONTROLLER_URI)
                 )
             ),
             "session_dispatcher.server_uri",
@@ -150,9 +147,9 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
         ),
         pytest.param(
             _settings(
-                policy_service=PolicyServicePeer(
+                policy_service=peertls_config_pb2.PolicyServicePeer(
                     target="policy.test:8443", tls=_svid(POLICY_CONTROLLER_URI, ACTIONS_URI)
-                ).config()
+                )
             ),
             "settings.policy_service_caller",
             id="another PolicyService caller",

@@ -35,7 +35,7 @@ from agentplane.environments.testing.environment_service_process import (
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import (
     CustomToolCall,
@@ -45,12 +45,12 @@ from agentplane.native.codex.testing.responses_sse import (
     response_stream,
 )
 from agentplane.native.testing.model_endpoint import ModelExchange
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
-    MTLS,
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
@@ -178,9 +178,10 @@ class GatewayStack:
     store: Store
 
 
-def actions_delegation(prefix: str, *methods: str) -> ServiceDelegation:
-    return ServiceDelegation(
-        actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=tuple(f"{prefix}/{method}" for method in methods)
+def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
+    return delegation_pb2.ServiceDelegation(
+        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+        methods=tuple(f"{prefix}/{method}" for method in methods),
     )
 
 
@@ -251,11 +252,12 @@ async def gateway_stack(
             )
             control = env_config_pb2.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
-                security=MTLS(
+                security=peertls_config_pb2.Security(
+                    mode="mtls",
                     tls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
-                    )
-                ).config(),
+                    ),
+                ),
             )
             async with (
                 history_ingress(history.ingress_target) as ingress,
@@ -296,7 +298,7 @@ async def gateway_stack(
                         environments,
                         policy_controller,
                         database_url=gateway_database,
-                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls.config()),
+                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
                             "CreateSession",

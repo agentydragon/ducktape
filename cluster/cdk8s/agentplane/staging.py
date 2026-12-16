@@ -41,9 +41,11 @@ from agentplane.action_service.sandbox.contract.actions import Action
 from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates
 from agentplane.env import config_pb2 as env_config
-from agentplane.identity.operator.settings import OperatorOidcSettings, OperatorTokenProfile
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
+from agentplane.identity.operator.token_profile import TokenProfile
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import VerifiedClaim
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     CENTRAL_SAMPLER_URI,
@@ -54,7 +56,6 @@ from agentplane.net.peertls.config import (
     LLM_INGRESS_URI,
     NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
-    TLS,
 )
 
 # Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -336,16 +337,19 @@ _BUILDBUDDY_KEY = KeyFile(
 
 # The token the app exchanges its login for, and the one the Action Service accepts
 # from operators: the same Authentik application.
-_FEDERATION_TARGET = OperatorOidcSettings(
-    issuer=f"{_ACTIONS_OIDC_APP}/", audience="agentplane-staging-actions", jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/"
+_FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
+    issuer=f"{_ACTIONS_OIDC_APP}/",
+    audience="agentplane-staging-actions",
+    jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
+    token_profile=TokenProfile.AUTHENTIK,
 )
 _ACTION_FEDERATION = app_config.ActionFederation(
     mode="exchange",
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
     token_endpoint=f"{_AUTHENTIK}/application/o/token/",
     login_jwks_uri=f"{_AUTHENTIK}/application/o/agentplane-staging/jwks/",
-    login_token_profile=OperatorTokenProfile.AUTHENTIK,
-    target=_FEDERATION_TARGET.config(),
+    login_token_profile=TokenProfile.AUTHENTIK,
+    target=_FEDERATION_TARGET,
     scope="openid",
 )
 _MCP_SERVERS = {
@@ -801,11 +805,11 @@ def environment() -> Environment:
             history_export_pages_per_turn=4,
             actions=sampler_config.Actions(
                 target=actions.service(STAGING_NAMESPACE).authority,
-                tls=TLS(
+                tls=peertls_config_pb2.TLS(
                     cert_file=workload_tls.CERT_FILE,
                     key_file=workload_tls.KEY_FILE,
                     ca_file=workload_tls.TRUST_BUNDLE_FILE,
-                ).config(),
+                ),
             ),
             models={
                 route.id: (
@@ -916,7 +920,7 @@ def environment() -> Environment:
                 "llm-ingress": sampler_config.Connection(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
                     auth=sampler_config.Auth(type="agentplane_ingress"),
-                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
+                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
                 ),
                 "anthropic-api": sampler_config.Connection(
                     base_url="https://api.anthropic.com",

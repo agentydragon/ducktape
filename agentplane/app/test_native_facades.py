@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import SESSION_DISPATCHER_URI, ClientTLS
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -117,7 +118,7 @@ class Peer:
     service: Dispatcher
     target: str
     token: Path
-    tls: ClientTLS
+    tls: config_pb2.ClientTLS
 
 
 @pytest.fixture
@@ -136,7 +137,12 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
     )
     await server.start()
     try:
-        yield Peer(service, f"127.0.0.1:{port}", token, ClientTLS(ca_file=ca_file, server_uri=SESSION_DISPATCHER_URI))
+        yield Peer(
+            service,
+            f"127.0.0.1:{port}",
+            token,
+            config_pb2.ClientTLS(ca_file=ca_file, server_uri=SESSION_DISPATCHER_URI),
+        )
     finally:
         await server.stop(grace=0)
 

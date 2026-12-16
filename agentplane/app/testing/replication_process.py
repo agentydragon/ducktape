@@ -37,7 +37,8 @@ from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
 from agentplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.postgres_url import go_postgres_url
@@ -60,7 +61,7 @@ class SandboxesAccess:
 class GatewayAccess:
     target: str
     policy_controller: PolicyController
-    tls: ClientTLS | None = None
+    tls: peertls_config_pb2.ClientTLS | None = None
     environment_runtime_ca: CertificateAuthority | None = None
 
 
@@ -263,13 +264,13 @@ def _unused_environment_service(directory: Path) -> dict[str, object]:
         config_pb2.EnvironmentServicePeer(
             target="127.0.0.1:1",
             request_timeout_s=10,
-            tls=ClientTLS(
+            tls=peertls_config_pb2.ClientTLS(
                 ca_file=ca_file,
                 server_uri=SANDBOX_CONTROLLER_URI,
                 cert_file=certificate,
                 key_file=key,
                 client_uri=APP_URI,
-            ).config(),
+            ),
         )
     )
 
@@ -647,7 +648,7 @@ async def app_process(
                 settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
-                        target=environments.target, request_timeout_s=20, tls=environments.tls.config()
+                        target=environments.target, request_timeout_s=20, tls=environments.tls
                     )
                 )
                 settings["session_dispatcher_target"] = gateway.target

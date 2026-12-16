@@ -608,7 +608,6 @@ use_repo(
     "com_github_go_kit_log",
     "com_github_go_logfmt_logfmt",
     "com_github_go_logr_logr",
-    "com_github_go_viper_mapstructure_v2",
     "com_github_gobuffalo_flect",
     "com_github_godbus_dbus_v5",
     "com_github_google_go_github_v88",

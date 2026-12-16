@@ -7,16 +7,11 @@ load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 py_library(
-    name = "settings",
-    srcs = ["settings.py"],
+    name = "token_profile",
+    srcs = ["token_profile.py"],
     visibility = [
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        "//agentplane/identity/operator:config_pb2",
-        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
-        "@pypi//pydantic",
     ],
 )
 

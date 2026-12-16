@@ -71,7 +71,8 @@ from agentplane.action_service import config_pb2 as action_config
 from agentplane.app import config_pb2 as app_config
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -85,7 +86,6 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    TLS,
 )
 from agentplane.policy_controller import config_pb2
 
@@ -274,7 +274,7 @@ def linkage_client(app_origin: str) -> dex.StaticClient:
     return replace(_MCP_LINKAGE, redirect_uri=f"{app_origin}/mcp-linkage/callback")
 
 
-def operator_oidc() -> OperatorOidcSettings:
+def operator_oidc() -> operator_config_pb2.OperatorOidc:
     return dex.operator_oidc(issuer=DEX_ISSUER, app_client_id=APP_CLIENT_ID)
 
 
@@ -290,7 +290,11 @@ def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
 
 
 def app_props(
-    *, routes: HarnessRoutes, operator_oidc: OperatorOidcSettings, operator_token_key: str | None, app_origin: str
+    *,
+    routes: HarnessRoutes,
+    operator_oidc: operator_config_pb2.OperatorOidc,
+    operator_token_key: str | None,
+    app_origin: str,
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
     config = app_config.Settings(
@@ -300,21 +304,21 @@ def app_props(
         sandbox_preset_list=_SANDBOX_PRESETS,
         new_sandbox_defaults=app_config.NewSandboxDefaults(wake_on_send=False),
         egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
-        egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI).config(),
+        egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         sandbox_namespace=NAMESPACE,
         session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
-        session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI).config(),
+        session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
             target=environment_service.environments_service(NAMESPACE).authority,
             request_timeout_s=20,
-            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI).config(),
+            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
         ),
         policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
-        policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI).config(),
+        policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         history_service_target=history_service.service(NAMESPACE).authority,
-        history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI).config(),
+        history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
         notifications_url=str(AnyHttpUrl(notifications.service(NAMESPACE).url)),
-        notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI).config(),
+        notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
         oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
         if operator_token_key is None
@@ -349,11 +353,11 @@ def central_sampler_props(
         http_body_gc_interval_s=60,
         actions=sampler_config.Actions(
             target=ACTIONS_SERVICE.authority,
-            tls=TLS(
+            tls=peertls_config_pb2.TLS(
                 cert_file="/run/agentplane/workload-tls/tls.crt",
                 key_file="/run/agentplane/workload-tls/tls.key",
                 ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            ).config(),
+            ),
         ),
         models={
             model.id: sampler_config.Model(
@@ -371,7 +375,7 @@ def central_sampler_props(
             "llm-ingress": sampler_config.Connection(
                 base_url=f"https://{llm_ingress.service(NAMESPACE).authority}",
                 auth=sampler_config.Auth(type="agentplane_ingress"),
-                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
+                tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
             )
         },
         max_live_sessions=2,
@@ -385,7 +389,7 @@ def central_sampler_props(
 
 def actions_props(
     *,
-    operator_oidc: OperatorOidcSettings | None,
+    operator_oidc: operator_config_pb2.OperatorOidc | None,
     oauth_secret_items: Sequence[str],
     central_sampler_session_delegation: bool,
 ) -> ActionsProps:
@@ -419,7 +423,7 @@ def actions_props(
     )
 
 
-def mcp_edge_props(*, operator_oidc: OperatorOidcSettings, oauth_secret_name: str | None) -> McpEdgeProps:
+def mcp_edge_props(*, operator_oidc: operator_config_pb2.OperatorOidc, oauth_secret_name: str | None) -> McpEdgeProps:
     return McpEdgeProps(operator_oidc=operator_oidc, oauth_secret_name=oauth_secret_name, hostname=None)
 
 

@@ -28,16 +28,14 @@ from agentplane.history_service import config_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.identity.auth import listener_pb2
-from agentplane.identity.auth.delegation import ServiceDelegation
+from agentplane.identity.auth import delegation_pb2, listener_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ClientTLS,
-    PolicyServicePeer,
 )
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
@@ -83,16 +81,16 @@ def migrate_history_database(database_url: str) -> None:
             ca, "spiffe://agentplane/history-ingress", directory, dns_name="localhost"
         )
         settings = config_pb2.Settings(
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target="test-policy-controller:8443",
-                tls=ClientTLS(
+                tls=peertls_config_pb2.ClientTLS(
                     ca_file=ca_file,
                     server_uri=POLICY_CONTROLLER_URI,
                     cert_file=cert_file,
                     key_file=key_file,
                     client_uri=HISTORY_SERVICE_URI,
                 ),
-            ).config(),
+            ),
             rpc=_listener("127.0.0.1:8080", cert_file=cert_file, key_file=key_file, ca_file=ca_file),
             ingress=config_pb2.Ingress(
                 writer_namespaces=[WRITER.namespace],
@@ -139,8 +137,8 @@ class GoHistoryService:
     reader: HistoryServiceClient
     api: KubernetesApiServer
     process: GoProcess
-    history_tls: ClientTLS
-    reader_tls: ClientTLS
+    history_tls: peertls_config_pb2.ClientTLS
+    reader_tls: peertls_config_pb2.ClientTLS
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
@@ -409,7 +407,7 @@ async def go_history_service(
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
-    actions_delegation: ServiceDelegation | None = None,
+    actions_delegation: delegation_pb2.ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
@@ -442,7 +440,7 @@ async def go_history_service(
         sampler_cert, sampler_key = issue_workload_leaf(
             svid_ca, CENTRAL_SAMPLER_URI, sampler_directory, dns_name="localhost"
         )
-        history_tls = ClientTLS(
+        history_tls = peertls_config_pb2.ClientTLS(
             ca_file=ca_file,
             server_uri=HISTORY_SERVICE_URI,
             cert_file=sampler_cert,
@@ -451,8 +449,8 @@ async def go_history_service(
         )
         settings = config_pb2.Settings(
             reader_service_callers=[APP_URI, CENTRAL_SAMPLER_URI],
-            service_delegation=None if actions_delegation is None else actions_delegation.config(),
-            policy_service=policy_service.config(),
+            service_delegation=actions_delegation,
+            policy_service=policy_service,
             request_timeout_s=10,
             rpc=_listener(f"fd:{reader_fd}", cert_file=server_cert, key_file=server_key, ca_file=ca_file),
             ingress=config_pb2.Ingress(
@@ -489,7 +487,7 @@ async def go_history_service(
                 process=process,
                 _restart=restart,
                 history_tls=history_tls,
-                reader_tls=ClientTLS(
+                reader_tls=peertls_config_pb2.ClientTLS(
                     ca_file=ca_file,
                     server_uri=HISTORY_SERVICE_URI,
                     cert_file=reader_cert,

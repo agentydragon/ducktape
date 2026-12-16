@@ -10,14 +10,14 @@ from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, Memor
 from constructs import Construct
 
 from agentplane.history_service import config_pb2
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
-    PolicyServicePeer,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -93,7 +93,10 @@ class HistoryService(Construct):
             http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
-            ServiceDelegation(actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS).config()
+            delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+                methods=_HISTORY_READ_METHODS,
+            )
             if delegation_actor is not None
             else None
         )
@@ -129,7 +132,7 @@ class HistoryService(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=HISTORY_SERVICE_URI
         )
-        policy_service = PolicyServicePeer(
+        policy_service = peertls_config_pb2.PolicyServicePeer(
             target=policy_controller.tls_service(env.namespace).authority,
             tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=HISTORY_SERVICE_URI),
         )
@@ -145,9 +148,9 @@ class HistoryService(Construct):
             service_delegation=service_delegation,
             request_timeout_s=15,
             migration_timeout_s=600,
-            rpc=serving_tls.spiffe_listener(endpoint.pod_port).config(),
+            rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             policy_namespace=env.namespace,
-            policy_service=policy_service.config(),
+            policy_service=policy_service,
             ingress=ingress_settings,
             fold_concurrency=4,
             fold_page_size=1000,

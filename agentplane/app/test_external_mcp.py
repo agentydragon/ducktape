@@ -32,11 +32,12 @@ from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
 from agentplane.app.testing.http2_proxy import http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
-from agentplane.identity.auth.listener import TLS, Listener, SPIFFEAuth
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.auth import listener_pb2
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.mcp_edge import config_pb2
 from agentplane.mcp_edge.api.connection import connection_service_pb2
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI, ClientTLS, ServerTLSListener
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, MCP_EDGE_URI
 from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.system_tests.driver.action_requests import action_request, assert_echoed_result, decision_response
@@ -131,9 +132,11 @@ async def external_mcp(
         ca_file = tmp_path / "service-ca.pem"
         ca_file.write_bytes(outbound_ca.cert_pem)
 
-        def client_tls(caller: str, server: str) -> ClientTLS:
+        def client_tls(caller: str, server: str) -> peertls_config_pb2.ClientTLS:
             cert, key = service_certificates[caller]
-            return ClientTLS(ca_file=ca_file, server_uri=server, cert_file=cert, key_file=key, client_uri=caller)
+            return peertls_config_pb2.ClientTLS(
+                ca_file=str(ca_file), server_uri=server, cert_file=str(cert), key_file=str(key), client_uri=caller
+            )
 
         def database_url() -> str:
             raw = resources.enter_context(create_temporary_database(postgres_admin_url, database_names))
@@ -195,24 +198,26 @@ async def external_mcp(
                 )
             )
 
-        operator = OperatorOidcSettings(issuer=issuer, audience=app_secrets.client_id, jwks_uri=issuer + "jwks/")
+        operator = operator_config_pb2.OperatorOidc(
+            issuer=issuer, audience=app_secrets.client_id, jwks_uri=issuer + "jwks/"
+        )
         app_url = f"http://{app_listener.host}:{app_listener.port}"
         action_listener = resources.enter_context(listen_tcp())
         action_fd = action_listener.socket.fileno()
         action_target = f"{action_listener.host}:{action_listener.port}"
         actions_cert, actions_key = service_certificates[ACTIONS_URI]
         actions = action_config_pb2.Settings(
-            rpc=Listener(
+            rpc=listener_pb2.Listener(
                 listen_address=f"fd:{action_fd}",
-                tls=TLS(cert_file=actions_cert, key_file=actions_key),
-                auth=[SPIFFEAuth(ca_file=ca_file)],
-            ).config(),
+                tls=listener_pb2.TLS(cert_file=str(actions_cert), key_file=str(actions_key)),
+                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+            ),
             service_readers=[MCP_EDGE_URI],
             operator_services=[APP_URI],
             connection_delegation_service=MCP_EDGE_URI,
             policy_namespace=policy.namespace,
-            policy_service=policy.peer(ACTIONS_URI).config(),
-            operator_oidc=operator.config(),
+            policy_service=policy.peer(ACTIONS_URI),
+            operator_oidc=operator,
             action_groups={
                 _ACTION_GROUP: action_config_pb2.ActionGroup(
                     title="Echo",
@@ -252,18 +257,18 @@ async def external_mcp(
         secret = tmp_path / "edge-upstream-secret"
         secret.write_text("fixture-edge-client-secret")
         edge = config_pb2.Settings(
-            actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI).config(),
-            rpc_tls=ServerTLSListener(
-                listen=edge_target, cert_file=edge_cert, key_file=edge_key, client_ca_file=ca_file
-            ).config(),
+            actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI),
+            rpc_tls=peertls_config_pb2.ServerTLSListener(
+                listen=edge_target, cert_file=str(edge_cert), key_file=str(edge_key), client_ca_file=str(ca_file)
+            ),
             operator_services=[APP_URI],
             actions_target=action_target,
             docs_url=echo_origin,
             docs_timeout_seconds=5,
-            policy_service=policy.peer(MCP_EDGE_URI).config(),
+            policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",
             http_port=edge_http_port,
-            operator_oidc=operator.config(),
+            operator_oidc=operator,
             identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=1),
             oauth=config_pb2.OAuth(
                 upstream_client_id="test-mcp-edge",

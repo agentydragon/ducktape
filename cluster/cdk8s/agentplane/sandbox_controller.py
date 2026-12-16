@@ -22,18 +22,17 @@ from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.environments import config_pb2
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
-    MTLS,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    PolicyServicePeer,
     ServiceSPIFFEID,
 )
 from agentplane.subjects import ServiceAccountRef
@@ -90,7 +89,7 @@ class EnvironmentServiceAuthority:
     service_operators: frozenset[ServiceSPIFFEID]
     wake_service_callers: frozenset[ServiceSPIFFEID]
     wake_executors: frozenset[ServiceSPIFFEID]
-    service_delegation: ServiceDelegation | None
+    service_delegation: delegation_pb2.ServiceDelegation | None
 
 
 def environment_service_authority(
@@ -129,8 +128,9 @@ def environment_service_authority(
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
-            ServiceDelegation(
-                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS
+            delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+                methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )
             if delegate_to_actions
             else None
@@ -275,7 +275,7 @@ class SandboxController(Construct):
         )
         workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
         serving = config_pb2.EnvironmentService(
-            rpc=client.spiffe_listener(environments.port.number).config(),
+            rpc=client.spiffe_listener(environments.port.number),
             policy_namespace=namespace,
             service_readers=sorted(authority.service_readers),
             service_managers=sorted(authority.service_managers),
@@ -283,9 +283,9 @@ class SandboxController(Construct):
             service_operators=sorted(authority.service_operators),
             wake_service_callers=sorted(authority.wake_service_callers),
             wake_executors=sorted(authority.wake_executors),
-            service_delegation=None if authority.service_delegation is None else authority.service_delegation.config(),
+            service_delegation=authority.service_delegation,
             runtime_proxy=config_pb2.RuntimeProxy(
-                runner_security=MTLS(tls=proxy_client).config(),
+                runner_security=proxy_client.mtls(),
                 readers=sorted(runtime_proxy_readers),
                 session_callers=[GATEWAY_SESSIONS_URI],
                 controller_callers=[SANDBOX_CONTROLLER_URI],
@@ -305,12 +305,12 @@ class SandboxController(Construct):
         )
         environments_settings = config_pb2.Settings(
             environment_service=serving,
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
-            ).config(),
-            runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI).config(),
-            runner_security=MTLS(tls=client).config(),
+            ),
+            runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
+            runner_security=client.mtls(),
             # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owners (policy_controller.py).
             identity_claims=config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5, sync_interval_s=60),
             namespace=namespace,

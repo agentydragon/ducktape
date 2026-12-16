@@ -16,14 +16,14 @@ import (
 // ClientTLS verifies an exact server SVID. The optional client certificate fields
 // select service SVID authentication instead of a bearer token.
 //
-// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
-// through a config.proto (agentplane/protosettings); ClientTLSFromConfig is then the only source.
+// CLEANUP(added 2026-12-15): Drop the struct tags once no Go test harness serializes a ClientTLS (directly or in an
+// identitycache.Peer) into a service settings file; the harnesses then write config.proto messages.
 type ClientTLS struct {
-	CAFile    string `mapstructure:"ca_file" json:"ca_file" yaml:"ca_file"`
-	ServerURI string `mapstructure:"server_uri" json:"server_uri" yaml:"server_uri"`
-	CertFile  string `mapstructure:"cert_file" json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
-	KeyFile   string `mapstructure:"key_file" json:"key_file,omitempty" yaml:"key_file,omitempty"`
-	ClientURI string `mapstructure:"client_uri" json:"client_uri,omitempty" yaml:"client_uri,omitempty"`
+	CAFile    string `json:"ca_file" yaml:"ca_file"`
+	ServerURI string `json:"server_uri" yaml:"server_uri"`
+	CertFile  string `json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
+	KeyFile   string `json:"key_file,omitempty" yaml:"key_file,omitempty"`
+	ClientURI string `json:"client_uri,omitempty" yaml:"client_uri,omitempty"`
 }
 
 func (c ClientTLS) Validate() error {

@@ -17,11 +17,11 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret,
 )
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    PolicyServicePeer,
 )
 from cluster.cdk8s import crossplane
 from cluster.cdk8s.agentplane import environment_service, policy_controller, workload_tls
@@ -64,15 +64,13 @@ def chart(app: App) -> Chart:
     )
     settings = config_pb2.Settings(
         standing_workload_registrations=True,
-        policy_service=PolicyServicePeer(
+        policy_service=peertls_config_pb2.PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
-        ).config(),
+        ),
         environment_service=config_pb2.EnvironmentServicePeer(
             target=environment_service.environments_service(STAGING_NAMESPACE).authority,
-            tls=workload_tls.service_client_tls(
-                SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI
-            ).config(),
+            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         ),
     )
     settings_file = SettingsFile(

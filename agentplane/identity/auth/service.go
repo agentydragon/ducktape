@@ -38,17 +38,14 @@ func (DelegatedServiceIdentityAdmission) isAdmission() {}
 // ServiceDelegator is a method-scoped grant to assert Identities. Direct component
 // authority and Connection provenance require their own grants.
 type ServiceDelegator struct {
-	SPIFFEID             string `mapstructure:"spiffe_id" yaml:"spiffe_id" json:"spiffe_id"`
-	ConnectionProvenance bool   `mapstructure:"connection_provenance" yaml:"connection_provenance" json:"connection_provenance"`
+	SPIFFEID             string
+	ConnectionProvenance bool
 }
 
 // ServiceDelegationConfig scopes certificate actors to methods selected by the receiving service.
-//
-// CLEANUP(added 2026-12-16): Drop the struct tags here and on ServiceDelegator once every service decodes its settings
-// file through a config.proto (agentplane/protosettings); ServiceDelegationFromConfig is then the only source.
 type ServiceDelegationConfig struct {
-	Actors  []ServiceDelegator `mapstructure:"actors"`
-	Methods []string           `mapstructure:"methods"`
+	Actors  []ServiceDelegator
+	Methods []string
 }
 
 // ServiceDelegationFromConfig is the runtime form of a `service_delegation` settings block.

@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -48,8 +49,12 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 	t.Helper()
 	ca := transporttesting.NewCA(t)
 	server := ca.Issue(t, peertls.ActionsURI)
-	config := listener.Config{ListenAddress: "127.0.0.1:0", TLS: &listener.TLS{CertFile: server.CertFile, KeyFile: server.KeyFile}, Auth: []*listener.SPIFFEAuth{{CAFile: ca.RootFile}}}
-	serverCredentials, err := config.ServerCredentialsWithServices(peertls.ActionsURI)
+	config := &listenerconfig.Listener{
+		ListenAddress: new("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: new(server.CertFile), KeyFile: new(server.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new(ca.RootFile)}},
+	}
+	serverCredentials, err := listener.ServerCredentialsWithServices(config, peertls.ActionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}

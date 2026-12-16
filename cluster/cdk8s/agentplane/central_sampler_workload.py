@@ -21,12 +21,12 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
-    ServerTLSListener,
 )
 from agentplane.sampler import config_pb2
 from agentplane.session_instructions.platform_instructions import SessionRuntime
@@ -83,12 +83,12 @@ class CentralSampler(Construct):
         settings = config_pb2.Settings(
             environment_namespace=namespace,
             health_listen=f"0.0.0.0:{central_sampler.HEALTH_PORT}",
-            listen_tls=ServerTLSListener(
+            listen_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"0.0.0.0:{self.service.pod_port}",
                 cert_file=Path(workload_tls.CERT_FILE),
                 key_file=Path(workload_tls.KEY_FILE),
                 client_ca_file=Path(workload_tls.TRUST_BUNDLE_FILE),
-            ).config(),
+            ),
             connections=dict(props.connections),
             actions=props.actions,
             models=dict(props.models),
@@ -107,11 +107,9 @@ class CentralSampler(Construct):
                 props.keep_http_bodies_after_export is False and env.history_http_body_retention == "none"
             )
             or None,
-            history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
+            history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
             gateway_target=environment_service.environments_service(namespace).authority,
-            gateway_tls=workload_tls.service_client_tls(
-                SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI
-            ).config(),
+            gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
             # The sampler reads an unset flag as false; the file states it.
             direct_executor_insecure_localtest=False,
             max_live_sessions=props.max_live_sessions,

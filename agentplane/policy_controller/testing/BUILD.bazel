@@ -28,6 +28,7 @@ py_library(
         "//agentplane/environments/testing:environment_service_endpoint",
         "//agentplane/environments/testing:sandbox_records",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy_controller:config_pb2",
         "//agentplane/policy_controller:settings",

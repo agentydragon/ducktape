@@ -15,14 +15,12 @@ from google.protobuf import json_format
 from python.runfiles import Runfiles
 
 from agentplane.grpc.calls import dial
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
-    ClientTLS,
-    PolicyServicePeer,
-    ServerTLSListener,
 )
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy_controller import config_pb2
@@ -77,12 +75,12 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
     policy = config_pb2.Settings(
         kubernetes_enabled=False,
         policy_namespace=_NAMESPACE,
-        grpc_tls=ServerTLSListener(
+        grpc_tls=peertls_config_pb2.ServerTLSListener(
             listen=f":{_POLICY_PORT}",
-            cert_file=_TLS_DIR / "cert.pem",
-            key_file=_TLS_DIR / "key.pem",
-            client_ca_file=_TLS_DIR / "ca.pem",
-        ).config(),
+            cert_file=str(_TLS_DIR / "cert.pem"),
+            key_file=str(_TLS_DIR / "key.pem"),
+            client_ca_file=str(_TLS_DIR / "ca.pem"),
+        ),
         reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         claim_owners={GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION},
@@ -90,16 +88,16 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         binding_sweep_interval_seconds=60,
     )
     provider = provider_config_pb2.Settings(
-        policy_service=PolicyServicePeer(
+        policy_service=peertls_config_pb2.PolicyServicePeer(
             target=f"{_POLICY_DNS}:{_POLICY_PORT}",
-            tls=ClientTLS(
+            tls=peertls_config_pb2.ClientTLS(
                 client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
                 server_uri=POLICY_CONTROLLER_URI,
-                ca_file=_TLS_DIR / "ca.pem",
-                cert_file=_TLS_DIR / "cert.pem",
-                key_file=_TLS_DIR / "key.pem",
+                ca_file=str(_TLS_DIR / "ca.pem"),
+                cert_file=str(_TLS_DIR / "cert.pem"),
+                key_file=str(_TLS_DIR / "key.pem"),
             ),
-        ).config()
+        )
     )
     for name, uri, settings in (
         (

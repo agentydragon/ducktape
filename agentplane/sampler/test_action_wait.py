@@ -24,11 +24,11 @@ from agentplane.action_service.api.contracts import (
     operator_action_service_pb2 as operator_pb,
     operator_action_service_pb2_grpc as operator_rpc,
 )
-from agentplane.identity.auth import listener
-from agentplane.identity.auth.listener import Listener, SPIFFEAuth
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.auth import listener_pb2
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, TLS
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.proto import event_pb2
 
@@ -146,19 +146,19 @@ async def action_fixture(
         fd = bound.socket.fileno()
         target = f"localhost:{bound.port}"
         settings = config_pb2.Settings(
-            rpc=Listener(
+            rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
-                tls=listener.TLS(cert_file=server_cert, key_file=server_key),
-                auth=[SPIFFEAuth(ca_file=ca_file)],
-            ).config(),
+                tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
+                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+            ),
             service_readers=[APP_URI],
             operator_services=[APP_URI],
             session_delegation_service=CENTRAL_SAMPLER_URI,
             policy_namespace=policy.namespace,
-            policy_service=policy.peer(ACTIONS_URI).config(),
-            operator_oidc=OperatorOidcSettings(
+            policy_service=policy.peer(ACTIONS_URI),
+            operator_oidc=operator_config_pb2.OperatorOidc(
                 issuer=issuer.origin, audience=_AUDIENCE, jwks_uri=f"{issuer.origin}/jwks"
-            ).config(),
+            ),
             action_groups={
                 _GROUP: config_pb2.ActionGroup(
                     title="Echo",
@@ -196,7 +196,9 @@ async def action_fixture(
         yield ActionFixture(
             sampler_config.Actions(
                 target=target,
-                tls=TLS(ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key)).config(),
+                tls=peertls_config_pb2.TLS(
+                    ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key)
+                ),
             ),
             reader,
             operator_rpc.OperatorActionServiceStub(channel),

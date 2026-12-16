@@ -20,8 +20,7 @@ from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.identity.auth import listener_pb2
-from agentplane.identity.auth.delegation import ServiceDelegation
+from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config as runtime_transport
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.session_dispatcher import config_pb2
@@ -146,7 +145,7 @@ async def run_dispatcher(
     *,
     database_url: str,
     central_sampler: config_pb2.CentralSampler | None = None,
-    actions_delegation: ServiceDelegation | None = None,
+    actions_delegation: delegation_pb2.ServiceDelegation | None = None,
 ) -> AsyncIterator[DispatcherProcess]:
     """Run Dispatcher against separately started Environments and sampler peers."""
     binary = Runfiles.CreateOrRaise().root() / _SESSIONS_BINARY
@@ -180,14 +179,14 @@ async def run_dispatcher(
                 sandbox_namespace=policy_controller.namespace,
                 policy_namespace=policy_controller.namespace,
                 identity_claims="disabled",
-                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI).config(),
+                policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
                 rpc=rpc_settings,
-                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI).config(),
+                gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
                 runner_control_target_template=environment_service.target,
                 environment_service_target=environment_service.target,
                 dispatcher_service_callers=[runtime_transport.APP_URI],
                 central_sampler=central_sampler,
-                dispatcher_service_delegation=None if actions_delegation is None else actions_delegation.config(),
+                dispatcher_service_delegation=actions_delegation,
             )
             settings_path = settings_directory / "settings.yaml"
             settings_path.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))

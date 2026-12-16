@@ -18,14 +18,13 @@ from agentplane.environments.testing.environment_service_endpoint import (
     environment_service_endpoint,
 )
 from agentplane.grpc.calls import ServiceError
+from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    TLS,
-    ClientTLS,
 )
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.proto.identity_pb2 import SandboxDestination
@@ -51,17 +50,17 @@ class EnvironmentServiceProcess:
     _restart: RestartGoProcess
 
     @property
-    def tls(self) -> ClientTLS:
+    def tls(self) -> config_pb2.ClientTLS:
         """TLS for the primary caller supplied to `run_environment_service`."""
         return self.tls_for(self.client_uri)
 
-    def tls_for(self, service: str) -> ClientTLS:
+    def tls_for(self, service: str) -> config_pb2.ClientTLS:
         cert_file, key_file = self.service_certificates[service]
-        return ClientTLS(
-            ca_file=self.ca_file,
+        return config_pb2.ClientTLS(
+            ca_file=str(self.ca_file),
             server_uri=SANDBOX_CONTROLLER_URI,
-            cert_file=cert_file,
-            key_file=key_file,
+            cert_file=str(cert_file),
+            key_file=str(key_file),
             client_uri=service,
         )
 
@@ -73,11 +72,11 @@ class EnvironmentServiceProcess:
             certificate_chain=cert_file.read_bytes(),
         )
 
-    def issue_workload_tls(self, uri: str, directory: Path) -> TLS:
+    def issue_workload_tls(self, uri: str, directory: Path) -> config_pb2.TLS:
         """Issue a Sandbox workload certificate trusted by this Environments peer."""
         directory.mkdir(parents=True, exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.ca, uri, directory)
-        return TLS(cert_file=str(cert_file), key_file=str(key_file), ca_file=str(self.ca_file))
+        return config_pb2.TLS(cert_file=str(cert_file), key_file=str(key_file), ca_file=str(self.ca_file))
 
     async def restart(self, *, while_stopped: WhileStopped | None = None) -> None:
         """Replace the Environments process while retaining its listener, CA and credentials."""

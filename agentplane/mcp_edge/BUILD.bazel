@@ -12,7 +12,7 @@ py_test(
     srcs = ["test_config.py"],
     deps = [
         "//:conftest",
-        "//agentplane/identity/operator:settings",
+        "//agentplane/identity/operator:config_pb2",
         "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
