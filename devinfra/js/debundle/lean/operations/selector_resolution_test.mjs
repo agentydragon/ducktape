@@ -431,7 +431,9 @@ test("a strict alias collision must not report refused or unattempted renames", 
     ["left", "a", "shared"],
     ["right", "b", "shared"],
   ]);
-  rejected(result, /shared.*readable name of 2 bindings/);
+  rejected(result, /`shared` is the readable name of 2 bindings of chunk main/);
+  assert.match(result.verdict.reason, /`a` in `left`, `b` in `right`/);
+  assert.match(result.verdict.reason, /Choose distinct readable names across all owners/);
   assert.equal(result.verdict.refusal.operation, 3);
   assert.deepEqual(
     result.verdict.moves.map((move) => move.units),
@@ -578,5 +580,6 @@ test("a nested parameter in an unrelated unit can share a moved binding's displa
   const bad = await runSpec("capture", source, members("n"), flags);
   assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
   assert.match(bad.verdict.reason, /already names/);
+  assert.doesNotMatch(bad.verdict.reason, /distinct readable names/);
   assert.equal(existsSync(bad.out), false);
 });
