@@ -137,6 +137,22 @@ private def Deployment.startup? : Deployment → Option WindowDeployment
   | .window d => if d.checkStartup then some d else none
   | _ => none
 
+private theorem Deployment.startup_eq_window {deployment : Deployment} {d : WindowDeployment}
+    (selected : deployment.startup? = some d) : deployment = .window d := by
+  cases deployment with
+  | window configured =>
+    cases check : configured.checkStartup with
+    | false => simp [Deployment.startup?, check] at selected
+    | true =>
+      have same : configured = d := Option.some.inj (by simpa [Deployment.startup?, check] using selected)
+      subst d
+      rfl
+  | reference errorRealm allowCompilation freshGlobals absentGlobals =>
+    simp [Deployment.startup?] at selected
+  | standalone => simp [Deployment.startup?] at selected
+  | nodeNativeSource observations => simp [Deployment.startup?] at selected
+  | nodeVm observations => simp [Deployment.startup?] at selected
+
 /-- Where the guarantee report goes, and the reference run's wall-clock budget. -/
 private structure ReportSink where
   budgetMs : UInt32
@@ -156,22 +172,18 @@ private def ReportSink.worldName (sink : ReportSink) : String :=
 private def ReportSink.normalStartup (sink : ReportSink) : Json :=
   Json.mkObj [("world", .str sink.worldName), ("end", .str "normal"), ("candidateCertifiedNormal", .bool true)]
 
-private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
+private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display : CoreJS.Display)
     (proof : MoveProof ps before after)
-    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
+    (original : CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe [])
+    (run : ReferenceRun ps before display w referenceFuel)
     (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
     (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
     (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
     (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
     IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
-  let original ← IO.ofExcept link
   let strength := proof.strength
   if sink.callback.isSome && registration.isNone then
     throw (IO.userError "callback registration requires a checked graph")
-  let base := match registration with
-    | some ⟨host, _⟩ => host.runtime
-    | none => sink.deployment.world ps
-  let run ← ReferenceRun.bounded original sink.budgetMs ps base display
   let report := guaranteeReport run strength locate ids levels sink.worldName
   sink.report.set (some { report with
     allOutcomesFailure := if sink.placementOnly && !sink.reportExchanges then none else allOutcomesFailure.map Thunk.get })
@@ -190,22 +202,65 @@ private def ReportSink.check {ps before after} (sink : ReportSink) (display : Co
     timer.map fun _ => .error "startup transfer exceeded its wall-clock budget"])
   return ⟨fun _ => matched⟩
 
+private def ReportSink.check {ps before after} (sink : ReportSink) (display : CoreJS.Display)
+    (proof : MoveProof ps before after)
+    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
+    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
+    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none)
+    (registration : Option { host : RegistrationConfig.Host before // sink.callback = some host.config } := none) :
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display)) := do
+  let original ← IO.ofExcept link
+  let base := match registration with
+    | some ⟨host, _⟩ => host.runtime
+    | none => sink.deployment.world ps
+  let run ← ReferenceRun.bounded original sink.budgetMs ps base display
+  sink.checkRun display proof original run candidate locate ids levels allOutcomesFailure registration
+
+/-- Run and retain the ordinary deployment source result in one pass. A
+callback registration uses its own runtime world and cannot supply this value. -/
+private def ReportSink.checkForDeployment {ps before after} (sink : ReportSink) (display : CoreJS.Display)
+    (proof : MoveProof ps before after)
+    (link : Except String (CoreJS.LinkedBehavior.CheckedLink before CoreJS.World.probe []))
+    (candidate : Except String (CoreJS.LinkedBehavior.CheckedLink after CoreJS.World.probe []))
+    (locate : Nat → Option ReferenceLocation) (ids : MoveOperation → List Nat) (levels : List (Nat × Level))
+    (allOutcomesFailure : Option (Thunk AllOutcomesFailure) := none) :
+    IO (PLift (sink.placementOnly = false → MatchedStartup ps before after display) ×
+      Option (ReferenceExecution ps before display
+        ((CoreJS.HostPromise.premisesFor ps).startupWorld (sink.deployment.world ps)) referenceFuel)) := do
+  let original ← IO.ofExcept link
+  let retained ← ReferenceRun.boundedWithExecution original sink.budgetMs ps (sink.deployment.world ps) display
+  let checked ← sink.checkRun display proof original retained.run candidate locate ids levels allOutcomesFailure
+  return (checked, retained.startupExecution)
+
 /-- Keep registration tied to the state passed to the selector and output checks. -/
 private structure GraphReport (sink : ReportSink) (state : GraphState) : Prop where
   matched : sink.placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay
   registered : ∀ config, sink.callback = some config →
     ∃ v : RegistrationConfig.Checked state config, sink.authored = true → v.Shared
 
-private abbrev ReportedGraph (sink : ReportSink) := { state : GraphState // GraphReport sink state }
+private structure ReportedGraph (sink : ReportSink) where
+  val : GraphState
+  property : GraphReport sink val
+  source : Option (ReferenceExecution val.promises val.installed val.startupDisplay
+    ((CoreJS.HostPromise.premisesFor val.promises).startupWorld (sink.deployment.world val.promises)) referenceFuel)
 
 private def GraphState.report (state : GraphState) (sink : ReportSink) (levels : List (Nat × Level)) :
-    IO (PLift (GraphReport sink state)) := do
+    IO (PLift (GraphReport sink state) × Option (ReferenceExecution state.promises state.installed
+      state.startupDisplay ((CoreJS.HostPromise.premisesFor state.promises).startupWorld
+      (sink.deployment.world state.promises)) referenceFuel)) := do
   let check registration := sink.check state.startupDisplay state.layout.proof
     (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure registration
   match h : sink.callback with
   | none =>
-    let ⟨matched⟩ ← check none
-    return ⟨matched, by simp [h]⟩
+    match sink.deployment.startup? with
+    | none =>
+      let matched ← check none
+      return (⟨matched.down, by simp [h]⟩, none)
+    | some _ =>
+      let result ← sink.checkForDeployment state.startupDisplay state.layout.proof
+        (state.originalLink.map (·.link)) state.layout.link state.locate state.unitIds levels state.layout.allOutcomesFailure
+      return (⟨result.1.down, by simp [h]⟩, result.2)
   | some config =>
     let v ← IO.ofExcept (RegistrationConfig.validate state config)
     let ⟨shared⟩ ← show IO (PLift (sink.authored = true → v.Shared)) from do
@@ -215,10 +270,10 @@ private def GraphState.report (state : GraphState) (sink : ReportSink) (levels :
       else return ⟨fun h => False.elim (authored h)⟩
     let ⟨host, same⟩ := v.host
     let ⟨matched⟩ ← check (some ⟨host, by rw [same, h]⟩)
-    return ⟨matched, by
+    return (⟨matched, by
       intro other same
       cases Option.some.inj (same.symm.trans h)
-      exact ⟨v, shared⟩⟩
+      exact ⟨v, shared⟩⟩, none)
 
 private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (refusal : IO.Ref (Option LogRefusal))
@@ -248,17 +303,17 @@ private def checkedGraphLog (promises : List CoreJS.HostPromise) (entry : String
           requireAccepted
           let ⟨proof⟩ ← IO.ofExcept (OrderedDelivery.pin requests refused ids)
           return ⟨by intro other eq; cases Option.some.inj (chosen.symm.trans eq); exact proof⟩
-      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
+      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length refused) levels)
       if expected.isNone then requireAccepted
-      return ⟨(⟨state, report⟩, refused), fun h => by simp [partialLog] at h,
+      return ⟨(⟨state, report.down, source⟩, refused), fun h => by simp [partialLog] at h,
         fun _ => ⟨⟨start.val, levels, start.property, run⟩, pinned⟩⟩
   else
     match run : applyAll (leveled (·.layout.strength) (·.apply · existing)) (start.val, #[]) requests with
     | .error why => ofLog refusal (.error why)
     | .ok (state, levels) =>
       record []
-      let ⟨report⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
-      return ⟨(⟨state, report⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
+      let ⟨report, source⟩ ← state.report guarantees (numberLevels (acceptedNumbers requests.length []) levels)
+      return ⟨(⟨state, report.down, source⟩, []), fun _ => ⟨start.val, start.property, GraphState.applyAll_accepted run⟩,
         fun h => False.elim (partialLog h)⟩
 
 /-- The modules on the ES module linker's depth-first stack at its deepest, entry first
@@ -429,7 +484,12 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
       exact ⟨files, evidence⟩⟩
   match selectedDeployment : sink.deployment.startup? with
   | some d =>
-    let startup ← state.boundedDeploymentStartup d sink.budgetMs
+    have deploymentIsWindow : sink.deployment = .window d :=
+      Deployment.startup_eq_window selectedDeployment
+    have source : Option (ReferenceExecution state.promises state.installed state.startupDisplay
+        ((CoreJS.HostPromise.premisesFor state.promises).startupWorld d.world) referenceFuel) := by
+      simpa [Deployment.world, deploymentIsWindow] using checked.source
+    let startup ← state.boundedDeploymentStartup d sink.budgetMs source
     let ⟨published⟩ ← stage startup.Verified fun read => startup.readback read.decoded
     return ⟨layout.program, fun strict =>
       ⟨startup.report (layout.decode absentKeys emptyMap) (by
@@ -578,8 +638,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
             if keepGoing then some (RegistrationConfig.acceptedIds index run plan) else none)) |
           throw (IO.userError "accepted callback IDs differ from the retained selector operations")
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
-    let ⟨evidence⟩ ← names.state.report guarantees levels
-    publishGraph guarantees ⟨names.state, evidence⟩ out work maxImportDepth
+    let ⟨evidence, source⟩ ← names.state.report guarantees levels
+    publishGraph guarantees ⟨names.state, evidence.down, source⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
       (fun tree actual => SelectorRealization.Staged authored excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
