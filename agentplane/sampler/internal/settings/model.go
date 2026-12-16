@@ -16,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 const (
@@ -106,14 +107,41 @@ func Compatible(current, target *samplerconfig.Model, sameContextGroup bool) boo
 	}
 	switch API(current) {
 	case protocol.APIStyleResponses:
-		return proto.Equal(current.GetResponses(), target.GetResponses())
+		return sameEffect(current.GetResponses(), target.GetResponses())
 	case protocol.APIStyleAnthropicMessages:
-		return proto.Equal(current.GetAnthropicMessages(), target.GetAnthropicMessages())
+		return sameEffect(current.GetAnthropicMessages(), target.GetAnthropicMessages())
 	case protocol.APIStyleChatCompletions:
-		return proto.Equal(current.GetChatCompaction(), target.GetChatCompaction())
+		return sameEffect(current.GetChatCompaction(), target.GetChatCompaction())
 	default:
 		return false
 	}
+}
+
+// sameEffect compares settings as the getters read them: a field written with its default value equals an omitted
+// one, so a renderer that starts or stops writing defaults never makes two routes incompatible.
+func sameEffect(left, right proto.Message) bool {
+	return proto.Equal(withoutDefaults(left), withoutDefaults(right))
+}
+
+func withoutDefaults(message proto.Message) proto.Message {
+	message = proto.Clone(message)
+	if message != nil {
+		clearDefaults(message.ProtoReflect())
+	}
+	return message
+}
+
+func clearDefaults(message protoreflect.Message) {
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.IsList() || field.IsMap():
+		case field.Message() != nil:
+			clearDefaults(value.Message())
+		case value.Equal(field.Default()):
+			message.Clear(field)
+		}
+		return true
+	})
 }
 
 // UsesServiceSVID reports a connection that authenticates with the central Sampler's service SVID.

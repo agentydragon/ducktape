@@ -603,6 +603,12 @@ func TestContextCompatibleRoutes(t *testing.T) {
 	}
 }
 
+func anthropicKeepingNoTurns() *samplerconfig.Model {
+	model := anthropicModel()
+	model.AnthropicMessages.Compaction.KeepRecentTurns = nil
+	return model
+}
+
 func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 	edited := func(base func() *samplerconfig.Model, edit func(*samplerconfig.Model)) *samplerconfig.Model {
 		model := base()
@@ -627,6 +633,9 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"chat compaction", chatModel, func(m *samplerconfig.Model) { m.ChatCompaction.KeepRecentTokens = proto.Int32(1024) }, true, false},
 		{"chat sampling", chatModel, func(m *samplerconfig.Model) { m.ChatSampling.TopK = proto.Int32(40) }, false, true},
 		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},
+		{"explicit default bool", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.PerMessageEffort = proto.Bool(false) }, false, true},
+		{"explicit default int", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(0) }, false, true},
+		{"kept turns", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1) }, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			target := edited(tc.current, tc.edit)
@@ -740,6 +749,10 @@ func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
 		}
 		if got.GetDatabaseUrl() != want || got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
 			t.Fatalf("loaded %v", got.Settings)
+		}
+		// The fixture file has no keep_http_bodies_after_export key; config.proto's default keeps bodies.
+		if got.KeepHttpBodiesAfterExport != nil || !got.GetKeepHttpBodiesAfterExport() {
+			t.Fatalf("keep_http_bodies_after_export present=%v value=%v", got.KeepHttpBodiesAfterExport != nil, got.GetKeepHttpBodiesAfterExport())
 		}
 	})
 }

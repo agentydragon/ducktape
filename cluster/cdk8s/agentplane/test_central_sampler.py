@@ -8,11 +8,13 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
+import protovalidate
 import pytest
 import pytest_bazel
 import yaml
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
+from google.protobuf import json_format
 from more_itertools import one
 
 from agentplane.env.runtime.harness import Harness
@@ -304,9 +306,9 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
     assert config["provider_read_buffer_bytes"] == 8192
 
 
-@pytest.mark.parametrize("keep", [True, False])
+@pytest.mark.parametrize("keep", [True, False, None])
 @pytest.mark.parametrize("retention", ["none", "7d", "indefinite"])
-def test_provider_http_body_retention(scratch_chart: Chart, keep: bool, retention: str) -> None:
+def test_provider_http_body_retention(scratch_chart: Chart, keep: bool | None, retention: str) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
     env = replace(
@@ -321,10 +323,19 @@ def test_provider_http_body_retention(scratch_chart: Chart, keep: bool, retentio
     )
     maps = {obj.name: obj.data for obj in scratch_chart.node.find_all() if isinstance(obj, ConfigMap)}
     config = json.loads(maps["central-sampler-settings"]["settings.json"])
-    assert config["keep_http_bodies_after_export"] is keep
-    assert config.get("omit_http_body_capture", False) is (not keep and retention == "none")
+    # Unset renders no key; config.proto's default reads it as keeping bodies.
+    assert config.get("keep_http_bodies_after_export") is keep
+    assert json_format.ParseDict(config, config_pb2.Settings()).keep_http_bodies_after_export is (keep is not False)
+    assert config.get("omit_http_body_capture", False) is (keep is False and retention == "none")
     history = yaml.safe_load(maps["history-service-config"]["config.yaml"])
     assert history["ingress"]["http_body_retention"] == retention
+
+
+@pytest.mark.parametrize("keep", [None, True])
+def test_omitting_capture_requires_an_explicit_release(keep: bool | None) -> None:
+    settings = config_pb2.Settings(omit_http_body_capture=True, keep_http_bodies_after_export=keep)
+    rules = {violation.proto.rule_id for violation in protovalidate.collect_violations(settings)}
+    assert "settings.omit_http_body_capture" in rules
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
