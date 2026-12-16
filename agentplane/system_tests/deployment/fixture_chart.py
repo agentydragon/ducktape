@@ -94,7 +94,7 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
     TLS,
 )
-from agentplane.policy_controller.settings import WorkloadWriterNamespaces
+from agentplane.policy_controller import config_pb2
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
@@ -1082,8 +1082,8 @@ def add_policy_controller(chart: Chart, env: Environment) -> None:
         accounts_namespace=kubernetes_accounts_namespace(NAMESPACE),
         workload_namespaces={NAMESPACE},
         # The standing scope is the policy-manager test client's, standing in for the Crossplane provider.
-        workload_writer_namespaces=WorkloadWriterNamespaces(
-            sandbox_controller={NAMESPACE}, actions={NAMESPACE}, standing={NAMESPACE}
+        workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
+            sandbox_controller=[NAMESPACE], actions=[NAMESPACE], standing=[NAMESPACE]
         ),
         # The standalone ingress resolves workload credentials through this scoped PolicyService reader.
         workload_reader_namespaces={

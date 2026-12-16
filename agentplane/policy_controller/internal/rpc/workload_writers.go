@@ -21,10 +21,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
+// WorkloadWriterNamespaces are the namespaces in which each writer service may manage workload registrations.
 type WorkloadWriterNamespaces struct {
-	Sandboxes []string `yaml:"sandbox_controller"`
-	Actions   []string `yaml:"actions"`
-	Standing  []string `yaml:"standing"`
+	Sandboxes []string
+	Actions   []string
+	Standing  []string
 }
 
 func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) error {

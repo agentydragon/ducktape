@@ -7,9 +7,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
-from agentplane.policy_controller.settings import EnvironmentServicePeer
+from agentplane.policy_controller import config_pb2
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca, write_ca
 from util.net import Listener, listen_tcp
+
+# The generated stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
 
 _REQUEST_TIMEOUT_SECONDS = 10
 
@@ -28,12 +31,12 @@ class EnvironmentServiceEndpoint:
     def target(self) -> str:
         return f"localhost:{self.listener.port}"
 
-    def policy_controller_peer(self) -> EnvironmentServicePeer:
+    def policy_controller_peer(self) -> config_pb2.EnvironmentServicePeer:
         """EnvironmentService as a Policy Controller reads it for its Sandbox checks, with an SVID this CA issued."""
         client_dir = self.directory / "policy-controller"
         client_dir.mkdir(exist_ok=True)
         cert_file, key_file = issue_workload_leaf(self.ca, POLICY_CONTROLLER_URI, client_dir)
-        return EnvironmentServicePeer(
+        return config_pb2.EnvironmentServicePeer(
             target=self.target,
             request_timeout_s=_REQUEST_TIMEOUT_SECONDS,
             tls=ClientTLS(
@@ -42,7 +45,7 @@ class EnvironmentServiceEndpoint:
                 cert_file=cert_file,
                 key_file=key_file,
                 client_uri=POLICY_CONTROLLER_URI,
-            ),
+            ).config(),
         )
 
 

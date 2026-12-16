@@ -8,7 +8,7 @@ every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` record
 ## Settings
 
 `AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE` must name one readable YAML document matching
-[`settings.py`](settings.py). Unknown keys are rejected. Namespace scopes, listener addresses,
+[`config.proto`](config.proto). Unknown keys are logged and ignored. Namespace scopes, listener addresses,
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 Kubernetes client configuration and telemetry still use their infrastructure environment.
@@ -141,8 +141,8 @@ a same-named successor. Policy mutations require the separate `policy_manager_se
 ## Identity records
 
 The [Identity store](internal/identitystore/identities.go) assigns each Identity a UUID. Deletion
-leaves a tombstone. Reusing the name creates a new incarnation. The settings parser rejects
-the retired `identity_store` key.
+leaves a tombstone. Reusing the name creates a new incarnation. The settings parser logs and
+ignores the retired `identity_store` key.
 
 The catalog revision advances in commit order and survives restart. Creates and reads return
 the Identity's last change revision. [WatchIdentities](../policy/v1/policy_service.proto)
