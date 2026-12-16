@@ -20,14 +20,14 @@ def read (bindings : Bindings) (call : Call W) (env : Env) (name : Name) : M W V
   match bindings with
   | .complete global => GlobalResolution.readBinding call env name (some global)
   | .ambient cells =>
-    match env.vars.lookup name <|> cells.lookup name with
+    match env.declarativeCell? cells name with
     | some cell => readGlobal call name (.declarative cell)
     | none => GlobalResolution.readBinding call env name none
 
 theorem ambient_miss (call : Call W) (env : Env) (cells : List (Name × Addr)) (name : Name)
     (localMiss : env.vars.lookup name = none) (globalMiss : cells.lookup name = none) :
     (ambient cells).read call env name = readObservedRef (.binding name) := by
-  simp [read, localMiss, globalMiss, GlobalResolution.readBinding]
+  simp [read, Env.declarativeCell?, localMiss, globalMiss, GlobalResolution.readBinding]
 
 theorem complete_miss (call : Call W) (env : Env) (global : GlobalEnv) (name : Name)
     (s resolved : State W) (miss : resolveGlobal env global name s = .ok .unresolvable resolved) :
