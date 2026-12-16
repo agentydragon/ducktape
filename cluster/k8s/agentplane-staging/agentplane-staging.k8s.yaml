@@ -16780,6 +16780,7 @@ spec:
           - ollama
           - piraeus-datastore
           - proxmox-proxy
+          - seaweedfs
           - study-casino
           - tana-mcp
         role:
@@ -16816,6 +16817,7 @@ spec:
           - piraeus-datastore
           - proxmox-proxy
           - public-coder-agent
+          - seaweedfs
           - study-casino
           - tana-mcp
         role:
@@ -16904,6 +16906,7 @@ spec:
           - ollama
           - piraeus-datastore
           - proxmox-proxy
+          - seaweedfs
           - study-casino
           - tana-mcp
         role:
@@ -16940,6 +16943,7 @@ spec:
           - piraeus-datastore
           - proxmox-proxy
           - public-coder-agent
+          - seaweedfs
           - study-casino
           - tana-mcp
         role:

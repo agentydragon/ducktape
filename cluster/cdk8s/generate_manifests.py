@@ -2474,6 +2474,7 @@ def generate_manifests(root: Path) -> None:
         "plaid-mcp": plaid_mcp_kustomization,
         "proxmox-proxy": proxmox_proxy_kustomization,
         "public-coder-agent": public_coder_agent_access_kustomization,
+        "seaweedfs": seaweedfs_operator_kustomization,
         "study-casino": study_casino_kustomization,
         "tana-mcp": tana_mcp_kustomization,
     }
