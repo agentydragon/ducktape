@@ -122,11 +122,27 @@ spec:
         - name: {{.Name}}
           image: {{.Image}}
           args:
+{{- if .Journal}}
+            - bulk-reclaim-journal
+{{- if .JournalScope.All}}
+            - --all
+{{- else if .JournalScope.Ranges}}
+{{- range .JournalScope.Ranges}}
+            - --range={{.SessionID}}:{{.After}}:{{.Through}}
+{{- end}}
+{{- else}}
+{{- range .JournalScope.Sessions}}
+            - --session={{.}}
+{{- end}}
+{{- end}}
+            - --recent-tail={{.RecentTail}}
+{{- else}}
             - prune-http-bodies
 {{- if .All}}
             - --all
 {{- else}}
             - --session={{.Session}}
+{{- end}}
 {{- end}}
 {{- if .LegacyWriter}}
             - --legacy-sampler-writer={{.LegacyWriter}}
@@ -159,7 +175,7 @@ spec:
                 secretKeyRef:
                   name: postgres-central-sampler
                   key: uri
-{{- if .LegacyWriter}}
+{{- if or .LegacyWriter .HistoryRead}}
             # The Sampler URI includes its own password. Only the read-only
             # History connection uses lib/pq's password default.
             - name: PGPASSWORD

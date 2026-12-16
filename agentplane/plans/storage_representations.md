@@ -276,12 +276,15 @@ Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesys
    blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
    unresolved skips. Verify detached formats separately. Check supported rollback images and
    restores. Keep a compatible restore image for older backups until they expire.
-4. **Remove the temporary paths.** Delete both prune commands, the maintenance RPC and client,
-   former ServiceAccount selector and one-Session comparison, Job renderer and its reader
-   credential reference, publishers, guards, legacy converters and readers, and their dedicated tests
-   and documentation. Remove the Job's Mimir egress policies. Reconcile the temporary
-   `http_body_monitor` role to `ensure: absent` before removing the managed role and credentials.
-   Remove obsolete database support with forward migrations. Preserve
+4. **Remove the temporary paths.** Delete both HTTP body prune commands, the maintenance RPC
+   and client, former ServiceAccount selector and one-Session comparison, workstation publisher,
+   legacy converters and readers, and their dedicated tests and documentation. Keep the shared
+   manual Job renderer, control and monitor guards, Mimir access, and `http_body_monitor` role
+   while guarded Sampler journal reclamation still uses them. Retire those shared paths and
+   credentials only after both HTTP cleanup and journal reclamation are retired. Reconcile the
+   Remove the Job's Mimir egress policies. Reconcile the temporary `http_body_monitor` role to
+   `ensure: absent` before removing the managed role and credentials. Remove obsolete database
+   support with forward migrations. Preserve
    current capture and compression, delegated export, handoff acknowledgements, digest reads,
    replay and History expiry. Remove this checklist when retirement is complete.
 
