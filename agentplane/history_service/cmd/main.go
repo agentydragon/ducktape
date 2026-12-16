@@ -219,6 +219,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	methods[statspb.JournalStatsService_Measure_FullMethodName] = statsRule
+	placementRule, err := auth.Services([]string{peertls.SessionsURI})
+	if err != nil {
+		return err
+	}
+	methods[session_ingresspb.NativeJournalPlacement_TransferSealed_FullMethodName] = placementRule
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
 	if sampler := ingressSettings.GetSamplerServiceActor(); sampler != "" {
@@ -262,6 +267,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		}
 	}
 	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
+	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
+		History: ingressHistory, RequestTimeout: seconds(c.settings.GetRequestTimeoutS()),
+	})
 	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
 		History: history, RequestTimeout: seconds(c.settings.GetRequestTimeoutS()),
 	})
