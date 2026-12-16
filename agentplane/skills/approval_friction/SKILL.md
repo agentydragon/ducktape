@@ -160,3 +160,13 @@ lines and less new machinery. Reusing an existing set, credential kind or policy
 one, and a guide fix beats new config. When two options fix the same cluster, show both with
 their LOC. Ask which IDs to execute. Each chosen item becomes one small PR.
 Mark a new policy kind as needing design review.
+
+## 6. Attribution
+
+Tag everything this skill produces so its results can be found and measured later:
+
+- Apply the GitHub label `approval-friction` to every PR, including each PR in a stack. If the
+  label doesn't exist yet, create it once.
+- Put `#approval-friction` in every commit message as the trailer `Goal: #approval-friction`, and
+  on its own line in the PR description. This repository's squash merges copy the description, so
+  `git log --grep='#approval-friction'` finds the merged work.
