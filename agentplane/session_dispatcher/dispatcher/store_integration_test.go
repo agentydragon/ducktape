@@ -234,7 +234,9 @@ func TestDeletedSandboxRetainsSessionsAndSettlesUnfinishedMaterialization(t *tes
 			t.Fatalf("terminal Session evidence %d changed: %q", i, row.Reason)
 		}
 		projection, err := DescribeSession(row)
-		if err != nil || projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
+		if err != nil || !projection.GetStatus().GetDetached() || projection.GetPlacementGeneration() != 1 ||
+			projection.GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != uid ||
+			projection.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {
 			t.Fatalf("retained Session availability %d: %+v %v", i, projection, err)
 		}
 		if err := queueStore.EndSandbox(ctx, uid); err != nil {

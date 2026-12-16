@@ -465,6 +465,9 @@ message SessionStatus {
   // Latest live native attachment observation, independent of command admission.
   // Absent for central Sessions, lost watches and unknown host state.
   optional bool harness_ready = 9;
+  // No current native host. The placement address identifies the previous
+  // Environment for provenance only. Does not imply resumability.
+  bool detached = 10;
   enum Admission {
     ADMISSION_UNSPECIFIED = 0;
     ADMISSION_OPEN = 1;
@@ -509,7 +512,7 @@ message Session {
   google.protobuf.Timestamp updated_at = 8;
   reserved 11, 13, 14;
   reserved "harness", "initial_executor", "environment_hosted", "central_sampler_v1";
-  // Current placement under Dispatcher authority, without exposing instructions.
+  // Current placement, or last placement when status.detached is true.
   agentplane.proto.SessionPlacement placement = 12;
   // Positive for a versioned attachment. Zero means an older server omitted it.
   int64 placement_generation = 17;

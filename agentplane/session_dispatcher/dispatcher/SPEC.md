@@ -63,6 +63,11 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+For native Sessions, the durable deletion timestamp marks detachment. The snapshot
+retains the last exact Environment and generation for provenance. While detached,
+no live harness, delivery blocker or wake assessment from that host is authoritative.
+Detachment alone does not prove that execution has stopped or storage can be resumed.
+
 ### Historical Threads
 
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
