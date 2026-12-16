@@ -140,6 +140,12 @@ private def scheduleTest : IO Unit := do
   for swaps in [false, true] do
     unless checkMoveSchedule [] source (split [first, second]) swaps matches .ok (.ordered _) do
       throw (IO.userError "an inert declaration obscured preserved executable order")
+  -- Without a saved layout, startup checks both alignment and scope itself.
+  let transfers (candidate : CoreJS.Program) : IO Bool := do
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    return (transferUnits [] pair.before pair.after 8).isSome
+  unless ← transfers (split [first, second]) do
+    throw (IO.userError "startup rejected a relocated inert declaration")
   let exchanged := split [second, first]
   let .normal .. ← exchangedTrace source exchanged 8
     | throw (IO.userError "the exchange source did not complete")
@@ -159,6 +165,8 @@ private def scheduleTest : IO Unit := do
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
+  if ← transfers retargeted then
+    throw (IO.userError "startup accepted the same value through a different binding")
   if (checkMoveSchedule [] source retargeted true).isOk then
     throw (IO.userError "allowing exchanges admitted a changed capture")
 

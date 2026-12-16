@@ -337,25 +337,6 @@ private theorem stablePrefix {us : List LinkedUnit} {s t : State World.probe}
       · contradiction
     · contradiction
 
-/-- Transfer an ordered schedule at any budget. The caller discharges the
-statement obligation for each corresponding pair of active scopes. -/
-private theorem runCongr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
-    (step : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
-      (Machine.execStmt true n p.1.env p.1.stmt : M w Flow) =
-        Machine.execStmt true n p.2.env p.1.stmt) :
-    (Machine.runUnits true n us : M w Unit) = Machine.runUnits true n vs := by
-  induction same with
-  | nil => rfl
-  | @cons u v us vs matched _ ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    obtain ⟨id', stmt', env'⟩ := v
-    obtain ⟨ids, stmts, agree⟩ := matched
-    simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
-    subst id'
-    subst stmt'
-    simp only [List.zip_cons_cons, List.forall_mem_cons] at step
-    rw [Machine.runUnits, Machine.runUnits, step.1 agree, ih step.2]
-
 theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} {k : Nat}
     {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
     {r : Registration c} (copy : LateCopy r tail)
@@ -375,7 +356,7 @@ theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} 
     Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
   rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
     OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
-  refine congrFun (runCongr same _ ?_) _
+  refine congrFun (OrderedMachine.run_congr same _ ?_) _
   intro p hp agree
   exact stable _ (List.mem_filter.mp (List.of_mem_zip hp).1).1 agree w n
 

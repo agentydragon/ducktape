@@ -61,20 +61,22 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
   let pair ← match layout with
     | some checked => some checked.pair
     | none => (checkProbePair p q).toOption
-  let count := MachineFamily.exchangeCount (active pair.before) (active pair.after)
+  let rows := scheduleRows pair
+  let count := MachineFamily.exchangeCount rows.before.units rows.after.units
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
-    let checked ← (checkMoveNaming ps pair).toOption
-    let ⟨ev⟩ ← OrderedMachine.certify checked.orderedLinks pair.before pair.after
+    let checked ← (checkMoveNaming ps pair (rows := rows)).toOption
+    let ⟨ev⟩ ← OrderedMachine.certify checked.orderedLinks pair.before pair.after rows.before rows.after
     return ordered ev
   else
     let plan := match layout with
       | some ⟨_, .behavioral _ _ plan⟩ => plan
-      | _ => ExactProjectedSwap.scriptFor (active pair.before) (active pair.after)
+      | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count then
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
-          ((active pair.before).take count) ((active pair.after).take count) plan then
+          (rows.before.units.take count) (rows.after.units.take count) plan then
         return ⟨by
+          rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
           have same := checked.before prefixRuns w d
           simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
     reachedFrom pair l r n plan
