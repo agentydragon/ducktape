@@ -41,6 +41,43 @@ func closeRuntimeForTest(t *testing.T, r *Runtime) error {
 	return r.Close(ctx)
 }
 
+func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
+	owner := &identitypb.Identity{Name: "owner", Uid: "identity"}
+	old := &sessionpb.ExactEnvironment{Name: "host", Uid: "old"}
+	next := &sessionpb.ExactEnvironment{Name: old.Name, Uid: "new"}
+	guard := &harnesshostpb.DeliveryGuard{
+		EnvironmentUid: old.Uid, PlacementGeneration: 1,
+		Continuation: &harnesshostpb.NativeContinuation{Harness: sessionpb.Harness_HARNESS_CODEX, HarnessStoreUid: "store", NativeSessionId: "conversation"},
+	}
+	record := &retained.Record{
+		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
+		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{Environment: old, Harness: sessionpb.Harness_HARNESS_CODEX},
+	}
+	seal := cosistate.EnvironmentSeal{IncarnationUID: "sealer"}
+	ack := &retained.Acknowledgement{Cursor: 77, Sealed: true}
+	for _, mutate := range []func(*retained.Record){
+		func(r *retained.Record) { r.NativeSessionId = nil },
+		func(r *retained.Record) { r.HarnessStoreUid = "replacement" },
+		func(r *retained.Record) { r.ExecutionIdentity.Uid = "replacement" },
+		func(r *retained.Record) { r.PlacementGeneration = 2 },
+	} {
+		source := proto.CloneOf(record)
+		mutate(source)
+		if _, _, err := prepareSuccessor(source, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("accepted incompatible source: %v", err)
+		}
+	}
+	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing journal acknowledgement: %v", err)
+	}
+	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
+	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
+		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
+		successor.PlacementGeneration != 2 || successor.Placement.Environment.Uid != "new" || record.Placement.Environment.Uid != "old" {
+		t.Fatalf("handoff: %v, %v, %v", successor, proof, err)
+	}
+}
+
 func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
 	var lookups atomic.Int32
 	workspace := t.TempDir()
