@@ -162,23 +162,32 @@ func ErrorKind(object json.RawMessage) protocol.ProviderFailureKind {
 		return ""
 	}
 	for _, value := range []any{fields.Code, fields.Type} {
-		code, _ := value.(string)
-		switch code {
-		case "insufficient_quota", "billing_error":
-			return protocol.ProviderFailureQuotaExhausted
-		case "context_length_exceeded":
-			return protocol.ProviderFailureContextOverflow
-		case "content_filter":
-			return protocol.ProviderFailureContentFilter
-		case "rate_limit_exceeded", "rate_limit_error":
-			return protocol.ProviderFailureRateLimited
-		case "overloaded_error", "server_is_overloaded", "model_at_capacity", "slow_down":
-			return protocol.ProviderFailureOverloaded
-		case "server_error", "api_error":
-			return protocol.ProviderFailureServerError
-		case "request_timeout":
-			return protocol.ProviderFailureRequestTimeout
+		if code, ok := value.(string); ok {
+			if kind := CodeKind(code); kind != "" {
+				return kind
+			}
 		}
+	}
+	return ""
+}
+
+// CodeKind maps one provider error code or type to the failure kind it names, or "".
+func CodeKind(code string) protocol.ProviderFailureKind {
+	switch code {
+	case "insufficient_quota", "billing_error":
+		return protocol.ProviderFailureQuotaExhausted
+	case "context_length_exceeded":
+		return protocol.ProviderFailureContextOverflow
+	case "content_filter":
+		return protocol.ProviderFailureContentFilter
+	case "rate_limit_exceeded", "rate_limit_error":
+		return protocol.ProviderFailureRateLimited
+	case "overloaded_error", "server_is_overloaded", "model_at_capacity", "slow_down":
+		return protocol.ProviderFailureOverloaded
+	case "server_error", "api_error":
+		return protocol.ProviderFailureServerError
+	case "request_timeout":
+		return protocol.ProviderFailureRequestTimeout
 	}
 	return ""
 }
