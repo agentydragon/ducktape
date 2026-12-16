@@ -510,6 +510,19 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
     await view.capture(target=details)
 
 
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
+    page = view.page
+    pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
+    icons = pod_row.get_by_role("link", name=re.compile(r"^Open (Pod|Node) in Headlamp$")).locator("img")
+    await expect(icons).to_have_count(2)
+    # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
+    for icon in await icons.all():
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
+    await view.capture(target=pod_row)
+
+
 @DESKTOP_AND_MOBILE
 async def test_sandbox_status_unmet_conditions(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.mount_sandbox_status("pending-sandbox", width=routed_content_width(viewport))

@@ -783,11 +783,19 @@ http_file(
 # Headlamp's own icon mark, pinned to the release tag of the Helm chart cluster/cdk8s/headlamp.py
 # installs. Agentplane's Sandbox page embeds it (as a build-time-generated data URI; see
 # agentplane/app/frontend/ui/BUILD.bazel) on links that open Headlamp. Bump the tag, with the chart.
+# Headlamp's own UI draws `icon-light.svg` on dark themes and `icon-dark.svg` on light ones (AppLogo.tsx).
 http_file(
-    name = "headlamp_icon_svg",
-    downloaded_file_path = "headlamp.svg",
+    name = "headlamp_icon_on_dark_svg",
+    downloaded_file_path = "headlamp_on_dark.svg",
     sha256 = "b38c906874ff58da665aa04abb62bb36a1ef14f8a28edd3e3bc4cdd125e6e681",
     urls = ["https://raw.githubusercontent.com/kubernetes-sigs/headlamp/v0.46.0/frontend/src/resources/icon-light.svg"],
+)
+
+http_file(
+    name = "headlamp_icon_on_light_svg",
+    downloaded_file_path = "headlamp_on_light.svg",
+    sha256 = "5632fbcfaa1c198ec7d65bf483d59810e9b86904728334a6e3ac6b1a744f9b97",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/headlamp/v0.46.0/frontend/src/resources/icon-dark.svg"],
 )
 
 # FreeCAD 1.2.dev from conda.

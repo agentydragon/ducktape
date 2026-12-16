@@ -1,6 +1,12 @@
+import { useComputedColorScheme } from "@mantine/core";
 import type { CSSProperties, JSX } from "react";
 
-import { GMAIL_ICON_DATA_URI, GOOGLE_CALENDAR_ICON_DATA_URI, HEADLAMP_ICON_DATA_URI } from "./brand_icon_data";
+import {
+  GMAIL_ICON_DATA_URI,
+  GOOGLE_CALENDAR_ICON_DATA_URI,
+  HEADLAMP_ICON_ON_DARK_DATA_URI,
+  HEADLAMP_ICON_ON_LIGHT_DATA_URI,
+} from "./brand_icon_data";
 
 // Gmail's and Google Calendar's own multicolor app icons. They identify links and previews for the
 // app, where a generic mail or calendar glyph would be ambiguous. Their
@@ -16,7 +22,9 @@ export function GoogleCalendarIcon(): JSX.Element {
   return <img src={GOOGLE_CALENDAR_ICON_DATA_URI} alt="" style={inline} />;
 }
 
-/** Headlamp's lamp mark, sized in pixels for icon buttons. */
+/** Headlamp's lamp mark, sized in pixels for icon buttons. Like Headlamp's own UI, it swaps variants with the theme. */
 export function HeadlampIcon({ size }: { size: number }): JSX.Element {
-  return <img src={HEADLAMP_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
+  const dark = useComputedColorScheme("light") === "dark";
+  const src = dark ? HEADLAMP_ICON_ON_DARK_DATA_URI : HEADLAMP_ICON_ON_LIGHT_DATA_URI;
+  return <img src={src} alt="" width={size} style={{ height: "auto" }} />;
 }
