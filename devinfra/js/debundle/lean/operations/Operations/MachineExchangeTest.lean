@@ -258,6 +258,21 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "alias source capture was missing")
     let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "spare cell was missing")
+    if alias.stmt matches .decl .var .. then
+      let .ok () reached := Machine.runUnits true 256 [start, seed] left.ready
+        | throw (IO.userError "alias prefix did not complete")
+      let reader : LinkedUnit := (spareId, .decl .const "spare" (.var "alias"), spareEnv)
+      if (MachineExchange.checkSchedule? [reader, alias] [alias, reader] 248 reached).isSome then
+        throw (IO.userError "moved a var assignment ahead of its reader")
+      -- Rebind only the destination. The same source remains live, but
+      -- writing the spare const would throw both before and after its initialization.
+      let wrongDest : LinkedUnit :=
+        (alias.id, alias.stmt, {aliasEnv with vars := ("alias", decoy) :: aliasEnv.vars.filter (·.1 != "alias")})
+      let .ok () initialized := Machine.runUnits true 256 [spare] reached
+        | throw (IO.userError "spare did not initialize")
+      for state in [reached, initialized] do
+        if (MachineExchange.effect? 248 state wrongDest).isSome then
+          throw (IO.userError "accepted a var write to an uninitialized or immutable destination")
     let wrongAlias : LinkedUnit := match alias with
       | (id, stmt, env) =>
         (id, stmt, {env with vars := env.vars.map fun (name, cell) =>

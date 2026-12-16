@@ -57,10 +57,17 @@ private def write? : (u : LinkedUnit) → Option (Write u)
     else none
   | _ => none
 
+private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
+    (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
+    writeVar env x v s = .ok () (s.assign dest v) := by
+  simp only [writeVar, lookup, M.bind_apply, getState, active]
+  rfl
+
 private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
-    (lexical : kind ≠ .var) (destLookup : env.vars.lookup x = some dest)
+    (destLookup : env.vars.lookup x = some dest)
     (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
-    (initialized : (s.cellAt src).bind Binding.value = some v) :
+    (initialized : (s.cellAt src).bind Binding.value = some v)
+    (writable : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) :
     CoreJS.inRegion id (Machine.execStmt true (n+8) env (.decl kind x (.var source))) s =
       .ok .normal {s.assign dest v with region := 0} := by
   have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
@@ -79,12 +86,16 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simpa [State.cellAt] using initialized
   rw [SharedPrefix.aliasInitializer (readLive _ live) kind x n]
   cases kind with
-  | var => exact (lexical rfl).elim
+  | var =>
+    obtain ⟨old, active⟩ := writable rfl
+    have ready : ({s with region := id + 1} : State w).cellAt dest = some ⟨some old, true⟩ := active
+    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive destLookup ready v]
+    rfl
   | let_ | «const» =>
     simp only [initVar, destLookup]
     rfl
 
-/-- Aliases, constant calls and literal assignments to a hoisted var depend on
+/-- Constant calls and literal assignments to a hoisted var depend on
 one live binding. A call also depends on the closure in the reached heap. -/
 structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
@@ -98,17 +109,6 @@ structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
 /-- The linked call must still target an ordinary non-proxy closure, with
 no parameters or allocations, whose entire body returns a number. -/
 private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
-  | (id, .decl kind x (.var source), env) => do
-    if lexical : kind ≠ .var then
-      match destLookup : env.vars.lookup x, sourceLookup : env.vars.lookup source with
-      | some dest, some src =>
-        match live : (s.cellAt src).bind Binding.value with
-        | some v =>
-          return ⟨dest, src, v, fun _ eq => eq ▸ live, fun t same _ =>
-            aliasStep lexical destLookup sourceLookup n t v (by rw [same, live])⟩
-        | none => none
-      | _, _ => none
-    else none
   | (id, .decl .const x (.call (.var f) []), env) => do
     let some src := env.vars.lookup f | none
     let some dest := env.vars.lookup x | none
@@ -149,9 +149,7 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
           intro t same _
           let localState := { t with region := id + 1 }
           have active : localState.cellAt a = some ⟨some old, true⟩ := same.trans live
-          have write : writeVar env x v localState = .ok () (localState.assign a v) := by
-            simp only [writeVar, dest, M.bind_apply, getState, active]
-            rfl
+          have write := writeLive dest active v
           simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
           rw [SharedPrefix.finish env .var x v (n+3)]
           change CoreJS.inRegion id (writeVar env x v >>= fun _ => pure Flow.normal) t = _
@@ -221,8 +219,34 @@ theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
   exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
     by simp [Write.effect]⟩
 
+/-- A linked identifier initializer reads its source via
+[GetValue](https://tc39.es/ecma262/#sec-getvalue). For a hoisted var,
+[PutValue](https://tc39.es/ecma262/#sec-putvalue) also consults the
+destination binding. Require a live mutable cell and keep it in the
+footprint; lexical initialization only needs the source. -/
+private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl kind x (.var source), env) => do
+    let some dest := env.vars.lookup x | none
+    let some src := env.vars.lookup source | none
+    let some v := (s.cellAt src).bind Binding.value | none
+    if linked : env.vars.lookup x = some dest ∧ env.vars.lookup source = some src ∧
+        (s.cellAt src).bind Binding.value = some v then
+      if lexical : kind ≠ .var then
+        return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
+          aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
+            (fun h => (lexical h).elim)⟩
+      else
+        match ready : s.cellAt dest with
+        | some ⟨some old, true⟩ =>
+          return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
+            aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
+              (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
+        | _ => none
+    else none
+  | _ => none
+
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  ((write? u).map (·.effect n s)) <|> ((reachedWrite? n s u).map (·.effect))
+  ((write? u).map (·.effect n s)) <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/
