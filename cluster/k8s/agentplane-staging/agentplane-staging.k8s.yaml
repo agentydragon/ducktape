@@ -7366,6 +7366,7 @@ data:
           - quest-scheduler-read
           - thrive-read
           - haku-mailbox
+          - plaid-postgres-read
           - postscanmail-read
           - github-clone
           - github-agentydragon-agent
@@ -13097,6 +13098,7 @@ data:
                   - quest-scheduler-read
                   - thrive-read
                   - haku-mailbox
+                  - plaid-postgres-read
                   - postscanmail-read
                   - github-clone
                   - github-agentydragon-agent
@@ -19144,6 +19146,7 @@ spec:
       - quest-scheduler-read
       - thrive-read
       - haku-mailbox
+      - plaid-postgres-read
       - coinbase-identity
       - github-downloads
       - github-clone
@@ -19220,6 +19223,8 @@ spec:
       orchestration-presets:
         resolve: Always
       packages:
+        resolve: Always
+      plaid-postgres-read:
         resolve: Always
       postscanmail-read:
         resolve: Always
@@ -19363,6 +19368,7 @@ spec:
       - quest-scheduler-read
       - thrive-read
       - haku-mailbox
+      - plaid-postgres-read
       - coinbase-identity
       - github-downloads
       - github-clone
@@ -19430,6 +19436,8 @@ spec:
       kubernetes-inspection-reads:
         resolve: Always
       packages:
+        resolve: Always
+      plaid-postgres-read:
         resolve: Always
       postscanmail-read:
         resolve: Always
