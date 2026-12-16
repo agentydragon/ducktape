@@ -1,65 +1,61 @@
 # Zod 4 multi-file Operations layout
 
-`zod_split_test` consumes the complete `zod@4.6.7` bundle generated from the
-existing pnpm pin and `source_pins.json` entry. The hand-written layout recovers
-34 function declarations from three upstream core files. The two namespace
-registrations and the runtime capture and helper are separate from that count.
+`zod_split_test` runs the complete minified `zod@4.6.7` entry. The
+[handwritten YAML](modules/main/v4/core/) recovers five upstream files
+and three namespace registrations. Of 1,070 executable units, 230 have
+specific owners and 840 remain in the `body` catchall. The public entry
+retains the export list.
 
-| Output module         | Pinned upstream owner        | Selected units                                        |
-| --------------------- | ---------------------------- | ----------------------------------------------------- |
-| `v4/core/util`        | `zod/v4/core/util.js`        | 24 function declarations                              |
-| `v4/core/errors`      | `zod/v4/core/errors.js`      | 8 function declarations                               |
-| `v4/core/regexes`     | `zod/v4/core/regexes.js`     | 2 function declarations                               |
-| `index`               | `zod/index.js`               | Root namespace and registration                       |
-| `v4/classic/external` | `zod/v4/classic/external.js` | Classic namespace and registration                    |
-| `runtime`             | Bundle runtime               | `Object.defineProperty` capture and `register` helper |
+## Ownership on this pin
 
-## Namespace ownership and startup
+| Output module                                   | Units | Named | What moved                                                            |
+| ----------------------------------------------- | ----: | ----: | --------------------------------------------------------------------- |
+| `runtime`                                       |     2 |     2 | esbuild capture of `Object.defineProperty` and registration helper    |
+| `index`, `v4/classic/external`, `v4/core/index` |     6 |     3 | Three namespace objects and their registrations                       |
+| `v4/core/util`                                  |    93 |    92 | Utility namespace, constants, lazy installer state and functions      |
+| `v4/core/core`                                  |    12 |    11 | Constructor, error probe and global configuration                     |
+| `v4/core/errors`                                |    14 |    14 | Both error constructors, initializer, descriptors and formatters      |
+| `v4/core/parse`                                 |    31 |    31 | Parse, encode, decode and validation factories and their dependencies |
+| `v4/core/regexes`                               |    72 |    71 | Regex namespace, patterns and helper functions                        |
 
-The pinned `zod/index.js` imports `* as z` from `./v4/classic/external.js`
-and re-exports that module's API. The bundler implements these namespaces
-with getter tables. Both selectors use the root table's `z: () => external`
-to identify the two objects, then claim each registration by its receiver.
-The [unminified companion bundle](https://app.buildbuddy.io/invocation/f3e318ef-91a9-4935-92a0-bcecdafd23d7)
-has the same ordered getter keys as the minified input (260 and 258,
-respectively). Its source map independently confirms the two upstream
-paths. The selectors do not use the map.
+For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
+the minified bundle rebuilt with a source map matched the test input
+byte for byte. The selected sets matched the five files under
+`zod/v4/core/` with 222 units and 219 named bindings. This count includes
+the generated namespace pairs in `util` and `regexes`. The names agree
+apart from `util_exports` → `util`, `regexes_exports` → `regexes` and
+`_a` → `configTarget`. The CLI receives neither a map nor upstream sources.
 
-The [emitted public entry](https://app.buildbuddy.io/invocation/a3623ce9-f473-4617-9d51-3aaa8f62da46)
-exports `root` as `z` and imports `body` first. The catchall requests
-`v4/classic/external`, which imports `runtime` and then `index` for its
-side effects. This lets `index` register the root namespace before
-`v4/classic/external` registers the classic namespace and before `body`
-runs. The cycle works because registration installs getters without
-reading their targets. The splitter infers all imports in `index`. The
-explicit import of `index` in `v4/classic/external` preserves that order.
+## Selecting the implementations
 
-## Core functions
+- Use `z: () => external` to distinguish the root and classic namespaces.
+  For utilities and regexes, group a few neighboring public keys in a
+  [getter pattern](modules/main/v4/core/util.yaml). The bindings claim
+  the declarations returned by the getters. Claim the registration call
+  separately using its receiver.
+- Use the private `_parse` getter to distinguish the core table from the
+  two tables with the same public parse names. The two compilation symbols
+  also occur elsewhere. Their neighbor `safeParseAsync` identifies the pair.
+- Match the assignment through `globalThis` to find the configuration
+  temporary. Its declaration alone has five candidates. The requested
+  name `_a` [collided](https://app.buildbuddy.io/invocation/84a1ee0e-258d-4cfc-86f0-2369b6f4bed6)
+  during renaming. Use `configTarget` instead.
 
-The 24 utility declarations include the existing `rawShape`, `sourceShape`,
-`clone`, and `maskedKeys`, along with six declarations for `omit` and its
-shape-copying dependencies. `omit` uses `mirrorShape`, `mergeDefs`,
-`maskedKeys`, `sourceShape`, and `clone`; `mirrorShape` uses `deferProp` and
-`putProp`, which share `assignProp`. Keeping those dependencies in the utility
-module lets the strict startup check accept the move.
+## Startup from the public entry
 
-The three prototype installer helpers `members`, `own`, and
-`defineBound` map to `zod/v4/core/util.js` source lines 732, 744, and 770.
-`members` delegates method installation to `defineBound`, which uses `own` to
-cache the bound method and to handle assignment. This 24-function layout passed
-the [strict split and independent Node consumer](https://app.buildbuddy.io/invocation/295c5882-126d-419c-b829-1242aa48f609).
+The [config](config.yaml) gives the owner order. The CLI infers the
+requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+from the entry in depth-first postorder gives the table order above,
+then `body`, then the public entry. All eleven modules evaluated.
 
-The eight selected `errors.js` functions are `_getMessage`, `_setMessage`,
-`node`, `toDotPath`, `flattenError`, `formatError`, `treeifyError`, and
-`prettifyError`. The four formatters are checked by the independent Node
-consumer against the original pinned bundle.
-
-The regexes namespace registration stays in the unassigned `body` catchall.
-Its 64 lazy exports depend on more than the two selected regex helpers.
+Registration installs getters without reading their targets. In contrast,
+the parse factories take `$ZodRealError` immediately. The constructors
+must therefore run before those calls. Keep `installing`, `broke` and
+`breaker` with `defineLazyInternal`, which writes them.
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/ed851ce0-32bb-4677-ac33-58c7cbe95ac2)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
@@ -76,14 +72,7 @@ Node results do not serve as Operations proof evidence.
 
 ## Remaining work
 
-The layout covers only part of each core file. For example, `parsedType`,
-the six `errors.js` bindings `_messageDesc`, `_issuesDesc`, `_installedToString`,
-`initializer`, `$ZodError` and `$ZodRealError`, and the `core.js` bindings
-`_zodDesc`, `_E`, `newError` and `$constructor` remain unassigned in `body`.
-
-The [earlier attempt to complete errors.js](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
-used the old inline layout. All 13 selectors for those ten bindings and
-the three prototype helpers resolved. The startup check rejected exchanging
-units 102 and 103 because unit 104 might throw earlier. That historical
-result predates the namespace cycle. Only the three prototype helpers
-from that attempt are in the current split.
+The catchall includes the locales and classic schemas, checks, ISO and
+coercion namespaces. Each of these still has its own registration pair in
+`body`. Count a file as recovered only after checking its implementations,
+including private dependencies, against the upstream source.

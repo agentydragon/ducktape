@@ -88,30 +88,26 @@ bbr test --test_output=all \
   "$p:operations_d3_array_test" "$p:operations_marked_test" "$p:zod_split_test"
 ```
 
-| Hand-written spec           | Input bytes | Recovered grouping                                                           | Public consumer                                |
-| --------------------------- | ----------: | ---------------------------------------------------------------------------- | ---------------------------------------------- |
-| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                      | Parse a declaration and inspect its expression |
-| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                                 | Parse versions and evaluate ranges             |
-| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                       | Draw curves, arcs and symbols and stack data   |
-| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                                 | Sort, group, bin and intersect data            |
-| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files        | Render block and inline Markdown               |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: 34 functions, 2 namespace registrations, runtime capture and helper | Parse values and format validation errors      |
+| Hand-written spec           | Input bytes | Recovered grouping                                                         | Public consumer                                |
+| --------------------------- | ----------: | -------------------------------------------------------------------------- | ---------------------------------------------- |
+| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                    | Parse a declaration and inspect its expression |
+| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                               | Parse versions and evaluate ranges             |
+| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                     | Draw curves, arcs and symbols and stack data   |
+| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                               | Sort, group, bin and intersect data            |
+| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files      | Render block and inline Markdown               |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: five core files, three further namespaces and two runtime helpers | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3 and Marked replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 
-The [Zod 4.6.7 layout](zod/MULTIFILE_LAYOUT.md) recovers 34 functions:
-24 in `util.js`, eight in `errors.js` and two in `regexes.js`. The
-[initial source-map comparison](https://app.buildbuddy.io/invocation/cdd7426f-e7f1-4fe8-9f65-6c9d766b55d3)
-covered 17 functions. A second comparison matched 31 declarations to unique
-names and files in the pin. The layout now also includes three prototype
-helpers. Separately, the bundle runtime captures `Object.defineProperty` and
-provides the helper that registers the `index` and `v4/classic/external`
-namespaces. Their getters defer reads across a working import cycle with
-`body`, the catchall for unassigned units. The
-[strict split and consumer test](https://app.buildbuddy.io/invocation/ed851ce0-32bb-4677-ac33-58c7cbe95ac2)
-checks startup and public behavior separately.
+The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
+`v4/core/{util,core,errors,parse,regexes}.js`. The [emitted graph](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+also has three namespace registrations and the two bundle helpers in
+their own modules. Of 1,070 executable units, 840 still share the `body`
+catchall. The [strict test](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
+checks startup and compares public behavior through the original and split
+entries.
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
 compares public behavior but cannot count as a certified split.

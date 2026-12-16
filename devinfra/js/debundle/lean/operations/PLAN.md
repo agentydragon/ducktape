@@ -147,39 +147,25 @@ comparison matched all 152 units to the 11 contributing TypeScript files.
 On a pin change, recheck the two rule selectors that rely on neighboring
 declarations.
 
-**Zod: recover a whole module.** The [current split](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-recovers 34 functions, including the error formatters. In a [trial on 4.6.7](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
-starting from 31, the selectors found all 13 additional declarations needed for
-the error constructors. The utility chain `members` → `defineBound` → `own`
-is read later. The `Error` probe in `core.js` runs during initialization.
-Moving it ahead of earlier calls failed the startup order check.
+**Zod: five core files recovered.** The [current layout](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+places `util`, `core`, `errors`, `parse` and `regexes` in their upstream
+directories. The [strict split and consumer](https://app.buildbuddy.io/invocation/04ce993d-c4bd-47cb-898b-1c589001f6d2)
+pass with only `import_order`. On the earlier layout, omitting all
+explicit lists put the body before the registrations. Recheck the
+[entry traversal](https://app.buildbuddy.io/invocation/6d02e06d-d564-4481-ab70-b5969864a392)
+when ownership changes. A getter can defer a read; a factory that takes
+a constructor as an argument needs its value at initialization.
 
-The early namespace registrations install getters for hundreds of later
-bindings. Preserve their order without asking the author to name each
-private binding. Work through these checks in order:
-
-1. [Three utility helpers landed](https://github.com/agentydragon/ducktape/pull/25136)
-   with the full consumer. Ten declarations from the trial remain.
-2. [Catchall routing](https://github.com/agentydragon/ducktape/pull/25142)
-   assigns the remaining executable units before exclusions and retries.
-   [CLI tests](selector_resolution_test.mjs) check the output. Keep the
-   policy with the resolved claims and refuse unsupported routing.
-3. The [two-getter example](https://github.com/agentydragon/ducktape/pull/25172)
-   and [test on the complete Zod bundle](https://github.com/agentydragon/ducktape/pull/25174)
-   both pass. The root's `z` getter identifies the external namespace
-   even though the tables share 258 keys. Enter the cycle through the
-   private body so both registrations finish before the getters run.
-4. Next, separate `v4/core/index` from `v4/core/core`. Try to finish
-   the core namespace registration, utility initialization, core setup
-   and error constructors in that order. Keep mutable bindings with
-   their writers. Check the actual order reached from the public entry.
-   Require certified startup and the consumer before counting the split.
-   Compare the emitted implementations of `errors.js` with upstream.
-
+**Next evidence.** Of 1,070 executable units, 840 still share the catchall.
 Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
-After these changes, try another minified library with the same CLI.
-Record where writing short selectors or expressing import order required
-workarounds. Reduce those cases before proposing changes to the YAML.
+
+1. Identify the next contributing file after `regexes`. Recover its
+   private dependencies and keep mutable cells with their writers.
+   Check the whole minified entry, then compare the selected units
+   with the upstream file independently.
+2. Try another minified library with the same CLI. Measure how often
+   getter selectors repeat public names and rely on key order. Reduce
+   any blocker to a small fixture before proposing a YAML change.
 
 ### Reducing the cost of the next split
 

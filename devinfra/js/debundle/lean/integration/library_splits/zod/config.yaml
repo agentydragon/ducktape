@@ -20,15 +20,3 @@ import_order:
       v4/core/regexes,
       body,
     ]
-chunk_imports:
-  main:
-    - { module: body }
-    - { module: runtime }
-    - { module: index }
-    - { module: v4/classic/external }
-    - { module: v4/core/index }
-    - { module: v4/core/util }
-    - { module: v4/core/core }
-    - { module: v4/core/errors }
-    - { module: v4/core/parse }
-    - { module: v4/core/regexes }

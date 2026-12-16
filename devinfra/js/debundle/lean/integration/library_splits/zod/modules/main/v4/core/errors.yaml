@@ -1,6 +1,3 @@
-imports:
-  - { module: v4/core/core }
-  - { module: v4/core/util }
 source_matches:
   - match: |
       function _getMessage() {
