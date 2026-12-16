@@ -12,13 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -71,8 +71,7 @@ type installationAuth struct {
 // New parses the App private key; settings were validated when loaded. It makes no request.
 func New(settings *notificationconfig.GitHub, privateKey string) (*Client, error) {
 	c := &Client{
-		// Saturates a huge setting instead of overflowing time.Duration.
-		timeout:    time.Duration(min(settings.GetRequestTimeoutS(), math.MaxInt32) * float64(time.Second)),
+		timeout:    durations.GitHubRequestTimeout(settings),
 		baseURL:    strings.TrimRight(settings.GetApiUrl(), "/"),
 		appID:      int64(settings.GetAppId()),
 		privateKey: []byte(privateKey),

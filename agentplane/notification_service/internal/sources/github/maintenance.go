@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
@@ -32,13 +33,13 @@ func (m Maintenance) Cleanup(ctx context.Context) error {
 		}
 	}
 	if !m.Retention.GetRetainRawBodiesIndefinitely() {
-		cutoff := now.Add(-time.Duration(m.Retention.GetRawBodyRetentionHours()) * time.Hour)
+		cutoff := now.Add(-durations.RawBodyRetention(m.Retention))
 		if err := m.Fanout.CleanupPayloads(ctx, cutoff); err != nil {
 			return err
 		}
 	}
 	if !m.Retention.GetRetainFactsIndefinitely() {
-		return m.Fanout.Cleanup(ctx, now.Add(-time.Duration(m.Retention.GetFactRetentionHours())*time.Hour))
+		return m.Fanout.Cleanup(ctx, now.Add(-durations.FactRetention(m.Retention)))
 	}
 	return nil
 }

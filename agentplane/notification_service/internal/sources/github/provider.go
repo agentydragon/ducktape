@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
@@ -44,15 +45,10 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)
 	}
-	// An omitted interval inherits freshness_seconds, for settings files from before PR repair.
-	repairSeconds := settings.GetFreshnessSeconds()
-	if settings.PrRepairIntervalSeconds != nil {
-		repairSeconds = settings.GetPrRepairIntervalSeconds()
-	}
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: int64(settings.GetAppId()),
 		metrics:          metrics,
-		prRepairInterval: time.Duration(repairSeconds) * time.Second,
+		prRepairInterval: durations.PRRepairInterval(settings),
 		prRequestSpacing: time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
 		prRequestBurst:   int(settings.GetPrApiRequestBurst()),
 	}, nil

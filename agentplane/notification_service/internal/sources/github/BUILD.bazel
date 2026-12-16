@@ -20,6 +20,7 @@ go_library(
     visibility = ["//agentplane/notification_service:__subpackages__"],
     deps = [
         "//agentplane/notification_service:config_go_proto",
+        "//agentplane/notification_service/internal/durations",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources",
         "//agentplane/notification_service/internal/sources/github/client",
