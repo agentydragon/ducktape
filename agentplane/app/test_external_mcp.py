@@ -26,7 +26,10 @@ from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 from agentplane.action_service import config_pb2 as action_config_pb2
 from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
 from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
-from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
+
+# Aliased: the MCP edge's config_pb2 below holds this test's other settings messages.
+from agentplane.app import config_pb2 as app_config
+from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import browser_certificate
 from agentplane.app.testing.http2_proxy import http2_proxy
 from agentplane.app.testing.replication_process import AppProcess, OIDCProviderOptions, oidc_provider, spawn_go_app
@@ -301,7 +304,7 @@ async def external_mcp(
                         "scope": "openid",
                     },
                 },
-                oidc=OIDCSettings(issuer=issuer, public_base_url=app_url),
+                oidc=app_config.Oidc(issuer=issuer, public_base_url=app_url),
                 oidc_secrets=app_secrets,
                 env={"SSL_CERT_FILE": str(issuer_ca)},
                 listener=app_listener,

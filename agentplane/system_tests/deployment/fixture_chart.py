@@ -68,16 +68,9 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 from agentplane.action_service.catalog import ActionGroup
 from agentplane.action_service.sandbox.binding import PodExecutorBinding
-from agentplane.app.oidc import OIDCSettings
-from agentplane.app.settings import (
-    EnvironmentServicePeer,
-    FrontendConfig,
-    LangfuseSearchSettings,
-    Settings,
-    TraceSearchSettings,
-)
 
-# Aliased: the Policy Controller schema module is also `config_pb2`.
+# Aliased: several packages name their schema module `config_pb2`.
+from agentplane.app import config_pb2 as app_config
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator.settings import OperatorOidcSettings
@@ -101,7 +94,7 @@ from agentplane.policy_controller import config_pb2
 # gazelle:include_dep @pypi//protobuf
 from agentplane.proto import session_pb2
 from agentplane.sampler.settings import ActionsConfig, AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
-from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.deployment import dex, fixture_database, launch_preset, runtime_grant, send_grant, svid_box
 from agentplane.system_tests.deployment.local_models import LOCAL_MODEL_MODELS
@@ -289,14 +282,14 @@ def operator_oidc() -> OperatorOidcSettings:
     return dex.operator_oidc(issuer=DEX_ISSUER, app_client_id=APP_CLIENT_ID)
 
 
-def runtime_catalog(routes: HarnessRoutes) -> Catalog:
+def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
     """Publish the recipe's actual route selections and fixture Pod template."""
     catalog = app_settings.runtime_catalog(
         routes, templates=(POD_TEMPLATE,), central_sampler_enabled=bool(routes.central_sampler)
     )
     if routes.central_sampler:
         # This fixture exercises the pinned Lite host with its official model.
-        assert catalog.models.harnesses[Harness.CENTRAL_SAMPLER] == [GPT6_LUNA_RESPONSES.id]
+        assert list(catalog.models.harnesses[Harness.CENTRAL_SAMPLER]) == [GPT6_LUNA_RESPONSES.id]
     return catalog
 
 
@@ -304,56 +297,51 @@ def app_props(
     *, routes: HarnessRoutes, operator_oidc: OperatorOidcSettings, operator_token_key: str | None, app_origin: str
 ) -> AppProps:
     catalog = app_settings.model_catalog(routes, central_sampler_enabled=bool(routes.central_sampler))
-    return AppProps(
-        origin=app_origin,
-        oidc_issuer=DEX_ISSUER,
-        reach_incluster_authentik=False,
-        config=Settings(
-            models=catalog,
-            connection_service_url=AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}"),
-            thread_presets=_THREAD_PRESETS,
-            sandbox_presets=_SANDBOX_PRESETS,
-            egress_admin_url=AnyHttpUrl(egress.admin(NAMESPACE).url),
-            egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
-            sandbox_namespace=NAMESPACE,
-            session_dispatcher_target=(runner_gateway.sessions_service(NAMESPACE).authority),
-            session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
-            environment_service=EnvironmentServicePeer(
-                target=environment_service.environments_service(NAMESPACE).authority,
-                request_timeout_s=20,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
+    config = app_config.Settings(
+        models=catalog.config(),
+        connection_service_url=str(AnyHttpUrl(f"https://{MCP_EDGE_SERVICE.authority}")),
+        thread_presets=_THREAD_PRESETS,
+        sandbox_presets=_SANDBOX_PRESETS,
+        new_sandbox_defaults=app_config.NewSandboxDefaults(wake_on_send=False),
+        egress_admin_url=str(AnyHttpUrl(egress.admin(NAMESPACE).url)),
+        egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI).config(),
+        sandbox_namespace=NAMESPACE,
+        session_dispatcher_target=runner_gateway.sessions_service(NAMESPACE).authority,
+        session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI).config(),
+        environment_service=app_config.EnvironmentServicePeer(
+            target=environment_service.environments_service(NAMESPACE).authority,
+            request_timeout_s=20,
+            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI).config(),
+        ),
+        policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
+        policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI).config(),
+        history_service_target=history_service.service(NAMESPACE).authority,
+        history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI).config(),
+        notifications_url=str(AnyHttpUrl(notifications.service(NAMESPACE).url)),
+        notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI).config(),
+        listen_address="0.0.0.0:8080",
+        oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
+        if operator_token_key is None
+        else app_settings.oidc(
+            issuer=OPERATOR_TOKENS.issuer, public_base_url=app_origin, static_ed25519_keys=[operator_token_key]
+        ),
+        action_federation=dex.action_federation(operator_oidc),
+        frontend_config=app_config.FrontendConfig(
+            trace_search=app_config.TraceSearch(
+                grafana_base_url="https://grafana.example.test/",
+                tempo_datasource_uid="fixture-tempo",
+                deployment_environment="system-test",
             ),
-            policy_service_target=policy_controller.tls_service(NAMESPACE).authority,
-            policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
-            history_service_target=(history_service.service(NAMESPACE).authority),
-            history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
-            notifications_url=AnyHttpUrl(notifications.service(NAMESPACE).url),
-            notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI),
-            listen_address="0.0.0.0:8080",
-            log_levels={},
-            oidc=OIDCSettings(issuer=DEX_ISSUER, public_base_url=app_origin)
-            if operator_token_key is None
-            else OIDCSettings(
-                issuer=OPERATOR_TOKENS.issuer,
-                public_base_url=app_origin,
-                static_ed25519_keys=frozenset({operator_token_key}),
-            ),
-            action_federation=dex.action_federation(operator_oidc),
-            frontend_config=FrontendConfig(
-                trace_search=TraceSearchSettings(
-                    grafana_base_url=AnyHttpUrl("https://grafana.example.test/"),
-                    tempo_datasource_uid="fixture-tempo",
-                    deployment_environment="system-test",
-                ),
-                langfuse_search=LangfuseSearchSettings(
-                    base_url=AnyHttpUrl("https://langfuse.example.test/"),
-                    project_id="fixture-project",
-                    sandbox_identity_metadata_key="fixture_identity",
-                    sandbox_identity_uid_metadata_key="fixture_identity_uid",
-                ),
+            langfuse_search=app_settings.langfuse_search(
+                base_url=AnyHttpUrl("https://langfuse.example.test/"),
+                project_id="fixture-project",
+                identity_key="fixture_identity",
+                identity_uid_key="fixture_identity_uid",
             ),
         ),
     )
+    app_settings.write_service_timeouts(config)
+    return AppProps(origin=app_origin, oidc_issuer=DEX_ISSUER, reach_incluster_authentik=False, config=config)
 
 
 def central_sampler_props(
@@ -873,11 +861,7 @@ def add_app(chart: Chart, env: Environment) -> AppFixture:
         construct=service,
         service=APP_SERVICE,
         origin=env.app.origin,
-        operator_tokens=(
-            OPERATOR_TOKENS
-            if env.app.config.oidc is not None and env.app.config.oidc.static_ed25519_keys is not None
-            else None
-        ),
+        operator_tokens=(OPERATOR_TOKENS if env.app.config.oidc.static_ed25519_keys else None),
     )
 
 

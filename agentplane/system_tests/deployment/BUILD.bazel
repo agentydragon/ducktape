@@ -27,8 +27,9 @@ py_library(
     name = "launch_preset",
     srcs = ["launch_preset.py"],
     deps = [
-        "//agentplane/app:presets",
+        "//agentplane/app:config_pb2",
         "//agentplane/env/runtime:harness",
+        "@pypi//protobuf",
     ],
 )
 
@@ -271,8 +272,7 @@ py_library(
         "//agentplane:subjects",
         "//agentplane/action_service:catalog",
         "//agentplane/action_service/sandbox:binding",
-        "//agentplane/app:oidc",
-        "//agentplane/app:settings",
+        "//agentplane/app:config_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:settings",
@@ -280,7 +280,7 @@ py_library(
         "//agentplane/policy_controller:config_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/sampler:settings",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
+        "//agentplane/sandboxes/runtimeconfig:catalog_pb2",
         "//agentplane/system_tests/driver:native_auth",
         "//agentplane/system_tests/k3s:namespaces",
         "//agentplane/system_tests/vm:block_storage",
@@ -423,7 +423,7 @@ py_library(
     name = "dex",
     srcs = ["dex.py"],
     deps = [
-        "//agentplane/app:action_federation_settings",
+        "//agentplane/app:config_pb2",
         "//agentplane/identity/operator:settings",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s:config_format",
@@ -436,6 +436,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",
         "@pypi//pydantic",
     ],
 )

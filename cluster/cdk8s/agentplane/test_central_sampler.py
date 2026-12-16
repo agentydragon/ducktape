@@ -344,7 +344,7 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
     options = {option.model: option for option in app.models.models}
     for name, preset in app.thread_presets.items():
         assert preset.model in harnesses[preset.harness], name
-        if preset.reasoning_effort is not None:
+        if preset.HasField("reasoning_effort"):
             assert preset.reasoning_effort in options[preset.model].reasoning_efforts, name
     for option in app.models.models:
         if option.model in sampler:

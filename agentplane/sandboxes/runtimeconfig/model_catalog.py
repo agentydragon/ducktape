@@ -2,16 +2,10 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
-
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentplane.env.runtime.harness import Harness
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
-
-
-class Provenance(StrEnum):
-    DEPLOYMENT_CONFIG = "DEPLOYMENT_CONFIG"
 
 
 class ModelOption(BaseModel):
@@ -72,42 +66,6 @@ class ModelCatalog(BaseModel):
         for harness, models in self.harnesses.items():
             message.harnesses[harness].extend(models)
         return message
-
-
-class TemplateRuntimeConfig(BaseModel):
-    """Facts tied to one template actually rendered by deployment config."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    workspace_root: str | None = None
-    workspace_provenance: Provenance | None = None
-    workspace_root_enforced: bool = False
-    creates_missing_cwd: bool = False
-
-    def config(self) -> catalog_pb2.TemplateRuntimeConfig:
-        return catalog_pb2.TemplateRuntimeConfig(
-            workspace_root=self.workspace_root,
-            workspace_provenance=self.workspace_provenance,
-            workspace_root_enforced=self.workspace_root_enforced,
-            creates_missing_cwd=self.creates_missing_cwd,
-        )
-
-
-class Catalog(BaseModel):
-    """Runtime offers plus the templates to which deployment guidance applies."""
-
-    # CLEANUP(added 2026-12-16): Delete these models once the app's settings come from its config.proto
-    #   (agentplane/sandboxes/runtimeconfig/catalog.proto holds `Catalog`); `config()` bridges until then.
-    model_config = ConfigDict(extra="forbid")
-
-    models: ModelCatalog
-    templates: dict[str, TemplateRuntimeConfig]
-
-    def config(self) -> catalog_pb2.Catalog:
-        return catalog_pb2.Catalog(
-            models=self.models.config(),
-            templates={name: template.config() for name, template in self.templates.items()},
-        )
 
 
 WORKSPACE_ROOT = "/state/workspaces"

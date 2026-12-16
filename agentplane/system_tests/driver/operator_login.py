@@ -359,7 +359,7 @@ async def _login_operator(http: httpx.AsyncClient, credentials: OperatorCredenti
         if url_origin(response.url) == app and response.url.path == "/auth/callback":
             if response.status_code != 303 or response.headers.get("location") != "/":
                 raise LoginBlockedError("BLOCKED: app OIDC callback rejected authorization")
-            # The app names its session cookie by its own origin's scheme (`OIDCSettings.cookie_name`).
+            # The app names its session cookie by its own origin's scheme (`agentplane/app/oidc.py`).
             cookie_name = SECURE_COOKIE if app.scheme == "https" else INSECURE_COOKIE
             cookie = http.cookies.get(cookie_name, domain=app.host, path="/")
             if not cookie:

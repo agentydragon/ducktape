@@ -102,21 +102,6 @@ py_proto_library_with_mypy_stubs(
 # gazelle:resolve py agentplane.action_service.api.contracts.action_service_pb2 //agentplane/action_service/api/contracts:action_service_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 
-py_library(
-    name = "presets",
-    srcs = ["presets.py"],
-    visibility = [
-        "//agentplane/app:__subpackages__",
-        "//agentplane/system_tests:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        ":sandbox_models",
-        "//agentplane/env/runtime:harness",
-        "@pypi//pydantic",
-    ],
-)
-
 py_test(
     name = "test_external_mcp",
     size = "medium",
@@ -133,6 +118,7 @@ py_test(
         "//agentplane/action_service:config_pb2",
         "//agentplane/action_service/api/contracts:action_service_pb2",
         "//agentplane/action_service/api/contracts:operator_action_service_pb2",
+        "//agentplane/app:config_pb2",
         "//agentplane/app/testing:browser_certificate",
         "//agentplane/app/testing:http2_proxy",
         "//agentplane/app/testing:replication_process",
@@ -338,18 +324,6 @@ py_library(
 )
 
 py_test(
-    name = "test_oidc",
-    srcs = ["test_oidc.py"],
-    deps = [
-        ":oidc",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_live",
     size = "medium",
     srcs = ["test_live.py"],
@@ -498,66 +472,6 @@ py_test(
         "@pypi//protobuf",
         "@pypi//pytest_bazel",
         "@pypi//sqlalchemy",
-    ],
-)
-
-py_library(
-    name = "sandbox_models",
-    srcs = ["sandbox_models.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = ["@pypi//pydantic"],
-)
-
-py_library(
-    name = "action_federation_settings",
-    srcs = ["action_federation_settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        "//agentplane/identity/operator:settings",
-        "//util:urls",
-        "@pypi//pydantic",
-    ],
-)
-
-py_library(
-    name = "settings",
-    srcs = ["settings.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s:__subpackages__",
-    ],
-    deps = [
-        ":action_federation_settings",
-        ":oidc",
-        ":presets",
-        ":sandbox_models",
-        "//agentplane:log_levels",
-        "//agentplane/net/peertls:config",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
-        "//util:urls",
-        "@pypi//pydantic",
-    ],
-)
-
-py_test(
-    name = "test_settings",
-    srcs = ["test_settings.py"],
-    deps = [
-        ":action_federation_settings",
-        ":settings",
-        "//:conftest",
-        "//agentplane/identity/operator:settings",
-        "//agentplane/net/peertls:config",
-        "//agentplane/sandboxes/runtimeconfig:model_catalog",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
     ],
 )
 
