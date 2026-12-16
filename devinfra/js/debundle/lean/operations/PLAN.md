@@ -156,9 +156,12 @@ that use case, not a general interaction proof.
 
 **Landing order.** Track the integration checks separately from what
 has reached trunk. The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
-cover changed bindings, blocks and loops. Land the reached-state exchange
-proofs with their individual controls, then remove the shared-fragment
-startup fallback. Check declaration and allocation effects at the state
+cover changed bindings, blocks and loops. The
+[reached-state rules](https://github.com/agentydragon/ducktape/pull/25313)
+cover declarations, local calls and allocation. Carry the admitted
+world into startup exchanges so intrinsic reads use the same evidence
+as the reference run. Finish the array and constructor rules, then
+remove the shared-fragment startup fallback. Check effects at the state
 left by the common prefix. In particular, distinguish capturing a binding
 from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the

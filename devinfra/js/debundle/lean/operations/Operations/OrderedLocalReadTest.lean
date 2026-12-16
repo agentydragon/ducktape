@@ -12,6 +12,8 @@ private def add (input : GraphInput) (name source : String) : Except String Grap
 
 private inductive ReadCase where
   | literal
+  | membership
+  | instanceCheck
   | computed
   | record
   | array
@@ -23,6 +25,10 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let provider := "export const table = {value: 7}; export const key = 'value'; export const offset = 5;"
   let (imports, initializer, provider, expected) := match test with
     | .literal => ("alias", "alias['value']", "export const alias = {value: 7};", (7 : Float))
+    | .membership => ("key, alias", "key in alias ? 7 : 0",
+        "const proto = {get value() {throw 3;}}; export const alias = {__proto__: proto}, key = 'value';", 7)
+    | .instanceCheck => ("item, Ctor", "item instanceof Ctor ? 7 : 0",
+        "export function Ctor() {} export const item = new Ctor();", 7)
     | .computed => ("table, key, offset", "table[key] + offset", provider, 12)
     | .branch => ("table, key, offset", "!offset && table.missing() ? 0 : table[key] + offset", provider, 12)
     | .method => ("table, key, offset", "table[key](offset)",
@@ -50,6 +56,8 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   unless k == kind && u.env != v.env do throw (IO.userError "expected a changed scope")
   let inputs ← match test, rhs with
     | .literal, .get (.var receiver) (.str (.text "value")) => pure [receiver]
+    | .membership, .cond (.hasProp (.var key) (.var base)) _ _ => pure [key, base]
+    | .instanceCheck, .cond (.prim .instanceOf [.var item, .var ctor]) _ _ => pure [item, ctor]
     | .computed, .binary .add (.get (.var table) (.var key)) (.var offset) => pure [table, key, offset]
     | .branch, .cond (.logical _ (.unary _ (.var offset)) _) _ (.binary .add (.get (.var table) (.var key)) _) =>
       pure [table, key, offset]
@@ -131,8 +139,24 @@ private def effects : IO Unit := do
     | throw (IO.userError "moved write stopped")
   let .ok (.num 12) _ := readCell addr s | throw (IO.userError "lost the moved write")
 
+private def abruptOperands : IO Unit := do
+  let first := Expr.call (.func (.mk (.fixed "") .normal false []
+    [.expr (.prim .log [.str "first"]), .throw (.num 19)])) []
+  let later := Expr.prim .log [.str "later"]
+  for expr in [Expr.get first later, .hasProp first later, .prim .instanceOf [first, later]] do
+    unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing operand")
+    let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+      | throw (IO.userError "lost operand throw")
+    unless s.out == #["first"] do throw (IO.userError "wrong operand order or state after throw")
+  let pause := Expr.prim .awaitValue [.var "pending"]
+  for expr in [Expr.get (.var "item") pause, .hasProp (.str "key") pause, .prim .instanceOf [pause, .var "Ctor"]] do
+    if (MachineScope.check expr).isSome then throw (IO.userError "accepted a pausing operand")
+
 public def main : IO Unit := do
   effects
+  abruptOperands
+  exercise .const .membership
+  exercise .const .instanceCheck
   exercise .var .literal
   exercise .const .literal
   exercise .const .computed

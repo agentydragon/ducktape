@@ -60,11 +60,9 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(args.bundle_dir / file, target)
     shutil.copyfile(args.index_html, args.chunks_dir / "index.html")
-    (args.chunks_dir / "asset-summary.json").write_text(json.dumps({"entryPoints": {"html": "index.html"}}))
 
     config = yaml.safe_load(args.template.read_text())
     config["inputs"] = {"root": args.inputs_root, "js_list_path": args.js_list_path}
-    config["browser_harness"] = {"asset_summary_path": f"{args.inputs_root}/asset-summary.json"}
     policies = config.setdefault("unassigned_mode", {})
     import_orders = config.setdefault("import_order", {})
     js_list = []

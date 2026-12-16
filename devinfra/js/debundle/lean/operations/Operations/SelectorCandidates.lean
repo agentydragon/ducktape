@@ -56,7 +56,6 @@ structure Identity where
   targets : Array Target
   note : Option String := none
   comment : Option String := none
-  noReentryCall : Option NoReentryCall := none
   deriving Repr, Inhabited
 
 /-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
@@ -563,10 +562,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
-      | .claimStatement _ _ comment => comment
-    noReentryCall := match sourceMatch.kind with
-      | .bindings _ => none
-      | .claimStatement _ noReentryCall _ => noReentryCall
+      | .claimStatement _ comment => comment
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)

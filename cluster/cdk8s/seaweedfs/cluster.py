@@ -82,7 +82,7 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
     SeaweedSpecVolumeTopologyAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector,
     SeaweedSpecVolumeTopologyEnv,
     SeaweedSpecVolumeTopologyLimits,
-    SeaweedSpecVolumeTopologyLivenessProbe,
+    SeaweedSpecVolumeTopologyReadinessProbe,
     SeaweedSpecVolumeTopologyRequests,
     SeaweedSpecVolumeTopologyTolerations,
 )
@@ -134,17 +134,12 @@ def _component_labels(component: str) -> dict[str, str]:
 
 
 def _volume_topology(
-    *,
-    rack: str,
-    storage: str,
-    storage_class: str,
-    disk: str,
-    max_volume_counts: int,
-    node_selector: dict[str, str],
-    liveness_probe: SeaweedSpecVolumeTopologyLivenessProbe | None = None,
+    *, rack: str, storage: str, storage_class: str, disk: str, max_volume_counts: int, node_selector: dict[str, str]
 ) -> SeaweedSpecVolumeTopology:
     return SeaweedSpecVolumeTopology(
-        liveness_probe=liveness_probe,
+        # Match the SeaweedFS 4.58 Helm chart's readiness interval. Operator 1.0.46
+        # defaults to 90s, leaving SSD servers waiting over a minute after first heartbeat.
+        readiness_probe=SeaweedSpecVolumeTopologyReadinessProbe(period_seconds=15),
         replicas=1,  # endpoints.volume_service_fqdn names this one server's Service.
         data_center="hil",
         rack=rack,
@@ -274,13 +269,6 @@ VOLUME_TOPOLOGY: dict[str, SeaweedSpecVolumeTopology] = {
     ),
     "hdd-piraeus-102453": _volume_topology(
         rack="hil-ovh-h109b04",
-        # TODO: Remove this override when the operator supports a startup probe or
-        # cold index loading fits the default liveness window. On 2026-12-16 this
-        # HDD loaded only ~450 of ~1,260 volumes before kubelet restarted it.
-        # Keep readiness and the steady-state liveness cadence unchanged.
-        # At cleanup, also clear the live override if it survives Flux reconciliation.
-        # kubernetes-mcp-server applied it during recovery and may still share ownership.
-        liveness_probe=SeaweedSpecVolumeTopologyLivenessProbe(initial_delay_seconds=45 * 60),
         storage="2756Gi",  # This node has a larger HDD pool.
         storage_class=piraeus_storage.HDD_LOCAL,
         disk="hdd",

@@ -1,10 +1,8 @@
 use source_identity::{SourceUnitOrdinal, StatementId};
 use source_line_index::SourceLineIndex;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use binding_targets::{
     DeclShape, decl_shape, declaration_ids, declaration_name_strings, hoisted_var_ids,
 };
@@ -13,15 +11,12 @@ use swc_atoms::{Atom, Wtf8Atom};
 use swc_common::comments::{Comment, CommentKind, Comments, SingleThreadedComments};
 use swc_common::sync::Lrc;
 use swc_common::{
-    BytePos, DUMMY_SP, EqIgnoreSpan, FileName, GLOBALS, Globals, Mark, SourceFile, SourceMap, Span,
-    Spanned, SyntaxContext,
+    BytePos, DUMMY_SP, EqIgnoreSpan, FileName, GLOBALS, Globals, Mark, SourceMap, Span, Spanned,
+    SyntaxContext,
 };
 use swc_ecma_ast::{
-    ArrayLit, CallExpr, Callee, ComputedPropName, Decl, DefaultDecl, EsReserved, ExportDecl,
-    ExportNamedSpecifier, ExportSpecifier, Expr, ExprOrSpread, Id, Ident, IdentName, ImportDecl,
-    ImportNamedSpecifier, ImportPhase, ImportSpecifier, Lit, MemberExpr, MemberProp, MetaPropExpr,
-    MetaPropKind, Module, ModuleDecl, ModuleExportName, ModuleItem, NamedExport, NewExpr, Stmt,
-    Str, VarDecl, VarDeclKind, VarDeclarator,
+    Decl, DefaultDecl, ExportDecl, ExportNamedSpecifier, ExportSpecifier, Expr, Id, Ident, Module,
+    ModuleDecl, ModuleExportName, ModuleItem, Stmt, Str, VarDecl, VarDeclKind, VarDeclarator,
 };
 use swc_ecma_codegen::text_writer::JsWriter;
 use swc_ecma_codegen::{Config, Emitter};
@@ -39,36 +34,6 @@ pub fn top_level_id(sym: &str, top_level_mark: Mark) -> Id {
         Atom::from(sym),
         SyntaxContext::empty().apply_mark(top_level_mark),
     )
-}
-
-/// A literal whose evaluation produces a primitive JS value (in particular, not a RegExp).
-/// Callers matching source syntax choose whether to unwrap parentheses first.
-pub fn is_primitive_literal(expr: &Expr) -> bool {
-    matches!(
-        expr,
-        Expr::Lit(Lit::Str(_) | Lit::Num(_) | Lit::Bool(_) | Lit::Null(_) | Lit::BigInt(_))
-    )
-}
-
-/// Whether this syntax guarantees a primitive result on normal completion.
-/// Coercion can still execute user code or throw. Short-circuiting operators
-/// can return an operand of any type.
-pub fn has_definite_primitive_result(expression: &Expr) -> bool {
-    match expression.unwrap_parens() {
-        Expr::Lit(Lit::Regex(_)) => false,
-        Expr::Lit(_) | Expr::Tpl(_) | Expr::Unary(_) | Expr::Update(_) => true,
-        Expr::Bin(binary) => !binary.op.may_short_circuit(),
-        _ => false,
-    }
-}
-
-/// No holes or spreads: every element is an explicit primitive literal.
-pub fn is_dense_primitive_array(array: &ArrayLit) -> bool {
-    array.elems.iter().all(|element| {
-        element.as_ref().is_some_and(|element| {
-            element.spread.is_none() && is_primitive_literal(element.expr.unwrap_parens())
-        })
-    })
 }
 
 /// Run `body` inside a fresh `swc_common::GLOBALS` arena. Production
@@ -96,8 +61,7 @@ pub fn with_swc_globals<R>(body: impl FnOnce() -> R) -> R {
 /// `Mark::fresh(top_level_mark)`) so the new bindings nest correctly
 /// under the same chunk-root context.
 ///
-/// See <devinfra/js/debundle/rust_pipeline/TODO.md> "Rename pipeline" for why
-/// hygiene contexts matter to the debundler: they make
+/// Hygiene contexts matter to the debundler: they make
 /// `ident.to_id() = (sym, ctxt)` the canonical binding identity,
 /// distinguishing two same-named bindings declared in different
 /// scopes.
@@ -109,55 +73,9 @@ pub struct ParsedJsModule {
     pub top_level_mark: Mark,
 }
 
-/// Items the tool synthesized itself, carried in the parsed module's own source
-/// map and hygiene marks: a synthesized name resolves in the same context as the
-/// chunk's own bindings, which is what makes the emitted file loadable next to it.
-pub fn synthesized_module(source: &ParsedJsModule, body: Vec<ModuleItem>) -> ParsedJsModule {
-    ParsedJsModule {
-        cm: source.cm.clone(),
-        module: Module {
-            span: DUMMY_SP,
-            body,
-            shebang: None,
-        },
-        unresolved_mark: source.unresolved_mark,
-        top_level_mark: source.top_level_mark,
-    }
-}
-
-/// Identifier reference sites that have no lexical binding in one parsed
-/// module. This is an inventory only: an unresolved identifier may name a host
-/// global and still needs a separate host/read proof before it carries value or
-/// effect authority.
-#[derive(Debug, Clone, Eq, PartialEq)]
-pub struct ParsedGlobalUses {
-    /// Unresolved binding identity to every reference span in the source AST.
-    pub uses: BTreeMap<Id, Vec<Span>>,
-    /// Whether source contains a construct whose dynamic scope can affect
-    /// identifier resolution (`with` or nontrivial direct `eval`).
-    pub dynamic_scope: bool,
-}
-
-/// Exact `ParsedGlobalUses` sites that a successful vendor strip removed from
-/// the emitted residual of the same chunk.
-#[derive(Debug, Clone, Default, Eq, PartialEq)]
-pub struct GlobalUseElisions {
-    pub uses: BTreeMap<Id, Vec<Span>>,
-}
-
 impl ParsedJsModule {
     pub fn line_index(&self) -> SourceLineIndex {
         SourceLineIndex::for_source_map(&self.cm)
-    }
-
-    /// The source file whose byte positions and text the parsed spans refer to.
-    pub fn source_file(&self) -> Lrc<SourceFile> {
-        self.cm.files()[0].clone()
-    }
-
-    /// Copy the source text retained by the parser.
-    pub fn source_text(&self) -> String {
-        self.source_file().src.to_string()
     }
 }
 
@@ -237,16 +155,6 @@ pub fn parse_js_module(
         unresolved_mark,
         top_level_mark,
     })
-}
-
-/// Read a source file and parse it under its own path, with the two context
-/// messages callers repeat. Callers that parse under a different source name
-/// (a graph-verified logical path, for example) keep their own read.
-pub fn parse_js_module_file(path: &Path) -> Result<ParsedJsModule> {
-    let source = fs::read_to_string(path)
-        .with_context(|| format!("reading source file {}", path.display()))?;
-    parse_js_module(&path.display().to_string(), source)
-        .with_context(|| format!("parsing source file {}", path.display()))
 }
 
 /// Parse a module to a bare `Module` with hygiene contexts assigned.
@@ -338,17 +246,6 @@ pub fn emit_module_source(module: &Module) -> Result<String> {
         emitter.emit_module(module)?;
     }
     Ok(String::from_utf8(buf)?.trim_end().to_string())
-}
-
-/// One top-level item as a whole module: the item goes through the same codegen
-/// as a full module, which is how a synthesized or selected statement becomes the
-/// source text the matcher later parses back.
-pub fn emit_item_source(item: &ModuleItem) -> Result<String> {
-    emit_module_source(&Module {
-        span: DUMMY_SP,
-        body: vec![item.clone()],
-        shebang: None,
-    })
 }
 
 /// Strip only **redundant** `(expr)` parenthesization, canonicalizing a module so
@@ -840,22 +737,8 @@ pub fn item_var_decl(item: &ModuleItem) -> Option<&VarDecl> {
     }
 }
 
-/// The expression a call evaluates its callee to, with grouping parentheses
-/// removed. `super` and `import` callees carry no expression to read.
-pub fn callee_expr(call: &CallExpr) -> Option<&Expr> {
-    match &call.callee {
-        Callee::Expr(callee) => Some(callee.unwrap_parens()),
-        Callee::Super(_) | Callee::Import(_) => None,
-    }
-}
-
 pub fn str_value(value: &Str) -> String {
     value.value.to_string_lossy().to_string()
-}
-
-pub fn set_str_value(value: &mut Str, next: String) {
-    value.value = next.into();
-    value.raw = None;
 }
 
 fn default_syntax() -> Syntax {
@@ -865,24 +748,6 @@ fn default_syntax() -> Syntax {
         no_early_errors: true,
         ..Default::default()
     })
-}
-
-/// Construct an evaluation import. Resolution and ordering belong to the caller.
-pub fn import_decl_module_item(specifiers: Vec<ImportSpecifier>, src: &str) -> ModuleItem {
-    ModuleItem::ModuleDecl(ModuleDecl::Import(ImportDecl {
-        span: DUMMY_SP,
-        specifiers,
-        src: Box::new(synthesized_str(src)),
-        type_only: false,
-        with: None,
-        phase: ImportPhase::Evaluation,
-    }))
-}
-
-/// Conservative ASCII spelling policy for generated bindings. External export
-/// and property names are not bindings and must not use this reserved-word ban.
-pub fn is_binding_identifier(name: &str) -> bool {
-    is_identifier_name(name) && !name.is_reserved_in_any()
 }
 
 fn is_identifier_name(name: &str) -> bool {
@@ -903,19 +768,6 @@ pub fn synthesized_str(value: impl Into<Wtf8Atom>) -> Str {
     }
 }
 
-/// The same synthesized literal as an expression.
-fn synthesized_string_literal(value: impl Into<Wtf8Atom>) -> Expr {
-    Expr::Lit(Lit::Str(synthesized_str(value)))
-}
-
-/// The same synthesized literal as a non-spread call argument.
-pub fn synthesized_string_argument(value: impl Into<Wtf8Atom>) -> ExprOrSpread {
-    ExprOrSpread {
-        spread: None,
-        expr: Box::new(synthesized_string_literal(value)),
-    }
-}
-
 /// A ModuleExportName accepts reserved words and string names, unlike a binding.
 pub fn module_export_name_node(name: &str) -> ModuleExportName {
     if is_identifier_name(name) {
@@ -923,28 +775,6 @@ pub fn module_export_name_node(name: &str) -> ModuleExportName {
     } else {
         ModuleExportName::Str(synthesized_str(name))
     }
-}
-
-pub fn member_property(name: &str) -> MemberProp {
-    if is_identifier_name(name) {
-        MemberProp::Ident(IdentName::new(name.into(), DUMMY_SP))
-    } else {
-        MemberProp::Computed(ComputedPropName {
-            span: DUMMY_SP,
-            expr: Box::new(synthesized_string_literal(name)),
-        })
-    }
-}
-
-/// Preserve the local binding's hygiene; the imported name is an external export name.
-pub fn named_import_specifier(local: Ident, imported: &str) -> ImportSpecifier {
-    let imported = (imported != local.sym.as_ref()).then(|| module_export_name_node(imported));
-    ImportSpecifier::Named(ImportNamedSpecifier {
-        span: DUMMY_SP,
-        local,
-        imported,
-        is_type_only: false,
-    })
 }
 
 /// Build a named export without recreating its origin identifier (and hygiene).
@@ -958,73 +788,6 @@ pub fn named_export_specifier(
         orig,
         exported,
         is_type_only: false,
-    })
-}
-
-/// Construct a value export, optionally forwarding from another module.
-pub fn named_export_module_item(
-    specifiers: Vec<ExportSpecifier>,
-    source: Option<&str>,
-) -> ModuleItem {
-    ModuleItem::ModuleDecl(ModuleDecl::ExportNamed(NamedExport {
-        span: DUMMY_SP,
-        specifiers,
-        src: source.map(|source| Box::new(synthesized_str(source))),
-        type_only: false,
-        with: None,
-    }))
-}
-
-/// Whether the expression is a dotted `import.meta` property access.
-/// Callers choose whether to unwrap parentheses before this check.
-pub fn is_dotted_import_meta_property(expr: &Expr, name: &str) -> bool {
-    matches!(
-        expr,
-        Expr::Member(member)
-            if matches!(&*member.obj, Expr::MetaProp(meta) if meta.kind == MetaPropKind::ImportMeta)
-                && matches!(&member.prop, MemberProp::Ident(prop) if prop.sym == name)
-    )
-}
-
-/// Whether the constructor is spelled `Worker` or `SharedWorker`.
-pub fn is_worker_constructor(node: &NewExpr) -> bool {
-    matches!(&*node.callee, Expr::Ident(ident) if ident.sym == *"Worker" || ident.sym == *"SharedWorker")
-}
-
-/// The first, unspread string argument of a worker constructor.
-pub fn worker_literal_source(node: &NewExpr) -> Option<&Str> {
-    if !is_worker_constructor(node) {
-        return None;
-    }
-    let first = node.args.as_ref()?.first()?;
-    match first.expr.as_ref() {
-        Expr::Lit(Lit::Str(source)) if first.spread.is_none() => Some(source),
-        _ => None,
-    }
-}
-
-/// `new URL("<source>", import.meta.url)`, the module-relative form a worker
-/// URL needs at runtime.
-pub fn new_url_expr(source: &str) -> Expr {
-    Expr::New(NewExpr {
-        span: DUMMY_SP,
-        ctxt: SyntaxContext::empty(),
-        callee: Box::new(Expr::Ident(Ident::new_no_ctxt("URL".into(), DUMMY_SP))),
-        args: Some(vec![
-            synthesized_string_argument(source),
-            ExprOrSpread {
-                spread: None,
-                expr: Box::new(Expr::Member(MemberExpr {
-                    span: DUMMY_SP,
-                    obj: Box::new(Expr::MetaProp(MetaPropExpr {
-                        span: DUMMY_SP,
-                        kind: MetaPropKind::ImportMeta,
-                    })),
-                    prop: MemberProp::Ident(IdentName::new("url".into(), DUMMY_SP)),
-                })),
-            },
-        ]),
-        type_args: None,
     })
 }
 

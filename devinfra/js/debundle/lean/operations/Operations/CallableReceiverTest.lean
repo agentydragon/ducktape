@@ -22,7 +22,8 @@ private def fixture (a b : String) (selected := "x") : Except String CallableRec
     "export { " ++ selected ++ " as selected }; export let live = x; live = y;\n" ++
     "export const fresh = factory()[2];\n" ++
     "if (alias !== x || alias() !== 7 || x === y || fresh === x) throw 1;\n" ++
-    "export const plain = {}; export async function later() { await 0; } export const arrow = () => 7;"
+    "export let deferred = x; export async function later() { await 0; deferred = y; } later();\n" ++
+    "export const plain = {}; export const arrow = () => 7;"
   prepare [(entry, body)] entry [.move ⟨entry, target, [1], .exact []⟩]
 
 private def expect {plan tree n} (r : Replay plan tree n) (name text : String) :
@@ -60,7 +61,7 @@ private def stage (root : System.FilePath) (label : String) (author expected : C
     -- Identical anonymous bodies can trade comments without changing
     -- the lowered graph. Neither receiver may borrow the other's text.
     if kind == .swapped then
-      for name in ["x", "alias", "fresh", "selected", "y", "live"] do
+      for name in ["x", "alias", "fresh", "selected", "y", "live", "deferred"] do
         if (lookup? r name).isSome then throw (IO.userError s!"swapped site for {name}")
       return .ok ()
     let y ← expect r "y" right
@@ -69,6 +70,12 @@ private def stage (root : System.FilePath) (label : String) (author expected : C
     let some xAddr := r.original.address? "x" | throw (IO.userError "missing expression")
     unless r.staged.address? "x" == some xAddr && xAddr != y.addr do
       throw (IO.userError "lost expression identity")
+    let deferred ← expect r "deferred" right
+    unless deferred.addr == y.addr && deferred.cell != y.cell do
+      throw (IO.userError "missing reassignment after await")
+    for before in [r.original.evaluated, r.staged.evaluated] do
+      unless (before.cellAt deferred.cell).bind (·.value) == some (.obj xAddr) do
+        throw (IO.userError "deferred export changed before the job drain")
     if keyAt? r.staged.state xAddr == some y.key then throw (IO.userError "accepted sibling key")
     if kind == .edited then
       for name in ["x", "alias", "fresh", "selected"] do

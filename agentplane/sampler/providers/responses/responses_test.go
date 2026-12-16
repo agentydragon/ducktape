@@ -139,6 +139,11 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 			want:     "Invalid input. (invalid_request)",
 		},
 		{
+			name:     "retry code comes from the shown diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"message":"Input too long."},"provider_error":{"code":"server_error"}}}`,
+			want:     "Input too long.",
+		},
+		{
 			name:     "other invalid request stays permanent",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Invalid input."}}}`,
 			want:     "Invalid input. (invalid_request_error)",
@@ -174,6 +179,7 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
 		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
 		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+		`{"type":"error","code":"fixture_unlisted","message":"Our servers are currently overloaded. Please try again later."}`,
 		// Observed terminal of staging response resp_pbjPcNco… on 2026-12-16; see requestBlocked.
 		`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`,
 	} {
@@ -183,6 +189,16 @@ func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
 		if !errors.As(err, &transient) {
 			t.Fatalf("terminal %s: error = %v, want transient retry", terminal, err)
 		}
+	}
+}
+
+func TestResponsesStreamPastLimitIsKnownFailure(t *testing.T) {
+	stream := strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1))
+	_, err := readStream(t.Context(), stream, nil, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	var transient *protocol.ProviderTransientError
+	if !errors.As(err, &known) || errors.As(err, &transient) {
+		t.Fatalf("error = %v, want permanent known failure, not transient retry", err)
 	}
 }
 

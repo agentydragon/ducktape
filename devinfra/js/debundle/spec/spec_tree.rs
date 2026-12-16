@@ -10,10 +10,8 @@ use spec::vendor_marks::{
     PartialSwapPackage, PartialSwapSymbol, SwapMark, VendorLevel, VendorMark,
 };
 use spec::{
-    ChunkExportPurity, ChunkRenames, DependencyGraphOptions, EmitBrowserHarnessConfig,
-    LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport, ModulePath,
-    PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
-    WriteJsTreeConfig,
+    ChunkRenames, LoadJsChunksArgs, LogicalModule, MaterializeLogicalModulesConfig, ModuleImport,
+    ModulePath, PlacementSpec, SwapVendorChunksConfig, TransformSpec, UnassignedMode, WrapperShape,
 };
 use spec_modules::{collect_module_files, module_path_from_file, read_module_file};
 
@@ -37,38 +35,12 @@ struct AuthoringConfig {
     #[serde(default)]
     module_roots: BTreeMap<PathBuf, String>,
     inputs: AuthoringInputs,
-    #[serde(default)]
-    host_behavior: spec::HostBehavior,
-    #[serde(default)]
-    program_premises: spec::ProgramPremises,
-    /// Optional: only meaningful for a browser-delivered chunk. Omit for a
-    /// target with no HTML entry point (e.g. a Node CLI bundle) to skip the
-    /// browser-harness emit step entirely.
-    #[serde(default)]
-    browser_harness: Option<BrowserHarnessPolicy>,
-    /// Write the materialized JS tree, independent of `browser_harness`.
-    /// A browser target gets this for free as a side effect of
-    /// `emit_browser_harness` and doesn't need to also set this; a target
-    /// with no HTML entry point (e.g. a Node CLI bundle) needs this to get
-    /// any emitted JS output at all. Default false.
-    #[serde(default)]
-    write_js_tree: bool,
     /// Per-chunk `unassigned_mode` policy. Required: every chunk this
     /// authoring tree materialises must appear here. The downstream
     /// pipeline validator enforces the same invariant on the compiled
     /// `TransformSpec`; declaring it in the authoring config keeps
     /// the policy next to the modules tree it governs.
     unassigned_mode: BTreeMap<String, UnassignedMode>,
-    /// Per-chunk opt-ins for conditionally-correct analyses (see
-    /// <rust_pipeline/docs/design.md> → "Conditionally-correct
-    /// optimizations"). Default empty — each chunk uses the
-    /// strictly-conservative analysis path unless it opts in here.
-    #[serde(default)]
-    chunk_analysis_options: BTreeMap<String, DependencyGraphOptions>,
-    /// Author-asserted pure exports, keyed by defining chunk. See
-    /// `TransformSpec::chunk_export_purity`.
-    #[serde(default)]
-    chunk_export_purity: BTreeMap<String, ChunkExportPurity>,
     /// Canonical per-chunk in-place renames from `TransformSpec`.
     /// Entries may target any configured input chunk.
     #[serde(default)]
@@ -110,16 +82,6 @@ fn parse_authoring_config(bytes: &[u8]) -> Result<(AuthoringConfig, serde_yaml::
     Ok((config, value))
 }
 
-/// Read routing policy from provenance-verified authoring configuration bytes.
-/// Uses the same schema as compilation, without reopening an unchecked file.
-pub fn unassigned_mode_from_config(bytes: &[u8], chunk_id: &str) -> Result<UnassignedMode> {
-    let (mut config, _) = parse_authoring_config(bytes)?;
-    config
-        .unassigned_mode
-        .remove(chunk_id)
-        .with_context(|| format!("tree config has no unassigned_mode for graph chunk {chunk_id:?}"))
-}
-
 /// The authored YAML subtrees that belong to one graph chunk. A graph-backed
 /// edit must not resolve selectors from other chunks against this graph.
 #[derive(Debug, Clone)]
@@ -138,62 +100,12 @@ impl ModuleTreeScope {
         Ok(graph_module_roots(config_path)?.into_keys().collect())
     }
 
-    pub fn from_config(config_path: &Path, chunk_id: &str) -> Result<Self> {
-        let roots = graph_module_roots(config_path)?
-            .remove(chunk_id)
-            .with_context(|| {
-                format!("tree config has no module root for graph chunk {chunk_id:?}")
-            })?;
-        Ok(Self { roots })
-    }
-
     pub fn roots(&self) -> &[PathBuf] {
         &self.roots
     }
 
     pub fn contains(&self, path: &Path) -> bool {
         self.roots.iter().any(|root| path.starts_with(root))
-    }
-
-    /// Canonicalize only the logical module suffix. The tree-root prefix is
-    /// an exact filesystem path from `module_roots`, not a logical module name.
-    pub fn canonical_destination(&self, raw: &str) -> Result<String> {
-        let path = Path::new(raw);
-        if path.is_absolute() || raw.contains('\\') {
-            bail!("invalid destination module path {raw:?}");
-        }
-        ModulePath::parse(raw, "")
-            .with_context(|| format!("invalid destination module path {raw:?}"))?;
-        for root in &self.roots {
-            if let Ok(suffix) = path.strip_prefix(root) {
-                let suffix = suffix
-                    .to_str()
-                    .context("destination module path is not UTF-8")?;
-                let suffix = ModulePath::parse(suffix, "")
-                    .with_context(|| format!("invalid destination module path {raw:?}"))?;
-                return Ok(if root.as_os_str().is_empty() {
-                    suffix.as_str().to_string()
-                } else {
-                    format!("{}/{}", root.display(), suffix.as_str())
-                });
-            }
-        }
-        bail!(
-            "destination module {raw:?} is outside the configured module roots for this chunk: {:?}",
-            self.roots
-        )
-    }
-
-    pub fn logical_destination<'a>(&self, destination: &'a str) -> Result<&'a str> {
-        let path = Path::new(destination);
-        for root in &self.roots {
-            if let Ok(suffix) = path.strip_prefix(root) {
-                return suffix
-                    .to_str()
-                    .context("destination module path is not UTF-8");
-            }
-        }
-        bail!("destination module {destination:?} is outside this chunk's module roots")
     }
 }
 
@@ -204,12 +116,6 @@ struct AuthoringInputs {
     js_list_path: PathBuf,
     #[serde(default)]
     embedded_loaders_path: Option<PathBuf>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BrowserHarnessPolicy {
-    asset_summary_path: PathBuf,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -290,11 +196,8 @@ pub fn compile_spec_tree_with_roots(
     )?;
     let source_root = options.source_root.as_deref();
     let inputs = resolve_inputs(config.inputs, source_root);
-    let input_root = inputs.input_root.clone();
     let layout = DebundleOutputLayout::new(&options.out_root);
     let spec = TransformSpec {
-        host_behavior: config.host_behavior,
-        program_premises: config.program_premises,
         inputs,
         vendor,
         logical_modules,
@@ -302,8 +205,6 @@ pub fn compile_spec_tree_with_roots(
         import_order: config.import_order,
         chunk_imports: config.chunk_imports,
         unassigned_mode: config.unassigned_mode,
-        chunk_analysis_options: config.chunk_analysis_options,
-        chunk_export_purity: config.chunk_export_purity,
         swap_vendor_chunks: SwapVendorChunksConfig {
             output_manifest_path: Some(layout.vendor_swaps_report()),
             output_wrapper_dir: Some(layout.app_root().join("vendors/generated")),
@@ -315,16 +216,6 @@ pub fn compile_spec_tree_with_roots(
             report_out_dir: Some(layout.tree_root()),
             target_dir: String::new(),
         },
-        write_js_tree: config.write_js_tree.then(|| WriteJsTreeConfig {
-            out_dir: options.out_root.clone(),
-        }),
-        emit_browser_harness: config.browser_harness.map(|browser_harness| {
-            EmitBrowserHarnessConfig {
-                asset_summary_path: source_path(source_root, browser_harness.asset_summary_path),
-                out_dir: options.out_root.clone(),
-                snapshot_root: input_root,
-            }
-        }),
     };
     Ok((spec, roots))
 }
@@ -412,33 +303,6 @@ fn module_roots_from_config(config: &AuthoringConfig) -> Result<BTreeMap<String,
         }
     }
     Ok(roots)
-}
-
-/// Snapshot relocation preserves input bytes, so embedded source paths must
-/// resolve through the new source root rather than an original absolute path.
-pub fn require_relative_source_paths(options: &CompileSpecTreeOptions) -> Result<()> {
-    let config: AuthoringConfig = read_yaml(&options.config_path)?;
-    let vendor: VendorMarksFile = read_yaml(&options.vendor_marks_path)?;
-    let mut paths = vec![config.inputs.root, config.inputs.js_list_path];
-    paths.extend(config.inputs.embedded_loaders_path);
-    if let Some(browser) = config.browser_harness {
-        paths.push(browser.asset_summary_path);
-    }
-    paths.extend(
-        vendor
-            .vendor_marks
-            .into_iter()
-            .filter_map(|mark| mark.bundle.map(|bundle| bundle.path)),
-    );
-    for path in paths {
-        if path.is_absolute() {
-            bail!(
-                "snapshot cannot relocate embedded absolute source path {}; use a path relative to --tree-source-root",
-                path.display()
-            );
-        }
-    }
-    Ok(())
 }
 
 fn source_path(source_root: Option<&Path>, path: PathBuf) -> PathBuf {
@@ -731,8 +595,6 @@ mod tests {
 inputs:
   root: snapshots/test
   js_list_path: extracted/js-files.txt
-browser_harness:
-  asset_summary_path: extracted/asset-summary.json
 unassigned_mode:
   static/main:
     kind: inline_in_entry
@@ -857,16 +719,9 @@ module_roots:
 inputs:
   root: snapshots/test
   js_list_path: extracted/js-files.txt
-host_behavior:
-  note: host audit
-program_premises:
-  note: program audit
 unassigned_mode:
   static/main:
     kind: inline_in_entry
-chunk_analysis_options:
-  static/main:
-    local_property_effects: true
 import_order:
   static/main: [Core/Runtime, utils/date]
   empty: []
@@ -916,7 +771,6 @@ import_order:
             Path::new("out/override/reports/vendor_swaps.json")
         );
         assert_eq!(spec.vendor["static/vendor.js"].identity, "example");
-        assert!(spec.emit_browser_harness.is_some());
     }
 
     #[test]
@@ -1100,31 +954,6 @@ unassigned_mode:
             spec.inputs.js_list_path,
             Path::new("/execroot/extracted/js-files.txt")
         );
-        assert_eq!(
-            spec.emit_browser_harness.unwrap().asset_summary_path,
-            Path::new("/execroot/extracted/asset-summary.json")
-        );
-    }
-
-    #[test]
-    fn omits_browser_harness_when_not_configured() {
-        let temp = tempfile::tempdir().unwrap();
-        let options = write_config_tree(
-            temp.path(),
-            r#"main_chunk_id: static/main
-inputs:
-  root: snapshots/test
-  js_list_path: extracted/js-files.txt
-unassigned_mode:
-  static/main:
-    kind: inline_in_entry
-"#,
-        );
-
-        let spec = compile_spec_tree(&options).unwrap();
-
-        assert!(spec.emit_browser_harness.is_none());
-        assert!(spec.write_js_tree.is_none());
     }
 
     #[test]

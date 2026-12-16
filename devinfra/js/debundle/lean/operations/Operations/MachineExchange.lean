@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachineConstruction
 public import Operations.MachineReduction
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
@@ -571,13 +572,15 @@ private def independent? (contract : MachineProjection.Contract w) (rows : Optio
 
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
-private def regions? (n : Nat) (s : State w) (a b : LinkedUnit) :
+private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
   let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
     match MachineRegion.local? w n peer u <|> MachineLocalCall.local? w n peer u with
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
-    | none => none
+    | none => do
+      let ⟨read⟩ ← contract.constructorRead
+      MachineConstruction.reduce? read s peer n u
   let left ← reduce b.id a
   let right ← reduce a.id b
   if diff : a.id ≠ b.id then
@@ -705,7 +708,7 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
   | .ok () reached =>
     let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
       guard rows.isNone
-      regions? n reached a b <|> bindingPair? n reached a b <|>
+      regions? contract n reached a b <|> bindingPair? n reached a b <|>
         ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
       writerPair? n reached a b <|>
         ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>

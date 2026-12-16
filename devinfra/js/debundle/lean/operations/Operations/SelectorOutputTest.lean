@@ -36,7 +36,7 @@ private def sourceBinding (template localName : String) : SourceMatch := {
 
 private def statementClaim (source : String) : SourceMatch := {
   matchSource := source
-  kind := .claimStatement true none none
+  kind := .claimStatement true none
 }
 
 private def pairing : IO Unit := do

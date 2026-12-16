@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 
@@ -65,14 +66,14 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	// already have their bytes and must not create extra wire evidence.
 	if captured, ok := reader.(capturedBody); ok && sink != nil {
 		captured.omitWireCapture = captured.omitWireCapture || hooks.OmitHTTPBodyCapture
-		batch.metrics = samplermetrics.NewStream(ctx, io.LimitReader(captured.Reader, protocol.MaxProviderStreamBytes))
+		batch.metrics = samplermetrics.NewStream(ctx, newStreamLimitReader(captured.Reader, protocol.MaxProviderStreamBytes))
 		defer batch.metrics.Close()
 		captured.Reader = batch.metrics
 		stream = &streamBody{capturedBody: captured}
 		defer stream.stop()
 		reader = stream
 	} else {
-		reader = io.LimitReader(reader, protocol.MaxProviderStreamBytes)
+		reader = newStreamLimitReader(reader, protocol.MaxProviderStreamBytes)
 	}
 	lines := bufio.NewReaderSize(reader, bufferBytes)
 	var data []string
@@ -135,6 +136,36 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 			return ProviderTransportError(ctx, err)
 		}
 	}
+}
+
+// streamLimitReader fails a stream that exceeds its limit with a permanent KnownFailureError.
+// io.LimitReader would end it with plain io.EOF, which providers classify as a transient early end,
+// so a deterministic runaway output would be resampled. It reads one byte past the limit so a
+// stream ending exactly at the limit still succeeds.
+type streamLimitReader struct {
+	reader    io.Reader
+	limit     int64
+	remaining int64
+}
+
+func newStreamLimitReader(reader io.Reader, limit int64) *streamLimitReader {
+	return &streamLimitReader{reader: reader, limit: limit, remaining: limit}
+}
+
+func (l *streamLimitReader) Read(p []byte) (int, error) {
+	if int64(len(p)) > l.remaining+1 {
+		p = p[:l.remaining+1]
+	}
+	n, err := l.reader.Read(p)
+	if int64(n) > l.remaining {
+		n, l.remaining = int(l.remaining), 0
+		return n, &protocol.KnownFailureError{
+			Message:  fmt.Sprintf("provider stream exceeded the %d MiB limit", l.limit>>20),
+			Evidence: map[string]any{"category": "provider_stream_limit_exceeded", "limit_bytes": l.limit},
+		}
+	}
+	l.remaining -= int64(n)
+	return n, err
 }
 
 // streamBody overlaps one HTTP read with the previous parsed batch's write.

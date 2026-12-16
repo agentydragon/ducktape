@@ -655,3 +655,13 @@ func TestCompactionCarriesOriginsWithRetainedMessages(t *testing.T) {
 		t.Fatal("compaction changed the original data")
 	}
 }
+
+func TestStreamErrorChunkReasonIsBoundedProviderError(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("x", 2000)
+	_, err := readStream(t.Context(), sse(`{"id":"chat","choices":[{"delta":{"content":"private-sentinel"}}]}`,
+		`{"error":{"code":"context_length_exceeded","message":"`+long+`"}}`), nil, false, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) || !strings.Contains(err.Error(), "context_length_exceeded: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error chunk failure=%q, want a known failure with a bounded provider error and no stream output", err)
+	}
+}

@@ -10,33 +10,16 @@ each with the spec entities scoped to it, and returns one `SelectorOutcome`
 per entity. Every command that resolves selectors calls it, directly or as
 `Chunk::resolve` of one chunk:
 
-| Caller                                                                   | Chunks and entities                                                                                                                                                    | Uses the outcomes                                                                                     |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `run` (`rust_pipeline/lowering/materialize/`)                            | every chunk, with every module of it (of every tree scoped to it), less what `run` claims itself: import-specifier pins, duplicate claims, pins on undeclared bindings | claims each resolved entity, records the rest in `selector_diagnostics.json`                          |
-| `spec validate --spec`                                                   | as `run` (it is a keep-going dry run)                                                                                                                                  | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
-| `spec validate --source-file` (`rust_pipeline/cli/validate.rs`)          | one chunk file, with every module file                                                                                                                                 | reports every non-`ok` outcome and lists each matched template's free identifiers                     |
-| `spec match-selector` (`selectors/authoring/match_selector.rs`)          | the probe alone                                                                                                                                                        | reports its outcome                                                                                   |
-| `synthesize-selectors` proof (`selectors/authoring/selector_codemod.rs`) | the candidate selector alone                                                                                                                                           | proven only when `resolved_by: own_selector` at the intended declaration                              |
-| edit gate, `describe`, `peel` (`rust_pipeline/anonymous_resolution.rs`)  | every chunk source the dependency graph names, with module members as reference anchors, `source_matches[]`, and anonymous statements                                  | a claimed entity must resolve in one source and match in no other; name pins contribute static claims |
-
-A command that needs a selector unique on its own resolves it as a spec of one
-entity: its outcome is then its own candidates' verdict.
-
-Selector synthesis first tries each requested declaration. If individual
-claims fail, a maximal consecutive run of requested declarations with the same
-shape may prove as one binding group. The proof must resolve every requested
-binding to its intended declaration on its own selector. This shares the same
-path for existing name-pin rewrites and fresh residual claims. It never adds
-omitted declarations, crosses module destinations, or searches subwindows of
-an ambiguous run.
+| Caller                                                                 | Chunks and entities                                                  |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| resolver (`resolver/spec_resolution.rs`, `debundle_resolve_placement`) | every configured chunk, with every module of every tree scoped to it |
 
 ## Exporting resolved ownership
 
-Use `debundle spec resolve-placement --chunk CHUNK --out resolved.json` with the
-ordinary `--spec` or tree inputs to feed an independent split checker. The
-Bazel rule `debundle_resolve_placement` invokes the standalone
-`//devinfra/js/debundle/resolver:debundle_resolve_placement` binary with the same flags.
-Both entry points resolve the canonical selectors of all configured chunks in one pass.
+`//devinfra/js/debundle/resolver:debundle_resolve_placement --chunk CHUNK --out resolved.json`
+with the ordinary `--spec` or tree inputs feeds an independent split checker.
+The Bazel rule `debundle_resolve_placement` (<../resolver/placement.bzl>)
+invokes it. It resolves the canonical selectors of all configured chunks in one pass.
 An optional `--ownership-subset FILE` retains named modules, readable members,
 and authored anonymous statement indices **after** resolution. Unknown,
 ambiguous and conflicting claims fail the command even if the subset omits
@@ -65,7 +48,7 @@ requests for generated modules with selected units, in their declared order.
 Success establishes which units the selectors identify. A consumer must check
 the fingerprint, assignment and its own execution and emission semantics.
 This path does not build a dependency graph, apply vendor swaps, compute
-residual groups, schedule the modules, emit JavaScript, or run the Rust gate.
+residual groups, schedule the modules or emit JavaScript.
 
 The selector census records source-unit kinds and declarations. Placement
 resolution collects binding references only for chunks with newly proposed
@@ -101,14 +84,9 @@ the dependency graph, edit-gate policy, or emitted JavaScript. Callers still
 need the normal whole-assignment check and materialization/runtime acceptance;
 placement resolution cannot replace them.
 
-`spec match-selector --explain --statements` is a local structural comparison,
-not a resolve. It uses the matcher directly on the explicitly selected range
-and cannot certify a unique or globally valid assignment. See
-<debugging_selectors.md> for the inspection and explanation workflow.
-
 ## Inside the resolve
 
-The resolve is two halves, so `run` can do the first per chunk in parallel:
+The resolve is two halves, so a caller can do the first per chunk in parallel:
 `Chunk::project` (steps 1–3, one chunk) and `solve` (step 4, every chunk).
 
 1. **Entities.** A member carries a name pin or a `source_match` template.
@@ -154,11 +132,8 @@ statements, then the other members
 (name pins, then `source_matches[]` groups, then
 standalone `source_match` members, each in module order).
 
-`run` records outcomes in two passes over the chunks, each in chunk-id order:
-first the claims it makes itself (duplicate claims, in request order), then,
-once every chunk has resolved, each chunk's resolution outcomes. That is the
-order `--fail-fast` stops in
-(<../SPEC.md> § Modes).
+Outcomes are recorded in chunk-id order: duplicate claims first, in request
+order, then each chunk's resolution outcomes.
 
 ## Outcomes
 
@@ -312,6 +287,6 @@ Matcher and index changes show a material wall-time drop on a broad workload,
 not only a microbenchmark win.
 
 Always record the compilation mode with a selector timing. A `fastbuild` binary
-measured 5.1× slower than `-c opt` on the same `match-selector` probe, and 35×
+measured 5.1× slower than `-c opt` on the same single-selector probe, and 35×
 slower on a historical large-graph fixture — `fastbuild` numbers are not
 comparable to anything.

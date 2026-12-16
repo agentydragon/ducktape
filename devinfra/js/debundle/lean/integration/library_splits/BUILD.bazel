@@ -197,17 +197,8 @@ _OWNERSHIP_TEST_DATA = _NATIVE_PARSE_DATA + [
     "source_pins.json",
     ":node_modules/zod",
     "//:node_modules/typescript",
-    # CLEANUP(added 2026-12-05): Delete the `debundle-run` comparison together
-    #   with `rust_pipeline/`.
-    "//devinfra/js/debundle/rust_pipeline:debundle-run",
-    "//devinfra/js/debundle/resolver:debundle_resolve_placement",
     "//devinfra/js/debundle/lean/frontend:scope_metadata",
 ]
-
-_OWNERSHIP_TEST_ENV = {
-    "DEBUNDLE_RUN": "$(rootpath //devinfra/js/debundle/rust_pipeline:debundle-run)",
-    "DEBUNDLE_RESOLVER": "$(rootpath //devinfra/js/debundle/resolver:debundle_resolve_placement)",
-}
 
 js_test(
     name = "source_ownership_test",
@@ -223,7 +214,7 @@ js_test(
         ]
     ] + _OWNERSHIP_TEST_DATA,
     entry_point = "source_ownership_test.mjs",
-    env = _OWNERSHIP_TEST_ENV | _NATIVE_PARSE_ENV,
+    env = _NATIVE_PARSE_ENV,
     tags = ["manual"],
 )
 

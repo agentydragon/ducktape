@@ -8,7 +8,6 @@ rust_library(
     name = "spec",
     srcs = [
         "annotations.rs",
-        "input_contracts.rs",
         "member_selectors.rs",
         "module_yaml.rs",
         "spec.rs",
@@ -21,7 +20,6 @@ rust_library(
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:serde_yaml",
-        "@crates//:strum",
         "@crates//:thiserror",
     ],
 )
@@ -54,47 +52,6 @@ rust_test(
 )
 
 rust_library(
-    name = "spec_stats",
-    srcs = ["spec_stats.rs"],
-    crate_root = "spec_stats.rs",
-    edition = "2024",
-    deps = [
-        ":spec",
-        ":spec_modules",
-        "@crates//:anyhow",
-        "@crates//:serde",
-    ],
-)
-
-rust_test(
-    name = "spec_stats_test",
-    crate = ":spec_stats",
-    edition = "2024",
-    deps = ["@crates//:tempfile"],
-)
-
-rust_library(
-    name = "yaml_edit",
-    srcs = ["yaml_edit.rs"],
-    crate_root = "yaml_edit.rs",
-    edition = "2024",
-    deps = [
-        "@crates//:anyhow",
-        "@crates//:serde_yaml",
-        "@crates//:tempfile",
-    ],
-)
-
-rust_test(
-    name = "yaml_edit_test",
-    crate = ":yaml_edit",
-    edition = "2024",
-    deps = [
-        "@crates//:tempfile",
-    ],
-)
-
-rust_library(
     name = "spec_tree",
     srcs = ["spec_tree.rs"],
     crate_root = "spec_tree.rs",
@@ -118,29 +75,9 @@ rust_test(
 )
 
 _SPEC_WIRE_SERDE_ENUMS = [
-    "AllIntrinsicFamilies",
     "BindingSourceKind",
-    "BuiltinGlobalRoot",
-    "BunModule",
-    "CapturedValueKind",
-    "EmbeddedLoader",
-    "InitializerBindingEffects",
-    "InitializerPurity",
-    "IntrinsicFamily",
-    "LoaderResultForEvaluatingModule",
-    "MemberEffect",
-    "MemberPurity",
-    "NativeCallIdentityKind",
-    "NativeOperationKind",
-    "NodeBuiltinModule",
-    "NonLiteralLoaderCalls",
     "PartialSwapKind",
-    "PredefinedGlobals",
-    "ProcessPrototypeChainAccessors",
     "SourceMatchIdentifierMode",
-    "SynchronousLoadDrainsMicrotasks",
-    "SynchronousLoadRunsAppCallbacks",
-    "SynchronousModuleLoader",
     "WrapperShape",
 ]
 
@@ -157,20 +94,6 @@ rust_prost_transform(
     ] + [
         "type_attribute=debundle.spec.{}={}".format(name, attribute)
         for name in [
-            "ReentryFreeOperation",
-            "InitializerExternalEffects",
-        ]
-        for attribute in [
-            "#[derive(::serde::Serialize)]",
-            "#[derive(::serde::Deserialize)]",
-            "#[derive(::strum::Display)]",
-            "#[serde(rename_all = \"snake_case\")]",
-            "#[strum(serialize_all = \"snake_case\")]",
-        ]
-    ] + [
-        "type_attribute=debundle.spec.{}={}".format(name, attribute)
-        for name in [
-            "ResolvedMemberSelector",
             "SourceMatchBindingDetail",
         ]
         for attribute in [
@@ -183,10 +106,7 @@ rust_prost_transform(
         "field_attribute=debundle.spec.SourceMatchBindingDetail.name=#[serde(default)]",
         "field_attribute=debundle.spec.SourceMatchBindingDetail.name=#[serde(skip_serializing_if = \"Option::is_none\")]",
     ],
-    deps = [
-        "@crates//:serde",
-        "@crates//:strum",
-    ],
+    deps = ["@crates//:serde"],
 )
 
 proto_library(

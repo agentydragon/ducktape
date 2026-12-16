@@ -219,17 +219,6 @@ impl OwnershipSubset {
                     "ownership subset placement {chunk}::{path} collides with a base module path"
                 );
                 ensure!(
-                    module.annotations.is_empty(),
-                    "ownership subset placement {chunk}::{path} cannot add semantic annotations"
-                );
-                ensure!(
-                    module
-                        .anonymous_statements
-                        .iter()
-                        .all(|statement| statement.no_reentry_call.is_none()),
-                    "ownership subset placement {chunk}::{path} cannot add anonymous no_reentry_call premises"
-                );
-                ensure!(
                     !module.members.is_empty()
                         || !module.source_matches.is_empty()
                         || !module.anonymous_statements.is_empty(),
@@ -268,27 +257,6 @@ impl OwnershipSubset {
                     .anonymous_statements
                     .as_ref()
                     .map(|indices| indices.iter().copied().collect()),
-            })
-            .collect()
-    }
-
-    pub fn normalized_by_chunk(
-        &self,
-        chunks: &[String],
-    ) -> BTreeMap<String, Vec<graph_provenance::SelectedOwnershipModule>> {
-        chunks
-            .iter()
-            .map(|chunk| {
-                let modules = self
-                    .modules_for_chunk(chunk)
-                    .into_iter()
-                    .map(|module| graph_provenance::SelectedOwnershipModule {
-                        module: module.module.to_string(),
-                        bindings: module.bindings,
-                        anonymous_statements: module.anonymous_statements,
-                    })
-                    .collect();
-                (chunk.clone(), modules)
             })
             .collect()
     }
@@ -400,29 +368,6 @@ mod tests {
             BTreeMap::from([("features/existing".to_owned(), LogicalModule::default())]),
         )]);
         assert!(validate(&subset, base).is_err());
-    }
-
-    #[test]
-    fn placements_cannot_add_semantic_annotations_or_no_reentry_premises() {
-        let annotated = subset_with_paths(json!({
-            "fresh": {
-                "members": [{"name": "Readable", "selector": {"binding": {"name": "raw"}}}],
-                "annotations": {"Readable": {"purity": "pure"}}
-            }
-        }));
-        assert!(validate(&annotated, BTreeMap::new()).is_err());
-
-        let asserted_anonymous = subset_with_paths(json!({
-            "fresh": {
-                "source_matches": [{
-                    "match": "invoke(callback);",
-                    "claim_statement": true,
-                    "exact": true,
-                    "no_reentry_call": {"callback_arguments": [0]}
-                }]
-            }
-        }));
-        assert!(validate(&asserted_anonymous, BTreeMap::new()).is_err());
     }
 
     #[test]

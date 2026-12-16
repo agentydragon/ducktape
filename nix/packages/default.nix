@@ -363,12 +363,6 @@ let
       };
     };
 
-  debundle = mkBinaryArtifact {
-    pname = "debundle";
-    extraBinaries = lib.optionalAttrs (artifacts ? debundle-run) { inherit (artifacts) debundle-run; };
-    description = "JavaScript debundling CLI";
-  };
-
   # Instance-to-instance ActivityWatch importer: reads a device's local aw-server
   # over REST and folds its buckets into the central one, deduping on insert.
   # reqwest links aw-server-rust's rustls backend, so no libssl to autopatch.
@@ -565,9 +559,6 @@ rec {
         s: "bsdtar -xf ${artifacts."skill-${s.name}"} -C $out/share/claude-hooks/skills"
       ) skillList
     );
-}
-// lib.optionalAttrs (artifacts ? debundle) {
-  inherit debundle;
 }
 // lib.optionalAttrs (artifacts ? aw-importer) {
   inherit aw-importer;

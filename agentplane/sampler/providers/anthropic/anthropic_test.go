@@ -702,12 +702,15 @@ func TestAnthropicCompactionUsesProviderPhaseHooks(t *testing.T) {
 func TestAnthropicRejectsUnsupportedOutputBlocks(t *testing.T) {
 	stream := wiretest.SSEEventStream(
 		`{"type":"message_start","message":{"id":"msg_unknown","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
-		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"tool_unknown"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"tool_unknown","name":"private-sentinel"}}`,
 	)
 	response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, false, protocol.ProviderHooks{})
 	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
+	if response != nil || !errors.As(err, &known) || known.Message == "" {
 		t.Fatalf("unsupported output block outcome=%+v err=%v; want a known rejection", response, err)
+	}
+	if strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("failure reason %q leaked streamed events", err.Error())
 	}
 	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"server_tool_use"`) {
 		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
@@ -816,5 +819,16 @@ func TestAnthropicBufferedErrorFlushesEvidence(t *testing.T) {
 	_, err := ReadStream(t.Context(), strings.NewReader(input), sink, false, protocol.ProviderHooks{})
 	if !errors.As(err, new(*protocol.KnownFailureError)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
 		t.Fatalf("batches %v, err %v", sink.Batches, err)
+	}
+}
+
+func TestAnthropicStreamErrorReasonIsBoundedProviderError(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("x", 2000)
+	input := wiretest.SSEEventStream(`{"type":"ping","private":"private-sentinel"}`,
+		`{"type":"error","error":{"type":"overloaded_error","message":"`+long+`"}}`)
+	_, err := ReadStream(t.Context(), strings.NewReader(input), nil, false, protocol.ProviderHooks{})
+	var known *protocol.KnownFailureError
+	if !errors.As(err, &known) || !strings.Contains(err.Error(), "overloaded_error: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error event failure=%q, want a known failure with a bounded provider error and no stream events", err)
 	}
 }

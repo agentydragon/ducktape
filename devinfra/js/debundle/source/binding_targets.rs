@@ -34,10 +34,6 @@ impl<F: FnMut(&Id) -> ControlFlow<()>> ReferenceCollector<F> {
         }
     }
 
-    pub fn is_complete(&self) -> bool {
-        self.complete
-    }
-
     fn record(&mut self, id: &Id) {
         if !self.complete
             && !self
@@ -152,39 +148,6 @@ impl<F: FnMut(&Id) -> ControlFlow<()>> TargetAccessRecorder for ReferenceCollect
     }
 }
 
-/// The simple runtime shape of an assignment or update target after erasing
-/// TypeScript-only wrappers. This is syntax evidence only; it does not imply
-/// that a write is modeled or completes normally.
-pub enum SimpleWriteTarget<'a> {
-    Binding(Id),
-    Member(&'a MemberExpr),
-}
-
-/// Return a simple binding or member assignment target, normalizing only
-/// parentheses and TypeScript wrappers that erase at runtime. Patterns and
-/// other target forms remain `None` for conservative handling by callers.
-pub fn simple_write_target(target: &AssignTarget) -> Option<SimpleWriteTarget<'_>> {
-    match target {
-        AssignTarget::Simple(simple) => simple_assign_target(simple),
-        AssignTarget::Pat(_) => None,
-    }
-}
-
-/// Return the simple binding or member shape of a `SimpleAssignTarget`.
-pub fn simple_assign_target(target: &SimpleAssignTarget) -> Option<SimpleWriteTarget<'_>> {
-    match target {
-        SimpleAssignTarget::Ident(binding) => Some(SimpleWriteTarget::Binding(binding.id.to_id())),
-        SimpleAssignTarget::Member(member) => Some(SimpleWriteTarget::Member(member)),
-        SimpleAssignTarget::Paren(paren) => simple_write_target_expr(&paren.expr),
-        SimpleAssignTarget::TsAs(wrapper) => simple_write_target_expr(&wrapper.expr),
-        SimpleAssignTarget::TsSatisfies(wrapper) => simple_write_target_expr(&wrapper.expr),
-        SimpleAssignTarget::TsNonNull(wrapper) => simple_write_target_expr(&wrapper.expr),
-        SimpleAssignTarget::TsTypeAssertion(wrapper) => simple_write_target_expr(&wrapper.expr),
-        SimpleAssignTarget::TsInstantiation(wrapper) => simple_write_target_expr(&wrapper.expr),
-        _ => None,
-    }
-}
-
 /// Strip syntax that does not change the runtime target expression.
 pub fn transparent_target_expr(expression: &Expr) -> &Expr {
     match expression {
@@ -195,16 +158,6 @@ pub fn transparent_target_expr(expression: &Expr) -> &Expr {
         Expr::TsTypeAssertion(wrapper) => transparent_target_expr(&wrapper.expr),
         Expr::TsInstantiation(wrapper) => transparent_target_expr(&wrapper.expr),
         other => other,
-    }
-}
-
-/// Return a simple binding or member target from an expression, normalizing
-/// only parentheses and TypeScript wrappers that erase at runtime.
-pub fn simple_write_target_expr(target: &Expr) -> Option<SimpleWriteTarget<'_>> {
-    match transparent_target_expr(target) {
-        Expr::Ident(binding) => Some(SimpleWriteTarget::Binding(binding.to_id())),
-        Expr::Member(member) => Some(SimpleWriteTarget::Member(member)),
-        _ => None,
     }
 }
 
@@ -313,38 +266,6 @@ pub fn declaration_name_strings(decl: &Decl) -> Vec<String> {
         .iter()
         .map(|(atom, _)| atom.to_string())
         .collect()
-}
-
-/// Names bound at module top level by `item`: function, class and variable
-/// declarations (also under `export` and `export default`) and import locals.
-pub fn top_level_binding_name_strings(item: &ModuleItem) -> Vec<String> {
-    match item {
-        ModuleItem::Stmt(Stmt::Decl(decl)) => declaration_name_strings(decl),
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDecl(ExportDecl { decl, .. })) => {
-            declaration_name_strings(decl)
-        }
-        ModuleItem::ModuleDecl(ModuleDecl::ExportDefaultDecl(ExportDefaultDecl {
-            decl, ..
-        })) => match decl {
-            DefaultDecl::Class(class) => class
-                .ident
-                .as_ref()
-                .map(|ident| vec![ident.sym.to_string()])
-                .unwrap_or_default(),
-            DefaultDecl::Fn(function) => function
-                .ident
-                .as_ref()
-                .map(|ident| vec![ident.sym.to_string()])
-                .unwrap_or_default(),
-            DefaultDecl::TsInterfaceDecl(_) => Vec::new(),
-        },
-        ModuleItem::ModuleDecl(ModuleDecl::Import(import)) => import
-            .specifiers
-            .iter()
-            .map(|specifier| specifier.local().sym.to_string())
-            .collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// Extract the string value of a [`ModuleExportName`] (either an
@@ -542,19 +463,4 @@ fn opt_chain_base_id(opt_chain: &OptChainExpr) -> Option<Id> {
         OptChainBase::Member(member) => member_root_id(&member.obj),
         OptChainBase::Call(call) => member_root_id(&call.callee),
     }
-}
-
-/// Look through parens and comma sequences to a callee's final
-/// operand: `(0, eval)(...)` is an indirect eval call with the same
-/// arbitrary-cell-write power as a direct one.
-pub fn callee_base_expr(expr: &Expr) -> &Expr {
-    let mut cur = expr.unwrap_parens();
-    while let Expr::Seq(seq) = cur {
-        cur = seq
-            .exprs
-            .last()
-            .expect("SeqExpr is non-empty")
-            .unwrap_parens();
-    }
-    cur
 }

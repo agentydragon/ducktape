@@ -3166,6 +3166,13 @@ lean_proof_test(
     deps = [":operations_machine_local_call"],
 )
 
+executable_test(
+    name = "operations_machine_local_call_test",
+    src = "Operations/MachineLocalCallTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
+)
+
 lean_proof_test(
     name = "operations_machine_writer_axioms_test",
     modules = ["Operations.MachineWriter"],
@@ -3177,12 +3184,48 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_construction",
+    testonly = False,
+    srcs = ["Operations/MachineConstruction.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_reduction",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_construction_axioms_test",
+    modules = ["Operations.MachineConstruction"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineConstruction.direct",
+        "EsmSplit.Approaches.Operations.MachineConstruction.callDecl",
+        "EsmSplit.Approaches.Operations.MachineConstruction.reduce?",
+    ],
+    deps = [":operations_machine_construction"],
+)
+
+executable_test(
+    name = "machine_construction_test",
+    src = "Operations/MachineConstructionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_machine_exchange",
     testonly = False,
     srcs = ["Operations/MachineExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_machine_construction",
         ":operations_machine_local_call",
         ":operations_machine_projection",
         ":operations_machine_reduction",
@@ -3194,6 +3237,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],
+)
+
+executable_test(
+    name = "operations_machine_projection_test",
+    src = "Operations/MachineProjectionTest.lean",
+    module_system = True,
+    deps = [":operations_startup_transfer"],
 )
 
 executable_test(
@@ -3282,6 +3332,7 @@ lean_library(
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3299,6 +3350,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
+        "EsmSplit.Approaches.Operations.SuspendExchange.uniformPrefix",
     ],
     deps = [":operations_suspend_exchange"],
 )
@@ -4194,13 +4246,30 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_trace",
+    testonly = False,
+    srcs = ["Operations/MachineTrace.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_unit_trace",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_trace_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_trace"],
+)
+
+lean_library(
     name = "operations_reference",
     testonly = False,
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_checkpoint",
-        ":operations_unit_trace",
+        ":operations_machine_trace",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_prefix_projection",
@@ -4361,7 +4430,7 @@ lean_library(
     deps = [
         ":operations_callable_source",
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

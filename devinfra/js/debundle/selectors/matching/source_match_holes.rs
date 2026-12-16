@@ -1,9 +1,7 @@
 //! Syntactic-hole keyword vocabulary shared across the source-match language.
 //!
-//! `source_match` interprets these holes when resolving selectors, the
-//! `selector_codemod` minimizer emits them when rendering candidate
-//! selectors, and `selector_candidate_index` recognizes them when building
-//! its prefilter. Keeping the keyword spellings in one place stops producer
+//! `source_match` interprets these holes when resolving selectors and
+//! `selector_candidate_index` recognizes them when building its prefilter. Keeping the keyword spellings in one place stops producer
 //! and consumer code from drifting apart on string literals.
 //!
 //! Holes may be bare (`EXPR`) or carry a suffixed readability label

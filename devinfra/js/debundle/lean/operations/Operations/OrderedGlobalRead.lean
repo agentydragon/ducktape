@@ -47,6 +47,47 @@ structure Returns (w : World) (k l : List Frame) : Prop where
   raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
     Machine.run true n (.raise v, l)
 
+/-- A value-consuming frame whose effect is independent of the saved
+environment. The effect may run user code; unwinding bypasses it. -/
+theorem Returns.effect {k l : List Frame} (ret : Returns w k l) (frame : Frame) (action : Nat → Val → M w Val)
+    (value : ∀ stack n v,
+      (Machine.run true (n+1) (.ret (.val v), frame :: stack) : M w Ret) =
+        (Next.over stack <$> guarded (do give (.val (← action n v))) >>= Machine.run true n))
+    (raised : ∀ stack n v,
+      (Machine.run true (n+1) (.raise v, frame :: stack) : M w Ret) =
+        Machine.run true n (.raise v, stack)) :
+    Returns w (frame :: k) (frame :: l) := by
+  constructor
+  · intro n v
+    cases n with
+    | zero => rfl
+    | succ n =>
+      rw [value, value]
+      exact resumeRead (action n v) k l n (ret.value n) (ret.raised n)
+  · intro n v
+    cases n with
+    | zero => rfl
+    | succ n => rw [raised, raised, ret.raised]
+
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) uses the evaluated
+base as the receiver, even for an inherited accessor. -/
+theorem Returns.getKey {k l : List Frame} (ret : Returns w k l) (receiver : Val) :
+    Returns w (.getKey receiver :: k) (.getKey receiver :: l) :=
+  ret.effect _ (fun m v => getProp (Machine.call true m) receiver v)
+    (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+
+/-- A primitive with no operands cannot pause at its argument frame.
+Use the actual operation, including any state change or abrupt reply.
+For global [GetValue](https://tc39.es/ecma262/#sec-getvalue) and
+[typeof](https://tc39.es/ecma262/#sec-typeof-operator), CoreJS has already
+distinguished global observations from lexical name lookups. -/
+theorem Returns.nullary {e e' : Env} {k l : List Frame} (ret : Returns w k l) (p : Prim) (n : Nat) :
+    (Machine.run true n (.expr e (.prim p []), k) : M w Ret) =
+      Machine.run true n (.expr e' (.prim p []), l) := by
+  match n with
+  | 0 | 1 | 2 => rfl
+  | n+3 => exact resumeRead (prim (Machine.call true n) p []) k l n (ret.value n) (ret.raised n)
+
 /-- Both forms produce a value in one entry step. GetBindingValue reads a
 binding now. OrdinaryFunctionCreate (#sec-ordinaryfunctioncreate) saves
 [[Environment]]; CoreJS keeps the free binding addresses, receiver and
@@ -95,10 +136,6 @@ theorem variableDeclaration {env env' : Env} {x source : Name}
       Machine.execStmt true (n+8) env' (.decl kind x (.var source)) :=
   initializeDecl destCell kind (n+6) (Immediate.eval (.named sourceCell))
 
-private inductive Receiver (e e' : Env) : Expr → Prop where
-  | alias {x} : e.vars.lookup x = e'.vars.lookup x → Receiver e e' (.var x)
-  | global (binding : String) : Receiver e e' (.prim (.globalRef binding) [])
-
 /-- GetValue (#sec-getvalue) for literal keys. Pass the actual base as
 receiver (GetThisValue, #sec-getthisvalue) in the state left by lookup.
 An abrupt lookup skips the key and property access. -/
@@ -108,17 +145,17 @@ private theorem Returns.getBase {e e' : Env} {k l : List Frame}
   constructor
   · intro n receiver
     match n with
-    | 0 | 1 | 2 => rfl
-    | n+3 =>
-      exact resumeRead (getProp (Machine.call true n) receiver (.str key))
-        k l n (ret.value n) (ret.raised n)
+    | 0 | 1 => rfl
+    | n+2 => exact (ret.getKey receiver).value n (.str key)
   · intro n v
     cases n with
     | zero => rfl
     | succ n => exact ret.raised n v
 
 private theorem propertyDeclaration {e e' : Env} {x : Name} {base : Expr}
-    (dest : e.vars.lookup x = e'.vars.lookup x) (same : Receiver e e' base)
+    (dest : e.vars.lookup x = e'.vars.lookup x)
+    (same : ∀ {k l : List Frame}, Returns w k l → ∀ m,
+      (Machine.run true m (.expr e base, k) : M w Ret) = Machine.run true m (.expr e' base, l))
     (kind : DeclKind) (key : JSString) (n : Nat) :
     (Machine.execStmt true (n+2) e (.decl kind x (.get base (.str key))) : M w Flow) =
       Machine.execStmt true (n+2) e' (.decl kind x (.get base (.str key))) := by
@@ -126,17 +163,7 @@ private theorem propertyDeclaration {e e' : Env} {x : Name} {base : Expr}
   intro ret fuel
   cases fuel with
   | zero => rfl
-  | succ m =>
-    have next := ret.getBase (e := e) (e' := e') key
-    cases same with
-    | alias h => exact Immediate.eval (.named h) next m
-    | global binding =>
-      -- Enter the primitive, evaluate its empty arguments, then apply it.
-      match m with
-      | 0 | 1 | 2 => rfl
-      | m+3 =>
-        exact resumeRead (prim (Machine.call true m) (.globalRef binding) [])
-          _ _ m (next.value m) (next.raised m)
+  | succ m => exact same (ret.getBase key) m
 
 theorem declaration {env env' : Env} {x : Name} (same : env.vars.lookup x = env'.vars.lookup x)
     (kind : DeclKind) (binding : String) (key : JSString) (n : Nat) :
@@ -144,7 +171,7 @@ theorem declaration {env env' : Env} {x : Name} (same : env.vars.lookup x = env'
       (.decl kind x (.get (.prim (.globalRef binding) []) (.str key))) : M w Flow) =
     Machine.execStmt true (n+8) env'
       (.decl kind x (.get (.prim (.globalRef binding) []) (.str key))) :=
-  propertyDeclaration same (.global binding) kind key (n+6)
+  propertyDeclaration same (fun ret => ret.nullary (.globalRef binding)) kind key (n+6)
 
 theorem aliasDeclaration {env env' : Env} {x alias : Name}
     (destCell : env.vars.lookup x = env'.vars.lookup x)
@@ -154,7 +181,7 @@ theorem aliasDeclaration {env env' : Env} {x alias : Name}
       (.decl kind x (.get (.var alias) (.str key))) : M w Flow) =
     Machine.execStmt true (n+8) env'
       (.decl kind x (.get (.var alias) (.str key))) :=
-  propertyDeclaration destCell (.alias receiverCell) kind key (n+6)
+  propertyDeclaration destCell (fun ret => Immediate.eval (.named receiverCell) ret) kind key (n+6)
 
 /-- SameUnit supplies the cell agreements for these literal-key reads. -/
 def live : Stmt → Bool
@@ -173,9 +200,9 @@ theorem live_two {env env' : Env} {stmt : Stmt}
       (Immediate.eval (.named (agree.vars _ (by simp [Stmt.free, Expr.free]))))
   · exact initializeDecl (agree.vars _ (by simp [Stmt.free])) _ n
       (Immediate.eval (.inlineFunc (agree.mono fun x hx => by simp [Stmt.free, Expr.free, hx])))
-  · exact propertyDeclaration (agree.vars _ (by simp [Stmt.free])) (.global _) _ _ n
+  · exact propertyDeclaration (agree.vars _ (by simp [Stmt.free])) (fun ret => ret.nullary _) _ _ n
   · exact propertyDeclaration (agree.vars _ (by simp [Stmt.free]))
-      (.alias (agree.vars _ (by simp [Stmt.free, Expr.free]))) _ _ n
+      (fun ret => Immediate.eval (.named (agree.vars _ (by simp [Stmt.free, Expr.free]))) ret) _ _ n
   · contradiction
 
 theorem live_same {env env' : Env} {stmt : Stmt}
