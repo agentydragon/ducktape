@@ -290,13 +290,14 @@ async def test_turn_outcomes_preserve_safe_continuation(
                 else:
                     assert exchange.request.body == frozen_body, "provider retry changed the frozen request"
 
-                if failure in {"permanent", "429", "503"}:
-                    status = 400 if failure == "permanent" else int(failure)
-                    await exchange.respond(JsonResponse(b'{"error":{"code":"rate_limit_exceeded"}}', status))
+                if failure == "permanent":
+                    await exchange.respond(JsonResponse(b'{"error":{"code":"invalid_request_error"}}', 400))
+                elif failure in {"429", "503"}:
+                    await exchange.respond(JsonResponse(b'{"error":{"code":"rate_limit_exceeded"}}', int(failure)))
                 elif failure == "failed":
                     payload = {
                         "type": "response.failed",
-                        "response": {"status": "failed", "error": {"code": "rate_limit_exceeded"}},
+                        "response": {"status": "failed", "error": {"code": "invalid_prompt"}},
                     }
                     await exchange.send(SseEvent("response.failed", ("data: " + json.dumps(payload) + "\n\n").encode()))
                 else:
