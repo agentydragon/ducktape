@@ -45,7 +45,7 @@ function source(writes, reverse = false) {
     export function mark(value) { live = value; return value; }`;
 }
 
-function aliasSource(kind, spareKind = "const") {
+function aliasSource(kind, spareKind = "const", aliasKind = "const") {
   return `
     export async function start() {
       const delta = await Promise.resolve(2);
@@ -54,7 +54,7 @@ function aliasSource(kind, spareKind = "const") {
     export const result = start();
     export ${kind} seed = 32;
     export ${spareKind} spare = 5;
-    export const alias = seed;`;
+    export ${aliasKind} alias = seed;`;
 }
 
 function mixedAliasSource(reordered = false) {
@@ -116,9 +116,13 @@ for (const dependent of [false, true]) {
   });
 }
 
-for (const spareKind of ["const", "var"]) {
-  test(`exchange an initialized alias with a ${spareKind} literal after suspension`, async () => {
-    const { entry, certifiedEntry } = stageExchange(aliasSource("var", spareKind), {
+for (const [spareKind, aliasKind] of [
+  ["const", "const"],
+  ["var", "const"],
+  ["const", "var"],
+]) {
+  test(`exchange a ${aliasKind} alias with a ${spareKind} literal after suspension`, async () => {
+    const { entry, certifiedEntry } = stageExchange(aliasSource("var", spareKind, aliasKind), {
       units: [0, 1, 2, 4],
       importOrder: [],
     });
