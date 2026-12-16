@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc"
@@ -19,9 +20,21 @@ import (
 const StandardGrace = 30 * time.Second
 
 // Peer is a service's `policy_service` settings block: PolicyService reached over mutual TLS with the service's SVID.
+//
+// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
+// through a config.proto (agentplane/protosettings); PeerFromConfig is then the only source.
 type Peer struct {
 	Target string            `mapstructure:"target" json:"target" yaml:"target"`
 	TLS    peertls.ClientTLS `mapstructure:"tls" json:"tls" yaml:"tls"`
+}
+
+// PeerFromConfig is the runtime form of a `policy_service` settings block.
+func PeerFromConfig(settings *peertlsconfig.PolicyServicePeer) Peer {
+	peer := Peer{Target: settings.GetTarget()}
+	if tls := peertls.ClientTLSFromConfig(settings.GetTls()); tls != nil {
+		peer.TLS = *tls
+	}
+	return peer
 }
 
 // Validate requires a target and a mutual-TLS caller presenting clientURI to the Policy Controller.

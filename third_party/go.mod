@@ -158,6 +158,19 @@ require (
 // Action's recorded shell command for the operator.
 require mvdan.cc/sh/v3 v3.14.1
 
+// Agentplane settings files: protobuf schemas decoded from YAML and checked with protovalidate.
+require (
+	buf.build/go/protovalidate v1.4.1
+	buf.build/go/protoyaml v0.8.0
+)
+
+require (
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2 // indirect
+	cel.dev/cel-go v0.33.2 // indirect
+	cel.dev/expr v0.25.3 // indirect
+	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
+)
+
 // Indirect dependencies (merged from genkit and worthy go.mods)
 require (
 	github.com/Azure/go-ansiterm v0.0.0-20261006220739-8c912ac31dd4 // indirect

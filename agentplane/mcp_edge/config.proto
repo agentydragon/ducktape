@@ -1,0 +1,159 @@
+// The standalone MCP edge's settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.mcp_edge;
+
+import "agentplane/identity/operator/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.operator_services_need_client_ca"
+    message: "operator_services and rpc_tls.client_ca_file require each other"
+    expression: "(size(this.operator_services) > 0) == has(this.rpc_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.oauth_source"
+    message: "oauth_file and inline oauth settings are mutually exclusive"
+    expression: "!(has(this.oauth_file) && has(this.oauth))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the MCP edge's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/mcp-edge'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.oauth_action_caller"
+    message: "OAuth needs exactly one Action caller credential: the MCP edge's SVID or a bearer token file"
+    expression: "!has(this.oauth_file) && !has(this.oauth) || (has(this.actions_tls.client_uri) ? this.actions_tls.client_uri == 'spiffe://agentplane/mcp-edge' && !has(this.actions_token_file) : this.actions_token_file.matches('\\\\S'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.distinct_listeners"
+    message: "rpc_tls.listen must differ from http_port"
+    expression: "this.rpc_tls.listen != this.host + ':' + string(this.http_port)"
+  };
+
+  agentplane.net.peertls.ClientTLS actions_tls = 1;
+  // The gRPC listener using the edge's workload SVID.
+  agentplane.net.peertls.ServerTLSListener rpc_tls = 2 [(buf.validate.field).required = true];
+  // Exact service SVIDs allowed on rpc_tls.
+  repeated string operator_services = 3 [(buf.validate.field).repeated.unique = true];
+  string actions_target = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string docs_url = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  double docs_timeout_seconds = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Where Identities come from: PolicyService.WatchIdentities.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  // The edge's projected token when it uses bearer authentication to Action Service.
+  string actions_token_file = 8;
+  // Provider-owned OAuth settings projected from its Secret; decoded as an `OAuth` message.
+  string oauth_file = 9;
+  string host = 10 [
+    default = "0.0.0.0",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The HTTP listener's port: the facade, /mcp, OAuth, health and metrics.
+  int32 http_port = 11 [
+    default = 8081,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65535
+    }
+  ];
+  agentplane.identity.operator.OperatorOidc operator_oidc = 12 [(buf.validate.field).required = true];
+  IdentityClaims identity_claims = 13 [(buf.validate.field).required = true];
+  OAuth oauth = 14;
+  double max_wait_seconds = 15 [
+    default = 30,
+    (buf.validate.field).double = {
+      gte: 0
+      finite: true
+    }
+  ];
+  double direct_wait_seconds = 16 [
+    default = 30,
+    (buf.validate.field).double = {
+      gte: 0
+      finite: true
+    }
+  ];
+}
+
+// Whether Connections claim the Identity incarnation they are bound to with PolicyService, so it refuses to delete
+// that Identity. Every field is required, whatever the mode.
+message IdentityClaims {
+  // `off` makes no claim call; `on` registers a claim before each bind and refuses the bind when it cannot.
+  string mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "off",
+        "on"
+      ]
+    }
+  ];
+  // Ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.
+  double call_timeout_seconds = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Time between syncs that repair a stray or missing claim.
+  double sync_period_seconds = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+}
+
+// Explicit deployment pins for the external OAuth server; no default issuer, operator mapping, or ephemeral keys.
+// URL rules (https, or http on loopback; base_url an origin) live in the edge's Go validation.
+message OAuth {
+  string upstream_client_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string upstream_client_secret_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string base_url = 3 [(buf.validate.field).required = true];
+  string integration_app_url = 4 [(buf.validate.field).required = true];
+  string upstream_issuer = 5 [(buf.validate.field).required = true];
+  string upstream_subject = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The operator whose upstream sign-in may approve an external Connection.
+  OperatorPrincipal approving_operator = 7 [(buf.validate.field).required = true];
+}
+
+message OperatorPrincipal {
+  string issuer = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string subject = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}

@@ -19,7 +19,7 @@ from constructs import Construct
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.env.config import CodexConfigValue, CodexReadiness
-from agentplane.firecracker.config import Config
+from agentplane.firecracker import config_pb2
 from cluster.cdk8s.agentplane import platform_routes, sandbox_pod, template_storage, workload_routes
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_guest import guest_config_data
@@ -27,7 +27,6 @@ from cluster.cdk8s.agentplane.guest_contract import FIRECRACKER
 from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import SettingsFile
-from util.settings_contract import validate_settings_fragment
 
 NAME = "environment-firecracker"
 BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset"
@@ -91,13 +90,11 @@ class EnvironmentFirecrackerTemplate(Construct):
             "launcher-settings",
             metadata=ApiObjectMetadata(name=f"{NAME}-launcher", namespace=namespace),
             path="/run/agentplane/firecracker/config.json",
+            # The Pod environment supplies the identity, sizing and image fields.
             content=json_config(
-                validate_settings_fragment(
-                    Config,
-                    {
-                        "relay_port": sandbox_pod.SIDECAR_LISTEN_PORT,
-                        "platform_route_ports": [PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
-                    },
+                config_pb2.Config(
+                    relay_port=sandbox_pod.SIDECAR_LISTEN_PORT,
+                    platform_route_ports=[PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
                 )
             ),
         )

@@ -70,41 +70,23 @@ func TestLoadConfigDefaultsAndEnvironmentOverrides(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRejectsNonObjectsNullAndExtraDocuments(t *testing.T) {
+func TestLoadConfigRequiresEnvironmentSuppliedFieldsAfterMerging(t *testing.T) {
 	clearConfigEnvironment(t)
-	for _, contents := range []string{
-		`[]`,
-		strings.Replace(validConfigJSON, `"memory_mib": 512`, `"memory_mib": null`, 1),
-		validConfigJSON + `{}`,
-		validConfigJSON + "\n---\n{}\n",
-	} {
-		t.Run(contents, func(t *testing.T) {
-			if _, err := LoadConfig(writeConfig(t, contents)); err == nil {
-				t.Fatal("invalid JSON configuration was accepted")
-			}
-		})
+	fragment := strings.Replace(validConfigJSON, `"memory_mib": 512,`, "", 1)
+	if _, err := LoadConfig(writeConfig(t, fragment)); err == nil {
+		t.Fatal("accepted settings without memory")
+	}
+	t.Setenv("FIRECRACKER_MEMORY_MIB", "512")
+	if _, err := LoadConfig(writeConfig(t, fragment)); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestLoadConfigValidatesResourcesAndRoutePorts(t *testing.T) {
+func TestLoadConfigValidatesEnvironmentOverrides(t *testing.T) {
 	clearConfigEnvironment(t)
-	for _, mutation := range []struct {
-		name string
-		from string
-		to   string
-	}{
-		{name: "too many vcpus", from: `"vcpu_count": 2`, to: `"vcpu_count": 33`},
-		{name: "too little memory", from: `"memory_mib": 512`, to: `"memory_mib": 127`},
-		{name: "unsupported workspace", from: `"RawDiskImage"`, to: `"DirectoryTree"`},
-		{name: "duplicate route", from: `"workspace_kind": "RawDiskImage"`, to: `"workspace_kind": "RawDiskImage", "platform_route_ports": [8443, 8443]`},
-		{name: "control route", from: `"workspace_kind": "RawDiskImage"`, to: `"workspace_kind": "RawDiskImage", "platform_route_ports": [9090]`},
-	} {
-		t.Run(mutation.name, func(t *testing.T) {
-			contents := strings.Replace(validConfigJSON, mutation.from, mutation.to, 1)
-			if _, err := LoadConfig(writeConfig(t, contents)); err == nil {
-				t.Fatalf("invalid configuration was accepted: %s", contents)
-			}
-		})
+	t.Setenv("FIRECRACKER_VCPU_COUNT", "33")
+	if _, err := LoadConfig(writeConfig(t, validConfigJSON)); err == nil {
+		t.Fatal("accepted an out-of-range VCPU count from the environment")
 	}
 }
 
@@ -118,7 +100,7 @@ func TestLoadConfigRejectsInvalidEnvironmentNumber(t *testing.T) {
 
 func TestLoadConfigAcceptsAdditiveYAMLSettings(t *testing.T) {
 	clearConfigEnvironment(t)
-	yaml := strings.TrimSuffix(validConfigJSON, "}") + `, "future_setting": null}` + "\n# YAML comment\n"
+	yaml := strings.TrimSuffix(validConfigJSON, "}") + `, "future_setting": {"nested": null}}` + "\n# YAML comment\n"
 	config, err := LoadConfig(writeConfig(t, yaml))
 	if err != nil || config.MemoryMiB != 512 {
 		t.Fatalf("YAML launcher settings = %+v, %v", config, err)

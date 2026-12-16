@@ -59,6 +59,7 @@ manifest:
     cattrs: cattrs
     cdk8s: cdk8s
     cdk8s_plus_34: cdk8s_plus_34
+    celpy: cel_python
     certifi: certifi
     cffi: cffi
     charset_normalizer: charset_normalizer
@@ -228,6 +229,7 @@ manifest:
     kiwisolver: kiwisolver
     kubernetes: kubernetes
     kubernetes_asyncio: kubernetes_asyncio
+    lark: lark
     ldap3: ldap3
     librt.base64: librt
     librt.internal: librt
@@ -305,6 +307,7 @@ manifest:
     pathlib_abc: pathlib_abc
     pathspec: pathspec
     patsy: patsy
+    pendulum: pendulum
     pint: pint
     plaid: plaid_python
     platformdirs: platformdirs
@@ -314,6 +317,7 @@ manifest:
     prometheus_client: prometheus_client
     propcache: propcache
     proto: proto_plus
+    protovalidate: protovalidate
     proxytypes: jsonref
     psutil: psutil
     psycopg: psycopg
@@ -350,6 +354,7 @@ manifest:
     pytz: pytz
     qrcode: qrcode
     qtpy: QtPy
+    re2: google_re2
     reaktiv: reaktiv
     redis: redis
     redisvl: redisvl
@@ -403,6 +408,7 @@ manifest:
     types_boto3_s3: types_boto3_s3
     typing_extensions: typing_extensions
     typing_inspection: typing_inspection
+    tzdata: tzdata
     tzlocal: tzlocal
     ulid: python_ulid
     uncalled_for: uncalled_for

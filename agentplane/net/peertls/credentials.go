@@ -304,6 +304,9 @@ func (c Config) BearerServerTLSConfig(localURI string) (*tls.Config, error) {
 
 // ServerTLSListener describes an additional verified TLS listener. ClientCAFile
 // opts into verifying service client certificates; method rules grant admission.
+//
+// CLEANUP(added 2026-12-15): Drop the struct tags once every service decodes its settings file
+// through a config.proto (agentplane/protosettings); ServerTLSListenerFromConfig is then the only source.
 type ServerTLSListener struct {
 	Listen       string `json:"listen,omitempty" yaml:"listen,omitempty" mapstructure:"listen,omitempty"`
 	CertFile     string `json:"cert_file,omitempty" yaml:"cert_file,omitempty" mapstructure:"cert_file,omitempty"`

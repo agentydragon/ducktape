@@ -1,0 +1,8 @@
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
+
+# `buf.validate.validate_pb2`, which the protovalidate wheel imports at runtime but does not ship.
+py_proto_library_with_mypy_stubs(
+    name = "validate_pb2",
+    visibility = ["//visibility:public"],
+    deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)

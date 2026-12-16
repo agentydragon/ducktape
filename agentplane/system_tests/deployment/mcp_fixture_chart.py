@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import bcrypt
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySet, PolicySetSpec, PolicySetSpecForProvider
@@ -12,12 +11,13 @@ from cdk8s_plus_34 import ConfigMap, Deployment, EnvValue, Volume
 from constructs import Construct
 from more_itertools import one
 
-from agentplane.mcp_edge.oauth_settings import OAuthSettings, OperatorPrincipal
+from agentplane.mcp_edge import config_pb2
 from agentplane.system_tests.deployment import dex, fixture_chart, mcp_fixture_servers, mcp_servers
 from agentplane.system_tests.deployment.rendered_fixture import MCP_EDGE_TEST_POLICY, DexPasswordGrant, McpInputs
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.environment import ActionsProps, ServiceActionGroupProps
+from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf
 
 DEX_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-dex:unset"
@@ -92,7 +92,7 @@ def add_mcp_fixtures(
     fixture_chart.add_secret(
         chart,
         MCP_EDGE_OAUTH_SECRET,
-        {"oauth": edge_oauth.model_dump_json(), "client-secret": "test-k3s-mcp-edge-client-secret"},
+        {"oauth": json_config(edge_oauth), "client-secret": "test-k3s-mcp-edge-client-secret"},
     )
     # Keep external MCP's test-only Identity within the same-principal action surface. The
     # identity-owned Sandbox in test_delegation is a different principal, so these grants let the
@@ -174,17 +174,16 @@ def _add_mcp_fixtures(
     )
 
 
-def _mcp_edge_oauth(origin: str, app_origin: str, upstream_client_id: str) -> OAuthSettings:
+def _mcp_edge_oauth(origin: str, app_origin: str, upstream_client_id: str) -> config_pb2.OAuth:
     """The standalone edge's OAuth server at `origin`, using its own registered client at Dex."""
-    files = Path(actions.MCP_OAUTH_DIR)
-    return OAuthSettings(
+    return config_pb2.OAuth(
         upstream_client_id=upstream_client_id,
-        upstream_client_secret_file=files / "client-secret",
+        upstream_client_secret_file=f"{actions.MCP_OAUTH_DIR}/client-secret",
         base_url=origin,
         integration_app_url=app_origin,
         upstream_issuer=fixture_chart.DEX_ISSUER,
         upstream_subject=_OPERATOR.subject,
-        approving_operator=OperatorPrincipal(issuer=fixture_chart.DEX_ISSUER, subject=_OPERATOR.subject),
+        approving_operator=config_pb2.OperatorPrincipal(issuer=fixture_chart.DEX_ISSUER, subject=_OPERATOR.subject),
     )
 
 
