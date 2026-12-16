@@ -118,7 +118,7 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
     "//agentplane/notification_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset",
     "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
-    "//agentplane/session_dispatcher:image": "git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
+    "//agentplane/session_dispatcher:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
     "//agentplane/environments:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
     "@postgres_18_minimal_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-postgres:unset",
 }

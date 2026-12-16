@@ -1579,6 +1579,7 @@ py_library(
         "//cluster/cdk8s:probes",
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:settings_file",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
