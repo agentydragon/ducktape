@@ -114,6 +114,9 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                                             for field, value in settings.items()
                                         ),
                                         k8s.EnvVar(name="BORG_BASE_DIR", value=str(_DATA / "borg-home")),
+                                        # Borg records a user in each archive; the image has no passwd entry for
+                                        # `_UID`, and `getpass.getuser()` reads `USER` before looking one up.
+                                        k8s.EnvVar(name="USER", value=NAME),
                                         # The one-file Borg binary unpacks itself here on every call.
                                         k8s.EnvVar(name="TMPDIR", value="/tmp"),
                                         *(
