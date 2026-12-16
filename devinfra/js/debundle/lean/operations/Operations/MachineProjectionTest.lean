@@ -26,17 +26,43 @@ private def promised : IO Unit := do
   if accepts .empty 40 || accepts (.admitted admitted) 0 then
     throw (IO.userError "capture without evidence or without fuel")
 
+private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : IO Unit := do
+  let some peer := env.vars.lookup "label" | throw (IO.userError "missing peer")
+  let some source := env.vars.lookup "spacing" | throw (IO.userError "missing spacing")
+  let some projected := MachineProjection.project .empty reached env scaled | throw (IO.userError "projection")
+  let some stable := MachineWriter.stable? peer reached env scaled | throw (IO.userError "writer")
+  let some scalar := MachineExchange.Scalar.check? reached (.binary .mul (.num 2) (.num 3))
+    | throw (IO.userError "scalar")
+  for (cost, value) in [(projected.cost, projected.value), (stable.cost, stable.value), (scalar.cost, scalar.value)] do
+    unless cost == 5 && value == .num 6 do throw (IO.userError "wrong binary cost or value")
+  if (MachineWriter.stable? source reached env scaled).isSome ||
+      (MachineExchange.Scalar.check? reached scaled).isSome then
+    throw (IO.userError "lost the binding dependency")
+  -- One remaining step observes the result after both operands and their frames.
+  let run := fun n => Machine.run true n (.expr env scaled, []) reached
+  let .ok (.val v) _ := run (projected.cost + 1) | throw (IO.userError "binary budget")
+  unless v == projected.value do throw (IO.userError "wrong binary result")
+  let .fuel := run projected.cost | throw (IO.userError "binary completed one step early")
+  -- The same object admits an identity comparison but not a direct conversion.
+  let compare := fun op => MachineProjection.project .empty reached env (.binary op (.var "alias") (.var "options"))
+  let some same := compare .strictEq | throw (IO.userError "lost object identity")
+  unless same.value == .bool true && (compare .add).isNone && (compare .mul).isNone do
+    throw (IO.userError "confused identity with object conversion")
+
 private def fields : IO Unit := do
   let get := Expr.get (.var "alias") (.str "label")
+  let scaled := Expr.binary .mul (.num 2) (.var "spacing")
   let p := Program.single [
     .decl .const "options" (.obj [.init (.str "label") (.num 1)]),
     .decl .const "alias" (.var "options"),
     .decl .const "spacing" (.num 3),
     .decl .const "label" get,
-    .decl .const "threshold" (.binary .mul (.num 2) (.var "spacing"))]
+    .decl .const "threshold" scaled]
   let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link fields")
   let [record, alias, spacing, label, threshold] := unitsOf linked | throw (IO.userError "field schedule")
   let pre := [record, alias, spacing]
+  let .ok () reached := Machine.runUnits true 72 pre s | throw (IO.userError "field prefix")
+  binary reached threshold.env scaled
   let accepts := fun prior peer =>
     (MachineExchange.checkSchedule? (prior ++ [label, peer]) (prior ++ [peer, label]) 64 s).isSome
   unless accepts pre threshold do throw (IO.userError "missing reached alias")

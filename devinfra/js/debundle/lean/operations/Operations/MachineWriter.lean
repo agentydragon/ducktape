@@ -1,6 +1,6 @@
 module
 
-public import Operations.SharedPrefix
+public import Operations.MachineProjection
 public import EsmSplit.CoreJS.CellFootprint
 
 public section
@@ -16,8 +16,7 @@ binding. Neither the successful path nor the proof invokes the host. -/
 structure Stable (c : Addr) (s : State w) (env : Env) (e : Expr) where
   value : Val
   cost : Nat
-  run : ∀ (t : State w), CellsAgree (· ≠ c) t s → ∀ k n,
-    Machine.run true (n+cost) (.expr env e, k) t = Machine.run true n (.ret (.val value), k) t
+  run : ∀ t : State w, CellsAgree (· ≠ c) t s → MachineProjection.Reads t env e cost value
 
 private theorem read {x : Name} {src : Addr} {v : Val} {mutable : Bool}
     (linked : env.vars.lookup x = some src) (live : s.cellAt src = some ⟨some v, mutable⟩) :
@@ -29,21 +28,6 @@ private theorem giveValue {m : M w Val} {v : Val} (hit : m s = .ok v t) (k : Lis
     (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) t := by
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
   rfl
-
-private def binary (op : BinOp) (x : Stable c s env a) (y : Stable c s env b)
-    (direct : objectAddition op x.value y.value = false) {v : Val}
-    (ok : binop op x.value y.value w.hostObject = .ok v) : Stable c s env (.binary op a b) :=
-  ⟨v, x.cost + y.cost + 3, by
-    intro t same k n
-    rw [show n + (x.cost + y.cost + 3) = n+1+y.cost+1+x.cost+1 by omega]
-    change Machine.run true (n+1+y.cost+1+x.cost) (.expr env a, .binaryLeft env op b :: k) t = _
-    rw [x.run t same]
-    change Machine.run true (n+1+y.cost) (.expr env b, .binaryRight op x.value :: k) t = _
-    rw [y.run t same]
-    change ((Next.over k <$> guarded (do give (.val (← applyBinary (Machine.call true n)
-      op x.value y.value)))) >>= Machine.run true n) t = _
-    simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, ok]
-    rfl⟩
 
 /-- Logical operators evaluate the second operand only on the taken path. -/
 private def logical (op : LogOp) (x : Stable c s env a)
@@ -93,11 +77,10 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
   | .binary op a b => do
     let x ← stable? c s env a
     let y ← stable? c s env b
-    if direct : objectAddition op x.value y.value = false then
-      match ok : binop op x.value y.value w.hostObject with
-      | .ok _ => return binary op x y direct ok
-      | _ => none
-    else none
+    let ⟨v, ok⟩ ← MachineProjection.directBinary? w op x.value y.value
+    return ⟨v, x.cost + y.cost + 3, fun t same =>
+      MachineProjection.Reads.binary (x.run t same) (y.run t same)
+        fun n => congrFun (ok (Machine.call true n)) t⟩
   | e =>
     match lit : e.literalValue? with
     | some v => some ⟨v, 1, by
