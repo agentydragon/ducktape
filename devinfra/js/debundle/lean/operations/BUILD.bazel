@@ -1006,7 +1006,10 @@ js_test(
 
 js_test(
     name = "collection_heritage_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "collection_heritage_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
@@ -1352,6 +1355,7 @@ js_test(
 js_test(
     name = "object_has_own_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1372,6 +1376,7 @@ js_test(
 js_test(
     name = "object_identity_test",
     data = [
+        "check_move.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -5056,7 +5061,10 @@ js_test(
 
 js_test(
     name = "standalone_builtins_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
+    data = [
+        "check_move.mjs",
+        "//devinfra/js/debundle/lean:operations",
+    ],
     entry_point = "standalone_builtins_test.mjs",
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )

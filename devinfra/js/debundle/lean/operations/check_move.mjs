@@ -38,6 +38,7 @@ export function certifyMove(entry, operation, out, flags = []) {
   assert.deepEqual(verdict.guarantees, [{ operation: 1, level: "all-outcomes", coverage: "covered" }]);
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return verdict;
 }
 
 export function strictRefusal(args) {

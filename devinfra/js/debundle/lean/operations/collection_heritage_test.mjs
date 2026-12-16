@@ -1,33 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 function split(source, expected = 0) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "heritage-"));
-  function write(name, text) {
-    const file = path.join(root, name);
-    writeFileSync(file, text);
-    return file;
-  }
-  const entry = write("entry.mjs", `const answer = 3; export { answer };\n${source}`);
-  const ops = write("ops.json", JSON.stringify([{ source: "entry.mjs", target: "answer.mjs", units: [0] }]));
-  const out = path.join(root, "out");
+  const { entry, operation, out } = stageMove(`const answer = 3; export { answer };\n${source}`, [0], "answer.mjs");
   const flags = ["--host-promise", "ecmascript", "--lower-all"];
-  const run = spawnSync(process.env.OPERATIONS, [...flags, entry, ops, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  assert.equal(run.status, expected, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.mode, "certified-startup");
-  assert.equal(existsSync(out), expected === 0);
-  if (expected === 0) {
-    assert.equal(verdict.guarantee, "all-outcomes");
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  }
+  const verdict =
+    expected === 0 ? certifyMove(entry, operation, out, flags) : strictRefusal([...flags, entry, operation, out]);
   return { verdict, files: [entry, path.join(out, "entry.mjs")] };
 }
 

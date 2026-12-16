@@ -1,34 +1,23 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { certifyMove, stageMove, strictRefusal } from "./check_move.mjs";
 
 // Move the saved method into a dependency. Each module checks its own results
 // so the native input and output also fail on a wrong Boolean or a missing throw.
 function check(body, { end = "normal", error, promise = "ecmascript" } = {}) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "has-own-"));
-  const entry = path.join(root, "entry.mjs");
-  const log = path.join(root, "move.json");
-  const out = path.join(root, "out");
-  writeFileSync(entry, `const owns = Object.hasOwn;\n${body}`);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "method.mjs", units: [0] }]));
+  const { entry, operation, out } = stageMove(`const owns = Object.hasOwn;\n${body}`, [0], "method.mjs");
   const native = observeModule(entry);
   assert.deepEqual(native, error ? { output: "", error } : { output: "", exports: {} });
-  const run = spawnSync(process.env.OPERATIONS, ["--host-promise", promise, entry, log, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  const accepted = end === "normal";
-  assert.equal(run.status, accepted ? 0 : 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.reference.end, end, run.stdout);
-  assert.equal(existsSync(out), accepted);
-  if (accepted) {
-    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  const flags = ["--host-promise", promise];
+  if (end === "normal") {
+    const verdict = certifyMove(entry, operation, out, flags);
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), native);
-  } else {
-    assert.equal(verdict.certificateStartup, undefined);
+    return verdict.reference;
   }
+  const verdict = strictRefusal([...flags, entry, operation, out]);
+  assert.equal(verdict.reference.end, end, JSON.stringify(verdict));
   return verdict.reference;
 }
 
