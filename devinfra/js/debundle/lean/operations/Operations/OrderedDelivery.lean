@@ -54,17 +54,8 @@ theorem integrated
   change final = v.evidence.derived.done v.delivery [] at steps
   subst final
   refine ⟨?_, start, _, rfl, rfl, ?_, ?_, ?_, ?_⟩
-  · have links := GraphState.applyAll_orderedLinks accepted c.ordered
-    obtain ⟨names, output, src, dest, perm⟩ := links.sameExports (world spec)
-    obtain ⟨before, after, old, matched, same⟩ := (state.orderedLinks c.ordered).sameExports (world spec)
-    rw [exports, link_from_probe c.link (world spec) [], readExports, c.resolved] at old
-    cases old
-    rw [dest] at matched
-    cases matched
-    obtain ⟨pair, _⟩ := links
-    exact ⟨names, published_of_exports pair.before [] src,
-      perm.mem_iff.mpr (same.mem_iff.mp (lookup_mem v.argument)),
-      perm.mem_iff.mpr (same.mem_iff.mp c.exported)⟩
+  · rw [← (GraphState.applyAll_context accepted).1]
+    exact ⟨_, (publishedNames e (world spec) []).1, lookup_mem v.argument, c.exported⟩
   · simp [fromW, ready.held]
   · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
   · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
