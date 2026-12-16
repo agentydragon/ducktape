@@ -527,9 +527,11 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
   let retainedOrder := importOrder.filter retainedOwners.contains
   let mut moduleImports := #[]
   for owner in owners do
-    if retainedOrder.contains owner.path then
-      if let some imports := owner.imports then
+    if let some imports := owner.imports then
+      if retainedOrder.contains owner.path then
         moduleImports := moduleImports.push (owner.path, imports)
+      else if !imports.isEmpty then
+        throw s!"{chunkId}::{owner.path}: cannot apply imports to a module with no claimed units"
   return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, chunkImports, units }
 
 /-- Project settled decisions into Rust-compatible source-match outcomes and

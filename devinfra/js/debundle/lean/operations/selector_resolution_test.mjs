@@ -62,6 +62,24 @@ const structural = `source_matches:
     bindings: [first]
 `;
 
+test("a module with no claims cannot import a moved owner", async () => {
+  const source = "const a = 5; const b = 9; export const result = a + b;";
+  const attempt = (label, spec) => runSpec(label, source, [pin(pins[0]), ["Empty", spec]], []);
+  const refused = await attempt("empty-importer", "imports: [{module: left}]\n");
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /main::empty: cannot apply imports to a module with no claimed units/);
+  assert.equal(existsSync(refused.out), false);
+
+  const accepted = await attempt("empty-owner", "members: []\n");
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual(
+    accepted.verdict.moves.map(({ owner }) => owner),
+    ["left"]
+  );
+  assert.equal(existsSync(path.join(accepted.out, "main", "empty.mjs")), false);
+  assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
+});
+
 for (const scenario of ["publish", "exclude", "refuse"]) {
   test(`structural and direct owners: ${scenario}`, async () => {
     const refusal = scenario === "refuse";
