@@ -224,6 +224,9 @@ type anthropicBlock struct {
 	fields  map[string]json.RawMessage
 	input   strings.Builder
 	stopped bool
+	// incompleteInput marks a tool_use block whose streamed input is not a complete JSON object.
+	// The message_delta stop reason decides whether that is an output limit or malformed output.
+	incompleteInput bool
 }
 
 func rawString(fields map[string]json.RawMessage, key string) string {
@@ -279,7 +282,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	started, deltaSeen := false, false
 	var usage map[string]json.RawMessage
 	fail := func(reason string) error {
-		return &protocol.KnownFailureError{Message: "invalid Anthropic Messages stream: " + reason, Evidence: map[string]any{"reason": reason, "events": result.Events}}
+		return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Anthropic Messages stream: " + reason}
 	}
 	dispatch := func(data string, batch *providerio.Batch) (eventErr error) {
 		var observations []*eventpb.Event
@@ -303,14 +306,18 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		}()
 		result.Events = append(result.Events, json.RawMessage(data))
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return fmt.Errorf("invalid Anthropic stream event: %w", err)
+			return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Anthropic Messages stream: event is not valid JSON", Cause: err}
 		}
 		if event.Type == "error" {
 			message := "The Anthropic Messages API reported a stream error"
 			if summary := providerio.ErrorSummary(event.Error); summary != "" {
 				message += ": " + summary
 			}
-			return &protocol.KnownFailureError{Message: message, Evidence: map[string]any{"reason": "Anthropic stream error", "events": result.Events}}
+			kind := providerio.ErrorKind(event.Error)
+			if kind == "" {
+				kind = protocol.ProviderFailureRejected
+			}
+			return &protocol.ProviderFailure{Kind: kind, Message: message}
 		}
 		if event.Type == "ping" {
 			return nil
@@ -415,9 +422,8 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			if blockTypeOf(block.fields) == BlockToolUse {
 				var input map[string]json.RawMessage
 				if err := json.Unmarshal(block.fields["input"], &input); err != nil || input == nil {
-					return fail("tool input is not a complete JSON object")
-				}
-				if observation := anthropicToolArguments(message, *event.Index, block.fields); observation != nil {
+					block.incompleteInput = true
+				} else if observation := anthropicToolArguments(message, *event.Index, block.fields); observation != nil {
 					observations = append(observations, observation)
 				}
 			} else if observation := anthropicBlockCompleted(message, *event.Index, block.fields); observation != nil {
@@ -436,9 +442,22 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			deltaSeen = true
 			maps.Copy(message, event.Delta)
 			maps.Copy(usage, event.Usage)
-			switch StopReason(rawString(event.Delta, "stop_reason")) {
+			stop := StopReason(rawString(event.Delta, "stop_reason"))
+			if stop == StopMaxTokens {
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureOutputLimit, Message: "Anthropic response reached its output token limit (stop reason max_tokens)"}
+			}
+			if slices.ContainsFunc(blocks, func(block *anthropicBlock) bool { return block.incompleteInput }) {
+				return fail("tool input is not a complete JSON object")
+			}
+			switch stop {
 			case StopEndTurn, StopToolUse, StopCompaction:
 				semanticProgress = true
+			case StopRefusal:
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureRefusal, Message: "Anthropic model refused to respond (stop reason refusal)"}
+			case StopModelContextWindowExceeded:
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureContextOverflow, Message: "Anthropic response reached the model context window (stop reason model_context_window_exceeded)"}
+			default:
+				return fail(fmt.Sprintf("unsupported stop reason %.64q", stop))
 			}
 		case "message_stop":
 			if !started || !deltaSeen {
@@ -481,7 +500,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 					return fail("compaction must return one signed compaction block")
 				}
 			} else if !((stop == StopEndTurn && tools == 0 && compactions == 0) || (stop == StopToolUse && tools > 0 && compactions == 0)) {
-				return fail("unsupported Anthropic stop reason or inconsistent output: " + string(stop))
+				return fail("output is inconsistent with stop reason " + string(stop))
 			}
 			encoded, err := json.Marshal(content)
 			if err != nil {
@@ -515,7 +534,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleAnthropicMessages, dispatch)
 	if err == io.EOF {
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("Anthropic stream ended before message_stop")}
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Anthropic stream ended before message_stop"}
 	}
 	if err != nil {
 		return nil, err

@@ -467,9 +467,9 @@ func TestAnthropicFragmentedEagerToolInputIsNotPublishedBeforeTerminalMessage(t 
 		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text(1)\""}}`,
 	)
 	response, err := ReadStream(context.Background(), strings.NewReader(partial), nil, false, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("partial eager input became executable or lost its retryable provider outcome: response=%+v err=%v", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureTruncated {
+		t.Fatalf("partial eager input became executable or lost its truncated outcome: response=%+v err=%v", response, err)
 	}
 
 	complete := wiretest.SSEEventStream(
@@ -495,12 +495,57 @@ func TestAnthropicFragmentedEagerToolInputIsNotPublishedBeforeTerminalMessage(t 
 	}
 }
 
-func TestAnthropicTruncatedStreamIsProviderTransient(t *testing.T) {
-	stream := wiretest.SSEEventStream(`{"type":"message_start","message":{"id":"msg_truncated","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
-	response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, false, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("truncated response outcome=%+v err=%v; want provider-transient failure", response, err)
+const (
+	streamStart  = `{"type":"message_start","message":{"id":"msg_fixture","role":"assistant","content":[],"usage":{"input_tokens":1}}}`
+	toolStart    = `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_fixture","name":"exec","input":{}}}`
+	toolPartial  = `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text("}}`
+	toolComplete = `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text(1)\"}"}}`
+	textStart    = `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`
+	textDelta    = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`
+	blockStop    = `{"type":"content_block_stop","index":0}`
+	streamStop   = `{"type":"message_stop"}`
+)
+
+func TestAnthropicStreamFailureKinds(t *testing.T) {
+	stopDelta := func(reason string) string {
+		return fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"output_tokens":1}}`, reason)
+	}
+	errorEvent := func(errorType string) string {
+		return fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":"fixture"}}`, errorType)
+	}
+	for _, test := range []struct {
+		name   string
+		events []string
+		want   protocol.ProviderFailureKind
+	}{
+		{"overloaded error event", []string{streamStart, errorEvent("overloaded_error")}, protocol.ProviderFailureOverloaded},
+		{"api error event", []string{streamStart, errorEvent("api_error")}, protocol.ProviderFailureServerError},
+		{"rate limit error event", []string{streamStart, errorEvent("rate_limit_error")}, protocol.ProviderFailureRateLimited},
+		{"billing error event", []string{streamStart, errorEvent("billing_error")}, protocol.ProviderFailureQuotaExhausted},
+		{"invalid request error event", []string{streamStart, errorEvent("invalid_request_error")}, protocol.ProviderFailureRejected},
+		{"unknown error event", []string{streamStart, errorEvent("fixture_unknown_error")}, protocol.ProviderFailureRejected},
+		{"stream ends before message_stop", []string{streamStart, textStart, textDelta}, protocol.ProviderFailureTruncated},
+		{"max_tokens", []string{streamStart, textStart, textDelta, blockStop, stopDelta("max_tokens"), streamStop}, protocol.ProviderFailureOutputLimit},
+		{"refusal", []string{streamStart, textStart, textDelta, blockStop, stopDelta("refusal"), streamStop}, protocol.ProviderFailureRefusal},
+		{"model_context_window_exceeded", []string{streamStart, textStart, textDelta, blockStop, stopDelta("model_context_window_exceeded"), streamStop}, protocol.ProviderFailureContextOverflow},
+		{"pause_turn", []string{streamStart, textStart, textDelta, blockStop, stopDelta("pause_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"stop_sequence", []string{streamStart, textStart, textDelta, blockStop, stopDelta("stop_sequence"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"unknown stop reason", []string{streamStart, textStart, textDelta, blockStop, stopDelta("fixture_unknown_stop"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"end_turn with tool use", []string{streamStart, toolStart, toolComplete, blockStop, stopDelta("end_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then max_tokens", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("max_tokens"), streamStop}, protocol.ProviderFailureOutputLimit},
+		{"incomplete tool input then tool_use", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("tool_use"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then end_turn", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("end_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then stream ends", []string{streamStart, toolStart, toolPartial, blockStop}, protocol.ProviderFailureTruncated},
+		{"delta before message_start", []string{textDelta}, protocol.ProviderFailureMalformedOutput},
+		{"event is not JSON", []string{streamStart, `{"type":`}, protocol.ProviderFailureMalformedOutput},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := ReadStream(t.Context(), strings.NewReader(wiretest.SSEEventStream(test.events...)), nil, false, protocol.ProviderHooks{})
+			var failure *protocol.ProviderFailure
+			if response != nil || !errors.As(err, &failure) || failure.Kind != test.want {
+				t.Fatalf("response=%+v err=%v; want provider failure kind %s", response, err, test.want)
+			}
+		})
 	}
 }
 
@@ -699,15 +744,12 @@ func TestAnthropicRejectsUnsupportedOutputBlocks(t *testing.T) {
 		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"tool_unknown","name":"private-sentinel"}}`,
 	)
 	response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) || known.Message == "" {
-		t.Fatalf("unsupported output block outcome=%+v err=%v; want a known rejection", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput || failure.Message == "" {
+		t.Fatalf("unsupported output block outcome=%+v err=%v; want malformed output", response, err)
 	}
 	if strings.Contains(err.Error(), "private-sentinel") {
 		t.Fatalf("failure reason %q leaked streamed events", err.Error())
-	}
-	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"server_tool_use"`) {
-		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
 	}
 }
 
@@ -730,10 +772,11 @@ func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
 				`{"type":"message_stop"}`,
 			)
 			response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, true, protocol.ProviderHooks{})
-			var known *protocol.KnownFailureError
-			if response != nil || !errors.As(err, &known) {
-				t.Fatalf("invalid compaction outcome=%+v err=%v; want known rejection", response, err)
+			var failure *protocol.ProviderFailure
+			if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+				t.Fatalf("invalid compaction outcome=%+v err=%v; want malformed output", response, err)
 			}
+			var known *protocol.KnownFailureError
 			record := json.RawMessage(fmt.Sprintf(`{"role":"assistant","content":[%s],"stop_reason":"compaction"}`, block))
 			if replacement, err := plan.Apply([]json.RawMessage{record}, nil, nil, "compaction"); replacement != nil || !errors.As(err, &known) {
 				t.Fatalf("replayed compaction outcome=%+v err=%v; want known rejection", replacement, err)
@@ -811,7 +854,7 @@ func TestAnthropicBufferedErrorFlushesEvidence(t *testing.T) {
 	sink := &providertest.EvidenceRecorder{}
 	input := wiretest.SSEEventStream(`{"type":"ping"}`, `{"type":"ping"}`, `{"type":"error"}`)
 	_, err := ReadStream(t.Context(), strings.NewReader(input), sink, false, protocol.ProviderHooks{})
-	if !errors.As(err, new(*protocol.KnownFailureError)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
+	if !errors.As(err, new(*protocol.ProviderFailure)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
 		t.Fatalf("batches %v, err %v", sink.Batches, err)
 	}
 }
@@ -821,8 +864,8 @@ func TestAnthropicStreamErrorReasonIsBoundedProviderError(t *testing.T) {
 	input := wiretest.SSEEventStream(`{"type":"ping","private":"private-sentinel"}`,
 		`{"type":"error","error":{"type":"overloaded_error","message":"`+long+`"}}`)
 	_, err := ReadStream(t.Context(), strings.NewReader(input), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) || !strings.Contains(err.Error(), "overloaded_error: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
-		t.Fatalf("stream error event failure=%q, want a known failure with a bounded provider error and no stream events", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || !strings.Contains(err.Error(), "overloaded_error: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error event failure=%q, want a provider failure with a bounded provider error and no stream events", err)
 	}
 }

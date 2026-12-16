@@ -38,6 +38,10 @@ const (
 	StopEndTurn    StopReason = "end_turn"
 	StopToolUse    StopReason = "tool_use"
 	StopCompaction StopReason = "compaction"
+	StopMaxTokens  StopReason = "max_tokens"
+	StopRefusal    StopReason = "refusal"
+	// StopModelContextWindowExceeded is generation stopping at the model's context window.
+	StopModelContextWindowExceeded StopReason = "model_context_window_exceeded"
 )
 
 type DeltaType string
