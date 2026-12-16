@@ -96,57 +96,6 @@ theorem Scoped.binary (op : BinOp) (left : Scoped a) (right : Scoped b) :
     exact effect ret _ (fun m v => applyBinary (Machine.call true m) op x v)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl)
 
-/-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
-def check : (a : Expr) → Option (PLift (Scoped a))
-  | .var x => some ⟨by
-    intro w e e' agree k l ret
-    exact Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret⟩
-  | .func f => some ⟨by
-    intro w e e' agree k l ret
-    exact Immediate.eval (.inlineFunc agree) ret⟩
-  | .str s => some ⟨by
-    intro w e e' agree k l ret n
-    cases n with
-    | zero => rfl
-    | succ n => exact ret.value n (.str s)⟩
-  | .num x => some ⟨by
-    intro w e e' agree k l ret n
-    cases n with
-    | zero => rfl
-    | succ n => exact ret.value n (.num x)⟩
-  | .get base key => do
-    let ⟨left⟩ ← check base
-    let ⟨right⟩ ← check key
-    return ⟨left.get right⟩
-  | .binary op a b => do
-    let ⟨left⟩ ← check a
-    let ⟨right⟩ ← check b
-    return ⟨Scoped.binary op left right⟩
-  | _ => none
-
-def supported : Stmt → Bool
-  | .decl _ _ a => (check a).isSome
-  | _ => false
-
-/-- For the statement obligation of an ordered pair of linked units. -/
-theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
-  unfold supported at ok
-  split at ok
-  · rename_i kind x a
-    obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp ok
-    apply initializeDecl (agree.vars x (by simp [Stmt.free])) kind n
-    exact fun ret => proof (agree.mono fun y hy => by simp [Stmt.free, hy]) ret
-  · contradiction
-
--- Exercise composition, including a dynamic key under a binary operand.
-example (x table key offset : Name) :
-    supported (.decl .const x (.binary .add (.get (.var table) (.var key)) (.var offset))) = true := rfl
-
--- A pause can retain both a destination and its surrounding environment.
-example (x promise : Name) :
-    supported (.decl .const x (.prim .awaitValue [.var promise])) = false := rfl
-
 end EsmSplit.Approaches.Operations.MachineScope
 
 end

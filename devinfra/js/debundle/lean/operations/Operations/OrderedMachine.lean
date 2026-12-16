@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.LiteralValue
@@ -207,10 +208,10 @@ private theorem readArraySame {env env' : Env} {x source : Name}
 environment changes, check the small top-level grammar proved below.
 Equal environments permit arbitrary statements (e.g. template providers). -/
 def supported (stmt : Stmt) : Bool :=
-  OrderedCall.supported stmt || match stmt with
+  OrderedCall.supported stmt || (MachineScope.supported stmt || match stmt with
   | .decl .const _ (.arr [.var _]) => true
-  | .decl kind x e => (array? e).isSome || (e.literalValue?.isSome || OrderedGlobalRead.live (.decl kind x e))
-  | _ => false
+  | .decl _ _ e => (array? e).isSome
+  | _ => false)
 
 def compatible : List LinkedUnit → List LinkedUnit → Bool
   | [], [] => true
@@ -223,21 +224,18 @@ private theorem statement {env env' : Env} {stmt : Stmt}
   unfold supported at ok
   rcases Bool.or_eq_true_iff.mp ok with call | ok
   · exact OrderedCall.same agree call n
+  rcases Bool.or_eq_true_iff.mp ok with scopedProof | ok
+  · exact MachineScope.statement agree scopedProof n
   split at ok
   · exact readArraySame (agree.vars _ (by simp [Stmt.free]))
       (agree.vars _ (by simp [Stmt.free, Expr.free, freeExprs])) n
-  · rename_i kind x e _ _
-    rcases Bool.or_eq_true_iff.mp ok with arr | ok
-    · obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp arr
-      rw [arrayDecl hit, arrayDecl hit]
-      cases n - cost with
-      | zero => rfl
-      | succ m =>
-        simp only [arrayRun, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
-    rcases Bool.or_eq_true_iff.mp ok with lit | live
-    · obtain ⟨v, hit⟩ := Option.isSome_iff_exists.mp lit
-      rw [literalTwo hit, literalTwo hit, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
-    · exact OrderedGlobalRead.live_two agree live n
+  · rename_i kind x e _ _ _
+    obtain ⟨⟨cost, o⟩, hit⟩ := Option.isSome_iff_exists.mp ok
+    rw [arrayDecl hit, arrayDecl hit]
+    cases n - cost with
+    | zero => rfl
+    | succ m =>
+      simp only [arrayRun, OrderedGlobalRead.finish (agree.vars x (by simp [Stmt.free]))]
   · contradiction
 
 private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
