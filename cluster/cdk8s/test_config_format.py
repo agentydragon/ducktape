@@ -20,6 +20,7 @@ from pydantic import (
 )
 
 from agentplane.net.peertls import config_pb2
+from cluster.cdk8s import config_format_fixture_pb2
 from cluster.cdk8s.config_format import json_config, yaml_config
 from cluster.rotators.attic_jwt_rotation.config import (
     Config,
@@ -182,6 +183,22 @@ def test_config_preserves_default_destination_discriminators(format: str, nested
 def test_messages_render_set_fields_in_field_number_order(format: str) -> None:
     message = config_pb2.ClientTLS(server_uri="spiffe://agentplane/actions", ca_file="/ca/ca.crt")
     assert list(_render(format, message)) == ["ca_file", "server_uri"]
+
+
+@pytest.mark.parametrize("format", ["yaml", "json"])
+def test_message_maps_render_sorted_by_key_at_any_depth(format: str) -> None:
+    # Python's protobuf iterates maps in a per-process order; 20 keys make an accidental sorted order unlikely.
+    keys = [f"key-{index:02}" for index in reversed(range(20))]
+    inner = config_format_fixture_pb2.Inner(labels=dict.fromkeys(keys, "v"))
+    message = config_format_fixture_pb2.Outer(inners=dict.fromkeys(keys, inner), items=[inner])
+    for key in keys:
+        message.lists[key].extend(["b", "a"])
+    rendered = _render(format, message)
+    assert list(rendered["inners"]) == sorted(keys)
+    assert list(rendered["inners"]["key-00"]["labels"]) == sorted(keys)
+    assert list(rendered["items"][0]["labels"]) == sorted(keys)
+    assert list(rendered["lists"]) == sorted(keys)
+    assert rendered["lists"]["key-00"] == ["b", "a"]
 
 
 @pytest.mark.parametrize("render", [yaml_config, json_config])
