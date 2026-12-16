@@ -151,9 +151,10 @@ type SequenceReadPage struct {
 }
 
 type Store struct {
-	db        *sql.DB
-	options   Options
-	readScope *ReadScope
+	db           *sql.DB
+	options      Options
+	readScope    *ReadScope
+	nativeWriter *nativeBinding
 }
 
 // Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
@@ -222,6 +223,36 @@ type historyRow struct {
 	writer            Writer
 	environmentUID    *string
 	executionIdentity *Identity
+}
+
+type nativeBinding struct {
+	sessionID      uuid.UUID
+	writer         IdentityWriter
+	environmentUID string
+}
+
+// ForNativeStream scopes subsequent journal mutations to the authenticated
+// binding. A stream can outlive the binding it acquired at announcement.
+func (s Store) ForNativeStream(id uuid.UUID, writer IdentityWriter, environment Environment) *Store {
+	s.nativeWriter = &nativeBinding{id, writer, environment.UID}
+	return &s
+}
+
+// Check under the same row lock as the write. Revalidating workload
+// credentials alone does not prove that this Session is still placed here.
+func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow, error) {
+	row, err := lockRow(ctx, tx, sessionID)
+	if err != nil || s.nativeWriter == nil {
+		return row, err
+	}
+	binding := s.nativeWriter
+	if sessionID != binding.sessionID || row.writer != binding.writer {
+		return nil, ErrWriterMismatch
+	}
+	if row.environmentUID == nil || *row.environmentUID != binding.environmentUID {
+		return nil, ErrEnvironmentMismatch
+	}
+	return row, nil
 }
 
 // lockRow reads and locks the Session's history row.
@@ -485,7 +516,7 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 		measured = &appendMeasurements{}
 	}
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.append", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -673,7 +704,7 @@ func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalenc
 func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnationUID string, announcedCursor uint64) (Checkpoint, error) {
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.reopen_sealed", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -710,7 +741,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 // RecordFeedState records only a covered writer snapshot; delayed copiers cannot rewind it or drop a seal.
 func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *historypb.SessionFeedState) error {
 	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.record_feed_state", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
