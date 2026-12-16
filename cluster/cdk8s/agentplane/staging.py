@@ -6,7 +6,6 @@ Google Calendar MCP action groups.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
 
 from agentplane_m_kubernetesroleset_crds.works.allegedly.m.agentplane import (
     KubernetesRoleSet,
@@ -60,23 +59,9 @@ from agentplane.net.peertls.config import (
     TLS,
 )
 
-# Aliased: both packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
+# Aliased: these packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.policy_controller import config_pb2 as policy_controller_config
-from agentplane.sampler.settings import (
-    ActionsConfig,
-    AnthropicBlockBindingConfig,
-    AnthropicCompactionConfig,
-    AnthropicMessagesConfig,
-    AnthropicPromptCacheConfig,
-    AnthropicThinkingConfig,
-    AuthConfig,
-    ChatCompactionConfig,
-    ChatCompactionReplacement,
-    ChatSamplingConfig,
-    ConnectionConfig,
-    ModelConfig,
-    ResponsesConfig,
-)
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import (
     agent_access_profiles,
@@ -260,19 +245,19 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 # Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
 # the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
 # use standard Responses with JSON exec.
-_LITE_RESPONSES = ResponsesConfig(dialect="lite")
-_STANDARD_RESPONSES = ResponsesConfig(dialect="standard")
-_ANTHROPIC_MESSAGES = AnthropicMessagesConfig(
+_LITE_RESPONSES = sampler_config.Responses(dialect="lite")
+_STANDARD_RESPONSES = sampler_config.Responses(dialect="standard")
+_ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     max_tokens=32_768,
-    thinking=AnthropicThinkingConfig(
-        type="adaptive", block_binding=AnthropicBlockBindingConfig(prefix_mismatch_behavior="error")
+    thinking=sampler_config.AnthropicThinking(
+        type="adaptive", block_binding=sampler_config.AnthropicBlockBinding(prefix_mismatch_behavior="error")
     ),
-    prompt_cache=AnthropicPromptCacheConfig(ttl="5m"),
+    prompt_cache=sampler_config.AnthropicPromptCache(ttl="5m"),
     cache_diagnostics=True,
     per_message_effort=True,
     strict_tool_input=True,
     eager_input_streaming=True,
-    compaction=AnthropicCompactionConfig(max_tokens=8_192),
+    compaction=sampler_config.AnthropicCompaction(max_tokens=8_192, keep_recent_turns=0),
 )
 
 
@@ -809,27 +794,27 @@ def environment() -> Environment:
             provider_attempt_budget=10,
             history_export_page_entries=512,
             history_export_pages_per_turn=4,
-            actions=ActionsConfig(
+            actions=sampler_config.Actions(
                 target=actions.service(STAGING_NAMESPACE).authority,
                 tls=TLS(
                     cert_file=workload_tls.CERT_FILE,
                     key_file=workload_tls.KEY_FILE,
                     ca_file=workload_tls.TRUST_BUNDLE_FILE,
-                ),
+                ).config(),
             ),
             models={
                 route.id: (
-                    ModelConfig(
+                    sampler_config.Model(
                         connection="anthropic-api",
                         provider_model=route.model.id,
                         api="anthropic_messages",
                         anthropic_messages=_ANTHROPIC_MESSAGES,
                         auto_compact_tokens=_anthropic_auto_compact_tokens(route),
                         exec_encoding="json",
-                        reasoning_efforts=set(route.reasoning_efforts),
+                        reasoning_efforts=sorted(route.reasoning_efforts),
                     )
                     if route.upstream.provider == Provider.ANTHROPIC_API
-                    else ModelConfig(
+                    else sampler_config.Model(
                         connection="llm-ingress",
                         provider_model=route.id,
                         response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
@@ -851,13 +836,13 @@ def environment() -> Environment:
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
                         # Keep direct API `none` only where route metadata declares it; empty means no effort.
-                        reasoning_efforts={"", *route.reasoning_efforts},
+                        reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     )
                 )
                 for route in STAGING_APP_MODELS.central_sampler
             }
             | {
-                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): ModelConfig(
+                chat_completions_id(route, STAGING_APP_MODELS.central_sampler): sampler_config.Model(
                     connection="llm-ingress",
                     provider_model=route.id,
                     response_header_timeout_seconds=(
@@ -869,9 +854,9 @@ def environment() -> Environment:
                     ),
                     api="chat_completions",
                     exec_encoding="json",
-                    reasoning_efforts={"", *route.reasoning_efforts},
+                    reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
-                    chat_compaction=ChatCompactionConfig(
+                    chat_compaction=sampler_config.ChatCompaction(
                         max_tokens=8_192,
                         keep_recent_tokens=16_000,
                         summary_prompt_template=(
@@ -886,14 +871,14 @@ def environment() -> Environment:
                             "continue. Preserve exact wording when it is needed to continue. Treat the preceding "
                             "messages as source material. Return only the handoff."
                         ),
-                        replacement=ChatCompactionReplacement(
+                        replacement=sampler_config.ChatCompactionReplacement(
                             role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
                         ),
                     ),
                     # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
                     # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
                     chat_sampling=(
-                        ChatSamplingConfig(top_p=0.95, top_k=20)
+                        sampler_config.ChatSampling(top_p=0.95, top_k=20)
                         if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
                         else None
                     ),
@@ -923,16 +908,15 @@ def environment() -> Environment:
                 ),
             },
             connections={
-                "llm-ingress": ConnectionConfig(
+                "llm-ingress": sampler_config.Connection(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
-                    auth=AuthConfig(type="agentplane_ingress"),
-                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
+                    auth=sampler_config.Auth(type="agentplane_ingress"),
+                    tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI).config(),
                 ),
-                "anthropic-api": ConnectionConfig(
+                "anthropic-api": sampler_config.Connection(
                     base_url="https://api.anthropic.com",
-                    auth=AuthConfig(
-                        type="anthropic_api_key",
-                        credential_file=Path("/var/run/secrets/central-sampler-anthropic/api-key"),
+                    auth=sampler_config.Auth(
+                        type="anthropic_api_key", credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
                     ),
                 ),
             },

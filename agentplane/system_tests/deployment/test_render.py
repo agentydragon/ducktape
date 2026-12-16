@@ -31,8 +31,8 @@ from agentplane.net.peertls.config import (
     SESSION_DISPATCHER_URI,
 )
 
-# Each service module exports `Settings`; aliases keep their separate config contracts explicit.
-from agentplane.sampler.settings import Settings as CentralSamplerSettings
+# Aliased: the MCP edge schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, rendered_fixture
 from agentplane.system_tests.deployment.rendered_fixture import LocalModel, McpInputs, RuntimeInputs
@@ -54,7 +54,6 @@ from cluster.cdk8s.agentplane import (
     workload_tls,
 )
 from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource, mounted_config_file
-from util.settings_contract import env_name
 
 _TEST_LOCAL_MODEL = LocalModel(url="http://scripted-model.k3s-fixture.invalid:4000")
 
@@ -832,20 +831,19 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert set(service_ports) == {"grpc-tls"}
     assert service_ports["grpc-tls"]["targetPort"] == container_ports["grpc-tls"]
     assert container["startupProbe"]["grpc"]["port"] == container_ports["health"]
-    database_env = next(
-        entry for entry in container["env"] if entry["name"] == env_name(CentralSamplerSettings, "database_url")
-    )
+    database_env = next(entry for entry in container["env"] if entry["name"] == central_sampler.DATABASE_URL_ENV)
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
-    settings = CentralSamplerSettings.model_validate_json(mounted_settings.central_sampler_json(docs))
+    settings = json_format.Parse(mounted_settings.central_sampler_json(docs), sampler_config.Settings())
+    assert settings.HasField("keep_http_bodies_after_export")
     assert settings.keep_http_bodies_after_export is False
     assert settings.http_body_gc_batch_size == 64
     assert settings.http_body_gc_interval_s == 60
     assert not settings.omit_http_body_capture
-    assert settings.executor_reconnect_timeout_seconds is None
+    assert not settings.HasField("executor_reconnect_timeout_seconds")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
-    assert settings.actions is not None
+    assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority
-    assert settings.actions.tls is not None
+    assert settings.actions.HasField("tls")
     assert settings.actions.tls.cert_file == "/run/agentplane/workload-tls/tls.crt"
     assert settings.actions.tls.key_file == "/run/agentplane/workload-tls/tls.key"
     assert settings.actions.tls.ca_file == "/run/agentplane/workload-trust/ca-certificates.crt"
@@ -854,9 +852,9 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     ingress_connection = settings.connections["llm-ingress"]
     assert ingress_connection.base_url == (f"https://{llm_ingress.service(NAMESPACE).authority}")
     assert ingress_connection.auth.type == "agentplane_ingress"
-    assert ingress_connection.auth.credential_file is None
-    assert ingress_connection.auth.credential is None
-    assert ingress_connection.tls is not None
+    assert not ingress_connection.auth.HasField("credential_file")
+    assert not ingress_connection.auth.HasField("credential")
+    assert ingress_connection.HasField("tls")
     assert str(ingress_connection.tls.ca_file) == "/run/agentplane/workload-trust/ca-certificates.crt"
     assert ingress_connection.tls.server_uri == LLM_INGRESS_URI
     assert ingress_connection.tls.client_uri == CENTRAL_SAMPLER_URI

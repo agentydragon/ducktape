@@ -32,8 +32,10 @@ from agentplane.native.codex.testing.responses_sse import CustomToolCall, Functi
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, TLS
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.proto import event_pb2
-from agentplane.sampler.settings import ActionsConfig, Settings
-from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
+
+# Aliased: the Action Service's schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed, with_fields
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
@@ -56,7 +58,7 @@ _AUDIENCE = "test-actions-operator"
 
 @dataclass(frozen=True)
 class ActionFixture:
-    config: ActionsConfig
+    config: sampler_config.Actions
     reader: actions_rpc.ActionServiceStub
     operator: operator_rpc.OperatorActionServiceStub
     bearer: str
@@ -192,8 +194,9 @@ async def action_fixture(
                 await asyncio.sleep(0.05)
 
         yield ActionFixture(
-            ActionsConfig(
-                target=target, tls=TLS(ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key))
+            sampler_config.Actions(
+                target=target,
+                tls=TLS(ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key)).config(),
             ),
             reader,
             operator_rpc.OperatorActionServiceStub(channel),
@@ -213,13 +216,13 @@ def output_for(body: dict, call_id: str) -> list[str]:
 
 
 async def test_pending_action_does_not_block_another_cell(
-    endpoint: Endpoint, config: Settings, action_fixture: ActionFixture, tmp_path: Path
+    endpoint: Endpoint, config: sampler_config.Settings, action_fixture: ActionFixture, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     request.execution_identity.uid = action_fixture.identity_uid
     marker = f"echo-{uuid4()}"
     command_id = str(uuid4())
-    async with service(config.model_copy(update={"actions": action_fixture.config})) as sampler:
+    async with service(with_fields(config, actions=action_fixture.config)) as sampler:
         await sampler.harness_host.CreateSession(request, timeout=10)
         await submit_input(sampler, request.session_id, command_id, "Run the echo Action.")
         async with await endpoint.next() as exchange:

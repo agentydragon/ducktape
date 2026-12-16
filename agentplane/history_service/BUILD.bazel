@@ -73,6 +73,10 @@ py_test(
 proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
+    visibility = [
+        "//agentplane/history_service:__subpackages__",
+        "//agentplane/sampler:__pkg__",
+    ],
     deps = [
         "//agentplane/identity/auth:delegation_proto",
         "//agentplane/identity/auth:listener_proto",
@@ -85,7 +89,10 @@ go_proto_library(
     name = "config_go_proto",
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/historyconfig",
     proto = ":config_proto",
-    visibility = ["//agentplane/history_service:__subpackages__"],
+    visibility = [
+        "//agentplane/history_service:__subpackages__",
+        "//agentplane/sampler:__pkg__",
+    ],
     deps = [
         "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",

@@ -7,7 +7,7 @@ from agentplane.egress.settings import CONFIG_FILE_ENV as EGRESS_CONFIG_FILE_ENV
 
 # Aliased: every service names its settings file variable `CONFIG_FILE_ENV`.
 from agentplane.policy_controller.settings import CONFIG_FILE_ENV as POLICY_CONTROLLER_CONFIG_FILE_ENV
-from agentplane.sampler.settings import Settings as SamplerSettings
+from cluster.cdk8s.agentplane import central_sampler
 
 # Aliased: each module names its constant CONFIG_FILE_ENV, and this module's `actions()`, `app()`, `llm_ingress()`,
 # `mcp_edge()` and `notifications()` readers take the modules' names.
@@ -33,7 +33,7 @@ def app(docs: Sequence[Document]) -> Document:
 
 
 def central_sampler_json(docs: Sequence[Document]) -> str:
-    return mounted_config_text(docs, "central-sampler", "central-sampler", SamplerSettings.config_file_env)
+    return mounted_config_text(docs, "central-sampler", "central-sampler", central_sampler.CONFIG_FILE_ENV)
 
 
 def egress(docs: Sequence[Document]) -> Document:

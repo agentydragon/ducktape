@@ -7,20 +7,11 @@ from typing import Any
 
 import pytest
 import pytest_bazel
-from pydantic import SecretStr
 
 from agentplane.native.testing.model_endpoint import SseEvent
 from agentplane.proto import event_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.settings import (
-    AnthropicCompactionConfig,
-    AnthropicMessagesConfig,
-    AnthropicThinkingConfig,
-    AuthConfig,
-    ConnectionConfig,
-    ModelConfig,
-    Settings,
-)
 from agentplane.sampler.testing import (
     SESSION_ID,
     Endpoint,
@@ -30,6 +21,7 @@ from agentplane.sampler.testing import (
     submit_input,
     turn_completed,
     wait_for_command,
+    with_fields,
 )
 from agentplane.sampler.testing_store import IntentSnapshot, Store, expire_retry_window
 
@@ -46,24 +38,28 @@ def anthropic_event(kind: str, **fields: Any) -> SseEvent:
     return SseEvent(kind, f"data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode())
 
 
-def native_config(base: Any) -> Any:
-    base.connections["anthropic"] = ConnectionConfig(
-        base_url=base.connections["provider"].base_url,
-        auth=AuthConfig(type="anthropic_api_key", credential=SecretStr("fixture-anthropic-key")),
+def native_config(base: config_pb2.Settings) -> config_pb2.Settings:
+    base.connections["anthropic"].CopyFrom(
+        config_pb2.Connection(
+            base_url=base.connections["provider"].base_url,
+            auth=config_pb2.Auth(type="anthropic_api_key", credential="fixture-anthropic-key"),
+        )
     )
-    base.models[ROUTE] = ModelConfig(
-        connection="anthropic",
-        provider_model="claude-fixture",
-        reasoning_efforts={"low", "high"},
-        api="anthropic_messages",
-        exec_encoding="json",
-        anthropic_messages=AnthropicMessagesConfig(
-            max_tokens=256,
-            thinking=AnthropicThinkingConfig(type="adaptive"),
-            strict_tool_input=True,
-            eager_input_streaming=True,
-            compaction=AnthropicCompactionConfig(max_tokens=128),
-        ),
+    base.models[ROUTE].CopyFrom(
+        config_pb2.Model(
+            connection="anthropic",
+            provider_model="claude-fixture",
+            reasoning_efforts=["high", "low"],
+            api="anthropic_messages",
+            exec_encoding="json",
+            anthropic_messages=config_pb2.AnthropicMessages(
+                max_tokens=256,
+                thinking=config_pb2.AnthropicThinking(type="adaptive"),
+                strict_tool_input=True,
+                eager_input_streaming=True,
+                compaction=config_pb2.AnthropicCompaction(max_tokens=128),
+            ),
+        )
     )
     return base
 
@@ -109,11 +105,11 @@ def assert_reconstructed_request(intent: IntentSnapshot, expected: dict[str, Any
 
 @pytest.mark.parametrize("compact", [False, True])
 async def test_anthropic_group_switch_replays_signed_window(
-    endpoint: Endpoint, config: Settings, store: Store, tmp_path: Path, compact: bool
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
 ) -> None:
     native_config(config)
-    config.models["replacement"] = config.models[ROUTE].model_copy(update={"provider_model": "claude-next"})
-    config.context_compatibility_groups = {"fixture": [ROUTE, "replacement"]}
+    config.models["replacement"].CopyFrom(with_fields(config.models[ROUTE], provider_model="claude-next"))
+    config.context_compatibility_groups["fixture"].extend([ROUTE, "replacement"])
     thinking = {"type": "thinking", "thinking": "Fixture reasoning", "signature": "signed-thinking"}
     text_block = {"type": "text", "text": "Saved."}
     expected = [thinking, text_block]
@@ -164,7 +160,7 @@ async def test_anthropic_group_switch_replays_signed_window(
 
 @pytest.mark.parametrize("operation", ["partial_exec", "failed_compaction"])
 async def test_anthropic_truncated_stream_retries_without_committing_partial_data(
-    endpoint: Endpoint, config: Settings, store: Store, operation: str, tmp_path: Path
+    endpoint: Endpoint, config: config_pb2.Settings, store: Store, operation: str, tmp_path: Path
 ) -> None:
     config = native_config(config)
     async with service(config) as stub:
