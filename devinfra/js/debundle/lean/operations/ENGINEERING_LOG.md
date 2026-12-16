@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: carry the startup contract into reached reads
+
+The [six minified splits](https://app.buildbuddy.io/invocation/c8d413cf-c2aa-4d79-86e4-af7dbc532786)
+passed with the shared fallback disabled on the reached-state change.
+[Smaller examples](https://app.buildbuddy.io/invocation/1af9636e-c2ca-4106-8e1b-f3d96d6d90ae)
+still needed it. Startup discarded the host evidence before calling
+`MachineExchange.checkSchedule?`. A read of `Object.defineProperty`
+could therefore fail to cross an independent declaration, even under
+the ECMAScript contract.
+
+`beforeTransfer` now passes the admitted world through to the scheduled
+exchange. [The focused test](https://app.buildbuddy.io/invocation/329733fc-08c1-4e91-909e-a00f66c71a1c)
+fails if startup takes the fallback. It also checks that the read cannot
+cross without evidence or with insufficient fuel. Keep the library
+workflows as end-to-end checks: they cannot identify which proof a
+particular initializer needs.
+
 ## 2026-12-16: removing exchange replay
 
 The [baseline](https://app.buildbuddy.io/invocation/8df9f0ac-760a-4793-b9ef-502916874b60)
