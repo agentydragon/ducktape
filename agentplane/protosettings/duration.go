@@ -7,16 +7,30 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-// Duration resolves a setting moving from a bare number of units to google.protobuf.Duration: current when set, else
-// legacy whole units (a float64 keeps its fraction, rounded to the nanosecond). Zero when neither is set, so the caller
-// keeps its default.
-// CLEANUP(added 2026-12-16): remove with the last legacy number field (duration contract PRs).
-func Duration[N int32 | int64 | float64](current *durationpb.Duration, legacy N, unit time.Duration) time.Duration {
-	if current != nil {
-		return current.AsDuration()
+// CLEANUP(added 2026-12-16): remove Duration and OptionalDuration once no settings schema keeps a bare-number duration
+//   field beside its google.protobuf.Duration replacement (the contract PRs drop them).
+
+// Duration resolves a setting moving from a bare number of units to google.protobuf.Duration: value when set, else
+// legacy units (a float64 keeps its fraction, rounded to the nanosecond). Pass the legacy getter, so an unset legacy
+// field yields its schema default.
+func Duration[N int32 | int64 | float64](value *durationpb.Duration, legacy N, unit time.Duration) time.Duration {
+	if value != nil {
+		return value.AsDuration()
 	}
 	if fractional, ok := any(legacy).(float64); ok {
 		return time.Duration(math.Round(fractional * float64(unit)))
 	}
 	return time.Duration(legacy) * unit
+}
+
+// OptionalDuration is Duration for a setting without a schema default; ok is false when neither field is set.
+func OptionalDuration[N int32 | int64 | float64](value *durationpb.Duration, legacy *N, unit time.Duration) (time.Duration, bool) {
+	if value == nil && legacy == nil {
+		return 0, false
+	}
+	var units N
+	if legacy != nil {
+		units = *legacy
+	}
+	return Duration(value, units, unit), true
 }
