@@ -26,10 +26,9 @@ private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink 
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
 
-/-- Both moves preserve the schedule. Only the literal initializer can
-transfer directly across the scope change. The fallback cannot suspend. -/
-private def check (literal : Bool) : IO Unit := do
-  let seed := if literal then "40" else "39 + 1"
+/-- Both initializers transfer directly across the scope change. The
+shared fragment alone cannot justify a suspended continuation. -/
+private def check (seed : String) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("const seed = " ++ seed ++ "; export var live; " ++
      "async function start() { const delta = await Promise.resolve(2); live = seed + delta; return live; } " ++
@@ -69,17 +68,10 @@ private def check (literal : Bool) : IO Unit := do
           | none => throw (IO.userError "missing live binding")
           | some live =>
             observe source live
-            let checkpoint := checkBeforeJobs holds allowed source target 248
-            unless literal do
-              observe target live
-              if (transferUnits next.promises source target 248).isSome then
-                throw (IO.userError "unexpected direct transfer for binary initializer")
-              let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
-                | throw (IO.userError "the shared machine did not stop at suspension")
-              let .error "source leaves the shared machine fragment" := checkpoint
-                | throw (IO.userError "accepted suspension via shared fallback")
-              return
-            let ⟨same⟩ ← IO.ofExcept checkpoint
+            observe target live
+            let .fuel := Machine.runUnits .shared 256 (unitsOf source.linked) source.ready
+              | throw (IO.userError "the shared machine did not stop at suspension")
+            let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs holds allowed source target 248)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>
@@ -105,5 +97,5 @@ private def check (literal : Bool) : IO Unit := do
                 IO.ofExcept verdict
 
 public def main : IO Unit := do
-  check true
-  check false
+  check "40"
+  check "39 + 1"
