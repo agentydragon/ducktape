@@ -12,24 +12,15 @@ public import EsmSplit.CoreJS.ProgramLink
 /-!
 # CoreJS: the frame-stack machine
 
-The evaluator of `Eval.lean` as a machine. A configuration is a control (what to evaluate next, a result, or a
-throw) and a stack of frames, one for each evaluation context that waits for a result. `step` takes one step;
-`run n` takes at most `n` steps.
+A configuration pairs a control (what to evaluate next, a result or a throw) with a stack of frames.
+Each frame holds an evaluation context waiting for a result. `run n` takes at most `n` steps.
 
-The stack holds one function activation. A call of another function runs that function's body on a machine of its
-own (`call`), with the remaining bound. So do the code paths that call back into JavaScript from the runtime
-(getters, proxy traps, iterator methods, `valueOf`). `await` and `yield` suspend only up to the boundary of their own
-function, so one activation's stack is all that a suspended activation has to keep.
-
-Each rule does what the matching rule of `Eval.lean` does, in the same order, using the same runtime operations.
-The bound differs: `Eval.lean` bounds the depth of the evaluation, the machine the number of steps.
-
-A machine that `suspends` also pauses an async function's activation at any `await` (`Config.pause?`). Its frames
-become the awaited promise's handlers (`Code.awaitContinuation`), which a job resumes, and `runProgram` runs the
-queued jobs once the program's statements have run. The synchronous evaluator
-leaves jobs queued. Its remaining comparison with the non-suspending mode
-in `MachineSound.lean` supports the shared-fragment startup check. Use
-`SuspendingEquivalence.lean` to compare production runs and their pending jobs.
+Each stack belongs to one function activation. Calls, including calls from getters, proxy traps, iterator
+methods and conversions, run on their own stacks with the remaining bound. In the startup runner,
+[Await](https://tc39.es/ecma262/#sec-await) saves the activation's frames in promise reaction handlers
+(`Code.awaitContinuation`). A job resumes the saved activation with the fulfillment value or rejection
+reason. After normal module evaluation, `runProgram true` drains the modeled FIFO of runnable jobs.
+The bound counts machine steps, independently of the recursive evaluator's depth bound.
 -/
 
 namespace CoreJS.Machine
@@ -626,22 +617,13 @@ def Config.pause? : Config → Option (M W Val × List Frame)
     some (readVar env x, frames ++ k)
   | _ => none
 
-/-- The shared fragment returns fuel before the two execution modes could
-diverge. A completed run therefore witnesses both semantics. -/
-inductive Mode where
-  | execute (suspends : Bool)
-  | shared
-
-instance : Coe Bool Mode := ⟨Mode.execute⟩
-
 /-- Where the machine stops: when it finished, and on a machine that `suspends`, also where it pauses. -/
-def Config.stop? (suspends : Mode) (c : Config) : Option (M W Ret) :=
+def Config.stop? (suspends : Bool) (c : Config) : Option (M W Ret) :=
   match c.finished? with
   | some r => some r
   | none =>
     match suspends, c.pause? with
-    | .shared, some _ => some outOfFuel
-    | .execute true, some (read, k) => some ((fun v => Ret.paused v k) <$> read)
+    | true, some (read, k) => some ((fun v => Ret.paused v k) <$> read)
     | _, _ => none
 
 @[simp] theorem Config.stop?_false (c : Config) : c.stop? (W := W) false = c.finished? := by
@@ -691,35 +673,13 @@ def suspendingLocalCall (call : Call W) (run : Config → M W Ret) (f : Func) (c
     ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
       args
 
-/-- The two machines can enter the same async body when the prefix evaluator
-doesn't split it. Require an actual completion: a nested await is stopped by
-the shared runner, never converted into an ordinary function return. -/
-def sharedLocalCall (call : Call W) (run : Config → M W Ret) (f : Func) (closed : Env) (this : Val) (args : List Val) :
-    M W Val :=
-  if f.kind.isAsync then
-    match splitAwait f.body with
-    | some _ => outOfFuel
-    | none => AsyncPrefix.invokeBody call promiseProto fun _ => do
-      let env ← enterFunction f closed this args
-      let .flow flow ← run (.stmts env f.body, []) | outOfFuel
-      pure (some (← flow.functionResult))
-  else
-    ordinaryCallBody (m := M W) (fun run => run) (fun env ss => run (.stmts env ss, []) >>= Ret.flow?) f closed this
-      args
-
-/-- `dispatchCall` on the machine, given its run and conversation at the smaller bound. On a machine that `suspends`,
-an async body can pause, and an await handler resumes its paused activation. -/
-def dispatch (suspends : Mode) (call : Call W) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
+def dispatch (suspends : Bool) (call : Call W) (run : Config → M W Ret) (converse : Nat → List (Option Addr) → Told → M W Val)
     (callee this : Val) (args : List Val) : M W Val :=
   match suspends with
-  | .execute false =>
+  | false =>
     dispatchCall (fun run => run) (runLocalCall call fun env ss => run (.stmts env ss, []) >>= Ret.flow?) converse callee
       this args
-  | .shared => do
-    match ← continuation? callee with
-    | some _ => outOfFuel
-    | none => dispatchCall (fun run => run) (sharedLocalCall call run) converse callee this args
-  | .execute true => do
+  | true => do
     match ← continuation? callee with
     | some (k, promise, rejected) =>
       let value := args.headD .undef
@@ -728,7 +688,7 @@ def dispatch (suspends : Mode) (call : Call W) (run : Config → M W Ret) (conve
 
 mutual
 /-- `callFn` on the machine. -/
-def call (suspends : Mode) : Nat → Val → Val → List Val → M W Val
+def call (suspends : Bool) : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, .host IntrinsicName.reflectSet, _, args =>
     reflectedSetWith (fun run => run) (call suspends n) args
@@ -748,7 +708,7 @@ def call (suspends : Mode) : Nat → Val → Val → List Val → M W Val
         (dispatch suspends (call suspends n) (run suspends n) (converse suspends n) (.host name) this args)
   | n + 1, callee, this, args => dispatch suspends (call suspends n) (run suspends n) (converse suspends n) callee this args
 /-- `constructTarget` on the machine. -/
-def construct (suspends : Mode) : Nat → Val → Val → List Val → M W Val
+def construct (suspends : Bool) : Nat → Val → Val → List Val → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, newTarget, callee, args =>
     dispatchConstruct (call suspends n) (construct suspends n) (converse suspends n)
@@ -756,14 +716,14 @@ def construct (suspends : Mode) : Nat → Val → Val → List Val → M W Val
       (fun env es => run suspends n (.args env es, []) >>= Ret.vals?)
       (fun env a fs => run suspends n (.fields env a fs, []) >>= Ret.unit?) newTarget callee args
 /-- `converse` on the machine. -/
-def converse (suspends : Mode) : Nat → Nat → List (Option Addr) → Told → M W Val
+def converse (suspends : Bool) : Nat → Nat → List (Option Addr) → Told → M W Val
   | 0, _, _, _ => outOfFuel
   | n + 1, code, cells, told =>
     conversationStep (fun run => run) attempt
       (perform (call suspends n) (fun callee args => construct suspends n callee callee args) code cells)
       (converse suspends n code cells) told
 /-- Run the machine from `c` for at most `n` steps. -/
-def run (suspends : Mode) : Nat → Config → M W Ret
+def run (suspends : Bool) : Nat → Config → M W Ret
   | 0, _ => outOfFuel
   | n + 1, c =>
     match c.stop? suspends with
@@ -776,11 +736,11 @@ def run (suspends : Mode) : Nat → Config → M W Ret
 end
 
 /-- A statement on a machine of its own. -/
-def execStmt (suspends : Mode) (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=
+def execStmt (suspends : Bool) (fuel : Nat) (env : Env) (s : Stmt) : M W Flow :=
   run suspends fuel (.stmt env s, []) >>= Ret.flow?
 
 /-- `runUnits` on the machine. -/
-def runUnits (suspends : Mode) (fuel : Nat) : List LinkedUnit → M W Unit
+def runUnits (suspends : Bool) (fuel : Nat) : List LinkedUnit → M W Unit
   | [] => pure ()
   | (id, s, env) :: rest => do
     let _ ← inRegion id (execStmt suspends fuel env s)

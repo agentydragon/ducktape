@@ -27,13 +27,15 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   `new Array((Array = function () {}, 1))` uses the old constructor.
   A later lookup sees its replacement. Preserve the identity of the
   callee obtained before evaluating the arguments.
-- **B3. Aliased capture (investigate).** `Schedule.capturesDefiner`
+- **B3. Aliased capture (regression guard).** `Schedule.capturesDefiner`
   recognizes direct capture of `Object.defineProperty`.
   `OrderedGlobalRead.propertyDeclaration` also handles aliases. Check
-  whether the other barriers protect `const O = Object; replace(); const f = O.defineProperty`
+  before extending alias projection that the barriers still protect `const O = Object; replace(); const f = O.defineProperty`
   when `replace` changes that property. Track receiver identity and key
   through aliases and invalidate the read across a possible intervening
-  write. Require the replacement or a refusal.
+  write. Require the replacement or a refusal. The current intrinsic
+  matcher needs a direct global read, and prefix projection forgets
+  facts across unknown calls. Source review found no unsafe admission.
 - **B4. Scope creation.** `Runtime/FunctionOps.enterBlock` and
   `ProgramLink.Stmt.bindings` build uninitialized lexical bindings.
   Share this step and closure allocation after capture
@@ -158,9 +160,9 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   `function g(y){x=2;return y}` in a scope with mutable `x`. Only
   the second writes the outer cell. Require evidence for rest,
   `arguments` and `new.target` where relevant.
-- **C3. Constructor evidence.** `MachineProjection.Contract.constructorRead`
-  and `MachineConstruction.reduce?` currently specialize the callee
-  to RegExp. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
+- **C3. Constructor evidence.** `MachineConstruction.evaluateNew`
+  serves both direct and factory paths. `MachineConstruction.reduce?`
+  still recognizes RegExp specifically. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
   In `Runtime.constructHost`, same-target Array has a model;
   String construction delegates to the host. Proving `String("x")`
   returns a primitive does not justify exchanging `new String("x")`.

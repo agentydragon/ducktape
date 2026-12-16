@@ -5,6 +5,22 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: startup uses machine schedules exclusively
+
+[Startup transfer](https://github.com/agentydragon/ducktape/pull/25349)
+requires ordered or exchanged evidence before the job drain. Neither
+readback nor deployment can recover a missing rule by running both
+schedules through a shared fragment. `checkMachineTransfer` applies
+`MachineCheckpoint.transfer` to the pre-drain equality. A strict
+publication still needs a normal reference run and an all-outcomes
+layout proof. The latter still depends on the recursive evaluator.
+
+[38 focused checks](https://app.buildbuddy.io/invocation/6ae13a42-31aa-4fb5-90fe-17120fdf9ff1)
+passed. [Six library workflows](https://app.buildbuddy.io/invocation/ca228c7c-8440-4a5a-81ba-533e36664518)
+and [Zod](https://app.buildbuddy.io/invocation/775af047-7f16-48aa-877e-bc7b137a66ce)
+passed on the pushed commit `0525e32781`. These runs check existing
+specs. They do not measure how much of a bundle remains in a catchall.
+
 ## 2026-12-16: carry the startup contract into reached reads
 
 The [six minified splits](https://app.buildbuddy.io/invocation/c8d413cf-c2aa-4d79-86e4-af7dbc532786)
