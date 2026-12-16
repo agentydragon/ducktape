@@ -24,7 +24,11 @@ from cluster.cdk8s.testing.manifests import find_resource
 def test_gitlab_git_writers_have_distinct_project_tokens() -> None:
     app = staging.ENV.app
     assert app is not None
-    for policy, owners in (("finance-agent-agentplane", {"finance-agent"}), ("finance-agent-haku", {"haku"})):
+    for policy, owners in (
+        ("finance-agent-agentplane", {"finance-agent"}),
+        ("finance-agent-haku", {"haku"}),
+        ("health-insurance-finance-agent", {"finance-agent"}),
+    ):
         assert {preset.name for preset in app.config.sandbox_preset_list if policy in preset.policy_sets} == owners
 
 

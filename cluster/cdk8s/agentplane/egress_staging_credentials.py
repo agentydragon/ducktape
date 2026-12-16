@@ -84,6 +84,7 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
+HEALTH_INSURANCE_READ_POLICY = "health-insurance-finance-agent"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
@@ -154,6 +155,15 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
         credentials_namespace=credentials_namespace,
         project="agentydragon/finance-agent",
         credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
+    )
+    _gitlab_git(
+        construct,
+        reader=reader,
+        namespace=namespace,
+        credentials_namespace=credentials_namespace,
+        project="agentydragon/health-insurance",
+        credentials=(HEALTH_INSURANCE_READ_POLICY,),
+        read_only=True,
     )
     _google_readonly(construct, namespace=namespace)
     _postscanmail_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -493,6 +503,7 @@ def _gitlab_git(
     credentials_namespace: str,
     project: str,
     credentials: Sequence[str],
+    read_only: bool = False,
 ) -> None:
     """One GitLab project token per credential, copied from its same-named Secret in `gitlab`
     and presented only on that project's Git discovery, fetch and push endpoints."""
@@ -513,8 +524,8 @@ def _gitlab_git(
             namespace=namespace,
             credential=credential,
             description=(
-                f"GitLab project token {credential} for fetching and pushing {project}, "
-                "including direct pushes to main. Use HTTP Basic with username oauth2."
+                f"GitLab project token {credential} for {'reading' if read_only else 'fetching and pushing'} "
+                f"{project}. Use HTTP Basic with username oauth2."
             ),
             source=source,
             targets=[_BASIC_PASSWORD],
@@ -523,13 +534,16 @@ def _gitlab_git(
                     credential,
                     "gitlab.allegedly.works",
                     method=PolicySetSpecForProviderRulesMethods.GET,
-                    paths=[f"{repo}/info/refs"],
+                    paths=[f"{repo}/info/refs", *([f"{repo}/gitlab-lfs/objects/**"] if read_only else [])],
                 ),
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
                     method=PolicySetSpecForProviderRulesMethods.POST,
-                    paths=[f"{repo}/git-upload-pack", f"{repo}/git-receive-pack"],
+                    paths=[
+                        f"{repo}/git-upload-pack",
+                        *([f"{repo}/info/lfs/objects/batch"] if read_only else [f"{repo}/git-receive-pack"]),
+                    ],
                 ),
             ],
         )

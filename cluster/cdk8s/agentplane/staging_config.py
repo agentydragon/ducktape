@@ -47,6 +47,7 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     AIQUOTA_READ_POLICY,
     FINANCE_AGENT_POLICY,
     GAFFER_CONTRIBUTE_POLICY,
+    HEALTH_INSURANCE_READ_POLICY,
     PLAID_POSTGRES_READ_POLICY,
     POSTSCANMAIL_READ_POLICY,
 )
@@ -224,6 +225,7 @@ def config(
                 PACKAGES_POLICY,
                 AIQUOTA_READ_POLICY,
                 FINANCE_AGENT_POLICY,
+                HEALTH_INSURANCE_READ_POLICY,
                 PLAID_POSTGRES_READ_POLICY,
                 GITHUB_AGENTYDRAGON_AGENT_POLICY,
                 GITHUB_CLONE_POLICY,
