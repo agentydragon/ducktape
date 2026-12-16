@@ -64,9 +64,9 @@ Source lives under `agentplane/session_dispatcher/`: `cmd/` owns signal/log setu
 `internal/sandboxinventory/` owns its Sandbox catalog over EnvironmentService. CI publishes the image as
 `agentplane-sessions`.
 
-- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads strict
-  YAML settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` using the authoring schema in
-  [`settings.py`](settings.py). The database URL comes from the
+- `cmd/main.go`, `internal/app/` implement process and listener wiring. The process loads YAML
+  settings from `AGENTPLANE_SESSIONS_CONFIG_FILE` against [`config.proto`](config.proto) and its
+  protovalidate rules; unknown keys are logged and ignored. The database URL comes from the
   `AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL` Secret input. The independent
   `dispatcher_service_delegation` policy scopes each service actor to exact Dispatcher RPC
   methods. Environments owns its own roles and delegation settings.
