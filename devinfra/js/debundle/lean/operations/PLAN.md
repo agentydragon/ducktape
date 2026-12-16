@@ -154,15 +154,20 @@ that use case, not a general interaction proof.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
-**Next checkpoint.** All [six baseline splits](ENGINEERING_LOG.md#2026-12-16-scope-transfer-across-the-library-splits)
-kept the active order but needed the shared fragment. The
-[scope checker](Operations/MachineScopeCheck.lean) now composes reads,
-binary expressions, arrays and data properties. Adding call and assignment
-rules let [minified SemVer and D3 Shape](ENGINEERING_LOG.md#2026-12-16-ordered-transfer-without-replay)
-pass with replay disabled in development builds. Start with classes in
-D3 Array and constructor calls in Acorn. Agreement on
-free cells permits evaluating an expression in a changed scope at the
-same point. Moving it past another effect needs a separate exchange proof.
+**Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
+passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
+exposed gaps the library splits did not. Repeat the full matrix with
+replay deleted and the fixes combined. Then remove the machine's unused
+non-suspending mode and the placement dependency on the depth evaluator.
+
+Keep one linked schedule and one script. For unchanged order, transport
+evaluation through the change of scope. For a swap, prove that each
+action preserves what the other reads at the reached prefix. Check the
+untouched suffix too. A stale script, an uninitialized cell or a changed
+receiver must not pass on the strength of matching final reports.
+Record which proofs cover every world and which require an admitted
+world, a particular display or a bound. The latter cannot discharge
+universal placement obligations.
 
 **Deletion test.** First exclude `Eval` from the checked links, scope
 laws, checkpoint and machine fuel proofs. Then make the layout checker

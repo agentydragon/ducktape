@@ -5,6 +5,84 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: removing exchange replay
+
+The [baseline](https://app.buildbuddy.io/invocation/8df9f0ac-760a-4793-b9ef-502916874b60)
+passed 142 targets: 130 JavaScript test targets, six minified splits
+and six Lean tests and proof audits. [Refusing exchange replay](https://app.buildbuddy.io/invocation/ceebe07b-31e2-480e-ba71-15a995ff8984)
+on the same tree left 14 failing cases in eight targets. All six splits
+still passed. Keep a control that actually changes the order.
+
+The [development build without the bridge to shared execution](https://app.buildbuddy.io/invocation/ad6b5d4d-a4a7-411d-bf98-867658d79332)
+passed 52 of 54 focused targets. Two failures illustrate different risks:
+
+- Moving a literal ahead of a call that appends to a log needs a proof
+  about the call's binding and parameter allocation. [The focused fix](https://app.buildbuddy.io/invocation/477ca754-3494-4d39-b995-7e97a5abac0e)
+  lets a Window preview check its deployment while strict startup still
+  rejects the weaker placement.
+- A direct machine constructor proof imported the evaluator's swap
+  checker through a factory lemma. Only the dependency test caught it.
+  Put shared runtime facts below both callers and audit the import closure.
+
+The [bridge deletion](https://app.buildbuddy.io/invocation/7751218d-a646-4740-9996-fdbbcccc8416)
+passed 28 uncached checks on a separate branch. This removes the old
+simulation proofs. Placement still depends on the recursive evaluator.
+
+## 2026-12-16: six ordered splits
+
+[The integration run](https://app.buildbuddy.io/invocation/01e12012-4f01-4fe7-a234-540307730bba)
+passed all 58 targets, including minified Acorn, SemVer, D3 Shape,
+D3 Array, Marked and YAML with their existing specs. On this development
+branch, an ordered layout without a machine scope proof fails startup.
+An exchange can still use the shared fragment. All six final layouts
+preserved executable order.
+
+The [CLI report](https://app.buildbuddy.io/invocation/4c3a70bf-3f8c-472e-ab71-21a0702d05d6)
+retains two different facts for a certified ordered layout:
+
+- For every world and display, the pre-drain checkpoints agree at each
+  bound of at least two. This includes pending jobs and saved frames.
+- The original and candidate both finish normally after the drain in
+  the admitted startup world. Equal stops alone cannot prove this.
+
+The [loop controls](https://app.buildbuddy.io/invocation/bb9dccb4-0c53-4dd9-91ea-b9032481361b)
+exercise the same continuation argument for expressions and statements.
+The proof follows an iteration at smaller remaining bounds. A capture
+test distinguishes per-iteration lexical cells from a shared var cell.
+
+The [earlier exchange probe](https://app.buildbuddy.io/invocation/3d9f8fbd-efd2-44a6-b160-d415ab94eac6)
+tested adjacent positions at their requested prefixes, including positions
+after an earlier miss. Of 90 missed crossings, 38 involved local allocation
+and 15 independent scalar computations. These count occurrences, not unique
+programs. A successful swap can still leave an unsupported suffix.
+Re-run the CLI with both fallbacks disabled before deleting the bridge.
+
+## 2026-12-16: ordered and exchanged controls
+
+A [development build with replay disabled](https://app.buildbuddy.io/invocation/4de80e67-8e1a-47e9-8525-f4727a19baa3)
+transferred 782 of 797 active units across changed scopes. SemVer, D3
+Shape, D3 Array and Marked passed. The remaining misses were Acorn's
+loop and YAML's catch and 13 object methods. A [separate method proof](https://app.buildbuddy.io/invocation/0a137324-2a0a-45b0-ad3c-876f8392a075)
+left only the catch in YAML. These runs measure coverage of the machine
+rule. The layout still carries a recursive evaluator guarantee.
+
+The six workflows all keep active order. The smaller CLI cases exercise
+more of the checker:
+
+- [Disabling both replays](https://app.buildbuddy.io/invocation/8ac44550-f0b6-475a-adca-a72dd8eeae17)
+  passed 73 of 120 CLI targets.
+- [Disabling only ordered replay](https://app.buildbuddy.io/invocation/619ac634-4bb4-4880-ba13-32415365caf5)
+  passed 87 CLI targets and four splits. Statement conditionals appeared
+  in 22 of the 33 CLI failures. Multiple gaps can occur in one target.
+- [Restoring replay](https://app.buildbuddy.io/invocation/b1c9ded1-6c55-4787-830f-c448ea05b3a0)
+  recovered all 35 failures from the second run.
+
+For a loop, relate continuations at smaller bounds: each return to the
+test consumes a machine transition. Requiring agreement at every bound
+before entering the body would assume the loop theorem we need to prove.
+For exchanges, check the order of reads and writes separately from the
+scope proof. Keep the library selectors unchanged in both experiments.
+
 ## 2026-12-16: ordered transfer without replay
 
 [SemVer](https://app.buildbuddy.io/invocation/604f83d8-23f7-4ba8-ac1b-9b39b72c06aa)
