@@ -137,9 +137,16 @@ message Settings {
   SubscriptionLimits subscription_limits = 22;
   // Omitted, central Session admission is disabled.
   CentralSampler central_sampler = 23;
+  // Enable only after all Session replicas honor pending handoffs.
+  HandoffHistory handoff_history = 24;
 
   // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
   reserved resolve_workloads_via_policy_service, dispatcher_database_url, delegation;
+}
+
+message HandoffHistory {
+  string target = 1 [(buf.validate.field).string.min_len = 1];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
 }
 
 message SubscriptionLimits {

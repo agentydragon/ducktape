@@ -14,6 +14,7 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -201,7 +202,24 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	var history dispatcher.NativeHistory
+	if cfg := s.GetHandoffHistory(); cfg != nil {
+		tls := peertls.ClientTLSFromConfig(cfg.GetTls())
+		if tls == nil || tls.ServerURI != peertls.HistoryIngressURI {
+			return fmt.Errorf("handoff requires verified History ingress TLS")
+		}
+		if err := tls.ValidateCaller("", peertls.SessionsURI); err != nil {
+			return err
+		}
+		conn, err := bearer.Dial(cfg.GetTarget(), "", runnerTimeout, tls)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		history = ingress.NewNativeJournalPlacementClient(conn)
+	}
 	service := &dispatcher.Service{
+		Host: host, History: history,
 		Store: queueStore, DispatcherServices: sets.New(s.GetDispatcherServiceCallers()...),
 		Sandboxes:    catalog,
 		SessionRules: sessionRules, EnvironmentRules: dispatchEnvironmentRules, PolicyReady: dispatchPolicyReady,

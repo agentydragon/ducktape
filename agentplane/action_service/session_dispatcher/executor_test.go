@@ -339,7 +339,7 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := slices.Sorted(maps.Keys(executor.Actions()))
-	if want := []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
+	if want := []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {

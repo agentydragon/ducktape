@@ -37,7 +37,7 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	switch action {
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
-	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
+	case contract.ActionAttachSession, contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
@@ -76,6 +76,19 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 			},
 		}
 		response, err := peers.Dispatcher.CreateSession(ctx, request)
+		if err != nil {
+			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
+		}
+		return serviceexec.ProtoEnvelope("session", response.GetSession())
+	case contract.ActionAttachSession:
+		args, err := e.inputs.AttachSession.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
+			SessionId: args.SessionID.String(), ExpectedGeneration: args.Generation,
+			Destination: &sessionpb.ExactEnvironment{Name: args.Name, Uid: args.UID.String()},
+		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
 		}

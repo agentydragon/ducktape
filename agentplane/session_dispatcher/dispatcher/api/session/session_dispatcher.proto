@@ -78,6 +78,10 @@ service SessionDispatcher {
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {post: "/v1/sessions" body: "*"};
   }
+  // Retry with the same generation and exact destination after an uncertain response.
+  rpc AttachSession(AttachSessionRequest) returns (AttachSessionResponse) {
+    option (google.api.http) = {post: "/v1/sessions/{session_id}:attach" body: "*"};
+  }
   rpc GetSession(GetSessionRequest) returns (GetSessionResponse) {
     option (google.api.http) = {get: "/v1/sessions/{session_id}"};
   }
@@ -555,6 +559,16 @@ message UnarchiveSessionResponse {
 }
 
 message CreateSessionResponse {
+  Session session = 1;
+}
+
+message AttachSessionRequest {
+  string session_id = 1;
+  int64 expected_generation = 2;
+  agentplane.proto.ExactEnvironment destination = 3;
+}
+
+message AttachSessionResponse {
   Session session = 1;
 }
 
