@@ -271,3 +271,29 @@ for (const rhs of ["[2, 3]", "[,,2]", "[a]"]) {
     }
   });
 }
+
+for (const element of ["seed", "a"]) {
+  test(`exchange [${element}] with a scalar after suspension`, async () => {
+    const source = `
+      export async function start() {
+        const d = await Promise.resolve(2);
+        return b[0] + d;
+      }
+      export const result = start();
+      export const seed = 40;
+      export const a = 1;
+      export const b = [${element}];`;
+    const run = stageExchange(source, { units: [1, 2, 4], importOrder: ["entry.mjs"] });
+    const dependent = element === "a";
+    execFileSync(process.env.MACHINE_EXCHANGE, [run.entry, dependent ? "array-dependency" : "array-element"]);
+    if (dependent) {
+      assert.ok(run.refuse().refusal.scheduleFailure);
+      return;
+    }
+    for (const entry of [run.entry, run.certifiedEntry()]) {
+      const api = await import(pathToFileURL(entry));
+      assert.equal(await api.result, 42);
+      assert.deepEqual(api.b, [40]);
+    }
+  });
+}

@@ -255,24 +255,50 @@ private def independent? (rows : Option UnitSummaries) (a b : LinkedUnit) (n : N
         return ← checkRows? [left, right] 0 1 x y
     if safe : Independent x y then return ⟨commuteIndependent x y safe⟩ else none
 
-/-- Closed arrays allocate and initialize a binding in their own unit region. -/
-private def arrayLocal? (w : World) (n : Nat) : (u : LinkedUnit) →
-    Option (PLift (Local (u.id+1) (fun _ => False)
+/-- Array allocation and its scalar peer write only their own unit region.
+A lexical element can read any binding outside the peer's region. -/
+private def arrayLocal? (w : World) (n peer : Nat) : (u : LinkedUnit) →
+    Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
       (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
   | (id, .decl .const x e, env) => do
-    match hit : OrderedMachine.array? e with
-    | some (cost, obj) =>
-      if ok : LinkedBehavior.inRegion (id+1) env x ∧ cost ≤ n+2 then
-        return ⟨by
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-          rw [OrderedMachine.arrayDecl hit env .const x (n+6),
-            show n+6-cost = n+2-cost+4 by omega, OrderedMachine.arrayRun, bind_assoc]
-          apply (local_alloc _).bind'
-          intro a
-          rw [SharedPrefix.finish env .const x (.obj a) (n+2-cost)]
-          exact (local_initVar (fun _ h => inRegion_owns ok.1 h) _).bind' fun _ => local_pure _⟩
-      else none
-    | none => none
+    if own : LinkedBehavior.inRegion (id+1) env x then
+      have finish (v : Val) (k : Nat) :
+          Local (id+1) (fun c => c.region ≠ peer+1)
+            (Machine.run true (k+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) := by
+        rw [SharedPrefix.finish]
+        exact (local_initVar (fun _ h => inRegion_owns own h) _).bind' fun _ => local_pure _
+      have array (obj : Obj) (k : Nat) :
+          Local (id+1) (fun c => c.region ≠ peer+1)
+            (OrderedMachine.arrayRun env .const x obj (k+4) >>= Ret.flow? : M w Flow) := by
+        rw [OrderedMachine.arrayRun, bind_assoc]
+        exact (local_alloc _).bind' fun a => finish (.obj a) k
+      match shape : e with
+      | .arr [.var source] =>
+        if safe : (env.vars.lookup source).any (fun c => c.region != peer+1) ∧ 3 ≤ n then
+          return ⟨by
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape, OrderedMachine.readArray, bind_assoc]
+            apply (local_readVar _).bind'
+            · intro v
+              rw [show n+1 = n-3+4 by omega]
+              exact array _ _
+            · intro c found
+              exact .inl (by simpa [found] using safe.1)⟩
+        else none
+      | .num v => return ⟨by
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, shape]
+          rw [OrderedMachine.literal (e := .num v) (v := .num v) rfl]
+          exact finish _ (n+3)⟩
+      | _ =>
+        match hit : OrderedMachine.array? e with
+        | some (cost, obj) =>
+          if ok : cost ≤ n+2 then
+            return ⟨by
+              simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+              rw [OrderedMachine.arrayDecl hit env .const x (n+6), show n+6-cost = n+2-cost+4 by omega]
+              exact array _ _⟩
+          else none
+        | none => none
+    else none
   | _ => none
 
 /-- Check one successful pair at the reached state. Region commutation
@@ -280,8 +306,8 @@ supplies the opposite order, including the same heap and pending jobs. -/
 private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits true (n+8) [a, b] s =
       Machine.runUnits true (n+8) [b, a] s)) := do
-  let ⟨left⟩ ← arrayLocal? w n a
-  let ⟨right⟩ ← arrayLocal? w n b
+  let ⟨left⟩ ← arrayLocal? w n b.id a
+  let ⟨right⟩ ← arrayLocal? w n a.id b
   if diff : a.id ≠ b.id then
     match first : CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) s with
     | .ok x t =>
@@ -289,7 +315,7 @@ private def arrays? (n : Nat) (s : State w) (a b : LinkedUnit) :
       | .ok y u =>
         return ⟨by
           obtain ⟨v, first', second'⟩ :=
-            local_inRegion_commute diff left right nofun nofun s t u x y first second
+            local_inRegion_commute diff left right (fun _ h => h) (fun _ h => h) s t u x y first second
           obtain ⟨_, _, _⟩ := a
           obtain ⟨_, _, _⟩ := b
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at first second first' second'
