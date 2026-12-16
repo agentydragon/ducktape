@@ -1073,6 +1073,22 @@ export const cases = [
     `,
   },
   {
+    name: "only two-string replace on a string skips the world",
+    source: `
+      const s = "a1a";
+      console.log(s.replace(1, "x"), s.replace("a", "$&!"), s.replace("a", 7));
+      console.log(s.replace("a"), s.replace("a", "x", "extra"));
+      const replace = s.replace;
+      try { replace("a", "x"); } catch { console.log("missing receiver"); }
+      async function resume() {
+        const text = await s;
+        console.log(text.replace("a", "x"), text.replaceAll("a", "x"));
+      }
+      resume();
+    `,
+    end: "normal",
+  },
+  {
     name: "String.codePointAt combines pairs and preserves lone surrogates",
     source: `
       const pair = String.fromCharCode(0xd83d, 0xde00);

@@ -623,6 +623,29 @@ theorem reachFrame_weakMapToString {r R cells A} (outside : 0 ≠ r) (this : Val
     · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
     · exact hs
 
+theorem reachFrame_stringReplace {r R cells A} (outside : 0 ≠ r) (text search replacement : JSString) :
+    ReachFrame G r R cells A (SafeVal A) (StringReplace.run text search replacement : M W Val) := by
+  unfold StringReplace.run
+  constructor
+  · intro s H C _ _
+    have same : StringReplace.unhooked (s.put r H C) = StringReplace.unhooked s := by
+      have ne : SpecRealm.stringPrototype.region ≠ r := outside
+      simp [StringReplace.unhooked, State.objAt_put, objectProto, ne, outside]
+    rw [same]
+    split
+    · split <;> rfl
+    · rfl
+  · intro s _ _
+    split
+    · split <;> exact Preserves.refl r R s
+    · exact Preserves.refl r R s
+  · intro s hs _
+    split
+    · split
+      · exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+      · exact hs
+    · exact hs
+
 theorem reachFrame_hostCall (r R cells A)
     (errors : NativeErrorsFramed W G r R cells A) (name : String) (this : Val) (args : List Val)
     (forward : ∀ {a}, A (.obj a) → ReachFrame G r R cells A (fun b => A (.obj b))
@@ -689,6 +712,8 @@ theorem reachFrame_hostCall (r R cells A)
       | nil => simp [SafeVal, Val.nodes]
       | cons a rest => exact safe a (by simp)
     unfold hostCallRemaining
+    split
+    · exact reachFrame_stringReplace (away.region (.obj arrayProto) arrayRoot) _ _ _
     split
     · exact reachFrame_integerViewGetter away errors _ this safeThis
     split

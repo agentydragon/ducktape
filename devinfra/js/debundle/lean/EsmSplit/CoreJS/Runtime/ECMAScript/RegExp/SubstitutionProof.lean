@@ -94,14 +94,13 @@ theorem replace_correct {rx : RegExpData} {text replacement result : JSString} {
       · simp only [List.flatMap_cons, member, ↓reduceIte, List.cons_append, List.nil_append]
         exact .miss member ih
 
-/-- A successful guarded global replacement requires the ordinary writable
-lastIndex slot at positive zero and selects the evaluator's checked write.
-The final zero then has the same representation as the initial value. -/
-theorem guarded_global {obj proto : Obj} {rx : RegExpData}
+/-- Guarded replacement preserves the ordinary writable positive-zero
+precondition and requests a write exactly for global matching. -/
+theorem guarded_result {obj proto : Obj} {rx : RegExpData}
     {text replacement result : JSString} {write : Bool}
-    (slots : obj.regexp = some rx) (global : rx.flags = "g")
+    (slots : obj.regexp = some rx)
     (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
-    write = true ∧
+    write = rx.flags.contains 'g' ∧
     (∃ index : Float, obj.props = [(.str "lastIndex", .data (.num index) true false false)] ∧
       index.toBits = 0) ∧
     rx.replaceString text replacement = some result := by
@@ -116,12 +115,25 @@ theorem guarded_global {obj proto : Obj} {rx : RegExpData}
       cases replaced : rx.replaceString text replacement with
       | none => simp [guard, intact, replaced] at ok
       | some output =>
-        simp [guard, intact, replaced, global] at ok
+        simp [guard, intact, replaced] at ok
         obtain ⟨rfl, rfl⟩ := ok
-        exact ⟨rfl, ⟨index, props, zero⟩, rfl⟩
+        exact ⟨by simp, ⟨index, props, zero⟩, rfl⟩
     · simp [guard, intact] at ok
       cases ok
   · contradiction
+
+/-- A successful guarded global replacement requires the ordinary writable
+lastIndex slot at positive zero and selects the evaluator's checked write.
+The final zero then has the same representation as the initial value. -/
+theorem guarded_global {obj proto : Obj} {rx : RegExpData}
+    {text replacement result : JSString} {write : Bool}
+    (slots : obj.regexp = some rx) (global : rx.flags = "g")
+    (ok : guardedWordReplacement obj proto text replacement = some (write, result)) :
+    write = true ∧
+    (∃ index : Float, obj.props = [(.str "lastIndex", .data (.num index) true false false)] ∧
+      index.toBits = 0) ∧
+    rx.replaceString text replacement = some result := by
+  simpa [global] using guarded_result slots ok
 
 theorem guarded_correct {obj proto : Obj} {rx : RegExpData} {units : List UInt16}
     {text replacement result : JSString} {write : Bool}

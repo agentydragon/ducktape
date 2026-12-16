@@ -591,7 +591,6 @@ test("replacement declines other matchers, substitutions and observable dispatch
     ['"ax".replace(/x/g, "$`")', "aa"],
     [`"xa".replace(/x/g, "$'")`, "aa"],
     ['"ax".replace(/x/g, "$<name>")', "a$<name>"],
-    ['"xx".replace(/x/, "[$&]")', "[x]x"],
     ['const r = /x/g; r.lastIndex = 1; "xx".replace(r, "$&!") + r.lastIndex', "x!x!0"],
     ['const r = /x/g; r[Symbol.replace] = () => "hook"; "ax".replace(r, "_")', "hook"],
     ['const r = /x/g; r.exec = () => null; "ax".replace(r, "$&!")', "ax"],

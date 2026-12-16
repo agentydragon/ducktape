@@ -176,6 +176,13 @@ existing arrays inherit. The model supports reading the intrinsic's
 `isArray` and `prototype` properties. Assigning to a static method on the
 intrinsic stops startup.
 
+A string primitive reads its own UTF-16 indices and `length` first, then
+looks up inherited properties on the original realm's live `String.prototype`.
+Replacing the global `String` does not redirect those reads. Reading
+`"".constructor` stops if it still resolves to the intrinsic String constructor.
+The ambient profile can identify that constructor by a separate host handle.
+A replacement such as `String.prototype.constructor = 7` remains observable.
+
 This profile assumes a private global record with no global object aliases.
 It supplies no Window, replay inputs or other host promises. An unanswered
 read such as `globalThis` stops startup. The CLI refuses extra fields,

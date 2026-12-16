@@ -10,8 +10,8 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- The string-keyed members of `String.prototype`. A property of a string that is none of them is looked up on
-`Object.prototype`, which the program can change. -/
+/-- Initial string-keyed members for the host catalog. Primitive reads use
+the live realm prototype, which the program can change. -/
 def stringProtoNames : List String :=
   ["length", "constructor", "anchor", "at", "big", "blink", "bold", "charAt", "charCodeAt",
     "codePointAt", "concat", "endsWith", "fontcolor", "fontsize", "fixed", "includes", "indexOf",
