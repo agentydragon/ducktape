@@ -2496,6 +2496,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_ordered_object",
+    testonly = False,
+    srcs = ["Operations/OrderedObject.lean"],
+    module_system = True,
+    deps = [":operations_machine_scope"],
+)
+
+lean_proof_test(
+    name = "ordered_object_axioms_test",
+    modules = ["Operations.OrderedObject"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.obj"],
+    deps = [":operations_ordered_object"],
+)
+
+executable_test(
+    name = "ordered_object_test",
+    src = "Operations/OrderedObjectTest.lean",
+    module_system = True,
+    deps = [":operations_ordered_object"],
+)
+
+lean_library(
     name = "operations_ordered_call",
     testonly = False,
     srcs = ["Operations/OrderedCall.lean"],
