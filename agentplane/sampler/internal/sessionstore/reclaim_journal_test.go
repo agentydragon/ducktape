@@ -36,7 +36,11 @@ func (h *reclaimHistory) GetProtection(_ context.Context, b *ingresspb.SamplerJo
 	if h.offline {
 		return nil, status.Error(codes.Unavailable, "History offline")
 	}
-	return &ingresspb.SamplerJournalProtection{StoreId: h.storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b, LastCursor: h.lastCursor, ProtectedThrough: h.protected}, nil
+	lastCursor := h.lastCursor
+	if lastCursor == 0 {
+		lastCursor = 8
+	}
+	return &ingresspb.SamplerJournalProtection{StoreId: h.storeID.String(), WriterServiceUri: peertls.CentralSamplerURI, Binding: b, LastCursor: lastCursor, ProtectedThrough: h.protected}, nil
 }
 
 func (h *reclaimHistory) ProtectPrefix(ctx context.Context, req *ingresspb.ProtectPrefixRequest, _ ...grpc.CallOption) (*ingresspb.ProtectPrefixResponse, error) {
@@ -65,7 +69,7 @@ func TestReclaimWholeProtectedRecords(t *testing.T) {
 	if err := store.CommitCheckpoint(ctx, id, "history", 8); err != nil {
 		t.Fatal(err)
 	}
-	history := &reclaimHistory{storeID: uuid.New(), lastCursor: 8}
+	history := &reclaimHistory{storeID: uuid.New()}
 	opts := JournalReclaimOptions{JournalProtectionOptions: protectionOptions, RecentTail: 2}
 	reclaim := func() JournalReclaimResult {
 		t.Helper()
@@ -121,7 +125,7 @@ func TestReclaimJournalRejectsRacesAndRollsBackDeletes(t *testing.T) {
 	if err := store.CommitCheckpoint(ctx, id, "history", 8); err != nil {
 		t.Fatal(err)
 	}
-	history := &reclaimHistory{storeID: uuid.New(), lastCursor: 8}
+	history := &reclaimHistory{storeID: uuid.New()}
 	opts := JournalReclaimOptions{JournalProtectionOptions: protectionOptions, RecentTail: 2}
 	if _, err := store.ProtectJournalPrefix(ctx, history, id, "history", protectionOptions); err != nil {
 		t.Fatal(err)

@@ -864,7 +864,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 		if err := store.CommitCheckpoint(ctx, session.ID, target, 2); err != nil {
 			t.Fatal(err)
 		}
-		h := &reclaimHistory{storeID: storeID, lastCursor: 8}
+		h := &reclaimHistory{storeID: storeID}
 		if _, err := store.ProtectJournalPrefix(ctx, h, session.ID, target, protectionOptions); err != nil {
 			t.Fatal(err)
 		}
