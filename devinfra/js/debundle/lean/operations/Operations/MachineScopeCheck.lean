@@ -7,7 +7,7 @@ public import Operations.MachineScopeCall
 public import Operations.MachineScopeLogic
 public import Operations.MachineScopeMethod
 public import Operations.OrderedObject
-public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 @[expose] public section
 
