@@ -15,10 +15,7 @@ py_library(
 py_library(
     name = "object_store",
     srcs = ["object_store.py"],
-    deps = [
-        "@pypi//botocore",
-        "@pypi//types_boto3_s3",
-    ],
+    deps = ["@pypi//types_boto3_s3"],
 )
 
 py_library(
@@ -50,6 +47,7 @@ py_library(
         ":object_store",
         ":settings",
         "@pypi//boto3",
+        "@pypi//botocore",
     ],
 )
 

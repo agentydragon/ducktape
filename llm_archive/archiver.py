@@ -7,7 +7,6 @@ import io
 import logging
 import re
 import tarfile
-from contextlib import closing
 from datetime import UTC, date, datetime, time, timedelta
 
 from pydantic import BaseModel, ConfigDict
@@ -95,9 +94,11 @@ def archive_day(*, store: ObjectStore, borg: BorgRepository, settings: Settings,
     objects = store.objects(day_prefix(settings.prefix, day))
     manifest = _manifest(objects)
     with borg.import_tar(name) as stream, tarfile.open(fileobj=stream, mode="w|", format=tarfile.PAX_FORMAT) as tar:
-        for obj in objects:
-            with closing(store.open(obj.key)) as body:
-                tar.addfile(_tar_member(obj.key, obj.size, obj.last_modified), body)
+        for obj, body in zip(objects, store.read_in_order([obj.key for obj in objects]), strict=True):
+            # tarfile copies exactly the declared size, so a longer body would be cut silently.
+            if len(body) != obj.size:
+                raise SourceChangedError(f"{obj.key=} read {len(body)} bytes, listed {obj.size}")
+            tar.addfile(_tar_member(obj.key, obj.size, obj.last_modified), io.BytesIO(body))
         tar.addfile(_tar_member(MANIFEST_PATH, len(manifest), now), io.BytesIO(manifest))
     _verify(borg, name, {obj.key: obj.size for obj in objects} | {MANIFEST_PATH: len(manifest)})
     logger.info("archived %s: %d objects, %d bytes", name, len(objects), sum(obj.size for obj in objects))
