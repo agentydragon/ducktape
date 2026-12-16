@@ -1,6 +1,6 @@
 module
 
-public import Operations.DisplayTwo
+public import Operations.DisplayRegistration
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
 
@@ -47,9 +47,11 @@ theorem survives (region : s.cells[s.region]? = some row)
 /-- ECMA-262 Call (#sec-call) via the retained handle. This performs one
 request, without a job checkpoint. The checked writer is an ordinary
 function; the exact final stores below preserve even a nonempty job queue. -/
-def issue (n : Nat) (arg : Primitive) : M w Told :=
+def runRequest (n : Nat) : Request → M w Told :=
   perform (Machine.call true n) (fun fn args => Machine.construct true n fn fn args) hostCode []
-    (.call (.handle 0) (.prim .undef) [.prim arg])
+
+def issue (n : Nat) (arg : Primitive) : M w Told :=
+  runRequest n (.call (.handle 0) (.prim .undef) [.prim arg])
 
 /-- One dispatch, up to eleven steps for the optional guard, fourteen
 for assignment and return, then the terminal check. A sufficient bound,
@@ -57,6 +59,25 @@ never extra fuel supplied by the runner. -/
 def deliveryFuel (n : Nat) := n + 27
 
 def request (n : Nat) (bit : Bool) : M w Told := issue n (.bool bit)
+
+section
+variable {state : GraphState} {valueName callback late : Name} {k : Nat} {param : Option Name}
+  {c : Checked state valueName callback (.tdz late) (some k) param} {r : Registration c}
+  {inputs : List WVal}
+
+theorem Delivery.conversationAfter {propagate : Bool} (h : Delivery r w inputs propagate) (d : Display) (n : Nat)
+    (first : State w) (held : first.world.state = h.calling)
+    (reply : (attempt (runRequest (deliveryFuel n)
+      (.call (.handle 0) (.prim .undef) inputs)) >>= toldOf) (r.entered w d h.calling) =
+        .ok (.threw (.error .reference (diagnostic late))) first) :
+    Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (r.entered w d h.registered) =
+      if propagate then .throw (.error .reference (diagnostic late)) (withHostState first h.returned)
+      else .ok .undef (withHostState first h.returned) := by
+  exact h.twoTurns d (runRequest (deliveryFuel n)) (runRequest (n + 26))
+    (Machine.converse true (n + 26) hostCode []) first held reply
+
+end
 
 variable {state : GraphState} {valueName callback late param : Name} {k : Nat}
   {c : Checked state valueName callback (.tdz late) (some k) (some param)} {r : Registration c}
@@ -96,82 +117,6 @@ private theorem bindWriter (region : s.cells[s.region]? = some row) (arg : Val) 
     pure {c.closed with this := Val.undef, vars := (param, a) :: c.closed.vars}) s) = _
   all_goals simp only [M.bind_apply, newCell, region]
   all_goals rfl
-
-private theorem enterWriter (obj : s.objAt c.fn = some c.object)
-    (region : s.cells[s.region]? = some row) (arg : Val) (n : Nat) :
-    callFn (n + 6) (.obj c.fn) .undef [arg] s =
-      (execStmts (n + 5) (localEnv c.closed param ⟨s.region, row.size⟩)
-        (writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site).body >>=
-          Flow.functionResult) (frameValue s row arg) := by
-  let f := writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site
-  have get : getNonProxyObj c.fn s = .ok c.object s := by simp [getNonProxyObj, obj, c.plain]
-  have dispatch : callFn (n + 6) (.obj c.fn) .undef [arg] s =
-      runLocalCall (callFn (n + 5)) (execStmts (n + 5)) f c.closed .undef [arg] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, obj, Option.bind_some, c.plain, get, c.code]
-    rfl
-  rw [dispatch]
-  change ((enterFunction f c.closed .undef [arg] >>= fun env =>
-    execStmts (n + 5) env f.body >>= Flow.functionResult) s) = _
-  rw [M.bind_apply, bindWriter (c := c) region]
-
-/-- The late read may throw or return normally, but both executions have
-already copied the argument into the same captured address. -/
-theorem Derived.call (e : Derived copy) (obj : s.objAt c.fn = some c.object)
-    (region : s.cells[s.region]? = some row)
-    (live : s.cellAt c.cell = some ⟨some (.bool old), true⟩)
-    {value : Option Val} (delayed : s.cellAt copy.delayed = some ⟨value, true⟩)
-    (bit : Bool) (n : Nat) :
-    let after := store s row c.cell bit
-    callFn (n + 6) (.obj c.fn) .undef [.bool bit] s =
-      match value with
-      | none => Error.raiseNative .reference (diagnostic late) after
-      | some v => .ok v after := by
-  let addr : Addr := ⟨s.region, row.size⟩
-  let inner := {c.closed with this := Val.undef, vars := (param, addr) :: c.closed.vars}
-  let t := frameValue s row (.bool bit)
-  have read : readVar inner param t = .ok (.bool bit) t := readParam region _
-  have here : t.cellAt c.cell = some ⟨some (.bool old), true⟩ := frameValue_keeps region live (.bool bit)
-  let after := store s row c.cell bit
-  have write (m : Nat) : execStmt (m + 3) inner (.expr (.assign (.var c.scalar.spelling) (.var param))) t =
-      .ok .normal after := by
-    change (((readVar inner param >>= fun v => writeVar inner c.scalar.spelling v >>= fun _ =>
-      pure v) >>= fun _ => pure Flow.normal) t) = _
-    simp only [M.bind_apply, read]
-    simp only [writeVar, inner, List.lookup, beq_eq_false_iff_ne.mpr e.target.symm,
-      c.capture, M.bind_apply, getState, here]
-    rfl
-  have kept : after.cellAt copy.delayed = some ⟨value, true⟩ :=
-    (survives region live bit).2 _ _ copy.separate delayed
-  have body (m : Nat) :
-      (execStmts (m + 4) inner [.expr (.assign (.var c.scalar.spelling) (.var param)),
-        .ret (.var late)] >>= Flow.functionResult) t =
-        match value with
-        | none => Error.raiseNative .reference (diagnostic late) after
-        | some v => .ok v after := by
-    change ((continueBody (execStmt (m + 3) inner (.expr (.assign (.var c.scalar.spelling) (.var param))))
-      (execStmts (m + 3) inner [.ret (.var late)]) >>= Flow.functionResult) t) = _
-    simp only [continueBody, M.bind_apply, write]
-    change (((readVar inner late >>= fun v => pure (Flow.ret v)) >>= fun flow =>
-      match flow with
-      | .normal => execStmts (m + 2) inner []
-      | other => pure other) >>= Flow.functionResult) after = _
-    cases value <;> simp only [readVar, inner, List.lookup, beq_eq_false_iff_ne.mpr e.result.symm,
-      copy.capture, M.bind_apply, getState, kept] <;> try rfl
-    cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row' : after.heap[after.region]? <;>
-      simp only [Error.raiseNative, hp, M.bind_apply, alloc, row', throwErr, throwVal, diagnostic]
-  rw [enterWriter (c := c) obj region]
-  cases c.guarded
-  · cases value <;> exact body (n + 1)
-  · have skip : execStmt (n + 4) inner (failGuard param) t = .ok .normal t := by
-      simp only [failGuard, execStmt, evalExpr, inner, List.lookup, beq_self_eq_true,
-        Option.isNone_some, Bool.false_eq_true, ↓reduceIte, M.bind_apply, read]
-      rfl
-    change ((continueBody (execStmt (n + 4) inner (failGuard param))
-      (execStmts (n + 4) inner [.expr (.assign (.var c.scalar.spelling) (.var param)),
-        .ret (.var late)]) >>= Flow.functionResult) t) = _
-    simp only [continueBody, M.bind_apply, skip]
-    cases value <;> exact body n
 
 open CoreJS.Machine in
 private theorem machineWriter (obj : s.objAt c.fn = some c.object)
@@ -222,16 +167,17 @@ private theorem machineGuard {env : Env} {arg : Val} {addr : Addr}
     attempt, M.bind_apply, read, getState, typed]
   rfl
 
-private theorem machineBody {env : Env} {target : Name} {bit : Bool} {t : State w}
-    (read : readVar env param s = .ok (.bool bit) s)
+theorem machineBody {rhs : Expr} {env : Env} {target : Name} {bit : Bool} {t : State w}
+    (read : ∀ (k : List Frame) (m : Nat), Machine.run true (m + 1) (.expr env rhs, k) s =
+      Machine.run true m (.ret (.val (.bool bit)), k) s)
     (write : writeVar env target (.bool bit) s = .ok () t)
     (late : Name) (n : Nat) :
-    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) (.var param)),
+    Machine.run true (n + 15) (.stmts env [.expr (.assign (.var target) rhs),
       .ret (.var late)], []) s =
       (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   let k : List Frame := [.exprStmt, .stmtsRest env [.ret (.var late)]]
-  change Machine.run true (n + 10) (.expr env (.var param), .assignPut env (.name target) :: k) s = _
-  rw [machineRead read]
+  change Machine.run true (n + 10) (.expr env rhs, .assignPut env (.name target) :: k) s = _
+  rw [read]
   change ((Next.over k <$> guarded (do
     writeVar env target (.bool bit)
     give (.val (.bool bit)))) >>= Machine.run true (n + 8)) s = _
@@ -252,10 +198,10 @@ private theorem machineBit {env : Env} {target : Name} {bit : Bool} {t : State w
       [.expr (.assign (.var target) (.var param)), .ret (.var late)]), []) s =
       (readVar env late >>= fun v => pure (.flow (.ret v))) t := by
   cases guard
-  · exact machineBody read write late (n + 11)
+  · exact machineBody (machineRead read) write late (n + 11)
   · simp only [↓reduceIte, List.cons_append, List.nil_append]
     rw [machineGuard bound read (kind := .str "boolean") rfl]
-    exact machineBody read write late n
+    exact machineBody (machineRead read) write late n
 
 end
 
@@ -395,35 +341,7 @@ theorem Derived.conversation {propagate : Bool} (e : Derived copy)
       (r.entered w d h.registered) =
       if propagate then .throw (.error .reference (diagnostic late)) (withHostState (e.thrown h d) h.returned)
       else .ok .undef (withHostState (e.thrown h d) h.returned) := by
-  let run (m : Nat) := perform (W := w) (Machine.call true m)
-    (fun f args => Machine.construct true m f f args) hostCode []
-  exact h.twoTurns d (run (deliveryFuel n)) (run (n + 26)) (Machine.converse true (n + 26) hostCode [])
-    (e.thrown h d) rfl (e.early h d n)
-
-/-- The linked prefix and suffix in Delivery.atCall still use the synchronous
-runner. Only the checked writer, at the respective sufficient bounds, can
-replace its conversation here; no equality is claimed at low fuel. -/
-theorem Derived.atRegistration {propagate : Bool} (e : Derived copy)
-    (h : Delivery r w [.prim (.bool first)] propagate) (d : Display) (n : Nat) :
-    converse (n + 7) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-      (r.entered w d h.registered) =
-      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-        (r.entered w d h.registered) := by
-  rw [e.conversation h d n]
-  apply h.conversationAfter d (n + 1) (e.thrown h d) rfl
-  let t := r.entered w d h.calling
-  have same : callFn (n + 6) (.obj c.fn) .undef [.bool first] t =
-      Machine.call true (deliveryFuel n) (.obj c.fn) .undef [.bool first] t := by
-    rw [e.call (s := t) c.present e.active c.live copy.uninitialized first n,
-      e.machineCall (s := t) c.present e.active c.live copy.uninitialized first n]
-  have resolve : fromW (.handle 0) t = .ok (.obj c.fn) t := rfl
-  have early := e.early h d n
-  let observe (call : Call w) := (attempt (fromW (.handle 0) >>= fun fn => call fn .undef [.bool first] >>= fun v =>
-    toW v >>= fun out => pure (Told.value out)) >>= toldOf) t
-  change observe (Machine.call true (deliveryFuel n)) = _ at early
-  change observe (callFn (n + 6)) = _
-  simp only [observe, attempt, M.bind_apply, resolve, same] at early ⊢
-  exact early
+  exact h.conversationAfter d n (e.thrown h d) rfl (e.early h d n)
 
 theorem Derived.retained (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display) :
     (e.thrown h d).cellAt c.cell = some ⟨some (.bool first), true⟩ ∧
@@ -455,12 +373,6 @@ theorem Derived.savedAfter (e : Derived copy) (h : Delivery r w [.prim (.bool fi
   exact (survives (s := r.entered w d h.calling) e.active c.live first).2 _ _ different c.saved
 
 variable {copy : LateCopy r}
-
-theorem Derived.resume (e : Derived copy) (h : Delivery r w [.prim (.bool first)]) (d : Display)
-    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
-    r.remaining w d (n + 8) = .ok () (e.done h d) := by
-  exact copy.resumeAfter h d route (n + 1) _ first
-    ((e.atRegistration h d n).trans (e.conversation h d n)) (e.retained h d).1
 
 def Derived.Observations (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
     (d : Display) (n : Nat) : Prop :=
@@ -654,34 +566,6 @@ theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first
   · simp [fromW, ready.held]
   · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
   · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
-
-/-- A checked operation log, with both export names and the registration
-site derived from the linked syntax. No result or argument value is baked
-into the checker. -/
-theorem Evidence.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
-    {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
-    (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
-    (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
-    let d : Display := [(e.checked.scalar, e.checked.printed)]
-    d.render e.checked.scalar ≠ Display.render [] e.checked.scalar ∧
-    (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
-      input.Perm output ∧ (e.valueName, e.checked.cell) ∈ input ∧ (e.callback, e.checked.fnCell) ∈ input) ∧
-    e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
-    e.checked.closed.vars.lookup e.checked.scalar.spelling = some e.checked.cell ∧
-    e.snapshot.env.vars.lookup e.snapshot.source = some e.checked.cell ∧
-    runProgram w [] (n + 8 + 2) initial.installed = .ok () (e.derived.done h []) ∧
-    runProgram w d (n + 8 + 2) state.layout.installed = .ok () (e.derived.done h d) ∧
-    e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
-  intro d
-  obtain ⟨changed, published, source, output⟩ := e.site.linked accepted w (n + 8)
-  have ne : e.checked.key ≠ e.checked.scalar :=
-    fun eq => e.checked.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render e.checked.key = e.checked.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
-  exact ⟨changed, published, e.site.target, e.checked.capture, e.snapshot.fromLive,
-    source.trans (e.derived.resume h [] route n),
-    output.trans (e.derived.resume h d route n), e.derived.observe h [] rfl n, e.derived.observe h d stable n⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 
