@@ -11,6 +11,31 @@ typed_lint_sources(
 )
 
 ts_library(
+    name = "dispatcher_subscriptions",
+    srcs = ["dispatcher_subscriptions.ts"],
+    tsconfig = "//agentplane/app/frontend:tsconfig",
+    deps = [
+        "//:node_modules/@bufbuild/protobuf",
+        "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/transport:session_dispatcher_client",
+        "//agentplane/app/frontend/transport:watch_stream",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "dispatcher_subscriptions_test",
+    srcs = ["dispatcher_subscriptions.test.ts"],
+    deps = [
+        ":dispatcher_subscriptions",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/app/frontend/testing:watch",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
+    ],
+)
+
+ts_library(
     name = "inbox_watch",
     srcs = ["inbox_watch.ts"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
@@ -33,6 +58,7 @@ ts_library(
     srcs = ["notification_status.tsx"],
     tsconfig = "//agentplane/app/frontend:tsconfig",
     deps = [
+        ":dispatcher_subscriptions",
         ":inbox_watch",
         ":mailbox_watch",
         "//:node_modules/@bufbuild/protobuf",
