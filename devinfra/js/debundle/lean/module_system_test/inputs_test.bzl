@@ -16,3 +16,15 @@ def _module_inputs_test_impl(ctx):
     return analysistest.end(env)
 
 module_inputs_test = analysistest.make(_module_inputs_test_impl)
+
+def _module_excludes_inputs_test_impl(ctx):
+    env = analysistest.begin(ctx)
+    [compile] = [a for a in analysistest.target_actions(env) if a.mnemonic == "LeanCompile"]
+    local = [f.basename for f in compile.inputs.to_list() if ".lean/" in f.short_path]
+
+    # HostPromise.Worlds only states facts about host observations. Its
+    # compilation must not pull the evaluator in through throw equivalence.
+    asserts.false(env, "Eval.olean" in local)
+    return analysistest.end(env)
+
+module_excludes_inputs_test = analysistest.make(_module_excludes_inputs_test_impl)

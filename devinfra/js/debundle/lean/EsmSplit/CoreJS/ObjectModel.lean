@@ -53,6 +53,12 @@ inductive Val where
   | host (name : String)
   deriving DecidableEq
 
+/-- Whether a value is an engine-generated error diagnostic rather than a
+JavaScript value thrown by the program. The diagnostic text is model-specific. -/
+def Val.engineError : Val → Bool
+  | .error .. => true
+  | _ => false
+
 inductive PropertyKey where
   | str (name : String)
   | symbol (id : SymbolId)

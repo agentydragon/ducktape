@@ -3,7 +3,6 @@ module
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
 public import EsmSplit.CoreJS.StableIntrinsic
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 

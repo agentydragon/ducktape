@@ -1798,7 +1798,6 @@ lean_library(
         ":corejs_runtime_ecmascript_premises",
         ":corejs_runtime_web_window_premises",
         ":corejs_stable_intrinsic",
-        ":corejs_throw_equivalent",
     ],
 )
 
