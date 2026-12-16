@@ -1471,6 +1471,12 @@ an owner or skipping a refused move leaves its units in the original chunk.
 A catchall move faces the same location, linking and schedule checks as any
 other move.
 
+`per_atomic_group` and `coarse_atomic_groups` are accepted only when no
+executable units need routing. Operations rejects the first unclaimed unit
+even in a chunk with no selector files. It checks claims before exclusions
+or retries. Each `complete_partial_atomic_groups_for` path must name an
+authored module in that chunk.
+
 In a [binding guard](../../docs/selectors.md#syntactic-holes) such as
 `AST_CONTAINS_BINDING(value)`, Operations checks the resolved reference in
 the source chunk. Given `const a = 5` selected as `value`, `() => a` captures

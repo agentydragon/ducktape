@@ -52,7 +52,7 @@ def requestedOwners (sources : List (SelectorResolution.Checked input)) : List O
   sources.flatMap fun source =>
     let direct := (SelectorResolution.pins source.modules).map (·.owner)
     let structural := (SelectorResolution.targets source.modules).map (·.owner)
-    let residual := if source.remaining.isEmpty then [] else source.catchall.toList
+    let residual := if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
     (direct ++ structural ++ residual).map (source.chunk.chunk, ·)
 
 def excludedKeys (excluded : List ChunkOwner) : List Owner :=

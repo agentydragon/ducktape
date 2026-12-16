@@ -153,7 +153,7 @@ private def testConfig : IO Unit := do
     "indentless import_order sequences from the generated config were not read"
   check (config.inputs != .mapping #[] && config.unassignedMode[0]? == some ("static/app", .inlineInEntry))
     "inputs and unassigned mode were not retained"
-  check (config.catchalls == #[("vendor", "shared/rest"), ("extra", "residual/unhandled")])
+  check (config.unassignedMode.filterMap (·.2.catchall) == #["shared/rest", "residual/unhandled"])
     "catchall targets did not follow import_order path rules and defaults"
   let host ← IO.ofExcept (Yaml.find (.mapping config.metadata) "host_behavior")
   check (host != .mapping #[]) "unrelated config metadata was dropped"

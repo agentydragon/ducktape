@@ -24,22 +24,21 @@ private def member (path binding readable : String) : SelectorCandidates.ModuleS
   { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec)
-    (catchall : Option String := none) :
+    (mode : AuthoredSpec.UnassignedMode := .inlineInEntry) :
     Except String (GraphInput × ChunkPlacement × SelectorOutput.Receipt) := do
   let parsed ← NativeJs.resolveSource source
   let program := parsed.program
   let input ← ({} : GraphInput).push (← GraphModule.fromAST entry program)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
-    { chunk := "main", program, modules, catchall, sourceSha256 := some digest
-      importOrder := modules.map (·.path) ++ catchall.toArray }).mapError (·.reason)
+    { chunk := "main", program, modules, mode, sourceSha256 := some digest
+      importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
   return (input, ⟨"main", entry, placement⟩, hits)
 
 private def catchallWitness : IO Unit := do
   let modules := #[member "left" "a" "first"]
-  let target := some "rest"
-  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules target)
-  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt target
+  let (input, chunk, receipt) ← IO.ofExcept (resolve "const a=1,b=2,c=3;" modules (.catchallFile "rest"))
+  let certify := fun candidate => SelectorResolution.certify input modules candidate receipt
   let _ ← IO.ofExcept (certify chunk)
   -- Both requested owners and the explicit claim survive. Only the unclaimed
   -- middle declarator has been redirected to the wrong owner.

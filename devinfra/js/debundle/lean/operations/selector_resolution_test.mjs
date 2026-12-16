@@ -178,6 +178,51 @@ function rejected({ out, status, verdict }, reason) {
   assert.equal(existsSync(out), false);
 }
 
+for (const kind of ["per_atomic_group", "coarse_atomic_groups"]) {
+  test(`${kind} requires all executable units to be claimed before exclusions`, async () => {
+    const source = "const a=5; const b=14; export {b as result};";
+    const members = [["left", structural], pin(pins[1])];
+    for (const count of [0, 1]) {
+      const attempt = await runSpec(kind + count, source, members.slice(0, count), ["--keep-going"], {
+        mode: { kind },
+      });
+      rejected(attempt, new RegExp(`main.*${kind}.*unclaimed executable unit ${count}`));
+    }
+    const mode = { kind };
+    if (kind === "coarse_atomic_groups") {
+      mode.complete_partial_atomic_groups_for = ["missing"];
+      rejected(await runSpec("unknown-owner", source, members, [], { mode }), /main::missing.*complete_partial/);
+      mode.complete_partial_atomic_groups_for = ["/Left/"];
+    }
+    const { out, status, verdict } = await runSpec(kind, source, members, [], {
+      mode,
+      options: ["--exclude", "main::left"],
+    });
+    assert.equal(status, 0, JSON.stringify(verdict));
+    assert.deepEqual(
+      verdict.moves.map(({ units }) => units),
+      [[1]]
+    );
+    assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+  });
+}
+
+test("an atomic policy alone needs no routing for imports and export lists", async () => {
+  const label = "atomic-facade";
+  const root = path.join(process.env.TEST_TMPDIR, label);
+  mkdirSync(root);
+  writeFileSync(path.join(root, "dep.mjs"), "export const n = 14;");
+  const manifest = path.join(root, "modules.json");
+  writeFileSync(manifest, "[]");
+  const source = 'import {n} from "./dep.mjs"; export {n as result};';
+  const { out, status, verdict } = await runSpec(label, source, [], ["--lower-all"], {
+    mode: { kind: "per_atomic_group" },
+    options: ["--modules-manifest", manifest],
+  });
+  assert.equal(status, 0, JSON.stringify(verdict));
+  assert.deepEqual({ ...(await import(path.join(out, "main.mjs"))) }, { result: 14 });
+});
+
 test("a catchall supplies the reader's private bindings without moving import or export lists", async () => {
   const reader = pin(["reader", "result", "total"]);
   const attempt = (label, members, mode, order) => {

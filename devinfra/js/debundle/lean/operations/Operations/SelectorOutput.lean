@@ -363,7 +363,7 @@ private def exportPlacement (settled : SettledChunk) : Except String Selector.Ex
     settled.candidates.importOrder (settled.candidates.modules.map owner)
     settled.candidates.sourceIndex (settledEntities settled) (settledInfos settled)
     (settledResults settled) (settled.candidates.chunkImports.map (·.map exportImport))
-    (settled.candidates.catchall.map fun owner =>
+    (settled.candidates.mode.catchall.map fun owner =>
       (owner, CoreJS.LinkedInput.executableSlots settled.candidates.sourceIndex.byStatement.flatten))
 
 private def exportPlacementWithDiagnostics (settled : SettledChunk) :
@@ -487,9 +487,11 @@ structure Receipt where
   hits : List Matched
   chunkId : String
   source : Option String
+  /-- The routing policy of the same generated chunk that supplied the selector decisions. -/
+  mode : UnassignedMode
   settled : ∃ chunk entities results,
     (∃ input chunks, generate #[input] = .ok chunks ∧ chunks[0]? = some chunk) ∧
-    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧
+    chunk.chunk = chunkId ∧ chunk.program.sourceText = source ∧ chunk.mode = mode ∧
     settleWithEntities chunk = .ok (entities, results) ∧
     Projected chunk.entities.toList entities.toList results.toList hits
 
@@ -504,8 +506,8 @@ def resolveChunkWithDiagnostics (input : ChunkProgram) :
   let ⟨hits, projected⟩ ← (projectAll settled.candidates.entities.toList settled.sourceEntities.toList
     settled.sourceResults.toList).mapError fun reason => { reason }
   return (EsmSplit.Approaches.Operations.Resolved.Placement.fromSelector placement,
-    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText,
-      settled.candidates, _, _, settled.generated, rfl, rfl, settled.resolved, projected⟩)
+    ⟨hits, settled.candidates.chunk, settled.candidates.program.sourceText, settled.candidates.mode,
+      settled.candidates, _, _, settled.generated, rfl, rfl, rfl, settled.resolved, projected⟩)
 
 /-- Return a typed placement suitable for direct move construction. -/
 def resolveChunk (input : ChunkProgram) :

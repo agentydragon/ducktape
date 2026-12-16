@@ -669,14 +669,18 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   -- Resolution filters import priority to owners with claims. Check the
   -- roster first, including chunks missing from the loaded tree entirely.
   let loaded := Std.HashSet.ofList (tree.modules.toList.map fun m => (m.chunk, m.canonicalPath))
-  let targets := tree.config.catchalls.toList
-  let catchalls := Std.HashMap.ofList targets
+  let modes := Std.HashMap.ofList tree.config.unassignedMode.toList
+  for (chunk, mode) in tree.config.unassignedMode do
+    if let .coarseAtomicGroups owners := mode then
+      for owner in owners do
+        unless loaded.contains (chunk, owner) do
+          throw (IO.userError s!"{chunk}::{owner}: complete_partial_atomic_groups_for names a missing selector module (.yaml)")
   for (chunk, owners) in tree.config.importOrder do
     for owner in owners do
-      unless loaded.contains (chunk, owner) || catchalls[chunk]? == some owner do
+      unless loaded.contains (chunk, owner) || modes[chunk]? == some (.catchallFile owner) do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
-    targets.map (·.1)).eraseDups
+    tree.config.routingChunks.toList).eraseDups
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
@@ -706,15 +710,14 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       sourceSha256 := some digest
       importOrder := priority
       chunkImports
-      catchall := catchalls[chunk]?
+      mode := modes.getD chunk .inlineInEntry
     }
     let (resolved, matched) ← match SelectorOutput.resolveChunkWithDiagnostics input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved }
-      matched input.catchall)
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
     chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
