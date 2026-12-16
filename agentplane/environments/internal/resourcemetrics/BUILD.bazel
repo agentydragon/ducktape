@@ -6,7 +6,10 @@ go_library(
     name = "resourcemetrics",
     srcs = ["prometheus.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics",
-    deps = ["//agentplane/environments:config_go_proto"],
+    deps = [
+        "//agentplane/environments:config_go_proto",
+        "//agentplane/protosettings",
+    ],
 )
 
 go_test(
@@ -15,6 +18,7 @@ go_test(
     embed = [":resourcemetrics"],
     deps = [
         "//agentplane/environments:config_go_proto",
+        "//agentplane/protosettings",
         "@org_golang_google_protobuf//proto",
     ],
 )

@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -342,17 +343,42 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 }
 
 func TestEnabledIdentityClaimsTakeBothLimits(t *testing.T) {
-	settings := strings.Replace(validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n  sync_interval_s: 60\n", 1)
-	t.Setenv(configFileEnv, settingsFile(t, settings))
-	c, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
+	for name, limits := range map[string]string{
+		"legacy seconds": "  request_timeout_s: 5\n  sync_interval_s: 60\n",
+		"Duration":       "  request_timeout: 5s\n  sync_interval: \"60s\"\n",
+		"mixed":          "  request_timeout: 5.0s\n  sync_interval_s: 60\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := strings.Replace(validSettings, "  mode: disabled\n", "  mode: enabled\n"+limits, 1)
+			t.Setenv(configFileEnv, settingsFile(t, settings))
+			c, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requestTimeout, syncInterval := identityClaimsLimits(c.settings.GetIdentityClaims()); requestTimeout != 5*time.Second || syncInterval != time.Minute {
+				t.Fatalf("identity claim limits = %v, %v; want 5s, 1m", requestTimeout, syncInterval)
+			}
+		})
 	}
-	want := &environmentsconfig.IdentityClaims{
-		Mode: proto.String("enabled"), RequestTimeoutS: proto.Int32(5), SyncIntervalS: proto.Int32(60),
-	}
-	if !proto.Equal(c.settings.GetIdentityClaims(), want) {
-		t.Fatalf("identity claims = %v, want %v", c.settings.GetIdentityClaims(), want)
+}
+
+func TestIdentityClaimsRejectInvalidDurationLimits(t *testing.T) {
+	for name, claims := range map[string]string{
+		"both forms":             "  mode: enabled\n  request_timeout: 5s\n  request_timeout_s: 5\n  sync_interval: 60s\n",
+		"Duration when disabled": "  mode: disabled\n  sync_interval: 60s\n",
+		"zero Duration":          "  mode: enabled\n  request_timeout: 0s\n  sync_interval: 60s\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", claims, 1)))
+			_, err := loadConfig()
+			rule := "identity_claims.limits"
+			if name == "zero Duration" {
+				rule = "duration.gt"
+			}
+			if err == nil || !strings.Contains(err.Error(), rule) {
+				t.Fatalf("error %v, want rule %s", err, rule)
+			}
+		})
 	}
 }
 

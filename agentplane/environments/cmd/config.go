@@ -89,9 +89,14 @@ func identityClaimsOwner(
 		if err != nil {
 			return nil, err
 		}
-		return sandboxclaims.New(claims,
-			time.Duration(settings.GetRequestTimeoutS())*time.Second, time.Duration(settings.GetSyncIntervalS())*time.Second)
+		requestTimeout, syncInterval := identityClaimsLimits(settings)
+		return sandboxclaims.New(claims, requestTimeout, syncInterval)
 	default:
 		return nil, errors.New("identity_claims.mode must be enabled or disabled")
 	}
+}
+
+func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestTimeout, syncInterval time.Duration) {
+	return protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutS(), time.Second),
+		protosettings.Duration(settings.GetSyncInterval(), settings.GetSyncIntervalS(), time.Second)
 }
