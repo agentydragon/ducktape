@@ -24,7 +24,7 @@ theorem Reached.before (hit : Reached p d c) :
   rw [actual.before]
   exact (same c.production).symm
 
-private def checked (link : CheckedLink p w d) (root : link.ready.region = 0)
+def ofFound (link : CheckedLink p w d) (root : link.ready.region = 0)
     (found : MachineSites.Found n (OrderedMachine.active link) link.ready .lexical) :
     Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
   let .isTrue _ := (inferInstance : Decidable (found.cut.atCall.cellAt found.cut.result = some ⟨none, false⟩))
@@ -34,14 +34,14 @@ private def checked (link : CheckedLink p w d) (root : link.ready.region = 0)
 def locate (link : CheckedLink p w d) (n count : Nat) :
     Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
   let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
-  checked link root (← MachineSites.locate n count (OrderedMachine.active link) link.ready .lexical)
+  ofFound link root (← MachineSites.locate n count (OrderedMachine.active link) link.ready .lexical)
 
-private def afterPrefix (link : CheckedLink p w d) (n count : Nat) (s : State w)
+def afterPrefix (link : CheckedLink p w d) (n count : Nat) (s : State w)
     (ran : Machine.runUnits (n+15) ((OrderedMachine.active link).take count) link.ready = .ok () s) :
     Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
   let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
   let found ← MachineSites.locate n 0 ((OrderedMachine.active link).drop count) s .lexical
-  checked link root (found.prepend (List.take_append_drop count _).symm ran)
+  ofFound link root (found.prepend (List.take_append_drop count _).symm ran)
 
 /-- Check the live operands, destination and complete state, then prove
 that every reply runs equivalent suffixes. -/
