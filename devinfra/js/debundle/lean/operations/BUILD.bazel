@@ -85,6 +85,51 @@ js_test(
     entry_point = "materialize_action_test.mjs",
 )
 
+test_runner(
+    name = "field_helper_test_runner",
+    src = "Operations/FieldHelperTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_discover",
+        ":operations_machine_read_argument",
+        "//devinfra/js/debundle/lean:corejs_class_alias_window",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_read_argument_frame",
+        "//devinfra/js/debundle/lean:corejs_undefined_call",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+js_test(
+    name = "bounds_cache_write_test",
+    data = [
+        "field_fixture.mjs",
+        ":field_helper_test_runner",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "bounds_cache_write_test.mjs",
+    env = {
+        "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
+js_test(
+    name = "field_alias_test",
+    data = [
+        "field_fixture.mjs",
+        ":field_helper_test_runner",
+        "//devinfra/js/debundle/lean:observe_module",
+        "//devinfra/js/debundle/lean:operations",
+    ],
+    entry_point = "field_alias_test.mjs",
+    env = {
+        "FIELD_HELPER_TEST": "$(rootpath :field_helper_test_runner)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+)
+
 js_test(
     name = "all_outcomes_crossing_test",
     data = [

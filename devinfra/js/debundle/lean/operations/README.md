@@ -1282,7 +1282,7 @@ runs in source order as a separate opaque unit with its own captured cells.
 The captured member is read from the current world. A present field key can
 therefore call user code or throw. If the bindings or syntax fail the check,
 the whole module uses its ordinary opaque stand-in.
-[Field helper and cache regression](../integration/excalidraw/bounds_cache_write_test.mjs)
+[Field helper and cache regression](bounds_cache_write_test.mjs) · [Alias and callback writes](field_alias_test.mjs)
 
 Operations collects typed stand-in summaries in Lean. The resolver refuses
 direct `eval` in stand-in modules. `--lower-all` lowers every module instead.
