@@ -15,7 +15,7 @@ from agentplane.action_service.api.contracts import action_service_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
-from agentplane.environments.config_pb2 import Settings
+from agentplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -39,12 +39,13 @@ from cluster.cdk8s.agentplane import (
     notifications,
     policy_controller,
     runner_gateway,
+    runtime_gateway,
     sandbox_controller,
     staging,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
-from cluster.cdk8s.testing.manifests import find_resource
+from cluster.cdk8s.testing.manifests import find_resource, mounted_config_yaml
 
 
 @pytest.fixture(scope="module")
@@ -378,6 +379,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         runner_gateway.sessions_service(staging.ENV.namespace).pods,
         notifications.service(staging.ENV.namespace).pods,
         policy_controller.tls_service(staging.ENV.namespace).pods,
+        runtime_gateway.service(staging.ENV.namespace).pods,
         receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]
@@ -419,6 +421,39 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
             for rule in policy.get("egress", [])
             for target in rule.get("toEndpoints", [])
         )
+
+
+def test_runtime_gateway_observes_without_controller_authority_or_client_traffic(
+    staging_manifests: list[dict[str, Any]], controller_settings: Settings
+) -> None:
+    name = runtime_gateway.NAME
+    settings = ParseDict(
+        mounted_config_yaml(staging_manifests, name, name, runtime_gateway.CONFIG_FILE_ENV), RuntimeGatewaySettings()
+    )
+    assert settings.environments_target == controller_settings.runner_gateway_target
+    assert settings.environments_tls.client_uri == GATEWAY_RUNTIME_PROXY_URI
+    assert settings.environments_tls.server_uri == SANDBOX_CONTROLLER_URI
+    assert settings.runner_security.mtls.cert_file == settings.environments_tls.cert_file
+    pod = find_resource(staging_manifests, "Deployment", name)["spec"]["template"]["spec"]
+    assert pod["automountServiceAccountToken"] is False
+    assert pod["serviceAccountName"] != sandbox_controller.NAME
+    certificate = find_resource(staging_manifests, "Certificate", f"{name}-workload")["spec"]
+    assert certificate["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
+    assert {v["secret"]["secretName"] for v in pod["volumes"] if "secret" in v} == {certificate["secretName"]}
+    container = one(pod["containers"])
+    assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
+
+    # Even an authenticated client cannot reach the gateway RPC listener during parity checks.
+    service = find_resource(staging_manifests, "Service", name)
+    metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
+    policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
+    assert {port["port"] for rule in policy["ingress"] for group in rule["toPorts"] for port in group["ports"]} == {
+        str(metrics["port"])
+    }
+    assert (
+        controller_settings.runner_gateway_target
+        == environment_service.environments_service(staging.ENV.namespace).authority
+    )
 
 
 if __name__ == "__main__":

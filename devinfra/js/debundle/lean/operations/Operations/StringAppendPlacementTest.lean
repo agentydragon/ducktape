@@ -20,22 +20,22 @@ private def linkedCut (source target : Program) (blocked : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair source target)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
-  let some [index] := plan.get | throw (IO.userError "expected one scheduled crossing")
+  let some [_] := plan.get | throw (IO.userError "expected one scheduled crossing")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair work.rows).mapError (·.reason))
   let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-  unless (AppendExchangeMachine.checkAt? pair.before.ready work.left work.right index).isSome do
-    throw (IO.userError "lost the machine witness at the linked append")
-  let admitted := (JointDecision.append? work plan boundary).isSome
-  let proof := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
-  let cut := proof.any fun c => match c.proof with
-    | .cut .. => true
-    | _ => false
-  unless admitted == !blocked && cut == !blocked && proof.isSome == !blocked do
-    throw (IO.userError s!"linked append: blocked={blocked} admitted={admitted} cut={cut}")
+  unless (JointDecision.append? work plan boundary).isSome == !blocked do
+    throw (IO.userError s!"unexpected linked append verdict: blocked={blocked}")
   if blocked then
     for units in [work.left, work.right] do
       let .throw _ _ := Machine.runUnits 16 units pair.before.ready |
         throw (IO.userError "the shared declaration did not throw")
+  else
+    for program in [source,target] do
+      let .fuel := Machine.runProgram World.probe [] 7 program | throw (IO.userError "append finished early")
+      let .ok () s := Machine.runProgram World.probe [] 8 program | throw (IO.userError "append did not finish")
+      let some names := CoreJS.LinkedBehavior.exports World.probe program | throw (IO.userError "missing exports")
+      let some cell := names.lookup "trace" | throw (IO.userError "missing trace")
+      unless s.cellAt cell == some ⟨some (.str "start end"), true⟩ do throw (IO.userError "wrong exported trace")
 
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])

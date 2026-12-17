@@ -1,7 +1,7 @@
 module
 
 import Operations.DisplayMove
-import Operations.HostExchange
+import Operations.GraphTrace
 import Operations.HostExchangeWriter
 import NativeJs.Input
 
@@ -43,15 +43,14 @@ private def exampleGraph (decl body : String) (bindings := "") : IO (GraphState 
 
 private def successful (fail : Bool) : IO Unit := do
   let (split, candidate) ← exampleGraph "const flag = true;" "return ready;"
-  let checked ← IO.ofExcept (checkInstalled split candidate (host fail) 96 2)
-  have _preserved := checked.equivalent checked.installed
-  let c := checked.proof
-  unless c.operation == "choose" && c.site.argument == .bool true &&
+  let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
+  let c ← IO.ofExcept (checkWriter split.installed output (host fail) split.startupDisplay 85 2)
+  unless c.operation == "choose" && c.argument == .bool true &&
       c.state.world.state == ["registered"] && c.state.world.handed.size == 1 do
     throw (IO.userError "missing earlier host effect or wrong request")
   let some result := c.entries.lookup "result" | throw (IO.userError "missing live result")
   let p := Machine.runProgram (host fail) split.startupDisplay 100 split.installed
-  let q := Machine.runProgram (host fail) split.startupDisplay 100 checked.output
+  let q := Machine.runProgram (host fail) split.startupDisplay 100 output
   match p, q with
   | .ok () a, .ok () b =>
     unless !fail && a.world.state == ["registered", "return"] &&
@@ -65,8 +64,8 @@ private def successful (fail : Bool) : IO Unit := do
         b.cellAt c.cell == some ⟨none, false⟩ && (StateMatch.state a (b.assign c.cell (.bool true))).isSome do
       throw (IO.userError "lost the private difference on throw")
   | _, _ => throw (IO.userError "unexpected endings")
-  let .error "incomplete prefix" := checkInstalled split candidate (host fail) 0 2
-    | throw (IO.userError "accepted an exhausted prefix")
+  let .fuel := Machine.runUnits 0 c.pre c.a.ready
+    | throw (IO.userError "completed the registration prefix without fuel")
 
 -- A job queued before the exchange reads the terminal result. On a
 -- throw it must stay pending, with the result still uninitialized.
@@ -109,9 +108,6 @@ private def queued (fail : Bool) : IO Unit := do
 
 private def refused (decl callback : String) : IO Unit := do
   let (split, candidate) ← exampleGraph decl ("return " ++ callback ++ ";")
-  let .error "exposed initializer" := checkInstalled split candidate (host true) 96 2
-    | throw (IO.userError "did not reject the exposed private cell")
-
   let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
   let .error "exposed initializer" := checkWriter split.installed output (host true) split.startupDisplay 85 2
     | throw (IO.userError "machine accepted an exported or captured private cell")

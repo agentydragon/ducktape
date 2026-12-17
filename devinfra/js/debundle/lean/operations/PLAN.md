@@ -8,53 +8,100 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 ## Algorithm and proof architecture
 
-This is the target design. See the [acceptance contract](../SPEC.md) for
-what a run guarantees today and the [engineering log](ENGINEERING_LOG.md)
-for evidence, limitations and decisions. Update this plan when a milestone
-or its prerequisites change. Record the lesson from a failed approach
-before moving on. The older progress sections below are dated snapshots.
+Use a sound, deliberately incomplete checker. Optimize for useful
+[real splits](../integration/library_splits/COMPLEXITY_LADDER.md).
+A refusal may mean an actual conflict, insufficient proof or exhausted
+search. Distinguish these in the verdict. The [task DAG](#task-dag) and
+[deletion checklist](#deletion-checklist) govern new work. See the
+[contract](../SPEC.md) for today's guarantees and the
+[engineering log](ENGINEERING_LOG.md) for measurements and failed approaches.
 
-The production decision takes a deployment, source graph and handwritten
-spec. It returns either a refusal with the first unmet obligation or a
-checked plan that can be staged. Search may be heuristic. Each successful
-decision should carry its own evidence in Lean. Compose those decisions;
-avoid implementing the analysis a second time as a verifier.
+1. **Index the original.** Give each executable unit a stable ID, source
+   span, original position and normalized CoreJS. Index declaration IDs,
+   scopes and the target of every use, including nested captures. Keep
+   spellings and original tokens separately. Resolve [selectors](Operations/SelectorResolution.lean)
+   against that index. Refuse ambiguity.
+2. **Freeze intent.** Record unit → owner, declaration → spelling, public
+   names, pinned sites and manual request order. Apply the default policy
+   only to unclaimed units. Account for every request on retries. Check
+   [coverage](Operations/SelectorCoverage.lean) against the original even
+   for partial results. Allow noncontiguous owners.
+3. **Plan the graph.** Derive required imports from live uses. Preserve
+   executable order first. Keep uncertain effects as barriers and record
+   proven conflicts separately. Rank ready owners by original position.
+   Bound retries over import order around conflicts and cycles. Replay
+   [actual entry traversal](../EsmSplit/ModuleOrder.lean) for each promised
+   entry. A topological sort misses cycle-dependent early reads. Three
+   observable appends owned A, B, A cannot interleave two synchronous
+   module bodies. Report the conflicting spans; if two appends instead
+   commute, the same partition may work.
+4. **Link and certify.** Resolve imports and re-exports to the provider's
+   live cell. A copied value has its own binding. Preserve instantiation,
+   write permissions, hoists, lexical initialization and closure captures.
+   Match each linked occurrence once. Identical code under equivalent
+   environments, state and module context can use congruence, even if its
+   effects are hard to predict. Keep the same units on each side of an
+   unknown call: moving a write across it can change a callback. Require
+   [evidence for changed order](#checking-a-changed-order).
+5. **Publish.** Stage, parse again, check physical spellings and resolve
+   uses afresh. Map decoded identities back to the source. Check owners,
+   public aliases, scopes, ordered requests and the installed program.
+   Compose [graph](Operations/GraphRealization.lean) and
+   [selector realization](Operations/SelectorRealization.lean) with the
+   behavioral evidence and [startup transfer](Operations/StartupTransfer.lean)
+   before publishing. Report retained and excluded claims, assumptions,
+   actual proof strength and covered entries.
 
-1. **Resolve intent.** Parse once and index split statements, declaration
-   identities, references, scopes and source ranges. Resolve structural
-   matches and direct pins against that index. Record the exact targets and
-   binding witnesses, including references under shadowing. Ambiguity is
-   a refusal. [Selector resolution](Operations/SelectorResolution.lean)
-   supplies the witnesses to placement.
-2. **Assign ownership.** Use the original executable units as the domain.
-   Check explicit claims and then apply the configured policy to exactly
-   the unclaimed units. Preserve imports, exports and immovable sites.
-   Compute this before exclusions or retries. Account for every request
-   as excluded, refused or retained. Carry the resulting partition and
-   spelling map into [coverage](Operations/SelectorCoverage.lean) and
-   [placement](Operations/PlacementIntent.lean).
-3. **Link and schedule.** Build the requested module graph. Resolve every
-   read, write and capture to the corresponding live cell. Preserve public
-   names, aliasing, initialization state and observable identities. Respect
-   manual import order. Try to preserve executable order first, including
-   cycles and noncontiguous owners. Compute the actual evaluation order
-   from the entry, not from file order. For a changed order supply a
-   sequence of justified local exchanges. See [planning a move](#planning-a-move).
-4. **Prove behavior.** Lift a local fact through the reached prefix and the
-   continuation, then compose exchanges. A useful reusable fact is that a
-   statement allocates in its own region and cannot read a region the
-   other statement writes. Check exceptional exits and queued work too.
-   A syntactic read set alone cannot justify moving a getter or a call.
-   Reuse [machine exchange](Operations/MachineExchange.lean) and
-   [startup transfer](Operations/StartupTransfer.lean) across move shapes.
-   Relate each accepted layout to the original, including after a retry.
-5. **Realize the plan.** Stage the files, parse them again and prove their
-   decoded graph realizes the accepted assignment, names, requests and
-   linked program. This readback checks a different object: the bytes the
-   user receives. Compose [graph realization](Operations/GraphRealization.lean)
-   with [selector realization](Operations/SelectorRealization.lean) and
-   the behavioral result before publishing. A partial run must describe
-   exactly the retained requests.
+### Checking a changed order
+
+Use the [suspending machine](../EsmSplit/CoreJS/Machine.lean) as the single
+semantics. Build evidence recursively. Each expression consumes facts
+about the input state and returns possible values, effects and post-states
+by exit. Sequence normal paths, carry abrupt exits through, and at joins
+retain only facts guaranteed on every incoming path. Unknown effects
+invalidate affected facts. An imprecise summary can force a barrier; a
+model stop cannot witness completed startup.
+
+For example, `(Math.E + 1) / Math.PI` needs two descriptor reads and two
+primitive operations. Validate the reached binding and property, including
+intervening mutations. Respect evaluation order, conversion and binary64
+semantics. String addition can use the same binary rule. Adding `.split("a")`
+requires more: save the callee and receiver before arguments, check live
+method and `Symbol.split` dispatch, coercions, abrupt exits and fresh
+allocation. Keep such calls ordered until their effects are proved.
+Proving a closure's captures at creation does not require proving its body
+pure. Calling it requires facts about the current captured cells.
+
+Start with total declarations. A **frame** says which facts must remain
+true for a step to keep the same result. Record read cells, destination,
+value provenance, required heap and host facts, and a threshold. Prove for
+every admitted world, display, fuel and state satisfying the frame:
+
+```text
+execute unit in its region =
+  fuel exhausted                                      below threshold
+  normal with only destination written, region reset  otherwise
+```
+
+Include destination liveness when required. Two writes to distinct
+destinations with no cross-reads commute if each preserves the other's
+frame. With the machine's per-unit budget, below the larger threshold
+either order exhausts. Otherwise the assignments commute. Apply the lemma
+at the reached state after any common prefix; prefix failure propagates
+unchanged. Bind the common suffix once. Do not extend the argument to
+throws, suspension, allocation or divergence without accounting for their
+observable effects.
+
+For a segment of stable summaries, index occurrences by candidate position.
+Scan source accesses per resolved location. Require reads and writes to
+follow the last writer in candidate order. A write must also follow the
+greatest reader position since that writer. Check all of a row's accesses
+before updating; a write clears the readers. Unresolved aliases must
+overlap conservatively or block motion. Prove the scan preserves every
+conflicting pair by transitivity. Inductively move the next candidate
+occurrence across independent predecessors, transporting their frames.
+Use swaps in the proof without materializing one per inversion. Check
+barriers and segment membership separately.
 
 ### What the top-level theorem should say
 
@@ -103,35 +150,172 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Start from `devel`. The [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker)
-records which checks still require the evaluator. Keep the
-[publication gates](#publication-gates) intact throughout.
+### Task DAG
 
-1. **Remove the recursive evaluator and duplicate scheduling.** This is the
-   critical path. Follow [one machine and one schedule](#one-machine-and-one-schedule)
-   through deletion, including proofs and test runners.
-2. **Check gaps by behavior.** For each suspected regression, pin a small
-   example and a control in the [CLI corpus](#cli-corpus-migration) or a
-   machine test. Check reads, writes and saved continuations on both sides
-   of an exchange, including paths where a call throws or suspends.
-3. **Share ECMAScript laws.** Use the [proof inventory](PROOF_INVENTORY.md)
-   to prioritize common operations over new syntax. Retire an item when
-   production callers use the shared law and a small test distinguishes
-   its safe case from a near miss.
-4. **Prove an interaction through the CLI.** Move and rename an exported
-   reader and writer sharing a private cell. Resume a pending job, then
-   invoke the reader again. Preserve the result and aliasing through the
-   installed graph. Extend to a reentrant callback with normal and throwing
-   replies. For unequal private writes, prove that no observation root can
-   reach the difference and reject the escaping variant.
-   [D1](#the-first-theorem) remains open until the proof composes over
-   permitted continuations.
+Dispatch the roots in parallel. An arrow means the destination needs
+the source's result. Integrate F3 first. Keep the
+[publication gates](#publication-gates) throughout. Update the graph and
+checklist together as results change priorities. Split or drop tasks
+when their premise changes; record why in the [log](ENGINEERING_LOG.md).
+Close a task with evidence from its caller or workload and remove the
+superseded path. Keep IDs stable across rescheduling.
 
-In parallel, use [minified Zod](#next-evidence-for-the-browser-free-milestone)
-to measure progress on registration order and upstream ownership. Keep
-manual import order and compact, handwritten selectors. Give each newly
-exposed defect its own minimal fixture. A consumer test covers that use
-case alone. Keep browser and Node feature expansion out of this milestone.
+```mermaid
+flowchart LR
+  A1[A1 Workload baseline] --> F3[F3 Replace scalar pair dispatch]
+  A1 --> A3[A3 Extend real ownership]
+  A2[A2 CLI controls and holdouts] --> F3
+  F1[F1 Framed declaration theorem] --> F3
+  F2[F2 Recursive expression transfer] --> F3
+  F2 --> F5[F5 Preserve all outcomes]
+  F5 --> F3
+  F3 --> F4[F4 Call and exit rules]
+  L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
+  L2[L2 Location order theorem] --> L3
+  F3 --> L3
+  R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
+  R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
+  R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
+  R6 --> R4
+  F3 --> R3
+  R3 --> R4
+  H1[H1 Production interaction cursor] --> H2[H2 Installed client theorem]
+  L1 --> H2
+  F4 --> H2
+  L3 --> V[V Recheck full workloads]
+  A3 --> V
+  R4 --> V
+  H2 --> V
+```
+
+### Deletion checklist
+
+**A · Measure coverage.** Keep evaluation inventories separate from smoke
+assertions. Rank new laws by requested implementations they unblock across
+real bundles or by specialized machinery they retire.
+
+- [ ] **A1** Replace pass counts alone with an ownership and cost baseline.
+      Use complete, unchanged [library inputs](#browser-free-milestone):
+      Zod for missing owners, Marked as a control, SemVer or D3 for cost,
+      Lodash for [reference stops](#lodash-publication-gates). Record
+      bundle, YAML, promises, limits, specifically owned units, catchall,
+      whole files recovered, time and memory. Separate unrequested units
+      from selector, layout, proof, runtime and readback failures.
+- [ ] **A2** Remove package-specific rule assertions and tests that only
+      pin a proof constructor. Use [runSpec](cli_fixture.mjs) on small,
+      independent YAML + bundle fixtures. Vary nesting, orientation,
+      prefixes, aliases and peers. Reserve unseen variants for F3.
+      Check actual owners and consumer behavior on success and no output
+      on a dependent early read. Keep machine-level invariants in Lean.
+- [x] **A3** [Recover Zod coercions](https://github.com/agentydragon/ducktape/pull/26058).
+      The [full split and consumer](https://app.buildbuddy.io/invocation/77eef428-d101-4ca9-960d-f00ef890eb52)
+      passed. Five functions and two namespace units moved out of the
+      catchall, raising specific ownership from 418 to 425 of 1,070.
+
+**F · Compose proofs.** One rule per semantic operation, independent of
+its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
+other callers of each law.
+
+- [ ] **F1** Replace the gap between [LocalEffect](Operations/MachineExchange.lean)
+      (success at `n+8`) and [BudgetFor](Operations/MachineDeclaration.lean)
+      (one input state) with the framed theorem above. Keep both branches
+      of `Reads.declarationBudget`. Check bounds zero, one and both sides
+      of the cutoff, writable `var` and shared reads.
+- [ ] **F2** Replace the separate string recursion in `operand` and the
+      intrinsic-divided-by-literal path in [MachineProjection](Operations/MachineProjection.lean)
+      with one recursive fold. Compose reads and primitive operators in
+      either operand. Distinguish unsupported runtime properties from
+      failed exchanges. Reject stale descriptors and shadowed receivers.
+- [ ] **F3** Delete [MachineCapture](Operations/MachineCapture.lean)'s
+      `useConditional` marker test and `prefixed?` division guard. Use F1
+      and F2 at a shared prefix and carry the evidence into startup.
+      Require strict success on held-out independent combinations and
+      preserve TDZ refusals. Report any real workload change against A1.
+- [ ] **F4** Replace [ConstantCallPlacement](Operations/ConstantCallPlacement.lean)'s
+      string peer and hand-split fuel cases with a checked call summary
+      and F1. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
+      string/boolean pair with an abrupt-exit rule preserving all visible
+      state, including queued roots. Test escape, mutation and reentry.
+- [ ] **F5** Close the gap between the machine exchange and
+      [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean). The
+      [capture audit](Operations/StableProjectionAudit.lean) still needs
+      `ValueShape.evaluate` at every evaluator bound. Equal machine runs
+      alone do not imply this: the two fuel measures differ. Derive the
+      audit from shared read evidence without a second expression checker.
+      Check low bounds, exhaustion and normal values for both operand
+      orders. Retire this bridge with the recursive evaluator.
+
+**L · Check the emitted graph.**
+
+- [ ] **L1** Check whether [readback](../EsmSplit/ESTree/OutputCheck.lean)
+      shares `renderSlice` errors with the printer. Validate edits
+      independently. Preserve existing refusals for stale spellings,
+      changed captures and equal-valued export retargets.
+- [ ] **L2** Prove the location scan equivalent to preserving all pairwise
+      conflicts. Cover read-modify-write and repeated accesses in one row.
+- [ ] **L3** Replace per-inversion [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean)
+      for stable segments with the scan and frame transport proof. Integrate
+      bounded graph search and actual entry traversal. Compare costs on A1
+      and reversed independent writes. Check cycles from different roots
+      and interleaved owners, including an impossible effect order.
+
+**R · Retire parallel evaluation.** See the
+[graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
+
+- [x] **R1** Disabling [dense](https://app.buildbuddy.io/invocation/4797fe3c-296d-46a5-8ae1-7cb7e840cf1e)
+      and [general](https://app.buildbuddy.io/invocation/d7e6dc4c-231f-4072-ae96-0d627cceb138)
+      evidence separately identified the R3 controls below.
+      [Reuse the budget equality](https://github.com/agentydragon/ducktape/pull/26055)
+      and [delete the redundant append machine](https://github.com/agentydragon/ducktape/pull/26059).
+- [ ] **R2** Move graph reply/readback, ordered publication and recursive
+      registration tests onto production machine runs with their real
+      remaining units, frames and pending jobs. Retain the claims and
+      axiom audits. [Registration runners](https://github.com/agentydragon/ducktape/pull/26056)
+      now use the installed programs. Preserve universal reply coverage
+      when retiring the remaining host exchange proof.
+- [ ] **R3** Replace dense, then general fallback evidence with shared
+      prepared rows, export boundary, exact strength and startup route.
+      With the dense route off, [check redirected imports](Operations/DenseRedirectTest.lean)
+      directly: the general route can hide a lost placement. With the
+      general route off, preserve [host crossing](literal_host_crossing_test.mjs)
+      preview emission and the first strict refusal. Remove `BehaviorEvidence.legacy`
+      and its transports when the final producer goes.
+- [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
+      and build edges. Require zero direct and transitive paths in the
+      [CLI and test graph](#one-machine-and-one-schedule), and audit
+      actual runner calls separately.
+- [ ] **R5** Prove when changing unused bindings preserves machine
+      execution across suspension. [The extra import](Operations/OrderedAliasTest.lean)
+      preserves free reads but changes saved frames. Distinguish a top-level
+      pause ending in a model stop from an async activation retaining
+      handlers in the heap. Check both resumption paths and low bounds.
+- [ ] **R6** Replace [recursive graph readback](Operations/GraphRetainedReplyReadbackRecursive.lean)
+      with export-read transfer for every accepted ordered link, including
+      changed scopes. Preserve the quantifiers over dispatch, fuel and
+      outcomes. Requiring optional machine evidence would narrow coverage.
+
+**H · Prove interaction after publication.**
+
+- [ ] **H1** Connect [Interaction.Layer](../EsmSplit/CoreJS/Interaction.lean)
+      to the actual continuation, job phase and production execution.
+      Start by deriving the [callback queue](Operations/CallbackQueue.lean)
+      ending from the verified steps instead of running it twice.
+      Preserve effects before throws and across suspension. Require
+      progress for each admitted reply.
+- [ ] **H2** Prove the [interaction law](#the-first-theorem) for a reader
+      and writer sharing a cell. Resume a job and call again. Cover
+      retained aliases and reentrant normal and throwing replies. Relate
+      reachable fresh identities; reject an observable private write.
+      D1 stays open until this composes for all permitted continuations.
+
+**Integration**
+
+- [ ] **V · Validate the combined change.** Repeat A1, A2 and the proof
+      audits. Report strict recoveries and refusals, assumptions, resource
+      costs, net production and proof lines, dispatch branches and deleted
+      dependencies. Recheck a held-out release as its own source/spec
+      pair. Keep preview results and consumer observations separate from
+      certified guarantees.
 
 ### CLI corpus migration
 

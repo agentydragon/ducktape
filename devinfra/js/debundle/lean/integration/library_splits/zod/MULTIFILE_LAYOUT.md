@@ -1,10 +1,10 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/v4/core/) recovers thirteen upstream files
-and four namespace registrations. Of 1,070 executable units, 418 have
-specific owners and 652 remain in the `body` catchall. The public entry
-retains the export list.
+[handwritten YAML](modules/main/) recovers fourteen upstream files and
+four additional namespace registrations. Of 1,070 executable units, 425
+have specific owners and 645 remain in the `body` catchall. The public
+entry retains the export list.
 
 ## Ownership on this pin
 
@@ -26,6 +26,7 @@ retains the export list.
 | `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
 | `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
 | `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
+| `v4/classic/coerce`                             |     7 |     6 | Five coercion functions, their namespace object and its registration  |
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
 the minified bundle rebuilt with a source map matched the test input
@@ -43,6 +44,10 @@ The three locale selectors recover source-owned units from the pinned
 distribution. The Belarusian selector keeps its plural helper with its error
 map and locale factory; the same plural rule occurs in Russian, so the
 Belarusian credit-card text anchors the group.
+
+The [coercion selector](modules/main/v4/classic/coerce.yaml) follows the
+five namespace getters to the functions defined in `v4/classic/coerce.js`.
+The namespace object and registration account for the other two units.
 
 ## Selecting the implementations
 
@@ -72,10 +77,10 @@ Belarusian credit-card text anchors the group.
 
 ## Startup from the public entry
 
-The [config](config.yaml) gives the owner order. The CLI infers the
-requests. Following the [emitted imports](https://app.buildbuddy.io/invocation/5256b900-9314-476a-8742-f8bd43caeb38)
-from the entry in depth-first postorder gives the table order above,
-then `body`, then the public entry. All twenty modules evaluated.
+The [config](config.yaml) orders the nineteen specific owners as in the
+table above, with `body` between `v4/locales/be` and `v4/classic/coerce`.
+This keeps the coercion functions at the end of the bundle. The CLI
+infers the imports. Including the public entry, the layout has 21 modules.
 
 Registration installs getters without reading their targets. In contrast,
 the parse factories take `$ZodRealError` immediately. The constructors
@@ -84,7 +89,7 @@ must therefore run before those calls. Keep `installing`, `broke` and
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/413fd1bd-c030-4681-ba4b-2e6da003a48f)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/77eef428-d101-4ca9-960d-f00ef890eb52)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
@@ -101,7 +106,7 @@ Node results do not serve as Operations proof evidence.
 
 ## Remaining work
 
-The catchall still includes the other locales and classic schemas, checks, ISO
-and coercion namespaces. Each of these still has its own registration pair in
-`body`. Count a file as recovered only after checking its implementations,
-including private dependencies, against the upstream source.
+The catchall still includes the other locales and the classic schemas,
+checks and ISO namespaces. Count a file as recovered only after checking
+its implementations, including private dependencies, against the upstream
+source.

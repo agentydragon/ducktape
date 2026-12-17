@@ -16,9 +16,8 @@ public def main : IO Unit := do
   let us := [head, init, write, pivot, tail]
   let vs := [head, pivot, init, write, tail]
   let plan := Thunk.mk fun _ => some [2,1]
-  let some comparison := MachineStringAppendPlacement.check? link.ready us vs plan |
+  let some _ := MachineStringAppendPlacement.check? link.ready us vs plan |
     throw (IO.userError "valid insertion refused")
-  let .window _ := comparison.proof | throw (IO.userError "rescanned both complete schedules")
   let .ok () source := Machine.runUnits 8 us link.ready | throw (IO.userError "source did not return")
   let .ok () target := Machine.runUnits 8 vs link.ready | throw (IO.userError "target did not return")
   let some cell := write.env.vars.lookup "text" | throw (IO.userError "unlinked text")

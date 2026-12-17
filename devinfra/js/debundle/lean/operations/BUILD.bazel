@@ -4218,46 +4218,11 @@ lean_library(
     srcs = ["Operations/MachineStringAppendPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_append_exchange_machine",
         ":operations_machine_prefix",
         ":operations_machine_region",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
-)
-
-lean_library(
-    name = "operations_append_exchange_machine",
-    testonly = False,
-    srcs = ["Operations/AppendExchangeMachine.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_advance",
-        ":operations_machine_prefix",
-        ":operations_machine_segments",
-        "//devinfra/js/debundle/lean:corejs_append_exchange",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
-    ],
-)
-
-assert_no_deps(
-    name = "append_exchange_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_append_exchange_machine"],
-)
-
-lean_proof_test(
-    name = "operations_append_exchange_machine_axioms_test",
-    modules = ["Operations.AppendExchangeMachine"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.Placement.runs",
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.checkAt?",
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.place?",
-    ],
-    deps = [":operations_append_exchange_machine"],
 )
 
 lean_library(
@@ -4287,6 +4252,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.machine",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
     ],
     deps = [
@@ -4307,7 +4273,6 @@ executable_test(
     src = "Operations/StringAppendFallbackTest.lean",
     module_system = True,
     deps = [
-        ":operations_append_exchange_machine",
         ":operations_machine_string_append_placement",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
@@ -9416,7 +9381,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_display_move",
-        ":operations_host_exchange",
+        ":operations_graph_trace",
         ":operations_host_exchange_writer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -9981,6 +9946,19 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean/operations:operations_machine_private_registration"],
 )
 
+assert_no_deps(
+    name = "registration_runners_no_direct_call_schedule_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_private_call$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:host_exchange_test_runner_modules",
+        "//devinfra/js/debundle/lean/operations:private_registration_comparison_test_runner_modules",
+    ],
+)
+
 executable_test(
     name = "private_registration_comparison_test",
     src = "Operations/PrivateRegistrationComparisonTest.lean",
@@ -9989,8 +9967,6 @@ executable_test(
         ":operations_machine_direct_call",
         ":operations_machine_private_registration",
         ":operations_private_registration_fixture",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-        "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )

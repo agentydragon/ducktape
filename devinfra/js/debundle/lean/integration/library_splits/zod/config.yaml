@@ -28,4 +28,5 @@ import_order:
       v4/locales/be,
       v4/locales/index,
       body,
+      v4/classic/coerce,
     ]

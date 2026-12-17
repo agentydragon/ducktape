@@ -8,7 +8,7 @@ from more_itertools import one
 from agentplane.system_tests.vm.configuration import OOM_TEMPLATE
 
 Kubectl = Callable[..., str]
-_PROFILE_ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root-profile:unset"
+_PROFILE_ROOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-root-profile:unset"
 BOOT_RCU_OBSERVER_ARG = "agentplane.boot-rcu-observe=1"
 BOOT_RCU_WINDOW_ARG = "agentplane.boot-rcu-observe-window=360"
 SHUTDOWN_SYSRQ_ARG = "agentplane.shutdown-sysrq=1"

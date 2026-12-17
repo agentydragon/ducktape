@@ -1,6 +1,5 @@
 module
 
-public import Operations.AppendExchangeMachine
 public import Operations.MachineRegion
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
@@ -218,27 +217,11 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
         MachinePrefix.runCons u vs (head.run fuel world trivial d), tail.runs]⟩⟩
   | _, _, _ => none
 
-/-- The choice made by the production checker carries the machine proof it
-actually uses. A single cut only needs the two short bounds from the rows. -/
-inductive MachineProof (s : State World.probe) (us vs : List LinkedUnit) : Type where
-  | cut (short : ∀ n, n < 2 → MachineAt s us vs n) (placed : ∀ n, MachineAt s us vs (n+2))
-  | window (runs : ∀ n, MachineAt s us vs n)
-  | rows (runs : ∀ n, MachineAt s us vs n)
-
-structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
+structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Type where
   rows : ∃ next, Trace s us next ∧ Trace s vs next
   sameDepth : depth us = depth vs
-  proof : MachineProof s us vs
-
-theorem Comparison.machine {s us vs} (c : Comparison s us vs) (w d n) :
-    Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s) := by
-  cases c.proof with
-  | window runs | rows runs => exact runs n w d
-  | cut short placed =>
-    match n with
-    | 0 => exact short 0 (by decide) w d
-    | 1 => exact short 1 (by decide) w d
-    | k+2 => exact placed k w d
+  machine (w : World) (d : Display) (fuel : Nat) :
+    Machine.runUnits fuel us (linkState w d s) = Machine.runUnits fuel vs (linkState w d s)
 
 private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (Comparison s us vs) := do
@@ -251,18 +234,12 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   if let [first, second] := script then
     if first == second+1 then
       if let some ⟨hit⟩ := window? s second us vs then
-        return ⟨hit.rows, cost, .window hit.runs⟩
+        return ⟨hit.rows, cost, fun w d n => hit.runs n w d⟩
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let rows := And.intro before (same.symm ▸ after)
-  if let [index] := script then
-    if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
-      if low : 2 ≤ left.threshold ∧ 2 ≤ right.threshold then
-        return ⟨⟨left.next, rows⟩, cost, .cut (fun n hn w d => by
-          rw [left.run, right.run, ite_eq_left (Nat.lt_of_lt_of_le hn low.1),
-            ite_eq_left (Nat.lt_of_lt_of_le hn low.2)]) (fun n w d => placed w d n)⟩
-  return ⟨⟨left.next, rows⟩, cost, .rows (fun n w d => runs w d n)⟩
+  return ⟨⟨left.next, rows⟩, cost, runs⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false

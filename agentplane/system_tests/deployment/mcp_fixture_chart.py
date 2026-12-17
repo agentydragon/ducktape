@@ -20,8 +20,8 @@ from cluster.cdk8s.agentplane.environment import ActionsProps, ServiceActionGrou
 from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf
 
-DEX_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-dex:unset"
-MCP_EVERYTHING_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-mcp-everything:unset"
+DEX_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-dex:unset"
+MCP_EVERYTHING_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-everything:unset"
 OPERATOR_SECRET = "test-operator-login"
 _DEX_TLS_SECRET = "test-dex-tls"
 MCP_EDGE_OAUTH_SECRET = "agentplane-mcp-edge-oauth"
