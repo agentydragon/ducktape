@@ -220,7 +220,7 @@ private theorem route_frame (source : Option (View p tree)) (n : Nat)
     CallFramed G r R cells A (route callSite source n next) := by
   have stock := evaluatorFramesIn W away fresh roots
   intro callee this args hc ht ha
-  have regular := dispatchCall_reachFrame (W := W) (n := n) away
+  have regular := dispatchCall_reachFrame (W := W) (respond := converse (W := W) n) away
     (nativeErrorsFramed (fun a h => (fresh a h).1) roots) (roots _) (roots _) (roots _)
     (fun a h => (fresh a h).1) (fun code inner told _ => (stock n).converse code inner told)
     (fun f => runLocalCall (callFn n) (if f.kind = .normal then body callSite next n else execStmts n) f)
