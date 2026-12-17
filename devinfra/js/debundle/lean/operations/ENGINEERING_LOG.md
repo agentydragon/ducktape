@@ -5,6 +5,50 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine placement
+
+At `351942ab35`, [reference execution](https://github.com/agentydragon/ducktape/pull/25481)
+and plan construction both have build checks excluding the recursive
+evaluator. [Main](Operations/Main.lean) still reaches it through Graph
+and [Schedule](Operations/Schedule.lean). Start with these imports:
+
+- LinkedPivotCheck → EvalFrame → Eval
+- ExactProjectedSwap → CaughtAllocation → EvalFuel
+- HoistedFunctionLink → LinkedBehavior → Scope
+
+The [staged startup test client](Operations/MachineStartup.lean) now
+passes the accepted schedule and host admission to the same
+[`transferUnits`](Operations/StartupTransfer.lean) as production. It no
+longer runs a separate exchange check or counts the exchanges again.
+[After a suspension](Operations/OrderedMachineTest.lean), the static
+prefix check at `n = 248` refuses the async call. Using the saved script
+at the reached state succeeds at the corresponding startup budget
+`n + 8 = 256`. Inspect the saved proof: this case needs `.script`.
+
+[Initializer placement](Operations/MoveTest.lean) now checks for
+`.machine` at all bounds for initialized lexical aliases, empty objects
+and literal arrays. Empty allocations exhaust at five ticks and finish
+at six. A two-element array takes fourteen, not thirteen. The checker
+rejects a missing destination cell. Literal allocation does not invoke
+the iterator; a spread still needs the native iterator check.
+
+Two regressions constrain what can replace evaluator equality:
+
+- [The retained writer](Operations/HostExchangeTest.lean) sees a flag
+  before initialization on one side and after initialization on the
+  other. A common call state correctly fails. From one primitive reply,
+  [`AtRequest.thrown`](Operations/HostExchangeWriter.lean) derives a
+  machine throw at each separately reached call. The retained writer
+  updates both names of one exported cell; an equal-valued twin fails.
+  This test still uses the evaluator-backed exchange for isolation.
+  It does not establish equivalence for arbitrary clients.
+- In [`read(await 0)`](Operations/PendingCalleeTest.lean), the saved
+  function can still read a private cell after its binding is replaced.
+  Moving a write leaves the same queued jobs at the module throw. A
+  separate diagnostic drain observes 1 versus 2 with late replacement,
+  and 9 on both sides with early replacement. The throwing run itself
+  does not drain the queue.
+
 ## 2026-12-16: placement and callback handoff
 
 [Exact exchanges](https://github.com/agentydragon/ducktape/pull/25460)
