@@ -193,8 +193,7 @@ def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
   match us with
   | [] => some ⟨s, by
       intro w d k _
-      rw [if_neg (by simp)]
-      rfl⟩
+      simp [Machine.runUnits] <;> rfl⟩
   | (id, .decl .const x e, env) :: tail => do
     let ⟨mid, first⟩ ← step? s n id env x e
     let ⟨last, rest⟩ ← checkBudget? mid n tail
@@ -202,9 +201,8 @@ def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
       intro w d k h
       rw [Machine.runUnits, M.bind_apply, first w d k h]
       by_cases short : k < 2
-      · rw [if_pos short, if_pos ⟨short, rfl⟩]
-      · rw [if_neg short, if_neg (fun both => short both.1)]
-        simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
+      · simp [short]
+      · simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix
