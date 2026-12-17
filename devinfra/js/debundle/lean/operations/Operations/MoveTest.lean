@@ -607,6 +607,34 @@ private def testObjectPlacement : IO Unit := do
   if (moveIn graph (extract "moved.mjs" [1])).isOk then
     throw (IO.userError "moved a write ahead of an object read in the TDZ")
 
+/-- The early-initializer reader captures the live cell, not the value of item
+at function creation. Only the reader row is part of this ordinary prefix. -/
+private def testReaderObject : IO Unit := do
+  let graph ← graphSource ("var box = {read: () => item}; var aux = new RegExp('x');" ++
+    " var item = /tag/; export {box, aux, item};")
+  let linked ← IO.ofExcept graph.originalLink
+  let reader :: _ := unitsOf linked.link.linked | throw (IO.userError "missing reader")
+  let ready := linked.link.ready
+  let some plan := MachinePrefix.prefixBudget? ready [reader] false
+    | throw (IO.userError "lost the reader object budget")
+  unless plan.threshold == 12 do throw (IO.userError "wrong reader threshold")
+  for n in [:12] do
+    let .fuel := Machine.runUnits n [reader] ready | throw (IO.userError "reader completed early")
+  let .ok () final := Machine.runUnits 12 [reader] ready | throw (IO.userError "reader exhausted")
+  let some box := reader.env.vars.lookup "box" | throw (IO.userError "missing box")
+  let some item := reader.env.vars.lookup "item" | throw (IO.userError "missing item")
+  for s in [plan.next, final] do
+    let some (.obj a) := (s.cellAt box).bind Binding.value | throw (IO.userError "unbound box")
+    let some o := s.objAt a | throw (IO.userError "missing object")
+    let some (.data (.obj fn) true true true) := o.props.lookup (PropertyKey.str "read")
+      | throw (IO.userError "missing reader property")
+    let some (.closure _ closed []) := (s.objAt fn).bind Obj.code
+      | throw (IO.userError "reader is not a closure")
+    unless closed.vars.lookup "item" == some item do throw (IO.userError "lost captured cell")
+  let cells := ready.cells.modify box.region (·.modify box.index fun b => { b with mutable := false })
+  if (MachineObject.check? {ready with cells} reader).isSome then
+    throw (IO.userError "accepted a var write to an immutable destination")
+
 private def testRegExpPlacement : IO Unit := do
   let graph ← graphSource "const retained = /a/; const moved = \"marker\"; export { moved };"
   let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
@@ -1180,6 +1208,7 @@ def test : IO Unit := do
   testSpreadPlacement
   testRegExpPlacement
   testObjectPlacement
+  testReaderObject
   testPrivatePivot
   testAllocationPivot
   testDirectCallContinuation
