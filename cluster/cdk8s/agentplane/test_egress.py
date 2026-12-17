@@ -148,7 +148,9 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
     assert grant["type"] == "exact_actions"
     caller_profile = grant["executionProfileId"]
     assert profiles[caller_profile]["execution_mode"] == "EXECUTION_PROFILE_MODE_CALLER_IDENTITY"
-    service_profile = one(key for key, profile in profiles.items() if profile["mode"] == "action_service")
+    service_profile = one(
+        key for key, profile in profiles.items() if profile["execution_mode"] == "EXECUTION_PROFILE_MODE_ACTION_SERVICE"
+    )
     # Each delegation group names one owning service, so the standing caller grant spans the
     # History reads next to the Environment and Dispatcher reads.
     assert set(grant["actions"]) == {"environments", "sessions", "history"}
