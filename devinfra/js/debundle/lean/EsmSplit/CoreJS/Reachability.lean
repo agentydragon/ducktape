@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HeapAccess
-public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.RegionFrame
 
 @[expose] public section
 
