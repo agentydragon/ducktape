@@ -72,17 +72,10 @@ theorem Chain.get {key : Expr} (property : Scoped key) (tail : Chain steps) :
     cases skip with
     | true => exact tail rest ret value receiver true n
     | false =>
-      apply property (agree.mono fun x hx => List.mem_append_left _ hx)
-        (k := .chainGet e steps value :: k) (l := .chainGet e' steps value :: l) _ n
-      constructor
-      · intro m name
-        cases m with
-        | zero => rfl
-        | succ m => exact tail.resume rest ret (getProp (Machine.call m) value name) value m
-      · intro m err
-        cases m with
-        | zero => rfl
-        | succ m => exact ret.raised m err
+      refine property.computedKey (agree.mono fun x hx => List.mem_append_left _ hx) ret
+        (fun env => .chainGet env steps value) (fun _ _ _ _ => rfl) ?_ n
+      intro m name
+      exact tail.resume rest ret (getProp (Machine.call m) value name) value m
 
 theorem Chain.call {es : List Expr} (args : Args es) (tail : Chain steps) :
     Chain (.call es :: steps) := by

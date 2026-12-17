@@ -271,6 +271,31 @@ theorem Scoped.get (base : Scoped a) (key : Scoped b) : Scoped (.get a b) := by
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
     exact ret.getKey
 
+/-- Evaluate a computed key with the consuming frame already on the
+stack. A throw skips that frame. On success the consumer starts in
+the state left by the key, with one tick charged for resuming it.
+This also covers a lookup that enters argument evaluation or returns
+a reference instead of returning a value. -/
+theorem Scoped.computedKey (key : Scoped a) (agree : Agree a.free e e')
+    (ret : Returns w k l) (frame : Env → Frame)
+    (raised : ∀ env stack m err,
+      (Machine.run (m+1) (.raise err, frame env :: stack) : M w Ret) =
+        Machine.run m (.raise err, stack))
+    (next : ∀ m v, advance k m (resume (hooks w m) (.val v) (frame e)) =
+      advance l m (resume (hooks w m) (.val v) (frame e'))) (n : Nat) :
+    (Machine.run n (.expr e a, frame e :: k) : M w Ret) =
+      Machine.run n (.expr e' a, frame e' :: l) := by
+  apply key agree _ n
+  constructor
+  · intro m v
+    cases m with
+    | zero => rfl
+    | succ m => exact next m v
+  · intro m err
+    cases m with
+    | zero => rfl
+    | succ m => rw [raised, raised, ret.raised]
+
 /-- [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
 and [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a CoreJS super read.
 The saved environments need only agree on the home object and receiver
@@ -281,22 +306,10 @@ theorem Scoped.getSuper (key : Scoped a) : Scoped (.getSuper a) := by
   cases n with
   | zero => rfl
   | succ n =>
-    refine key agree (k := .superGetKey e :: k) (l := .superGetKey e' :: l) ?_ n
-    constructor
-    · intro m v
-      cases m with
-      | zero => rfl
-      | succ m =>
-        have read (env : Env) (stack : List Frame) :
-            (Machine.run (m+1) (.ret (.val v), .superGetKey env :: stack) : M w Ret) =
-              (Next.over stack <$> guarded (do
-                give (.val (← getSuperProp (Machine.call m) env.home env.this v))) >>= Machine.run m) := rfl
-        rw [read, read, agree.home, agree.this]
-        exact OrderedGlobalRead.resumeRead _ k l m (ret.value m) (ret.raised m)
-    · intro m v
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.raised m v
+    refine key.computedKey agree ret Frame.superGetKey (fun _ _ _ _ => rfl) ?_ n
+    intro m v
+    simp only [resume, Ret.val?, pure_bind, agree.home, agree.this]
+    exact advanceBind (ret.raised m) rfl (ret.value m)
 
 /-- Evaluate both operands left to right, then let the machine perform
 the operator, including any user code reached during coercion. -/

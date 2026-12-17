@@ -45,13 +45,7 @@ theorem evalTarget_names {n : Nat} {env : Env} {t : Target} {s s' : State W} {r 
     | superMember k =>
       unfold evalTarget at h
       obtain ⟨key, t1, _, h⟩ := bind_ok h
-      cases home : env.home with
-      | none => simp [home, unknown] at h
-      | some home' =>
-        simp only [home] at h
-        obtain ⟨obj, t2, _, h⟩ := bind_ok h
-        cases h
-        simp [Ref.names]
+      simp [makeSuperRef_names h]
 
 /-! ## The interpreter, rule by rule -/
 

@@ -40,8 +40,10 @@ test("object-literal methods look up super from their home object's current prot
       "base plain/child\n" +
       "base plain own plain true\n" +
       "base borrowed/child\n" +
+      "5 7 99 false false\n" +
       "patched own/child\n" +
-      "other/child other/child\n",
+      "other/child other/child\n" +
+      "14 160 99 false false\n",
     exports: {},
   });
 });

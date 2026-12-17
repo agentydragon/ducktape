@@ -129,6 +129,57 @@ export const inheritanceCases = [
     `,
   },
   {
+    name: "a borrowed super call saves the getter result before an argument changes the home prototype",
+    source: `
+      const first = {
+        get method() {
+          console.log("first getter", this.seed);
+          return function (v) { return this.seed + v; };
+        },
+      };
+      const second = {
+        get method() {
+          console.log("second getter", this.seed);
+          return function (v) { return this.seed * v; };
+        },
+      };
+      const home = {
+        seed: 100,
+        run() {
+          return super[(Object.setPrototypeOf(home, second), "method")](
+            (Object.setPrototypeOf(home, first), 3)
+          );
+        },
+        again() { return super.method(3); },
+      };
+      Object.setPrototypeOf(home, first);
+      const borrower = { seed: 7, run: home.run, again: home.again };
+      console.log(borrower.run(), borrower.again());
+    `,
+  },
+  {
+    name: "a computed super assignment sees the prototype installed by the key",
+    source: `
+      let keys = 0;
+      const first = {
+        get x() { throw "stale getter"; },
+        set x(value) { throw "stale setter"; },
+      };
+      const second = {
+        get x() { console.log("get", this.seed); return this.seed + 10; },
+        set x(value) { console.log("set", this.seed); this.seen = value; },
+      };
+      const home = {
+        run() {
+          return super[(keys++, Object.setPrototypeOf(home, second), "x")] += 5;
+        },
+      };
+      Object.setPrototypeOf(home, first);
+      const borrower = { seed: 7, x: 99, run: home.run };
+      console.log(borrower.run(), keys, borrower.x, borrower.seen, home.seen, second.seen);
+    `,
+  },
+  {
     name: "super assignment calls an inherited setter with the subclass receiver",
     source: `
       class Base {

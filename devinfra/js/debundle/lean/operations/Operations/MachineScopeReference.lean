@@ -63,23 +63,11 @@ theorem ScopedTarget.superMember (property : Scoped key) : ScopedTarget (.superM
   cases n with
   | zero => rfl
   | succ n =>
-    refine property agree (k := .targetSuperKey e :: k) (l := .targetSuperKey e' :: l) ?_ n
-    constructor
-    · intro m v
-      cases m with
-      | zero => rfl
-      | succ m =>
-        simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step,
-          resume, Ret.val?, pure_bind, agree.home, agree.this]
-        cases e'.home with
-        | none => rfl
-        | some home =>
-          refine advanceBind (ret.raised m) rfl fun obj => ?_
-          exact ref (.superProp home obj.proto e'.this v) (agree.mono fun _ hx => by cases hx) m
-    · intro m err
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.raised m err
+    refine property.computedKey agree ret Frame.targetSuperKey (fun _ _ _ _ => rfl) ?_ n
+    intro m v
+    simp only [resume, Ret.val?, pure_bind, agree.home, agree.this]
+    refine advanceBindOk (ret.raised m) fun _ r t made => ?_
+    exact congrFun (ref r (agree.mono fun _ hx => by simp [makeSuperRef_names made] at hx) m) t
 
 /-- The [delete operator](https://tc39.es/ecma262/#sec-delete-operator)
 on a property reference uses [[Delete]] without reading its value. -/

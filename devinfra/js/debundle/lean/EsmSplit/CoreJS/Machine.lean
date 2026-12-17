@@ -433,10 +433,7 @@ def resume (h : Hooks W) (r : Ret) : Frame → M W Next
   | .argTail vs => do give (.vals (vs ++ (← r.vals?)))
   | .targetBase env key => do pure (.expr env key, [.targetKey (← r.val?)])
   | .targetKey base => do give (.ref (.prop base (← r.val?)))
-  | .targetSuperKey env => do
-    let key ← r.val?
-    let some home := env.home | unknown "super property requires a home object"
-    give (.ref (.superProp home (← getNonProxyObj home).proto env.this key))
+  | .targetSuperKey env => do give (.ref (← makeSuperRef env.home env.this (← r.val?)))
   | .propsRest env a ps => do
     r.unit?
     pure (.props env a ps, [])
