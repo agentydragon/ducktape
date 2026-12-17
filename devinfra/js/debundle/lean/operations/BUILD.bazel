@@ -2092,6 +2092,19 @@ lean_library(
 )
 
 executable_test(
+    name = "installed_property_read_test",
+    src = "Operations/InstalledPropertyReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_joint_placement",
+        ":operations_property_read_audit",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "property_read_test",
     src = "Operations/PropertyReadTest.lean",
     module_system = True,
