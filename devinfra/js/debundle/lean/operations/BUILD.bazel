@@ -3106,10 +3106,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/CheckpointSelection.lean"],
     module_system = True,
-    deps = [
-        ":operations_machine_checkpoint",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-    ],
+    deps = [":operations_machine_checkpoint"],
 )
 
 lean_proof_test(
@@ -3884,8 +3881,21 @@ lean_library(
     srcs = ["Operations/PublicIdentity.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
+        "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_runtime_operators",
+    ],
+)
+
+assert_no_deps(
+    name = "public_identity_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_await_delivery",
+        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
+        "//devinfra/js/debundle/lean/operations:operations_public_identity",
+        "//devinfra/js/debundle/lean/operations:public_identity_test",
     ],
 )
 
@@ -3898,6 +3908,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.PublicIdentity.checkWriter",
         "EsmSplit.Approaches.Operations.PublicIdentity.Writer.readCallback",
         "EsmSplit.Approaches.Operations.PublicIdentity.Writer.handed",
+        "EsmSplit.Approaches.Operations.PublicIdentity.Writer.write",
         "EsmSplit.Approaches.Operations.PublicIdentity.Checked.binding",
         "EsmSplit.Approaches.Operations.PublicIdentity.Checked.handlesAgree",
         "EsmSplit.Approaches.Operations.PublicIdentity.Checked.write",

@@ -69,6 +69,20 @@ def main : IO Unit := do
       (← object b.decision joined) == callback && callback != decoy &&
       stages.first.current == .num 0 && stages.last.current == .num 7 do
     throw (IO.userError "wrong alias, object identity or live write")
+  -- A write to the live export leaves the callback and canonical slot
+  -- available for another delivery. Rebinding send instead breaks that link.
+  have afterWrite := (stages.middle.installedWriter.write (.num 5)).2.2.2
+  have _held := retained_held afterWrite.keeps
+  let .ok () written := writeCell current (.num 5) b.decision | throw (IO.userError "live write failed")
+  let .ok (.obj saved) _ := fromW (.handle 0) written | throw (IO.userError "lost saved callback")
+  let .ok (.handle slot) _ := toW (.obj saved) written | throw (IO.userError "handoff failed")
+  unless saved == callback && slot == 0 && (← object written send) == saved &&
+      written.cellAt current == some ⟨some (.num 5), true⟩ &&
+      (← invoke written saved).cellAt current == b.exit.cellAt current do
+    throw (IO.userError "live write broke the registered callback")
+  let .ok () rebound := writeCell send (.obj decoy) b.decision | throw (IO.userError "rebind failed")
+  let .error "source handle does not retain exported callback" := checkPair rebound rebound
+    | throw (IO.userError "accepted an export rebound away from its handle")
   let sameReturn ← invoke b.decision decoy
   unless sameReturn.cellAt current == b.exit.cellAt current do
     throw (IO.userError "decoy must produce the same observable scalar")

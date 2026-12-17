@@ -1,7 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.CheckedLink
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section
 
@@ -197,6 +199,23 @@ theorem Checked.handlesAgree (h : Checked left right callback live slot s t) :
     Held s slot h.obj ∧ Held t slot h.obj :=
   ⟨retained_held h.sourceWriter.keeps, retained_held h.installedWriter.keeps⟩
 
+/-- Writing the live binding preserves the callback binding and its
+canonical host slot. The resulting writer can be used again. -/
+theorem Writer.write {c : Cells} {obj : Addr} {old : Val} (h : Writer c slot obj old s) (value : Val) :
+    writeCell c.current value s = .ok () (s.assign c.current value) ∧
+    readCell c.current (s.assign c.current value) = .ok value (s.assign c.current value) ∧
+    (s.assign c.current value).cellAt c.send = s.cellAt c.send ∧
+    Writer c slot obj value (s.assign c.current value) := by
+  have same : (s.assign c.current value).cellAt c.send = s.cellAt c.send :=
+    cellAt_modify s c.current _ c.send h.distinct
+  have live : (s.assign c.current value).cellAt c.current = some ⟨some value, true⟩ := by
+    rw [State.cellAt_assign_self, h.live]
+    rfl
+  refine ⟨?_, ?_, same, h.distinct, ?_, live, h.keeps⟩
+  · simp [writeCell, M.bind_apply, getState, h.live, setCell, State.assign]
+  · simp [readCell, M.bind_apply, getState, live, pure]
+  · rw [same, h.callback]
+
 /-- A caller can write the shared live binding without rebinding the
 exported callback. The statement is about the real cell operations. -/
 theorem Checked.write (h : Checked left right callback live slot s t) (value : Val) :
@@ -206,12 +225,9 @@ theorem Checked.write (h : Checked left right callback live slot s t) (value : V
     readCell h.pair.current (t.assign h.pair.current value) = .ok value (t.assign h.pair.current value) ∧
     (s.assign h.pair.current value).cellAt h.pair.send = s.cellAt h.pair.send ∧
     (t.assign h.pair.current value).cellAt h.pair.send = t.cellAt h.pair.send := by
-  refine ⟨?_, ?_, ?_, ?_, State.cellAt_assign_other _ _ _ _ h.sourceWriter.distinct,
-    State.cellAt_assign_other _ _ _ _ h.sourceWriter.distinct⟩
-  · simp [writeCell, M.bind_apply, getState, h.sourceWriter.live, setCell, State.assign]
-  · simp [writeCell, M.bind_apply, getState, h.installedWriter.live, setCell, State.assign]
-  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.sourceWriter.live, pure]
-  · simp [readCell, M.bind_apply, getState, State.cellAt_assign_self, h.installedWriter.live, pure]
+  obtain ⟨ls, lr, lc, _⟩ := h.sourceWriter.write value
+  obtain ⟨rs, rr, rc, _⟩ := h.installedWriter.write value
+  exact ⟨ls, rs, lr, rr, lc, rc⟩
 
 /-- Registration is after handing the argument to the host. The last
 boundary can be an abrupt exit with jobs still pending. No step here
