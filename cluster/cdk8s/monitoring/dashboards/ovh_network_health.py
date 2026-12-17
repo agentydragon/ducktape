@@ -129,20 +129,20 @@ def build_dashboard() -> dashboard.Dashboard:
         f"* {_CILIUM_NODE_JOIN})"
     )
 
-    dns_summary_attempts = f"sum by ({_DNS_SUMMARY_GROUP}) (increase(dns_probe_attempts_total{{{_DNS_LABELS}}}[5m]))"
-    dns_summary_failures = f"sum by ({_DNS_SUMMARY_GROUP}) (increase(dns_probe_failures_total{{{_DNS_LABELS}}}[5m]))"
-    dns_summary_loss = (
-        f"(({dns_summary_failures}) or on ({_DNS_SUMMARY_GROUP}) (0 * ({dns_summary_attempts}))) "
-        f"/ (({dns_summary_attempts}) > 0)"
+    dns_summary_samples = f"sum by ({_DNS_SUMMARY_GROUP}) (count_over_time(probe_success{{{_DNS_DETAIL_LABELS}}}[5m]))"
+    dns_summary_successes = f"sum by ({_DNS_SUMMARY_GROUP}) (sum_over_time(probe_success{{{_DNS_DETAIL_LABELS}}}[5m]))"
+    dns_summary_loss = f"(({dns_summary_samples}) - ({dns_summary_successes})) / (({dns_summary_samples}) > 0)"
+    dns_detail_samples = f"sum by ({_DNS_GROUP}) (count_over_time(probe_success{{{_DNS_DETAIL_LABELS}}}[5m]))"
+    dns_detail_successes = f"sum by ({_DNS_GROUP}) (sum_over_time(probe_success{{{_DNS_DETAIL_LABELS}}}[5m]))"
+    dns_detail_loss = f"(({dns_detail_samples}) - ({dns_detail_successes})) / (({dns_detail_samples}) > 0)"
+    dns_query_samples = f"count_over_time(probe_dns_query_succeeded{{{_DNS_DETAIL_LABELS}}}[5m])"
+    dns_query_successes = f"sum_over_time(probe_dns_query_succeeded{{{_DNS_DETAIL_LABELS}}}[5m])"
+    dns_failed_exchanges = f"sum by ({_DNS_GROUP}) (({dns_query_samples}) - ({dns_query_successes}))"
+    dns_rejected_answers = (
+        f"sum by ({_DNS_GROUP}) (({dns_query_successes}) - sum_over_time(probe_success{{{_DNS_DETAIL_LABELS}}}[5m]))"
     )
-    dns_attempts = f"sum by ({_DNS_GROUP}) (increase(dns_probe_attempts_total{{{_DNS_DETAIL_LABELS}}}[5m]))"
-    dns_failures = f"sum by ({_DNS_GROUP}) (increase(dns_probe_failures_total{{{_DNS_DETAIL_LABELS}}}[5m]))"
-    dns_detail_loss = f"(({dns_failures}) or on ({_DNS_GROUP}) (0 * ({dns_attempts}))) / (({dns_attempts}) > 0)"
-    dns_failures_by_result = (
-        f"sum by ({_DNS_GROUP}, result) (rate(dns_probe_failures_total{{{_DNS_DETAIL_LABELS}}}[5m]))"
-    )
-    dns_success = f"max by ({_DNS_GROUP}) (dns_probe_success{{{_DNS_DETAIL_LABELS}}})"
-    dns_latency = f"max by ({_DNS_GROUP}) (dns_probe_duration_seconds{{{_DNS_DETAIL_LABELS}}})"
+    dns_success = f"max by ({_DNS_GROUP}) (probe_success{{{_DNS_DETAIL_LABELS}}})"
+    dns_latency = f"max by ({_DNS_GROUP}) (probe_duration_seconds{{{_DNS_DETAIL_LABELS}}})"
 
     coredns_requests = _rate_by_node(
         "coredns_dns_requests_total", 'job="coredns",namespace="kube-system"', "node, proto"
@@ -344,7 +344,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(
                 panel_id=43,
                 title="Synthetic DNS failure fraction",
-                description="Five-minute failed-probe fraction from attempts and failure counters, grouped by node, Service VIP or CoreDNS backend and protocol. Results aggregate all configured query names.",
+                description="Failure fraction among Blackbox probe samples in the preceding five minutes, grouped by node, VIP or backend and protocol. The name selector filters samples before aggregation; missing samples are not counted as success.",
                 position=dashboard.GridPos(h=8, w=12, x=12, y=81),
                 queries=((dns_summary_loss, "{{node}} / {{server_type}} {{server}} / {{protocol}}"),),
                 unit="percentunit",
@@ -353,7 +353,7 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(
                 panel_id=44,
                 title="Synthetic DNS failure fraction by query name",
-                description="Five-minute failed-probe fraction for the selected DNS name, split by node, VIP or backend server, and UDP or TCP.",
+                description="Failure fraction among Blackbox probe samples in the preceding five minutes for the selected DNS name, split by node, VIP or backend server, and UDP or TCP.",
                 position=dashboard.GridPos(h=8, w=12, x=0, y=89),
                 queries=((dns_detail_loss, "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{name}}"),),
                 unit="percentunit",
@@ -362,15 +362,15 @@ def build_dashboard() -> dashboard.Dashboard:
             _chart(
                 panel_id=45,
                 title="Synthetic DNS last probe latency",
-                description="Most recent probe duration for the selected query name and each node/server/protocol tuple. Use the failure-fraction panels for intermittent failures between scrapes.",
+                description="Most recent Blackbox probe duration in seconds for the selected query name and each node/server/protocol tuple. Use the failure-fraction panels for intermittent failures between scrapes.",
                 position=dashboard.GridPos(h=8, w=12, x=12, y=89),
                 queries=((dns_latency, "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{name}}"),),
                 unit="s",
             ),
             _chart(
                 panel_id=46,
-                title="Synthetic DNS last probe result",
-                description="Most recent probe result (1 success, 0 failure) for the selected name and each target. A successful latest probe does not rule out earlier failures.",
+                title="Synthetic DNS last probe success",
+                description="Most recent Blackbox probe result (1 success, 0 failure) for the selected name and each target. A successful latest probe does not rule out earlier failures.",
                 position=dashboard.GridPos(h=8, w=12, x=0, y=97),
                 queries=((dns_success, "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{name}}"),),
                 unit="short",
@@ -378,13 +378,14 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _chart(
                 panel_id=47,
-                title="Synthetic DNS failure rate by result",
-                description="Failed probes per second, grouped by result for the selected query name. Transport and DNS-server errors remain visible separately from NXDOMAIN or other missing answers.",
+                title="DNS exchange failures vs rejected answers",
+                description="Counts in the preceding five minutes for the selected query name. A failed exchange received no DNS reply; a rejected answer received a reply that failed the configured success check. These metrics do not expose response codes.",
                 position=dashboard.GridPos(h=8, w=12, x=12, y=97),
                 queries=(
-                    (dns_failures_by_result, "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{result}}"),
+                    (dns_failed_exchanges, "{{node}} / {{server_type}} {{server}} / {{protocol}} / Failed exchange"),
+                    (dns_rejected_answers, "{{node}} / {{server_type}} {{server}} / {{protocol}} / Rejected answer"),
                 ),
-                unit="ops",
+                unit="short",
             ),
             _chart(
                 panel_id=48,
@@ -444,7 +445,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 mimir_multi_variable(
                     name="dns_name",
                     label="DNS query name",
-                    query='label_values(dns_probe_attempts_total{job="monitoring/ovh-dns-probes"}, name)',
+                    query='label_values(probe_success{job="monitoring/ovh-dns-probes"}, name)',
                     current=dashboard.VariableOption(selected=True, text="All", value=["$__all"]),
                     all_value=".*",
                     refresh=dashboard.VariableRefresh.ON_DASHBOARD_LOAD,
