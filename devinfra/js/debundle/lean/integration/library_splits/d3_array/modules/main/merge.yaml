@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function merge(values) { return Array.from(function*(lists) { STMT_LIST; }(values)); }"
-    bindings: [merge]
+members:
+  - selector: { export: merge }

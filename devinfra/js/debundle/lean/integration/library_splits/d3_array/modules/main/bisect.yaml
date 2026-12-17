@@ -1,9 +1,7 @@
+members:
+  - selector: { export: bisectRight }
+  - selector: { export: bisectLeft }
+  - selector: { export: bisectCenter }
 source_matches:
   - match: "const ascendingBisect = bisector(ascending);"
     bindings: [ascendingBisect]
-  - match: "const bisectRight = ascendingBisect.right;"
-    bindings: [bisectRight]
-  - match: "const bisectLeft = ascendingBisect.left;"
-    bindings: [bisectLeft]
-  - match: "const bisectCenter = bisector(number).center;"
-    bindings: [bisectCenter]

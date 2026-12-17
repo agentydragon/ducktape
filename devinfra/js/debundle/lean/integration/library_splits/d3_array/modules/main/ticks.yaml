@@ -1,3 +1,7 @@
+members:
+  - selector: { export: ticks }
+  - selector: { export: tickIncrement }
+  - selector: { export: tickStep }
 source_matches:
   - match: "const sqrt50 = Math.sqrt(50);"
     bindings: [sqrt50]
@@ -11,20 +15,3 @@ source_matches:
         STMT_LIST;
       }
     bindings: [tickSpec]
-  - match: |
-      function ticks(start, stop, steps) {
-        if (EXPR) return [];
-        if (EXPR) return [start];
-        AST_CONTAINS_BINDING(tickSpec);
-        STMT_LIST;
-      }
-    bindings: [ticks]
-  - match: "function tickIncrement(start, stop, steps) { return tickSpec(ARGS)[2]; }"
-    bindings: [tickIncrement]
-  - match: |
-      function tickStep(start, stop, steps) {
-        STMT_LIST;
-        AST_CONTAINS_BINDING(tickIncrement);
-        return EXPR * EXPR;
-      }
-    bindings: [tickStep]

@@ -1,14 +1,8 @@
+members:
+  - selector: { export: blur }
+  - selector: { export: blur2 }
+  - selector: { export: blurImage }
 source_matches:
-  - match: |
-      function blur(values, radius) {
-        if (EXPR) throw new RangeError("invalid r");
-        STMT_LIST;
-      }
-    bindings: [blur]
-  - match: "const blur2 = makeBlur(blurKernel);"
-    bindings: [blur2]
-  - match: "const blurImage = makeBlur(function(radius) { STMT_LIST; });"
-    bindings: [blurImage]
   - match: |
       function makeBlur(kernel) {
         return function(image, rx, ry = rx) {

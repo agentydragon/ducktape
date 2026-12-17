@@ -30,6 +30,12 @@ with lowercase stems, plus `internmap/index`. Of 108 module bindings, 106
 get readable names. The bundle already spells `InternMap` and `InternSet`
 that way.
 
+The spec pins 74 local declarations by their public export names. `bin` and
+`histogram` share a binding, as do `bisect` and `bisectRight`; each pair
+needs just one pin. The 31 structural selectors capture private bindings,
+including three that also select a public declaration (`InternMap`,
+`intersection` or `superset`) to identify a helper by its use.
+
 Comparing each public alias in the bundle through the CLI's binding claims
 to the [upstream index](https://github.com/d3/d3-array/blob/v3.2.5/src/index.js)
 gave matching owners for all 79 exports, covering 57 groups. The published

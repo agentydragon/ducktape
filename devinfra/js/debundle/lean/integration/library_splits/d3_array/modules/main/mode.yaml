@@ -1,8 +1,2 @@
-source_matches:
-  - match: |
-      function mode(values, accessor) {
-        const frequencies = new InternMap();
-        STMT_LIST;
-        return EXPR;
-      }
-    bindings: [mode]
+members:
+  - selector: { export: mode }

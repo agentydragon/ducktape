@@ -1,3 +1,5 @@
+members:
+  - selector: { export: cross }
 source_matches:
   - match: "function arrayLength(values) { return 0 | values.length; }"
     bindings: [arrayLength]
@@ -8,9 +10,3 @@ source_matches:
         return EXPR || "length" in values ? values : Array.from(values);
       }
     bindings: [arrayLike]
-  - match: |
-      function cross(...values) {
-        AST_CONTAINS_BINDING(arrayLike);
-        AST_CONTAINS_BINDING(emptyLength);
-      }
-    bindings: [cross]
