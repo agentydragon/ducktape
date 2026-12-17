@@ -1,5 +1,6 @@
 module
 
+public import Operations.GraphTrace
 public import Operations.MachineFamily
 public import Operations.MachinePrefix
 public import Operations.OrderedPlacement
@@ -62,7 +63,7 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
   else
     let plan := match layout with
       | some ⟨_, .behavioral _ _ (.script _ plan)⟩ => plan
-      | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+      | _ => ExchangeScript.scriptFor rows.before.units rows.after.units
     if let .ok ⟨checked⟩ := suffix.get then
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
           MachineDenseSpread.closedSpread rows.after.units then

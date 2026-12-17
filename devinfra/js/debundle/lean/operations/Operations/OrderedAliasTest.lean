@@ -1,5 +1,6 @@
 module
 
+import Operations.OrderedMachine
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
