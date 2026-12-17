@@ -1,5 +1,6 @@
 module
 
+public import Operations.ImplicitSource
 public import Operations.SourceReadFrame
 
 @[expose] public section
@@ -59,26 +60,33 @@ variable (view : View p tree)
 
 abbrev sourceCall := RecursiveSource.call (W := World.probe) (some view)
 
-/-- Resolve a data property without invoking a proxy, getter or override. -/
+/-- A resolved ordinary descriptor supplies the method without running a
+getter. This holds for both machine and recursive call dispatch. -/
+theorem methodRead {s : State World.probe} {a : Addr} {v : Val} (call : Call World.probe)
+    (plain : proxyLookup s a (.str "toString") = none)
+    (law : ImplicitSource.Reads a s (.str "toString") v) :
+    getProp call (.obj a) (.str "toString") s = .ok v s := by
+  change getFrom call a (.obj a) (.str "toString") s = _
+  rw [getFrom_of_noProxy call _ plain]
+  exact law call
+
+/-- Both callers can use an ordinary lookup for any dispatcher. Only
+startup can fall back to checking an actual getter or proxy execution. -/
+def ordinaryMethod? (s : State World.probe) (a : Addr) :
+    Option {v // ∀ call : Call World.probe, getProp call (.obj a) (.str "toString") s = .ok v s} := do
+  match plain : proxyLookup s a (.str "toString") with
+  | none =>
+    let ⟨v, law⟩ ← ImplicitSource.read? a s (.str "toString")
+    return ⟨v, fun call => methodRead call plain law⟩
+  | some _ => none
+
+/-- A call frame requires the actual intrinsic, without a fallback. -/
 def method? (s : State World.probe) (addr : Addr) :
     Option (PLift (∀ n, getProp (callFn n) (.obj addr) (.str "toString") s =
       .ok (.obj functionToString) s)) := do
-  match found : lookupProp addr (.str "toString") s with
-  | .ok (some (.data (.obj a) _ _ _)) _ =>
-    let ⟨eq⟩ ← SyntaxMatch.scalarEq a functionToString
-    return ⟨by
-      have same := (inert_lookupProp _ _).ok found
-      rw [eq, same] at found
-      have plain : proxyLookup s addr (.str "toString") = none := by
-        cases h : proxyLookup s addr (.str "toString") with
-        | none => rfl
-        | some proxy => simp [lookupProp, h, unknown] at found
-      intro n
-      change getFrom (callFn n) addr (.obj addr) (.str "toString") s = _
-      rw [getFrom_of_noProxy _ _ plain]
-      simp only [getOrdinaryFromWith, M.bind_apply, found]
-      rfl⟩
-  | _ => none
+  let ⟨.obj a, law⟩ ← ordinaryMethod? s addr | none
+  let ⟨eq⟩ ← SyntaxMatch.scalarEq a functionToString
+  return ⟨fun n => eq ▸ law (callFn n)⟩
 
 /-- Certify the actual returned expression. A data lookup to the intrinsic
 uses authenticated dispatch; its successful result preserves the state. -/
@@ -146,7 +154,7 @@ def call? (rows : List Nat) (s : State World.probe) (env : Env) (x : Name) (arg 
                 rw [readVar_success_state read] at read
                 simp only [rhs, callSite, directExprCall, evalExpr, M.bind_apply, read, supplied] at ran
                 rw [sourceCall, RecursiveSource.call,
-                  RecursiveSource.call_return callSite view found plain code [v] (n + 1),
+                  RecursiveSource.call_return callSite (some view) found plain code [v] (n + 1),
                   M.bind_apply, entered] at ran
                 exact chain (confined away rfl (entry_local _ _ _ _ _ _) _ _ entered)
                   (body result t ran)⟩

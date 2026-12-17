@@ -5269,7 +5269,9 @@ lean_proof_test(
     name = "source_allocation_axioms_test",
     modules = ["Operations.SourceAllocation"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.call",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.check?",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.dispatched",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.live",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.no_swap",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.observe?",
@@ -5330,7 +5332,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/SourceCallFrame.lean"],
     module_system = True,
-    deps = [":operations_source_read_frame"],
+    deps = [
+        ":operations_implicit_source",
+        ":operations_source_read_frame",
+    ],
 )
 
 lean_proof_test(
@@ -5340,6 +5345,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
         "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
         "EsmSplit.Approaches.Operations.SourceCallFrame.method?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.methodRead",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.ordinaryMethod?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
@@ -5354,7 +5361,6 @@ lean_library(
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
-        ":operations_implicit_source",
         ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",
@@ -5372,7 +5378,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.carried?",
-        "EsmSplit.Approaches.Operations.SourceStartupOrigin.methodRead",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.startup?",
     ],
     deps = [":operations_source_startup_origin"],

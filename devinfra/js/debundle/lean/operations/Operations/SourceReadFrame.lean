@@ -111,7 +111,7 @@ when the body mentions neither arguments nor new.target. -/
 theorem ReaderAt.call (atRead : ReaderAt d env binding addr param arg s)
     (args : (freeStmts d.child.body).contains "arguments" = false)
     (target : (freeStmts d.child.body).contains newTargetName = false) (n : Nat) :
-    callFn (n + 4) (.obj addr) .undef [] s = .ok arg s := by
+    Machine.call (n + 7) (.obj addr) .undef [] s = .ok arg s := by
   refine Live.call (display := d.inner) (x := d.param) (key := d.key)
     atRead.live ?_ atRead.capture atRead.value n
   change enterFunction d.child (captured env d.child) .undef [] .undef s = _
