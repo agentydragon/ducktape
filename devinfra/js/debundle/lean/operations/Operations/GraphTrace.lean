@@ -31,20 +31,26 @@ def GraphState.startupDisplay (state : GraphState) : Display :=
   state.parts.toList.flatMap fun part =>
     part.renames.startupDisplay part.file.nodes part.base.toNat
 
-/-- Both installed programs succeeded on the suspending machine, including
-their job drains, in the same admitted world and at the same bound. -/
+/-- Preserve the schedule check at the same world and bound as the
+normal startup. A common final state alone cannot recover pending jobs. -/
+structure StartupAt (ps : List HostPromise) (before after : Program) (display : Display)
+    (w : World) (fuel : Nat) : Prop where
+  admitted : HostPromise.Worlds ps w
+  checkpoint : beforeJobs w display fuel before = beforeJobs w display fuel after
+  normal : ∃ final, Machine.runProgram w display fuel before = .ok () final ∧
+    Machine.runProgram w display fuel after = .ok () final
+
+/-- The CLI hides the chosen world and bound after checking both programs. -/
 @[expose]
 def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
-  ∃ w n s, HostPromise.Worlds ps w ∧
-    Machine.runProgram w display n before = .ok () s ∧
-    Machine.runProgram w display n after = .ok () s
+  ∃ w fuel, StartupAt ps before after display w fuel
 
 theorem StartupCompletes.transfer {ps before after display w fuel}
     (completed : StartupCompletes ps before display w fuel)
-    (same : Machine.runProgram w display fuel before =
-      Machine.runProgram w display fuel after) : MatchedStartup ps before after display := by
+    (same : beforeJobs w display fuel before = beforeJobs w display fuel after) :
+    StartupAt ps before after display w fuel := by
   obtain ⟨admitted, final, normal⟩ := completed
-  exact ⟨w, fuel, final, admitted, normal, same.symm.trans normal⟩
+  exact ⟨admitted, same, final, normal, (MachineCheckpoint.transfer same).symm.trans normal⟩
 
 /-- The file graph has no model-only template provider. Recreate it with the
 checked registry and compare the result to the actual target of the proof. -/
@@ -104,6 +110,53 @@ theorem GraphState.Readback.certified {state : GraphState} {actual}
 theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
     (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
   Except.ok.inj (checked.installed.symm.trans checked.files.installed)
+
+/-- A client may use any public name, including aliases, and inspect the
+actual state just before draining jobs. Export list order is immaterial. -/
+@[expose]
+def CheckpointObservation {p : Program} {w : World} {d : Display}
+    (link : CheckedLink p w d) (owner : String) (fuel : Nat) (paused : State w)
+    (client : (Name → Option Addr) → State w → Prop) : Prop :=
+  beforeJobs w d fuel p = .ok () paused ∧
+    ∃ rows, EntryExports.resolve owner link.linked = .ok rows ∧ (rows.map Prod.fst).Nodup ∧
+      client (fun name => rows.lookup name) paused
+
+/-- Strict readback retains the checked checkpoint for this installation.
+The selected world and fuel stay scoped to that startup witness. -/
+theorem GraphState.CertifiedOutput.startup {state : GraphState} {actual output}
+    (files : state.CertifiedOutput actual output) :
+    ∃ w fuel, StartupAt state.promises state.installed output state.startupDisplay w fuel :=
+  files.files.startup rfl _ files.installed
+
+/-- Transport a source observation through strict readback without
+rechecking the schedule or executing the candidate. The original module
+must expose an unambiguous namespace for lookup to respect permutation. -/
+theorem GraphState.CertifiedOutput.observe {state : GraphState} {actual output w fuel}
+    (files : state.CertifiedOutput actual output)
+    (startup : StartupAt state.promises state.installed output state.startupDisplay w fuel)
+    (source : CheckedLink state.installed w state.startupDisplay)
+    (target : CheckedLink output w state.startupDisplay)
+    {original : CoreJS.Module} (member : original ∈ state.before.modules)
+    {paused client} (h : CheckpointObservation source original.name fuel paused client) :
+    CheckpointObservation target original.name fuel paused client := by
+  obtain rfl := files.target
+  obtain ⟨hit, rows, resolved, unique, seen⟩ := h
+  obtain ⟨published, found, perm⟩ :=
+    state.preservesPublicExports source target original member rows resolved
+  have keys := (perm.map Prod.fst).nodup_iff.mp unique
+  refine ⟨startup.checkpoint.symm.trans hit, published, found, keys, ?_⟩
+  have same : (fun name => published.lookup name) = (fun name => rows.lookup name) := by
+    funext name
+    change published.lookup name = rows.lookup name
+    cases lookup : rows.lookup name with
+    | none =>
+      exact lookup_none_iff_not_mem_keys.mpr fun mem =>
+        lookup_none_iff_not_mem_keys.mp lookup ((perm.map Prod.fst).mem_iff.mpr mem)
+    | some a =>
+      have mem := perm.mem_iff.mp (lookup_mem lookup)
+      exact lookup_of_mem mem fun _ other => nodup_keys keys other mem
+  rw [same]
+  exact seen
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable

@@ -1,8 +1,8 @@
 module
 
+import Operations.GraphRealization
 import Operations.InstalledReader
 import Operations.StartupTransfer
-import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations EsmSplit.ModuleFiles
@@ -14,6 +14,8 @@ private def replay {p : Program} {w : World} {d : Display} (link : CheckedLink p
   let exports ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some a := exports.lookup "read" | throw (IO.userError "missing read")
   let some b := exports.lookup "write" | throw (IO.userError "missing write")
+  unless a != b && exports.lookup "again" == some a do
+    throw (IO.userError "expected a reader alias and a separate writer")
   let .ok () s := beforeJobs w d 256 p | throw (IO.userError "module evaluation stopped")
   let .ok (.obj reader) _ := readCell a s | throw (IO.userError "missing exported reader")
   let .ok (.obj writer) _ := readCell b s | throw (IO.userError "missing exported writer")
@@ -34,25 +36,24 @@ private def replay {p : Program} {w : World} {d : Display} (link : CheckedLink p
 private def stage (root : System.FilePath) (other : Option Readback) : IO Readback := do
   let stale := other.isNone
   let text := "let live = 1; let twin = 1; const read = () => " ++ (if stale then "twin" else "live") ++
-    "; function write(value) { live = value; } const done = Promise.resolve(2).then(write); export { read, write };"
+    "; function write(value) { live = value; } const done = Promise.resolve(2).then(write); " ++
+    "export { read, read as again, write };"
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let ops := [Operation.move ⟨entry.name, "pair.mjs", [0, 1, 2, 3, 4], .exact []⟩,
     .rename ⟨"pair.mjs", "read", "readCurrent"⟩, .rename ⟨"pair.mjs", "write", "setCurrent"⟩]
-  let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
-  let promises := [HostPromise.ecmascript]
-  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
-    (HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world) promises)
-  match initialized : GraphState.init promises entry.name input with
+  match initialized : GraphState.init [.ecmascript] entry.name input with
   | .error why => throw (IO.userError why)
   | .ok graph =>
     match accepted : applyAll (·.apply · []) graph ops with
     | .error why => throw (IO.userError (toString why))
     | .ok next =>
-      unless next.layout.strength == .allOutcomes && ["readCurrent", "setCurrent"].all
+      let .isTrue exactRun := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
+        | throw (IO.userError "missing all-outcomes move")
+      unless ["readCurrent", "setCurrent"].all
           (fun name => next.startupDisplay.any (·.2 == name)) do
-        throw (IO.userError "missing exact move or rename")
+        throw (IO.userError "missing rename")
       let parts ← next.checked.parts.mapM fun part => do
         let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
           next.nodes part.file.source (some part.file.name) part.renames.display)
@@ -61,9 +62,14 @@ private def stage (root : System.FilePath) (other : Option Readback) : IO Readba
       let verdict ← certifyOutput parts (root / "out") (root / "work") fun tree => do
         let ⟨physical⟩ ← IO.ofExcept (GraphRealization.check input graph next tree)
         have files := physical.strict initialized accepted
-        let ⟨output, installed, _⟩ ← IO.ofExcept files.output
+        let ⟨output, installed, isLayout⟩ ← IO.ofExcept files.output
+        let originalLink := (← IO.ofExcept next.originalLink).link
+        let world := (ReferenceRun.select originalLink next.promises (referenceWorld next.promises)).1
         let target := (← IO.ofExcept (checkLink output)).forWorld world next.startupDisplay
         replay target stale
+        let .error "reader and writer share an export slot" :=
+            InstalledReader.check target entry.name "read" "again" 255 (.num 1) (.num 2)
+          | throw (IO.userError "accepted two names for a single export slot")
         match other with
         | none =>
           let .error "different writer cell" := InstalledReader.check target entry.name "read" "write"
@@ -73,20 +79,26 @@ private def stage (root : System.FilePath) (other : Option Readback) : IO Readba
           let .error "pair.mjs: emitted syntax differs from original closure unit 2" :=
               GraphRealization.check input graph next redirected
             | throw (IO.userError "expected the reread checker to reject a different reader")
-          have allowed : HostPromise.Worlds next.promises world := by
-            rw [(GraphState.applyAll_context accepted).2.2, GraphState.init_promises initialized]
-            exact admitted
-          let links ← IO.ofExcept (checkProbePair next.installed next.layout.installed)
-          let source := links.before.forWorld world next.startupDisplay
-          let candidate := links.after.forWorld world next.startupDisplay
-          let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed source candidate 248
-            (some ⟨links, next.layout.proof⟩))
+          let source := originalLink.forWorld world next.startupDisplay
+          let reference := ReferenceRun.of originalLink next.promises (display := next.startupDisplay)
+          let ⟨completed⟩ ← IO.ofExcept reference.certificate
+          let candidate ← IO.ofExcept next.layout.link
+          let ⟨startup⟩ ← IO.ofExcept (checkStartupAt completed
+            ⟨⟨originalLink, candidate⟩, next.layout.proof⟩ exactRun)
+          have readback := next.readback (placementOnly := false) physical.decoded files.installed
+            (fun _ => ⟨world, referenceFuel, startup⟩)
+          have certified : next.CertifiedOutput (GraphRealization.decode input next tree) output :=
+            ⟨readback, installed⟩
+          have _staged := InstalledReader.staged certified
+          have actual : StartupAt next.promises next.installed output next.startupDisplay world referenceFuel := by
+            rw [isLayout]
+            exact startup
           match found : next.before.modules.find? (·.name == entry.name) with
           | none => throw (IO.userError "missing original module")
           | some original =>
             let ⟨_, _, _, ⟨run⟩⟩ ← IO.ofExcept (InstalledReader.check source original.name "read" "write"
-              255 (.num 1) (.num 2))
-            have moved := InstalledReader.Run.transfer files installed source target same
+              (referenceFuel - 1) (.num 1) (.num 2))
+            have moved := InstalledReader.Run.transfer certified actual source target
               (List.mem_of_find?_eq_some found) run
             have _normal := moved.completed
             have _reads := moved.delivery.reads 0

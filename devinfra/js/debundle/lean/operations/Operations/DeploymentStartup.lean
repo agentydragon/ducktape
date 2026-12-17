@@ -143,7 +143,7 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
         CheckedSchedule state.promises state.installed state.layout.installed)
     let split := schedule.pair.after.forWorld world state.startupDisplay
     let candidateSites ← collectionSites premises (unitsOf split.linked)
-    let ⟨equal⟩ ← checkMachineTransfer execution.admitted link split (referenceFuel - 8) (some schedule)
+    let ⟨checkpoint⟩ ← checkMachineTransfer execution.admitted link split (referenceFuel - 8) (some schedule)
     -- Full result equality at this world, display and fuel makes the source final the candidate final too.
     let observations := deployedObservations (deployment := deployment) (ps := state.promises) execution.final
     let describe := fun (sites : Array (Nat × Nat × String)) => sites.mapM fun (position, id, binding) => do
@@ -155,7 +155,8 @@ def GraphState.checkDeploymentStartup (state : GraphState) (deployment : WindowD
     return { candidate, installed, admitted := execution.admitted, units := execution.units
              collectionSites := Lean.Json.mkObj [("original", .arr left), ("candidate", .arr right)]
              observations
-             completed := ⟨execution.final, execution.completed, equal.symm.trans execution.completed, rfl⟩ }
+             completed := ⟨execution.final, execution.completed,
+               (MachineCheckpoint.transfer checkpoint).symm.trans execution.completed, rfl⟩ }
 
 /-- Keep a wall-clock bound on deployment startup, including when the reference
 execution spends its fuel within a single deeply nested unit. -/
