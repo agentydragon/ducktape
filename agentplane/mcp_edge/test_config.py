@@ -66,11 +66,6 @@ _OPERATOR_LISTENER = peertls_config.ServerTLSListener(
         pytest.param({}, id="no OAuth"),
         pytest.param({"rpc_tls": _OPERATOR_LISTENER, "operator_services": [APP_URI]}, id="operator listener"),
         pytest.param({**_OAUTH_FILE, "actions_tls": _EDGE_SVID}, id="OAuth with edge SVID"),
-        pytest.param({**_OAUTH_FILE, "actions_token_file": "/run/token"}, id="OAuth with token"),
-        pytest.param(
-            {**_OAUTH_FILE, "actions_tls": _SERVER_TLS, "actions_token_file": "/run/token"},
-            id="OAuth with server TLS and token",
-        ),
     ],
 )
 def test_valid_settings(overrides: dict[str, object]) -> None:
@@ -88,12 +83,7 @@ def test_valid_settings(overrides: dict[str, object]) -> None:
         ),
         pytest.param({"policy_service": _policy_service(APP_URI)}, id="policy caller is another service"),
         pytest.param(_OAUTH_FILE, id="OAuth without Action credential"),
-        pytest.param({**_OAUTH_FILE, "actions_token_file": " "}, id="OAuth with blank token"),
         pytest.param({**_OAUTH_FILE, "actions_tls": _SERVER_TLS}, id="OAuth with server TLS only"),
-        pytest.param(
-            {**_OAUTH_FILE, "actions_tls": _EDGE_SVID, "actions_token_file": "/run/token"},
-            id="OAuth with SVID and token",
-        ),
         pytest.param({**_OAUTH_FILE, "actions_tls": _svid(ACTIONS_URI, APP_URI)}, id="OAuth with another SVID"),
     ],
 )

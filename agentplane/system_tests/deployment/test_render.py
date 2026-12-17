@@ -395,7 +395,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "key_file": "/run/agentplane/workload-tls/tls.key",
         "client_uri": MCP_EDGE_URI,
     }
-    assert edge_config.get("actions_token_file") is None
     app_settings = mounted_settings.app(docs)
     assert AnyHttpUrl(app_settings["connection_service_url"]) == AnyHttpUrl(
         f"https://{fixture_chart.MCP_EDGE_SERVICE.authority}"

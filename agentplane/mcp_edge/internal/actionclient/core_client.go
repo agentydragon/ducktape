@@ -31,15 +31,15 @@ type Config struct {
 }
 
 // Dial delegates each RPC using the current Connection grant and the edge's
-// own projected token or service SVID. Open streams recheck the original grant.
-func (c Config) Dial(target, tokenFile string, timeout time.Duration, tls *peertls.ClientTLS) (*grpc.ClientConn, error) {
+// service SVID. Open streams recheck the original grant.
+func (c Config) Dial(target string, timeout time.Duration, tls *peertls.ClientTLS) (*grpc.ClientConn, error) {
 	if c.ResolveGrant == nil {
 		return nil, errors.New("Connection grant resolver is required")
 	}
 	if c.RecheckPeriod <= 0 {
 		c.RecheckPeriod = 5 * time.Second
 	}
-	return workloadgrpc.DialDelegated(target, tokenFile, timeout, tls, workloadgrpc.ClientInterceptors{
+	return workloadgrpc.DialDelegated(target, "", timeout, tls, workloadgrpc.ClientInterceptors{
 		Unary: c.unary, Stream: c.stream,
 	})
 }
