@@ -1,6 +1,7 @@
 module
 
 import Operations.InitializerOutput
+import Operations.InitializerEquivalence
 import Operations.InitializerStartup
 import Operations.InitializerWrapperCut
 import Operations.Reference
@@ -33,7 +34,7 @@ private def check (prior : ReadbackContext) (call make : String) (site : FileUni
     (helper := "initialize") : Except String (InitializerOutput.CheckedOutput prior) := do
   let call ← NativeJs.resolveSource call
   let make ← NativeJs.resolveSource make
-  InitializerOutput.check prior "entry.mjs" "factory.mjs" site helper call make
+  InitializerOutput.checkEquivalence prior "entry.mjs" "factory.mjs" site helper call make
 
 private def refuse (prior : ReadbackContext) (call make message : String) (site : FileUnitOrdinal := 2)
     (helper := "initialize") : IO Unit := do
@@ -172,7 +173,7 @@ private def queuedInitializer (isConst early : Bool) : IO Unit := do
     let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output (referenceFuel - 2))
     pure rebuilt.val
   else do
-    let checked ← IO.ofExcept (InitializerOutput.check prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
+    let checked ← IO.ofExcept (InitializerOutput.checkEquivalence prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
     pure (run checked.next.installed)
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
@@ -225,10 +226,10 @@ private def suffixCertificate : IO Unit := do
     let out ← IO.ofExcept (InitializerOutput.readback prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
     if (@InitializerStartup.check prior out World.probe (inferInstanceAs (DecidableEq Unit)) []).isOk then
       throw (IO.userError "terminal-only check accepted a following unit")
-    let checked := @InitializerStartup.checkEmittedWithSuffix prior "entry.mjs" "factory.mjs" 2 "initialize"
+    let checked := @InitializerOutput.check prior "entry.mjs" "factory.mjs" 2 "initialize"
       call make World.probe (inferInstanceAs (DecidableEq Unit)) []
     if abrupt then
-      unless checked matches .error "source continuation did not complete" do
+      unless checked matches .error "initializer stopped in the suffix" do
         throw (IO.userError "suffix throw was not refused at the continuation")
     else
       let ⟨read, done⟩ ← IO.ofExcept checked
@@ -240,7 +241,35 @@ private def suffixCertificate : IO Unit := do
             (final.cellAt later).bind Binding.value == some (.num 42) do
           throw (IO.userError "did not run the suffix before draining its queued write")
 
+open CoreJS LinkedBehavior.JobObservation in
+private def observedStops : IO Unit := do
+  let saved := " (async () => { const live = result; await 0; return live; })();"
+  let make ← IO.ofExcept (NativeJs.resolveSource provider)
+  for inJob in [false, true] do
+    let tail := if inJob then " (async () => { await 0; hook(); })();" ++ saved else saved ++ " throw 'early';"
+    let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock ((original.replace "var result" "const result") ++ tail)))
+    let call ← IO.ofExcept (NativeJs.resolveSource ((caller.replace "var result" "const result") ++ tail))
+    let ⟨out, outcome⟩ ← IO.ofExcept (@InitializerOutput.diagnose prior "entry.mjs" "factory.mjs" 2 "initialize"
+      call make World.probe (inferInstanceAs (DecidableEq Unit)) [])
+    let .stopped stop := outcome | throw (IO.userError "published a stopped initializer")
+    let (phase, cause) : InitializerStartup.Phase × InitializerStartup.Cause := if inJob then
+      (.drain, .unanswered (.binding "hook")) else (.suffix, .raised (.str "early"))
+    unless decide (stop.phase = phase ∧ stop.cause = cause) do throw (IO.userError "wrong phase or raw cause")
+    let published := @InitializerOutput.check prior "entry.mjs" "factory.mjs" 2 "initialize"
+      call make World.probe (inferInstanceAs (DecidableEq Unit)) []
+    let expected := if inJob then "initializer stopped in the drain" else "initializer stopped in the suffix"
+    unless published matches .error _ do throw (IO.userError "stop passed the publication check")
+    if let .error why := published then
+      unless why == expected do throw (IO.userError s!"publication failed for the wrong reason: {why}")
+    let live ← pendingCapture stop.candidate
+    unless (InitializerStartup.snapshot? stop.candidate stop.cause.root live.val.region).isNone do
+      throw (IO.userError "erased the binding retained by the remaining job")
+    unless stop.original.jobs == stop.candidate.jobs &&
+        (InitializerStartup.snapshot? stop.candidate stop.cause.root (out.helperId.toNat+1)).isSome do
+      throw (IO.userError "lost the remaining FIFO at the stop")
+
 public def main : IO Unit := do
+  observedStops
   suffixCertificate
   machineCertificate
   oneExtraction
