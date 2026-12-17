@@ -110,7 +110,7 @@ def k3s_fixture(*, manifests, images, kubevirt = False):
 # Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORIES: a stack removes
 # such images that its manifest does not declare.
 BACKEND_SERVICE_IMAGES = {
-    "@nginx_unprivileged_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-docs-base:unset",
+    "@nginx_unprivileged_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs-base:unset",
     "//agentplane/action_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset",
     "//agentplane/egress/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy:unset",
     "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
@@ -120,7 +120,7 @@ BACKEND_SERVICE_IMAGES = {
     "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
     "//agentplane/session_dispatcher:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
     "//agentplane/environments:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
-    "@postgres_18_minimal_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-postgres:unset",
+    "@postgres_18_minimal_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-postgres:unset",
 }
 APP_IMAGES = {
     "//agentplane/app:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset",
@@ -133,9 +133,9 @@ CENTRAL_IMAGES = {
     "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
 }
 MCP_FIXTURE_IMAGES = {
-    "@dex_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-dex:unset",
-    "@mcp_everything_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-mcp-everything:unset",
-    "//agentplane/action_service/testing:oauth_mcp_server_image": "git.allegedly.works/ducktape-ci/agentplane-oauth-fixture:unset",
+    "@dex_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-dex:unset",
+    "@mcp_everything_linux_amd64": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-everything:unset",
+    "//agentplane/action_service/testing:oauth_mcp_server_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-oauth-fixture:unset",
 }
 PKI_IMAGES = {
     "@cert_manager_controller_linux_amd64": CERT_MANAGER_CONTROLLER_REFERENCE,
@@ -153,13 +153,13 @@ VM_IMAGES = {
     "@kyverno_kyvernopre_linux_amd64": KYVERNO_KYVERNOPRE_REFERENCE,
 }
 VM_GUEST_BOOT_IMAGE = {
-    "//agentplane/system_tests/vm/guest:boot_image": "git.allegedly.works/ducktape-ci/agentplane-vm-guest-boot:unset",
+    "//agentplane/system_tests/vm/guest:boot_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-boot:unset",
 }
 VM_GUEST_ROOT_IMAGE = {
-    "//agentplane/system_tests/vm/guest:root_image": "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root:unset",
+    "//agentplane/system_tests/vm/guest:root_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-root:unset",
 }
 VM_GUEST_ROOT_PROFILE_IMAGE = {
-    "//agentplane/system_tests/vm/guest:root_profile_image": "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root-profile:unset",
+    "//agentplane/system_tests/vm/guest:root_profile_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-root-profile:unset",
 }
 RUNNER_DISK_IMAGE = {
     "//agentplane/env/images:disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",

@@ -214,8 +214,8 @@ OPERATOR_TOKENS = OperatorTokenIssuer(
     subject="test-operator-subject",
     username="test-operator",
 )
-_VM_GUEST_BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-boot:unset"
-_VM_GUEST_ROOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root:unset"
+_VM_GUEST_BOOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-boot:unset"
+_VM_GUEST_ROOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-vm-guest-root:unset"
 # The serial guest/initramfs_init mounts as the root.
 _VM_GUEST_ROOT_SERIAL = "guest-root"
 _VM_CODEX_READINESS = env_config.CodexReadiness(
@@ -681,7 +681,13 @@ def add_backend_services(
         if include_history_and_notifications
         else [llm_ingress.service(env.namespace)]
     )
-    docs.Docs(chart, "docs", env, image="git.allegedly.works/ducktape-ci/agentplane-docs-base:unset", placement=None)
+    docs.Docs(
+        chart,
+        "docs",
+        env,
+        image="registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-docs-base:unset",
+        placement=None,
+    )
     egress.Egress(
         chart,
         "egress",

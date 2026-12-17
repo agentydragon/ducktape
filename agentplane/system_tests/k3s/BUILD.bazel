@@ -32,7 +32,7 @@ oci_image(
 image_manifest(
     name = "retained_store_image_manifest",
     testonly = True,
-    fixture = {":retained_store_probe_image": "git.allegedly.works/ducktape-ci/retained-store-probe:v1"},
+    fixture = {":retained_store_probe_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/retained-store-probe:v1"},
 )
 
 RETAINED_STORE_INPUTS = fixture_runfiles(K3S_TOOL | {"K3S_IMAGE_MANIFEST_RLOCATION": ":retained_store_image_manifest"})
