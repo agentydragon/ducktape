@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 public section
 
@@ -106,6 +107,41 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
       (initVar env x (.num value) >>= fun _ => pure .normal) s := by
   simpa only [ite_eq_right (show ¬n+16 < 13 by omega)] using
     constantBudget linked cell found plain code x (n+16)
+
+/-- PutValue on a live writable binding, followed by the expression
+statement and final return. A terminal fuel result carries no partial store. -/
+theorem finishPut {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val}
+    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
+    (v : Val) (fuel : Nat) :
+    (Machine.run fuel (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
+      if fuel < 3 then .fuel else .ok .normal (s.assign c v) := by
+  match fuel with
+  | 0 => rfl
+  | k+1 =>
+    change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
+      Machine.run k >>= Ret.flow?) s = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
+    match k with
+    | 0 | 1 | k+2 => rfl
+
+/-- Assignment evaluates the reference before the literal, then resumes
+the statement. The check is about this binding, not an arbitrary lvalue. -/
+theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val} {rhs : Expr} {v : Val}
+    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
+    (lit : rhs.literalValue? = some v) (fuel : Nat) :
+    Machine.execStmt fuel env (.expr (.assign (.var x) rhs)) s =
+      if fuel < 8 then .fuel else .ok .normal (s.assign c v) := by
+  match fuel with
+  | 0 | 1 | 2 | 3 | 4 => rfl
+  | k+5 =>
+    calc
+      _ = (if k < 3 then .fuel else .ok .normal (s.assign c v)) := by
+        cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+          subst lit <;> exact finishPut linked live _ k
+      _ = _ := by
+        by_cases low : k < 3
+        · rw [ite_eq_left low, ite_eq_left (show k+5 < 8 by omega)]
+        · rw [ite_eq_right low, ite_eq_right (show ¬k+5 < 8 by omega)]
 
 /-- Reading a live alias leaves the state intact for the declaration frame. -/
 theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}

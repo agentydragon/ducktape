@@ -260,24 +260,6 @@ theorem commuteBinding (x : BindingWrite a n s)
   simp only [Machine.runUnits, M.bind_apply, first, ran, after, last]
   rfl
 
-private theorem put {env : Env} {x : Name} {c : Addr} {old : Val} (linked : env.vars.lookup x = some c)
-    (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) (n : Nat) :
-    (Machine.run (n+3) (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
-      .ok .normal (s.assign c v) := by
-  change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
-    Machine.run (n+2) >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
-    SharedPrefix.writeLive linked live v]
-  rfl
-
-private theorem assign {env : Env} {x : Name} {c : Addr} {old : Val} {rhs : Expr} {v : Val}
-    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
-    (lit : rhs.literalValue? = some v) (n : Nat) :
-    Machine.execStmt (n+8) env (.expr (.assign (.var x) rhs)) s =
-      .ok .normal (s.assign c v) := by
-  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-    subst lit <;> exact put linked live _ n
-
 /-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 on two primitive strings has no conversion hooks. The read must see the
 same live binding that the assignment updates. -/
@@ -294,7 +276,8 @@ private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
   change ((Next.over [.exprStmt] <$> guarded (readVar env x >>= fun old => pure (next old))) >>=
     Machine.run (n+4) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
-  have done := put linked live (.str (.text (a ++ b))) n
+  have done := SharedPrefix.finishPut linked live (.str (.text (a ++ b))) (n+3)
+  rw [ite_eq_right (show ¬n+3 < 3 by omega)] at done
   simp only [M.bind_apply] at done
   exact done
 
@@ -317,9 +300,12 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
       | some ⟨some old, true⟩ =>
         return ⟨c, v, by
           intro t same
+          have assign := SharedPrefix.assignBudget (s := {t with region := id+1})
+            linked (same.trans live) lit (n+8)
+          rw [ite_eq_right (show ¬n+8 < 8 by omega)] at assign
+          -- The literal condition takes three transitions before entering the assignment.
           exact inRegion_of (id := id) (s := t)
-            (u := ({t with region := id+1} : State w).assign c v)
-            (assign (s := {t with region := id+1}) linked (same.trans live) lit n)⟩
+            (u := ({t with region := id+1} : State w).assign c v) assign⟩
       | _ => none
     | _, _ => none
   | _, _ => none

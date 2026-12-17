@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacement
+public import Operations.LexicalExchange
 public import EsmSplit.CoreJS.ConstantCallSwap
 
 public section
@@ -65,16 +66,94 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
     | _ => none
   | _, _ => none
 
-private def exchanged? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Runs s us vs))
-  | [a,b], vs => do
-    let ⟨step⟩ ← direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
-      ⟨⟨fun w d n => (r.eval w d n).symm, fun w d n => (r.machine w d n).symm⟩⟩
-    let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
-    return ⟨⟨fun w d n => (step.eval w d n).trans (congrFun (runUnits_same n ordered.same) _),
-      fun w d n => (step.machine w d n).trans (congrFun (ordered.runs w n) _)⟩⟩
-  | _, _ => none
+private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
+  direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
+    ⟨⟨fun w d n => (r.eval w d n).symm, fun w d n => (r.machine w d n).symm⟩⟩
 
-/-- Only the first two active rows may move. The checked suffix covers
+/-- The same realized store after an unchanged row, with separate
+fuel thresholds for recursive evaluation and machine execution. -/
+private structure Row (s : State World.probe) (u : LinkedUnit) where
+  budget : MachineDeclaration.Budget s u
+  cost : Nat
+  eval : ∀ w d n, unitStep n u (linkState w d s) =
+    if n < cost then .fuel else .ok .normal (linkState w d budget.next)
+
+/-- Once the evaluator has reached the literal RHS, PutValue writes the
+same live cell as the machine assignment. -/
+private theorem assignEval {s : State w} {env : Env} {x : Name} {dest : Addr} {old v : Val} {rhs : Expr}
+    (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
+    (lit : rhs.literalValue? = some v) (k : Nat) :
+    execStmt (k+3) env (.expr (.assign (.var x) rhs)) s = .ok .normal (s.assign dest v) := by
+  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst lit <;> simp only [execStmt, evalExpr, evalTarget, pure_bind, putRef, M.bind_apply,
+      SharedPrefix.writeLive bound live] <;> rfl
+
+private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
+  | (id, .decl kind x e, env) => do
+    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
+    let r ← SharedPrefix.resolve? env x e
+    let ⟨budget, written⟩ ← MachineDeclaration.lexicalBudget? s id lex r
+    return ⟨budget, 2, by
+      intro w d n
+      obtain ⟨v, value, next⟩ := written.2
+      rw [next]
+      exact LexicalExchange.postWrite (id := id) r lex value w d n⟩
+  | (id, .expr (.assign (.var x) rhs), env) => do
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨v, lit⟩ ← rhs.literalValue?.attach
+    match live : s.cellAt dest with
+    | some ⟨some old, true⟩ =>
+      let next : State World.probe := {s.assign dest v with region := 0}
+      return ⟨⟨8, next, by
+        intro fuel w _ d
+        change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
+        rw [inRegion_result, SharedPrefix.assignBudget (s := {linkState w d s with region := id+1}) bound live lit]
+        by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩, 3, by
+        intro w d n
+        match n with
+        | 0 | 1 | 2 => rfl
+        | k+3 =>
+          rw [ite_eq_right (show ¬k+3 < 3 by omega)]
+          change inRegion id (execStmt (k+3) env (.expr (.assign (.var x) rhs))) _ = _
+          rw [inRegion_result, assignEval (s := {linkState w d s with region := id+1}) bound live lit] <;> rfl⟩
+    | _ => none
+  | _ => none
+
+private theorem Row.prepend {s : State World.probe} {u : LinkedUnit} {us vs : List LinkedUnit}
+    (r : Row s u) (rest : Runs r.budget.next us vs) : Runs s (u :: us) (u :: vs) := by
+  refine ⟨?_, ?_⟩
+  · intro w d n
+    rw [runUnits_cons_apply n u us, runUnits_cons_apply n u vs, r.eval]
+    by_cases low : n < r.cost <;> simp only [low, ↓reduceIte] <;> first | rfl | exact rest.eval w d n
+  · intro w d n
+    obtain ⟨id, stmt, env⟩ := u
+    have ran := r.budget.run (n+2) w trivial d
+    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran
+    simp only [Machine.runUnits, M.bind_apply, ran]
+    by_cases low : n+2 < r.budget.threshold <;> simp only [low, ↓reduceIte] <;>
+      first | rfl | exact rest.machine w d n
+
+/-- Only the last two rows of the displaced prefix may exchange. Pass the
+store actually established by each preceding row to the callee check. -/
+private def saved? (s : State World.probe) : (us : List LinkedUnit) →
+    Option ((out : List LinkedUnit) × PLift (Runs s us out))
+  | [a,b] => do
+    return ⟨[b,a], ← pair? s a b⟩
+  | row :: a :: b :: tail => do
+    let r ← row? s row
+    let ⟨out, ⟨rest⟩⟩ ← saved? r.budget.next (a :: b :: tail)
+    return ⟨row :: out, ⟨r.prepend rest⟩⟩
+  | _ => none
+
+private def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
+  -- Most moves contain no local call: do not resolve their prefix bindings.
+  guard (us.any fun u => u.stmt matches .decl .const _ (.call (.var _) []))
+  let ⟨out, ⟨step⟩⟩ ← saved? s us
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered out vs).toOption
+  return ⟨⟨fun w d n => (step.eval w d n).trans (congrFun (runUnits_same n ordered.same) _),
+    fun w d n => (step.machine w d n).trans (congrFun (ordered.runs w n) _)⟩⟩
+
+/-- Only the call and its marker may move after the checked prefix. The checked suffix covers
 every remaining row, including scope changes and abrupt completions. -/
 def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
