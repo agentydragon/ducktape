@@ -102,7 +102,8 @@ GROUP = "seaweed.seaweedfs.com"
 # outside its namespace; each comment names the module that builds them. The `tenants` grant
 # admits exactly these.
 TENANTS = {
-    "agentplane-staging",  # agentplane/db_backups.py
+    # CLEANUP(added 2026-12-17): drop once Flux has pruned the retired staging db-backups Bucket.
+    "agentplane-staging",
     "atuin",  # atuin/server.py
     "authentik",  # authentik/db_backups.py
     "cdviz",  # cdviz/database.py

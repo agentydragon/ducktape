@@ -1908,11 +1908,6 @@ spec:
       - key: queries
         name: postgres-sampler-wal-queries
     enablePodMonitor: true
-  plugins:
-    - isWALArchiver: true
-      name: barman-cloud.cloudnative-pg.io
-      parameters:
-        barmanObjectName: postgres
   postgresql:
     parameters:
       deadlock_timeout: 1s
