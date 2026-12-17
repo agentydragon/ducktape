@@ -5,6 +5,34 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: the first machine tick
+
+[OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves
+`var x` across `await x`. The active rows agree. At zero ticks both
+programs exhaust their budget. At one tick, starting with `await x`
+produces a model stop. Starting with `var x` exhausts the budget. From two
+ticks on the machine results agree again. Moving the declaration within
+the tail leaves the pause first on both sides and transfers every bound.
+This is a placement test. A model stop still fails strict startup.
+
+Use [ordered machine evidence](Operations/OrderedExecution.lean) at the
+requested budget. At one tick check `sameStart` on the full schedules.
+If a scope change lacks machine evidence, structural agreement alone
+cannot transfer startup. [Admitted source execution](Operations/MachineStartupEvidence.lean)
+now has its own [dependency check](BUILD.bazel); the
+[staged proof](Operations/MachineStartup.lean) still needs exact layout,
+readback and a transferred checkpoint before the job drain.
+
+At `b02acee4be`, [GraphOpenCall](Operations/GraphOpenCall.lean) covers
+arbitrary dispatch for prefixes and terminal exports. Graph and Main
+pass `operations_graph_no_open_call_test` but
+[`ExportRead` in Graph](Operations/Graph.lean) still uses DirectCallSchedule.
+Even without that observer, [ordered link equality](../EsmSplit/CoreJS/HoistedFunctionLink.lean)
+specializes arbitrary dispatch to `callFn`. Removing one import would
+leave the second path intact. The [scan below](#2026-12-17-counting-evaluator-dependencies)
+at this commit counts 98 CLI dependents of Eval, 90 of Schedule and 25
+of DirectCallSchedule (285, 269 and 168 across all sources).
+
 ## 2026-12-17: counting evaluator dependencies
 
 Direct imports of Eval fell from 72 to 7. Many modules still reach it

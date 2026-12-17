@@ -212,11 +212,21 @@ inputs from `CheckedSchedule`. The CLI still needs the layout proof.
   for array spreads. For a stable property read, pass evidence that the
   world satisfies the effective host promises. A filtered promise must
   stay unavailable across a conflicting write.
-- [Graph](Operations/Graph.lean) uses [open calls](../EsmSplit/CoreJS/OpenCall.lean)
-  for proofs about arbitrary handlers. Move executable observations to
-  the machine and preserve the quantified claims through the transition.
-  Check the [display registration](Operations/DisplayRegistration.lean)
-  path separately.
+- [GraphOpenCall](Operations/GraphOpenCall.lean) now holds the prefix and
+  terminal call proofs for arbitrary handlers. The graph and CLI
+  [exclude OpenCall](BUILD.bazel). They still reach DirectCallSchedule
+  through [HoistedFunctionLink](../EsmSplit/CoreJS/HoistedFunctionLink.lean).
+  Move the arbitrary-dispatch export theorem with its callers. For
+  ordinary reads, use the accepted graph's public cell and the machine
+  checkpoint at the requested budget. Keep the [equal-valued twin and
+  throw controls](Operations/MoveTest.lean).
+- Share the proof that skips inert declarations and lifts a comparison
+  of active rows to the full linked programs. Use the ordinary runner
+  directly for placement. Instantiate the same laws for arbitrary
+  dispatch in the open call proofs. Each runner must justify its own
+  small bounds. Then extend `operations_graph_no_open_call_test` to
+  exclude DirectCallSchedule from both Graph and Main. Check
+  [display registration](Operations/DisplayRegistration.lean) separately.
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
@@ -239,8 +249,10 @@ the suffix. For the displaced prefix, distinguish these cases:
 - [MachineFamily.Checked](Operations/MachineSchedule.lean) covers every
   bound. For zero and one, compare emptiness and the first action on the
   full schedules. At two and above use the active rows.
-  [Ordered execution](Operations/OrderedExecution.lean) can also supply
-  a schedule from two when the first action is unproved.
+  [Ordered execution](Operations/OrderedExecution.lean) can transfer
+  zero and every budget from two even when the first actions differ.
+  [A pause before an inert declaration](ENGINEERING_LOG.md#2026-12-17-the-first-machine-tick)
+  shows why a caller asking for one tick needs a separate check.
 - A [saved script](Operations/Schedule.lean) still needs a proof.
   For an exchange after suspension, factor the common prefix. Propagate
   throws, stops and exhaustion. On every normal return prove independence
