@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.PreparedUnit
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.Request.Allocation
@@ -53,17 +54,6 @@ abbrev Outside (q : Nat) :=
 theorem outsideRegion_iff (r : Nat) (node : HeapNode) :
     outsideRegion r node = true ↔ Unprotected r (fun _ => False) node := by
   cases node <;> simp [outsideRegion, HeapNode.addr, Unprotected]
-
-/-- The schedule reuses this exact capture for every pivot crossing the unit.
-A unit never crossed by an allocating pivot need not resolve its free names.
-The original unit (including its full scope) still runs in the certificate. -/
-structure PreparedUnit where
-  unit : LinkedUnit
-  nodes : Thunk (List HeapNode)
-  exactNodes : ∀ n, n ∈ nodes.get ↔ n ∈ (unit.env.capture unit.stmt.free).nodes
-
-@[expose] def PreparedUnit.ofUnit (u : LinkedUnit) : PreparedUnit :=
-  ⟨u, Thunk.mk (fun _ => (u.env.capture u.stmt.free).nodes), fun _ => Iff.rfl⟩
 
 @[expose] def unitEnvOk (r : Nat) (u : PreparedUnit) : Bool :=
   u.unit.id + 1 != r && u.nodes.get.all (outsideRegion r)

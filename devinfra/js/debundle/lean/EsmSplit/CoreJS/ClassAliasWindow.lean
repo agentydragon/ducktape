@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ClassAliasCallShape
+public import EsmSplit.CoreJS.ClassAliasCrossShape
 public import EsmSplit.CoreJS.ClassAliasOwnerShape
 public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.LinkedPivotInit
@@ -154,13 +154,9 @@ private theorem crossCall {r src} {u : LinkedUnit} (nz : r ≠ 0) (foreign : src
 
 private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Cross r src u.unit)) := do
-  if runs : u.unit.id + 1 ≠ r ∧ u.unit.id + 1 ≠ src.region then
-    if safe : u.nodes.get.all (readArgumentAllowed r src) = true then
-      return ⟨ordinary nz u runs safe⟩
-    else
-      let ⟨call⟩ ← classAliasCall? r src u.unit
-      return ⟨crossCall nz foreign runs call⟩
-  else none
+  match ← classAliasCross? r src u with
+  | .ordinary runs safe => return ⟨ordinary nz u runs safe⟩
+  | .direct runs call => return ⟨crossCall nz foreign runs call⟩
 
 private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Keep r src u.unit)) := do
