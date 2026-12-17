@@ -83,6 +83,7 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
     SeaweedSpecVolumeTopologyAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector,
     SeaweedSpecVolumeTopologyEnv,
     SeaweedSpecVolumeTopologyLimits,
+    SeaweedSpecVolumeTopologyLivenessProbe,
     SeaweedSpecVolumeTopologyReadinessProbe,
     SeaweedSpecVolumeTopologyRequests,
     SeaweedSpecVolumeTopologyTolerations,
@@ -135,9 +136,17 @@ def _component_labels(component: str) -> dict[str, str]:
 
 
 def _volume_topology(
-    *, rack: str, storage: str, storage_class: str, disk: str, max_volume_counts: int, node_selector: dict[str, str]
+    *,
+    rack: str,
+    storage: str,
+    storage_class: str,
+    disk: str,
+    max_volume_counts: int,
+    node_selector: dict[str, str],
+    liveness_probe: SeaweedSpecVolumeTopologyLivenessProbe | None = None,
 ) -> SeaweedSpecVolumeTopology:
     return SeaweedSpecVolumeTopology(
+        liveness_probe=liveness_probe,
         # Match the SeaweedFS 4.58 Helm chart's readiness interval. Operator 1.0.46
         # defaults to 90s, leaving SSD servers waiting over a minute after first heartbeat.
         readiness_probe=SeaweedSpecVolumeTopologyReadinessProbe(period_seconds=15),
@@ -270,6 +279,10 @@ VOLUME_TOPOLOGY: dict[str, SeaweedSpecVolumeTopology] = {
     ),
     "hdd-piraeus-102453": _volume_topology(
         rack="hil-ovh-h109b04",
+        # TODO(agentydragon/ducktape#25364): Replace this delay when startup progress can
+        # guide recovery. Under disk contention this server took 8m37s to become Ready
+        # with in-memory maps, still loading volumes near the sixth liveness failure.
+        liveness_probe=SeaweedSpecVolumeTopologyLivenessProbe(initial_delay_seconds=10 * 60),
         storage="2756Gi",  # This node has a larger HDD pool.
         storage_class=piraeus_storage.HDD_LOCAL,
         disk="hdd",

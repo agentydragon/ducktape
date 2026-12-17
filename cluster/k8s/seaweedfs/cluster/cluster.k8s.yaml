@@ -169,6 +169,8 @@ spec:
         - -maintenanceMBps=50
       limits:
         memory: 1536Mi
+      livenessProbe:
+        initialDelaySeconds: 600
       maxVolumeCounts: 2000
       metricsPort: 9325
       minFreeSpacePercent: 10
