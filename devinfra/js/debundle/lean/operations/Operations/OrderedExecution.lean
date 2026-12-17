@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCheckpoint
 public import Operations.MachineScopeCheck
 public import Operations.OrderedCall
 public import Operations.OrderedGlobalRead
@@ -71,7 +72,7 @@ theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.
   OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
-private theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
+theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
     (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
       (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
@@ -476,6 +477,21 @@ theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (bound : 2 ≤ n ∨ sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
+
+/-- The saved ordered proof compares checkpoints from two ticks on.
+On full rows with matching first actions it covers every budget. -/
+theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
+    (cutoff : Nat) (bound : 2 ≤ cutoff ∨
+      sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
+    SameScheduleFrom cutoff p q := by
+  intro world display n
+  have same := ev.units (pair.before.forWorld world display) (pair.after.forWorld world display)
+    (n + cutoff) (by
+      rcases bound with h | h
+      · exact .inl (by omega)
+      · exact .inr h)
+  simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
+    link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
 /-- Even when the first tick differs, the complete result (including
 any abrupt outcome) is the same in every world and display. -/

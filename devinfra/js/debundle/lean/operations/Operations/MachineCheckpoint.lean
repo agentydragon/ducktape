@@ -58,6 +58,26 @@ theorem of_drain (hit : beforeJobs w d fuel p = ending error s s)
 
 end MachineCheckpoint
 
+/-- Both layouts reach the same pre-drain checkpoint at every fuel at or
+above the absolute cutoff. Index by excess fuel so the ordered case (2)
+and the exchange case (at least 8) can reuse their native offsets. -/
+def SameScheduleFrom (cutoff : Nat) (p q : Program) : Prop :=
+  ∀ w d n, beforeJobs w d (n + cutoff) p = beforeJobs w d (n + cutoff) q
+
+namespace SameScheduleFrom
+
+variable {a fuel : Nat} {p q : Program}
+
+theorem before (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a ≤ fuel) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  simpa only [Nat.sub_add_cancel le] using same w d (fuel - a)
+
+theorem run (same : SameScheduleFrom a p q) (w : World) (d : Display) (le : a ≤ fuel) :
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
+  MachineCheckpoint.transfer (same.before w d le)
+
+end SameScheduleFrom
+
 end EsmSplit.Approaches.Operations
 
 end

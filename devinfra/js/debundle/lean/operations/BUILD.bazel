@@ -2960,6 +2960,7 @@ lean_library(
     srcs = ["Operations/OrderedExecution.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_checkpoint",
         ":operations_machine_scope_check",
         ":operations_ordered_call",
         ":operations_ordered_global_read",
@@ -2996,6 +2997,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_small",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
+        "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.schedule",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",
         "EsmSplit.Approaches.Operations.OrderedMachine.literal",
@@ -3027,6 +3029,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCheckpoint.finish",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.transfer",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.production",
+        "EsmSplit.Approaches.Operations.SameScheduleFrom.run",
         "EsmSplit.Approaches.Operations.MachineCheckpoint.of_drain",
     ],
     deps = [":operations_machine_checkpoint"],
