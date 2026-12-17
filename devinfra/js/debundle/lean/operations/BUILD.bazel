@@ -3430,11 +3430,14 @@ lean_proof_test(
     name = "machine_read_argument_axioms_test",
     modules = ["Operations.MachineReadArgument"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.captured",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.captured_frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.frame",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.raised",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.run",
         "EsmSplit.Approaches.Operations.MachineReadArgument.arguments",
         "EsmSplit.Approaches.Operations.MachineReadArgument.enter",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.enterFuel",
     ],
     deps = [":operations_machine_read_argument"],
 )

@@ -21,17 +21,35 @@ theorem arguments (args : Args tail) (agree : Agree (freeExprs tail) closed env)
   (args.eval agree (k := k) (l := k) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n).symm
 
 /-- Three steps resolve the callee and three more save the first value.
-Do not capture the original callee or argument binding in the tail. -/
+With fewer steps both reads are live and no tail effect has started.
+Truncated subtraction then gives the residual machine zero steps. -/
+theorem enterFuel {f v : Val} (callee : readVar env fn s = .ok f s)
+    (first : readVar env x s = .ok v s) (args : Args tail)
+    (agree : Agree (freeExprs tail) closed env) (k : List Frame) (fuel : Nat) :
+    Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k) s =
+      Machine.run (fuel - 6) (.args closed tail, .argTail [v] :: .callArgs f .undef :: k) s := by
+  match fuel with
+  | 0 | 1 => rfl
+  | m+2 =>
+    change ((Next.over (.callCallee env (.var x :: tail) :: k) <$>
+      guarded (do give (.val (← readVar env fn)))) >>= Machine.run m) s = _
+    rw [M.bind_apply, MachineSites.read_ok callee]
+    match m with
+    | 0 | 1 | 2 => rfl
+    | 3 =>
+      change ((Next.over (.argHead env false tail :: .callArgs f .undef :: k) <$>
+        guarded (do give (.val (← readVar env x)))) >>= Machine.run 0) s = _
+      rw [M.bind_apply, MachineSites.read_ok first] <;> rfl
+    | n+4 =>
+      change Machine.run (n+3) (.args env (.var x :: tail), .callArgs f .undef :: k) s = _
+      rw [Machine.captureArgument first, arguments args agree] <;> rfl
+
 theorem enter {f v : Val} (callee : readVar env fn s = .ok f s)
     (first : readVar env x s = .ok v s) (args : Args tail)
     (agree : Agree (freeExprs tail) closed env) (k : List Frame) (n : Nat) :
     Machine.run (n+6) (.expr env (.call (.var fn) (.var x :: tail)), k) s =
-      Machine.run n (.args closed tail, .argTail [v] :: .callArgs f .undef :: k) s := by
-  change ((Next.over (.callCallee env (.var x :: tail) :: k) <$>
-    guarded (do give (.val (← readVar env fn)))) >>= Machine.run (n+4)) s = _
-  rw [M.bind_apply, MachineSites.read_ok callee]
-  change Machine.run (n+3) (.args env (.var x :: tail), .callArgs f .undef :: k) s = _
-  rw [Machine.captureArgument first, arguments args agree]
+      Machine.run n (.args closed tail, .argTail [v] :: .callArgs f .undef :: k) s :=
+  enterFuel callee first args agree k (n+6)
 
 /-- The same reached-state gate as ReadArgumentFrame, with a machine
 scope witness for the remaining operands. Await may expose saved frames. -/
@@ -61,16 +79,36 @@ theorem Checked.raised (agree : Agree (freeExprs tail) closed env) (k : List Fra
     Machine.run (n+6) (.expr env (.call (.var fn) (.var x :: tail)), k) s = .throw err t :=
   (hit.run agree k n).trans raised
 
+private theorem Checked.frameFuel (agree : Agree (freeExprs tail) closed env) (k : List Frame) (fuel : Nat)
+    (rest : FramesAt r (· = source) (hit.rest closed k (fuel - 6)) s) :
+    FramesAt r (· = source)
+      (Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k)) s := by
+  constructor
+  · intro H C
+    rw [enterFuel (hit.site.fnRead.put H C) (hit.site.firstRead.put H C) hit.args agree,
+      enterFuel hit.site.fnRead.live hit.site.firstRead.live hit.args agree]
+    exact rest.replace H C
+  · rw [enterFuel hit.site.fnRead.live hit.site.firstRead.live hit.args agree]
+    exact rest.preserves
+
 theorem Checked.frame (agree : Agree (freeExprs tail) closed env) (k : List Frame) (n : Nat)
     (rest : FramesAt r (· = source) (hit.rest closed k n) s) :
     FramesAt r (· = source)
-      (Machine.run (n+6) (.expr env (.call (.var fn) (.var x :: tail)), k)) s := by
-  constructor
-  · intro H C
-    rw [enter (hit.site.fnRead.put H C) (hit.site.firstRead.put H C) hit.args agree, hit.run agree]
-    exact rest.replace H C
-  · rw [hit.run agree]
-    exact rest.preserves
+      (Machine.run (n+6) (.expr env (.call (.var fn) (.var x :: tail)), k)) s :=
+  hit.frameFuel agree k (n+6) rest
+
+/-- Use exactly the tail scope certified at the call site. Neither saved
+value needs to be looked up again. -/
+theorem Checked.captured (k : List Frame) (fuel : Nat) :
+    Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k) s =
+      hit.rest (env.capture (freeExprs tail)) k (fuel - 6) s :=
+  enterFuel hit.site.fnRead.live hit.site.firstRead.live hit.args (Agree.capture env _) k fuel
+
+theorem Checked.captured_frame (k : List Frame) (fuel : Nat)
+    (rest : FramesAt r (· = source) (hit.rest (env.capture (freeExprs tail)) k (fuel - 6)) s) :
+    FramesAt r (· = source)
+      (Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k)) s :=
+  hit.frameFuel (Agree.capture env _) k fuel rest
 
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
