@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineDeclaration
+public import Operations.MachineSegments
 public import Operations.MachineRegion
 public import EsmSplit.CoreJS.LinkedPivotStructure
 
@@ -24,14 +25,18 @@ private theorem discard {w : World} {s : State w} {env : Env} {x : Name} {c : Ad
   | 0 | 1 => rfl
   | n+2 =>
     have step := MachineProjection.Reads.named read [Frame.exprStmt] n
+    have enter : Machine.execStmt (n+2) env (.expr (.var x)) t =
+        (Machine.run n (.ret (.val v), [.exprStmt]) >>= Ret.flow?) t := by
+      change (Machine.run (n+1) (.expr env (.var x), [.exprStmt]) >>= Ret.flow?) t = _
+      simp only [M.bind_apply, step]
     rw [inRegion_result]
-    change (match (Machine.run (n+1) (.expr env (.var x), [.exprStmt]) >>= Ret.flow?) t with
-      | .ok f u => .ok f {u with region := 0}
+    change (match Machine.execStmt (n+2) env (.expr (.var x)) t with
+      | .ok f u => Res.ok f {u with region := 0}
       | .throw v u => .throw v u
       | .unknown why u => .unknown why u
       | .fuel => .fuel
       | .violated p => .violated p) = _
-    rw [M.bind_apply, step]
+    rw [enter]
     match n with
     | 0 | 1 | n+2 => rfl
 
@@ -48,11 +53,15 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
     (budget : MachineDeclaration.BudgetFor worlds reached (id, .decl kind name e, env))
     (operand : MachineRegion.Operand w (id+1) (fun _ => False) env e)
     (bound : reader.vars.lookup x = some c) (live : reached.cellAt c = some ⟨some v, mutable⟩)
-    (n : Nat) (suffix : List LinkedUnit) :
-    Machine.runUnits n ((peer, .expr (.var x), reader) :: (id, .decl kind name e, env) :: suffix)
-        (linkState w d reached) =
-      Machine.runUnits n ((id, .decl kind name e, env) :: (peer, .expr (.var x), reader) :: suffix)
-        (linkState w d reached) := by
+    (n : Nat) (reaches : ∀ mid, Machine.runUnits n pre (linkState w d initial) = .ok () mid →
+      mid = linkState w d reached) (suffix : List LinkedUnit) :
+    Machine.runUnits n (pre ++ (peer, .expr (.var x), reader) :: (id, .decl kind name e, env) :: suffix)
+        (linkState w d initial) =
+      Machine.runUnits n (pre ++ (id, .decl kind name e, env) :: (peer, .expr (.var x), reader) :: suffix)
+        (linkState w d initial) := by
+  apply MachineExchange.afterPrefix
+  intro mid prefixRun
+  rw [reaches mid prefixRun]
   let s := linkState w d reached
   let t := linkState w d budget.next
   let pivot := CoreJS.inRegion id (Machine.execStmt n env (.decl kind name e) : M w Flow)
@@ -68,8 +77,7 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
     ((pivot >>= fun _ => CoreJS.inRegion peer _ >>= fun _ => Machine.runUnits n suffix) s)
   by_cases short : n < budget.threshold
   · rw [ite_eq_left short] at first
-    simp only [M.bind_apply, read, again, first]
-    split <;> rfl
+    by_cases low : n < 4 <;> simp only [M.bind_apply, read, low, ↓reduceIte, again, first]
   · rw [ite_eq_right short] at first
     obtain ⟨u, done_, eq⟩ := inRegion_ok_state first
     have loc := MachineRegion.declaration operand (localPivotOk_decl owned).2.1 kind n
@@ -81,8 +89,7 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
       rfl
     have root : ({t with region := 0} : State w) = t := by rw [eq]
     have read' := discard (s := t) bound (preserved.trans live) peer n
-    simp only [M.bind_apply, read, again, first, read', root]
-    split <;> rfl
+    by_cases low : n < 4 <;> simp only [M.bind_apply, read, read', low, ↓reduceIte, again, first, root]
 
 end EsmSplit.Approaches.Operations.LinkedPivotRead
 end
