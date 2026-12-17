@@ -21,16 +21,24 @@ private theorem readStep {a : Name} {v : Val} (read : readVar env a s = .ok v s)
   rw [seek]
   simp only [Config.stop?, Config.finished?, Config.pause?, boundary, next]
 
+/-- Stop before reading the argument. A failed GetValue here must never
+reach the outer handler. -/
+theorem seekArgument (fn : readVar env f s = .ok callee s) (x arg : Name) (n : Nat) :
+    inspectStmt (n+5) env (.decl .const x (.call (.var f) [.var arg])) s =
+      seek n (.expr env (.var arg), [.argHead env false [], .callArgs callee .undef,
+        .declStmt env .const x]) s := by
+  let dest := Machine.Frame.declStmt env .const x
+  change seek (n+3) (.expr env (.var f), [.callCallee env [.var arg], dest]) s = _
+  rw [readStep fn]
+  rfl
+
 /-- Nine steps reach the outer call. Dispatch spends the tenth, even
 when no budget remains for the return or throw. -/
 theorem inspectLexical (fn : readVar env f s = .ok callee s) (input : readVar env arg s = .ok value s)
     (x : Name) (n : Nat) :
     inspectStmt (n+10) env (.decl .const x (.call (.var f) [.var arg])) s =
       .atCall ⟨.bindResult env x, callee, [value]⟩ n s := by
-  let dest := Machine.Frame.declStmt env .const x
-  change seek (n+8) (.expr env (.var f), [.callCallee env [.var arg], dest]) s = _
-  rw [readStep fn]
-  change seek (n+5) (.expr env (.var arg), [.argHead env false [], .callArgs callee .undef, dest]) s = _
+  rw [seekArgument fn x arg (n+5)]
   rw [readStep input]
   rfl
 
