@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkedCells

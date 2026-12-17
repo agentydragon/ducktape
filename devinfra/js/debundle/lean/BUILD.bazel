@@ -973,8 +973,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Schedule.lean"],
     module_system = True,
     deps = [
-        ":corejs_schedule_laws",
-        ":corejs_scope",
+        ":corejs_eval",
         ":corejs_state_image",
     ],
 )
@@ -1000,7 +999,11 @@ lean_library(
     name = "corejs_direct_call_schedule",
     srcs = ["EsmSplit/CoreJS/DirectCallSchedule.lean"],
     module_system = True,
-    deps = [":corejs_schedule"],
+    deps = [
+        ":corejs_schedule",
+        ":corejs_schedule_laws",
+        ":corejs_scope",
+    ],
 )
 
 lean_proof_test(
@@ -1230,7 +1233,13 @@ lean_library(
 assert_no_deps(
     name = "corejs_linked_behavior_no_scope_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_scope$"],
-    targets = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_indep_swap",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
 )
 
 lean_library(
@@ -1264,6 +1273,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
     deps = [
+        ":corejs_captured_run",
         ":corejs_eval_fuel",
         ":corejs_key_lookup",
         ":corejs_link_allocation",
@@ -3461,6 +3471,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/CaughtAllocation.lean"],
     module_system = True,
     deps = [
+        ":corejs_captured_run",
         ":corejs_eval_fuel",
         ":corejs_kept_pivot",
         ":corejs_linked_cells",
@@ -4204,6 +4215,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.LinkedBehavior.runUnits_capture",
         "CoreJS.LinkedBehavior.run_eq_of_ordered_links",
+        "CoreJS.runUnits_same",
         "CoreJS.OrderedRegion.matching_hoist_link_with_frames",
         "CoreJS.OrderedRegion.matching_link",
         "CoreJS.OrderedRegion.matching_link_with_frames",

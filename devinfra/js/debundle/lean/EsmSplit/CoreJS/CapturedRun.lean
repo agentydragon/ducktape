@@ -31,3 +31,13 @@ theorem run_eq_of_ordered_links {source candidate : Program} {w : World} (fuel :
     runUnits_capture fuel (unitsOf sourceLink.linked), schedule, runUnits_capture]
 
 end CoreJS.LinkedBehavior
+
+namespace CoreJS
+
+/-- Matching free bindings give the same captured schedule. Restoring
+each original environment preserves the complete result at this fuel. -/
+theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us') :
+    (runUnits n us : M W Unit) = runUnits n us' := by
+  rw [← LinkedBehavior.runUnits_capture n us, OrderedRegion.sameUnits_capture h, LinkedBehavior.runUnits_capture]
+
+end CoreJS
