@@ -57,6 +57,7 @@ structure Pair where
   reader : Addr
   writer : Addr
   live : Addr
+  deriving DecidableEq
 
 structure At (pair : Pair) (s : State w) (value : Val) : Prop where
   read : (s.cellAt pair.readSlot).bind Binding.value = some (.obj pair.reader)
@@ -65,16 +66,14 @@ structure At (pair : Pair) (s : State w) (value : Val) : Prop where
   writer : PublicIdentity.Captured s pair.writer pair.live none
   live : s.cellAt pair.live = some ⟨some value, true⟩
 
-def inspect (pair : Pair) (s : State w) (value : Val) : Except String (PLift (At pair s value)) := do
-  let ⟨read⟩ ← requireFact ((s.cellAt pair.readSlot).bind Binding.value = some (.obj pair.reader))
-    "changed exported reader"
-  let ⟨write⟩ ← requireFact ((s.cellAt pair.writeSlot).bind Binding.value = some (.obj pair.writer))
-    "changed exported writer"
-  let ⟨a, reader⟩ ← readerCell s pair.reader
-  let ⟨same⟩ ← requireFact (a = pair.live) "changed reader capture"
-  let ⟨writer⟩ ← PublicIdentity.capture s pair.writer pair.live none
-  let ⟨live⟩ ← requireFact (s.cellAt pair.live = some ⟨some value, true⟩) "wrong shared value"
-  return ⟨⟨read, write, same ▸ reader, writer, live⟩⟩
+def inspect (a b : Addr) (s : State w) (value : Val) :
+    Except String (Σ reader writer live, PLift (At ⟨a, b, reader, writer, live⟩ s value)) := do
+  let some ⟨.obj reader, read⟩ := ((s.cellAt a).bind Binding.value).attach | throw "missing reader object"
+  let some ⟨.obj writer, write⟩ := ((s.cellAt b).bind Binding.value).attach | throw "missing writer object"
+  let ⟨live, captured⟩ ← readerCell s reader
+  let ⟨writes⟩ ← PublicIdentity.capture s writer live none
+  let ⟨current⟩ ← requireFact (s.cellAt live = some ⟨some value, true⟩) "wrong shared value"
+  return ⟨reader, writer, live, ⟨read, write, captured, writes, current⟩⟩
 
 variable {p : Program} {d : Display} {fuel : Nat} {pair : Pair} {old new : Val} {t : State w}
 
@@ -97,10 +96,9 @@ theorem Delivery.reads (h : Delivery pair fuel old new s t) (n : Nat) :
     Machine.call (n + 7) (.obj pair.reader) .undef [] t = .ok new t :=
   ⟨h.before.reader.call h.before.live n, h.after.reader.call h.after.live n⟩
 
-def deliver (pair : Pair) (n : Nat) (old new : Val) (s : State w) :
+def deliver {pair : Pair} (n : Nat) {old : Val} (new : Val) {s : State w} (pre : At pair s old) :
     Except String { t // Delivery pair (n+1) old new s t } := do
   let ⟨changed⟩ ← requireFact (old ≠ new) "expected a change"
-  let ⟨pre⟩ ← inspect pair s old
   let [.reaction .fulfill (some cap) _ _] := s.jobs.toList | throw "expected one fulfillment"
   let job := Job.reaction .fulfill (some cap) (some (.obj pair.writer)) new
   let ⟨queue⟩ ← requireFact (s.jobs.toList = [job]) "wrong writer or argument"
@@ -110,7 +108,9 @@ def deliver (pair : Pair) (n : Nat) (old new : Val) (s : State w) :
   | .ok value =>
     let ⟨written⟩ ← requireFact (step.result.returned.cellAt pair.live = some ⟨some new, true⟩)
       "writer did not update the shared cell"
-    let ⟨post⟩ ← inspect pair step.after new
+    let ⟨reader, writer, live, ⟨post⟩⟩ ← inspect pair.readSlot pair.writeSlot step.after new
+    let ⟨stable⟩ ← requireFact (Pair.mk pair.readSlot pair.writeSlot reader writer live = pair)
+      "changed reader or writer identity or capture"
     let ⟨empty⟩ ← requireFact (step.after.jobs = #[]) "remaining jobs"
     let ⟨clean⟩ ← requireFact (step.after.microtaskErrors = #[]) "unhandled error"
     have drain : Machine.drainJobs (n+1) (n+1) s = .ok () step.after := by
@@ -122,7 +122,7 @@ def deliver (pair : Pair) (n : Nat) (old new : Val) (s : State w) :
       cases fifo
       rw [result] at calls
       exact ⟨cap, step.result.returned, value, answer, queue, calls.1, written, calls.2⟩,
-      drain, post⟩⟩
+      drain, stable ▸ post⟩⟩
 
 /-- The owner has two different export slots. A second public name for
 the reader cannot supply the writer. The shared cell stays private to
@@ -150,16 +150,11 @@ def check (link : CheckedLink p w d) (owner read write : String) (n : Nat) (old 
   let ⟨separate⟩ ← requireFact (a ≠ b) "reader and writer share an export slot"
   match paused : beforeJobs w d (n+1) p with
   | .ok () s =>
-    let some (.obj reader) := (s.cellAt a).bind Binding.value | throw "missing reader object"
-    let some (.obj writer) := (s.cellAt b).bind Binding.value | throw "missing writer object"
-    let ⟨live, _⟩ ← readerCell s reader
+    let ⟨reader, writer, live, ⟨pre⟩⟩ ← inspect a b s old
     let ⟨hidden⟩ ← requireFact (live ∉ rows.map Prod.snd) "reader cell is public"
-    let pair : Pair := ⟨a, b, reader, writer, live⟩
-    let ⟨t, delivered⟩ ← deliver pair n old new s
-    have run : Run link owner read write pair (n+1) old new s t :=
-      ⟨paused, rows, resolved, unique, ra, wb, separate,
-        fun name hit => hidden (List.mem_map.mpr ⟨(name, live), lookup_mem hit, rfl⟩), delivered⟩
-    return ⟨pair, s, t, ⟨run⟩⟩
+    let ⟨t, delivered⟩ ← deliver n new pre
+    return ⟨⟨a, b, reader, writer, live⟩, s, t, ⟨paused, rows, resolved, unique, ra, wb, separate,
+      fun name hit => hidden (List.mem_map.mpr ⟨(name, live), lookup_mem hit, rfl⟩), delivered⟩⟩
   | _ => throw "module evaluation did not return normally"
 
 variable {owner read write : String} {link : CheckedLink p w d}
