@@ -183,8 +183,8 @@ theorem missingResult (obj : W.hostInObject "window" = true)
         .unknown (.model "unsupported host in y in window") { s with world := ⟨middle, #[]⟩ } := by
       change (Machine.run (n+4+7) (.expr entryEnv (probe "y"), k) >>= Machine.Ret.flow?) s = _
       rw [M.bind_apply, probe_unanswered obj "y" entryEnv s lookup missing k (n+4)]
+      rfl
     erw [stopped]
-    rfl
   · unfold exit
     split <;> rfl
 
