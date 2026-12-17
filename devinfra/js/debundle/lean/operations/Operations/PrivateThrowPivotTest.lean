@@ -33,8 +33,8 @@ private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} 
 /-- A common primitive throw exposes the same snapshot across both
 executions. Making the changed binding a public root breaks the frame. -/
 private def primitive : IO Unit := do
-  let p := program false (.str "interrupted")
-  let q := program true (.str "interrupted")
+  let p := program false (.num 17)
+  let q := program true (.num 17)
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script work steps) := checked |
@@ -57,7 +57,7 @@ private def primitive : IO Unit := do
     | .cell _ => false
   match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
   | .throw v s, .throw u t =>
-    unless v == .str "interrupted" && s.cellAt c == some ⟨none, false⟩ &&
+    unless v == .num 17 && s.cellAt c == some ⟨none, false⟩ &&
         t.cellAt c == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "expected equal throw values and distinct private bindings")
     let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
@@ -76,8 +76,35 @@ private def primitive : IO Unit := do
       | throw (IO.userError "exposing the changed binding did not distinguish the executions")
   | _, _ => throw (IO.userError "missing primitive throw")
 
+/-- Run both orders from an entry with an actual queued job. A safe job
+survives the synchronous throw; a queued closure capturing the write does not frame. -/
+private def queued : IO Unit := do
+  let hidden : Addr := ⟨2,0⟩
+  let env : Env := {vars := [("hidden", hidden)], this := .undef}
+  let closure : Obj := {proto := none, props := [],
+    code := some (.closure (.mk (.fixed "") .normal false [] [.throw (.var "hidden")]) env [])}
+  let s := initialState World.probe 2 []
+  let start := {s with cells := #[#[], #[], #[⟨none,false⟩]], heap := s.heap.set! 2 #[closure]}
+  let stop : LinkedUnit := (0, .throw (.num 17), env)
+  let init : LinkedUnit := (1, .decl .const "hidden" (.bool true), env)
+  for (callback, safe) in [(globalObject, true), (hidden, false)] do
+    let jobs := #[Job.microtask (.obj callback)]
+    let start := {start with jobs}
+    match Machine.runUnits 4 [stop, init] start, Machine.runUnits 4 [init, stop] start with
+    | .throw v left, .throw u right =>
+      unless v == .num 17 && u == v && left.jobs == jobs && right.jobs == jobs &&
+          left.cellAt hidden != right.cellAt hidden do
+        throw (IO.userError "expected a synchronous throw with its queued job and private difference")
+      let allowed := fun (n : HeapNode) => n.addr.region == globalObject.region
+      unless (PrivateThrow.exitFrame? allowed v left right).isSome == safe do
+        throw (IO.userError "incorrect frame for reached queued roots")
+      if !safe && (PrivateThrow.exitFrame? (fun n => n != .cell hidden) v left right).isSome then
+        throw (IO.userError "ignored the queued closure's edge to the changed cell")
+    | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
+
 public def main : IO Unit := do
   primitive
+  queued
   let p := program false (.var "hidden")
   let q := program true (.var "hidden")
   let pair ← IO.ofExcept (checkProbePair p q)
