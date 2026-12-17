@@ -17,8 +17,8 @@ theorem simpleParameter (label : DisplayName) (self : Bool) (param : Name)
     (noTarget : (freeStmts body).contains newTargetName = false)
     (noVars : varNamesOf body = []) (noLexical : lexDecls body = [])
     (noFunctions : funDecls body = []) :
-    enterFunction (.mk label .normal self [param] body site) closed .undef [arg] .undef =
-      (newCell { value := some arg, mutable := true } >>= fun cell =>
+    enterFunction (W := w) (.mk label .normal self [param] body site) closed .undef [arg] .undef =
+      (newCell (W := w) { value := some arg, mutable := true } >>= fun cell =>
         pure { closed with this := .undef, vars := (param, cell) :: closed.vars }) := by
   simp [enterFunction, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, enterBlock,
