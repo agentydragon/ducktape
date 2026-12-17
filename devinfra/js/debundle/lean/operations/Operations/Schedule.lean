@@ -238,6 +238,25 @@ private def captureConflict? (source candidate : List LinkedUnit) : Option Nat :
       return some id
   return none
 
+/-- A native spread can become a literal only at sufficient evaluator fuel.
+Keep the machine proof on the original installed rows at every fuel. -/
+def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
+    (rows : OrderedMachine.ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+    (plan : Thunk (Option (List Nat))) :
+    Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) := do
+  guard (promises.contains .nativeArrayIteration)
+  guard (rows.before.full.all (fun u => u.stmt matches .decl .const ..) &&
+    rows.before.full.any (fun u => match u.stmt with
+      | .decl _ _ e => PrefixProjection.variableSpread e
+      | _ => false))
+  let ⟨ready⟩ ← initial
+  let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
+  let holds ← checkDenseExchange? promises pair.before pair.after ready plan.get
+  let machine ← (MachineFamily.checkPair (MachineFamily.prepare pair rows initial)
+    promises (some ⟨exported, empty⟩)).toOption
+  return (machine, holds)
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
@@ -290,6 +309,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
+    if let some (machine, ⟨holds⟩) := checkDensePlacement? promises pair rows initial.get plan then
+      return .exchanged allowed ⟨.allOutcomes, machine.sameExports, holds⟩ none (.machine machine)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
     | .ok ⟨strength, exports, holds⟩ =>
