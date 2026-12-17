@@ -4,6 +4,8 @@ import Operations.MachineReadArgument
 
 open CoreJS CoreJS.Machine EsmSplit.Approaches.Operations.MachineReadArgument
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 private def exercise (abrupt : Bool) : IO Unit := do
   let src : Addr := ⟨1, 0⟩
   let fn : Addr := ⟨3, 0⟩
@@ -35,6 +37,18 @@ private def exercise (abrupt : Bool) : IO Unit := do
     throw (IO.userError "accepted a destination outside the local region")
   let alias : LinkedUnit := (1, .decl .const "copy" (.var "renamed"), other)
   let invoke : LinkedUnit := (2, .expr call, env)
+  let suffix : List LinkedUnit := [(0, .throw (.var "copy"), other)]
+  match checkAliasReplay s 120 invoke alias with
+  | some ⟨same⟩ =>
+    if abrupt then throw (IO.userError "certified a throwing call")
+    have _withSuffix := same suffix
+    let .throw (.str "old") _ := Machine.runUnits 128 (invoke :: alias :: suffix) s
+      | throw (IO.userError "suffix did not see the copied value")
+    pure ()
+  | none => unless abrupt do throw (IO.userError "rejected an independent callback")
+  let overwrite : LinkedUnit := (2, .expr (.assign (.var "first") (.num 0)), env)
+  if (checkAliasReplay s 120 overwrite alias).isSome then
+    throw (IO.userError "accepted a write to the alias source")
   let before := Machine.runUnits 128 [alias, invoke] s
   let after := Machine.runUnits 128 [invoke, alias] s
   match abrupt, before, after with
