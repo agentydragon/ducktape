@@ -2389,6 +2389,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
         "EsmSplit.Approaches.Operations.StableRead.firstRuns",
+        "EsmSplit.Approaches.Operations.StableRead.rowRun",
+        "EsmSplit.Approaches.Operations.StableRead.swapWith",
         "EsmSplit.Approaches.Operations.StableRead.projectedRows",
         "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
@@ -2441,6 +2443,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCapture.compare_after_member_write",
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
         "EsmSplit.Approaches.Operations.MachineCapture.First.machine",
+        "EsmSplit.Approaches.Operations.MachineCapture.Walk.machine",
         "EsmSplit.Approaches.Operations.MachineCapture.first?",
     ],
     deps = [":operations_machine_capture"],
@@ -2453,7 +2456,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
-        ":operations_machine_exchange",
+        ":operations_machine_capture",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
@@ -2466,6 +2469,7 @@ lean_library(
     deps = [
         ":operations_constant_call_placement",
         ":operations_lexical_exchange",
+        ":operations_stable_projection_audit",
         "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
 )
@@ -4344,6 +4348,7 @@ lean_proof_test(
     modules = ["Operations.MachineProjection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineProjection.Access.live",
+        "EsmSplit.Approaches.Operations.MachineProjection.Derivation.read",
         "EsmSplit.Approaches.Operations.MachineProjection.Contract.after_write",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.conditional",

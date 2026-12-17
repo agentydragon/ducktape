@@ -68,122 +68,131 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
     (n : Nat) (us : List LinkedUnit) : (runUnits n us : M w Unit) = runUnits n (projected ps us) :=
   rowsRun (projectedRows ps us) hw n
 
-/-- At the evaluator's own bound a pure initializer either exhausts or
-returns its checked value without inspecting or changing the store. -/
-private abbrev BoundedRead (w : World) (e : Expr) (v : Val) :=
-  ∀ n env, (evalExpr (W := w) n env e = outOfFuel ∨ evalExpr (W := w) n env e = pure v)
+/-- The evaluator has its own bound. Only the recorded cells need to
+agree, so the result also holds after an unrelated declaration. -/
+private theorem derivationRead {ready : State World.probe} {env : Env}
+    (h : MachineProjection.Derivation entries ready env e v cells cost)
+    (hw : StableIntrinsic.Worlds entries w) (n : Nat) :
+    (∀ t : State w, MachineProjection.Preserves ready cells t → evalExpr n env e t = .fuel) ∨
+      (∀ t : State w, MachineProjection.Preserves ready cells t → evalExpr n env e t = .ok v t) := by
+  induction h generalizing n with
+  | literal hit =>
+    cases n with
+    | zero => exact .inl fun _ _ => rfl
+    | succ n => exact .inr fun t _ => congrFun (evalExpr_literalValue hit n env) t
+  | @named name src _ _ linked live =>
+    cases n with
+    | zero => exact .inl fun _ _ => rfl
+    | succ n =>
+      right
+      intro t same
+      simp only [evalExpr, readVar, linked, M.bind_apply, getState, (same src (by simp)).trans live]
+      rfl
+  | direct mem direct =>
+    rcases StableIntrinsic.evalRead (hw _ mem) direct env n with low | ok
+    · exact .inl fun t _ => congrFun low t
+    · exact .inr fun t _ => congrFun ok t
+  | binary _ _ ok left right =>
+    cases n with
+    | zero => exact .inl fun _ _ => rfl
+    | succ n =>
+      rcases left n with low | done
+      · left; intro t same
+        rw [evalExpr, M.bind_apply, low t fun a ha => same a (List.mem_append_left _ ha)]
+      rcases right n with low | high
+      · left; intro t same
+        simp only [evalExpr, M.bind_apply, done t fun a ha => same a (List.mem_append_left _ ha),
+          low t fun a ha => same a (List.mem_append_right _ ha)]
+      · right; intro t same
+        simp only [evalExpr, M.bind_apply, done t fun a ha => same a (List.mem_append_left _ ha),
+          high t fun a ha => same a (List.mem_append_right _ ha), ok w hw]
+        rfl
+  | @conditional _ _ _ _ chosen _ _ _ _ _ _ truth _ test branch =>
+    cases n with
+    | zero => exact .inl fun _ _ => rfl
+    | succ n =>
+      rcases test n with low | done
+      · left; intro t same
+        simp only [evalExpr, M.bind_apply, low t fun a ha => same a (List.mem_append_left _ ha)]
+      rcases branch n with low | high
+      · left; intro t same
+        simp only [evalExpr, M.bind_apply, done t fun a ha => same a (List.mem_append_left _ ha), truth w hw]
+        cases chosen <;> exact low t fun a ha => same a (List.mem_append_right _ ha)
+      · right; intro t same
+        simp only [evalExpr, M.bind_apply, done t fun a ha => same a (List.mem_append_left _ ha), truth w hw]
+        cases chosen <;> exact high t fun a ha => same a (List.mem_append_right _ ha)
 
-private theorem boundedLiteral (w : World) (hit : e.literalValue? = some v) : BoundedRead w e v := by
-  intro n env
-  cases n with
-  | zero => exact Or.inl rfl
-  | succ n => exact Or.inr (evalExpr_literalValue hit n env)
-
-private theorem boundedBinary (left : BoundedRead w a x) (right : BoundedRead w b y)
-    (operation : ∀ call : Call w, applyBinary call op x y = pure v) :
-    BoundedRead w (.binary op a b) v := by
-  intro n env
-  cases n with
-  | zero => exact Or.inl rfl
-  | succ n =>
-    rw [evalExpr]
-    rcases left n env with short | done
-    · rw [short]; exact Or.inl rfl
-    · rw [done, pure_bind]
-      rcases right n env with short | done
-      · rw [short]; exact Or.inl rfl
-      · rw [done, pure_bind]; exact Or.inr (operation _)
-
-private theorem boundedConditional (test : BoundedRead w c x)
-    (truth : toBoolean x w.hostObject = .ok chosen)
-    (arm : BoundedRead w (if chosen then yes else no) v) :
-    BoundedRead w (.cond c yes no) v := by
-  intro n env
-  cases n with
-  | zero => exact Or.inl rfl
-  | succ n =>
-    rw [evalExpr]
-    rcases test n env with short | done
-    · rw [short]; exact Or.inl rfl
-    · rw [done, pure_bind, truth]
-      cases chosen <;> exact arm n env
-
-/-- Interpret the producer's selected branches at evaluator fuel. The
-machine transition cost never sets the evaluator's cutoff. -/
-private theorem derivationRead (h : MachineProjection.Derivation entries e v)
-    (hw : StableIntrinsic.Worlds entries w) : BoundedRead w e v := by
-  induction h with
-  | literal hit => exact boundedLiteral w hit
-  | direct mem direct => exact fun n env => StableIntrinsic.evalRead (hw _ mem) direct env n
-  | binary _ _ ok left right => exact boundedBinary left right (ok w hw)
-  | conditional _ truth _ test branch => exact boundedConditional test (truth w hw) branch
-
-private theorem declShort {w : World} {env : Env} {e : Expr} {n : Nat}
-    (short : evalExpr (W := w) n env e = outOfFuel) (kind : DeclKind) (x : Name) (i : Nat) (t : State w) :
-    unitStep (n+1) (i, .decl kind x e, env) t = .fuel := by
-  cases kind <;> simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-    execStmt, short] <;> rfl
-
-private theorem declWrite {w : World} {env : Env} {e : Expr} {v : Val} {n : Nat} {dest : Addr} {x : Name}
-    {kind : DeclKind} (ok : evalExpr (W := w) n env e = pure v) (bound : env.vars.lookup x = some dest)
-    (i : Nat) (t : State w) (live : kind = .var → ∃ old, t.cellAt dest = some ⟨some old, true⟩) :
-    unitStep (n+1) (i, .decl kind x e, env) t = .ok .normal {t.assign dest v with region := 0} := by
-  cases kind with
-  | var =>
-    obtain ⟨old, h⟩ := live rfl
-    have active : ({t with region := i+1} : State w).cellAt dest = _ := h
-    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
-      ok, pure_bind, writeVar, bound, M.bind_apply, getState, modifyState, active]
-    rfl
-  | let_ | «const» =>
-    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
-      ok, pure_bind, initVar, bound]
-    rfl
-
-/-- Both reads may exhaust, independently, at the evaluator's own fuel.
-On completion each assignment preserves the other destination's writability. -/
-private theorem captureSwap {w : World} {s : State w} {x y : Name} {env scope : Env}
-    {dest peer : Addr} {kind other : DeclKind} {e rhs : Expr} {v value : Val}
-    (left : BoundedRead w e v) (right : BoundedRead w rhs value)
-    (bound : env.vars.lookup x = some dest) (target : scope.vars.lookup y = some peer)
-    (live : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)
-    (writable : other = .var → ∃ old, s.cellAt peer = some ⟨some old, true⟩)
-    (apart : dest ≠ peer) (i j fuel : Nat) :
-    let a : LinkedUnit := (i, .decl kind x e, env)
-    let b : LinkedUnit := (j, .decl other y rhs, scope)
-    runUnits fuel [a,b] s = runUnits fuel [b,a] s := by
+theorem rowRun {ps ready env x e kind w}
+    (c : MachineIntrinsicBudget.Capture ps ready env x e kind) (hw : HostPromise.Worlds ps w)
+    (i fuel : Nat) :
+    let u : LinkedUnit := (i, .decl kind x e, env)
+    let agrees := MachineProjection.Preserves (w := w) ready (c.dest :: c.source.cells)
+    (∀ t, agrees t → unitStep fuel u t = .fuel) ∨
+      (∀ t, agrees t → unitStep fuel u t = .ok .normal {t.assign c.dest c.source.value with region := 0}) := by
   dsimp only
   cases fuel with
-  | zero => rfl
+  | zero => exact .inl fun _ _ => rfl
   | succ n =>
-    have kept (h : other = .var) : ∃ old, ({s.assign dest v with region := 0} : State w).cellAt peer =
-        some ⟨some old, true⟩ := by
-      rw [show ({s.assign dest v with region := 0} : State w).cellAt peer = s.cellAt peer from
-        s.cellAt_assign_other dest v peer apart.symm]
-      exact writable h
-    have kept' (h : kind = .var) : ∃ old, ({s.assign peer value with region := 0} : State w).cellAt dest =
-        some ⟨some old, true⟩ := by
-      rw [show ({s.assign peer value with region := 0} : State w).cellAt dest = s.cellAt dest from
-        s.cellAt_assign_other peer value dest apart]
-      exact live h
-    rcases left n env with short | ok <;> rcases right n scope with miss | done
-    · simp only [runUnits_cons_apply, declShort short, declShort miss]
-    · simp only [runUnits_cons_apply, declShort short, declWrite done target j s writable]
-    · simp only [runUnits_cons_apply, declShort miss, declWrite ok bound i s live]
-    · simp only [runUnits_cons_apply, declWrite ok bound i s live, declWrite done target j s writable,
-        declWrite done target j _ kept, declWrite ok bound i _ kept']
-      simpa only [State.assign] using congrArg (fun t : State w => runUnits (n+1) [] {t with region := 0})
-        (s.assign_comm dest peer v value apart)
+    rcases derivationRead c.source.derivation (HostPromise.intrinsics_worlds hw) n with short | done
+    · left
+      intro t same
+      have low := short {t with region := i+1} fun a ha => same a (List.mem_cons_of_mem _ ha)
+      cases kind <;> simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+        execStmt, modifyState, M.bind_apply, low] <;> rfl
+    right
+    intro t same
+    have ok := done {t with region := i+1} fun a ha => same a (List.mem_cons_of_mem _ ha)
+    have bound := c.bound
+    cases kind with
+    | var =>
+      obtain ⟨old, live⟩ := c.access.live rfl
+      have active : ({t with region := i+1} : State w).cellAt c.dest = _ := (same _ (by simp)).trans live
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+        writeVar, bound, M.bind_apply, getState, modifyState, ok, active]
+      rfl
+    | let_ | «const» =>
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+        initVar, bound, M.bind_apply, modifyState, ok]
+      rfl
+
+/-- An independent row may be a call or a pure initializer. Either row
+can exhaust first; only the success case needs commutative writes. -/
+theorem swapWith {ps ready env x e kind w} (p : MachineIntrinsicBudget.Capture ps ready env x e kind)
+    (hw : HostPromise.Worlds ps w) (j : Nat) (d : Display) (n : Nat)
+    {a : LinkedUnit} {dst : Addr} {v : Val} {P : State w → Prop}
+    (apart : dst ≠ p.dest) (free : dst ∉ p.source.cells)
+    (run : (∀ t, P t → unitStep n a t = .fuel) ∨
+      (∀ t, P t → unitStep n a t = .ok .normal {t.assign dst v with region := 0}))
+    (start : P (linkState w d ready))
+    (keep : P ({(linkState w d ready).assign p.dest p.source.value with region := 0})) :
+    let b : LinkedUnit := (j, .decl kind x e, env)
+    runUnits n [a,b] (linkState w d ready) = runUnits n [b,a] (linkState w d ready) := by
+  intro b
+  let s := linkState w d ready
+  change P ({s.assign p.dest p.source.value with region := 0}) at keep
+  have kept : MachineProjection.Preserves ready (p.dest :: p.source.cells)
+      ({s.assign dst v with region := 0} : State w) := by
+    have miss : dst ∉ p.dest :: p.source.cells := by simp [apart, free]
+    exact fun c mem => s.cellAt_assign_other dst v c fun h => miss (h ▸ mem)
+  dsimp only [b]
+  change runUnits n _ s = runUnits n _ s
+  rcases run with low | ok <;> rcases rowRun p hw j n with miss | done
+  · simp only [runUnits_cons_apply, low s start, miss s (fun _ _ => rfl)]
+  · simp only [runUnits_cons_apply, low s start, done s (fun _ _ => rfl), low _ keep]
+  · simp only [runUnits_cons_apply, miss s (fun _ _ => rfl), ok s start, miss _ kept]
+  · simp only [runUnits_cons_apply, ok s start, done s (fun _ _ => rfl), done _ kept, ok _ keep]
+    simpa only [State.assign] using congrArg (fun t : State w => runUnits n [] {t with region := 0})
+      (s.assign_comm dst p.dest v p.source.value apart)
 
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
-  | read capture peer apart =>
+  | @read i j env scope x y kind other e rhs c p apart left right =>
     intro w hw d n
-    exact captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw))
-      (derivationRead peer.source.derivation (HostPromise.intrinsics_worlds hw))
-      capture.bound peer.bound capture.access.live peer.access.live apart _ _ n
+    refine swapWith p hw j d n apart right (rowRun c hw i n) (fun _ _ => rfl) ?_
+    have miss : p.dest ∉ c.dest :: c.source.cells := by simp [Ne.symm apart, left]
+    exact fun a mem => (linkState w d ready).cellAt_assign_other _ _ a fun h => miss (h ▸ mem)
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by

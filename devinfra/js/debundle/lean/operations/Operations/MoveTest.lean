@@ -460,6 +460,20 @@ private def testSavedCallPlacement : IO Unit := do
   let save : Nat × CoreJS.Stmt := (1, .decl .const "alias" (.var "make"))
   let marker : Nat × CoreJS.Stmt := (2, .decl .const "marker" (.str "moved"))
   let call : Nat × CoreJS.Stmt := (3, .decl .const "result" (.call (.var "alias") []))
+  let seed : Nat × CoreJS.Stmt := (4, .decl .const "seed" (.num 6))
+  let scaled : Nat × CoreJS.Stmt := (5, .decl .const "scaled" (.binary .mul (.var "seed") (.num 2)))
+  for (left, right) in [([call, scaled], [scaled, call]), ([scaled, call], [call, scaled])] do
+    let source := placementEntry ([function, save, seed] ++ left)
+    let target := placementEntry ([function, save, seed] ++ right)
+    let pair ← IO.ofExcept (checkProbePair source target)
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+      | throw (IO.userError "missing saved call exchange across a reached read")
+    let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
+    let some addr := env.vars.lookup "scaled" | throw (IO.userError "missing peer")
+    let .ok () final := beforeJobs World.probe [] 13 target | throw (IO.userError "call did not complete")
+    unless (final.cellAt addr).bind Binding.value == some (.num 12) do
+      throw (IO.userError "peer did not read the reached seed")
   for (left, right) in [([call, marker], [marker, call]), ([marker, call], [call, marker])] do
     let source := placementEntry ([function, save] ++ left)
     let target := placementEntry ([function, save] ++ right)

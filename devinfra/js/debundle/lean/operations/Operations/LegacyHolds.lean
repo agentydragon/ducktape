@@ -25,17 +25,23 @@ open CoreJS CoreJS.LinkedBehavior
 
 variable {ps : List HostPromise} {a b : Program}
 
+private theorem walkRuns {ready pre us vs} (walk : MachineCapture.Walk ps us vs ready pre) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready (pre ++ us) (pre ++ vs) := by
+  intro w hw d n
+  induction walk with
+  | swap tail => exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
+  | @step s env x e kind i pre row _ ih =>
+    rcases StableRead.rowRun row hw i n with low | done
+    · simp only [List.cons_append, runUnits_cons_apply, low (linkState w d s) (fun _ _ => rfl)]
+    · simp only [List.cons_append, runUnits_cons_apply, done (linkState w d s) (fun _ _ => rfl)]
+      exact ih
+
 theorem MachineCapture.Prefixed.runs {ready us vs} (rows : MachineCapture.Prefixed ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
   cases rows with
-  | @intro pre _ _ _ ordered budget tail =>
+  | intro ordered walk =>
     intro w hw d n
-    rw [runUnits_append, runUnits_append, ← runUnits_same n ordered.same, M.bind_apply,
-      M.bind_apply, LexicalExchange.lexicalRun budget.lexical]
-    by_cases short : n < 2 ∧ pre.isEmpty = false
-    · rw [ite_eq_left short]
-    · rw [ite_eq_right short]
-      exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
+    rw [walkRuns walk w hw d n, runUnits_append, runUnits_append, ← runUnits_same n ordered.same]
 
 theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFamily.Prepared a b}
     (placed : JointDecision.Placement worlds work) :

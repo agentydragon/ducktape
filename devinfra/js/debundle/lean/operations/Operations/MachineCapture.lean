@@ -32,46 +32,48 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
       · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
         rfl⟩
 
-/-- Both initializers are closed in every admitted world. Only assignment
-to a hoisted var needs the original contents of its own destination. -/
+/-- Compare linked addresses, including aliases, at the reached store. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
   | read {i j : Nat} {env scope : Env} {x y : Name} {kind peerKind : DeclKind} {e rhs : Expr}
       (capture : MachineIntrinsicBudget.Capture ps s env x e kind)
       (peer : MachineIntrinsicBudget.Capture ps s scope y rhs peerKind)
-      (apart : capture.dest ≠ peer.dest) :
+      (apart : capture.dest ≠ peer.dest)
+      (left : peer.dest ∉ capture.source.cells) (right : capture.dest ∉ peer.source.cells) :
       First ps s (i, .decl kind x e, env) (j, .decl peerKind y rhs, scope)
 
-private def frame {ps s env x e kind} (id : Nat)
+@[expose] def frame {ps s env x e kind} (id : Nat)
     (c : MachineIntrinsicBudget.Capture ps s env x e kind)
     {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
     MachineExchange.Framed (id, .decl kind x e, env) (linkState w d s) :=
   MachineExchange.Framed.declaration
-    ⟨[], c.source.value, c.source.cost, fun t _ _ =>
-      c.source.read w (HostPromise.intrinsics_worlds hw) t env⟩
+    ⟨c.source.cells, c.source.value, c.source.cost, fun _ same _ =>
+      c.source.derivation.read (HostPromise.intrinsics_worlds hw) same⟩
     c.bound c.access.live (fun a h => (c.primitive a h).elim)
 
 theorem First.machine {ps s a b} (seen : First ps s a b) :
     ∀ w, HostPromise.Worlds ps w → ∀ d fuel,
       Machine.runUnits fuel [a,b] (linkState w d s) = Machine.runUnits fuel [b,a] (linkState w d s) := by
   cases seen with
-  | @read i j env scope x y kind peerKind e rhs capture peer apart =>
+  | @read i j env scope x y kind peerKind e rhs capture peer apart left right =>
     apply MachineExchange.commuteFramedFor
     intro w hw d
     refine ⟨frame i capture hw d, frame j peer hw d, apart, ?_, ?_⟩
-    · change peer.dest ∉ (if kind == .var then [capture.dest] else [])
-      split <;> simp [Ne.symm apart]
-    · change capture.dest ∉ (if peerKind == .var then [peer.dest] else [])
-      split <;> simp [apart]
+    · change peer.dest ∉ (if kind == .var then capture.dest :: capture.source.cells else capture.source.cells)
+      split <;> simp [Ne.symm apart, left]
+    · change capture.dest ∉ (if peerKind == .var then peer.dest :: peer.source.cells else peer.source.cells)
+      split <;> simp [apart, right]
 
-def first? (ps : List HostPromise) (s : State World.probe) :
+def first? (ps : List HostPromise) (s : State World.probe) (priorHost : Bool) :
     (a b : LinkedUnit) → Option (PLift (First ps s a b))
   | (_, .decl kind x e, env), (_, .decl peerKind y rhs, scope) => do
     let capture ← MachineIntrinsicBudget.capture? ps s env x e kind
     let peer ← MachineIntrinsicBudget.capture? ps s scope y rhs peerKind
     -- Keep unconditional exchanges on the ordinary machine path.
-    guard (capture.source.usesHost || peer.source.usesHost)
+    guard (priorHost || capture.source.usesHost || peer.source.usesHost)
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ peer.dest)) | none
-    return ⟨.read capture peer apart⟩
+    let .isTrue left := (inferInstance : Decidable (peer.dest ∉ capture.source.cells)) | none
+    let .isTrue right := (inferInstance : Decidable (capture.dest ∉ peer.source.cells)) | none
+    return ⟨.read capture peer apart left right⟩
   | _, _ => none
 
 structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
@@ -79,53 +81,78 @@ structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
-def compared? (ps : List HostPromise) (s : State World.probe) :
+def compared? (ps : List HostPromise) (s : State World.probe) (priorHost : Bool) :
     (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
   | [a,b], vs => do
-    let ⟨seen⟩ ← first? ps s a b
+    let ⟨seen⟩ ← first? ps s priorHost a b
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
     return ⟨⟨⟨a, b, rfl, seen, ordered.same⟩, fun w hw d n =>
       (seen.machine w hw d (n+2)).trans (congrFun (ordered.runs w n) _)⟩⟩
   | _, _ => none
 
-/-- The common lexical prefix can exhaust the fuel. On success, the
-comparison must check the destination in its actual post-state. -/
+/-- Check the tail in the store reached by the common declarations.
+Each initializer can itself exhaust the available fuel. -/
+inductive Walk (ps : List HostPromise) (us vs : List LinkedUnit) :
+    State World.probe → List LinkedUnit → Prop where
+  | swap {s} (tail : Comparison ps s us vs) : Walk ps us vs s []
+  | step {s env x e kind i pre} (row : MachineIntrinsicBudget.Capture ps s env x e kind)
+      (rest : Walk ps us vs {s.assign row.dest row.source.value with region := 0} pre) :
+      Walk ps us vs s ((i, .decl kind x e, env) :: pre)
+
+private def walk? (ps : List HostPromise) (us vs : List LinkedUnit) (s : State World.probe) (priorHost : Bool) :
+    (pre : List LinkedUnit) → Option (PLift (Walk ps us vs s pre))
+  | [] => do
+    let ⟨tail⟩ ← compared? ps s priorHost us vs
+    return ⟨.swap tail⟩
+  | (_, .decl kind x e, env) :: pre => do
+    let row ← MachineIntrinsicBudget.capture? ps s env x e kind
+    let ⟨rest⟩ ← walk? ps us vs {s.assign row.dest row.source.value with region := 0}
+      (priorHost || row.source.usesHost) pre
+    return ⟨.step row rest⟩
+  | _ => none
+
 inductive Prefixed (ps : List HostPromise) (s : State World.probe) :
     List LinkedUnit → List LinkedUnit → Prop where
   | intro {pre other us vs : List LinkedUnit}
-      (ordered : MachineExchange.Ordered pre other)
-      (budget : MachinePrefix.LexicalBudget s pre)
-      (tail : Comparison ps budget.next us vs) :
+      (ordered : MachineExchange.Ordered pre other) (walk : Walk ps us vs s pre) :
       Prefixed ps s (pre ++ us) (other ++ vs)
+
+theorem Walk.machine {ps us vs s pre} (walk : Walk ps us vs s pre) :
+    ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      Machine.runUnits (n+2) (pre ++ us) (linkState w d s) =
+        Machine.runUnits (n+2) (pre ++ vs) (linkState w d s) := by
+  intro w hw d n
+  induction walk with
+  | swap tail => exact tail.machine w hw d n
+  | @step s env x e kind i pre row _ ih =>
+    let head := frame i row hw d
+    have step := head.step (n+2) _ (CellsAgree.refl _ _) rfl
+    simp only [List.cons_append, MachinePrefix.runCons _ _ step]
+    split
+    · rfl
+    · exact ih
 
 theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
     ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
   cases rows with
-  | intro ordered budget tail =>
+  | intro ordered walk =>
     intro w hw d n
-    rw [MachineExchange.append, MachineExchange.append, ← ordered.runs w n, M.bind_apply,
-      M.bind_apply, budget.run]
-    by_cases short : n+2 < budget.threshold
-    · rw [ite_eq_left short]
-    · rw [ite_eq_right short]
-      exact tail.machine w hw d n
+    rw [walk.machine w hw d n, MachineExchange.append, MachineExchange.append, ← ordered.runs w n]
 
 def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (Prefixed ps s us vs)) := do
   let cut := us.length - 2
   guard (cut > 0)
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered (us.take cut) (vs.take cut)).toOption
-  let budget ← MachinePrefix.lexicalBudget? s (us.take cut)
-  let ⟨tail⟩ ← compared? ps budget.next
-    (us.drop cut) (vs.drop cut)
-  return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered budget tail⟩
+  let ⟨walk⟩ ← walk? ps (us.drop cut) (vs.drop cut) s false (us.take cut)
+  return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered walk⟩
 
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) :=
-  (compared? ps s us vs).map fun h => ⟨h.down.machine⟩
+  (compared? ps s false us vs).map fun h => ⟨h.down.machine⟩
 
 /-- Both orders retain the checked destination and source for each row. -/
 theorem Comparison.capture {ps : List HostPromise} {s : State World.probe}
@@ -153,7 +180,7 @@ theorem compare_after_member_write (ps : List HostPromise) {written : List HostR
              us = [read, marker] ∨ us = [marker, read]) :
     compare? (HostPromise.withoutReads written ps).1 s us vs = none := by
   unfold compare?
-  cases compared? (HostPromise.withoutReads written ps).1 s us vs with
+  cases compared? (HostPromise.withoutReads written ps).1 s false us vs with
   | none => rfl
   | some result =>
     obtain ⟨capture⟩ := result.down.capture (e := .get (.prim (.globalRef binding) []) (.str key)) order

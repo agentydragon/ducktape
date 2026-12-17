@@ -30,3 +30,9 @@ public def main : IO Unit := do
       throw (IO.userError "saved call or marker wrote the wrong value")
     if (ConstantCallPlacement.exchanged? ready (before redirected) (after redirected)).isSome then
       throw (IO.userError "accepted a saved call redirected into the marker cell")
+  -- A live read is still unsafe when the call overwrites that very cell.
+  let prior := ready.assign dst (.num 6)
+  let peer : LinkedUnit := (tag.id, .decl .const "marker" (.var "seed"),
+    {tag.env with vars := ("seed", dst) :: tag.env.vars})
+  if (ConstantCallPlacement.exchanged? prior [copy, call, peer] [copy, peer, call]).isSome then
+    throw (IO.userError "crossed a live alias of the call result")

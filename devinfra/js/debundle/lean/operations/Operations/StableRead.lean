@@ -40,7 +40,7 @@ padded expressions. Only the initial pair has the checked link state. -/
 def capture? (ps : List HostPromise) : (ready : State World.probe) → (pre : List LinkedUnit) →
     (a b : LinkedUnit) → Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a])))
   | ready, [], a, b => do
-    let ⟨seen⟩ ← MachineCapture.first? ps ready a b
+    let ⟨seen⟩ ← MachineCapture.first? ps ready false a b
     return ⟨.capture seen⟩
   | _, _ :: _, _, _ => none
 

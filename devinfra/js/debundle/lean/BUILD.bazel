@@ -4315,6 +4315,7 @@ lean_proof_test(
         "CoreJS.ConstantCallSwap.Certificate.runs",
         "CoreJS.ConstantCallSwap.certificate?",
         "CoreJS.ConstantCallSwap.callResult",
+        "CoreJS.ConstantCallSwap.callWrites",
         "CoreJS.ConstantCallSwap.calleeAfterPrefix",
         "CoreJS.ConstantCallSwap.check?",
         "CoreJS.ConstantCallSwap.independent",
