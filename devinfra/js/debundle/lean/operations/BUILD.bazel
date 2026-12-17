@@ -6557,9 +6557,36 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_startup_presentation$",
     ],
     targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_presented_call",
         "//devinfra/js/debundle/lean/operations:operations_presented_call",
         "//devinfra/js/debundle/lean/operations:source_presentation_test_runner",
     ],
+)
+
+lean_library(
+    name = "operations_machine_presented_call",
+    testonly = True,
+    srcs = ["Operations/MachinePresentedCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer",
+        ":operations_presented_call",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_retained_callback",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_presented_call_axioms_test",
+    modules = ["Operations.MachinePresentedCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StartupPresentation.Helper.find?",
+        "EsmSplit.Approaches.Operations.StartupPresentation.Helper.invoke_stock",
+        "EsmSplit.Approaches.Operations.StartupPresentation.Helper.stock",
+        "EsmSplit.Approaches.Operations.StartupPresentation.machineRun_stock",
+        "EsmSplit.Approaches.Operations.StartupPresentation.machineRun_unique",
+    ],
+    deps = [":operations_machine_presented_call"],
 )
 
 lean_library(
@@ -6590,6 +6617,7 @@ test_runner(
     src = "Operations/StartupPresentationTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_presented_call",
         ":operations_startup_presentation",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:estree_emit",

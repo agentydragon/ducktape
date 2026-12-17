@@ -343,6 +343,15 @@ retains the recursive startup comparison. At positive fuel both dispatchers
 agree on the intrinsic, including a refusal. Zero fuel and ordinary callees
 go to the supplied dispatcher with their original budget.
 
+[MachinePresentedCall](Operations/MachinePresentedCall.lean) enters an
+ordinary helper that returns `fn.toString()`. A call with 13 steps gives
+five to property lookup and three to method dispatch. Only that dispatch
+can use the checked presentation. Disabling it reproduces the whole
+machine run at every budget, including the job drain. The
+[startup test](Operations/StartupPresentationTest.lean) checks both
+installations against the recursive run, including the branch on the
+renamed text and a later own override.
+
 [SourcePresentation](Operations/SourcePresentation.lean) also compares
 the entire staged probe state. A successful final presentation therefore
 agrees with the independently checked live read at that site. The
