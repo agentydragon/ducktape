@@ -101,10 +101,9 @@ func NamedTransactionWithTiming(
 	f func(*sql.Tx) error,
 	observe func(NamedTransactionTiming),
 ) error {
-	attributes, tracingEnabled := ctx.Value(slowTransactionAttributesKey{}).(func() []slog.Attr)
-	tracingEnabled = tracingEnabled && attributes != nil
+	attributes, _ := ctx.Value(slowTransactionAttributesKey{}).(func() []slog.Attr)
 	var beginStarted time.Time
-	if observe != nil || tracingEnabled {
+	if observe != nil || attributes != nil {
 		beginStarted = time.Now()
 	}
 	var started time.Time
@@ -129,23 +128,17 @@ func NamedTransactionWithTiming(
 		return f(tx)
 	})
 	ended := time.Now()
-	if observe != nil && !timing.NameAttempted {
-		timing.Begin = ended.Sub(beginStarted)
-	}
 	if observe != nil {
+		if !timing.NameAttempted {
+			timing.Begin = ended.Sub(beginStarted)
+		}
 		observe(timing)
 	}
 	slow := !started.IsZero() && ended.Sub(started) >= time.Second
 	var extra []slog.Attr
 	if (err != nil || slow) && attributes != nil {
 		extra = attributes()
-	}
-	if tracingEnabled && (err != nil || slow) {
-		spanStarted := started
-		if spanStarted.IsZero() {
-			spanStarted = beginStarted
-		}
-		recordTransactionSpan(ctx, operation, pid, spanStarted, ended, timing, err == nil, extra)
+		recordTransactionSpan(ctx, operation, pid, beginStarted, ended, timing, err == nil, extra)
 	}
 	if pid != 0 && slow {
 		attrs := []slog.Attr{
@@ -207,7 +200,7 @@ func recordTransactionSpan(
 	for _, attr := range extra {
 		value := attr.Value.Resolve()
 		if value.Kind() == slog.KindInt64 {
-			span.SetAttributes(attribute.Int64("db.transaction.sampler."+attr.Key, value.Int64()))
+			span.SetAttributes(attribute.Int64("db.transaction."+attr.Key, value.Int64()))
 		}
 	}
 	if !succeeded {
