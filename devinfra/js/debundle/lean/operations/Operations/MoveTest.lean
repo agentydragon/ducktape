@@ -414,23 +414,28 @@ private def testDirectCallContinuation : IO Unit := do
   let mismatch ← IO.ofExcept (checkProbePair before changed)
   if (checkLinkedMove [] mismatch).isOk then
     throw (IO.userError "accepted a changed use of the host reply")
+  -- The machine also spends ticks entering the callback and running its body.
+  let n := 85
   let reenter (fuel : Nat) : Call World.probe := fun f receiver args => do
     let (.obj _, .undef, [callback]) := (f, receiver, args) | unknown "unexpected call"
     Machine.call fuel callback .undef []
   let run (dispatch : Nat → Call World.probe) (p : Program) : Res World.probe Unit :=
     (do
       let linked ← link p
-      DirectCallSchedule.run dispatch 24 (unitsOf linked)) (initialState World.probe p.regions [])
+      DirectCallSchedule.run dispatch (n + 15) (unitsOf linked)) (initialState World.probe p.regions [])
   for p in [before, kept, changed] do
-    let .unknown (.model "deferred function host: test host") _ := Machine.runProgram World.probe [] 24 p
+    let .unknown (.model "deferred function host: test host") _ := Machine.runProgram World.probe [] (n + 15) p
       | throw (IO.userError "expected the machine to stop at host")
   for p in [before, kept] do
     let linked ← IO.ofExcept (checkLink p)
-    let ⟨site, reached⟩ ← IO.ofExcept (MachineDirectCall.locate linked 9 1)
+    let ⟨site, reached⟩ ← IO.ofExcept (MachineDirectCall.locate linked n 1)
     have _program := reached.program
     let atCall := site.atCall
-    let .ok reply written := reenter (MachineSites.Kind.dispatch .lexical 9) site.callee .undef [site.argument] atCall
-      | throw (IO.userError "the callback did not return its write")
+    let result := reenter (MachineSites.Kind.dispatch .lexical n) site.callee .undef [site.argument] atCall
+    let (reply, written) ← match result with
+      | .ok v s => pure (v, s)
+      | .fuel => throw (IO.userError "the callback exhausted its machine budget")
+      | _ => throw (IO.userError "the callback did not return its write")
     let .throw .null abrupt := site.resume (.throw .null written)
       | throw (IO.userError "an abrupt reply reached the suffix")
     let .throw (.bool true) resumed := site.resume (.ok reply written)
