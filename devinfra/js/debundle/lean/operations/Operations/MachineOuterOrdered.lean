@@ -68,6 +68,24 @@ def Pending.continueWith (a : Pending) (dispatch : Nat → Call w) (fuel : Nat)
 def Pending.invoke (a : Pending) (dispatch : Nat → Call w) (fuel : Nat) : M w Unit :=
   a.continueWith dispatch fuel (dispatch a.spare a.site.callee .undef a.site.args)
 
+/-- With enough remaining ticks there is no loss in replacing the
+two machine frames by their effect. A throw, stop or failed assignment
+skips both region reset and the rest of the program. -/
+theorem Pending.reply (enough : 3 ≤ a.spare) (m : M w Val) :
+    a.continueWith dispatch fuel m = (do
+      let v ← m
+      let _ ← a.site.use.accept v
+      modifyState fun s => { s with region := 0 }
+      run dispatch fuel a.rest) := by
+  obtain ⟨n, eq⟩ : ∃ n, a.spare = n+3 := ⟨a.spare-3, by omega⟩
+  simp only [continueWith, eq, CallSite.resume_eq, bind_assoc]
+
+theorem Pending.raised (enough : 3 ≤ a.spare) {m : M w Val} {v : Val} {s : State w}
+    (raised : m t = .throw v s) :
+    a.continueWith dispatch fuel m t = .throw v s := by
+  rw [Pending.reply enough, M.bind_apply, raised]
+  rfl
+
 /-- A normal prefix may contain any number of earlier calls. Keep the
 actual state after their effects and the complete continuation. -/
 def Hit (dispatch : Nat → Call w) (fuel : Nat) (l : CheckedLink p w d)

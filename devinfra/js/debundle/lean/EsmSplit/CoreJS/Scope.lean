@@ -650,10 +650,8 @@ theorem runUnit_agree {env env' : Env} {s : Stmt} (h : Agree s.free env env') (f
 /-- What a closure keeps is enough: code runs in the bindings a closure kept of a scope as it runs in the scope,
 when the kept names include its free names. -/
 theorem capture_faithful (n : Nat) (env : Env) (s : Stmt) (N : List Name)
-    (hN : ∀ x ∈ s.free, x ∈ N) : (execStmt n (env.capture N) s : M W Flow) = execStmt n env s := by
-  refine (same n).stmt _ _ s ⟨rfl, rfl, fun x hx => ?_⟩
-  show (N.eraseDups.filterMap fun y => (env.vars.lookup y).map (y, ·)).lookup x = _
-  simp only [lookup_filterMap, List.mem_eraseDups, hN x hx, ite_true]
+    (hN : ∀ x ∈ s.free, x ∈ N) : (execStmt n (env.capture N) s : M W Flow) = execStmt n env s :=
+  (same n).stmt _ _ s ((Agree.capture env N).mono hN)
 
 end CoreJS
 

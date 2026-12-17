@@ -6749,6 +6749,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/MachineOuter.lean"],
     module_system = True,
+    visibility = ["//devinfra/js/debundle/lean:__pkg__"],
     deps = [":operations_machine_sites"],
 )
 
@@ -6781,6 +6782,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.factor",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.machine",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.transfer",
+        "EsmSplit.Approaches.Operations.MachineOuter.Pending.raised",
+        "EsmSplit.Approaches.Operations.MachineOuter.Pending.reply",
         "EsmSplit.Approaches.Operations.MachineOuter.aligned",
         "EsmSplit.Approaches.Operations.MachineOuter.ordered",
         "EsmSplit.Approaches.Operations.MachineOuter.schedule_machine",
@@ -6792,7 +6795,7 @@ executable_test(
     name = "machine_outer_test",
     src = "Operations/MachineOuterTest.lean",
     module_system = True,
-    deps = [":operations_machine_outer"],
+    deps = [":operations_machine_outer_ordered"],
 )
 
 lean_proof_test(
