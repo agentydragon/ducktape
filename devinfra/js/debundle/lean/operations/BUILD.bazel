@@ -4380,6 +4380,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_readback_continuation",
+        ":operations_graph_readback_delivery",
         "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_job_simulation",
     ],
@@ -4389,6 +4390,8 @@ lean_proof_test(
     name = "operations_graph_readback_job_prefix_axioms_test",
     modules = ["Operations.GraphReadbackJobPrefix"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReactionTrace.observe_checked",
+        "EsmSplit.Approaches.Operations.RetainedDelivery.step_checked",
         "EsmSplit.Approaches.Operations.ReactionTrace.step_checked",
         "EsmSplit.Approaches.Operations.ReactionTrace.steps_prefix",
         "EsmSplit.Approaches.Operations.ReactionTrace.steps_match",
@@ -4404,6 +4407,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_readback_delivery",
+        ":operations_graph_readback_job_prefix",
         "//devinfra/js/debundle/lean:corejs_frame",
     ],
 )

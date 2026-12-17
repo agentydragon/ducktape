@@ -609,12 +609,15 @@ has no such premise.
 [waiting handler](Operations/GraphReadbackDelivery.lean) calls a retained
 callback. The [staged test](Operations/GraphReadbackTraceTest.lean) checks
 the live cell, five promises and residual FIFO at each step.
-[Node](exchanged_export_read_test.mjs) agrees on final `progress`: 34567
-for a return and 34568 for a throw. If the last listener stops after
-dequeue, the FIFO is empty at 3456 but the delivery promise is pending.
+[Bounded completion](Operations/GraphReadbackCompletion.lean) proves the
+waiting job, intervening reactions and named delivery form one checked
+machine prefix starting after rejection. Four dispatches reach delivery
+with `progress` at 34567 for a return or 34568 for a throw. The independent
+listener still needs a fifth dispatch. It returns that value and updates
+`progress` to 345679 or 345689, as [Node](exchanged_export_read_test.mjs)
+also observes. With the independent job removed, stopping the delivery
+listener after dequeue leaves the FIFO empty at 3456 and its promise pending.
 
-[Bounded completion](Operations/GraphReadbackCompletion.lean) follows the
-public promise, listener and resolver even when unrelated jobs remain.
 The [suspending machine](Operations/OrderedMachine.lean) also checks an
 ordered split across an expression containing `await` (budget ≥ 8). Changed
 scopes support primitive literals, live aliases and literal-key reads from
