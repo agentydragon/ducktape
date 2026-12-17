@@ -53,7 +53,7 @@ func sessionForConversation(ctx context.Context, tx *sql.Tx, conversationID stri
 	if err := flushPendingJournalBeforeConversationRead(ctx, tx, conversationID); err != nil {
 		return nil, err
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sampler_session WHERE conversation_id=$1 FOR UPDATE`, conversationID))
+	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+` FROM sampler_session WHERE conversation_id=$1 FOR UPDATE`, conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}

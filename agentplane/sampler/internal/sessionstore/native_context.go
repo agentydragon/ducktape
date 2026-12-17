@@ -93,6 +93,7 @@ func (conversation *Conversation) contextControl(native protocol.Context) (json.
 }
 
 func (conversation *Conversation) loadNativeContext(store *contentdb.Store, api protocol.APIStyle, id string, control json.RawMessage) (protocol.Context, error) {
+	defer store.MeasureReads()()
 	var state nativeControl
 	if len(control) > 0 {
 		if err := json.Unmarshal(control, &state); err != nil {

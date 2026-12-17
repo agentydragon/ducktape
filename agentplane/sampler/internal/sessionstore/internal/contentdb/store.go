@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -40,6 +41,38 @@ type Reader struct {
 	previous   *WorkingSet
 	reusedRows int
 	retain     bool
+	timing     *ReadTiming
+	observe    func(ReadTiming)
+}
+
+// ReadTiming measures a read operation and time spent on its PostgreSQL reads
+// and row validation.
+type ReadTiming struct {
+	Total, ContextRefs, ContentFetch time.Duration
+}
+
+func (s *Reader) SetReadTimingObserver(observe func(ReadTiming)) {
+	s.observe = observe
+}
+
+// MeasureReads reports the read operation's timing when its returned function
+// is called. A Reader measures one operation at a time.
+func (s *Reader) MeasureReads() func() {
+	if s.observe == nil {
+		return func() {}
+	}
+	started := time.Now()
+	var timing ReadTiming
+	s.timing = &timing
+	return func() {
+		timing.Total = time.Since(started)
+		s.timing = nil
+		s.observe(timing)
+	}
+}
+
+func accumulateDuration(elapsed *time.Duration, started time.Time) {
+	*elapsed += time.Since(started)
 }
 
 var _ content.ReadWriter = (*Store)(nil)
@@ -76,6 +109,9 @@ func (s *Reader) GetContent(id content.ContentID) (content.StoredContent, error)
 func (s *Reader) getContent(id content.ContentID) (content.StoredContent, error) {
 	if stored, ok := s.lookupContent(id); ok {
 		return stored, nil
+	}
+	if s.timing != nil {
+		defer accumulateDuration(&s.timing.ContentFetch, time.Now())
 	}
 	stored := content.StoredContent{ID: id}
 	if err := s.tx.QueryRowContext(s.ctx, `SELECT kind,payload FROM sampler_content WHERE id=$1`, id).Scan(&stored.Kind, &stored.Payload); err != nil {
@@ -134,6 +170,9 @@ func (s *Reader) Prefetch(ids []content.ContentID) error {
 }
 
 func (s *Reader) fetchBatch(ids []content.ContentID) error {
+	if s.timing != nil {
+		defer accumulateDuration(&s.timing.ContentFetch, time.Now())
+	}
 	rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))
 	if err != nil {
 		return err
@@ -287,6 +326,9 @@ func (s *Store) AppendContextIDs(api protocol.APIStyle, root string, prefixCount
 func (s *Reader) LoadContext(id string) ([]content.ContentID, error) {
 	if id == "" {
 		return nil, nil
+	}
+	if s.timing != nil {
+		defer accumulateDuration(&s.timing.ContextRefs, time.Now())
 	}
 	rows, err := s.tx.QueryContext(s.ctx, `WITH RECURSIVE prefix AS (
         SELECT id,api,parent_id,content_id,item_count FROM sampler_context WHERE id=$1

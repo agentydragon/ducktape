@@ -12,7 +12,11 @@ import (
 
 // newContentDB binds context and provider reference traversal to each transaction.
 func newContentDB(ctx context.Context, tx *sql.Tx) *contentdb.Store {
-	return contentdb.New(ctx, tx, samplerContentReferences)
+	store := contentdb.New(ctx, tx, samplerContentReferences)
+	if phases := transactionPhasesFrom(ctx); phases != nil {
+		store.SetReadTimingObserver(phases.recordContextReads)
+	}
+	return store
 }
 
 func samplerContentReferences(kind content.ContentKind, payload json.RawMessage) ([]content.ContentID, error) {

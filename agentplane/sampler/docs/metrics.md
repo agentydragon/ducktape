@@ -50,6 +50,29 @@ The names below use Prometheus unit and counter suffixes.
   observation handling. commit includes
   transaction teardown. journal_seal measures individual sealing attempts across
   **all** journal writes and overlaps append. Do not sum these histograms.
+- `sampler_context_transaction_phase_seconds` measures selected phases of sampler
+  Store transactions by `operation_group` and final `outcome` (`ok` or `error`).
+  Each attempted phase contributes one sample per transaction, including on
+  cancellation. It sums repeated work, such as reading both the transcript
+  and the active context.
+  - `conversation_lock` and `session_lock` time the shared row-locking reads and scans.
+    Use PostgreSQL's lock-wait records to confirm how much of that time was a wait.
+  - `context_refs` covers the recursive context prefix query, row transfer and
+    chain validation.
+  - `context_content_fetch` covers content row queries, transfer and integrity
+    verification. Reads served by the transaction's content cache contribute no
+    fetch time.
+  - `context_restore` covers the remaining reconstruction, including reference
+    expansion, native record decoding and context assembly. Turn checkpoint hits
+    skip all three reconstruction phases.
+
+  The phases do not overlap. They cover part of each transaction, excluding pool
+  acquisition, transaction setup and teardown, and other SQL or work. Use
+  `sum by (operation_group, phase) (rate(sampler_context_transaction_phase_seconds_sum[5m]))`
+  for aggregate seconds per second of measured work. Compare individual slow
+  transactions using the same fields in the
+  [transaction log](blocked_session_recovery.md#investigate-a-postgresql-lock-wait).
+
 - `sampler_sampling_result_to_cell_dispatch_seconds` and
   `sampler_cell_result_to_sampling_dispatch_seconds` pair adjacent result and
   dispatch boundaries within a driver turn. They measure from a committed

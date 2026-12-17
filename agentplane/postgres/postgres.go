@@ -58,6 +58,15 @@ func Transaction(ctx context.Context, db *sql.DB, options sql.TxOptions, f func(
 	return tx.Commit()
 }
 
+type slowTransactionAttributesKey struct{}
+
+// WithSlowTransactionAttributes attaches supplemental attributes to the slow
+// transaction log. The callback runs synchronously after commit or rollback,
+// only when a slow transaction is logged.
+func WithSlowTransactionAttributes(ctx context.Context, attributes func() []slog.Attr) context.Context {
+	return context.WithValue(ctx, slowTransactionAttributesKey{}, attributes)
+}
+
 // NamedTransaction runs a transaction with a fixed operation name visible in
 // pg_stat_activity. It logs transactions lasting at least one second, including
 // commit or rollback time, so lock-wait logs can be joined by backend PID and time.
@@ -119,15 +128,18 @@ func NamedTransactionWithTiming(
 		observe(timing)
 	}
 	if pid != 0 && ended.Sub(started) >= time.Second {
-		slog.WarnContext(
-			ctx, "slow PostgreSQL transaction",
-			"operation", operation,
-			"pg_backend_pid", pid,
-			"started_at", started.UTC(),
-			"ended_at", ended.UTC(),
-			"duration_ms", ended.Sub(started).Milliseconds(),
-			"succeeded", err == nil,
-		)
+		attrs := []slog.Attr{
+			slog.String("operation", operation),
+			slog.Int("pg_backend_pid", pid),
+			slog.Time("started_at", started.UTC()),
+			slog.Time("ended_at", ended.UTC()),
+			slog.Int64("duration_ms", ended.Sub(started).Milliseconds()),
+			slog.Bool("succeeded", err == nil),
+		}
+		if extra, ok := ctx.Value(slowTransactionAttributesKey{}).(func() []slog.Attr); ok {
+			attrs = append(attrs, extra()...)
+		}
+		slog.LogAttrs(ctx, slog.LevelWarn, "slow PostgreSQL transaction", attrs...)
 	}
 	if err != nil && ctx.Err() != nil {
 		// PostgreSQL reports a canceled query as SQLSTATE 57014, which alone does
