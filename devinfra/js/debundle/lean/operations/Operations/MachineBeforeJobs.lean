@@ -1,5 +1,6 @@
 module
 
+public import Operations.LinkedPivotPlacement
 public import Operations.MachineDenseSpread
 public import Operations.MachineFamily
 public import Operations.MachinePrefix
@@ -130,8 +131,17 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
           return ⟨finish (fun w d => same w d (n+8))⟩
       if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan.get then
         return ⟨finish runs⟩
-    let ⟨same⟩ ← reachedFrom pair rows ready l r n plan.get contract
-    return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
+    if let some ⟨same⟩ := reachedFrom pair rows ready l r n plan.get contract then
+      return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
+    -- Only a saved placement script nominates this read crossing. Reuse its
+    -- checked suffix, and preserve the public cells at this checkpoint.
+    let some (.script _ _) := route | none
+    guard (exportsMatchFrom l r)
+    let ⟨checked⟩ ← work.suffix.get.toOption
+    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right plan.get
+    return ⟨checked.before (n := n) (by
+      rw [← work.left_active, ← work.right_active]
+      exact fun w d => runs w trivial d (n+6)) w d⟩
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
