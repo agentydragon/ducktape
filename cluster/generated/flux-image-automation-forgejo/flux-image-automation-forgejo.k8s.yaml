@@ -76,31 +76,6 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: cpap-gateway
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/cpap-gateway
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: cpap-gateway
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: cpap-gateway
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: environment-tools
   namespace: flux-system
 spec:
@@ -819,6 +794,31 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: cli-proxy-api
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: cpap-gateway
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: cpap-gateway
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: cpap-gateway
   policy:
     alphabetical:
       order: asc

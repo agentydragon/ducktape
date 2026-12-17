@@ -1960,7 +1960,6 @@ py_library(
         ":service_ref",
         ":vm_image_restart",
         "//cluster/cdk8s/forgejo_registry:image_automation",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/kubevirt:virtual_machine",
         "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/providers/cilium:ciliumnetworkpolicy",

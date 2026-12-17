@@ -3,7 +3,7 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-sync
     newTag: devel-20261216025630-9e6bab8 # {"$imagepolicy": "flux-system:cpap-sync:tag"}
-  - name: git.allegedly.works/ducktape-ci/cpap-gateway
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway
     newTag: devel-20261212034817-7712d23 # {"$imagepolicy": "flux-system:cpap-gateway:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/vm-image-restart
     newTag: devel-20261216025647-9e6bab8 # {"$imagepolicy": "flux-system:vm-image-restart:tag"}
