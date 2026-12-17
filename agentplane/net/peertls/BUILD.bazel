@@ -86,6 +86,7 @@ proto_library(
         "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
+        ":service_id_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
@@ -99,8 +100,30 @@ go_proto_library(
         "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
+        ":service_id_go_proto",
         "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
     ],
+)
+
+proto_library(
+    name = "service_id_proto",
+    srcs = ["service_id.proto"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)
+
+go_proto_library(
+    name = "service_id_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/net/peertls/serviceid",
+    proto = ":service_id_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate"],
 )
 
 py_proto_library_with_mypy_stubs(

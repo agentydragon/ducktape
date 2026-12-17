@@ -7,6 +7,7 @@ package agentplane.environments;
 import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
 import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -114,39 +115,39 @@ message EnvironmentService {
   repeated string service_readers = 3 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string service_managers = 4 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string service_launchers = 5 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string service_operators = 6 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   // Service requesters automatic wake accepts, in WakeEnvironment and in read-only eligibility.
   repeated string wake_service_callers = 7 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   // Exact service SVIDs that may call WakeEnvironment after reserving their own wake budget.
   repeated string wake_executors = 8 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 9;
@@ -159,7 +160,7 @@ message EnvironmentService {
   repeated string template_writers = 14 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
 
@@ -180,25 +181,25 @@ message RuntimeProxy {
   repeated string readers = 2 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string session_callers = 3 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string controller_callers = 4 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   repeated string executor_callers = 5 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
 

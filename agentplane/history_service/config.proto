@@ -7,6 +7,7 @@ package agentplane.history_service;
 import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -27,7 +28,7 @@ message Settings {
   repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   // Independent exact service actors allowed to read History as a live effective Identity.
@@ -159,7 +160,7 @@ message Ingress {
     unique: true
   }];
   // Exact Central Sampler service SVID admitted to push, and to delegate Session Identity provenance.
-  string sampler_service_actor = 8 [(buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"];
+  string sampler_service_actor = 8 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true];
   // Allow the configured Sampler to protect verified original journal prefixes. Existing protection always applies.
   bool allow_sampler_protection = 9;
   // Remove an item's streamed delta entries from stored history once its retained completion provably holds their

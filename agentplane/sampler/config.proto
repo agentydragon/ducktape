@@ -8,6 +8,7 @@ package agentplane.sampler.config;
 
 import "agentplane/history_service/config.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
@@ -158,14 +159,14 @@ message Settings {
   repeated string service_callers = 12 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   // Exact service SPIFFE IDs admitted to SamplerAdmin RPCs.
   repeated string admin_service_callers = 13 [(buf.validate.field).repeated = {
     unique: true
     items: {
-      string: {pattern: "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"}
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
   string code_mode_host = 14 [
