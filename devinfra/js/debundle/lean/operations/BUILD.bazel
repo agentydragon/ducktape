@@ -2545,6 +2545,7 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.observeBoth",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.readback",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",
@@ -3927,6 +3928,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
+        "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",
         "EsmSplit.Approaches.Operations.transferUnits",
@@ -3985,6 +3987,24 @@ executable_test(
         ":operations_machine_startup_evidence",
         ":operations_reference",
     ],
+)
+
+lean_library(
+    name = "operations_staged_layout",
+    testonly = True,
+    srcs = ["Operations/StagedLayout.lean"],
+    module_system = True,
+    deps = [":operations_machine_startup"],
+)
+
+lean_proof_test(
+    name = "operations_staged_layout_axioms_test",
+    modules = ["Operations.StagedLayout"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStartup.Staged.exactLayout",
+        "EsmSplit.Approaches.Operations.SuspendExchange.exactLayout",
+    ],
+    deps = [":operations_staged_layout"],
 )
 
 lean_proof_test(

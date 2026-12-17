@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeyLookup
+public import EsmSplit.CoreJS.LinkAllocation
 public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.SplitProgram
@@ -78,10 +79,6 @@ theorem initFunctions_same {us us' : List LinkedUnit} (h : SameUnits us us') :
                   simp only [Stmt.free, opaqueNames];
                   exact List.mem_append_right _ (List.mem_append_left _ hx)))
     | _ => rfl
-
-/-- What `declareTops` gives: for each statement, in order, its identity and a frame with the names it declares. -/
-def FramesOf (tops : List (Nat × Stmt)) (frames : List (Nat × List (Name × Addr))) : Prop :=
-  frames.map (fun f => (f.1, f.2.map (·.1))) = tops.map fun t => (t.1, t.2.bindings.map (·.1))
 
 theorem inRegion_ok {α : Type} {id : Nat} {m : M W α} {s s' : State W} {a : α}
     (h : inRegion id m s = .ok a s') : ∃ t t', m t = .ok a t' := by
@@ -726,13 +723,6 @@ theorem sameUnits_of :
           hagree a (List.mem_cons_of_mem _ ha) b (List.mem_cons_of_mem _ hb))
 
 end scopes
-
-/-- The module of the bundle, and its scope. -/
-def bundleModule (ss : List Stmt) : Module :=
-  { name := "main", imports := [], body := (List.range ss.length).zip ss, exports := [] }
-
-def bundleEnv (ss : List Stmt) (frames : List (Nat × List (Name × Addr))) : Env :=
-  { vars := (bundleModule ss).scope frames ++ [], this := .undef }
 
 /-- A generated named import resolves to the original declaration's live cell.
 

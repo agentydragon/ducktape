@@ -856,6 +856,61 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
+  name: network-health-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: network-health
+      rules:
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 100 missed receive packets per million received packets for 15 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} is losing receive packets ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            level: warning
+            severity: warning
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 1000 missed receive packets per million received packets for 10 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} has severe receive packet loss ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1000)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 10m
+          keep_firing_for: 5m
+          labels:
+            level: severe
+            severity: warning
+        - alert: NebulaTransmitLoss
+          annotations:
+            description: The host has dropped more than 1 Nebula transmit packet per second and more than 100 packets per million transmitted for 15 minutes. These interface counters include all tunnel traffic and do not identify an individual workload or destination.
+            summary: "{{ $labels.node }} {{ $labels.device }} is dropping Nebula transmit packets"
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_network_transmit_packets_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node, device) (max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+        - alert: LinuxSoftnetDrops
+          annotations:
+            description: Linux has reported softnet packet drops on this CPU for at least 15 minutes. Check receive processing pressure, CPU scheduling, and the NIC queue counters on the same node.
+            summary: "{{ $labels.node }} CPU {{ $labels.cpu }} is dropping softnet packets"
+          expr: (max by (node, cpu) (rate(node_softnet_dropped_total{job="node-exporter"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 0) and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
   name: replication
   namespace: seaweedfs
 spec:

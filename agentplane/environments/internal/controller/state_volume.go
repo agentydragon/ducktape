@@ -26,7 +26,7 @@ type stateVolumeRecord struct {
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
 func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	pvc, err := r.stateVolume(ctx, sandbox)
+	pvc, err := r.Kube.stateVolume(ctx, sandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		if err != nil || blocked != nil {
 			return blocked, err
 		}
-		pvc, err = r.createClaim(ctx, sandbox, StateVolumeName(sandbox.Name), template.Spec.StateVolume.Claim,
+		pvc, err = r.Kube.createClaim(ctx, sandbox, StateVolumeName(sandbox.Name), template.Spec.StateVolume.Claim,
 			StateVolumeRecordAnnotation, stateVolumeRecord{Layout: template.Spec.StateVolume.Layout})
 		if err != nil {
 			return nil, err
@@ -137,7 +137,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (
 		if v.Purpose != purpose {
 			return v, nil, recordstore.ErrVolumeConflict
 		}
-		pin, err := volumebacking.Provision(ctx, r.Rows, r.Objects, r.Client, sb.Namespace, v)
+		pin, err := volumebacking.Provision(ctx, r.Rows, r.Kube.uncached, r.Kube.client, sb.Namespace, v)
 		return v, pin, err
 	}
 	b := sb.Status.Volumes

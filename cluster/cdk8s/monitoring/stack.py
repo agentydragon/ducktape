@@ -274,6 +274,14 @@ def _values() -> dict[str, object]:
             # group read access only to root-owned Intel RAPL energy_uj files; the
             # exporter remains UID 65534 and has no added capabilities.
             "securityContext": {"fsGroup": 45321, "runAsGroup": 45321, "runAsNonRoot": True, "runAsUser": 65534},
+            # Expose only the physical NIC counters needed to distinguish receive
+            # misses from per-queue imbalance. The collector's read-only ethtool
+            # requests work with the existing unprivileged security context.
+            "extraArgs": [
+                "--collector.ethtool",
+                "--collector.ethtool.device-include=^eno1$",
+                "--collector.ethtool.metrics-include=^(rx_packets|rx_bytes|rx_missed_errors|rx_no_buffer_count|rx_fifo_errors|rx_queue_[0-9]+_(packets|bytes|drops))$",
+            ],
         },
         "nodeExporter": {"enabled": True},
         "kube-state-metrics": {

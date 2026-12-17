@@ -647,7 +647,7 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
   exact ⟨(kept display).1, (survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first).2⟩
 
-/-- The namespace and live observations use the same reinstalled program.
+/-- The namespace and live observations use the same program.
 The retained object is the configured alias, even if the graph scan found
 a different public name for that cell. -/
 def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
@@ -666,6 +666,28 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
     readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧
     readCell e.snapshot.delayed final = .ok (.bool spec.first) final
 
+/-- Deliver the same finite list to the registered closure on each side.
+The return values come from the snapshot, while each recorded write reads
+the live export. Both namespaces must expose the configured alias. -/
+theorem Validated.observeBoth (v : Validated state spec) (n : Nat) (bits : List Bool) :
+    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
+    v.Observed state.installed [] n bits ∧ v.Observed state.layout.installed d n bits := by
+  intro d
+  have observe {p : Program} {display : Display} {names : EntryExports.Bindings}
+      (ran : v.Run p display n bits) (published : DisplayMove.Published p (world spec) display names)
+      (same : v.evidence.checked.names.Perm names) : v.Observed p display n bits := by
+    obtain ⟨start, _, final, run, steps, ready⟩ := ran
+    rw [start] at run
+    refine ⟨⟨names, published, same.mem_iff.mp (lookup_mem v.argument),
+      same.mem_iff.mp v.evidence.checked.exported⟩, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
+    · simp [fromW, ready.held]
+    · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+    · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
+    · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+  obtain ⟨source, _, output, perm⟩ := publishedNames v.evidence (world spec) d
+  obtain ⟨_, left, right⟩ := v.sequence n bits
+  exact ⟨observe left source (.refl _), observe right output perm⟩
+
 /-- The post-startup result is conditional on a finite input list, independent
 of the CLI's certificate of normal startup. -/
 def Validated.Output (v : Validated state spec) (actual : Except String Program) : Prop :=
@@ -679,16 +701,7 @@ theorem Validated.readback (v : Validated state spec) {actual : Except String Pr
   intro candidate installed
   rw [Except.ok.inj (installed.symm.trans read.installed)]
   intro d n bits
-  refine ⟨?_, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
-  obtain ⟨start, _, final, run, steps, ready⟩ := (v.sequence n bits).2.2
-  rw [start] at run
-  refine ⟨?_, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
-  · obtain ⟨_, output, dest, perm⟩ := publishedNames v.evidence (world spec) d
-    exact ⟨output, dest, perm.mem_iff.mp (lookup_mem v.argument), perm.mem_iff.mp v.evidence.checked.exported⟩
-  · simp [fromW, ready.held]
-  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+  exact ⟨(v.observeBoth n bits).2, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
 
 end EsmSplit.Approaches.Operations.CallbackStartup
 

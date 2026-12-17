@@ -99,7 +99,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       simp [Machine.runUnits] <;> rfl⟩
   | u :: us, .ordinary => do
     let literalArray := match u.stmt with
-      | .decl .const _ (.arr es) => es.all fun e => e.literalValue?.isSome
+      | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
       | _ => false
     let first ← MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
       MachineDeclaration.emptyObject? s u <|>

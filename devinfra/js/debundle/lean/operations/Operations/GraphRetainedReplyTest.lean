@@ -422,7 +422,9 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
       throw (IO.userError "the printed readback accepted a mismatched callback spelling")
     if (moved.checkInstallation wrongDecoded).isOk then
       throw (IO.userError "template reinstallation accepted a mismatched callback spelling")
-    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.installed moved.layout.installed display movedAdmitted)
+    let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
+      | throw (IO.userError "the ordered batch lost all-outcomes strength")
+    let (_, ⟨startup⟩) ← IO.ofExcept (moved.checkSavedStartup movedAdmitted strength)
     let readback := moved.readback (placementOnly := false) decoded installed (fun _ => startup)
     return .ok ⟨actual, readback⟩
   match result with

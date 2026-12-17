@@ -68,11 +68,9 @@ journal reuse too. Measure hit rate, retained memory and end-to-end latency unde
 
 ## Bound Chat Completions sampling output
 
-Ordinary Chat Completions sampling requests send no `max_tokens`
-(`providers/chatcompletions/stored.go`; only `PrepareCompactionRequest` sets it), so the backend
-decides and a runaway sample can fill the context. Add an optional per-model chat `max_tokens`
-beside `chat_compaction` in `config.proto` and send it on sampling requests; once that image runs
-in staging, set it from the route's `limits.max_output_tokens` in `cluster/cdk8s/agentplane/staging.py`.
+Staging's Chat routes set no `chat_sampling.max_tokens`, so the backend decides and a runaway
+sample can fill the context. Once an image with that field runs in staging, set it from the route's
+`limits.max_output_tokens` in `cluster/cdk8s/agentplane/staging.py`.
 
 Then decide what an output-limit compaction failure should do. Today it is a permanent failure
 that fails the turn, and the next turn retries the same compaction. Also consider validating

@@ -214,6 +214,7 @@ py_library(
         "//cluster/cdk8s/monitoring/dashboards:interface-flap-frequency.json",
         "//cluster/cdk8s/monitoring/dashboards:io-pressure.json",
         "//cluster/cdk8s/monitoring/dashboards:node-memory.json",
+        "//cluster/cdk8s/monitoring/dashboards:ovh-network-health.json",
         "//cluster/cdk8s/monitoring/dashboards:piraeus-storage.json",
         "//cluster/cdk8s/monitoring/dashboards:rugged-power.json",
         "//cluster/cdk8s/monitoring/dashboards:s3-operations.json",
@@ -340,6 +341,19 @@ py_library(
     ],
 )
 
+py_library(
+    name = "network_alerts",
+    srcs = ["network_alerts.py"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":namespace",
+        ":pod_nodes",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
+        "@pypi//cdk8s",
+    ],
+)
+
 py_test(
     name = "test_rules",
     srcs = ["test_rules.py"],
@@ -349,6 +363,7 @@ py_test(
         "testdata/disk_usage_rules.yaml",
         "testdata/github_quota_rules.yaml",
         "testdata/io_pressure_rules.yaml",
+        "testdata/network_rules.yaml",
         "testdata/roaming_node_rules.yaml",
         "testdata/seaweedfs_rules.yaml",
         "//cluster:generated/platform-monitoring/platform-monitoring.k8s.yaml",

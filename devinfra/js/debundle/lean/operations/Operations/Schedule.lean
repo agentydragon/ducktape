@@ -115,15 +115,14 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : Thunk (Option (List Nat)))
     (saved : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
   if let some boundary := saved then
-    if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
-      return .machine checked
-    let capture := MachineFamily.checkWithFor (HostPromise.Worlds ps) work (saved := some boundary)
-      fun us vs => do
-        let some result := MachineCapture.compare? ps work.pair.before.ready us vs
+    let result : Except String (ExchangePlan ps p q) :=
+      MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
+        if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
+          return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
+        let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs
           | throw "unsupported intrinsic capture"
-        return result
-    if let .ok ⟨proof⟩ := capture then
-      return .conditional proof work script.get
+        return .conditional (lift (HostPromise.Worlds ps) runs) work script.get
+    if let .ok checked := result then return checked
   return .script work script.get
 
 /-- Check that both actual links start with the same captured hoisted

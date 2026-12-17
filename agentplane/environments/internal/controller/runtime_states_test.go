@@ -17,20 +17,18 @@ import (
 )
 
 type runtimeStateWatchAttempt struct {
-	ctx          context.Context
-	sandbox      *sandboxapi.Sandbox
-	pod          *corev1.Pod
-	credentialID string
-	publish      func(*environmentruntimepb.WatchStateResponse) error
-	finish       chan error
+	ctx     context.Context
+	target  RuntimeTarget
+	publish func(*environmentruntimepb.WatchStateResponse) error
+	finish  chan error
 }
 
 type controlledRuntimeWatcher struct {
 	calls chan *runtimeStateWatchAttempt
 }
 
-func (w *controlledRuntimeWatcher) Watch(ctx context.Context, sandbox *sandboxapi.Sandbox, pod *corev1.Pod, credentialID string, publish func(*environmentruntimepb.WatchStateResponse) error) error {
-	attempt := &runtimeStateWatchAttempt{ctx: ctx, sandbox: sandbox, pod: pod, credentialID: credentialID, publish: publish, finish: make(chan error, 1)}
+func (w *controlledRuntimeWatcher) Watch(ctx context.Context, target RuntimeTarget, publish func(*environmentruntimepb.WatchStateResponse) error) error {
+	attempt := &runtimeStateWatchAttempt{ctx: ctx, target: target, publish: publish, finish: make(chan error, 1)}
 	select {
 	case w.calls <- attempt:
 	case <-ctx.Done():
@@ -54,7 +52,7 @@ func startControlledRuntimeStates(t *testing.T, sandbox *sandboxapi.Sandbox, pod
 	watcher := &controlledRuntimeWatcher{calls: make(chan *runtimeStateWatchAttempt, 8)}
 	states := NewRuntimeStates(watcher, time.Now)
 	// Reconciliation can discover the Pod before the leader-only runnable starts.
-	states.Track(sandbox, pod, "credential-id")
+	states.Track(runtimeTarget(sandbox, pod, "credential-id"))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- states.Start(ctx) }()
@@ -68,7 +66,7 @@ func startControlledRuntimeStates(t *testing.T, sandbox *sandboxapi.Sandbox, pod
 
 func runtimeStateResponse(attempt *runtimeStateWatchAttempt, bootID string) *environmentruntimepb.WatchStateResponse {
 	return &environmentruntimepb.WatchStateResponse{
-		SandboxUid: string(attempt.sandbox.UID), IncarnationUid: string(attempt.pod.UID), EnvironmentRuntimeBootId: bootID,
+		SandboxUid: attempt.target.EnvironmentUID, IncarnationUid: attempt.target.IncarnationUID, EnvironmentRuntimeBootId: bootID,
 		Facts: &environmentruntimestatepb.EnvironmentRuntimeFacts{
 			Bootstrap: environmentruntimestatepb.EnvironmentRuntimeFacts_BOOTSTRAP_SUCCEEDED,
 			IdleSince: timestamppb.New(time.Now().Add(-time.Hour)),
@@ -92,8 +90,8 @@ func TestRuntimeStatesInitialSnapshotHeartbeatAndFreshness(t *testing.T) {
 		if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.fresh(time.Now()) || snapshot.BootID != "" {
 			t.Fatalf("snapshot before authenticated response = %+v", snapshot)
 		}
-		if attempt.credentialID != "credential-id" || !states.NeedLeaderElection() {
-			t.Fatalf("observation credential = %q, leader-only = %t", attempt.credentialID, states.NeedLeaderElection())
+		if attempt.target.CredentialID != "credential-id" || !states.NeedLeaderElection() {
+			t.Fatalf("observation credential = %q, leader-only = %t", attempt.target.CredentialID, states.NeedLeaderElection())
 		}
 		response := runtimeStateResponse(attempt, "boot-1")
 		publishRuntimeState(t, attempt, response)
@@ -153,7 +151,7 @@ func TestRuntimeStatesReplacementFencesOldCallbacks(t *testing.T) {
 		publishRuntimeState(t, first, runtimeStateResponse(first, "old-boot"))
 		replacement := pod.DeepCopy()
 		replacement.UID = "replacement-pod"
-		states.Track(sandbox, replacement, "replacement-credential")
+		states.Track(runtimeTarget(sandbox, replacement, "replacement-credential"))
 		second := <-watcher.calls
 		if first.ctx.Err() == nil {
 			t.Fatal("replacement did not cancel old observation")
@@ -174,7 +172,7 @@ func TestRuntimeStatesReplacementFencesOldCallbacks(t *testing.T) {
 		// A recreated Sandbox with the same namespace/name cannot inherit the old UID's facts.
 		newSandbox := sandbox.DeepCopy()
 		newSandbox.UID = "recreated-sandbox"
-		states.Track(newSandbox, replacement, "replacement-credential")
+		states.Track(runtimeTarget(newSandbox, replacement, "replacement-credential"))
 		third := <-watcher.calls
 		if err := second.publish(runtimeStateResponse(second, "late-new-boot")); !errors.Is(err, context.Canceled) {
 			t.Fatalf("deleted Sandbox callback error = %v", err)
@@ -183,14 +181,14 @@ func TestRuntimeStatesReplacementFencesOldCallbacks(t *testing.T) {
 		if snapshot := states.Snapshot(sandbox, string(replacement.UID)); snapshot.Connected {
 			t.Fatalf("deleted Sandbox read replacement facts: %+v", snapshot)
 		}
-		states.Track(newSandbox, nil, "")
+		states.Track(runtimeTarget(newSandbox, nil, ""))
 		if snapshot := states.Snapshot(newSandbox, string(replacement.UID)); snapshot.Connected {
 			t.Fatalf("removed Pod retained facts: %+v", snapshot)
 		}
 		if err := third.publish(runtimeStateResponse(third, "late-recreated-boot")); !errors.Is(err, context.Canceled) {
 			t.Fatalf("removed Pod callback error = %v", err)
 		}
-		states.Track(newSandbox, replacement, "replacement-credential")
+		states.Track(runtimeTarget(newSandbox, replacement, "replacement-credential"))
 		fourth := <-watcher.calls
 		publishRuntimeState(t, fourth, runtimeStateResponse(fourth, "before-forget"))
 		states.Forget(types.NamespacedName{Namespace: newSandbox.Namespace, Name: newSandbox.Name})
@@ -264,7 +262,7 @@ func TestRuntimeStatesBootstrapFailureIsTerminalUntilPodReplacement(t *testing.T
 				}
 				replacement := pod.DeepCopy()
 				replacement.UID = "replacement-pod"
-				states.Track(sandbox, replacement, "new-credential")
+				states.Track(runtimeTarget(sandbox, replacement, "new-credential"))
 				third := <-watcher.calls
 				publishRuntimeState(t, third, runtimeStateResponse(third, "boot-3"))
 				if snapshot := states.Snapshot(sandbox, string(replacement.UID)); snapshot.Facts.Bootstrap != BootstrapSucceeded {
@@ -313,7 +311,7 @@ func TestRuntimeStatesAddressChangePreservesTerminalBootstrapButResetsConnection
 		before := states.Snapshot(sandbox, string(pod.UID))
 		readdressed := pod.DeepCopy()
 		readdressed.Status.PodIP = "10.1.2.4"
-		states.Track(sandbox, readdressed, "credential-id")
+		states.Track(runtimeTarget(sandbox, readdressed, "credential-id"))
 		second := <-watcher.calls
 		if snapshot := states.Snapshot(sandbox, string(pod.UID)); snapshot.Connected || snapshot.Facts.IdleSince != nil {
 			t.Fatalf("address change retained connection/idle evidence: %+v", snapshot)
@@ -340,7 +338,7 @@ func TestRuntimeStatesLeaderTakeoverPreservesPersistedBootstrapFailure(t *testin
 		}
 		replacement := pod.DeepCopy()
 		replacement.UID = "replacement-pod"
-		states.Track(sandbox, replacement, "replacement-credential")
+		states.Track(runtimeTarget(sandbox, replacement, "replacement-credential"))
 		second := <-watcher.calls
 		publishRuntimeState(t, second, runtimeStateResponse(second, "replacement-boot"))
 		if condition := runtimeBootstrappedCondition(sandbox, replacement, states.Snapshot(sandbox, string(replacement.UID))); condition.Status != metav1.ConditionTrue {

@@ -10,14 +10,13 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 type passiveRuntime struct {
@@ -70,19 +69,14 @@ func TestRuntimeWatcherUsesPassiveWorkloadMTLSAndForwardsFacts(t *testing.T) {
 		_ = listener.Close()
 	})
 
-	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{
-		Namespace: "agentplane", Name: "sandbox", UID: "sandbox-uid",
-	}}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Namespace: sandbox.Namespace, Name: "sandbox-pod", UID: "pod-uid",
-	}, Status: corev1.PodStatus{PodIP: "127.0.0.1"}}
+	pin := sandboxcontroller.RuntimeTarget{Namespace: "agentplane", Name: "sandbox", EnvironmentUID: "sandbox-uid", IncarnationUID: "pod-uid", Address: "127.0.0.1", CredentialID: credentialID}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	responses := make(chan *environmentruntimepb.WatchStateResponse, 1)
 	result := make(chan error, 1)
 	watcher := RuntimeWatcher{Security: peertls.Security{Mode: peertls.MutualTLS, TLS: &controllerTLS}}
 	go func() {
-		result <- watcher.Watch(ctx, sandbox, pod, credentialID, func(response *environmentruntimepb.WatchStateResponse) error {
+		result <- watcher.Watch(ctx, pin, func(response *environmentruntimepb.WatchStateResponse) error {
 			responses <- response
 			return nil
 		})
@@ -90,7 +84,7 @@ func TestRuntimeWatcherUsesPassiveWorkloadMTLSAndForwardsFacts(t *testing.T) {
 
 	select {
 	case request := <-runtime.requests:
-		if request.GetSandboxUid() != string(sandbox.UID) || request.GetIncarnationUid() != string(pod.UID) ||
+		if request.GetSandboxUid() != pin.EnvironmentUID || request.GetIncarnationUid() != pin.IncarnationUID ||
 			!request.GetObserveOnly() {
 			t.Fatalf("WatchState request = %v, want passive watch for this Sandbox incarnation", request)
 		}

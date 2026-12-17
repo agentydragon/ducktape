@@ -81,7 +81,7 @@ func (s claimSync) Start(ctx context.Context) error {
 // dropping claims.
 func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding, error) {
 	var sandboxes sandboxapi.SandboxList
-	if err := r.sandboxes(r.Objects).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
+	if err := r.sandboxes(r.Kube.uncached).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
 		return nil, fmt.Errorf("list Sandboxes: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()

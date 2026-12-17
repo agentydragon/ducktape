@@ -147,7 +147,7 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 	recordstoretesting.Record(t, db, sandbox)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Client: c, Objects: c, KubeVirt: true, Quiescer: &fakeQuiescer{},
+		Kube:   NewKubernetesBackend(c, c, true), Quiescer: &fakeQuiescer{},
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), Now: func() time.Time { return testNow },
 		Rows: rows, Namespace: namespace, Templates: testTemplates{},
@@ -185,7 +185,7 @@ func reconcileOnce(t *testing.T, r *Reconciler) {
 		}
 		condition := meta.FindStatusCondition(sandbox.Status.Conditions, sandboxapi.ConditionRunning)
 		credentialPending := condition != nil && slices.Contains([]string{"Requested", "CertificatePending", "CertificateSecretPending", "RunnerCredentialPending"}, condition.Reason)
-		pod := getPod(t, r.Client)
+		pod := getPod(t, r.Kube.client)
 		incarnationPending := condition != nil && condition.Reason == "Starting" &&
 			(sandbox.Spec.Running || !sandbox.DeletionTimestamp.IsZero()) && pod != nil &&
 			(sandbox.Status.Incarnation == nil || sandbox.Status.Incarnation.UID != string(pod.UID))
@@ -798,7 +798,7 @@ func TestUnrunnableSandboxStartsNoWorkload(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r, c := newReconciler(t, true, tc.template, tc.objects...)
-			r.KubeVirt = !tc.noKubeVirt
+			r.Kube.kubeVirt = !tc.noKubeVirt
 			reconcileOnce(t, r)
 			if pod, vm := getPod(t, c), getVM(t, c); pod != nil || vm != nil {
 				t.Fatalf("started a workload: Pod=%v VM=%v", pod, vm)
@@ -850,7 +850,7 @@ func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts Envir
 		r.States = NewRuntimeStates(nil, r.Now)
 	}
 	sandbox := getSandbox(t, r)
-	pod := getPod(t, r.Client)
+	pod := getPod(t, r.Kube.client)
 	if pod == nil {
 		pod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sandbox.Namespace, Name: sandbox.Name}}
 	}
@@ -867,7 +867,7 @@ func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts Envir
 		generation = r.States.nextGeneration
 	}
 	r.States.active[key] = &runtimeObservation{
-		sandbox: sandbox.DeepCopy(), pod: pod.DeepCopy(), credentialID: pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey],
+		target: runtimeTarget(sandbox, pod, pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]),
 		cancel: func() {}, generation: generation,
 		snapshot: RuntimeSnapshot{
 			SandboxUID: sandbox.UID, PodUID: runtimeUID, BootID: "test-runner-boot",
@@ -889,7 +889,7 @@ func currentRuntimeFacts(t *testing.T, r *Reconciler) (string, EnvironmentRuntim
 		podUID := sandbox.Status.Incarnation.UID
 		return podUID, r.States.Snapshot(sandbox, podUID).Facts
 	}
-	if pod := getPod(t, r.Client); pod != nil {
+	if pod := getPod(t, r.Kube.client); pod != nil {
 		podUID := string(pod.UID)
 		return podUID, r.States.Snapshot(sandbox, podUID).Facts
 	}
@@ -1340,7 +1340,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 	afterRestart := &fakeQuiescer{result: QuiesceResult{Quiescing: true}}
 	restarted := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Client: c, Objects: c, KubeVirt: true, Quiescer: afterRestart,
+		Kube:   NewKubernetesBackend(c, c, true), Quiescer: afterRestart,
 		States:      NewRuntimeStates(nil, func() time.Time { return now }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
@@ -1589,7 +1589,7 @@ func TestControllerTakeoverConservativelySealsAcceptedIncarnation(t *testing.T) 
 	quiescer.err = errors.New("Environment Runtime unavailable after controller takeover")
 	restarted := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Client: c, Objects: c, KubeVirt: true, Quiescer: quiescer,
+		Kube:   NewKubernetesBackend(c, c, true), Quiescer: quiescer,
 		States:      NewRuntimeStates(nil, func() time.Time { return testNow }),
 		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return testNow },
 		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,

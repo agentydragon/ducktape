@@ -1174,6 +1174,7 @@ lean_library(
     deps = [
         ":corejs_eval_fuel",
         ":corejs_key_lookup",
+        ":corejs_link_allocation",
         ":corejs_schedule",
         ":corejs_scope",
         ":corejs_split_program",
@@ -1543,10 +1544,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_link_allocation",
+    srcs = ["EsmSplit/CoreJS/LinkAllocation.lean"],
+    module_system = True,
+    deps = [":corejs_region_local"],
+)
+
+lean_library(
     name = "corejs_move",
     srcs = ["EsmSplit/CoreJS/Move.lean"],
     module_system = True,
-    deps = [":corejs_move_local"],
+    deps = [
+        ":corejs_link_allocation",
+        ":corejs_move_local",
+    ],
 )
 
 lean_library(
@@ -1554,8 +1565,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PropertyReadFootprint.lean"],
     module_system = True,
     deps = [
-        ":corejs_move",
         ":corejs_own_data_read",
+        ":corejs_region_local",
     ],
 )
 
@@ -1582,8 +1593,19 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedCells.lean"],
     module_system = True,
     deps = [
+        ":corejs_frame",
         ":corejs_fresh_cell",
-        ":corejs_move",
+        ":corejs_key_lookup",
+        ":corejs_link_allocation",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_linked_cells_and_property_read_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_linked_cells",
+        "//devinfra/js/debundle/lean:corejs_property_read_footprint",
     ],
 )
 
@@ -3522,20 +3544,40 @@ lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
     module_system = True,
+    deps = [":corejs_own_data_read"],
+)
+
+assert_no_deps(
+    name = "corejs_guarded_property_write_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_guarded_property_write"],
+)
+
+lean_library(
+    name = "corejs_guarded_property_write_eval",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/GuardedPropertyWriteEval.lean"],
+    module_system = True,
     deps = [
         ":corejs_eval",
-        ":corejs_own_data_read",
+        ":corejs_guarded_property_write",
     ],
 )
 
 lean_proof_test(
     name = "guarded_property_write_axioms_test",
-    modules = ["EsmSplit.CoreJS.GuardedPropertyWrite"],
+    modules = [
+        "EsmSplit.CoreJS.GuardedPropertyWrite",
+        "EsmSplit.CoreJS.GuardedPropertyWriteEval",
+    ],
     required_theorems = [
         "CoreJS.setProp_after_absent",
         "CoreJS.eval_guardedPropertyWrite",
     ],
-    deps = [":corejs_guarded_property_write"],
+    deps = [
+        ":corejs_guarded_property_write",
+        ":corejs_guarded_property_write_eval",
+    ],
 )
 
 lean_library(
@@ -5859,6 +5901,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.IntrinsicInitializer",
         "EsmSplit.CoreJS.InvocationFrame",
         "EsmSplit.CoreJS.LinkWorld",
+        "EsmSplit.CoreJS.LinkAllocation",
         "EsmSplit.CoreJS.LinkedCells",
         "EsmSplit.CoreJS.KeptPivot",
         "EsmSplit.CoreJS.LinkedPivot",
@@ -6154,6 +6197,7 @@ lean_proof_test(
         ":corejs_invocation_frame",
         ":corejs_kept_pivot",
         ":corejs_key_lookup",
+        ":corejs_link_allocation",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_linked_pivot",
@@ -6229,12 +6273,19 @@ lean_proof_test(
 lean_proof_test(
     name = "linked_cells_allocation_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.LinkedCells"],
+    modules = [
+        "EsmSplit.CoreJS.LinkAllocation",
+        "EsmSplit.CoreJS.LinkedCells",
+    ],
     required_theorems = [
         "CoreJS.BindingAllocation.binding_present",
         "CoreJS.BindingAllocation.present",
         "CoreJS.newCells_allocation",
         "CoreJS.newCells_fresh",
+        "CoreJS.newCells_regions",
+        "CoreJS.declareTops_regions",
+        "CoreJS.declareTops_scope_injective",
+        "CoreJS.LinkedCellsExamples.allocation_rejects_alias",
     ],
     deps = [
         ":corejs_cell_footprint",
@@ -6243,6 +6294,7 @@ lean_proof_test(
         ":corejs_entry_exports",
         ":corejs_eval_fuel",
         ":corejs_frame",
+        ":corejs_link_allocation",
         ":corejs_linked_behavior",
         ":corejs_linked_cells",
         ":corejs_move",
