@@ -724,9 +724,11 @@ private def testMovedPrefix : IO Unit := do
     let ⟨movedFirst, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 0)
     let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts first movedFirst right)
     have _runs := And.intro left.before shared.before
+    let some sourceCells := exports World.probe state.installed | throw (IO.userError "missing source exports")
+    let some result := sourceCells.lookup "result" | throw (IO.userError "missing source result")
     for (program, call) in [(state.installed, first), (moved.layout.installed, movedFirst)] do
       let some cells := exports World.probe program | throw (IO.userError "missing exports")
-      let some result := cells.lookup "result" | throw (IO.userError "missing second result")
+      unless cells.lookup "result" == some result do throw (IO.userError "the second result changed cells")
       unless cells.lookup "first" == some call.result && call.rest.length == 1 do
         throw (IO.userError "expected the first call followed by the second")
       let .throw .null stopped := call.resume (.throw .null call.atCall)
