@@ -73,6 +73,25 @@ private def fields : IO Unit := do
   let abrupt : LinkedUnit := (record.id, .decl .const "options" (.obj [.getter (.str "label") getter]), record.env)
   if accepts [abrupt, alias, spacing] threshold then throw (IO.userError "projected throwing getter")
 
+private def nested : IO Unit := do
+  let read := Expr.get (.get (.var "ui") (.str "button")) (.str "size")
+  let accepts (root : Expr) (peer : Name) : IO Bool := do
+    let p := Program.single [
+      .decl .var "ui" root, .decl .var peer (.num 1), .decl .const "size" read]
+    let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link nested")
+    let [record, write, field] := unitsOf linked | throw (IO.userError "nested schedule")
+    return (MachineExchange.checkSchedule? [record, write, field] [record, field, write] 64 s).isSome
+  let button := Expr.obj [.init (.str "size") (.num 8)]
+  let ui := Expr.obj [.init (.str "button") button]
+  unless ← accepts ui "first" do throw (IO.userError "missed nested own data")
+  if ← accepts ui "ui" then throw (IO.userError "crossed a write to the root binding")
+  let getter := Func.mk (.fixed "") .normal false [] [.ret button]
+  if ← accepts (.obj [.getter (.str "button") getter]) "first" then
+    throw (IO.userError "projected an intermediate getter")
+  if ← accepts (.obj [.proto ui]) "first" then
+    throw (IO.userError "projected an inherited property")
+
 public def main : IO Unit := do
   promised
   fields
+  nested

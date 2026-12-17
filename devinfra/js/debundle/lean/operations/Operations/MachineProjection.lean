@@ -186,7 +186,7 @@ private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .get (.prim (.globalRef name) []) (.str key) =>
     host contract s env (.get (.prim (.globalRef name) []) (.str key))
-  | .get (.var name) key => projectPath s env (.get (.var name) key)
+  | .get base key => projectPath s env (.get base key)
   | .binary op left right => do
     let a ← atom s env left
     let b ← atom s env right
