@@ -757,6 +757,18 @@ private theorem reachFrame_hostMember {r R cells A} (away : Away r R A) (root : 
                       · exact reachFrame_pure r R cells A _ (safeVal_obj.2 (intrinsic _))
                       · exact reachFrame_readObservedRef intrinsic (.property name key)
 
+private theorem reachFrame_functionTagAbsent {r R cells A} (outside : 0 ≠ r) (name : String) :
+    ReachFrame G r R cells A (fun _ : Bool => True) (functionTagAbsent name : M W Bool) := by
+  unfold functionTagAbsent
+  constructor
+  · intro s H C _ _
+    simp only [functionTag?_put outside]
+    rfl
+  · intro s _ _
+    exact Preserves.refl r R s
+  · intro s hs _
+    exact ⟨trivial, hs⟩
+
 private theorem stringOwn_safe {A s key v} (h : stringOwn s key = some (.ok v)) : SafeVal A v := by
   cases key with
   | symbol _ => cases h
@@ -814,7 +826,26 @@ theorem reachFrame_getProp {r R cells A} (away : Away r R A) (call : Call W)
     intro k _
     cases k with
     | str k => exact reachFrame_hostMember away root arrayRoot intrinsic name k
-    | symbol _ => exact reachFrame_unknown r R cells A _ _
+    | symbol sym =>
+      cases htag : sym == .wellKnown .toStringTag with
+      | false =>
+        simp [htag]
+        exact reachFrame_unknown r R cells A _ _
+      | true =>
+        have symEq : sym = .wellKnown .toStringTag := beq_iff_eq.mp htag
+        subst sym
+        cases hname : name == CollectionKind.weakMap.identity with
+        | false =>
+          simp
+          exact reachFrame_unknown r R cells A _ _
+        | true =>
+          simp
+          have outside : 0 ≠ r := away.region (.obj objectProto) root
+          apply (reachFrame_functionTagAbsent outside name).bind
+          intro absent _
+          cases absent with
+          | false => exact reachFrame_unknown r R cells A _ _
+          | true => exact reachFrame_getFrom away call framed (intrinsic _) _ hb (.symbol (.wellKnown .toStringTag))
 
 /-- Reading a property preserves reachability when calls to retrieved getters do. -/
 theorem perform_get {r R cells A} (away : Away r R A) (call : Call W)

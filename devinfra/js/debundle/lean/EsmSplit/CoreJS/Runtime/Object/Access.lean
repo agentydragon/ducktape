@@ -61,8 +61,12 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .symbol _ =>
-      sync (unknown s!"a symbol property of host value {name}")
+    | .symbol sym =>
+      if sym == .wellKnown .toStringTag && name == CollectionKind.weakMap.identity then
+        let absent ← sync (functionTagAbsent name)
+        if absent then getFromWith sync call functionProto base (.symbol sym)
+        else sync (unknown s!"a symbol property of host value {name}")
+      else sync (unknown s!"a symbol property of host value {name}")
 
 /-- State-only instantiation for existing callers. -/
 def getProp (call : Call W) (base key : Val) : M W Val :=
