@@ -58,7 +58,8 @@ public def main (args : List String) : IO Unit := do
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let checked (p : Program) : Except String (CheckedLink p world []) :=
     (checkLink p).map (·.forWorld world [])
-  let left ← IO.ofExcept (checked graph.installed)
+  let probe ← IO.ofExcept (checkLink graph.installed)
+  let left := probe.forWorld world []
   let us := OrderedMachine.active left
   if mode == "capture" || mode == "immediate" then
     let [a, b] := us | throw (IO.userError "unexpected region schedule")
@@ -157,7 +158,7 @@ public def main (args : List String) : IO Unit := do
     unless vs.map (·.id) == [start, first, second, b, a].map (·.id) &&
         next.layout.strength == .allOutcomes do
       throw (IO.userError "missing exact linked alias swap")
-    if (SuspendExchange.check graph.installed next.layout.installed 5 248).isOk then
+    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "expected to need reached-state evidence")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "mixed machine transfer did not commute two live reads")
@@ -199,7 +200,7 @@ public def main (args : List String) : IO Unit := do
     let moved := [start, seed, alias, call, spare, marker]
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "expected an exact mixed call and alias exchange")
-    if (SuspendExchange.check graph.installed next.layout.installed 6 248).isOk then
+    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
       throw (IO.userError "suspending prefix unexpectedly accepted by the static proof")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "missing mixed call exchange")
@@ -283,8 +284,8 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the exact layout proof for the linked var source")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
-    if (SuspendExchange.check graph.installed next.layout.installed 4 248).isOk then
-      throw (IO.userError "legacy transfer unexpectedly accepted the alias exchange")
+    if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
+      throw (IO.userError "static prefix unexpectedly accepted the alias exchange")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
