@@ -13833,11 +13833,11 @@ data:
         available: true
     execution_profiles:
       action_service:
-        mode: action_service
         description: Use the Agentplane Action Service workload SVID. Results are limited to the service's grants and the requested scope.
+        execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
       caller_identity:
-        mode: caller_identity
         description: Delegate the Identity that submitted this Action. Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity.
+        execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     mcp_servers:
       github:
         server_id: github

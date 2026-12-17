@@ -142,11 +142,11 @@ schema or description:
 ```yaml
 execution_profiles:
   caller_identity:
-    mode: caller_identity
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     description: >-
       Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
   action_service:
-    mode: action_service
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
     description: >-
       Use the Actions workload SVID after verifying the target Environment UID.
 action_groups:
