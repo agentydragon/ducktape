@@ -8,6 +8,7 @@ public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 import EsmSplit.CoreJS.HostAdmission
 import EsmSplit.CoreJS.StableIntrinsicRecognition
+import EsmSplit.CoreJS.SuspendingFuel
 
 public section
 
@@ -89,6 +90,59 @@ theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name
   change (Machine.run (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
   rw [M.bind_apply, h, ← M.bind_apply]
   exact congrFun (SharedPrefix.finish env kind name v n) s
+
+private theorem varBoundary {w : World} {s : State w} {env : Env} {x : Name} {e : Expr}
+    {dest : Addr} {old v : Val} {cost : Nat} (bound : env.vars.lookup x = some dest)
+    (live : s.cellAt dest = some ⟨some old, true⟩) (read : Reads s env e cost v) (n : Nat) :
+    Machine.execStmt (n+1+cost+1) env (.decl .var x e) s =
+      if n = 0 then .fuel else .ok .normal (s.assign dest v) := by
+  have write : writeVar env x v s = .ok () (s.assign dest v) := by
+    simp only [writeVar, bound, M.bind_apply, getState, live]
+    rfl
+  change (Machine.run (n+1+cost) (.expr env e, [.declStmt env .var x]) >>= Ret.flow?) s = _
+  rw [M.bind_apply, read, ← M.bind_apply]
+  change ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
+    Machine.run n >>= Ret.flow?) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+  cases n <;> rfl
+
+private theorem declBoundary {env : Env} {s : State w} {x : Name} {e : Expr} {k : DeclKind}
+    {id dest v} {cost : Nat} (bound : env.vars.lookup x = some dest)
+    (live : k = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)
+    (read : Reads {s with region := id+1} env e cost v) (n : Nat) :
+    CoreJS.inRegion id (Machine.execStmt (n+1+cost+1) env (.decl k x e)) s =
+      if n = 0 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+  by_cases lex : k = .var
+  · subst k
+    obtain ⟨old, cell⟩ := live rfl
+    have step := varBoundary (old := old) bound (by exact cell) read n
+    simp only [CoreJS.inRegion, modifyState, M.bind_apply, step]
+    cases n <;> rfl
+  · have step : Machine.execStmt (n+1+cost+1) env (.decl k x e) {s with region := id+1} =
+        (Machine.run (n+1) (.ret (.val v), [.declStmt env k x]) >>= Ret.flow?) {s with region := id+1} := by
+      change (Machine.run (n+1+cost) (.expr env e, [.declStmt env k x]) >>= Ret.flow?) _ = _
+      rw [M.bind_apply, read, ← M.bind_apply]
+    have finish : (Machine.run (n+1) (.ret (.val v), [.declStmt env k x]) : M w Ret) =
+        ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>= Machine.run n) := by
+      cases k <;> first | contradiction | rfl
+    simp only [CoreJS.inRegion, modifyState, M.bind_apply, step, finish, initVar, bound]
+    cases n <;> rfl
+
+/-- Enter, evaluate, write and stop. The last two steps distinguish a
+successful declaration from a read that exhausts the remaining fuel. -/
+theorem Reads.declarationBudget {id dest} {kind : DeclKind} {name : Name}
+    (read : Reads {s with region := id+1} env a i v)
+    (bound : env.vars.lookup name = some dest)
+    (live : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) (fuel : Nat) :
+    CoreJS.inRegion id (Machine.execStmt fuel env (.decl kind name a)) s =
+      if fuel < i + 3 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+  have run := declBoundary bound live read
+  by_cases low : fuel < i + 3
+  · rw [ite_eq_left low]
+    have small := run 0
+    rw [ite_eq_left rfl] at small
+    exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
+  · rw [ite_eq_right low, show fuel = fuel - (i+2) + 1 + i + 1 by omega, run, ite_eq_right (by omega)]
 
 /-- Only selected promises already discharged for this world are usable. -/
 structure Contract (w : World) where
