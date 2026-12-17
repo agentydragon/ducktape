@@ -30,19 +30,6 @@ theorem reaches_iff (cut : ExchangeCut.Checked p q) {id : Nat} {c : OpenCall w} 
     Reaches p d callFn n id c s ↔ Reaches q d callFn n id c s :=
   ⟨cut.reaches left, (reverse cut).reaches right⟩
 
-/-- Execute the real captured prefix. Only successful steps can construct
-the cursor, including the first request's operand cells. -/
-def advance (p : Program) (w : World) (d : Display) (n : Nat) :
-    (count : Nat) → (units : List LinkedUnit) → (s : State w) →
-    AfterPrefix p d callFn n units s →
-    Except String (Σ next : State w, PLift (AfterPrefix p d callFn n (units.drop count) next))
-  | 0, _, s, before => .ok ⟨s, ⟨before⟩⟩
-  | _ + 1, [], _, _ => .error "prefix exceeds schedule"
-  | count + 1, u :: rest, s, before =>
-    match ran : DirectCallSchedule.run callFn (n + 4) [u] s with
-    | .ok () next => advance p w d n count rest next (before.runUnit ran)
-    | _ => .error "prefix did not finish"
-
 open MachineGuardedRegistration
 
 /-- Both alternatives are mandatory, and use the same linked programs,

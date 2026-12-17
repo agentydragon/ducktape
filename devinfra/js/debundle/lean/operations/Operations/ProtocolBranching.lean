@@ -1,6 +1,8 @@
 module
 
-public import Operations.PrefixOutcomes
+public import Operations.ExchangeCut
+public import Operations.InteractiveCall
+public import Operations.MachineDirectCall
 
 @[expose] public section
 
@@ -9,7 +11,7 @@ namespace EsmSplit.Approaches.Operations.ProtocolBranching
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
 /-- The first interaction is a direct call. Its finite replies do not
-change state. Further interactions run in the ordinary evaluator. -/
+change state. Further interactions run in the machine. -/
 inductive Reply where
   | returned (value : Val)
   | raised (error : Val)
@@ -28,101 +30,125 @@ def Reply.result (r : Reply) (s : State w) : Res w Val :=
   | .returned v => .ok v s
   | .raised e => .throw e s
 
-/-- Substitute a reply only at this suspension. A throw skips the
-initializer assignment and the entire continuation. -/
-def finish (c : OpenCall w) (s : State w) (r : Reply) : Res w Unit :=
-  c.invoke (fun _ _ _ => r.result) s
+abbrev Site (w : World) (n : Nat) := MachineSites.Cut w n .lexical
 
-def Observed : Res w Unit → Prop
-  | .ok () _ | .throw _ _ => True
-  | _ => False
+def finish (site : Site w n) (s : State w) (r : Reply) : Res w Unit :=
+  MachineSites.checkpoint (n+15) (site.resume (r.result s))
 
-structure Request (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol) where
-  site : TerminalCall
-  rest : List LinkedUnit
-  atCall : State w
+abbrev Observed (a : Res w Unit) := InteractiveCall.Ended a
+
+structure Matches (spec : Protocol) (s : State w) (site : Site w n) : Prop where
   operation : site.callee = .host spec.operation
   receiver : spec.receiver = .undef
   arguments : [site.argument] = spec.arguments
-  source : Reaches p d callFn (n + 2) site.id (site.withRest callFn n rest) atCall
-  target : Reaches q d callFn (n + 2) site.id (site.withRest callFn n rest) atCall
+  state : site.atCall = s
 
-def Request.call (req : Request p q w d n spec) : OpenCall w :=
-  req.site.withRest callFn n req.rest
+/-- Each link retains its actual lexical environments in the continuation.
+Both machines must reach the same request, state and destination. -/
+structure Request (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol) where
+  site : Site w n
+  other : Site w n
+  atCall : State w
+  left : Matches spec atCall site
+  right : Matches spec atCall other
+  result : site.result = other.result
+  source : MachineSites.Reached p d site
+  target : MachineSites.Reached q d other
 
-/-- Inspect the linked prefix once. The common request includes the
-result address, region and captured suffix, even after an exchange. -/
-def locate (cut : ExchangeCut.Checked p q) (w : World) (d : Display)
+def Request.reverse (req : Request p q w d n spec) : Request q p w d n spec :=
+  ⟨req.other, req.site, req.atCall, req.right, req.left, req.result.symm, req.target, req.source⟩
+
+def pairSites [DecidableEq w.σ] (cut : ExchangeCut.Checked p q) (spec : Protocol)
+    (a b : Site w n) (left : MachineSites.Reached p d a) (right : MachineSites.Reached q d b) :
+    Except String { req : Request p q w d n spec // req.site = a ∧ req.other = b } := do
+  let .isTrue same := (inferInstance : Decidable
+    (a.callee = .host spec.operation ∧ b.callee = .host spec.operation ∧ spec.receiver = .undef ∧
+      [a.argument] = spec.arguments ∧ [b.argument] = spec.arguments ∧ a.result = b.result))
+    | throw "request mismatch"
+  let some ⟨state⟩ := StateMatch.state a.atCall b.atCall | throw "different call state"
+  if a.atCall.region - 1 ∈ cut.left.map LinkedUnit.id ||
+      b.atCall.region - 1 ∈ cut.right.map LinkedUnit.id then throw "request inside exchange"
+  unless a.atCall.cellAt a.result == some ⟨none, false⟩ do throw "expected an uninitialized const"
+  let ⟨x, y, receiver, arg, other, result⟩ := same
+  return ⟨⟨a, b, a.atCall, ⟨x, receiver, arg, rfl⟩, ⟨y, receiver, other, state.symm⟩,
+    result, left, right⟩, rfl, rfl⟩
+
+def locate (cut : ExchangeCut.Checked p q) (w : World) [DecidableEq w.σ] (d : Display)
     (n count : Nat) (spec : Protocol) : Except String (Request p q w d n spec) := do
-  let linked := cut.pair.before.forWorld w d
-  let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0)) | throw "not at root"
-  let ⟨s, ⟨before⟩⟩ ← PrefixOutcomes.advance p w d n count (executableUnits linked) linked.ready (.start linked root)
-  match shape : (executableUnits linked).drop count with
-  | [] => throw "missing request"
-  | u :: rest =>
-    have cursor : AfterPrefix p d callFn n (u :: rest) s := shape ▸ before
-    match found : directInitializer? s u with
-    | none => throw "expected direct initializer"
-    | some site =>
-      let .isTrue exactRequest := (inferInstance : Decidable
-        (site.callee = .host spec.operation ∧ spec.receiver = .undef ∧ [site.argument] = spec.arguments))
-        | throw "request mismatch"
-      let .isTrue outside := (inferInstance : Decidable (site.id ∉ cut.left.map LinkedUnit.id))
-        | throw "request inside exchange"
-      have hit := cursor.reaches found
-      return ⟨site, rest, { s with region := site.id + 1 }, exactRequest.1, exactRequest.2.1,
-        exactRequest.2.2, hit, cut.reaches outside hit⟩
+  let ⟨a, left⟩ ← MachineDirectCall.locate (cut.pair.before.forWorld w d) n count
+  let ⟨b, right⟩ ← MachineDirectCall.locate (cut.pair.after.forWorld w d) n count
+  return (← pairSites cut spec a b left right).val
+
+def Handles (req : Request p q w d n spec) (r : Reply) (after : State w) : Prop :=
+  Machine.call (MachineSites.Kind.lexical.dispatch n) (.host spec.operation)
+    spec.receiver spec.arguments req.atCall = r.result after
+
+theorem Handles.production {req : Request p q w d n spec} {r : Reply} {after : State w}
+    (handled : Handles req r after) {site : Site w n} (hit : Matches spec req.atCall site) :
+    site.production = r.result after := by
+  unfold Handles at handled
+  rw [hit.receiver, ← hit.arguments, ← hit.operation, ← hit.state] at handled
+  exact handled
+
+theorem Handles.runs {req : Request p q w d n spec} {r : Reply} {after : State w}
+    (handled : Handles req r after) :
+    Machine.runProgram w d (n+15) p = finish req.site after r ∧
+    Machine.runProgram w d (n+15) q = finish req.other after r := by
+  rw [req.source.program, req.target.program, handled.production req.left, handled.production req.right]
+  exact ⟨rfl, rfl⟩
+
+/-- Compare the two continuations both before and after draining jobs. -/
+def MatchesReply (req : Request p q w d n spec) (s : State w) (r : Reply) :=
+  InteractiveCall.Matching (n+13) (req.site.resume (r.result s)) (req.other.resume (r.result s))
+
+private theorem swapEnd {a b : Res w Unit} (h : InteractiveCall.SameEnd a b) :
+    InteractiveCall.SameEnd b a :=
+  ⟨h.2 ▸ h.1, h.2.symm⟩
+
+theorem MatchesReply.symm {req : Request p q w d n spec} {s : State w} {r : Reply}
+    (h : MatchesReply req s r) : MatchesReply req.reverse s r :=
+  ⟨swapEnd h.1, swapEnd h.2⟩
 
 structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol)
     extends Request p q w d n spec where
   nonempty : spec.allowed ≠ []
-  complete : ∀ r ∈ spec.allowed, Observed (finish toRequest.call atCall r)
+  complete : ∀ r ∈ spec.allowed, MatchesReply toRequest atCall r
 
-def checkReplies (c : OpenCall w) (s : State w) : (rs : List Reply) →
-    Except String (PLift (∀ r ∈ rs, Observed (finish c s r)))
+def checkReplies [DecidableEq w.σ] (req : Request p q w d n spec) (s : State w) :
+    (rs : List Reply) → Except String (PLift (∀ r ∈ rs, MatchesReply req s r))
   | [] => .ok ⟨by simp⟩
   | r :: rs => do
-    let current ← (show Except String (PLift (Observed (finish c s r))) from
-      match finish c s r with
-      | .ok () _ => .ok ⟨True.intro⟩
-      | .throw _ _ => .ok ⟨True.intro⟩
-      | .fuel => .error "reply exhausted fuel"
-      | .unknown _ _ => .error "unanswered reply branch"
-      | .violated _ => .error "reply violated a premise")
-    let ⟨tail⟩ ← checkReplies c s rs
+    let a := req.site.resume (r.result s)
+    match a with
+    | .fuel => throw "reply exhausted fuel"
+    | .unknown _ _ => throw "unanswered reply branch"
+    | .violated _ => throw "reply violated a premise"
+    | _ => pure ()
+    let ⟨current⟩ ← InteractiveCall.checkMatching (n+13) a (req.other.resume (r.result s))
+    let ⟨tail⟩ ← checkReplies req s rs
     return ⟨by
-      intro a mem
+      intro other mem
       rcases List.mem_cons.mp mem with rfl | later
-      · exact current.down
-      · exact tail a later⟩
+      · exact current
+      · exact tail other later⟩
 
-def check (req : Request p q w d n spec) (cases : List Reply) :
+def check [DecidableEq w.σ] (req : Request p q w d n spec) (cases : List Reply) :
     Except String (Certificate p q w d n spec) := do
   let .isTrue nonempty := (inferInstance : Decidable (spec.allowed ≠ [])) | throw "empty protocol"
   let .isTrue coverage := (inferInstance : Decidable (spec.allowed.Perm cases)) | throw "incomplete protocol"
-  let ⟨done⟩ ← checkReplies req.call req.atCall cases
+  let ⟨done⟩ ← checkReplies req req.atCall cases
   return ⟨req, nonempty, fun r mem => done r (coverage.mem_iff.mp mem)⟩
 
 def Certificate.reverse (cert : Certificate p q w d n spec) : Certificate q p w d n spec :=
-  ⟨⟨cert.site, cert.rest, cert.atCall, cert.operation, cert.receiver, cert.arguments,
-    cert.target, cert.source⟩, cert.nonempty, cert.complete⟩
+  ⟨cert.toRequest.reverse, cert.nonempty, fun r mem => (cert.complete r mem).symm⟩
 
-/-- The open check also covers ordinary startup whenever its handler
-supplies the selected reply. It does not posit several answers from
-one deterministic world. -/
 theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Reply}
-    (allowed : r ∈ spec.allowed)
-    (reply : callFn (n + 2) (.host spec.operation) spec.receiver spec.arguments cert.atCall =
-      r.result cert.atCall) :
-    Observed (runProgram w d (n + 4) p) ∧
-    runProgram w d (n + 4) p = runProgram w d (n + 4) q := by
-  rw [cert.source.runProgram, cert.target.runProgram]
-  refine ⟨?_, rfl⟩
-  have done := cert.complete r allowed
-  rw [cert.receiver, ← cert.arguments, ← cert.operation] at reply
-  simp only [finish, Request.call, OpenCall.invoke, TerminalCall.withRest, M.bind_apply] at done ⊢
-  rw [reply]
-  exact done
+    (allowed : r ∈ spec.allowed) (reply : Handles cert.toRequest r cert.atCall) :
+    Observed (Machine.runProgram w d (n+15) p) ∧
+    Machine.runProgram w d (n+15) p = Machine.runProgram w d (n+15) q := by
+  obtain ⟨left, right⟩ := reply.runs
+  rw [left, right]
+  exact (cert.complete r allowed).2
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n spec)

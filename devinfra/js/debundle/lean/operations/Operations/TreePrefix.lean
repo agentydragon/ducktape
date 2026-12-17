@@ -53,7 +53,7 @@ def Follows : (route : Route) → Cursor p q (host.world path) d n route.spec �
   | .pending _, c, xs => xs = [frame c none]
   | .last _ r event, c, xs =>
     ∃ after, Responds c r event after ∧ xs = [frame c (some (r, snapshot after))] ∧
-      Observed (finish c.call after r)
+      MatchesReply c.toRequest after r
   | .more _ v event tail, c, xs =>
     ∃ after, Responds c (.returned v) event after ∧
       ∃ (next : Child c v after tail.spec) (ys : Trace),
@@ -72,7 +72,7 @@ def walk (cut : ExchangeCut.Checked p q) :
   | .pending _, c => .ok ⟨[frame c none], ⟨rfl⟩⟩
   | .last _ r event, c => do
     let ⟨after, ⟨ran⟩⟩ ← respond c r event
-    let ⟨done⟩ ← checkReplies c.call after [r]
+    let ⟨done⟩ ← checkReplies c.toRequest after [r]
     return ⟨[frame c (some (r, snapshot after))], ⟨after, ran, rfl, done r (by simp)⟩⟩
   | .more _ v event tail, c => do
     let ⟨after, ⟨ran⟩⟩ ← respond c (.returned v) event
@@ -86,7 +86,7 @@ def Correspond (p q : Program) (w : World) (d : Display) (n : Nat) : Option Prot
   | some s => Nonempty (ProtocolBranching.Request p q w d n s) ∧
       Nonempty (ProtocolBranching.Request q p w d n s)
   | none =>
-    let run := runProgram w d (n + 4)
+    let run := Machine.runProgram w d (n+15)
     Observed (run p) ∧ Observed (run q) ∧ ∀ result, run p = result ↔ run q = result
 
 theorem Follows.observe {route : Route} {xs : Trace}
@@ -94,13 +94,15 @@ theorem Follows.observe {route : Route} {xs : Trace}
     Correspond p q (host.world path) d n route.frontier := by
   induction route generalizing xs with
   | pending s =>
-    exact ⟨⟨c.toRequest⟩, ⟨⟨c.site, c.rest, c.atCall, c.operation, c.receiver, c.arguments,
-      c.target, c.source⟩⟩⟩
+    exact ⟨⟨c.toRequest⟩, ⟨c.toRequest.reverse⟩⟩
   | last s r e =>
     obtain ⟨_, ⟨ran, _⟩, _, observed⟩ := ok
     obtain ⟨left, right⟩ := ran.runs
-    exact ⟨left.symm ▸ observed, right.symm ▸ observed, fun _ =>
-      ⟨(right.trans left.symm).trans, (left.trans right.symm).trans⟩⟩
+    have eq := left.trans (observed.2.2.trans right.symm)
+    have done : Observed (Machine.runProgram (host.world path) d (n+15) p) := by
+      rw [left]
+      exact observed.2.1
+    exact ⟨done, eq ▸ done, fun _ => ⟨eq.symm.trans, eq.trans⟩⟩
   | more s v e tail ih =>
     obtain ⟨_, _, next, ys, _, valid⟩ := ok
     exact ih (c := next.toCursor) valid
