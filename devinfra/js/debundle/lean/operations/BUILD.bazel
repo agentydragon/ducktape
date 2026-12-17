@@ -3761,6 +3761,7 @@ lean_proof_test(
         "Operations.MachineBeforeJobs",
         "Operations.MachineDeclaration",
         "Operations.MachinePrefix",
+        "Operations.OrderedPlacement",
         "Operations.StartupTransfer",
     ],
     required_theorems = [
@@ -3769,6 +3770,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
         "EsmSplit.Approaches.Operations.MachineRoute.before?",
+        "EsmSplit.Approaches.Operations.OrderedPlacement.before?",
+        "EsmSplit.Approaches.Operations.OrderedPlacement.before?_isSome_iff",
         "EsmSplit.Approaches.Operations.scheduleBefore?",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
@@ -3782,6 +3785,7 @@ lean_proof_test(
     deps = [
         ":operations_machine_declaration",
         ":operations_machine_prefix",
+        ":operations_ordered_placement",
         ":operations_startup_transfer",
     ],
 )
