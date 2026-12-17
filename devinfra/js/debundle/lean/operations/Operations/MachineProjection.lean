@@ -267,6 +267,12 @@ structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
   descriptor : ∃ d ∈ entries, d.ValueShape e
   read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
 
+private theorem Reads.divide {bits : UInt64} (k : Float)
+    (left : Reads s env a 7 (.num (Float.ofBits bits))) :
+    Reads s env (.binary .div a (.num k)) 11 (.num (Float.ofBits bits / k)) :=
+  Reads.binary (op := .div) (v := .num (Float.ofBits bits / k)) left
+    (Reads.literal (a := .num k) (v := .num k) rfl) (fun _ => rfl)
+
 def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e)
   | .binary .div left (.num k) => do
     let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? entries (.binary .div left (.num k))
@@ -276,11 +282,9 @@ def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrins
         intro w hw s env
         cases shape with
         | divide direct _ _ =>
-          refine Reads.binary (Reads.intrinsic (hw d mem) direct)
-            (Reads.literal (a := .num k) (v := .num k) rfl) ?_
-          intro n
-          rw [num]
-          rfl⟩
+          have left := Reads.intrinsic (s := s) (env := env) (hw d mem) direct
+          rw [num] at left
+          exact Reads.divide (bits := bits) k left⟩
     | _ => none
   | e => do
     let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
