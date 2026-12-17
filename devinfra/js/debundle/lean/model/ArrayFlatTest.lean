@@ -1,7 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Flat
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -32,9 +33,9 @@ private def flatWorldWithArrayIsArrayReadFailure : World :=
       | ref, state => flatWorld.hostRef ref state }
 
 private def eval (expr : Expr) : M flatWorld Val :=
-  evalExpr 1000 ⟨[], .undef, none⟩ expr
+  ModelTest.runValue 1000 ⟨[], .undef, none⟩ expr
 
-private def call : Call flatWorld := callFn 1000
+private def call : Call flatWorld := Machine.call 1000
 
 private def flattenWith {W : World} (call : Call W) (array : Val) (args : List Val := []) : M W Val := do
   let method ← getProp call array (.str "flat")
@@ -44,9 +45,9 @@ private def flatten (array : Val) (args : List Val := []) : M flatWorld Val :=
   flattenWith call array args
 
 private def traversalCases : M flatWorld (List Bool) := do
-  let nested ← construct 1000 (.host "%Array%") [.num 1, .num 2, .num 3]
+  let nested ← Machine.construct 1000 (.host "%Array%") (.host "%Array%") [.num 1, .num 2, .num 3]
   discard (deleteProp nested (.str "1"))
-  let source ← construct 1000 (.host "%Array%") [.num 0, nested, .num 4]
+  let source ← Machine.construct 1000 (.host "%Array%") (.host "%Array%") [.num 0, nested, .num 4]
   let flattened ← flatten source
   let flatLength ← getProp call flattened (.str "length")
   let flatZero ← getProp call flattened (.str "0")
@@ -58,8 +59,8 @@ private def traversalCases : M flatWorld (List Bool) := do
     (← hasProp (.str "2") flattened) == .bool true &&
     (← hasProp (.str "3") flattened) == .bool true
 
-  let child ← construct 1000 (.host "%Array%") [.num 7]
-  let outer ← construct 1000 (.host "%Array%") [child]
+  let child ← Machine.construct 1000 (.host "%Array%") (.host "%Array%") [.num 7]
+  let outer ← Machine.construct 1000 (.host "%Array%") (.host "%Array%") [child]
   let zeroDepth ← flatten outer [.num 0]
   let originalChild ← getProp call outer (.str "0")
   let zeroDepthChild ← getProp call zeroDepth (.str "0")
@@ -85,8 +86,8 @@ private def unmodeledSpeciesSymbol : M flatWorld Val :=
   getProp call (.host "%Symbol%") (.str "species")
 
 private def flatDoesNotReadPublicArrayIsArray : M flatWorldWithArrayIsArrayReadFailure Bool := do
-  let eval := evalExpr 1000 ⟨[], .undef, none⟩
-  let call := callFn 1000
+  let eval := ModelTest.runValue 1000 ⟨[], .undef, none⟩
+  let call := Machine.call 1000
   let array ← eval (.arr [.num 1, .arr [.num 2]])
   let flattened ← flattenWith call array
   return (← getProp call flattened (.str "length")) == .num 2 &&

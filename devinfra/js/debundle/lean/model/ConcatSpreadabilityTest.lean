@@ -1,13 +1,13 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
 
 private def spreadable (value : Val) : M World.probe Bool := do
-  match ← prim (callFn 30) .isConcatSpreadable [value] with
+  match ← prim (Machine.call 30) .isConcatSpreadable [value] with
   | .bool result => pure result
   | _ => unknown "IsConcatSpreadable returned a non-boolean result"
 
@@ -17,7 +17,7 @@ private def getter (body : List Stmt) : M World.probe Val := do
       code := some (.closure (.mk (.fixed "get") .method false [] body) ⟨[], .undef, none⟩ []) }
 
 private def scenario : M World.probe (List Bool) := do
-  let array ← construct 30 (.host "%Array%") [.str "array element"]
+  let array ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "array element"]
   let arrayBrand ← spreadable array
 
   let plain ← alloc { proto := some objectProto, props := [] }
@@ -40,8 +40,8 @@ private def scenario : M World.probe (List Bool) := do
     | .error (.str "concat hook") => true
     | _ => false
 
-  let overriddenArray ← construct 30 (.host "%Array%") [.str "array element"]
-  setProp (callFn 30) overriddenArray (.symbol (.wellKnown .isConcatSpreadable)) (.bool false)
+  let overriddenArray ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "array element"]
+  setProp (Machine.call 30) overriddenArray (.symbol (.wellKnown .isConcatSpreadable)) (.bool false)
   let overriddenBrand ← spreadable overriddenArray
 
   let primitiveBrand ← spreadable (.num 42)

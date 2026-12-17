@@ -1,7 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Push
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -26,8 +27,8 @@ private def pushWorld : World where
 
 private def baseScenarios : M pushWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 500 env
-  let call := callFn 500
+  let eval := ModelTest.runValue 500 env
+  let call := Machine.call 500
 
   let ordinary ← eval (.arr [.num 10])
   let method ← getProp call ordinary (.str "push")
@@ -45,8 +46,8 @@ private def baseScenarios : M pushWorld (List Bool) := do
 
 private def genericReceiver : M pushWorld Val := do
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 300 env
-  let call := callFn 300
+  let eval := ModelTest.runValue 300 env
+  let call := Machine.call 300
   let array ← eval (.arr [])
   let method ← getProp call array (.str "push")
   let receiver ← eval (.obj [.init (.str "length") (.num 0)])
@@ -54,8 +55,8 @@ private def genericReceiver : M pushWorld Val := do
 
 private def frozenLengthReceiver : M pushWorld Val := do
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 300 env
-  let call := callFn 300
+  let eval := ModelTest.runValue 300 env
+  let call := Machine.call 300
   let .obj array ← eval (.arr []) | throwErr .type "Array allocation failed"
   defineOwn array (.str "length") { writable := some false }
   let method ← getProp call (.obj array) (.str "push")
@@ -69,8 +70,8 @@ private def inheritedSetterReceiver : M pushWorld Val := do
   defineOwn arrayProto (.str "0")
     { get := some .undef, set := some (.obj setter), configurable := some true }
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 300 env
-  let call := callFn 300
+  let eval := ModelTest.runValue 300 env
+  let call := Machine.call 300
   let array ← eval (.arr [])
   let method ← getProp call array (.str "push")
   call method array [.num 7]

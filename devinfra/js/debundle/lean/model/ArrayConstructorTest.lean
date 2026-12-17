@@ -1,6 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -56,19 +57,19 @@ private def rangeError (m : M World.probe Val) : M World.probe Bool := do
   | _ => pure false
 
 private def scenario : M World.probe (List Bool) := do
-  let .obj sparse ← construct 30 ctor [.num 3] | throwErr .type "Array constructor failed"
+  let .obj sparse ← Machine.construct 30 ctor ctor [.num 3] | throwErr .type "Array constructor failed"
   let first ← getNonProxyObj sparse
-  setProp (callFn 30) (.obj sparse) (.str "1") .undef
+  setProp (Machine.call 30) (.obj sparse) (.str "1") .undef
   let filled ← getNonProxyObj sparse
   defineOwn sparse (.str "length") { writable := some false }
-  setProp (callFn 30) (.obj sparse) (.str "2") (.str "last")
+  setProp (Machine.call 30) (.obj sparse) (.str "2") (.str "last")
   let frozenLength ← getNonProxyObj sparse
-  let .obj denseOne ← callFn 30 ctor .undef [.undef] | throwErr .type "Array call failed"
+  let .obj denseOne ← Machine.call 30 ctor .undef [.undef] | throwErr .type "Array call failed"
   let one ← getNonProxyObj denseOne
-  let .obj denseTwo ← construct 30 ctor [.num 1, .num 2] |
+  let .obj denseTwo ← Machine.construct 30 ctor ctor [.num 1, .num 2] |
     throwErr .type "dense Array constructor failed"
   let two ← getNonProxyObj denseTwo
-  let .obj maximum ← construct 30 ctor [.num 4294967295] |
+  let .obj maximum ← Machine.construct 30 ctor ctor [.num 4294967295] |
     throwErr .type "maximum Array length failed"
   let max ← getNonProxyObj maximum
   let setter ← alloc
@@ -77,8 +78,8 @@ private def scenario : M World.probe (List Bool) := do
         ⟨[], .undef, none⟩ []) }
   defineOwn arrayProto (.str "0")
     { get := some .undef, set := some (.obj setter), configurable := some true }
-  let .obj inherited ← construct 30 ctor [.num 3] | throwErr .type "setter Array failed"
-  setProp (callFn 30) (.obj inherited) (.str "0") (.num 7)
+  let .obj inherited ← Machine.construct 30 ctor ctor [.num 3] | throwErr .type "setter Array failed"
+  setProp (Machine.call 30) (.obj inherited) (.str "0") (.num 7)
   let afterSetter ← getNonProxyObj inherited
   pure
     [lengthIs first 3, (first.props.lookup (.str "0")).isNone,
@@ -89,13 +90,13 @@ private def scenario : M World.probe (List Bool) := do
       ownData two "0" (.num 1), ownData two "1" (.num 2), lengthIs two 2,
       lengthIs max 4294967295, (max.props.lookup (.str "0")).isNone,
       (afterSetter.props.lookup (.str "0")).isNone, lengthIs afterSetter 3,
-      ← rangeError (construct 30 ctor [.num 2.5]),
-      ← rangeError (callFn 30 ctor .undef [.num (-1)]),
-      ← rangeError (construct 30 ctor [.num 4294967296])]
+      ← rangeError (Machine.construct 30 ctor ctor [.num 2.5]),
+      ← rangeError (Machine.call 30 ctor .undef [.num (-1)]),
+      ← rangeError (Machine.construct 30 ctor ctor [.num 4294967296])]
 
 private def observedPrototypeScenario : M (prototypeWorld "%Array.prototype%") (List Bool) := do
-  let call := callFn 30
-  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let call := Machine.call 30
+  let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
   let prototype := Expr.get (.prim (.globalRef "Array") []) (.str "prototype")
   let proto ← eval prototype
   let .obj a := proto | throwErr .type "Array.prototype is not a modeled object"
@@ -132,8 +133,8 @@ private def replacedArrayWorld : World :=
       | _, _ => none }
 
 private def constructorScenario : M replacedArrayWorld (List Bool) := do
-  let call := callFn 30
-  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let call := Machine.call 30
+  let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
   let array ← eval (.arr [])
   let saved ← getProp call array (.str "constructor")
   let result ← eval (.callMethod (.arr []) (.str "constructor") [.num 2])
@@ -162,21 +163,21 @@ results, and fall back to their receiver for primitive results. `Array` is a
 known host object here, so returning it must preserve that identity. -/
 private def baseConstructorScenario : M constructorSemanticsWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
-  let call := callFn 30
+  let call := Machine.call 30
   let primitiveCtor ← makeFunc env
     (.mk (.fixed "PrimitiveCtor") .normal false [] [.ret (.num 7)])
   let .obj primitiveProto ← getProp call primitiveCtor (.str "prototype") |
     throwErr .type "primitive constructor prototype was not an object"
-  let .obj primitiveResult ← constructTarget 30 primitiveCtor primitiveCtor [] |
+  let .obj primitiveResult ← Machine.construct 30 primitiveCtor primitiveCtor [] |
     throwErr .type "primitive-returning constructor failed"
   let primitiveObject ← getNonProxyObj primitiveResult
   let replacement ← alloc { proto := some objectProto, props := [] }
   let objectCtor ← makeFunc env
     (.mk (.fixed "ObjectCtor") .normal false ["replacement"] [.ret (.var "replacement")])
-  let objectResult ← constructTarget 30 objectCtor objectCtor [.obj replacement]
+  let objectResult ← Machine.construct 30 objectCtor objectCtor [.obj replacement]
   let hostCtor ← makeFunc env
     (.mk (.fixed "HostCtor") .normal false [] [.ret (.host IntrinsicName.array)])
-  let hostResult ← constructTarget 30 hostCtor hostCtor []
+  let hostResult ← Machine.construct 30 hostCtor hostCtor []
   pure
     [primitiveObject.proto == some primitiveProto, objectResult == .obj replacement,
       hostResult == .host IntrinsicName.array]
@@ -186,9 +187,9 @@ return rule as an ordinary closure. -/
 private def opaqueBaseConstructorScenario (completion : WVal) :
     M (opaqueCompletionWorld completion) (List Bool) := do
   let ctor ← makeOpaque 71 0 [] (.fixed "OpaqueCtor") 0 true
-  let .obj proto ← getProp (callFn 30) ctor (.str "prototype") |
+  let .obj proto ← getProp (Machine.call 30) ctor (.str "prototype") |
     throwErr .type "opaque constructor prototype was not an object"
-  let result ← constructTarget 30 ctor ctor []
+  let result ← Machine.construct 30 ctor ctor []
   let expected ←
     match completion with
     | .prim _ =>
@@ -205,8 +206,8 @@ private def withOpaqueArrayPrototype (isOpaque : Bool) : M World.probe Val := do
   let ctor ←
     if isOpaque then makeOpaque 72 0 [] (.fixed "OpaqueProto") 0 true
     else makeFunc env (.mk (.fixed "ClosureProto") .normal false [] [])
-  setProp (callFn 30) ctor (.str "prototype") (.host IntrinsicName.array)
-  constructTarget 30 ctor ctor []
+  setProp (Machine.call 30) ctor (.str "prototype") (.host IntrinsicName.array)
+  Machine.construct 30 ctor ctor []
 
 private def checkOpaqueArrayPrototypes : IO Unit := do
   for isOpaque in [false, true] do
@@ -229,19 +230,19 @@ private def checkUnclassifiedOpaqueReturn : IO Unit := do
 private def checkPrototypeRefusals : IO Unit := do
   let ref := HostRef.property "%Array%" "prototype"
   let wrongWorld := prototypeWorld "another.prototype"
-  match getProp (callFn 30) ctor (.str "prototype") (initialState World.probe 1 []) with
+  match getProp (Machine.call 30) ctor (.str "prototype") (initialState World.probe 1 []) with
   | .unknown (.unansweredHostRef actual) _ =>
     unless actual = ref do throw (IO.userError s!"unexpected missing host reference {repr actual}")
   | _ => throw (IO.userError "a missing Array.prototype observation was accepted")
-  match getProp (callFn 30) ctor (.str "prototype") (initialState wrongWorld 1 []) with
+  match getProp (Machine.call 30) ctor (.str "prototype") (initialState wrongWorld 1 []) with
   | .unknown (.model "ambient Array.prototype has an unsupported identity") _ => pure ()
   | _ => throw (IO.userError "a different Array.prototype identity was accepted")
 
 private def objectPrototypeExpr : Expr := .get (.prim (.globalRef "Object") []) (.str "prototype")
 
 private def observedObjectPrototypeScenario : M (objectPrototypeWorld (some "%Object.prototype%")) (List Bool) := do
-  let eval := evalExpr 30 ⟨[], .undef, none⟩
-  let call := callFn 30
+  let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
+  let call := Machine.call 30
   let direct ← eval objectPrototypeExpr
   let windowObject := Expr.get (.prim (.globalRef "window") []) (.str "Object")
   let observedAlias ← eval (.get windowObject (.str "prototype"))
@@ -257,13 +258,13 @@ private def checkObjectPrototypeRefusals : IO Unit := do
   let wrong := UnknownReason.model "ambient Object.prototype has an unsupported identity"
   for (identity, expected) in [(none, missing), (some "another.prototype", wrong)] do
     let w := objectPrototypeWorld identity
-    match evalExpr 30 ⟨[], .undef, none⟩ objectPrototypeExpr (initialState w 1 []) with
+    match ModelTest.runValue 30 ⟨[], .undef, none⟩ objectPrototypeExpr (initialState w 1 []) with
     | .unknown actual _ =>
       unless actual == expected do throw (IO.userError s!"wrong Object.prototype refusal: {actual.message}")
     | _ => throw (IO.userError "an unverified Object.prototype observation was accepted")
 
 private def arrayBrandScenario : M proxyWorld (List Bool) := do
-  let brand := fun args => evalExpr 30 ⟨[], .undef, none⟩ (arrayBrandCall args)
+  let brand := fun args => ModelTest.runValue 30 ⟨[], .undef, none⟩ (arrayBrandCall args)
   let array := Expr.arr [.num 1]
   let arrayLike := Expr.obj [.init (.str "length") (.num 1)]
   let inheritsArray := Expr.prim .create [array]
@@ -278,7 +279,7 @@ private def arrayBrandScenario : M proxyWorld (List Bool) := do
 private def checkUnresolvedArrayBrand : IO Unit := do
   let world := prototypeWorld "%Array.prototype%"
   let call := arrayBrandCall [.host "unclassified proxy"]
-  match evalExpr 30 ⟨[], .undef, none⟩ call (initialState world 1 []) with
+  match ModelTest.runValue 30 ⟨[], .undef, none⟩ call (initialState world 1 []) with
   | .unknown (.world "host function %Array.isArray% is called") _ => pure ()
   | _ => throw (IO.userError "an opaque Array.isArray argument must be answered by its world")
 
@@ -298,7 +299,7 @@ def main : IO Unit := do
   checkUnresolvedArrayBrand
   let world := prototypeWorld "%Array.prototype%"
   let same := Expr.binary .strictEq (.get (.arr []) (.str "constructor")) (.prim (.globalRef "Array") [])
-  match evalExpr 30 ⟨[], .undef, none⟩ same (initialState world 1 []) with
+  match ModelTest.runValue 30 ⟨[], .undef, none⟩ same (initialState world 1 []) with
   | .ok (.bool true) _ => pure ()
   | _ => throw (IO.userError "the global and inherited Array did not compare as the same constructor")
   printScenario scenario
