@@ -71,6 +71,21 @@ for (const [name, method, argument, replacement, expected] of [
   );
 }
 
+// A lookup one step later gets a different function. Matching length
+// alone would miss that the replacement returns an ordinary object.
+for (const invoke of ["", "new "]) {
+  checkObservation(
+    "Array",
+    `function replacement() { return { length: 1 }; }
+     const during = ${invoke}Array((Array = replacement, 1));
+     const fresh = ${invoke}Array(1);
+     const original = ${invoke}saved(1);
+     Array = saved;`,
+    `during.length === 1 && fresh.length === 1 && saved.isArray(during) &&
+     !saved.isArray(fresh) && saved.isArray(original)`
+  );
+}
+
 for (const name of ["Uint8Array", "Uint16Array", "Int32Array", "Uint32Array"]) {
   checkObservation(
     name,

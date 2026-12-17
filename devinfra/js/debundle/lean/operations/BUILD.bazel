@@ -3242,6 +3242,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.stableBinding",
         "EsmSplit.Approaches.Operations.MachineProjection.directBinary?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
         "EsmSplit.Approaches.Operations.MachineProjection.project",
@@ -3287,11 +3288,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_callee",
+    testonly = False,
+    srcs = ["Operations/MachineCallee.lean"],
+    module_system = True,
+    deps = [":operations_machine_projection"],
+)
+
+lean_proof_test(
+    name = "operations_machine_callee_axioms_test",
+    modules = ["Operations.MachineCallee"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.beforeArguments",
+        "EsmSplit.Approaches.Operations.MachineProjection.Reads.writableGlobal",
+        "EsmSplit.Approaches.Operations.MachineProjection.writableBeforeArguments",
+    ],
+    deps = [":operations_machine_callee"],
+)
+
+lean_library(
     name = "operations_machine_construction",
     testonly = False,
     srcs = ["Operations/MachineConstruction.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_callee",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
@@ -6300,6 +6321,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_callee",
         ":operations_machine_checkpoint",
         ":operations_machine_exchange",
         ":operations_machine_sites",
