@@ -302,7 +302,7 @@ Loki runs in SimpleScalable mode — there is **no `deploy/loki`**. Query the re
 kubectl -n loki port-forward svc/loki-read 3100:3100 &
 END=$(date +%s); START=$((END-10800))   # last 3h
 curl -sG http://localhost:3100/loki/api/v1/query_range \
-  --data-urlencode 'query={namespace="agents-infra", pod=~"forgejo-token-rotation.+"}' \
+  --data-urlencode 'query={namespace="agents-infra", pod=~"authentik-jwt-rotation.+"}' \
   --data-urlencode "start=${START}000000000" --data-urlencode "end=${END}000000000" \
   --data-urlencode 'limit=300' --data-urlencode 'direction=forward'
 ```

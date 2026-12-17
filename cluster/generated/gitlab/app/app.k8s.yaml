@@ -460,10 +460,6 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
-      name: forgejo-token-rotation
-      namespace: flux-system
-    - apiVersion: image.toolkit.fluxcd.io/v1
-      kind: ImageRepository
       name: github-graphql-rate-exporter
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1

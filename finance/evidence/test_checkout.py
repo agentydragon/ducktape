@@ -24,7 +24,7 @@ def _clear_evidence_env(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
 
 def test_missing_credentials_explain_where_to_get_them(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _clear_evidence_env(monkeypatch, tmp_path)
-    with pytest.raises(RuntimeError, match="claude-forgejo-credentials"):
+    with pytest.raises(RuntimeError, match="AUGUR_EVIDENCE_GIT_USERNAME"):
         ensure_checkout()
 
 
