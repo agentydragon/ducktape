@@ -962,7 +962,7 @@ message ChatSampling {
   option (buf.validate.message).cel = {
     id: "chat_sampling.parameter"
     message: "at least one sampling parameter is required"
-    expression: "has(this.top_p) || has(this.top_k)"
+    expression: "has(this.top_p) || has(this.top_k) || has(this.max_tokens)"
   };
 
   double top_p = 1 [(buf.validate.field).double = {
@@ -970,4 +970,6 @@ message ChatSampling {
     lte: 1
   }];
   int32 top_k = 2 [(buf.validate.field).int32.gt = 0];
+  // Caps each sampling response, reasoning included. Compaction requests use chat_compaction.max_tokens instead.
+  int32 max_tokens = 3 [(buf.validate.field).int32.gt = 0];
 }
