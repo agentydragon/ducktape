@@ -44,6 +44,12 @@ private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name �
     [linkedUnit 4 sameStmt [("dependency", ⟨0, 1⟩)]] ==
   some (.scopeBinding 0 4 "dependency")
 
+-- After an agreeing row, a changed receiver precedes both a changed home
+-- object and a missing capture; an extra tail row must not mask that mismatch.
+#guard firstLinkedScheduleDifference [linkedUnit 4, linkedUnit 5, linkedUnit 6]
+    [linkedUnit 4, linkedUnit 5 sameStmt [("dependency", ⟨1, 0⟩)] (.obj ⟨0, 0⟩) (some ⟨0, 1⟩)] ==
+  some (.receiver 1 5)
+
 #guard (StructuralRefusal.reason (.linkedSchedule (.scopeBinding 2 7 "captured") "diagnostic")) ==
   "diagnostic"
 
