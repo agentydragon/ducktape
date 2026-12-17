@@ -692,13 +692,9 @@ export ExchangeScript (exchanges scriptFor)
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
 each eligible successful linked prefix. Fuel exhaustion needs no readiness check. -/
-private def Uniform (ready : State World.probe) (u : LinkedUnit)
-    (eligible : List LinkedUnit → Prop := fun _ => True) : Prop :=
-  ∀ w n,
-    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
-      unitStep n u s = .fuel) ∨
-    (∀ display pre (s : State w), runUnits n pre (linkState w display ready) = .ok () s →
-      eligible pre → ∃ f t, unitStep n u s = .ok f t)
+private abbrev Uniform (ready : State World.probe) (u : LinkedUnit)
+    (eligible : List LinkedUnit → Prop := fun _ => True) :=
+  UniformUnit (fun w display => linkState w display ready) u eligible
 
 private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
     (heap : r + 1 < ready.heap.size) (cells : r + 1 < ready.cells.size) {s : State w}
@@ -1379,7 +1375,7 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
     checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b <|>
-    StringAppendSwap.check? ready pre (checkLocalSwap ready pre) a b <|>
+    StringAppendSwap.check? ready pre (uniform? ready) a b <|>
     CaughtAllocation.check? ready pre a b <|>
     varUndefinedCallSwap? ready pre a b <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>

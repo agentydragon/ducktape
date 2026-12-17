@@ -47,19 +47,20 @@ theorem Prefix.congr {isLocal c v pre last} (tracked : Prefix isLocal c v pre la
       Has s c old → step u s = .ok f t → Has t c old)
     (init : ∀ {id k x a} {env : Env} {s t f old}, env.vars.lookup x = some c →
       Has s c old → step (id, .decl k x (.str a), env) s = .ok f t → Has t c (some (.str a)))
-    {left right : List LinkedUnit} (suffix : ∀ s, Has s c last → run left s = run right s)
-    {s} (known : Has s c v) : run (pre ++ left) s = run (pre ++ right) s := by
+    {P : State w → Prop} (advance : ∀ u s t f, P s → step u s = .ok f t → P t)
+    {left right : List LinkedUnit} (suffix : ∀ s, P s → Has s c last → run left s = run right s)
+    {s} (start : P s) (known : Has s c v) : run (pre ++ left) s = run (pre ++ right) s := by
   induction tracked generalizing s with
-  | nil => exact suffix s known
+  | nil => exact suffix s start known
   | keep ok away rest ih =>
     simp only [List.cons_append, cons, M.bind_apply]
     cases ran : step _ s with
-    | ok f t => exact ih suffix (keep ok away known ran)
+    | ok f t => exact ih suffix (advance _ _ _ _ start ran) (keep ok away known ran)
     | _ => rfl
   | init linked rest ih =>
     simp only [List.cons_append, cons, M.bind_apply]
     cases ran : step _ s with
-    | ok f t => exact ih suffix (init linked known ran)
+    | ok f t => exact ih suffix (advance _ _ _ _ start ran) (init linked known ran)
     | _ => rfl
 
 end CoreJS.StringAppendSwap
