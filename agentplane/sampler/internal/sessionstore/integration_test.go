@@ -1399,6 +1399,55 @@ func TestHostSetupUsesOnlyTheOwnedSession(t *testing.T) {
 	}
 }
 
+func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-sandbox-uid", "fixture-original", "fixture-retained", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AppendInput(ctx, owner, "first input"); err != nil {
+		t.Fatal(err)
+	}
+	original, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := IntentPayload{Kind: PendingIntentCompaction}
+	policy := providerAttemptTestPolicy()
+	intentID, _, err := store.BeginCompaction(ctx, owner, request, original.Context(), nil, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishCompaction(ctx, owner, intentID, map[string]any{}, original.Context(), original.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	compacted, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intentID, _, err = store.BeginCompaction(ctx, owner, request, compacted.Context(), nil, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This control value is valid PostgreSQL JSON but cannot be decoded as a native context.
+	if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET active_control='[]'::json WHERE id=$1`, owner.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RebindExecutorIncarnationWithSession(ctx, owner, "fixture-sandbox-uid", "fixture-original", "fixture-replacement", "fixture-opened", nil); err != nil {
+		t.Fatal(err)
+	}
+	var callID, notice, activeID, pendingID string
+	err = store.DB().QueryRowContext(ctx, `SELECT n.call_id, n.text, c.active_context_id, c.pending_intent_id
+		FROM sampler_conversation c JOIN sampler_notification n ON n.conversation_id=c.id WHERE c.id=$1`,
+		owner.ConversationID).Scan(&callID, &notice, &activeID, &pendingID)
+	if err != nil || callID != "" || !strings.Contains(notice, "fixture-replacement") || activeID != compacted.activeContextID || pendingID != intentID {
+		t.Fatalf("rebind queue: call=%q notice=%q active context=%q pending=%q err=%v", callID, notice, activeID, pendingID, err)
+	}
+	if id, found, err := store.ExecutorSession(ctx, owner); err != nil || !found || id != "fixture-opened" {
+		t.Fatalf("replacement executor session=%q found=%v err=%v", id, found, err)
+	}
+}
+
 func TestStoreCodeHostLossAbandonsLiveProcessHandleWithRetainedEvidence(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
