@@ -63,7 +63,7 @@ async def test_storage_keeps_all_probes_after_controller_recovery(
         monkeypatch.setattr(Cluster, "kubectl", observe_wait)
         scenario = tasks.create_task(
             storage.fresh_workspace_storage_survives_replacement(
-                cluster, Executor(template=POD_TEMPLATE, cwd="/state/work"), vm_storage=None
+                cluster, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work"), vm_storage=None
             )
         )
         async with asyncio.timeout(10):
