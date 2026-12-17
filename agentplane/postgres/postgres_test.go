@@ -58,6 +58,7 @@ func TestNamedTransaction(t *testing.T) {
 	ctx := postgres.WithSlowTransactionAttributes(parentContext, func() []slog.Attr {
 		return []slog.Attr{
 			slog.Int64("conversation_lock_ms", 8),
+			slog.String("detail", "private detail"),
 			slog.Int64("context_content_queries", 3),
 			slog.Int64("context_content_rows", 5),
 			slog.Int64("context_content_payload_bytes", 2048),
@@ -112,6 +113,11 @@ func TestNamedTransaction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := postgres.NamedTransaction(parentContext, db, sql.TxOptions{}, "fixture.untraced", func(*sql.Tx) error {
+		return quickFailure
+	}); !errors.Is(err, quickFailure) {
+		t.Fatal(err)
+	}
 	parent.End()
 
 	var slowSpan, failedSpan tracetest.SpanStub
@@ -121,6 +127,8 @@ func TestNamedTransaction(t *testing.T) {
 			slowSpan = span
 		case "postgres.transaction fixture.quick_failure":
 			failedSpan = span
+		case "postgres.transaction fixture.untraced":
+			t.Fatal("transaction without supplemental attributes unexpectedly produced a span")
 		case "postgres.transaction fixture.fast_success":
 			t.Fatal("fast successful transaction unexpectedly produced a span")
 		}
@@ -151,11 +159,11 @@ func TestNamedTransaction(t *testing.T) {
 		spanAttributes[attr.Key] = attr.Value
 	}
 	for key, want := range map[attribute.Key]int64{
-		"db.postgresql.backend_pid":                            int64(pid),
-		"db.transaction.sampler.conversation_lock_ms":          8,
-		"db.transaction.sampler.context_content_queries":       3,
-		"db.transaction.sampler.context_content_rows":          5,
-		"db.transaction.sampler.context_content_payload_bytes": 2048,
+		"db.postgresql.backend_pid":                    int64(pid),
+		"db.transaction.conversation_lock_ms":          8,
+		"db.transaction.context_content_queries":       3,
+		"db.transaction.context_content_rows":          5,
+		"db.transaction.context_content_payload_bytes": 2048,
 	} {
 		if got := spanAttributes[key].AsInt64(); got != want {
 			t.Errorf("slow span attribute %q = %d, want %d", key, got, want)
