@@ -31,9 +31,6 @@ type Native interface {
 	SupportsCompaction(*samplerconfig.Model) bool
 	// EffortChangeable reports whether a Session on the route may change its reasoning effort.
 	EffortChangeable(*samplerconfig.Model) bool
-	// PortableHistory reports whether the native context holds only ordinary messages and JSON tool
-	// calls, so another route can continue it without matching the recorded request contract.
-	PortableHistory() bool
 	Dispatch(config *samplerconfig.Model, compaction bool) Dispatch
 	prepare(content.ReadWriter, Snapshot, Preparation) (Recipe, error)
 }
@@ -248,10 +245,6 @@ func (chatNative) EffortChangeable(*samplerconfig.Model) bool      { return true
 func (anthropicNative) EffortChangeable(config *samplerconfig.Model) bool {
 	return config.GetAnthropicMessages().GetPerMessageEffort()
 }
-
-func (responsesNative) PortableHistory() bool { return false }
-func (anthropicNative) PortableHistory() bool { return false }
-func (chatNative) PortableHistory() bool      { return true }
 
 // Compatible reports whether a session on current can continue on target. Cross-model switches also require a
 // settled session at admission.

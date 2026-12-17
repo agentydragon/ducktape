@@ -242,16 +242,8 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if targetAPI != conversation.API {
 		return errModelIncompatible
 	}
-	native, err := providerrequest.For(targetAPI)
-	if err != nil {
-		return errModelIncompatible
-	}
 	if currentConfigured && providerrequest.Compatible(current, target, false) {
 		return nil
-	}
-	// A removed route with portable history can be replaced without reconstructing its wire contract.
-	if !currentConfigured && native.PortableHistory() {
-		return checkModelChangeSettled(state)
 	}
 	refusal := errModelIncompatible
 	if !currentConfigured {
@@ -264,7 +256,9 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 		connection.GetAuth().GetType() == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.GetProviderModel()) &&
 		(!currentConfigured || isChatGPTResponsesRoute(current.GetProviderModel()))
 	members := s.Settings.ContextCompatibleRoutes(targetID)
-	grouped := currentConfigured && slices.Contains(members, currentID)
+	// A removed route has no catalog ID, so only its recorded requests (checked below) can tie it
+	// to the target's group.
+	grouped := len(members) > 0 && (!currentConfigured || slices.Contains(members, currentID))
 	if (!grouped && !subscription) || (currentConfigured && !providerrequest.Compatible(current, target, true)) {
 		return refusal
 	}
@@ -275,9 +269,6 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	// queued after this change sees the projected replacement model at admission.
 	if state.HasQueuedCommands {
 		return errModelChangeUnsettled
-	}
-	if native.PortableHistory() {
-		return nil
 	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
 	// establish which upstream account and wire produced the retained items.
