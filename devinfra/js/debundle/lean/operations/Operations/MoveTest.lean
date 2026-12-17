@@ -712,13 +712,13 @@ private def testMovedPrefix : IO Unit := do
 
 /-- The entry re-exports a library binding under a different name. A call
 back into the moved function updates it even when dispatch then throws. -/
-private def testExportReads (throws : Bool) : IO Unit := do
+private def testExportReads (abrupt : Bool) : IO Unit := do
   let add (input : GraphInput) (name text : String) : Except String GraphInput := do
     let parsed ← NativeJs.resolveSource text
     input.push (← GraphModule.fromAST name parsed.program)
   let entry := "entry.mjs"
   let library := "library.mjs"
-  let body := if throws then "fn(); throw null;" else "return fn();"
+  let body := if abrupt then "fn(); throw null;" else "return fn();"
   let input ← IO.ofExcept (add {} entry
     ("import { live, twin, bump } from './library.mjs'; export { live as seen, twin }; " ++
      "function invoke(fn) { " ++ body ++ " } export const result = invoke(bump);"))
@@ -775,7 +775,7 @@ private def testExportReads (throws : Bool) : IO Unit := do
           for (p, addr) in [(graph.installed, live), (output, live), (wrong, twin)] do
             let some names := exports World.probe p | throw (IO.userError "missing entry exports")
             unless live != twin && names.lookup "seen" == some addr do throw (IO.userError "wrong alias")
-            let final ← match throws, Machine.runProgram World.probe [] 64 p with
+            let final ← match abrupt, Machine.runProgram World.probe [] 64 p with
               | false, .ok () s | true, .throw .null s => pure s
               | _, _ => throw (IO.userError "wrong initializer outcome")
             let .ok (.num 1) _ := readCell live final | throw (IO.userError "missing machine write")
