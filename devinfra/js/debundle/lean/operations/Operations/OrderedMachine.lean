@@ -55,7 +55,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, ready, units, ev, exports⟩ :=
     stagedEvidence initialized runLog inOrder decoded l r ev
-  exact ⟨installed, ready, units, ev.run l r (n+8) (.inl (by omega)), exports⟩
+  exact ⟨installed, ready, units, ev.run l r (n+8) (by omega), exports⟩
 
 /-- A normal machine result, a live read at the requested export and
 settlement of the promise identified before draining. A stopped machine

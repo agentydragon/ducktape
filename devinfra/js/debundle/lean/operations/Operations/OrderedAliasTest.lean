@@ -69,6 +69,11 @@ private def tinyBounds : IO Unit := do
     | throw (IO.userError "lost the offset proof")
   if OrderedMachine.sameStart (unitsOf l.linked) (unitsOf r.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
+  -- Both schedules are nonempty. Zero transfers even though the next tick differs.
+  have _atZero := ev.run l r 0 (by omega)
+  for program in [p, q] do
+    let .fuel := Machine.runProgram World.probe [] 0 program
+      | throw (IO.userError "a nonempty schedule ran without fuel")
   let .unknown .. := Machine.runProgram World.probe [] 1 p
     | throw (IO.userError "expected the top-level pause to stop")
   let .fuel := Machine.runProgram World.probe [] 1 q
@@ -150,7 +155,7 @@ public def main (args : List String) : IO Unit := do
   let some ⟨ev⟩ := saved.machine
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
   if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
-    have exactRuns := fun n => ev.run left right n (.inr h)
+    have exactRuns := fun n => ev.run left right n (fun _ => h)
     have _afterDrain := exactRuns 256
     for fuel in [:8] do
       have _small := exactRuns fuel
