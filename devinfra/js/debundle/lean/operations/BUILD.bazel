@@ -8484,6 +8484,8 @@ lean_proof_test(
     name = "machine_private_axioms_test",
     modules = ["Operations.MachinePrivate"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.before",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
