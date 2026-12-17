@@ -93,7 +93,14 @@ func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
 	}
 }
 
+// ContextCompatibleRoutes is route's group in context_compatibility_route_groups, else in the deprecated
+// context_compatibility_groups; nil when route is ungrouped.
 func (s Settings) ContextCompatibleRoutes(route string) []string {
+	for _, group := range s.GetContextCompatibilityRouteGroups() {
+		if slices.Contains(group.GetRoutes(), route) {
+			return group.GetRoutes()
+		}
+	}
 	for _, routes := range s.GetContextCompatibilityGroups() {
 		names := routeNames(routes.GetValues())
 		if slices.Contains(names, route) {

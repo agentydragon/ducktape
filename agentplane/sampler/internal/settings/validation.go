@@ -117,6 +117,8 @@ func validateBaseURL(baseURL string) error {
 	return nil
 }
 
+// validateContextCompatibilityGroups checks the deprecated context_compatibility_groups; config.proto checks
+// context_compatibility_route_groups. CLEANUP(added 2026-12-17): delete with context_compatibility_groups.
 func (s Settings) validateContextCompatibilityGroups() error {
 	const field = "context_compatibility_groups"
 	membership := make(map[string]string)

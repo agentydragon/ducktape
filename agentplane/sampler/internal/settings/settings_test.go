@@ -691,14 +691,72 @@ func TestExportPagingDefaultsAndDeleteBatchFallback(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the legacy form once context_compatibility_groups is reserved.
 func TestContextCompatibleRoutes(t *testing.T) {
-	s := fixtureSettings()
-	s.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("left", "right"), "b": routes("other")}
-	if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
-		t.Fatalf("routes %v", got)
+	for form, set := range map[string]func(*samplerconfig.Settings){
+		"legacy": func(c *samplerconfig.Settings) {
+			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"a": routes("left", "right"), "b": routes("other")}
+		},
+		"route groups": func(c *samplerconfig.Settings) {
+			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{
+				"a": {Routes: []string{"left", "right"}}, "b": {Routes: []string{"other"}},
+			}
+		},
+	} {
+		s := fixtureSettings()
+		set(s.Settings)
+		if got := s.ContextCompatibleRoutes("right"); !slices.Equal(got, []string{"left", "right"}) {
+			t.Errorf("%s: routes %v", form, got)
+		}
+		if got := s.ContextCompatibleRoutes("absent"); got != nil {
+			t.Errorf("%s: ungrouped route has group %v", form, got)
+		}
 	}
-	if got := s.ContextCompatibleRoutes("absent"); got != nil {
-		t.Fatalf("ungrouped route has group %v", got)
+}
+
+func TestContextCompatibilityRouteGroupRules(t *testing.T) {
+	groups := func(members map[string][]string) func(*samplerconfig.Settings) {
+		return func(c *samplerconfig.Settings) {
+			other, standard, enumLite := responsesModel(), responsesModel(), responsesModel()
+			standard.Responses.Dialect = proto.String("standard")
+			enumLite.Responses.Dialect, enumLite.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
+			c.Models["other"], c.Models["standard"], c.Models["enum-lite"], c.Models["chat"] = other, standard, enumLite, chatModel()
+			c.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{}
+			for name, routes := range members {
+				c.ContextCompatibilityRouteGroups[name] = &samplerconfig.RouteGroup{Routes: routes}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*samplerconfig.Settings)
+		rule   string
+	}{
+		{"one API shape", groups(map[string][]string{"a": {"test-model", "other"}, "b": {"chat"}}), ""},
+		{"one dialect in both forms", groups(map[string][]string{"a": {"test-model", "enum-lite"}}), ""},
+		{"beside the legacy form", func(c *samplerconfig.Settings) {
+			groups(map[string][]string{"a": {"test-model"}})(c)
+			c.ContextCompatibilityGroups = map[string]*structpb.ListValue{"b": routes("other")}
+		}, "settings.context_groups_form"},
+		{"unknown route", groups(map[string][]string{"a": {"unknown"}}), "settings.context_group_routes"},
+		{"route in two groups", groups(map[string][]string{"a": {"test-model"}, "b": {"test-model"}}), "settings.context_group_membership"},
+		{"group mixes APIs", groups(map[string][]string{"a": {"test-model", "chat"}}), "settings.context_group_shape"},
+		{"group mixes Responses dialects", groups(map[string][]string{"a": {"enum-lite", "standard"}}), "settings.context_group_shape"},
+		{"group repeats a route", groups(map[string][]string{"a": {"test-model", "test-model"}}), "repeated.unique"},
+		{"empty group", groups(map[string][]string{"a": {}}), "repeated.min_items"},
+		{"group name untrimmed", groups(map[string][]string{" a": {"test-model"}}), "string.pattern"},
+		{"group name empty", groups(map[string][]string{"": {"test-model"}}), "string.pattern"},
+	} {
+		_, err := newSettings(tc.mutate)
+		if tc.rule == "" {
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+			continue
+		}
+		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
+			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
+		}
 	}
 }
 
