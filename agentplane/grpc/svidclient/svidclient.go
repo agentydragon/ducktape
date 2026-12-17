@@ -1,5 +1,5 @@
-// Package bearer dials Agentplane services with the caller's service SVID (agentplane/docs/grpc_services.md).
-package bearer
+// Package svidclient dials Agentplane services with the caller's service SVID (agentplane/docs/grpc_services.md).
+package svidclient
 
 import (
 	"context"

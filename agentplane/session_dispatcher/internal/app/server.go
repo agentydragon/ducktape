@@ -12,8 +12,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	ingress "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -99,7 +99,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	defer stopIdentities()
 	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
 	runnerTimeout := timing.runnerRequestTimeout
-	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
+	environmentConnection, err := svidclient.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
 	}
@@ -204,7 +204,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		if err := tls.ValidateCaller(peertls.SessionsURI); err != nil {
 			return err
 		}
-		conn, err := bearer.Dial(cfg.GetTarget(), runnerTimeout, tls)
+		conn, err := svidclient.Dial(cfg.GetTarget(), runnerTimeout, tls)
 		if err != nil {
 			return err
 		}

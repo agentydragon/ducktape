@@ -11,8 +11,8 @@ go_library(
     deps = [
         "//agentplane/environments/access",
         "//agentplane/environments/v1:environment_service_go_proto",
-        "//agentplane/grpc/bearer",
         "//agentplane/grpc/graceful",
+        "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/identity/auth/listener",

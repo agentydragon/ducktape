@@ -12,7 +12,7 @@ import (
 	"time"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
@@ -63,7 +63,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		if selectErr != nil {
 			return nil, nil, selectErr
 		}
-		connection, err = bearer.Dial(target, settings.RPCTimeout(), tls)
+		connection, err = svidclient.Dial(target, settings.RPCTimeout(), tls)
 		if err != nil {
 			return nil, nil, err
 		}

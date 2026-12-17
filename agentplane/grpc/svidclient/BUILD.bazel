@@ -3,9 +3,9 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 package(default_visibility = ["//agentplane:__subpackages__"])
 
 go_library(
-    name = "bearer",
-    srcs = ["bearer.go"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/grpc/bearer",
+    name = "svidclient",
+    srcs = ["svidclient.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/grpc/svidclient",
     deps = [
         "//agentplane/grpc/rpcdeadline",
         "//agentplane/net/peertls",
@@ -18,9 +18,9 @@ go_library(
 )
 
 go_test(
-    name = "bearer_test",
-    srcs = ["bearer_test.go"],
-    embed = [":bearer"],
+    name = "svidclient_test",
+    srcs = ["svidclient_test.go"],
+    embed = [":svidclient"],
     deps = [
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",

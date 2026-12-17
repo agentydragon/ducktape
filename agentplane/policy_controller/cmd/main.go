@@ -31,8 +31,8 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -110,7 +110,7 @@ func run(c config) error {
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
 	if peer := c.environmentService(); peer != nil {
-		connection, err := bearer.Dial(peer.GetTarget(), environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
+		connection, err := svidclient.Dial(peer.GetTarget(), environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}

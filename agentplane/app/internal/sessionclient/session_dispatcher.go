@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
@@ -34,7 +34,7 @@ func NewSessionDispatcherClient(config SessionDispatcherConfig) (*SessionDispatc
 }
 
 func (c *SessionDispatcherClient) dial() (*grpc.ClientConn, error) {
-	return bearer.Dial(c.config.Target, c.config.Timeout, c.config.TLS)
+	return svidclient.Dial(c.config.Target, c.config.Timeout, c.config.TLS)
 }
 
 // CreateSession calls the durable, idempotent Session RPC exactly once.

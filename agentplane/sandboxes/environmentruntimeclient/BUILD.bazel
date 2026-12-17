@@ -10,7 +10,7 @@ go_library(
     visibility = ["//agentplane:__subpackages__"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
-        "//agentplane/grpc/bearer",
+        "//agentplane/grpc/svidclient",
         "//agentplane/net/peertls",
         "@org_golang_google_grpc//metadata",
     ],
