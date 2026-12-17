@@ -6101,6 +6101,7 @@ lean_library(
         ":operations_machine_direct_call",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_key_lookup",
     ],
 )
 

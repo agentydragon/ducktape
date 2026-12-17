@@ -1143,11 +1143,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_key_lookup",
+    srcs = ["EsmSplit/CoreJS/KeyLookup.lean"],
+    module_system = True,
+)
+
+lean_library(
     name = "corejs_split",
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
     deps = [
         ":corejs_eval_fuel",
+        ":corejs_key_lookup",
         ":corejs_schedule",
         ":corejs_scope",
         ":corejs_split_program",
@@ -5720,6 +5727,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Schedule",
         "EsmSplit.CoreJS.Scope",
         "EsmSplit.CoreJS.SetConstructorFrame",
+        "EsmSplit.CoreJS.KeyLookup",
         "EsmSplit.CoreJS.Split",
         "EsmSplit.CoreJS.StateMatch",
         "EsmSplit.CoreJS.StatementFrame",
@@ -5983,6 +5991,7 @@ lean_proof_test(
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_kept_pivot",
+        ":corejs_key_lookup",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_linked_pivot",
