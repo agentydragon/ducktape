@@ -167,6 +167,8 @@ flowchart LR
   A2[A2 CLI controls and holdouts] --> F3
   F1[F1 Framed declaration theorem] --> F3
   F2[F2 Recursive expression transfer] --> F3
+  F2 --> F5[F5 Preserve all outcomes]
+  F5 --> F3
   F3 --> F4[F4 Call and exit rules]
   L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
   L2[L2 Location order theorem] --> L3
@@ -205,12 +207,10 @@ real bundles or by specialized machinery they retire.
       prefixes, aliases and peers. Reserve unseen variants for F3.
       Check actual owners and consumer behavior on success and no output
       on a dependent early read. Keep machine-level invariants in Lean.
-- [ ] **A3** Test the next coherent ownership request on the full Zod
-      bundle. The [baseline](https://app.buildbuddy.io/invocation/b1389698-3eb6-4119-af3c-e995e297a087)
-      passes; [652 units](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
-      lack specific claims. Try a compact handwritten selector for a
-      missing upstream module. Measure actual placements and consumer
-      behavior, or reduce the first failure to an independent fixture.
+- [x] **A3** [Recover Zod coercions](https://github.com/agentydragon/ducktape/pull/26058).
+      The [full split and consumer](https://app.buildbuddy.io/invocation/77eef428-d101-4ca9-960d-f00ef890eb52)
+      passed. Five functions and two namespace units moved out of the
+      catchall, raising specific ownership from 418 to 425 of 1,070.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -236,6 +236,14 @@ other callers of each law.
       and F1. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
       string/boolean pair with an abrupt-exit rule preserving all visible
       state, including queued roots. Test escape, mutation and reentry.
+- [ ] **F5** Close the gap between the machine exchange and
+      [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean). The
+      [capture audit](Operations/StableProjectionAudit.lean) still needs
+      `ValueShape.evaluate` at every evaluator bound. Equal machine runs
+      alone do not imply this: the two fuel measures differ. Derive the
+      audit from shared read evidence without a second expression checker.
+      Check low bounds, exhaustion and normal values for both operand
+      orders. Retire this bridge with the recursive evaluator.
 
 **L · Check the emitted graph.**
 
@@ -254,12 +262,11 @@ other callers of each law.
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
 
-- [ ] **R1** Disable [Schedule](Operations/Schedule.lean)'s `checkDenseExchange?`
-      and `checkLinkedSchedules` separately in experiments. Identify which
-      decisions still rely on them and at what strength. Remove duplicate
-      `AppendExchangeMachine.checkAt?` after `compareBudgets?` in
-      [string placement](Operations/MachineStringAppendPlacement.lean)
-      once all consumers can use the saved equality.
+- [x] **R1** Disabling [dense](https://app.buildbuddy.io/invocation/4797fe3c-296d-46a5-8ae1-7cb7e840cf1e)
+      and [general](https://app.buildbuddy.io/invocation/d7e6dc4c-231f-4072-ae96-0d627cceb138)
+      evidence separately identified the R3 controls below.
+      [Reuse the budget equality](https://github.com/agentydragon/ducktape/pull/26055)
+      and [delete the redundant append machine](https://github.com/agentydragon/ducktape/pull/26059).
 - [ ] **R2** Move graph reply/readback, ordered publication and recursive
       registration tests onto production machine runs with their real
       remaining units, frames and pending jobs. Retain the claims and
