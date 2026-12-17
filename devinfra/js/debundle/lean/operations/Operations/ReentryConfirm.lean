@@ -145,7 +145,8 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
     obtain ⟨left, right⟩ := walk.finish.runs sent
     rw [left, right]
     rw [Route.stop, answer]
-    exact ⟨True.intro, True.intro, fun _ => Iff.rfl⟩
+    -- The closed branch throws the user string "closed".
+    exact ⟨rfl, rfl, fun _ => Iff.rfl⟩
   | some a =>
     rw [Tail, answer] at tail
     obtain ⟨_, _, _, valid⟩ := tail
