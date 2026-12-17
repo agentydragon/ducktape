@@ -58,7 +58,7 @@ private def observe (flag : Bool) (last : Stmt) (exit : Exit) :
     if written : s.cellAt live = some ⟨some (.bool flag), true⟩ then
       return ⟨s, v, seen, kept, written⟩
     throw (IO.userError "unexpected value of the captured binding")
-  match expected : exit, last, hit : Machine.runProgram true World.probe [] 128 p with
+  match expected : exit, last, hit : Machine.runProgram World.probe [] 128 p with
   | .user .null, .throw .null, .throw .null s =>
     pack s .null ⟨_, ⟨128, hit, by simp⟩, expected, rfl⟩
   | .stop, .expr (.var _), .throw (.error .reference msg) s =>
@@ -91,7 +91,7 @@ public def main : IO Unit := do
     pure ()
   for flag in [false, true] do
     let p := program flag (.expr .undef)
-    let .ok () final := Machine.runProgram true World.probe [] 128 p
+    let .ok () final := Machine.runProgram World.probe [] 128 p
       | throw (IO.userError "failed to drain the queued reaction")
     unless final.jobs.isEmpty && final.out == #[toString flag] do
       throw (IO.userError "the resumed function did not log the later write")

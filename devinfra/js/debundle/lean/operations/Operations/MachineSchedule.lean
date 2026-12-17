@@ -14,8 +14,8 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 variable {p q : Program}
 
 abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
-  ∀ w d, Machine.runUnits true (n+8) us (linkState w d ready) =
-    Machine.runUnits true (n+8) vs (linkState w d ready)
+  ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
+    Machine.runUnits (n+8) vs (linkState w d ready)
 
 /-- Cut after the last displaced executable unit. Unmatched units are
 still checked by the suffix proof. -/
@@ -63,7 +63,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
     filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
   let us := active pair.before
   let vs := active pair.after
-  change Machine.runUnits true (n+8) us _ = Machine.runUnits true (n+8) vs _
+  change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
     MachineExchange.append, MachineExchange.append, c.tail.runs w n, M.bind_apply, M.bind_apply, exchanged w d]
 

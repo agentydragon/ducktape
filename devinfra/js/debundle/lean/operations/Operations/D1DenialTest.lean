@@ -61,9 +61,9 @@ state. Only the explicit host checkpoint below runs the pending observer then. -
 theorem machine_of_observe {p fuel r n} (seen : observe p fuel r = some n) :
     ∃ s t, beforeJobs (protocol r) [] fuel p = ending r s s ∧
       Machine.drainJobs fuel fuel s = .ok () t ∧
-      Machine.runProgram true (protocol r) [] fuel p = ending r s t ∧
+      Machine.runProgram (protocol r) [] fuel p = ending r s t ∧
       readback p s t = some n := by
-  have finish : Machine.runProgram true (protocol r) [] fuel p =
+  have finish : Machine.runProgram (protocol r) [] fuel p =
       match beforeJobs (protocol r) [] fuel p with
       | .ok () s => Machine.drainJobs fuel fuel s
       | other => other := by
@@ -71,7 +71,7 @@ theorem machine_of_observe {p fuel r n} (seen : observe p fuel r = some n) :
     cases link p (initialState (protocol r) p.regions []) <;> try rfl
     simp only
     rename_i linked ready
-    cases Machine.runUnits true fuel (unitsOf linked) ready <;> rfl
+    cases Machine.runUnits fuel (unitsOf linked) ready <;> rfl
   unfold observe at seen
   cases h : checkpoint r (beforeJobs (protocol r) [] fuel p) with
   | none => simp [h] at seen
@@ -135,7 +135,7 @@ private def registered (p : Program) (fuel : Nat) : IO (State (protocol .grant))
     | throw (IO.userError "could not link callback client")
   let mut state := ready
   for u in unitsOf linked do
-    let .ok () t := Machine.runUnits true fuel [u] state
+    let .ok () t := Machine.runUnits fuel [u] state
       | throw (IO.userError "stopped before queuing the observer")
     if pending t then return t
     state := t
@@ -145,7 +145,7 @@ private def exerciseDecision (p : Program) (n : Nat) : IO Unit := do
   let a ← registered p n
   match saved : a.world.state with
   | .registered k =>
-    let call := Machine.converse true (n + 2) hostCode [] (W := protocol .grant)
+    let call := Machine.converse (n + 2) hostCode [] (W := protocol .grant)
     let .unknown _ _ := call (decision spec) { a with world := { a.world with handed := #[] } }
       | throw (IO.userError "decision used an unhanded slot")
     let .unknown _ early := call (report spec 7) a

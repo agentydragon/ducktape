@@ -27,10 +27,10 @@ The short statement finishes in four ticks. -/
 theorem different_bounds :
     Equivalent .upToStop (fun _ => True) (single false) (single true) ∧
       ¬ Equivalent .allOutcomes (fun _ => True) (single false) (single true) := by
-  have fast (w : World) (d : Display) : runProgram true w d 4 (single false) = .ok () (initialState w 1 d) := by
+  have fast (w : World) (d : Display) : runProgram w d 4 (single false) = .ok () (initialState w 1 d) := by
     simp only [runProgram, M.bind_apply, single_link]
     rfl
-  have slow (w : World) (d : Display) : runProgram true w d 7 (single true) = .ok () (initialState w 1 d) := by
+  have slow (w : World) (d : Display) : runProgram w d 7 (single true) = .ok () (initialState w 1 d) := by
     simp only [runProgram, M.bind_apply, single_link]
     rfl
   constructor
@@ -40,7 +40,7 @@ theorem different_bounds :
       fuel_mono (slow w d) (by simp) (show 7 ≤ n + 7 by omega)]
   · intro same
     have atFour := same World.probe trivial [] 4
-    have exhausted : runProgram true World.probe [] 4 (single true) = .fuel := by
+    have exhausted : runProgram World.probe [] 4 (single true) = .fuel := by
       simp only [runProgram, M.bind_apply, single_link]
       rfl
     rw [fast, exhausted] at atFour

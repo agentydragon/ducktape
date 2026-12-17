@@ -10,12 +10,12 @@ open CoreJS CoreJS.Machine
 /-- The first handler queues another job on the same settled promise and
 throws. Rejecting its derived promise schedules a fourth job. -/
 private def prepare : M ECMAScriptStartup.world (Addr × Val × Addr) := do
-  let invoke := Machine.call true 256
+  let invoke := Machine.call 256
   let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.num 5]
   let cell ← newCell ⟨some source, false⟩
   let env : Env := { vars := [("source", cell)], this := .undef }
   let body := [Stmt.expr (.callMethod (.var "source") (.str "then") []), .throw (.num 7)]
-  let .val handler ← Machine.run true 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
+  let .val handler ← Machine.run 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
     | unknown "expected a handler"
   let thenFn := invoke (.host Promise.prototypeThen)
   let .obj derived ← thenFn source [handler] | unknown "missing derived promise"
@@ -36,7 +36,7 @@ def main : IO Unit := do
   unless cap.promise == .obj derived && other.promise == waiting do
     throw (IO.userError "job capabilities changed")
   -- Without an Error realm a cycle still rejects and schedules its listener.
-  let .ok .undef cyclic := Machine.call true 256 cap.resolve .undef [cap.promise] before
+  let .ok .undef cyclic := Machine.call 256 cap.resolve .undef [cap.promise] before
     | throw (IO.userError "self resolution did not return normally")
   let some (.rejected (.error .type _)) := (cyclic.objAt derived).bind Obj.promise
     | throw (IO.userError "self resolution did not reject with a TypeError")

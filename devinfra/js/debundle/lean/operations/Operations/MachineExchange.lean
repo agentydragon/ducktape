@@ -23,8 +23,8 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 variable {w : World}
 
 theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
-    (Machine.runUnits true fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits true fuel pre >>= fun _ => Machine.runUnits true fuel tail) := by
+    (Machine.runUnits fuel (pre ++ tail) : M w Unit) =
+      (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) := by
   induction pre with
   | nil => rfl
   | cons u us ih =>
@@ -32,7 +32,7 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs
+  ∀ (w : World) n, (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs
 
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
@@ -57,7 +57,7 @@ structure Write (u : LinkedUnit) where
   value : Val
   primitive : ∀ a, value ≠ .obj a
   step : ∀ (w : World) n (s : State w),
-    CoreJS.inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) s =
+    CoreJS.inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) s =
       .ok .normal {s.assign cell value with region := 0}
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
@@ -89,8 +89,8 @@ turn fuel exhaustion into a successful write. -/
 structure Scalar (w : World) (e : Expr) where
   value : Val
   cost : Nat
-  run : ∀ env k n, (Machine.run true (n+cost) (.expr env e, k) : M w Ret) =
-    Machine.run true n (.ret (.val value), k)
+  run : ∀ env k n, (Machine.run (n+cost) (.expr env e, k) : M w Ret) =
+    Machine.run n (.ret (.val value), k)
 
 namespace Scalar
 
@@ -108,8 +108,8 @@ private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = tru
     (x : Scalar w a) {v : Val} (ok : unop s op x.value = .ok v) : Scalar w (.unary op a) :=
   ⟨v, x.cost + 2, by
     intro env k n
-    have enter : (Machine.run true (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
-        Machine.run true (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
+    have enter : (Machine.run (n + (x.cost + 2)) (.expr env (.unary op a), k) : M w Ret) =
+        Machine.run (n+1+x.cost) (.expr env a, .unaryOperand op :: k) := by
       rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
       rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> rfl
     rw [enter, x.run]
@@ -117,7 +117,7 @@ private def unary (s : State w) (op : UnOp) (safe : localUnaryOperand op a = tru
     have result : unop t op x.value = .ok v := by
       rcases localUnaryOperand_ops safe with rfl | rfl | rfl <;> exact ok
     change ((Next.over k <$> guarded (do give (.val (← lift (unop (← getState) op x.value))))) >>=
-      Machine.run true n) t = _
+      Machine.run n) t = _
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, getState, result]
     rfl⟩
 
@@ -142,17 +142,17 @@ def check? (s : State w) : (e : Expr) → Option (Scalar w e)
       intro env k n
       funext t
       exact MachineProjection.Reads.binary (x.reads t env) (y.reads t env)
-        (fun m => congrFun (ok (Machine.call true m)) t) k n⟩
+        (fun m => congrFun (ok (Machine.call m)) t) k n⟩
   | e => match hit : e.literalValue? with
     | some _ => some (literal hit)
     | none => none
 
 theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
     {n : Nat} (enough : x.cost ≤ n+4) :
-    (Machine.execStmt true (n+8) env (.decl kind name e) : M w Flow) =
+    (Machine.execStmt (n+8) env (.decl kind name e) : M w Flow) =
       ((if kind == .var then writeVar env name x.value else initVar env name x.value) >>=
         fun _ => pure .normal) := by
-  change (Machine.run true (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
+  change (Machine.run (n+7) (.expr env e, [.declStmt env kind name]) >>= Ret.flow?) = _
   rw [show n+7 = n+4-x.cost+3+x.cost by omega, x.run, SharedPrefix.finish]
 
 end Scalar
@@ -168,7 +168,7 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
     (initialized : (s.cellAt src).bind Binding.value = some v)
     (writable : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩) :
-    CoreJS.inRegion id (Machine.execStmt true (n+8) env (.decl kind x (.var source))) s =
+    CoreJS.inRegion id (Machine.execStmt (n+8) env (.decl kind x (.var source))) s =
       .ok .normal {s.assign dest v with region := 0} := by
   have readLive (t : State w) (live : (t.cellAt src).bind Binding.value = some v) :
       readVar env source t = .ok v t := by
@@ -202,7 +202,7 @@ structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   value : Val
   origin : ∀ a, value = .obj a → (s.cellAt source).bind Binding.value = some (.obj a)
   step : ∀ (t : State w), t.cellAt source = s.cellAt source → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
 
 /-- The linked call must still target an ordinary non-proxy closure, with
@@ -251,7 +251,7 @@ structure LocalEffect (u : LinkedUnit) (n : Nat) (s : State w) where
   escape : ∀ a, value = .obj a →
     ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
   step : ∀ (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
 
 variable {a b : LinkedUnit} {n : Nat} {s : State w}
@@ -262,7 +262,7 @@ structure BindingWrite (u : LinkedUnit) (n : Nat) (s : State w) where
   cell : Addr
   value : Val
   step : ∀ t : State w, t.cellAt cell = s.cellAt cell →
-    inRegion u.id (Machine.execStmt true (n+8) u.env u.stmt) t =
+    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
       .ok .normal {t.assign cell value with region := 0}
 
 /-- A local allocation may *capture* the written binding. It must neither
@@ -271,9 +271,9 @@ of any new closures and pending jobs then agree after both orders. -/
 theorem commuteBinding (x : BindingWrite a n s)
     (away : x.cell.region ≠ b.id + 1)
     (localStep : Local (b.id+1) (fun c => c.region ≠ x.cell.region)
-      (Machine.execStmt true (n+8) b.env b.stmt : M w Flow))
-    {f t} (ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s = .ok f t) :
-    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s := by
+      (Machine.execStmt (n+8) b.env b.stmt : M w Flow))
+    {f t} (ran : inRegion b.id (Machine.execStmt (n+8) b.env b.stmt) s = .ok f t) :
+    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
   obtain ⟨u, ok, rfl⟩ := inRegion_ok_state ran
   have sees : Sees (b.id+1) (fun c => c.region ≠ x.cell.region)
       {s with region := b.id+1} {s.assign x.cell x.value with region := b.id+1} := by
@@ -298,17 +298,17 @@ theorem commuteBinding (x : BindingWrite a n s)
 
 private theorem put {env : Env} {x : Name} {c : Addr} {old : Val} (linked : env.vars.lookup x = some c)
     (live : s.cellAt c = some ⟨some old, true⟩) (v : Val) (n : Nat) :
-    (Machine.run true (n+3) (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
+    (Machine.run (n+3) (.ret (.val v), [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s =
       .ok .normal (s.assign c v) := by
   change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
-    Machine.run true (n+2) >>= Ret.flow?) s = _
+    Machine.run (n+2) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
   rfl
 
 private theorem assign {env : Env} {x : Name} {c : Addr} {old : Val} {rhs : Expr} {v : Val}
     (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
     (lit : rhs.literalValue? = some v) (n : Nat) :
-    Machine.execStmt true (n+8) env (.expr (.assign (.var x) rhs)) s =
+    Machine.execStmt (n+8) env (.expr (.assign (.var x) rhs)) s =
       .ok .normal (s.assign c v) := by
   cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst lit <;> exact put linked live _ n
@@ -319,7 +319,7 @@ same live binding that the assignment updates. -/
 private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
     (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩)
     (b : String) (n : Nat) :
-    Machine.execStmt true (n+8) env (.expr (.assignOp (.var x) .add (.str (.text b)))) s =
+    Machine.execStmt (n+8) env (.expr (.assignOp (.var x) .add (.str (.text b)))) s =
       .ok .normal (s.assign c (.str (.text (a ++ b)))) := by
   have read : readVar env x s = .ok (.str (.text a)) s := by
     simp only [readVar, linked, M.bind_apply, getState, live]
@@ -327,7 +327,7 @@ private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
   let next (old : Val) : Next :=
     (.expr env (.str (.text b)), [.assignOpRhs env (.name x) .add old])
   change ((Next.over [.exprStmt] <$> guarded (readVar env x >>= fun old => pure (next old))) >>=
-    Machine.run true (n+4) >>= Ret.flow?) s = _
+    Machine.run (n+4) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
   have done := put linked live (.str (.text (a ++ b))) n
   simp only [M.bind_apply] at done
@@ -360,12 +360,12 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
   | _, _ => none
 
 private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
-      Machine.runUnits true (n+8) [b, a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a, b] s =
+      Machine.runUnits (n+8) [b, a] s)) := do
   let x ← bindingWrite? s n a
   if ok : x.cell.region ≠ b.id+1 ∧ x.cell.region ≠ 0 then
     let ⟨peer⟩ ← MachineRegion.local? w n (x.cell.region-1) b
-    match ran : inRegion b.id (Machine.execStmt true (n+8) b.env b.stmt) s with
+    match ran : inRegion b.id (Machine.execStmt (n+8) b.env b.stmt) s with
     | .ok _ _ => return ⟨by
       rw [show x.cell.region-1+1 = x.cell.region by omega] at peer
       exact commuteBinding x ok.1 peer ran⟩
@@ -378,7 +378,7 @@ abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
 
 theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
     (safe : Independent x y) :
-    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s := by
+    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
   have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
       CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
     intro addr member
@@ -409,8 +409,8 @@ def ReachedWrite.effect (x : ReachedWrite a n s) : LocalEffect a n s :=
 theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
     (x : ReachedWrite a n s) (y : Write b)
     (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
-    (Machine.runUnits true (n+8) [a, b] : M w Unit) s =
-      Machine.runUnits true (n+8) [b, a] s := by
+    (Machine.runUnits (n+8) [a, b] : M w Unit) s =
+      Machine.runUnits (n+8) [b, a] s := by
   apply commuteIndependent x.effect (y.effect n s)
   exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
     by simp [Write.effect]⟩
@@ -535,19 +535,19 @@ theorem commuteFootprints (B : UnitSummaries) (i j : Nat)
     (right : EffectBridge.Covers B j b y.cell y.reads)
     (linked : EffectBridge.Resolves a.env (B.stmt i) b.env (B.stmt j))
     (clear : B.conflict i j = false) :
-    Machine.runUnits true (n+8) [a, b] s = Machine.runUnits true (n+8) [b, a] s :=
+    Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s :=
   commuteIndependent x y (EffectBridge.separate left right linked clear)
 
 private def checkRows? (B : UnitSummaries) (i j : Nat)
     (x : LocalEffect a n s) (y : LocalEffect b n s) :
-    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
-      Machine.runUnits true (n+8) [b, a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a, b] s =
+      Machine.runUnits (n+8) [b, a] s)) := do
   let ⟨safe⟩ ← EffectBridge.check? B i j a b x.cell y.cell x.reads y.reads
   return ⟨commuteIndependent x y safe⟩
 
 private def independent? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (a b : LinkedUnit) (n : Nat) (s : State w) :
-    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
-      Machine.runUnits true (n+8) [b, a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a, b] s =
+      Machine.runUnits (n+8) [b, a] s)) := do
   let x ← effect? n s a <|> projectedEffect? contract n s a
   let y ← effect? n s b <|> projectedEffect? contract n s b
   if let some B := rows then
@@ -561,8 +561,8 @@ private def independent? (contract : MachineProjection.Contract w) (rows : Optio
 /-- Check one successful pair at the reached state. Region commutation
 supplies the opposite order, including the same heap and pending jobs. -/
 private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
-      Machine.runUnits true (n+8) [b, a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a, b] s =
+      Machine.runUnits (n+8) [b, a] s)) := do
   let reduce (peer : Nat) (u : LinkedUnit) : Option (MachineReduction.Reduction peer s n u) :=
     match MachineRegion.local? w n peer u <|> MachineLocalCall.local? w n peer u with
     | some ⟨frame⟩ => some ⟨_, frame, fun _ _ => rfl⟩
@@ -583,7 +583,7 @@ private def regions? (contract : MachineProjection.Contract w) (n : Nat) (s : St
 post-state, including the activation's bindings, commutes with the write. -/
 theorem commuteWriter (x : Write a)
     (free : MachineWriter.Independent x.cell {s with region := b.id+1} n b.env b.stmt) :
-    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
+    Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s := by
   obtain ⟨t, before, after⟩ := free x.value
   have one := x.step w n s
   have two := inRegion_of (s := s) (id := b.id) before
@@ -596,15 +596,15 @@ theorem commuteWriter (x : Write a)
   rfl
 
 private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [a,b] s =
-      Machine.runUnits true (n+8) [b,a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a,b] s =
+      Machine.runUnits (n+8) [b,a] s)) := do
   let x ← write? a
   let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
   return ⟨commuteWriter x free⟩
 
 /-- At the reached state even the region reset must be a no-op. -/
 private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [u] s = .ok () s)) := do
+    Option (PLift (Machine.runUnits (n+8) [u] s = .ok () s)) := do
   let .decl .var _ .undef := u.stmt | none
   let x ← effect? n s u
   if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
@@ -622,15 +622,15 @@ private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
 /-- Run the call once. The second identity check uses its actual returned state,
 including any queued continuation. The layout proof checks isolation separately. -/
 private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) [a, b] s =
-      Machine.runUnits true (n+8) [b, a] s)) := do
+    Option (PLift (Machine.runUnits (n+8) [a, b] s =
+      Machine.runUnits (n+8) [b, a] s)) := do
   let .decl _ _ (.call (.var _) _) := b.stmt | none
   let ⟨before⟩ ← skipUndefined? n s a
-  match ran : Machine.runUnits true (n+8) [b] s with
+  match ran : Machine.runUnits (n+8) [b] s with
   | .ok () t =>
     let ⟨after⟩ ← skipUndefined? n t a
     return ⟨by
-      change Machine.runUnits true (n+8) ([a] ++ [b]) s = Machine.runUnits true (n+8) ([b] ++ [a]) s
+      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
       rw [append, append]
       simp only [M.bind_apply, before, ran, after]⟩
   | _ => none
@@ -639,14 +639,14 @@ private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
 schedule can suspend, throw, stop or leave work in the FIFO. -/
 theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.cell ≠ y.cell)
     (pre tail : List LinkedUnit) (n : Nat) :
-    (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) : M w Unit) =
-      Machine.runUnits true (n+8) (pre ++ b :: a :: tail) := by
+    (Machine.runUnits (n+8) (pre ++ a :: b :: tail) : M w Unit) =
+      Machine.runUnits (n+8) (pre ++ b :: a :: tail) := by
   rw [append, append]
   apply M.bind_congr rfl
   intro _
   funext s
-  change Machine.runUnits true (n+8) ([a, b] ++ tail) s =
-    Machine.runUnits true (n+8) ([b, a] ++ tail) s
+  change Machine.runUnits (n+8) ([a, b] ++ tail) s =
+    Machine.runUnits (n+8) ([b, a] ++ tail) s
   have same := commuteIndependent (x.effect n s) (y.effect n s)
     ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
   simp only [append, M.bind_apply, same]
@@ -686,12 +686,12 @@ Supplied rows, even an empty table, require the footprint proof at every
 crossing and disable the literal, array and call shortcuts. -/
 private def reachedStep? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (n : Nat) (initial : State w)
     (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit) :
-    Option (PLift (Machine.runUnits true (n+8) (pre ++ a :: b :: tail) initial =
-      Machine.runUnits true (n+8) (pre ++ b :: a :: tail) initial)) := do
+    Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
+      Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
   if rows.isNone then
     if let some ⟨same⟩ := literalStep? pre a b tail then
       return ⟨congrFun (same w n) initial⟩
-  match ran : Machine.runUnits true (n+8) pre initial with
+  match ran : Machine.runUnits (n+8) pre initial with
   | .ok () reached =>
     let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
       guard rows.isNone
@@ -702,8 +702,8 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
         skipAcrossCall? n reached a b <|>
         (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
-      change Machine.runUnits true (n+8) (pre ++ ([a, b] ++ tail)) initial =
-        Machine.runUnits true (n+8) (pre ++ ([b, a] ++ tail)) initial
+      change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
+        Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
       rw [append, append (n+8) pre ([b, a] ++ tail)]
       simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
         append (n+8) [b, a] tail, pair]⟩
@@ -711,9 +711,9 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
 
 private def schedule? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
-    Option (PLift (Machine.runUnits true (n+8) us initial =
-      Machine.runUnits true (n+8) vs initial)) := do
-  replay (fun units => Machine.runUnits true (n+8) units initial)
+    Option (PLift (Machine.runUnits (n+8) us initial =
+      Machine.runUnits (n+8) vs initial)) := do
+  replay (fun units => Machine.runUnits (n+8) units initial)
     (fun same => congrFun (same w n) initial) (reachedStep? contract rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
@@ -736,7 +736,7 @@ suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
-    (Machine.runUnits true (n+8) units : M w Unit)
+    (Machine.runUnits (n+8) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail

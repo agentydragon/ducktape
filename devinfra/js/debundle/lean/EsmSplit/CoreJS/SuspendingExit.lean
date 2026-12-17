@@ -15,12 +15,12 @@ variable {worlds : World → Prop} {p q : Program} {w : World} {d : Display}
 state and reachable heap of the same production run. -/
 theorem user_empty {v : Val} {out world view} :
     Reaches w d p (.user v) ⟨out, world, view, #[], fun _ => none⟩ ↔
-      v.engineError = false ∧ ∃ n t, runProgram true w d n p = .throw v t ∧
+      v.engineError = false ∧ ∃ n t, runProgram w d n p = .throw v t ∧
         t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view := by
   rw [reaches_iff_run]
   constructor
   · rintro ⟨n, seen⟩
-    cases run : runProgram true w d n p with
+    cases run : runProgram w d n p with
     | throw x t =>
       rw [run] at seen
       simp only [Observes, snapshot_empty] at seen
@@ -36,7 +36,7 @@ theorem user_empty {v : Val} {out world view} :
 /-- A normal production run has drained the FIFO. Abrupt exits can leave
 jobs behind, whether they happen during initialization or in the drain. -/
 def EmptyAtExit (worlds : World → Prop) (p : Program) : Prop :=
-  ∀ w, worlds w → ∀ d n, match runProgram true w d n p with
+  ∀ w, worlds w → ∀ d n, match runProgram w d n p with
     | .throw _ t | .unknown _ t => t.jobs = #[]
     | _ => True
 
@@ -44,7 +44,7 @@ def EmptyAtExit (worlds : World → Prop) (p : Program) : Prop :=
 jobs. Recover it only when the machine has left no pending work. -/
 theorem stop_empty (empty : EmptyAtExit worlds p) (hw : worlds w) {out world view} :
     Reaches w d p .stop ⟨out, world, view, #[], fun _ => none⟩ ↔
-      ∃ n, (runProgram true w d n p).StopsWith out world view := by
+      ∃ n, (runProgram w d n p).StopsWith out world view := by
   rw [reaches_iff_run]
   apply exists_congr
   intro n
@@ -58,7 +58,7 @@ private theorem canonical (empty : EmptyAtExit worlds p) (hw : worlds w)
     obs = ⟨obs.out, obs.world, obs.visible, #[], fun _ => none⟩ := by
   obtain ⟨n, hit⟩ := reaches_iff_run.mp seen
   have done := empty w hw d n
-  cases run : runProgram true w d n p <;> simp only [run, Observes] at hit done
+  cases run : runProgram w d n p <;> simp only [run, Observes] at hit done
   all_goals first | contradiction | rw [← hit.2]; exact snapshot_empty.mpr ⟨rfl, rfl, done, rfl⟩
 
 /-- If both programs have empty queues on abrupt exits, their full

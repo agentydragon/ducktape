@@ -17,7 +17,7 @@ private def abrupt (twice : Bool) : IO (State World.probe) := do
   let trace := machineTrace 128 0 (unitsOf link.linked) link.ready
   match hit : trace.checkpoint .completed 128 with
   | .throw .null s =>
-    have _seen : ∃ n, ObservesAt .completed (Machine.runProgram true World.probe [] n p)
+    have _seen : ∃ n, ObservesAt .completed (Machine.runProgram World.probe [] n p)
         (.abrupt (.user .null) (snapshot s .null)) :=
       (machineTrace_observesAt link (point := .completed) (fuel := 128) (r := .throw .null s)
         hit (by simp) (.abrupt (.user .null) (snapshot s .null))).mpr ⟨rfl, rfl⟩

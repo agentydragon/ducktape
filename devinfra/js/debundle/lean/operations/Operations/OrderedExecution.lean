@@ -17,7 +17,7 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 variable {w : World}
 
 private theorem inert_step {u : LinkedUnit} (idle : u.stmt.inert = true) (n : Nat) :
-    (inRegion u.id (Machine.execStmt true (n + 2) u.env u.stmt) : M w Flow) =
+    (inRegion u.id (Machine.execStmt (n + 2) u.env u.stmt) : M w Flow) =
       fun s => .ok .normal {s with region := 0} := by
   obtain ⟨id, stmt, env⟩ := u
   cases stmt with
@@ -36,8 +36,8 @@ private theorem inert_step {u : LinkedUnit} (idle : u.stmt.inert = true) (n : Na
 
 /-- Inert statements cost two machine ticks (enter and return). -/
 theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.region = 0) :
-    Machine.runUnits true (n + 2) us s =
-      Machine.runUnits true (n + 2) (us.filter fun u => !u.stmt.inert) s := by
+    Machine.runUnits (n + 2) us s =
+      Machine.runUnits (n + 2) (us.filter fun u => !u.stmt.inert) s := by
   induction us generalizing s with
   | nil => rfl
   | cons u us ih =>
@@ -49,12 +49,12 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
       have reset : {s with region := 0} = s := by cases s; simp_all
       simp only [Machine.runUnits, step, List.filter_cons, idle,
         Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      change Machine.runUnits true (n + 2) us { s with region := 0 } = _
+      change Machine.runUnits (n + 2) us { s with region := 0 } = _
       rw [reset]
       exact ih s root
     | false =>
       simp only [List.filter_cons, idle, Bool.not_false, ↓reduceIte, Machine.runUnits, M.bind_apply]
-      cases h : inRegion id (Machine.execStmt true (n + 2) env stmt) s with
+      cases h : inRegion id (Machine.execStmt (n + 2) env stmt) s with
       | ok f next =>
         obtain ⟨_, _, rfl⟩ := inRegion_ok_state h
         exact ih _ rfl
@@ -64,21 +64,21 @@ open Machine
 
 theorem direct_same {env env' : Env} {x f : Name} (h : env.vars.lookup x = env'.vars.lookup x)
     (read : env.vars.lookup f = env'.vars.lookup f) (n : Nat) :
-    (Machine.execStmt true (n + 8) env (.decl .const x (.call (.var f) [])) : M w Flow) =
-      Machine.execStmt true (n + 8) env' (.decl .const x (.call (.var f) [])) :=
+    (Machine.execStmt (n + 8) env (.decl .const x (.call (.var f) [])) : M w Flow) =
+      Machine.execStmt (n + 8) env' (.decl .const x (.call (.var f) [])) :=
   OrderedCall.declaration h read (.inl rfl) .const (n+6)
 
 /-- A primitive literal puts its value directly on the declaration frame. -/
 private theorem literalTwo {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt true (n+2) env (.decl kind x e) : M w Flow) =
-      (Machine.run true n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
+    (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
 
 theorem literal {e : Expr} {v : Val} (hit : e.literalValue? = some v)
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt true (n+8) env (.decl kind x e) : M w Flow) =
-      (Machine.run true (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
+    (Machine.execStmt (n+8) env (.decl kind x e) : M w Flow) =
+      (Machine.run (n+6) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) :=
   literalTwo hit env kind x (n+6)
 
 def elements? : List Expr → Option (List Val)
@@ -88,16 +88,16 @@ def elements? : List Expr → Option (List Val)
 /-- Consume the head literal without evaluating the remaining elements. -/
 theorem literalHead {e : Expr} {v : Val} (lit : e.literalValue? = some v)
     (env : Env) (tail : List Expr) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+3) (.args env (e :: tail), k) : M w Ret) =
-      Machine.run true n (.args env tail, .argTail [v] :: k) := by
+    (Machine.run (n+3) (.args env (e :: tail), k) : M w Ret) =
+      Machine.run n (.args env tail, .argTail [v] :: k) := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;> subst v <;> rfl
 
 /-- Literal arguments use four transitions each and one for the empty tail.
 Truncated subtraction also captures exhaustion on the way to the frame. -/
 private theorem arguments {es : List Expr} {vs : List Val} (hit : elements? es = some vs)
     (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run true n (.args env es, k) : M w Ret) =
-      Machine.run true (n - (4 * vs.length + 1)) (.ret (.vals vs), k) := by
+    (Machine.run n (.args env es, k) : M w Ret) =
+      Machine.run (n - (4 * vs.length + 1)) (.ret (.vals vs), k) := by
   induction es generalizing vs k n with
   | nil =>
     simp only [elements?, Option.some.injEq] at hit
@@ -132,12 +132,12 @@ def arrayRun (env : Env) (kind : DeclKind) (x : Name) (o : Obj) : Nat → M w Re
   | 0 => outOfFuel
   | n+1 => do
     let a ← alloc o
-    Machine.run true n (.ret (.val (.obj a)), [.declStmt env kind x])
+    Machine.run n (.ret (.val (.obj a)), [.declStmt env kind x])
 
 private theorem arrayStep (env : Env) (kind : DeclKind) (x : Name) (m : Nat)
     (obj : Obj) (next : M w Machine.Next)
     (eq : next = do Machine.give (.val (.obj (← alloc obj)))) :
-    (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run true m) =
+    (Machine.Next.over [.declStmt env kind x] <$> Machine.guarded next >>= Machine.run m) =
       arrayRun env kind x obj (m+1) := by
   funext s
   simp only [eq, map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, arrayRun, alloc]
@@ -145,7 +145,7 @@ private theorem arrayStep (env : Env) (kind : DeclKind) (x : Name) (m : Nat)
 
 theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost, o))
     (env : Env) (kind : DeclKind) (x : Name) (n : Nat) :
-    (Machine.execStmt true (n+2) env (.decl kind x e) : M w Flow) =
+    (Machine.execStmt (n+2) env (.decl kind x e) : M w Flow) =
       (arrayRun env kind x o (n - cost) >>= Ret.flow?) := by
   unfold array? at hit
   split at hit
@@ -157,8 +157,8 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
     unfold Machine.execStmt
     apply M.bind_congr _ (fun _ => rfl)
     first
-    | change Machine.run true n (.args env es, [.arrayDone, .declStmt env kind x]) = _
-    | change Machine.run true n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
+    | change Machine.run n (.args env es, [.arrayDone, .declStmt env kind x]) = _
+    | change Machine.run n (.args env es, [.primArgs (.sparseArray _), .declStmt env kind x]) = _
     rw [arguments vals]
     cases n - (4 * vs.length + 1) with
     | zero => rfl
@@ -172,7 +172,7 @@ theorem arrayDecl {e : Expr} {cost : Nat} {o : Obj} (hit : array? e = some (cost
 
 /-- Allocate only once all dense elements have returned. -/
 theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
-    (Machine.run true (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) : M w Ret) =
+    (Machine.run (n+1) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) : M w Ret) =
       arrayRun env .const x (arrayObject vs) (n+1) := by
   match vs with
   | [] | [_] | _ :: _ :: _ => exact arrayStep env .const x n _ _ rfl
@@ -180,13 +180,13 @@ theorem arrayValues (env : Env) (x : Name) (vs : List Val) (n : Nat) :
 /-- A singleton lexical element reads its live cell before allocating.
 A throw unwinds the argument, array and declaration frames. -/
 theorem readArray (env : Env) (x source : Name) (n : Nat) :
-    (Machine.execStmt true (n+8) env (.decl .const x (.arr [.var source])) : M w Flow) =
+    (Machine.execStmt (n+8) env (.decl .const x (.arr [.var source])) : M w Flow) =
       ((readVar env source >>= fun v => arrayRun env .const x (arrayObject [v]) (n+1)) >>= Ret.flow?) := by
   unfold Machine.execStmt
   apply M.bind_congr _ (fun _ => rfl)
   let k := [Frame.argHead env false [], .arrayDone, .declStmt env .const x]
   change (Next.over k <$> guarded (do give (.val (← readVar env source))) >>=
-    Machine.run true (n+4)) = _
+    Machine.run (n+4)) = _
   funext s
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases readVar env source s with
@@ -206,7 +206,7 @@ def compatible : List LinkedUnit → List LinkedUnit → Bool
 
 private theorem statement {env env' : Env} {stmt : Stmt}
     (agree : Agree stmt.free env env') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+2) env stmt : M w Flow) = Machine.execStmt true (n+2) env' stmt := by
+    (Machine.execStmt (n+2) env stmt : M w Flow) = Machine.execStmt (n+2) env' stmt := by
   unfold supported at ok
   rcases Bool.or_eq_true_iff.mp ok with call | ok
   · exact OrderedCall.same agree call n
@@ -216,9 +216,9 @@ private theorem statement {env env' : Env} {stmt : Stmt}
 statement obligation for each corresponding pair of active scopes. -/
 theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
     (step : ∀ p ∈ us.zip vs, Agree p.1.stmt.free p.1.env p.2.env →
-      (Machine.execStmt true n p.1.env p.1.stmt : M w Flow) =
-        Machine.execStmt true n p.2.env p.1.stmt) :
-    (Machine.runUnits true n us : M w Unit) = Machine.runUnits true n vs := by
+      (Machine.execStmt n p.1.env p.1.stmt : M w Flow) =
+        Machine.execStmt n p.2.env p.1.stmt) :
+    (Machine.runUnits n us : M w Unit) = Machine.runUnits n vs := by
   induction same with
   | nil => rfl
   | @cons u v us vs matched _ ih =>
@@ -233,7 +233,7 @@ theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
 
 private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits true (n+2) us : M w Unit) = Machine.runUnits true (n+2) vs := by
+    (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs := by
   apply run_congr same
   clear same
   induction us generalizing vs with
@@ -251,7 +251,7 @@ private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
 
 theorem run_same {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
-    (Machine.runUnits true (n+8) us : M w Unit) = Machine.runUnits true (n+8) vs :=
+    (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs :=
   runTwo same ok (n+6)
 
 def activeRows (full : List LinkedUnit) :=
@@ -296,7 +296,7 @@ def pureStart : List LinkedUnit → Bool
 
 private theorem tiny {us : List LinkedUnit} (safe : pureStart us = true)
     (n : Nat) (small : n < 2) (s : State w) :
-    Machine.runUnits true n us s = if us.isEmpty then .ok () s else .fuel := by
+    Machine.runUnits n us s = if us.isEmpty then .ok () s else .fuel := by
   match us with
   | [] => rfl
   | (_, stmt, _) :: _ =>
@@ -311,8 +311,8 @@ structure Evidence (p q : Program) : Prop where
   units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
     (right : CheckedLink q world display) (n : Nat),
     (2 ≤ n ∨ (pureStart (unitsOf left.linked) && pureStart (unitsOf right.linked)) = true) →
-    Machine.runUnits true n (unitsOf left.linked) left.ready =
-      Machine.runUnits true n (unitsOf right.linked) right.ready
+    Machine.runUnits n (unitsOf left.linked) left.ready =
+      Machine.runUnits n (unitsOf right.linked) right.ready
 
 /-- The probe fixes the actual linked scopes and hoisted captures for all
 worlds and displays. Only the two smallest bounds need a separate check. -/
@@ -322,8 +322,8 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
   obtain ⟨pair, ready, root, empty, same, _⟩ := proof
   rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
   have units (world : World) (display : Display) (n : Nat) :
-      Machine.runUnits true (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
-      Machine.runUnits true (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
+      Machine.runUnits (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
+      Machine.runUnits (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
     rw [← ready, filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
       filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
   constructor
@@ -348,14 +348,14 @@ def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
-    Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready :=
+    Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready :=
   (evidence proof l r ok).units l r (n+8) (.inl (by omega))
 
 theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (bound : 2 ≤ n ∨ (pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked)) = true) :
-    Machine.runProgram true w d n p = Machine.runProgram true w d n q :=
+    Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
 
 /-- Even when the first tick differs, the complete result (including
@@ -370,7 +370,7 @@ theorem Evidence.ends {p q : Program} (ev : Evidence p q) (pair : CheckedProbePa
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
+    Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
   (evidence proof l r ok).run l r (n+8) (.inl (by omega))
 
 end EsmSplit.Approaches.Operations.OrderedMachine

@@ -77,7 +77,7 @@ structure Delivered (fuel : Nat) (view : Projection w) (value : Val) (i : Ids)
   paused : Saved i s
   pending : (s.objAt i.promise).bind Obj.promise = some (.pending [])
   queue : s.jobs.toList = [job i.handler]
-  invoked : ∃ result, Machine.call true fuel (.obj i.handler) .undef [.num 0]
+  invoked : ∃ result, Machine.call fuel (.obj i.handler) .undef [.num 0]
     { s with jobs := #[] } = .ok result t
   drain : Machine.drainJobs fuel fuel s = .ok () t
   after : Public i value t
@@ -95,7 +95,7 @@ theorem Delivered.held {view : Projection w} {value : Val}
 theorem invoke {handler : Addr} {r : Machine.ReactionResult w}
     (queue : s.jobs.toList = [job handler])
     (ran : Machine.stepJob fuel s = .ok (some (job handler, r)) t) :
-    ∃ result, Machine.call true fuel (.obj handler) .undef [.num 0]
+    ∃ result, Machine.call fuel (.obj handler) .undef [.num 0]
       { s with jobs := #[] } = .ok result t := by
   obtain ⟨later, v, fifo, called, _⟩ := Machine.stepJob_noCapability ran
   rw [queue] at fifo
@@ -150,13 +150,13 @@ def ending (error : Option Val) (s t : State w) : Res w Unit :=
 theorem Delivered.machine {view : Projection w} {value : Val} {error : Option Val}
     (e : Delivered fuel view value i s t)
     (paused : beforeJobs w d fuel p = ending error s s) :
-    Machine.runProgram true w d fuel p = ending error s t :=
+    Machine.runProgram w d fuel p = ending error s t :=
   MachineCheckpoint.of_drain paused e.drain
 
 def At (w : World) (d : Display) (fuel : Nat) (p : Program) (view : Projection w)
     (error : Option Val) (value : Val) (i : Ids) : Prop :=
   Linked w p i ∧ ∃ s t : State w, beforeJobs w d fuel p = ending error s s ∧
-    Delivered fuel view value i s t ∧ Machine.runProgram true w d fuel p = ending error s t
+    Delivered fuel view value i s t ∧ Machine.runProgram w d fuel p = ending error s t
 
 def checkpoint (r : Res w Unit) (error : Option Val) :
     Except String { s : State w // r = ending error s s } :=

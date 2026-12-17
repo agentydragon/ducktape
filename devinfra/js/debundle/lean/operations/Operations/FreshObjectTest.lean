@@ -72,13 +72,13 @@ public def main : IO Unit := do
   let .ok () s ← run w [] | throw (IO.userError "empty link failed")
   let ctor := Val.obj FreshObject.ctor
   let link := Val.obj objectConstructorLink
-  let .ok (.obj result) t := Machine.construct true 32 ctor link [ctor] s
+  let .ok (.obj result) t := Machine.construct 32 ctor link [ctor] s
     | throw (IO.userError "distinct target did not construct")
   unless (s.objAt result).isNone && (t.objAt result).any (·.proto == some objectProto) do
     throw (IO.userError "equal code confused with equal heap identity")
   let .unknown (.model "direct Object construction requires the intrinsic heap constructor") _ :=
-    Machine.construct true 32 link link [ctor] s
+    Machine.construct 32 link link [ctor] s
     | throw (IO.userError "heritage link impersonated the intrinsic")
   let .unknown (.world "unimplemented host constructor %Object%") _ :=
-    Machine.construct true 32 (.host IntrinsicName.object) ctor [ctor] s
+    Machine.construct 32 (.host IntrinsicName.object) ctor [ctor] s
     | throw (IO.userError "host new target confused with the heap constructor")

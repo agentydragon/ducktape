@@ -11,7 +11,7 @@ private def checkCopy (u : LinkedUnit) (name : Name) (s : State World.probe)
     (expected : List Val) : IO Unit := do
   let .ok (.obj addr) _ := readVar u.env name s | throw (IO.userError "missing copy")
   require (addr == ⟨u.id+1, 0⟩) "allocation followed position instead of unit identity"
-  let .ok vs _ := iteratorValues 32 (Machine.call true 32) (.obj addr) s
+  let .ok vs _ := iteratorValues 32 (Machine.call 32) (.obj addr) s
     | throw (IO.userError "copy is not iterable")
   require (vs == expected) "wrong spread values"
 
@@ -31,8 +31,8 @@ private def checkMember : IO Unit := do
     let after := [base, copy, peer]
     require ((MachineExchange.checkSchedule? before after 64 ready).isSome == allowed)
       "wrong own-data exchange"
-    let .ok () late := Machine.runUnits true 72 before ready | throw (IO.userError "late read")
-    let .ok () early := Machine.runUnits true 72 after ready | throw (IO.userError "early read")
+    let .ok () late := Machine.runUnits 72 before ready | throw (IO.userError "late read")
+    let .ok () early := Machine.runUnits 72 after ready | throw (IO.userError "early read")
     checkCopy copy "formats" late [.str "mp3", .str expected]
     checkCopy copy "formats" early [.str "mp3", .str "before"]
 
@@ -59,27 +59,27 @@ public def main : IO Unit := do
   let second := List.replicate 10 (Val.str "b")
   for (us, vs) in [(before, after), (after, before)] do
     require (MachineExchange.checkSchedule? us vs 64 ready).isSome "direct spread schedule"
-    let .ok () done := Machine.runUnits true 72 us ready | throw (IO.userError "spread run")
+    let .ok () done := Machine.runUnits 72 us ready | throw (IO.userError "spread run")
     require (done.objAt ⟨keep.id+1, 0⟩).isSome "discarded array allocation"
     checkCopy combined "combined" done (first ++ second)
     checkCopy prefixed "prefixed" done (.str "date:" :: first)
     checkCopy copy "copy" done []
 
-  let .ok () reached := Machine.runUnits true 72 producers ready | throw (IO.userError "prefix")
+  let .ok () reached := Machine.runUnits 72 producers ready | throw (IO.userError "prefix")
   let us := [keep, combined]
   let vs := [combined, keep]
   -- The second spread needs ten values and one final iterator step.
   require (MachineExchange.checkSchedule? us vs 11 reached).isSome "iterator boundary"
   require (MachineExchange.checkSchedule? us vs 10 reached).isNone "exhausted iterator"
-  let .ok () _ := Machine.runUnits true 19 vs reached | throw (IO.userError "expected completion")
-  let .fuel := Machine.runUnits true 18 vs reached | throw (IO.userError "expected fuel")
+  let .ok () _ := Machine.runUnits 19 vs reached | throw (IO.userError "expected completion")
+  let .fuel := Machine.runUnits 18 vs reached | throw (IO.userError "expected fuel")
   require (MachineExchange.checkSchedule? us vs 64 ready).isNone "uninitialized operand"
   require (MachineExchange.checkFootprintSchedule? [] us vs 64 reached).isNone "missing summaries"
 
   let .ok (.obj addr) _ := readVar a.env "first" reached | throw (IO.userError "source")
   let iterator := Val.symbol (.wellKnown .iterator)
   for (target, key) in [(addr, iterator), (arrayProto, iterator), (arrayIteratorProto, .str "next")] do
-    let .ok () changed := setProp (Machine.call true 32) (.obj target) key .undef reached
+    let .ok () changed := setProp (Machine.call 32) (.obj target) key .undef reached
       | throw (IO.userError "iterator mutation")
     require (MachineExchange.checkSchedule? us vs 64 changed).isNone "stale iterator descriptors"
 
@@ -102,7 +102,7 @@ public def main : IO Unit := do
   let early := [combined, write]
   let late := [write, combined]
   require (MachineExchange.checkSchedule? late early 64 reached).isNone "crossed aliased write"
-  let .ok () old := Machine.runUnits true 72 early reached | throw (IO.userError "early copy")
-  let .ok () new := Machine.runUnits true 72 late reached | throw (IO.userError "late copy")
+  let .ok () old := Machine.runUnits 72 early reached | throw (IO.userError "early copy")
+  let .ok () new := Machine.runUnits 72 late reached | throw (IO.userError "late copy")
   checkCopy combined "combined" old (first ++ second)
   checkCopy combined "combined" new (.str "changed" :: first.tail ++ second)

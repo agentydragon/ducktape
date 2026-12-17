@@ -75,7 +75,7 @@ def drain (fuel : Nat) (k : BindingSpec) (vs : List Val) (s : State w) :
 
 /-- Plug the checked checkpoint back into the suspending evaluator. -/
 theorem machine (p : Program) (d : Display) :
-    Machine.runProgram true w d fuel p =
+    Machine.runProgram w d fuel p =
       (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
   simp only [Machine.runProgram, beforeJobs, M.bind_apply]
   cases link p (initialState w p.regions d) <;> rfl
@@ -194,7 +194,7 @@ inductive Ending (fuel : Nat) (k : BindingSpec) (e : Expect) :
       Ending fuel k e (.throw v s) (.throw v s)
 
 theorem Ending.run {r final : Res w Unit} {e : Expect} (endStep : Ending fuel k e r final)
-    (pause : beforeJobs w d fuel p = r) : Machine.runProgram true w d fuel p = final := by
+    (pause : beforeJobs w d fuel p = r) : Machine.runProgram w d fuel p = final := by
   rw [machine, pause]
   cases endStep with
   | returned _ done => exact done.drain
@@ -228,8 +228,8 @@ structure Execution (w : World) (p q : Program) (d : Display) (fuel : Nat) (k : 
   ending : Ending fuel k e r final
   source : beforeJobs w d fuel p = r
   target : beforeJobs w d fuel q = r
-  left : Machine.runProgram true w d fuel p = final
-  right : Machine.runProgram true w d fuel q = final
+  left : Machine.runProgram w d fuel p = final
+  right : Machine.runProgram w d fuel q = final
 
 def Checked (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
     (k : BindingSpec) (e : Expect) (choices : Choices) (plan : Plan) : Prop :=

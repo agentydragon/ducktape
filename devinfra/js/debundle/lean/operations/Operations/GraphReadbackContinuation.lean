@@ -23,9 +23,9 @@ theorem resolveReturn_success {fuel : Nat} {kind : ReactionType} {cap : PromiseC
     {handler : Addr} {arg value : Val} {before after : State w}
     (ok : resolveReturn fuel kind cap handler arg before = .ok value after) :
     ∃ later returned, before.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
-      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+      Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
         .ok value returned ∧
-      Machine.call true fuel cap.resolve .undef [value] returned = .ok .undef after := by
+      Machine.call fuel cap.resolve .undef [value] returned = .ok .undef after := by
   unfold resolveReturn at ok
   obtain ⟨⟨completion, returned⟩, settled, ran, done⟩ := bind_ok ok
   cases completion <;> simp [pure, unknown] at done
@@ -54,9 +54,9 @@ theorem step_resolver {fuel : Nat} {valid : State w → Addr → PromiseCapabili
     ∃ promise cap handler arg later returned,
       checkReactionHead kind valid capture before = .ok (promise, cap, handler, arg) before ∧
       before.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
-      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+      Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
         .ok value returned ∧
-      Machine.call true fuel cap.resolve .undef [value] returned = .ok .undef after := by
+      Machine.call fuel cap.resolve .undef [value] returned = .ok .undef after := by
   by_cases head : before.jobs[0]? = some (.reaction kind capability callback argument)
   · cases taken : checkReactionHead kind valid capture before with
     | ok record ready =>

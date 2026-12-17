@@ -37,11 +37,11 @@ private def logical (op : LogOp) (x : Stable c s env a)
     return ⟨x.value, x.cost + 2, by
       intro t same k n
       rw [show n + (x.cost + 2) = n+1+x.cost+1 by omega]
-      change Machine.run true (n+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
+      change Machine.run (n+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
       rw [x.run t same]
       change ((Next.over k <$> guarded (do
         if ← lift (shortCircuits op x.value w.hostObject) then give (.val x.value)
-        else pure (.expr env b, []))) >>= Machine.run true n) t = _
+        else pure (.expr env b, []))) >>= Machine.run n) t = _
       rw [hit]
       rfl⟩
   | .ok false =>
@@ -49,11 +49,11 @@ private def logical (op : LogOp) (x : Stable c s env a)
     return ⟨y.value, x.cost + y.cost + 2, by
       intro t same k n
       rw [show n + (x.cost + y.cost + 2) = n+y.cost+1+x.cost+1 by omega]
-      change Machine.run true (n+y.cost+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
+      change Machine.run (n+y.cost+1+x.cost) (.expr env a, .logicalLeft env op b :: k) t = _
       rw [x.run t same]
       change ((Next.over k <$> guarded (do
         if ← lift (shortCircuits op x.value w.hostObject) then give (.val x.value)
-        else pure (.expr env b, []))) >>= Machine.run true (n+y.cost)) t = _
+        else pure (.expr env b, []))) >>= Machine.run (n+y.cost)) t = _
       rw [hit]
       exact y.run t same k n⟩
   | _ => none
@@ -68,7 +68,7 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
           return ⟨v, 1, by
             intro t same k n
             have hit := read (s := t) linked ((same src free).trans live)
-            change ((Next.over k <$> guarded (do give (.val (← readVar env x)))) >>= Machine.run true n) t = _
+            change ((Next.over k <$> guarded (do give (.val (← readVar env x)))) >>= Machine.run n) t = _
             rw [M.bind_apply, giveValue hit]⟩
         | _ => none
       else none
@@ -80,7 +80,7 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
     let ⟨v, ok⟩ ← MachineProjection.directBinary? w op x.value y.value
     return ⟨v, x.cost + y.cost + 3, fun t same =>
       MachineProjection.Reads.binary (x.run t same) (y.run t same)
-        fun n => congrFun (ok (Machine.call true n)) t⟩
+        fun n => congrFun (ok (Machine.call n)) t⟩
   | e =>
     match lit : e.literalValue? with
     | some v => some ⟨v, 1, by
@@ -93,16 +93,16 @@ private theorem body {name : Name} {dst : Addr} {old : Val}
     (x : Stable c s env e) (same : CellsAgree (· ≠ c) t s)
     (linked : env.vars.lookup name = some dst)
     (live : t.cellAt dst = some ⟨some old, true⟩) (n : Nat) :
-    Machine.run true (n + x.cost + 10) (.stmts env [.expr (.assign (.var name) e)], []) t =
+    Machine.run (n + x.cost + 10) (.stmts env [.expr (.assign (.var name) e)], []) t =
       .ok (.flow .normal) (t.assign dst x.value) := by
   let k := [Frame.exprStmt, .stmtsRest env []]
-  change Machine.run true (n + x.cost + 5) (.expr env e, .assignPut env (.name name) :: k) t = _
+  change Machine.run (n + x.cost + 5) (.expr env e, .assignPut env (.name name) :: k) t = _
   rw [show n + x.cost + 5 = n + 5 + x.cost by omega, x.run t same]
   have write : writeVar env name x.value t = .ok () (t.assign dst x.value) := by
     simp only [writeVar, linked, M.bind_apply, getState, live]
     rfl
   change ((Next.over k <$> guarded (do writeVar env name x.value; give (.val x.value))) >>=
-    Machine.run true (n+4)) t = _
+    Machine.run (n+4)) t = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
   rfl
 
@@ -147,19 +147,19 @@ private theorem callWriter {fn : Addr} {obj : Obj} {arg : Val} {dst : Addr} {old
     (same : CellsAgree (· ≠ c) (push t row arg) s)
     (linked : (localEnv closed param t.region row.size).vars.lookup name = some dst)
     (live : (push t row arg).cellAt dst = some ⟨some old, true⟩) (n : Nat) :
-    Machine.call true (n + x.cost + 11) (.obj fn) .undef [arg] t =
+    Machine.call (n + x.cost + 11) (.obj fn) .undef [arg] t =
       .ok .undef ((push t row arg).assign dst x.value) := by
   let f := writer display self param name e site
   let fuel := n + x.cost + 10
-  have dispatch : Machine.call true (fuel+1) (.obj fn) .undef [arg] t =
-      suspendingLocalCall (Machine.call true fuel) (Machine.run true fuel) f closed .undef [arg] t := by
+  have dispatch : Machine.call (fuel+1) (.obj fn) .undef [arg] t =
+      suspendingLocalCall (Machine.call fuel) (Machine.run fuel) f closed .undef [arg] t := by
     simp only [Machine.call, Machine.dispatch, continuation?, getState, found, Option.bind_some, code,
       dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
       M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   rw [dispatch]
   change ((enterFunction f closed .undef [arg] >>= fun scope =>
-    (Machine.run true fuel (.stmts scope f.body, []) >>= Ret.flow?) >>= Flow.functionResult) t) = _
+    (Machine.run fuel (.stmts scope f.body, []) >>= Ret.flow?) >>= Flow.functionResult) t) = _
   rw [M.bind_apply, enter region arg args nt]
   simp only [M.bind_apply, f, writer, Func.body, fuel, body x same linked live n]
   rfl
@@ -167,14 +167,14 @@ private theorem callWriter {fn : Addr} {obj : Obj} {arg : Val} {dst : Addr} {old
 private theorem invoke {src fn : Addr} {mutable : Bool} {f : Name} {arg : Val} {n : Nat}
     (linked : env.vars.lookup f = some src) (live : s.cellAt src = some ⟨some (.obj fn), mutable⟩)
     (lit : a.literalValue? = some arg)
-    (called : Machine.call true (n+2) (.obj fn) .undef [arg] s = .ok .undef t) :
-    Machine.execStmt true (n+12) env (.expr (.call (.var f) [a])) s = .ok .normal t := by
+    (called : Machine.call (n+2) (.obj fn) .undef [arg] s = .ok .undef t) :
+    Machine.execStmt (n+12) env (.expr (.call (.var f) [a])) s = .ok .normal t := by
   let stack := [Frame.exprStmt]
   change ((Next.over (.callCallee env [a] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+9) >>= Ret.flow?) s = _
+    Machine.run (n+9) >>= Ret.flow?) s = _
   simp only [M.bind_apply, giveValue (read linked live)]
-  have done : ((Next.over stack <$> guarded (do give (.val (← Machine.call true (n+2)
-      (.obj fn) .undef [arg])))) >>= Machine.run true (n+2) >>= Ret.flow?) s = .ok .normal t := by
+  have done : ((Next.over stack <$> guarded (do give (.val (← Machine.call (n+2)
+      (.obj fn) .undef [arg])))) >>= Machine.run (n+2) >>= Ret.flow?) s = .ok .normal t := by
     simp only [M.bind_apply, giveValue called]
     rfl
   simp only [M.bind_apply] at done
@@ -184,8 +184,8 @@ private theorem invoke {src fn : Addr} {mutable : Bool} {f : Name} {arg : Val} {
 /-- Executing the call before or after setting c leaves the same complete
 state, including the fresh parameter slot and pending work. -/
 @[expose] def Independent (c : Addr) (s : State w) (n : Nat) (env : Env) (stmt : Stmt) : Prop :=
-  ∀ v, ∃ u, Machine.execStmt true (n+8) env stmt s = .ok .normal u ∧
-    Machine.execStmt true (n+8) env stmt (s.assign c v) = .ok .normal (u.assign c v)
+  ∀ v, ∃ u, Machine.execStmt (n+8) env stmt s = .ok .normal u ∧
+    Machine.execStmt (n+8) env stmt (s.assign c v) = .ok .normal (u.assign c v)
 
 private theorem push_assign (s : State w) (row : Array CoreJS.Binding) (arg v : Val)
     (away : c.region ≠ s.region) :

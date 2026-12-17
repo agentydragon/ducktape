@@ -13,24 +13,24 @@ variable {w : World} {e e' : Env} {k l : List Frame} {a : Expr} {s : Stmt} {ss :
 /-- Two stacks agree on every completion of a statement, including a
 throw with the state left by the failing operation. -/
 structure ReturnsFlow (w : World) (k l : List Frame) : Prop where
-  flow : ∀ n f, (Machine.run true n (.ret (.flow f), k) : M w Ret) =
-    Machine.run true n (.ret (.flow f), l)
-  raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
-    Machine.run true n (.raise v, l)
+  flow : ∀ n f, (Machine.run n (.ret (.flow f), k) : M w Ret) =
+    Machine.run n (.ret (.flow f), l)
+  raised : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) =
+    Machine.run n (.raise v, l)
 
 def ScopedStmt (s : Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree s.free e e' → ∀ {k l}, ReturnsFlow w k l →
-    ∀ n, (Machine.run true n (.stmt e s, k) : M w Ret) = Machine.run true n (.stmt e' s, l)
+    ∀ n, (Machine.run n (.stmt e s, k) : M w Ret) = Machine.run n (.stmt e' s, l)
 
 /-- For a recursive statement continuation it suffices to match all
 [Completion Records](https://tc39.es/ecma262/#sec-completion-record-specification-type)
 at the remaining step bounds, including nonlocal exits. -/
 theorem ScopedStmt.bounded (scope : ScopedStmt s) (agree : Agree s.free e e') (n : Nat)
-    (flow : ∀ m ≤ n, ∀ f, (Machine.run true m (.ret (.flow f), k) : M w Ret) =
-      Machine.run true m (.ret (.flow f), l))
-    (raised : ∀ m ≤ n, ∀ v, (Machine.run true m (.raise v, k) : M w Ret) =
-      Machine.run true m (.raise v, l)) :
-    (Machine.run true n (.stmt e s, k) : M w Ret) = Machine.run true n (.stmt e' s, l) := by
+    (flow : ∀ m ≤ n, ∀ f, (Machine.run m (.ret (.flow f), k) : M w Ret) =
+      Machine.run m (.ret (.flow f), l))
+    (raised : ∀ m ≤ n, ∀ v, (Machine.run m (.raise v, k) : M w Ret) =
+      Machine.run m (.raise v, l)) :
+    (Machine.run n (.stmt e s, k) : M w Ret) = Machine.run n (.stmt e' s, l) := by
   refine (scope agree (k := k) (l := k) ⟨fun _ _ => rfl, fun _ _ => rfl⟩ n).trans ?_
   apply ResultKind.flow.bounded (.stmt e' s) n _ flow raised
   intro i j ret err
@@ -38,7 +38,7 @@ theorem ScopedStmt.bounded (scope : ScopedStmt s) (agree : Agree s.free e e') (n
 
 def ScopedStmts (ss : List Stmt) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (freeStmts ss) e e' → ∀ {k l}, ReturnsFlow w k l →
-    ∀ n, (Machine.run true n (.stmts e ss, k) : M w Ret) = Machine.run true n (.stmts e' ss, l)
+    ∀ n, (Machine.run n (.stmts e ss, k) : M w Ret) = Machine.run n (.stmts e' ss, l)
 
 theorem ScopedStmts.nil : ScopedStmts [] := by
   intro w e e' _ k l ret n
@@ -70,10 +70,10 @@ theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedS
 /-- A scope operation produces the same next computation on success,
 or the same abrupt completion before the new scope is entered. -/
 theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env → Next) (n : Nat)
-    (same : (m >>= fun env => pure (Machine.run true n (Next.over k (next env)) : M w Ret)) =
-      (m' >>= fun env => pure (Machine.run true n (Next.over l (next env)) : M w Ret))) :
-    (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run true n) =
-      (Next.over l <$> guarded (do pure (next (← m'))) >>= Machine.run true n) := by
+    (same : (m >>= fun env => pure (Machine.run n (Next.over k (next env)) : M w Ret)) =
+      (m' >>= fun env => pure (Machine.run n (Next.over l (next env)) : M w Ret))) :
+    (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run n) =
+      (Next.over l <$> guarded (do pure (next (← m'))) >>= Machine.run n) := by
   funext state
   have eq := congrFun same state
   rw [M.bind_apply, M.bind_apply] at eq
@@ -125,8 +125,8 @@ theorem ScopedStmt.decl (kind : DeclKind) (x : Name) (operand : Scoped a) :
         have initEq : init e = init e' := by
           simp only [init, writeVar_agree same, initVar_agree same]
         have step (env : Env) (stack : List Frame) :
-            (Machine.run true (m+1) (.ret (.val v), .declStmt env kind x :: stack) : M w Ret) =
-            (Next.over stack <$> guarded (do init env; give (.flow .normal)) >>= Machine.run true m) := by
+            (Machine.run (m+1) (.ret (.val v), .declStmt env kind x :: stack) : M w Ret) =
+            (Next.over stack <$> guarded (do init env; give (.flow .normal)) >>= Machine.run m) := by
           cases kind <;> rfl
         rw [step, step]
         rw [initEq]
@@ -251,8 +251,8 @@ theorem ScopedStmt.tryFinally {body finalizer : Stmt} (before : ScopedStmt body)
 [Completion Record](https://tc39.es/ecma262/#sec-completion-record-specification-type)
 target, not a lexical reference. CoreJS models the type and optional target in `Flow`. -/
 theorem jump (s : Stmt) (f : Flow) (step : ∀ (w : World) env stack n,
-    (Machine.run true (n+1) (.stmt env s, stack) : M w Ret) =
-      Machine.run true n (.ret (.flow f), stack)) : ScopedStmt s := by
+    (Machine.run (n+1) (.stmt env s, stack) : M w Ret) =
+      Machine.run n (.ret (.flow f), stack)) : ScopedStmt s := by
   intro w e e' _ k l ret n
   cases n with
   | zero => rfl
@@ -261,10 +261,10 @@ theorem jump (s : Stmt) (f : Flow) (step : ∀ (w : World) env stack n,
 /-- [Labelled Statements](https://tc39.es/ecma262/#sec-labelled-statements)
 and switch boundaries transform flow without catching exceptions. -/
 private theorem boundary (frame : Frame) (ret : ReturnsFlow w k l)
-    (flow : ∀ n f, (Machine.run true (n+1) (.ret (.flow f), frame :: k) : M w Ret) =
-      Machine.run true (n+1) (.ret (.flow f), frame :: l))
-    (raised : ∀ stack n err, (Machine.run true (n+1) (.raise err, frame :: stack) : M w Ret) =
-      Machine.run true n (.raise err, stack)) : ReturnsFlow w (frame :: k) (frame :: l) := by
+    (flow : ∀ n f, (Machine.run (n+1) (.ret (.flow f), frame :: k) : M w Ret) =
+      Machine.run (n+1) (.ret (.flow f), frame :: l))
+    (raised : ∀ stack n err, (Machine.run (n+1) (.raise err, frame :: stack) : M w Ret) =
+      Machine.run n (.raise err, stack)) : ReturnsFlow w (frame :: k) (frame :: l) := by
   constructor
   · intro n f
     cases n with

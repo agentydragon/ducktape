@@ -35,7 +35,7 @@ private def check (source : String) (expected : Bool) (inspectArrays := false) :
     if (MachineExchange.checkSchedule? xs ys 248 link.ready).isSome then
       throw (IO.userError s!"accepted without a constructor contract: {source}")
     if inspectArrays then
-      let .ok () done := Machine.runUnits true 256 xs link.ready | throw (IO.userError "array run failed")
+      let .ok () done := Machine.runUnits 256 xs link.ready | throw (IO.userError "array run failed")
       let holes ← arrayResult aux done
       let single ← arrayResult item done
       unless holes.props.lookup (.str "length") == some (.data (.num 2) true false false) &&

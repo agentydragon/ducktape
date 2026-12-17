@@ -53,12 +53,12 @@ inductive Host (program : Program) where
   | pair (base : CallbackStartup.Config) (second : String)
       (consumed : ∀ n, ∃ final : State (SecondSite.world base.spec second base.propagate),
         if base.propagate then
-          Machine.runProgram true (SecondSite.world base.spec second base.propagate) []
+          Machine.runProgram (SecondSite.world base.spec second base.propagate) []
             (CallbackStartup.startupFuel n) program =
             .throw (.error .reference (DisplayWriter.diagnostic base.spec.late)) final ∧
           final.world.state = SecondSite.Stage.propagated
         else
-          Machine.runProgram true (SecondSite.world base.spec second base.propagate) []
+          Machine.runProgram (SecondSite.world base.spec second base.propagate) []
             (CallbackStartup.startupFuel n) program = .ok () final ∧
           final.world.state = SecondSite.Stage.completed)
 

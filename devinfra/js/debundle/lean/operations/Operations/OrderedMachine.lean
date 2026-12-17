@@ -48,8 +48,8 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
-    Machine.runProgram true w next.startupDisplay (n+8) state.installed =
-      Machine.runProgram true w next.startupDisplay (n+8) next.layout.installed ∧
+    Machine.runProgram w next.startupDisplay (n+8) state.installed =
+      Machine.runProgram w next.startupDisplay (n+8) next.layout.installed ∧
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, ready, units, ev, exports⟩ :=

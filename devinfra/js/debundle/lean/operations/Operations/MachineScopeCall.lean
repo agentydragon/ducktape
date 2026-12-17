@@ -16,7 +16,7 @@ saved before argument evaluation, with the state left by the arguments.
 The call can execute arbitrary code or throw. -/
 theorem ReturnsArgs.call (ret : Returns w k l) (callee receiver : Val) :
     ReturnsArgs w (.callArgs callee receiver :: k) (.callArgs callee receiver :: l) :=
-  ReturnsArgs.effect ret (.callArgs callee receiver) (fun n => Machine.call true n callee receiver)
+  ReturnsArgs.effect ret (.callArgs callee receiver) (fun n => Machine.call n callee receiver)
     (by
       intro stack n vs
       match vs with
@@ -28,7 +28,7 @@ theorem ReturnsArgs.call (ret : Returns w k l) (callee receiver : Val) :
 the production operation even when the value is not constructible. -/
 theorem ReturnsArgs.construct (ret : Returns w k l) (ctor : Val) :
     ReturnsArgs w (.newArgs ctor :: k) (.newArgs ctor :: l) :=
-  ReturnsArgs.effect ret (.newArgs ctor) (fun n => Machine.construct true n ctor ctor)
+  ReturnsArgs.effect ret (.newArgs ctor) (fun n => Machine.construct n ctor ctor)
     (by
       intro stack n vs
       match vs with
@@ -42,13 +42,13 @@ private theorem invoke {e e' : Env} (callee : SameExpr w e e' f) (args : SameArg
     (first : Env → Frame) (last : Val → Frame)
     (finish : ∀ v, ReturnsArgs w (last v :: k) (last v :: l))
     (value : ∀ env stack n v,
-      (Machine.run true (n+1) (.ret (.val v), first env :: stack) : M w Ret) =
-        Machine.run true n (.args env es, last v :: stack))
+      (Machine.run (n+1) (.ret (.val v), first env :: stack) : M w Ret) =
+        Machine.run n (.args env es, last v :: stack))
     (raised : ∀ env stack n err,
-      (Machine.run true (n+1) (.raise err, first env :: stack) : M w Ret) =
-        Machine.run true n (.raise err, stack)) (n : Nat) :
-    (Machine.run true n (.expr e f, first e :: k) : M w Ret) =
-      Machine.run true n (.expr e' f, first e' :: l) := by
+      (Machine.run (n+1) (.raise err, first env :: stack) : M w Ret) =
+        Machine.run n (.raise err, stack)) (n : Nat) :
+    (Machine.run n (.expr e f, first e :: k) : M w Ret) =
+      Machine.run n (.expr e' f, first e' :: l) := by
   apply callee _ n
   constructor
   · intro m v

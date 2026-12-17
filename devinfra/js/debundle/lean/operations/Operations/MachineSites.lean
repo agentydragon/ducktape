@@ -23,11 +23,11 @@ theorem read_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
   rfl
 
 theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
-    (Machine.run true (n+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) =
+    (Machine.run (n+3) (.ret (.val v), [.declStmt env .const x]) >>= Ret.flow? : M w Flow) =
       (initVar env x v >>= fun _ => pure .normal) := by
   let complete (m : M w Unit) :=
     (Next.over [] <$> guarded (do m; give (.flow .normal))) >>=
-      Machine.run true (n+2) >>= Ret.flow?
+      Machine.run (n+2) >>= Ret.flow?
   change complete (initVar env x v) = _
   generalize initVar env x v = m
   funext s
@@ -36,7 +36,7 @@ theorem finish (env : Env) (x : Name) (v : Val) (n : Nat) :
 
 theorem applyCall (env : Env) (x : Name) (m : M w Val) (n : Nat) :
     ((Next.over [.declStmt env .const x] <$> guarded (do give (.val (← m)))) >>=
-      Machine.run true (n+3) >>= Ret.flow?) =
+      Machine.run (n+3) >>= Ret.flow?) =
     (m >>= fun v => initVar env x v >>= fun _ => pure .normal) := by
   funext s
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
@@ -58,7 +58,7 @@ def Kind.callee (k : Kind) (f : Name) : Expr :=
 
 def Kind.resolve (k : Kind) (fuel : Nat) (env : Env) (f : Name) : M w Val :=
   match k with
-  | .global => prim (Machine.call true fuel) (.globalRef f) []
+  | .global => prim (Machine.call fuel) (.globalRef f) []
   | .lexical => readVar env f
 
 /-- Global resolution passes through two more machine frames. Both
@@ -77,19 +77,19 @@ variable {k : Kind} {n : Nat}
 theorem initializer {s t u : State w} {env : Env} {x f arg : Name} {callee value : Val}
     (resolve : k.resolve (k.dispatch n + 7) env f s = .ok callee t)
     (read : readVar env arg t = .ok value u) :
-    Machine.execStmt true (n+15) env (declaration x f arg k) s =
-      (Machine.call true (k.dispatch n) callee .undef [value] >>= fun v =>
+    Machine.execStmt (n+15) env (declaration x f arg k) s =
+      (Machine.call (k.dispatch n) callee .undef [value] >>= fun v =>
         initVar env x v >>= fun _ => pure .normal) u := by
   let frames := [Frame.declStmt env .const x]
-  have enter : Machine.execStmt true (n+15) env (declaration x f arg k) s =
+  have enter : Machine.execStmt (n+15) env (declaration x f arg k) s =
       ((Next.over (.callCallee env [.var arg] :: frames) <$>
         guarded (do give (.val (← k.resolve (k.dispatch n + 7) env f)))) >>=
-        Machine.run true (k.dispatch n + 7) >>= Ret.flow?) s := by cases k <;> rfl
+        Machine.run (k.dispatch n + 7) >>= Ret.flow?) s := by cases k <;> rfl
   simp only [enter, M.bind_apply, read_ok resolve]
   change ((Next.over (.argHead env false [] :: .callArgs callee .undef :: frames) <$>
-    guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (k.dispatch n + 4) >>= Ret.flow?) t = _
+    guarded (do give (.val (← readVar env arg)))) >>= Machine.run (k.dispatch n + 4) >>= Ret.flow?) t = _
   simp only [M.bind_apply, read_ok read]
-  exact congrFun (applyCall env x (Machine.call true (k.dispatch n) callee .undef [value]) (k.spare n)) u
+  exact congrFun (applyCall env x (Machine.call (k.dispatch n) callee .undef [value]) (k.spare n)) u
 
 /-- The kind fixes the dispatch budget. The suffix always gets n+15. -/
 structure Cut (w : World) (n : Nat) (k : Kind := .global) where
@@ -101,13 +101,13 @@ structure Cut (w : World) (n : Nat) (k : Kind := .global) where
   rest : List LinkedUnit
 
 def Cut.production (c : Cut w n k) : Res w Val :=
-  Machine.call true (k.dispatch n) c.callee .undef [c.argument] c.atCall
+  Machine.call (k.dispatch n) c.callee .undef [c.argument] c.atCall
 
 def Cut.after (c : Cut w n k) (v : Val) (t : State w) : State w :=
   { t.assign c.result v with region := 0 }
 
 def Cut.resume (c : Cut w n k) : Res w Val → Res w Unit
-  | .ok v t => Machine.runUnits true (n+15) c.rest (c.after v t)
+  | .ok v t => Machine.runUnits (n+15) c.rest (c.after v t)
   | .throw v t => .throw v t
   | .unknown why t => .unknown why t
   | .fuel => .fuel
@@ -125,7 +125,7 @@ structure Found (n : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := .
   before : State w
   resolved : State w
   split : units = pre ++ (id, declaration dest cut.operation arg k, env) :: cut.rest
-  ran : Machine.runUnits true (n+15) pre s = .ok () before
+  ran : Machine.runUnits (n+15) pre s = .ok () before
   address : env.vars.lookup dest = some cut.result
   resolve : k.resolve (k.dispatch n + 7) env cut.operation {before with region := id+1} = .ok cut.callee resolved
   read : readVar env arg resolved = .ok cut.argument cut.atCall
@@ -144,7 +144,7 @@ def locate (n count : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := 
   match shape : units.drop count with
   | (id, .decl .const dest (.call e [.var arg]), env) :: rest =>
     let ⟨f, form⟩ ← k.identify e
-    match address : env.vars.lookup dest, ran : Machine.runUnits true (n+15) pre s with
+    match address : env.vars.lookup dest, ran : Machine.runUnits (n+15) pre s with
     | some cell, .ok () before =>
       match resolved : k.resolve (k.dispatch n + 7) env f {before with region := id+1} with
       | .ok callee t =>
@@ -160,12 +160,12 @@ def locate (n count : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := 
   | _ => throw "expected a direct call with one lexical argument"
 
 theorem Found.run {units} {s : State w} (a : Found n units s k) :
-    Machine.runUnits true (n+15) units s = a.cut.resume a.cut.production := by
+    Machine.runUnits (n+15) units s = a.cut.resume a.cut.production := by
   conv => lhs; rw [a.split, MachineExchange.append, M.bind_apply, a.ran]
   simp only [Machine.runUnits, CoreJS.inRegion, M.bind_apply, modifyState]
   rw [initializer a.resolve a.read]
   simp only [M.bind_apply, initVar, a.address, Cut.production]
-  cases Machine.call true (k.dispatch n) a.cut.callee .undef [a.cut.argument] a.cut.atCall <;> rfl
+  cases Machine.call (k.dispatch n) a.cut.callee .undef [a.cut.argument] a.cut.atCall <;> rfl
 
 
 variable {p : Program} {d : Display}
@@ -217,7 +217,7 @@ def checkpoint (fuel : Nat) (r : Res w Unit) : Res w Unit :=
   r.bindM (fun _ => Machine.drainJobs fuel fuel)
 
 theorem Reached.program {c : Cut w n k} (h : Reached p d c) :
-    Machine.runProgram true w d (n+15) p = checkpoint (n+15) (c.resume c.production) := by
+    Machine.runProgram w d (n+15) p = checkpoint (n+15) (c.resume c.production) := by
   rw [← h.before]
   exact MachineCheckpoint.finish w d (n+15) p
 
@@ -234,7 +234,7 @@ the suffix or drains the pending jobs. The caller may checkpoint separately. -/
 theorem Reached.thrown {c : Cut w n k} {reason : Val} {t : State w} (h : Reached p d c)
     (reply : c.production = .throw reason t) :
     beforeJobs w d (n+15) p = .throw reason t ∧
-    Machine.runProgram true w d (n+15) p = .throw reason t := by
+    Machine.runProgram w d (n+15) p = .throw reason t := by
   rw [h.before, h.program, reply]
   exact ⟨rfl, rfl⟩
 
@@ -244,12 +244,12 @@ theorem Reached.returned {c : Cut w n k} {v : Val} {t : State w} (h : Reached p 
     (reply : c.production = .ok v t) :
     (c.after v t).jobs = t.jobs ∧ (c.after v t).world = t.world ∧
     (c.after v t).cellAt c.result = (t.cellAt c.result).map (fun b => { b with value := some v }) ∧
-    beforeJobs w d (n+15) p = Machine.runUnits true (n+15) c.rest (c.after v t) := by
+    beforeJobs w d (n+15) p = Machine.runUnits (n+15) c.rest (c.after v t) := by
   rw [h.before, reply]
   exact ⟨rfl, rfl, t.cellAt_assign_self c.result v, rfl⟩
 
 theorem Reached.exhausted {c : Cut w n k} (h : Reached p d c) (stop : c.production = .fuel) :
-    beforeJobs w d (n+15) p = .fuel ∧ Machine.runProgram true w d (n+15) p = .fuel := by
+    beforeJobs w d (n+15) p = .fuel ∧ Machine.runProgram w d (n+15) p = .fuel := by
   rw [h.before, h.program, stop]
   exact ⟨rfl, rfl⟩
 

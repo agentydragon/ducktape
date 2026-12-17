@@ -11,7 +11,7 @@ private def expect (label : String) (stmt : Stmt) (expected : Float) : IO Unit :
   let program := Program.single [
     .decl .let_ "result" (.num 0), .decl .const "err" (.num 10), stmt,
     .throw (.binary .add (.var "result") (.var "err"))]
-  let .throw (.num actual) _ := Machine.runProgram true World.probe [] 192 program
+  let .throw (.num actual) _ := Machine.runProgram World.probe [] 192 program
     | throw (IO.userError s!"{label}: expected numeric result")
   unless expected == actual do throw (IO.userError s!"{label}: got {actual}")
 
@@ -46,7 +46,7 @@ public def main : IO Unit := do
     .labelScope "inner" (.tryFinally (.breakTo "outer") (save (.num 6))), save (.num 7)])) 16
   let jump := Stmt.labelContinue "outer" (.tryFinally .brk (.continueTo "outer"))
   unless supported jump do throw (IO.userError "labelled continue rejected")
-  let .ok .cont _ := Machine.execStmt true 64 ⟨[], .undef, none⟩ jump (initialState World.probe 1 [])
+  let .ok .cont _ := Machine.execStmt 64 ⟨[], .undef, none⟩ jump (initialState World.probe 1 [])
     | throw (IO.userError "labelled continue did not override break")
   let pause := Stmt.expr (.prim .awaitValue [.var "pending"])
   if supported (.tryCatch (.block []) none (.block [pause])) then

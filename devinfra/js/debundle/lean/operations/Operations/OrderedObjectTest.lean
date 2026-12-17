@@ -35,7 +35,7 @@ private def prototype (raises : Bool) : IO Unit := do
     .decl .const "source" (.obj [.getter (.str "base") getter]),
     .decl .const "result" literal,
     .throw (.binary .add (.get result (.str "inherited")) (.get result (.str "__proto__")))]
-  let .throw (.num v) final := Machine.runProgram true World.probe [] 128 program
+  let .throw (.num v) final := Machine.runProgram World.probe [] 128 program
     | throw (IO.userError "lost prototype or computed data property")
   unless final.out == (if raises then #["prototype"] else #["prototype", "tail"]) do
     throw (IO.userError "wrong prototype getter order")
@@ -56,7 +56,7 @@ private def exercise (raises : Bool) (copy : Bool) : IO Unit := do
     .decl .const "source" (.obj [.getter (.str "count") getter, .init (.str "value") (.num 7)]),
     .decl .const "result" (if copy then spread else record),
     .throw (.get (.var "result") (.var "key"))]
-  let .throw (.num v) final := Machine.runProgram true World.probe [] 128 program
+  let .throw (.num v) final := Machine.runProgram World.probe [] 128 program
     | throw (IO.userError "missing getter outcome")
   let effects := if copy && !raises then #["getter", "tail"] else #["getter"]
   unless final.out == effects do throw (IO.userError "wrong getter order or tail after a throw")

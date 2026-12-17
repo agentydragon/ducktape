@@ -141,7 +141,7 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
   if failure.isSome && (cfg.propagate || !e.checked.guarded) then throw "expected caught guarded startup"
   let w := CallbackStartup.world spec cfg.propagate
   let run (d : CoreJS.Display) (p : CoreJS.Program) (bits : List Bool) : Except String Lean.Json := do
-    let s ← match CoreJS.Machine.runProgram true w d referenceFuel p with
+    let s ← match CoreJS.Machine.runProgram w d referenceFuel p with
       | .ok () s =>
         unless !cfg.propagate && (show CallbackStartup.Phase from s.world.state) == CallbackStartup.Phase.completed do
           throw "expected a caught TDZ error"
@@ -167,7 +167,7 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
       let observe (t : CoreJS.State w) : Except String (List Lean.Json) := do
         let some ⟨some (.obj saved), _⟩ := t.cellAt addr | throw "lost callback"
         unless saved == fn && t.world.handed == #[fn] do throw "callback identity changed"
-        let .ok (.str label) _ := CoreJS.getProp (CoreJS.Machine.call true referenceFuel) (.obj fn) (.str "name") t
+        let .ok (.str label) _ := CoreJS.getProp (CoreJS.Machine.call referenceFuel) (.obj fn) (.str "name") t
           | throw "missing callback name"
         unless label == .text e.checked.key.spelling do throw "callback name changed"
         let some ⟨some (.bool kept), _⟩ := t.cellAt e.snapshot.delayed | throw "lost snapshot"

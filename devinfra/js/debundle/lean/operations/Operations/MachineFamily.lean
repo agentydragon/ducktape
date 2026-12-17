@@ -41,7 +41,7 @@ def check (p q : Program) : Except String (Checked p q) := do
     checked.before (runs n (Nat.zero_le n)) w d⟩
 
 theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
-    Machine.runProgram true w d fuel p =
+    Machine.runProgram w d fuel p =
       (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) :=
   MachineCheckpoint.finish w d fuel p
 
@@ -52,7 +52,7 @@ variable (c : Checked p q)
 include c
 
 theorem run (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q :=
+    Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
   MachineCheckpoint.transfer (c.before w d n)
 
 theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
@@ -60,7 +60,7 @@ theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
   simpa only [Nat.sub_add_cancel h] using c.before w d (fuel-8)
 
 theorem runAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
-    Machine.runProgram true w d fuel p = Machine.runProgram true w d fuel q :=
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
   MachineCheckpoint.transfer (c.beforeAt w d fuel h)
 
 end Checked
@@ -76,7 +76,7 @@ structure Observed (p : Program) (w : World) (d : Display) (fuel : Nat)
   user : ∀ e, error = some e → e.engineError = false
   before : beforeJobs w d fuel p = ending error paused paused
   drained : Machine.drainJobs fuel fuel paused = .ok () final
-  run : Machine.runProgram true w d fuel p = ending error paused final
+  run : Machine.runProgram w d fuel p = ending error paused final
 
 variable {error : Option Val} {paused final : State w}
 

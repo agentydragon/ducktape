@@ -37,7 +37,7 @@ inductive Interaction where
 /-- The machine retains both ordered stateful property replies when the
 following statement throws, constraining more than the final thrown value. -/
 @[expose] def preservesInteractionOrder : Bool :=
-  match Machine.runProgram true historyWorld [] 20 (.single interactionStmts) with
+  match Machine.runProgram historyWorld [] 20 (.single interactionStmts) with
   | .throw value s =>
     decide (value = .str "after window reads") &&
       decide ((show List Interaction from s.world.state) = expectedHistory)
@@ -49,7 +49,7 @@ assertion below separately exercises the full runProgram/link path. -/
 @[expose] def preservesLinkedUnitInteractionOrder : Bool :=
   let env : Env := ⟨[], .undef, none⟩
   let units : List LinkedUnit := interactionStmts.zipIdx.map fun (stmt, id) => (id, stmt, env)
-  match Machine.runUnits true 20 units (initialState historyWorld 3 []) with
+  match Machine.runUnits 20 units (initialState historyWorld 3 []) with
   | .throw value s =>
     decide (value = Val.str "after window reads") &&
       decide ((show List Interaction from s.world.state) = expectedHistory)

@@ -35,6 +35,6 @@ public def main : IO Unit := do
     (.block [.throw (.var "result")])
   unless MachineScope.supported stmt do throw (IO.userError "rejected throwing default")
   let p := Program.single [.decl .let_ "result" (.num 0), stmt]
-  let .throw (.num v) _ := Machine.runProgram true World.probe [] 192 p
+  let .throw (.num v) _ := Machine.runProgram World.probe [] 192 p
     | throw (IO.userError "expected catch after failed binding")
   unless v == 7 do throw (IO.userError "lost the earlier default's write")

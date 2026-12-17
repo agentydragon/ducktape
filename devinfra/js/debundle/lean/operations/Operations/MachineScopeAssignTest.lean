@@ -41,7 +41,7 @@ private def exercise (abrupt : Bool) : IO Unit := do
     .decl .const "result" assignment,
     .ite (.binary .strictEq (.var "result") (.num 7))
       (.throw (.get (.var "alias") (.str "seen"))) (.throw (.num 3))]
-  let .throw (.num v) _ := Machine.runProgram true World.probe [] 256 program
+  let .throw (.num v) _ := Machine.runProgram World.probe [] 256 program
     | throw (IO.userError "missing inherited setter outcome")
   unless v == (if abrupt then 9 else 7) do
     throw (IO.userError "wrong assignment result, receiver or abrupt completion")
@@ -65,7 +65,7 @@ private def names : IO Unit := do
   let add := fun rhs => Expr.assignOp (.var "x") .add rhs
   checkScopes (set (.var "y"))
   checkScopes (add (.var "y"))
-  let run := fun stmts => Machine.runProgram true World.probe [] 128 (.single stmts)
+  let run := fun stmts => Machine.runProgram World.probe [] 128 (.single stmts)
   -- x += (x = 5) uses the old 2 and stores and returns 7.
   let .throw (.num n) _ := run [.decl .let_ "x" (.num 2),
       .decl .const "result" (add (set (.num 5))), .throw (.binary .add (.var "result") (.var "x"))]
@@ -96,7 +96,7 @@ private def references : IO Unit := do
   let pause := Expr.prim .awaitValue [.num 1]
   for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause] do
     if supported (.expr a) then throw (IO.userError "accepted a suspending operand")
-  let run := fun props stmts => Machine.runProgram true World.probe [] 256 (.single ([
+  let run := fun props stmts => Machine.runProgram World.probe [] 256 (.single ([
     .decl .let_ "x" (.obj props), .decl .let_ "y" (.num 1),
     .decl .const "alias" (.var "x")] ++ stmts))
   -- Postfix returns the old numeric value, while a prefix decrement

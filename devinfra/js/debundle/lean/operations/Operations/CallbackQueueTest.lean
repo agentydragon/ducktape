@@ -120,7 +120,7 @@ public def main : IO Unit := do
               "register" binding e protocol [(0, "decide")]
           let ⟨all⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-          match decision, Machine.runProgram true w d 100 state.layout.installed with
+          match decision, Machine.runProgram w d 100 state.layout.installed with
           | .accept, .ok () s =>
             let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
             unless s.jobs.isEmpty do throw (IO.userError "did not drain")

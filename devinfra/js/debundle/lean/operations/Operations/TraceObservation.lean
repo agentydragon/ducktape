@@ -24,7 +24,7 @@ def GraphTrace.checkpoint (trace : GraphTrace w) (point : Checkpoint) (n : Nat) 
 def checkpointRun (point : Checkpoint) (w : World) (d : Display) (n : Nat) (p : Program) : Res w Unit :=
   match point with
   | .beforeDrain => beforeJobs w d n p
-  | .completed => Machine.runProgram true w d n p
+  | .completed => Machine.runProgram w d n p
 
 theorem machineTrace_checkpoint (link : CheckedLink p w d) (point : Checkpoint) :
     (machineTrace fuel 0 (unitsOf link.linked) link.ready).checkpoint point fuel =
@@ -84,7 +84,7 @@ resumption and the jobs still pending at the point where it stopped. -/
 theorem machineTrace_observes (link : CheckedLink p w d) {r : Res w Unit}
     (run : (machineTrace fuel 0 (unitsOf link.linked) link.ready).finish fuel = r)
     (done : r ≠ .fuel) (exit : Exit) (obs : Snapshot w) :
-    (∃ n, Observes (Machine.runProgram true w d n p) exit obs) ↔ Observes r exit obs := by
+    (∃ n, Observes (Machine.runProgram w d n p) exit obs) ↔ Observes r exit obs := by
   exact machineTrace_observesAt link (point := .completed) run done (.abrupt exit obs)
 
 /-- A queued continuation keeps every cell referenced by its saved frames.
@@ -98,7 +98,7 @@ theorem machineTrace_pendingCell (link : CheckedLink p w d) {s : State w} {why :
     (saved : obj.code = some (.awaitContinuation frames promise rejected))
     (paused : frame ∈ frames) (capture : HeapNode.cell cell ∈ Frame.nodes frame)
     (live : s.cellAt cell = some binding) (exit : Exit) (jobs : Array Job) (expected : CoreJS.Binding) :
-    (∃ n obs, Observes (Machine.runProgram true w d n p) exit obs ∧
+    (∃ n obs, Observes (Machine.runProgram w d n p) exit obs ∧
       obs.jobs = jobs ∧ obs.retained (.cell cell) = some (.inr expected)) ↔
     exit = .stop ∧ jobs = s.jobs ∧ expected = binding := by
   have read := snapshot_pendingCell queued found saved paused capture live .undef

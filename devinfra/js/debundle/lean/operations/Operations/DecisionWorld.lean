@@ -193,7 +193,7 @@ private theorem result_inj {w} {a b : State w} :
 
 private theorem invalid_conversation {a b : State (world s r)} {msg : Told} {n : Nat}
     (bad : advance s r msg a.world.state = invalid) :
-    Machine.converse true (n + 1) hostCode [] msg a ≠ result s r b := by
+    Machine.converse (n + 1) hostCode [] msg a ≠ result s r b := by
   have talkBad : talk msg a = .ok invalid.1 (atPhase a .invalid) := by
     rw [talk_apply]
     simp only [world, bad, invalid, atPhase]
@@ -203,10 +203,10 @@ private theorem invalid_conversation {a b : State (world s r)} {msg : Told} {n :
 
 private theorem after_value {a b : State (world s r)} {v : WVal} {n : Nat}
     (ok : s.valid) (done : b.world.state = .answered k) :
-    Machine.converse true (n + 1) hostCode [] (.value v) a = result s r b ↔
+    Machine.converse (n + 1) hostCode [] (.value v) a = result s r b ↔
       a.world.state = .calling k ∧ v = .prim (.num s.argument) ∧ atPhase a (.answered k) = b := by
   have finish {i} (called : a.world.state = .calling i) :
-      Machine.converse true (n + 1) hostCode [] (returned s) a =
+      Machine.converse (n + 1) hostCode [] (returned s) a =
         result s r (atPhase a (.answered i)) := by
     have answer : talk (returned s) a = .ok (r.answer s) (atPhase a (.answered i)) := by
       rw [talk_apply, called, return_step ok]
@@ -240,7 +240,7 @@ private theorem number_of_toW {w} {v : Val} {a b : State w} {n : Float}
   · split at encoded <;> cases encoded
 
 private theorem after_throw {a b : State (world s r)} {v : Val} {n : Nat} :
-    (toldOf (.error v) >>= Machine.converse true (n + 1) hostCode []) a ≠ result s r b := by
+    (toldOf (.error v) >>= Machine.converse (n + 1) hostCode []) a ≠ result s r b := by
   simp only [toldOf, M.bind_apply]
   cases encode : toW v a with
   | ok w t =>
@@ -255,15 +255,15 @@ private theorem after_throw {a b : State (world s r)} {v : Val} {n : Nat} :
 
 /-- The real host request at one less unit of conversation fuel. -/
 def deliver (s : Spec) (k n : Nat) {w} : M w Told :=
-  perform (Machine.call true n) (fun fn args => Machine.construct true n fn fn args)
+  perform (Machine.call n) (fun fn args => Machine.construct n fn fn args)
     hostCode [] (callback s k)
 
 private theorem deliver_iff {w} {a b : State w} {n : Nat} :
     deliver s k n a = .ok (returned s) b ↔
       ∃ addr, a.world.handed[k]? = some addr ∧
-        Machine.call true n (.obj addr) .undef [.num s.argument] a = .ok (.num s.argument) b := by
+        Machine.call n (.obj addr) .undef [.num s.argument] a = .ok (.num s.argument) b := by
   change ((fromW (.handle k) >>= fun fn =>
-    Machine.call true n fn .undef [.num s.argument] >>= fun v =>
+    Machine.call n fn .undef [.num s.argument] >>= fun v =>
       toW v >>= fun out => pure (Told.value out)) a = _) ↔ _
   constructor
   · intro sent
@@ -273,7 +273,7 @@ private theorem deliver_iff {w} {a b : State w} {n : Nat} :
     | some addr =>
       refine ⟨addr, rfl, ?_⟩
       simp only [fromW, held, M.bind_apply] at sent
-      cases call : Machine.call true n (.obj addr) .undef [.num s.argument] a with
+      cases call : Machine.call n (.obj addr) .undef [.num s.argument] a with
       | ok v t =>
         simp only [call] at sent
         cases encoded : toW v t <;> simp [encoded, pure, returned] at sent
@@ -291,9 +291,9 @@ The evaluator must resolve its address and call that object successfully.
 A missing slot, callback throw or evaluator stop cannot reach the answer. -/
 theorem decision_iff {a b : State (world s r)} (n : Nat)
     (ok : s.valid) (saved : a.world.state = .registered k) (done : b.world.state = .answered k) :
-    Machine.converse true (n + 2) hostCode [] (decision s) a = result s r b ↔
+    Machine.converse (n + 2) hostCode [] (decision s) a = result s r b ↔
       ∃ addr t, a.world.handed[k]? = some addr ∧
-        Machine.call true (n + 1) (.obj addr) .undef [.num s.argument] (atPhase a (.calling k)) =
+        Machine.call (n + 1) (.obj addr) .undef [.num s.argument] (atPhase a (.calling k)) =
           .ok (.num s.argument) t ∧
         t.world.state = .calling k ∧ atPhase t (.answered k) = b := by
   have ask : talk (decision s) a = .ok (callback s k) (atPhase a (.calling k)) := by
@@ -303,7 +303,7 @@ theorem decision_iff {a b : State (world s r)} (n : Nat)
   simp only [conversationStep, M.bind_apply, ask, callback]
   let entered := atPhase a (.calling k)
   change ((attempt (deliver s k (n + 1)) >>= fun ans =>
-    toldOf ans >>= Machine.converse true (n + 1) hostCode []) entered = _) ↔ _
+    toldOf ans >>= Machine.converse (n + 1) hostCode []) entered = _) ↔ _
   rw [M.attempt_bind_apply]
   constructor
   · cases delivered : deliver s k (n + 1) entered with
@@ -314,7 +314,7 @@ theorem decision_iff {a b : State (world s r)} (n : Nat)
         repeat' split at delivered <;> try cases delivered
         exact ⟨_, rfl⟩
       obtain ⟨v, rfl⟩ := shape
-      change Machine.converse true (n + 1) hostCode [] (.value v) t = _ → _
+      change Machine.converse (n + 1) hostCode [] (.value v) t = _ → _
       intro h
       obtain ⟨phase, rfl, final⟩ := (after_value ok done).mp h
       obtain ⟨addr, held, call⟩ := deliver_iff.mp delivered
@@ -331,7 +331,7 @@ theorem decision_iff {a b : State (world s r)} (n : Nat)
 the slot and number from the actual final state of the conversation. -/
 theorem report_iff {a b : State (world s r)} {n : Nat} {value observed : Float}
     (ok : s.valid) (seen : b.world.state = .reported k observed) :
-    Machine.converse true (n + 1) hostCode [] (report s value) a = .ok .undef b ↔
+    Machine.converse (n + 1) hostCode [] (report s value) a = .ok .undef b ↔
       a.world.state = .answered k ∧ value = observed ∧ atPhase a (.reported k value) = b := by
   have distinct : s.reportName ≠ s.decideName := by
     simp [Spec.valid] at ok
@@ -363,12 +363,12 @@ theorem report_iff {a b : State (world s r)} {n : Nat} {value observed : Float}
 Only its preservation of the host phase is needed here. -/
 theorem callback_of_report {a b c d : State (world s r)} {n m : Nat} {v observed : Float}
     (ok : s.valid) (saved : a.world.state = .registered k)
-    (decided : Machine.converse true (n + 2) hostCode [] (decision s) a = result s r b)
+    (decided : Machine.converse (n + 2) hostCode [] (decision s) a = result s r b)
     (kept : c.world.state = b.world.state)
-    (reported : Machine.converse true (m + 1) hostCode [] (report s v) c = .ok .undef d)
+    (reported : Machine.converse (m + 1) hostCode [] (report s v) c = .ok .undef d)
     (seen : d.world.state = .reported k observed) :
     v = observed ∧ ∃ addr t, a.world.handed[k]? = some addr ∧
-      Machine.call true (n + 1) (.obj addr) .undef [.num s.argument] (atPhase a (.calling k)) =
+      Machine.call (n + 1) (.obj addr) .undef [.num s.argument] (atPhase a (.calling k)) =
         .ok (.num s.argument) t ∧
       t.world.state = .calling k ∧ atPhase t (.answered k) = b := by
   obtain ⟨answered, same, _⟩ := (report_iff ok seen).mp reported

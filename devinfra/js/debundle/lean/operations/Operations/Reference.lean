@@ -68,7 +68,7 @@ world, accepted display and evaluator bound of the original run. -/
 @[expose]
 def StartupCompletes (promises : List HostPromise) (original : Program) (display : Display)
     (world : World) (fuel : Nat) : Prop :=
-  HostPromise.Worlds promises world ∧ ∃ final, Machine.runProgram true world display fuel original = .ok () final
+  HostPromise.Worlds promises world ∧ ∃ final, Machine.runProgram world display fuel original = .ok () final
 
 structure ReferenceRun (promises : List HostPromise) (original : Program) (display : Display)
     (world : World) (fuel : Nat) where
@@ -86,7 +86,7 @@ structure ReferenceExecution (promises : List HostPromise) (original : Program)
   admitted : HostPromise.Worlds promises world
   units : Nat
   final : State world
-  completed : Machine.runProgram true world display fuel original = .ok () final
+  completed : Machine.runProgram world display fuel original = .ok () final
 
 /-- Machine transitions per unit/activation, including the frames for
 expressions and loop iterations. The timer separately limits total work. -/

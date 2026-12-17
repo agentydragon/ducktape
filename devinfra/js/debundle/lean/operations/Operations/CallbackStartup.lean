@@ -158,7 +158,7 @@ variable {w : World}
 initializers. Each statement gets the same budget, regardless of prefix length. -/
 theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
     (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
-    Machine.runUnits true (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
+    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
   induction us generalizing s with
   | nil => cases checked; rfl
   | cons u rest ih =>
@@ -169,7 +169,7 @@ theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
     · split at checked
       · rename_i cell found
         have decl (x : Name) (b : Bool) :
-            (Machine.execStmt true (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
+            (Machine.execStmt (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
               (initVar env x (.bool b) >>= fun _ => pure .normal) :=
           SharedPrefix.finish env .let_ x (.bool b) n
         rw [Machine.runUnits]
@@ -182,27 +182,27 @@ theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
 resolve the global, then read the argument in the resulting state. Only a
 normal return is discarded. -/
 theorem registrationStmt (env : Env) (host arg : Name) (n : Nat) :
-    (Machine.execStmt true (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) : M w Flow) =
+    (Machine.execStmt (n + 15) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) : M w Flow) =
       (do let fn ← readObservedRef (.binding host)
           let value ← readVar env arg
-          let _ ← Machine.call true (n + 3) fn .undef [value]
+          let _ ← Machine.call (n + 3) fn .undef [value]
           pure .normal) := by
   funext s
   let frames := [Frame.exprStmt]
   change ((Next.over (.callCallee env [.var arg] :: frames) <$>
     guarded (do give (.val (← readObservedRef (.binding host))))) >>=
-    Machine.run true (n + 10) >>= Ret.flow?) s = _
+    Machine.run (n + 10) >>= Ret.flow?) s = _
   cases lookup : readObservedRef (.binding host) s with
   | ok fn t =>
     simp only [M.bind_apply, MachineSites.read_ok lookup, lookup]
     change ((Next.over (.argHead env false [] :: .callArgs fn .undef :: frames) <$>
-      guarded (do give (.val (← readVar env arg)))) >>= Machine.run true (n + 7) >>= Ret.flow?) t = _
+      guarded (do give (.val (← readVar env arg)))) >>= Machine.run (n + 7) >>= Ret.flow?) t = _
     cases read : readVar env arg t with
     | ok value u =>
       simp only [M.bind_apply, MachineSites.read_ok read]
-      let m := Machine.call true (W := w) (n + 3) fn .undef [value]
+      let m := Machine.call (W := w) (n + 3) fn .undef [value]
       change ((Next.over frames <$> guarded (do give (.val (← m)))) >>=
-        Machine.run true (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
+        Machine.run (n + 3) >>= Ret.flow?) u = (m >>= fun _ => pure .normal) u
       simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
       cases m u <;> rfl
     | _ => simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read] <;> rfl
@@ -222,11 +222,11 @@ theorem dispatchStmt {s t u : State w} {env : Env} {host arg : Name}
     (read : readVar env arg t = .ok (.obj fn) t)
     (route : hostFallback t handle fn)
     (hand : toW (.obj fn) t = .ok (.handle slot) u) (n : Nat) :
-    Machine.execStmt true (startupFuel n) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
-      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+    Machine.execStmt (startupFuel n) env (.expr (.call (.prim (.globalRef host) []) [.var arg])) s =
+      (Machine.converse (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
         >>= fun _ => pure .normal) u := by
-  have dispatched : Machine.call true (n + 29) (.host handle) .undef [.obj fn] t =
-      Machine.converse true (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
+  have dispatched : Machine.call (n + 29) (.host handle) .undef [.obj fn] t =
+      Machine.converse (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
         u := by
     rw [ExternalCall.machine route]
     simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
@@ -240,9 +240,9 @@ private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagat
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
     (n : Nat) :
     let r := e.site
-    Machine.execStmt true (startupFuel n) r.env (.expr (.call (.prim (.globalRef r.host) []) [.var r.arg]))
+    Machine.execStmt (startupFuel n) r.env (.expr (.call (.prim (.globalRef r.host) []) [.var r.arg]))
         {linkState w d e.checked.ready with region := r.id + 1} =
-      (Machine.converse true (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+      (Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
         >>= fun _ => pure .normal) (r.entered w d h.registered) := by
   intro r
   let t := r.atHost w d h.registered
@@ -265,9 +265,9 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
     (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
     (n : Nat) :
     let returned := RetainedCallback.withHostState (e.derived.thrown h d) h.returned
-    Machine.runProgram true w d (startupFuel n) state.installed =
+    Machine.runProgram w d (startupFuel n) state.installed =
       if propagate then .throw (.error .reference (diagnostic e.late)) returned
-      else (Machine.runUnits true (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
+      else (Machine.runUnits (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
         {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
   intro returned
   have pre := prefixRun e.checked.startup w d (n + 36)
@@ -275,8 +275,8 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
   let start := linkState w d e.checked.ready
   let rest := (e.site.id, CoreJS.Stmt.expr (.call (.prim (.globalRef e.site.host) []) [.var e.site.arg]),
     e.site.env) :: e.site.rest
-  have cut : Machine.runProgram true w d (startupFuel n) state.installed =
-      (Machine.runUnits true (startupFuel n) rest >>= fun _ =>
+  have cut : Machine.runProgram w d (startupFuel n) state.installed =
+      (Machine.runUnits (startupFuel n) rest >>= fun _ =>
         drainJobs (startupFuel n) (startupFuel n)) start := by
     simp only [Machine.runProgram, M.bind_apply, link_from_probe e.checked.link w d]
     rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix,
@@ -308,8 +308,8 @@ lexical copy and direct host calls. Transferring these statements requires
 agreement only on their free bindings, not equality of whole scopes. -/
 def Stable (stmt : CoreJS.Stmt) : Prop :=
   ∀ {a b : Env}, Agree stmt.free a b → ∀ (w : World) (n : Nat),
-    (Machine.execStmt true (startupFuel n) a stmt : M w Flow) =
-      Machine.execStmt true (startupFuel n) b stmt
+    (Machine.execStmt (startupFuel n) a stmt : M w Flow) =
+      Machine.execStmt (startupFuel n) b stmt
 
 theorem stableCall (host arg : Name) :
     Stable (.expr (.call (.prim (.globalRef host) []) [.var arg])) := by
@@ -341,8 +341,8 @@ theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} 
     {param : Option Name} {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param}
     {r : Registration c} (copy : LateCopy r tail)
     (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (startupFuel n) state.installed =
-      Machine.runProgram true w d (startupFuel n) state.layout.installed := by
+    Machine.runProgram w d (startupFuel n) state.installed =
+      Machine.runProgram w d (startupFuel n) state.layout.installed := by
   have stable : ∀ u ∈ unitsOf c.link.linked, Stable u.stmt := by
     rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, copy.rest]
     simp only [List.forall_mem_append, List.forall_mem_cons]
@@ -352,8 +352,8 @@ theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} 
   obtain ⟨pair, ready, root, _, same, _⟩ := state.orderedLinks c.ordered
   rw [OrderedMachine.unique c.link pair.before] at stable
   apply Machine.Suspending.run_eq_of_units (pair.before.forWorld w d) (pair.after.forWorld w d)
-  change Machine.runUnits true (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
-    Machine.runUnits true (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
+  change Machine.runUnits (n + 41) (unitsOf pair.before.linked) (linkState w d pair.before.ready) =
+    Machine.runUnits (n + 41) (unitsOf pair.after.linked) (linkState w d pair.after.ready)
   rw [← ready, OrderedMachine.filter_inert (n + 39) (unitsOf pair.before.linked) (linkState w d pair.before.ready) root,
     OrderedMachine.filter_inert (n + 39) (unitsOf pair.after.linked) (linkState w d pair.before.ready) root]
   refine congrFun (OrderedMachine.run_congr same _ ?_) _
@@ -362,8 +362,8 @@ theorem copyLayoutRun {tail : List LinkedUnit} {valueName callback late : Name} 
 
 theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
     (suffix : ∀ u ∈ tail, Stable u.stmt) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (startupFuel n) state.installed =
-      Machine.runProgram true w d (startupFuel n) state.layout.installed :=
+    Machine.runProgram w d (startupFuel n) state.installed =
+      Machine.runProgram w d (startupFuel n) state.layout.installed :=
   copyLayoutRun e.snapshot suffix w d n
 
 /-- Keep the entire resolved table: the configured alias and the name
@@ -383,15 +383,15 @@ private theorem normalRuns {w : World} {first : Bool}
     (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
     (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
     let d : Display := [(e.checked.scalar, e.checked.printed)]
-    Machine.runProgram true w [] (startupFuel n) state.installed = .ok () (e.derived.done h []) ∧
-    Machine.runProgram true w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
+    Machine.runProgram w [] (startupFuel n) state.installed = .ok () (e.derived.done h []) ∧
+    Machine.runProgram w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
     e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
   intro d
   have ne : e.checked.key ≠ e.checked.scalar :=
     fun eq => e.checked.distinct (congrArg DisplayKey.spelling eq)
   have stable : d.render e.checked.key = e.checked.key.spelling := by
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
-  have runs (display : Display) : Machine.runProgram true w display (startupFuel n) state.installed =
+  have runs (display : Display) : Machine.runProgram w display (startupFuel n) state.installed =
       .ok () (e.derived.done h display) := machineStartup h display route n
   exact ⟨runs [], (layoutRun e (by simp) w d n).symm.trans (runs d),
     e.derived.observe h [] rfl n, e.derived.observe h d stable n⟩
@@ -412,8 +412,8 @@ theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog {w : 
     e.site.env.vars.lookup e.site.arg = some e.checked.fnCell ∧
     e.checked.closed.vars.lookup e.checked.scalar.spelling = some e.checked.cell ∧
     e.snapshot.env.vars.lookup e.snapshot.source = some e.checked.cell ∧
-    Machine.runProgram true w [] (startupFuel n) initial.installed = .ok () (e.derived.done h []) ∧
-    Machine.runProgram true w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
+    Machine.runProgram w [] (startupFuel n) initial.installed = .ok () (e.derived.done h []) ∧
+    Machine.runProgram w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
     e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
   intro d
   rw [← (GraphState.applyAll_context accepted).1]
@@ -428,8 +428,8 @@ theorem Validated.completed (v : Validated state spec) (n : Nat) :
     let e := v.evidence
     let d : Display := [(e.checked.scalar, e.checked.printed)]
     let final := e.derived.done v.delivery
-    Machine.runProgram true (world spec) [] (startupFuel n) state.installed = .ok () (final []) ∧
-    Machine.runProgram true (world spec) d (startupFuel n) state.layout.installed = .ok () (final d) ∧
+    Machine.runProgram (world spec) [] (startupFuel n) state.installed = .ok () (final []) ∧
+    Machine.runProgram (world spec) d (startupFuel n) state.layout.installed = .ok () (final d) ∧
     (final []).world.state = Phase.completed ∧ (final d).world.state = Phase.completed ∧
     e.derived.Observations v.delivery [] n ∧ e.derived.Observations v.delivery d n := by
   obtain ⟨left, right, observations⟩ := normalRuns v.evidence v.delivery v.route n
@@ -455,12 +455,12 @@ theorem Validated.uncaught (v : Validated state spec) (n : Nat) :
     let final := fun display => RetainedCallback.withHostState
       (e.derived.thrown v.propagating display) Phase.propagated
     let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    Machine.runProgram true (world spec true) [] (startupFuel n) state.installed = .throw err (final []) ∧
-    Machine.runProgram true (world spec true) d (startupFuel n) state.layout.installed = .throw err (final d) ∧
+    Machine.runProgram (world spec true) [] (startupFuel n) state.installed = .throw err (final []) ∧
+    Machine.runProgram (world spec true) d (startupFuel n) state.layout.installed = .throw err (final d) ∧
     ∀ display, (final display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
       (final display).cellAt e.snapshot.delayed = some ⟨none, true⟩ := by
   intro e d final err
-  have runs (display : Display) : Machine.runProgram true (world spec true) display (startupFuel n) state.installed =
+  have runs (display : Display) : Machine.runProgram (world spec true) display (startupFuel n) state.installed =
       .throw err (final display) := by
     have route : hostFallback (e.site.atHost (world spec true) display v.propagating.registered)
         v.propagating.handle e.checked.fn := v.route
@@ -479,11 +479,11 @@ structure CheckedHost (program : Program) where
   config : Config
   consumed : ∀ n, ∃ final : State (world config.spec config.propagate),
     if config.propagate then
-      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program =
+      Machine.runProgram (world config.spec config.propagate) [] (startupFuel n) program =
         .throw (.error .reference (DisplayWriter.diagnostic config.spec.late)) final ∧
       final.world.state = Phase.propagated
     else
-      Machine.runProgram true (world config.spec config.propagate) [] (startupFuel n) program = .ok () final ∧
+      Machine.runProgram (world config.spec config.propagate) [] (startupFuel n) program = .ok () final ∧
       final.world.state = Phase.completed
 
 def Validated.host (config : Config) (v : Validated state config.spec) : CheckedHost state.installed :=
@@ -508,7 +508,7 @@ theorem Validated.reentry (v : Validated state spec) (n : Nat) (second : Bool) :
     (attempt (request (deliveryFuel n) spec.first) >>= toldOf) (e.site.entered (world spec) d Phase.calling) =
       .ok (.threw (.error .reference (DisplayWriter.diagnostic spec.late))) thrown ∧
     readCell e.checked.cell thrown = .ok (.bool spec.first) thrown ∧
-    Machine.runProgram true (world spec) d (startupFuel n) state.layout.installed = .ok () s ∧
+    Machine.runProgram (world spec) d (startupFuel n) state.layout.installed = .ok () s ∧
     fromW (.handle 0) s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.fnCell s = .ok (.obj e.checked.fn) s ∧
     readCell e.checked.cell s = .ok (.bool spec.first) s ∧
@@ -539,7 +539,7 @@ def Validated.Run (v : Validated state spec) (p : Program) (d : Display) (n : Na
     (bits : List Bool) : Prop :=
   let e := v.evidence
   let s := e.derived.done v.delivery d
-  let startup := Machine.runProgram true (world spec) d (startupFuel n) p
+  let startup := Machine.runProgram (world spec) d (startupFuel n) p
   startup = .ok () s ∧ Ready e.snapshot s spec.first spec.first ∧
   ∃ final, following startup (deliveryFuel n) bits =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
@@ -558,7 +558,7 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
     simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   have run (p : Program) (display : Display)
       (same : display.render e.checked.key = e.checked.key.spelling)
-      (start : Machine.runProgram true (world spec) display (startupFuel n) p =
+      (start : Machine.runProgram (world spec) display (startupFuel n) p =
         .ok () (e.derived.done v.delivery display)) : v.Run p display n bits := by
     have ready : Ready e.snapshot (e.derived.done v.delivery display) spec.first spec.first :=
       e.derived.ready v.delivery display same Phase.completed
@@ -576,7 +576,7 @@ def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n :
   let e := v.evidence
   let s := e.derived.done v.delivery d
   let current := prior.foldl (fun _ bit => bit) spec.first
-  Machine.runProgram true (world spec) d (startupFuel n) p = .ok () s ∧
+  Machine.runProgram (world spec) d (startupFuel n) p = .ok () s ∧
   ∃ before, record (deliveryFuel n) e.checked.cell prior s =
       .ok (prior.map fun bit => (spec.first, bit)) before ∧
     ∃ ready : Ready e.snapshot before spec.first current,
@@ -622,7 +622,7 @@ theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right
 theorem Validated.lastWrite (v : Validated state spec) (n : Nat)
     (prior : List Bool) (bit : Bool) (p : Program) (d : Display)
     (run : v.Run p d n (prior ++ [bit])) :
-    ∃ replies final, following (Machine.runProgram true (world spec) d (startupFuel n) p) (deliveryFuel n) (prior ++ [bit]) =
+    ∃ replies final, following (Machine.runProgram (world spec) d (startupFuel n) p) (deliveryFuel n) (prior ++ [bit]) =
         .ok replies final ∧
       readCell v.evidence.checked.cell final = .ok (.bool bit) final := by
   obtain ⟨_, _, final, result, _, ready⟩ := run
@@ -640,9 +640,9 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
     let stopped := fun display => RetainedCallback.withHostState
       (e.derived.thrown v.propagating display) Phase.propagated
     let err := Val.error .reference (DisplayWriter.diagnostic spec.late)
-    following (Machine.runProgram true (world spec true) [] (startupFuel n) state.installed) (deliveryFuel n) bits =
+    following (Machine.runProgram (world spec true) [] (startupFuel n) state.installed) (deliveryFuel n) bits =
       .throw err (stopped []) ∧
-    following (Machine.runProgram true (world spec true) d (startupFuel n) state.layout.installed) (deliveryFuel n) bits =
+    following (Machine.runProgram (world spec true) d (startupFuel n) state.layout.installed) (deliveryFuel n) bits =
       .throw err (stopped d) ∧
     ∀ display, (stopped display).cellAt e.checked.cell = some ⟨some (.bool spec.first), true⟩ ∧
       ∀ a b, a ≠ e.checked.cell → e.checked.ready.cellAt a = some b →
@@ -664,7 +664,7 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
   let s := e.derived.done v.delivery d
   (∃ names, DisplayMove.Published p (world spec) d names ∧
     (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
-  Machine.runProgram true (world spec) d (startupFuel n) p = .ok () s ∧
+  Machine.runProgram (world spec) d (startupFuel n) p = .ok () s ∧
   ∃ final, deliver (deliveryFuel n) bits s =
       .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
     record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧

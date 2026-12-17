@@ -36,7 +36,7 @@ def start : State World.probe :=
 
 /-- Use the real Await allocator for both handlers and the fulfilled promise. -/
 def waiting : State World.probe :=
-  (match Machine.asyncActivation (Machine.call true 4) (Machine.run true 4) promise (.stmts scope body, []) start with
+  (match Machine.asyncActivation (Machine.call 4) (Machine.run 4) promise (.stmts scope body, []) start with
    | .ok _ s => some s
    | _ => none).get (by rfl)
 
@@ -45,11 +45,11 @@ def afterWrite (flag : Bool) := waiting.assign live (.bool flag)
 /-- Enter the real async function with a freshly declared live cell. -/
 def invoke : M World.probe Val := do
   let env ← declare ⟨[], .undef, none⟩ [("live", ⟨some (.bool false), true⟩)]
-  Machine.suspendingLocalCall (Machine.call true 4) (Machine.run true 4) reader (env.capture reader.closes) .undef []
+  Machine.suspendingLocalCall (Machine.call 4) (Machine.run 4) reader (env.capture reader.closes) .undef []
 
 theorem suspends (flag : Bool) :
     invoke { initialState World.probe 1 [] with region := 1 } = .ok (.obj promise) waiting ∧
-    Machine.run true 4 (.stmts scope body, []) start = .ok (.paused (.bool false) (frames scope)) start ∧
+    Machine.run 4 (.stmts scope body, []) start = .ok (.paused (.bool false) (frames scope)) start ∧
     writeVar scope "live" (.bool flag) waiting = .ok () (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 
@@ -58,7 +58,7 @@ This neither runs a job nor settles the outer promise. -/
 theorem saved_read (flag : Bool) :
     (afterWrite flag).jobs = #[reaction] ∧
     (afterWrite flag).objAt handler = some (continuation scope promise false) ∧
-    Machine.run true 8 (.ret (.val (.bool false)), frames scope) (afterWrite flag) =
+    Machine.run 8 (.ret (.val (.bool false)), frames scope) (afterWrite flag) =
       .ok (.flow (.ret (.bool flag))) (afterWrite flag) := by
   exact ⟨rfl, rfl, rfl⟩
 
@@ -123,15 +123,15 @@ the two old observers. Both have a queue-aware observation. -/
 theorem abrupt (flag : Bool) (out : Array String) (world : Host World.probe)
     (view : HeapNode → Option (Obj ⊕ Binding)) :
     let s := afterWrite flag
-    Machine.runUnits true 8 (tailUnit user) s = .throw (.str "stop") s ∧
-    Machine.runUnits true 8 (tailUnit engine) s = .throw failure s ∧
-    ¬ (∃ t, Machine.runUnits true 8 (tailUnit user) s = .throw (.str "stop") t ∧
+    Machine.runUnits 8 (tailUnit user) s = .throw (.str "stop") s ∧
+    Machine.runUnits 8 (tailUnit engine) s = .throw failure s ∧
+    ¬ (∃ t, Machine.runUnits 8 (tailUnit user) s = .throw (.str "stop") t ∧
       t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t (.str "stop") = view) ∧
-    ¬ (Machine.runUnits true 8 (tailUnit engine) s).StopsWith out world view ∧
-    Observes (Machine.runUnits true 8 (tailUnit user) s) (.user (.str "stop")) (snapshot s (.str "stop")) ∧
-    Observes (Machine.runUnits true 8 (tailUnit engine) s) .stop (snapshot s failure) := by
-  have thrown : Machine.runUnits true 8 (tailUnit user) (afterWrite flag) = .throw (.str "stop") (afterWrite flag) := rfl
-  have error : Machine.runUnits true 8 (tailUnit engine) (afterWrite flag) = .throw failure (afterWrite flag) := by cbv
+    ¬ (Machine.runUnits 8 (tailUnit engine) s).StopsWith out world view ∧
+    Observes (Machine.runUnits 8 (tailUnit user) s) (.user (.str "stop")) (snapshot s (.str "stop")) ∧
+    Observes (Machine.runUnits 8 (tailUnit engine) s) .stop (snapshot s failure) := by
+  have thrown : Machine.runUnits 8 (tailUnit user) (afterWrite flag) = .throw (.str "stop") (afterWrite flag) := rfl
+  have error : Machine.runUnits 8 (tailUnit engine) (afterWrite flag) = .throw failure (afterWrite flag) := by cbv
   dsimp only
   refine ⟨thrown, error, ?_, ?_, ?_, ?_⟩
   · rintro ⟨s, run, _, _, empty, _⟩
@@ -148,8 +148,8 @@ theorem abrupt (flag : Bool) (out : Array String) (world : Host World.probe)
 Normal completion preserves the differing cell and the pending job. -/
 theorem other_exits (flag : Bool) :
     let s := afterWrite flag
-    (Machine.runUnits true 8 (tailUnit unresolved) s).StopsWith #[] start.world (fun _ => none) ∧
-    Machine.runUnits true 8 (tailUnit (.expr .undef)) s = .ok () { s with region := 0 } ∧
+    (Machine.runUnits 8 (tailUnit unresolved) s).StopsWith #[] start.world (fun _ => none) ∧
+    Machine.runUnits 8 (tailUnit (.expr .undef)) s = .ok () { s with region := 0 } ∧
     s.cellAt live = some ⟨some (.bool flag), true⟩ ∧ s.jobs = #[reaction] := by
   refine ⟨.inl ⟨.model "unresolved dynamic import ../missing.mjs from main", afterWrite flag,
     ?_, rfl, rfl, hidden flag .undef rfl⟩, rfl, rfl, (saved_read flag).1⟩

@@ -78,7 +78,7 @@ open CoreJS
 /-- Inspect real allocations. Both expressions have identical anonymous syntax
 after lowering; only their lexical sites can distinguish them. -/
 private def checkClosures (program : Program) (parts : Nat × Nat := (2, 3)) : IO Unit := do
-  let .ok () state := Machine.runProgram true World.probe [] 100 program |
+  let .ok () state := Machine.runProgram World.probe [] 100 program |
     throw (IO.userError "expected the factory to run")
   let functions := state.heap.toList.flatMap fun region =>
     region.toList.filterMap fun obj => do
@@ -255,12 +255,12 @@ private def observeReader (p : Program) (expected : Float) : IO Unit := do
   let some cells := LinkedBehavior.exports World.probe p | throw (IO.userError "missing exports")
   let some reader := cells.lookup "read" | throw (IO.userError "missing reader")
   let some writer := cells.lookup "write" | throw (IO.userError "missing writer")
-  let .ok () s := Machine.runProgram true World.probe [] 100 p | throw (IO.userError "startup failed")
+  let .ok () s := Machine.runProgram World.probe [] 100 p | throw (IO.userError "startup failed")
   let probe : M World.probe (Val × Val) := do
     let read ← readCell reader
-    let before ← Machine.call true 50 read .undef []
-    discard <| Machine.call true 50 (← readCell writer) .undef []
-    return (before, ← Machine.call true 50 read .undef [])
+    let before ← Machine.call 50 read .undef []
+    discard <| Machine.call 50 (← readCell writer) .undef []
+    return (before, ← Machine.call 50 read .undef [])
   let .ok (.num 1, .num after) _ := probe s | throw (IO.userError "unexpected initial read or call failure")
   unless after == expected do throw (IO.userError "wrong value after aliased write")
 

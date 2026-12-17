@@ -49,11 +49,11 @@ theorem settle_success {fuel : Nat} {cap : PromiseCapability} {handler : Addr} {
     ∃ later, before.jobs.toList = .reaction .fulfill (some cap) (some (.obj handler)) arg :: later ∧
       match completion with
       | .ok v =>
-        Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok v mid ∧
-        Machine.call true fuel cap.resolve .undef [v] mid = .ok .undef after
+        Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok v mid ∧
+        Machine.call fuel cap.resolve .undef [v] mid = .ok .undef after
       | .error e =>
-        Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .throw e mid ∧
-        Machine.call true fuel cap.reject .undef [e] mid = .ok .undef after :=
+        Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .throw e mid ∧
+        Machine.call fuel cap.reject .undef [e] mid = .ok .undef after :=
   by cases completion <;> exact observeReaction_calls ok
 
 /-- Check the startup handle before dequeuing. The evaluator itself runs

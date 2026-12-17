@@ -13,7 +13,7 @@ open CoreJS.LinkedBehavior (CheckedLink)
 
 /-- One scheduled machine step, with the unit's allocation region. -/
 private def machineUnit (fuel : Nat) (u : LinkedUnit) : M w Flow :=
-  inRegion u.id (Machine.execStmt true fuel u.env u.stmt)
+  inRegion u.id (Machine.execStmt fuel u.env u.stmt)
 
 /-- Trace the actual suspending steps. Stop before draining so that failures
 of queued jobs do not get attributed to the last synchronous unit. -/
@@ -43,16 +43,16 @@ def replayUnits {α : Type} (fuel : Nat)
 theorem machineTrace_bind {w : World} (fuel start : Nat) (units : List LinkedUnit) (s : State w)
     (next : M w Unit) :
     (machineTrace fuel start units s).thenRun next =
-      (Machine.runUnits true fuel units >>= fun _ => next) s := by
-  exact traceWith_bind (machineUnit fuel) (Machine.runUnits true fuel) rfl
+      (Machine.runUnits fuel units >>= fun _ => next) s := by
+  exact traceWith_bind (machineUnit fuel) (Machine.runUnits fuel) rfl
     (by rintro ⟨id, stmt, env⟩ rest; rfl) start units s next
 
 theorem machineTrace_normal {w fuel start units s count final}
     (h : machineTrace (w := w) fuel start units s = .normal count final) :
-    Machine.runUnits true fuel units s = .ok () final := by
+    Machine.runUnits fuel units s = .ok () final := by
   have same := machineTrace_bind fuel start units s (pure ())
   rw [h] at same
-  change Res.ok () final = (Machine.runUnits true fuel units >>= pure) s at same
+  change Res.ok () final = (Machine.runUnits fuel units >>= pure) s at same
   rw [bind_pure] at same
   exact same.symm
 
@@ -60,7 +60,7 @@ theorem machineTrace_beforeJobs {p w d} (l : CheckedLink p w d) (fuel : Nat) :
     (machineTrace fuel 0 (unitsOf l.linked) l.ready).thenRun (pure ()) =
       beforeJobs w d fuel p := by
   rw [machineTrace_bind]
-  change (Machine.runUnits true fuel (unitsOf l.linked) >>= pure) l.ready = _
+  change (Machine.runUnits fuel (unitsOf l.linked) >>= pure) l.ready = _
   rw [bind_pure]
   simp only [beforeJobs, M.bind_apply, l.equation]
 
@@ -92,7 +92,7 @@ def GraphTrace.finish (trace : GraphTrace w) (fuel : Nat) : Res w Unit :=
 remaining FIFO and all saved frames on an abrupt exit during the drain. -/
 theorem machineTrace_program {p w d} (link : CheckedLink p w d) (fuel : Nat) :
     (machineTrace fuel 0 (unitsOf link.linked) link.ready).finish fuel =
-      Machine.runProgram true w d fuel p := by
+      Machine.runProgram w d fuel p := by
   rw [GraphTrace.finish, machineTrace_bind]
   simp only [Machine.runProgram, M.bind_apply, link.equation]
 
@@ -100,7 +100,7 @@ theorem machineTrace_program {p w d} (link : CheckedLink p w d) (fuel : Nat) :
 job has no failing module unit. -/
 inductive MachineStartupTraceResult (p : Program) (w : World) (d : Display) (fuel : Nat) where
   | normal (units : Nat) (final : State w)
-      (completed : Machine.runProgram true w d fuel p = .ok () final)
+      (completed : Machine.runProgram w d fuel p = .ok () final)
   | stopped (position : Nat) (unit : LinkedUnit) (reason : GraphTraceStop)
   | drain (reason : GraphTraceStop)
 

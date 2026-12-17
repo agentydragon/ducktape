@@ -34,7 +34,7 @@ structure Completed (w : World) (display : Display) (a b : Program) where
 
 def observe? (w : World) (display : Display) (a b : Program) (fuel : Nat) :
     Option (Completed w display a b) :=
-  match ha : Machine.runProgram true w display fuel a, hb : Machine.runProgram true w display fuel b with
+  match ha : Machine.runProgram w display fuel a, hb : Machine.runProgram w display fuel b with
   | .ok () left, .ok () right => some ⟨left, right, ⟨fuel, ha, by simp⟩, ⟨fuel, hb, by simp⟩⟩
   | _, _ => none
 

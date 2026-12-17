@@ -13,13 +13,13 @@ CoreJS subset: resolved names, object fields, arrays with elisions and rest,
 and defaults. The existing expression checker must justify the initializer,
 every computed key and every default. A binding returns unit, not a value. -/
 structure ReturnsUnit (w : World) (k l : List Frame) : Prop where
-  done : ∀ n, (Machine.run true n (.ret .unit, k) : M w Ret) = Machine.run true n (.ret .unit, l)
-  raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) = Machine.run true n (.raise v, l)
+  done : ∀ n, (Machine.run n (.ret .unit, k) : M w Ret) = Machine.run n (.ret .unit, l)
+  raised : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) = Machine.run n (.raise v, l)
 
 def ScopedBinding (p : BindingPattern) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree p.free e e' → ∀ {k l}, ReturnsUnit w k l →
-    ∀ kind v n, (Machine.run true n (.bind e kind p v, k) : M w Ret) =
-      Machine.run true n (.bind e' kind p v, l)
+    ∀ kind v n, (Machine.run n (.bind e kind p v, k) : M w Ret) =
+      Machine.run n (.bind e' kind p v, l)
 
 variable {p : BindingPattern} {a : Expr}
 
@@ -59,8 +59,8 @@ theorem ScopedBinding.defaultValue (target : ScopedBinding p) (init : Scoped a) 
 
 def ScopedProperties (ps : List (Expr × BindingPattern)) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (freeObjectBindings ps) e e' → ∀ {k l}, ReturnsUnit w k l →
-    ∀ kind v n, (Machine.run true n (.bindProps e kind ps v, k) : M w Ret) =
-      Machine.run true n (.bindProps e' kind ps v, l)
+    ∀ kind v n, (Machine.run n (.bindProps e kind ps v, k) : M w Ret) =
+      Machine.run n (.bindProps e' kind ps v, l)
 
 theorem ScopedProperties.nil : ScopedProperties [] := by
   intro w e e' _ k l ret kind v n
@@ -116,8 +116,8 @@ theorem ScopedBinding.object {ps} (fields : ScopedProperties ps) : ScopedBinding
 def ScopedRest (rest : Option BindingPattern) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (match rest with | none => [] | some p => p.free) e e' →
     ∀ {k l}, ReturnsUnit w k l → ∀ kind cursor n,
-    (Machine.run true n (.bindRest e kind cursor rest, k) : M w Ret) =
-      Machine.run true n (.bindRest e' kind cursor rest, l)
+    (Machine.run n (.bindRest e kind cursor rest, k) : M w Ret) =
+      Machine.run n (.bindRest e' kind cursor rest, l)
 
 theorem ScopedRest.close : ScopedRest none := by
   intro w e e' _ k l ret kind cursor n
@@ -148,8 +148,8 @@ def ScopedElements (es : List (Option BindingPattern)) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (freeArrayBindings es) e e' →
     ∀ {rest}, ScopedRest rest → Agree (match rest with | none => [] | some p => p.free) e e' →
     ∀ {k l}, ReturnsUnit w k l → ∀ kind cursor n,
-    (Machine.run true n (.bindElems e kind es cursor rest, k) : M w Ret) =
-      Machine.run true n (.bindElems e' kind es cursor rest, l)
+    (Machine.run n (.bindElems e kind es cursor rest, k) : M w Ret) =
+      Machine.run n (.bindElems e' kind es cursor rest, l)
 
 theorem ScopedElements.nil : ScopedElements [] := by
   intro w e e' _ rest last scope k l ret kind cursor n

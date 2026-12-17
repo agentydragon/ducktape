@@ -36,18 +36,18 @@ private def object (s : S) (a : Addr) : IO Addr := do
   return obj
 
 private def invoke (s : S) (obj : Addr) : IO S := do
-  let .ok (.num 7) after := Machine.call true 512 (.obj obj) .undef [.num 7] s
+  let .ok (.num 7) after := Machine.call 512 (.obj obj) .undef [.num 7] s
     | throw (IO.userError "callback failed")
   return after
 
 private def run {p : Program} (link : CheckedLink p World.probe []) : IO (Boundaries World.probe) := do
   let units := unitsOf link.linked
-  let .ok () started := Machine.runUnits true 512 (units.take 5) link.ready
+  let .ok () started := Machine.runUnits 512 (units.take 5) link.ready
     | throw (IO.userError "prefix failed")
   let callback ← object started (← lookup link "send")
   let .ok (.handle 0) registration := toW (.obj callback) started
     | throw (IO.userError "registration failed")
-  let .ok () decision := Machine.runUnits true 512 (units.drop 5) registration
+  let .ok () decision := Machine.runUnits 512 (units.drop 5) registration
     | throw (IO.userError "suffix failed")
   let .ok (.obj retained) _ := fromW (.handle 0) decision | throw (IO.userError "lost callback")
   return ⟨registration, decision, ← invoke decision retained⟩

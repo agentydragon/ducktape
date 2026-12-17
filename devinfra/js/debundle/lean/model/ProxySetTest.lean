@@ -36,7 +36,7 @@ private def checkSetTrapArguments : IO Unit := do
     .decl .const "wrapper" (.new constructor [.var "targetObject", .var "handler"]),
     .expr (.assign (.member (.var "wrapper") (.str "answer")) (.num 2)),
     expect "set trap was called" (.get (.var "handler") (.str "called")) (.bool true)]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy set stopped: {reason}")
@@ -52,7 +52,7 @@ private def checkForwarding : IO Unit := do
     .expr (.assign (.member (.var "wrapper") (.str "created")) (.num 3)),
     expect "proxy forwards new properties to its target"
       (.get (.var "targetObject") (.str "created")) (.num 3)]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy forwarding stopped: {reason}")
@@ -69,7 +69,7 @@ private def checkTargetPrototypeProxy : IO Unit := do
       .var "proxyProto"]),
     .decl .const "wrapper" (.new constructor [.var "targetObject", .obj []]),
     .expr (.assign (.member (.var "wrapper") (.str "answer")) (.num 2))]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy target prototype stopped: {reason}")
@@ -88,7 +88,7 @@ private def checkInheritedHandlerSet : IO Unit := do
     .expr (.assign (.member (.var "wrapper") (.str "answer")) (.num 2)),
     expect "inherited set method is called with handler as this"
       (.get (.var "handler") (.str "called")) (.bool true)]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy handler lookup stopped: {reason}")
@@ -106,7 +106,7 @@ private def checkSetInvariants : IO Unit := do
     .decl .const "handler" (.obj [.init (.str "set") trap]),
     .decl .const "wrapper" (.new constructor [.var "targetObject", .var "handler"]),
     .expr (.assign (.member (.var "wrapper") (.str "fixed")) (.num 2))]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .throw (.error .type "Proxy set violates target property invariants") _ => pure ()
   | _ => throw (IO.userError "Proxy set did not enforce a fixed target value")
 
@@ -131,7 +131,7 @@ private def checkCaughtInvariantErrorInspection : IO Unit := do
     let program := setup ++ [.tryCatch
       (.expr (.assign (.member (.var "wrapper") (.str "fixed")) (.num 2)))
       (some "caught") (.expr observation)]
-    match Machine.runProgram true errorInspectionWorld [] 1000 (.single program) with
+    match Machine.runProgram errorInspectionWorld [] 1000 (.single program) with
     | .unknown (.model why) _ =>
       unless why == expected do
         throw (IO.userError s!"caught Proxy TypeError {label} stopped for an unexpected reason: {why}")
@@ -152,7 +152,7 @@ private def checkFalseTrapResult : IO Unit := do
     .decl .const "handler" (.obj [.init (.str "set") trap]),
     .decl .const "wrapper" (.new constructor [.var "targetObject", .var "handler"]),
     .expr (.assign (.member (.var "wrapper") (.str "answer")) (.num 2))]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .throw (.error .type _) _ => pure ()
   | _ => throw (IO.userError "a falsy Proxy set result did not reject strict assignment")
 
@@ -164,7 +164,7 @@ private def nestedProxy : Nat → Expr
 private def checkSetDispatchLimit : IO Unit := do
   let program : List Stmt := [
     .expr (.assign (.member (nestedProxy (proxySetDispatchLimit + 1)) (.str "answer")) (.num 1))]
-  match Machine.runProgram true world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .unknown (.model "Proxy set dispatch limit exceeded") _ => pure ()
   | _ => throw (IO.userError "Proxy set did not report the nested dispatch limit")
 

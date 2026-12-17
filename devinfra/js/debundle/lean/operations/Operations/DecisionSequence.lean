@@ -50,7 +50,7 @@ def Verified (p q : Program) (d : Display) (r : Reply) (h : Histories) : Prop :=
     a.history = h.1 ∧ b.history = h.2 ∧ a.ids = b.ids ∧
     Delivered 256 (view r) (value r) a.ids s t ∧
     (∀ program ∈ [p, q], beforeJobs (host r) d 256 program = ending (error r) s s ∧
-      Machine.runProgram true (host r) d 256 program = ending (error r) s t) ∧
+      Machine.runProgram (host r) d 256 program = ending (error r) s t) ∧
     ∀ u ∈ [a.registered, b.registered, a.decide.cut.atCall, b.decide.cut.atCall, s],
       PublicIdentity.Held u a.ids.slot a.ids.callback
 

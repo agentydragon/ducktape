@@ -49,18 +49,18 @@ structure Run (p : Program) (display : Display) (fuel : Nat) where
   evaluated : State World.probe
   state : State World.probe
   linked : link p (initialState World.probe p.regions display) = .ok modules ready
-  ran : Machine.runUnits true fuel (unitsOf modules) ready = .ok () evaluated
+  ran : Machine.runUnits fuel (unitsOf modules) ready = .ok () evaluated
   drained : Machine.drainJobs fuel fuel evaluated = .ok () state
 
 variable {p : Program} {d : Display} {n : Nat}
 
-theorem Run.normal (r : Run p d n) : Machine.runProgram true World.probe d n p = .ok () r.state := by
+theorem Run.normal (r : Run p d n) : Machine.runProgram World.probe d n p = .ok () r.state := by
   simp only [Machine.runProgram, M.bind_apply, r.linked, r.ran, r.drained]
 
 def run? (p : Program) (d : Display) (n : Nat) : Option (Run p d n) :=
   match hl : link p (initialState World.probe p.regions d) with
   | .ok modules ready =>
-    match hr : Machine.runUnits true n (unitsOf modules) ready with
+    match hr : Machine.runUnits n (unitsOf modules) ready with
     | .ok () evaluated =>
       match hd : Machine.drainJobs n n evaluated with
       | .ok () state => some ⟨modules, ready, evaluated, state, hl, hr, hd⟩
@@ -142,8 +142,8 @@ def replay? (plan : Plan) (tree : Readback) (fuel : Nat) : Option (Replay plan t
 variable {plan : Plan} {tree : Readback} {r : Replay plan tree n}
 
 theorem Replay.normal (x : Replay plan tree n) :
-    Machine.runProgram true World.probe [] n plan.initial.installed = .ok () x.original.state ∧
-    Machine.runProgram true World.probe plan.final.startupDisplay n plan.final.layout.installed = .ok () x.staged.state := by
+    Machine.runProgram World.probe [] n plan.initial.installed = .ok () x.original.state ∧
+    Machine.runProgram World.probe plan.final.startupDisplay n plan.final.layout.installed = .ok () x.staged.state := by
   have same := Except.ok.inj (x.physical.installed.symm.trans x.decoded)
   exact ⟨x.original.normal, by rw [same]; exact x.staged.normal⟩
 

@@ -15,7 +15,7 @@ open CoreJS Lean
 private def observe (program : Program) : M World.probe Json := do
   let modules ← link program
   let [(_, env)] := modules | unknown "expected one linked module"
-  Machine.runUnits true 100 (unitsOf modules)
+  Machine.runUnits 100 (unitsOf modules)
   let read (name : String) := readVar env name (W := World.probe)
   let .obj first ← read "first" | unknown "expected first promise"
   let .obj second ← read "second" | unknown "expected second promise"
@@ -42,7 +42,7 @@ private def observe (program : Program) : M World.probe Json := do
 private def observeArrows (program : Program) : M World.probe Json := do
   let linked ← link program
   let [(_, env)] := linked | unknown "expected one linked module"
-  Machine.runUnits true 120 (unitsOf linked)
+  Machine.runUnits 120 (unitsOf linked)
   let read := readVar env (W := World.probe)
   let .obj fn ← read "run" | unknown "expected arrow closure"
   let callee ← getNonProxyObj fn
@@ -126,12 +126,12 @@ private def probe (input : Json) : Except String Json := do
   else if mode == "suspended" then
     -- Observe the queue before runProgram drains it.
     let pause : M World.probe Unit := do
-      Machine.runUnits true 100 (unitsOf (← link program))
+      Machine.runUnits 100 (unitsOf (← link program))
     match pause (initialState World.probe program.regions []) with
     | .ok _ after => return Json.mkObj [("jobs", toJson after.jobs.size)]
     | _ => throw "expected a normal end with pending jobs"
   else
-    match Machine.runProgram true World.probe [] 100 program with
+    match Machine.runProgram World.probe [] 100 program with
     | .ok _ after =>
       let some exports := LinkedBehavior.exports World.probe program | throw "missing exports"
       let some cell := exports.lookup "pending" | throw "missing pending export"

@@ -20,11 +20,11 @@ identities outside the modeled realm tables yield the host handle directly. -/
 theorem callee (read : w.StableRead (.binding binding) (.identity identity))
     (plain : modeledRealmAddr? (.host identity) = none)
     (env : Env) (es : List Expr) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
-      Machine.run true n (.args env es, .newArgs (.host identity) :: k) := by
+    (Machine.run (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
+      Machine.run n (.args env es, .newArgs (.host identity) :: k) := by
   let stack := Frame.newCallee env es :: k
   change ((Next.over stack <$> guarded (do give (.val (← readObservedRef (.binding binding))))) >>=
-    Machine.run true (n+1)) = _
+    Machine.run (n+1)) = _
   rw [read.readObservedRef_eq_pure plain]
   rfl
 
@@ -32,8 +32,8 @@ theorem callee (read : w.StableRead (.binding binding) (.identity identity))
 at the reached state. The argument proof supplies the values and remaining
 fuel; this subset requires evaluation to preserve the state. -/
 def Arguments (s : State w) (env : Env) (es : List Expr) (vs : List Val) (fuel n : Nat) : Prop :=
-  ∀ k, Machine.run true fuel (.args env es, k) s =
-    Machine.run true (n+1) (.ret (.vals vs), k) s
+  ∀ k, Machine.run fuel (.args env es, k) s =
+    Machine.run (n+1) (.ret (.vals vs), k) s
 
 /-- [Construct](https://tc39.es/ecma262/#sec-construct) uses the resolved
 callee as newTarget. Keep the machine guard so an abrupt result goes to the
@@ -43,10 +43,10 @@ theorem evaluateNew {s : State w} {env : Env} {es : List Expr} {vs : List Val}
     (read : w.StableRead (.binding binding) (.identity identity))
     (plain : modeledRealmAddr? (.host identity) = none)
     (args : Arguments s env es vs fuel n)
-    (construct : Machine.construct true n (.host identity) (.host identity) vs = make)
+    (construct : Machine.construct n (.host identity) (.host identity) vs = make)
     (k : List Frame) :
-    Machine.run true (fuel+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) s =
-      ((Next.over k <$> guarded (do give (.val (← make)))) >>= Machine.run true n) s := by
+    Machine.run (fuel+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) s =
+      ((Next.over k <$> guarded (do give (.val (← make)))) >>= Machine.run n) s := by
   rw [callee read plain, args]
   subst make
   -- Config.pause? distinguishes a singleton result list for await.
@@ -63,12 +63,12 @@ theorem declaration {env : Env} {es : List Expr} {vs : List Val} {fuel n : Nat} 
     (read : w.StableRead (.binding binding) (.identity identity))
     (plain : modeledRealmAddr? (.host identity) = none)
     (args : ∀ s : State w, Arguments s env es vs fuel (n+3))
-    (construct : Machine.construct true (n+3) (.host identity) (.host identity) vs = make)
+    (construct : Machine.construct (n+3) (.host identity) (.host identity) vs = make)
     (x : Name) :
-    Machine.execStmt true (fuel+6) env (.decl .var x (.new (.prim (.globalRef binding) []) es)) =
+    Machine.execStmt (fuel+6) env (.decl .var x (.new (.prim (.globalRef binding) []) es)) =
       store env x make := by
   let k := [Frame.declStmt env .var x]
-  change (Machine.run true (fuel+5) (.expr env (.new (.prim (.globalRef binding) []) es), k)
+  change (Machine.run (fuel+5) (.expr env (.new (.prim (.globalRef binding) []) es), k)
     >>= Ret.flow?) = _
   funext s
   simp only [M.bind_apply, evaluateNew read plain (args s) construct, map_eq_pure_bind, guarded,
@@ -80,7 +80,7 @@ theorem declaration {env : Env} {es : List Expr} {vs : List Val} {fuel n : Nat} 
 abbrev Native (w : World) := w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp)
 
 theorem regexpConstruct (valid : regexpConstructorData [.str text] = .ok data) (n : Nat) :
-    (Machine.construct true (n+1) (.host IntrinsicName.regExp) (.host IntrinsicName.regExp)
+    (Machine.construct (n+1) (.host IntrinsicName.regExp) (.host IntrinsicName.regExp)
       [.str text] : M w Val) = (alloc (regexpObject data) >>= fun a => pure (.obj a)) := by
   change constructRegExp [.str text] = _
   unfold constructRegExp
@@ -93,17 +93,17 @@ private theorem parameter {env : Env} {p : Name} {s : State w}
   intro k
   let stack := Frame.argHead env false [] :: k
   change ((Next.over stack <$> guarded (do give (.val (← readVar env p)))) >>=
-    Machine.run true (n+4)) s = _
+    Machine.run (n+4)) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, arg]
   rfl
 
 private theorem factoryBody (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
     (env : Env) (p : Name) (s : State w) (arg : readVar env p s = .ok (.str text) s) (n : Nat) :
-    (Machine.run true (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
+    (Machine.run (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
       Flow.functionResult) s =
       (alloc (regexpObject data) >>= fun a => pure (.obj a)) s := by
   let k := [Frame.retStmt, Frame.stmtsRest env []]
-  change (Machine.run true (n+14) (.expr env (.new (.prim (.globalRef "RegExp") []) [.var p]), k)
+  change (Machine.run (n+14) (.expr env (.new (.prim (.globalRef "RegExp") []) [.var p]), k)
     >>= Ret.flow? >>= Flow.functionResult) s = _
   simp only [M.bind_apply, evaluateNew read (by decide) (parameter arg (n+3))
     (regexpConstruct valid (n+2)) k, map_eq_pure_bind, guarded, attempt]
@@ -119,12 +119,12 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (noTarget : newTargetName ∉ freeStmts [.ret (RegExpFactory.body p)])
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed [])) (n : Nat) :
-    Machine.call true (n+17) (.obj a) .undef [.str text] s = allocate text data s := by
+    Machine.call (n+17) (.obj a) .undef [.str text] s = allocate text data s := by
   simp only [Machine.call, dispatch, continuation?, getState, obj, Option.bind_some, code,
     dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
     M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
   change (enterFunction (RegExpFactory.factory label self p site) closed .undef [.str text] >>= fun env =>
-    Machine.run true (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
+    Machine.run (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
       Flow.functionResult) s = _
   rw [RegExpFactory.enter _ _ _ _ _ _ noArgs noTarget]
   simp only [allocate, M.bind_apply]
@@ -146,14 +146,14 @@ theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed []))
     {env : Env} {f : Name} (live : readVar env f s = .ok (.obj a) s) (x : Name) (n : Nat) :
-    Machine.execStmt true (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
+    Machine.execStmt (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
       store env x (allocate text data) s := by
   let k := [Frame.declStmt env .var x]
   change ((Next.over (.callCallee env [.str text] :: k) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+24) >>= Ret.flow?) s = _
+    Machine.run (n+24) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, live]
-  change ((Next.over k <$> guarded (do give (.val (← Machine.call true (n+17) (.obj a) .undef [.str text])))) >>=
-    Machine.run true (n+17) >>= Ret.flow?) s = _
+  change ((Next.over k <$> guarded (do give (.val (← Machine.call (n+17) (.obj a) .undef [.str text])))) >>=
+    Machine.run (n+17) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
     invoke read valid noArgs noTarget obj plain code, store, allocate]
   cases newCell ⟨some (.str text), true⟩ s with
@@ -182,7 +182,7 @@ def direct {i peer n : Nat} {env : Env} {x : Name} {arg : Expr} {v : Val}
     (read : w.StableRead (.binding binding) (.identity identity))
     (plain : modeledRealmAddr? (.host identity) = none)
     (args : ∀ t : State w, Arguments t env [arg] [v] (n+21) (n+15))
-    (construct : Machine.construct true (n+15) (.host identity) (.host identity) [v] =
+    (construct : Machine.construct (n+15) (.host identity) (.host identity) [v] =
       (alloc o >>= fun a => pure (.obj a) : M w Val)) :
     MachineReduction.Reduction peer s (n+19)
       (i, .decl .var x (.new (.prim (.globalRef binding) []) [arg]), env) :=
@@ -196,14 +196,14 @@ arguments are elements, even when they look like numbers. -/
 theorem arrayLength (d : Float)
     (valid : (d == Float.ofNat (Num.truncInt d).toNat && (Num.truncInt d).toNat ≤ 4294967295) = true)
     (n : Nat) :
-    (Machine.construct true (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
+    (Machine.construct (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
       [.num d] : M w Val) =
       (alloc (constructedArrayObject (Num.truncInt d).toNat []) >>= fun a => pure (.obj a)) := by
   change constructArray [.num d] = _
   simp only [constructArray, valid, ↓reduceIte, map_eq_pure_bind]
 
 theorem arrayString (n : Nat) :
-    (Machine.construct true (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
+    (Machine.construct (n+1) (.host IntrinsicName.array) (.host IntrinsicName.array)
       [.str text] : M w Val) =
       (alloc (constructedArrayObject 1 [.str text]) >>= fun a => pure (.obj a)) := by
   change (Val.obj <$> alloc (constructedArrayObject 1 [.str text]) : M w Val) = _

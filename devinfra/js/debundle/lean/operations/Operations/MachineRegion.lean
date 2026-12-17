@@ -16,11 +16,11 @@ variable {w : World} {r : Nat} {R : Addr → Prop} {k : List Frame} {env : Env}
 /-- An initializer cannot recover from an abrupt completion. This is
 essential: Local only constrains successful executions. -/
 def Uncaught (w : World) (k : List Frame) : Prop :=
-  ∀ n err (s : State w) v t, Machine.run true n (.raise err, k) s ≠ .ok v t
+  ∀ n err (s : State w) v t, Machine.run n (.raise err, k) s ≠ .ok v t
 
 theorem Uncaught.cons (h : Uncaught w k) (f : Frame)
-    (pop : ∀ n err, (Machine.run true (n+1) (.raise err, f :: k) : M w Ret) =
-      Machine.run true n (.raise err, k)) : Uncaught w (f :: k) := by
+    (pop : ∀ n err, (Machine.run (n+1) (.raise err, f :: k) : M w Ret) =
+      Machine.run n (.raise err, k)) : Uncaught w (f :: k) := by
   intro n err s v t
   cases n with
   | zero => intro eq; cases eq
@@ -31,8 +31,8 @@ continuation. The result may locate freshly allocated storage in r. -/
 theorem advanceBind {α : Type} {m : M w α} {next : α → M w Next} {n : Nat}
     (h : Uncaught w k) (op : Local r R m)
     (cont : ∀ x, (∃ s t, s.region = r ∧ m s = .ok x t) →
-      Local r R (Next.over k <$> guarded (next x) >>= Machine.run true n)) :
-    Local r R (Next.over k <$> guarded (m >>= next) >>= Machine.run true n) := by
+      Local r R (Next.over k <$> guarded (next x) >>= Machine.run n)) :
+    Local r R (Next.over k <$> guarded (m >>= next) >>= Machine.run n) := by
   intro s t v u sees ok
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok ⊢
   cases hit : m s with
@@ -52,14 +52,14 @@ theorem advanceBind {α : Type} {m : M w α} {next : α → M w Next} {n : Nat}
 theorem advance {α : Type} {m : M w α} {next : α → Next} {n : Nat}
     (h : Uncaught w k) (op : Local r R m)
     (cont : ∀ x, (∃ s t, s.region = r ∧ m s = .ok x t) →
-      Local r R (Machine.run true n ((next x).over k) : M w Ret)) :
-    Local r R (Next.over k <$> guarded (m >>= fun x => pure (next x)) >>= Machine.run true n) :=
+      Local r R (Machine.run n ((next x).over k) : M w Ret)) :
+    Local r R (Next.over k <$> guarded (m >>= fun x => pure (next x)) >>= Machine.run n) :=
   advanceBind h op fun x hit => cont x hit
 
 def Operand (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (e : Expr) : Prop :=
   ∀ {k}, Uncaught w k →
-    (∀ n v, Local r R (Machine.run true n (.ret (.val v), k) : M w Ret)) →
-    ∀ n, Local r R (Machine.run true n (.expr env e, k) : M w Ret)
+    (∀ n v, Local r R (Machine.run n (.ret (.val v), k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run n (.expr env e, k) : M w Ret)
 
 theorem Operand.func (f : Func) : Operand w r R env (.func f) := by
   intro k h cont n
@@ -105,8 +105,8 @@ theorem Operand.unary {op : UnOp} {e : Expr} (plain : op ≠ .typeof)
   | zero => exact local_outOfFuel
   | succ n =>
     have frame := h.cons (.unaryOperand op) (fun _ _ => rfl)
-    have step : (Machine.run true (n+1) (.expr env (.unary op e), k) : M w Ret) =
-        Machine.run true n (.expr env e, .unaryOperand op :: k) := by
+    have step : (Machine.run (n+1) (.expr env (.unary op e), k) : M w Ret) =
+        Machine.run n (.expr env e, .unaryOperand op :: k) := by
       cases op <;> first | rfl | contradiction
     rw [step]
     refine operand frame ?_ n
@@ -142,7 +142,7 @@ theorem Operand.binary {op : BinOp} {a b : Expr} (plain : op ≠ .add)
       cases j with
       | zero => exact local_outOfFuel
       | succ j =>
-        refine advance (n := j) (m := applyBinary (Machine.call true j) op x y)
+        refine advance (n := j) (m := applyBinary (Machine.call j) op x y)
           (next := fun v => (.ret (.val v), [])) h ?_ fun v _ => cont j v
         simp only [applyBinary, objectAddition, Bool.and_eq_true, beq_iff_eq, plain,
           and_false, ↓reduceIte]
@@ -150,8 +150,8 @@ theorem Operand.binary {op : BinOp} {a b : Expr} (plain : op ≠ .add)
 
 def Elements (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (es : List Expr) : Prop :=
   ∀ {k}, Uncaught w k →
-    (∀ n vs, Local r R (Machine.run true n (.ret (.vals vs), k) : M w Ret)) →
-    ∀ n, Local r R (Machine.run true n (.args env es, k) : M w Ret)
+    (∀ n vs, Local r R (Machine.run n (.ret (.vals vs), k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run n (.args env es, k) : M w Ret)
 
 theorem Elements.nil : Elements w r R env [] := by
   intro k _ cont n
@@ -166,8 +166,8 @@ theorem Elements.cons {e : Expr} {es : List Expr} (plain : e.argument.1 = false)
   | zero => exact local_outOfFuel
   | succ n =>
     have arg : e.argument = (false, e) := by cases e <;> first | rfl | contradiction
-    have step : (Machine.run true (n+1) (.args env (e :: es), k) : M w Ret) =
-        Machine.run true n (.expr env e, .argHead env false es :: k) := by
+    have step : (Machine.run (n+1) (.args env (e :: es), k) : M w Ret) =
+        Machine.run n (.expr env e, .argHead env false es :: k) := by
       simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step, enter, arg]
       rfl
     rw [step]
@@ -225,8 +225,8 @@ theorem Operand.array {es : List Expr} (elems : Elements w r R env es) (holes : 
 
 def Fields (w : World) (r : Nat) (R : Addr → Prop) (env : Env) (ps : List PropDef) : Prop :=
   ∀ {a : Addr}, a.region = r → ∀ {k}, Uncaught w k →
-    (∀ n, Local r R (Machine.run true n (.ret .unit, k) : M w Ret)) →
-    ∀ n, Local r R (Machine.run true n (.props env a ps, k) : M w Ret)
+    (∀ n, Local r R (Machine.run n (.ret .unit, k) : M w Ret)) →
+    ∀ n, Local r R (Machine.run n (.props env a ps, k) : M w Ret)
 
 theorem Fields.nil : Fields w r R env [] := by
   intro a _ k _ cont n
@@ -285,8 +285,8 @@ A literal name is converted to a key, then a method or accessor is installed
 on the fresh home object. Field keys are collected in source order. -/
 theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
     (env : Env) {ms : List ClassMember} (plain : literalClassMembers ms = true)
-    (h : Uncaught w k) (cont : ∀ n keys, Local r R (Machine.run true n (.ret (.keys keys), k) : M w Ret))
-    (n : Nat) : Local r R (Machine.run true n (.members env proto c ms, k) : M w Ret) := by
+    (h : Uncaught w k) (cont : ∀ n keys, Local r R (Machine.run n (.ret (.keys keys), k) : M w Ret))
+    (n : Nat) : Local r R (Machine.run n (.members env proto c ms, k) : M w Ret) := by
   induction ms generalizing k n with
   | nil =>
     cases n with
@@ -294,7 +294,7 @@ theorem members {proto c : Addr} (hp : proto.region = r) (hc : c.region = r)
     | succ n => exact cont n []
   | cons m ms ih =>
     have tail (ok : literalClassMembers ms = true) (field : Option (Bool × PropertyKey)) (i : Nat) :
-        Local r R (Machine.run true i (.members env proto c ms, .membersCons field :: k) : M w Ret) := by
+        Local r R (Machine.run i (.members env proto c ms, .membersCons field :: k) : M w Ret) := by
       refine ih ok (h.cons _ (fun _ _ => rfl)) ?_ i
       intro j keys
       cases j with
@@ -326,7 +326,7 @@ def simpleStatic : ClassMember → Bool
 
 private theorem staticFields {c : Addr} (own : c.region = r) (env : Env) (n : Nat)
     {ms : List ClassMember} (safe : ms.all simpleStatic = true) (keys : List (Bool × PropertyKey)) :
-    Local r R (evalStaticInitializers (fun e => Machine.run true n (.expr env e, []) >>= Ret.val?)
+    Local r R (evalStaticInitializers (fun e => Machine.run n (.expr env e, []) >>= Ret.val?)
       c (staticInitializers ms keys) : M w Unit) := by
   induction ms generalizing keys with
   | nil => exact local_pure _
@@ -398,7 +398,7 @@ theorem Operand.baseClass (name : DisplayName) (self : Bool) (ctor : Func)
 
 theorem declaration {e : Expr} {x : Name} (operand : Operand w r R env e)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (kind : DeclKind) (n : Nat) :
-    Local r R (Machine.execStmt true n env (.decl kind x e) : M w Flow) := by
+    Local r R (Machine.execStmt n env (.decl kind x e) : M w Flow) := by
   unfold Machine.execStmt
   apply Local.bind'
   · cases n with
@@ -485,7 +485,7 @@ end
 
 def local? (w : World) (n peer : Nat) : (u : LinkedUnit) →
     Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
+      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
   | (id, .decl kind x e, env) => do
     if own : LinkedBehavior.inRegion (id+1) env x then
       let ⟨h⟩ ← check w (id+1) peer env e

@@ -27,7 +27,7 @@ private def initial (w : World) : State w := { initialState w 1 [] with region :
 private def afterUpdate (w : World) (update : Val → M w Unit) : IO (State w) := do
   let change : M w Unit := do
     let function ← eval callback
-    let prototype ← prim (Machine.call true 30) .getPrototypeOf [function]
+    let prototype ← prim (Machine.call 30) .getPrototypeOf [function]
     update prototype
   match change (initial w) with
   | .ok _ state => pure state
@@ -55,7 +55,7 @@ def main : IO Unit := do
     .error (.model s!"cannot verify {owner}.apply after Function.prototype.apply changed")
   checkReads (← afterUpdate native remove) changed
   let replaced ← afterUpdate native fun prototype => do
-    setProp (Machine.call true 30) prototype (.str "apply") (← eval callback)
+    setProp (Machine.call 30) prototype (.str "apply") (← eval callback)
   checkReads replaced changed
   let own := host (some (.identity "own apply"))
   checkReads (← afterUpdate own remove) (fun _ => .ok (.host "own apply"))

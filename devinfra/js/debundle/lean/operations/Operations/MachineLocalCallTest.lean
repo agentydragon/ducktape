@@ -20,7 +20,7 @@ public def main : IO Unit := do
   if crosses call 0 then throw (IO.userError "accepted exhausted call")
   for stmt in [caught "peer" "x", caught "x" "peer"] do
     if crosses (call.id, stmt, call.env) 64 then throw (IO.userError "accepted captured peer")
-  let .ok () final := Machine.runUnits true 72 [call, peer] ready
+  let .ok () final := Machine.runUnits 72 [call, peer] ready
     | throw (IO.userError "call did not complete")
   let some row := final.cells[call.id+1]? | throw (IO.userError "missing call region")
   let some before := ready.cells[call.id+1]? | throw (IO.userError "missing initial region")

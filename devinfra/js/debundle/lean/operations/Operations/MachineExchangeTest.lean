@@ -11,12 +11,12 @@ private def delivery {p : Program} {w : World} {d : Display}
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some live := cells.lookup "live" | throw (IO.userError "missing live")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
-  let .ok () first := Machine.runUnits true 256 (units.take 1) link.ready
+  let .ok () first := Machine.runUnits 256 (units.take 1) link.ready
     | throw (IO.userError "failed to start the async function")
   let .ok (.obj promise) _ := readCell result first | throw (IO.userError "missing async result")
   unless SuspendExchange.waiting first result promise false do
     throw (IO.userError "no pending activation before the exchange")
-  let .ok () paused := Machine.runUnits true 256 units link.ready
+  let .ok () paused := Machine.runUnits 256 units link.ready
     | throw (IO.userError "failed to run the remaining initializers")
   unless SuspendExchange.waiting paused result promise false &&
       (paused.cellAt live).bind Binding.value == some (.num before) do
@@ -29,12 +29,12 @@ private def deliveryAlias {p : Program} {w : World} {d : Display}
     (link : CheckedLink p w d) (units : List LinkedUnit) (answer : Float) : IO Unit := do
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some result := cells.lookup "result" | throw (IO.userError "missing async result")
-  let .ok () first := Machine.runUnits true 256 (units.take 1) link.ready
+  let .ok () first := Machine.runUnits 256 (units.take 1) link.ready
     | throw (IO.userError "failed to start the async function")
   let .ok (.obj promise) _ := readCell result first | throw (IO.userError "missing async promise")
   unless SuspendExchange.waiting first result promise false do
     throw (IO.userError "no pending activation before the alias exchange")
-  let .ok () paused := Machine.runUnits true 256 units link.ready
+  let .ok () paused := Machine.runUnits 256 units link.ready
     | throw (IO.userError "failed to run the remaining initializers")
   unless SuspendExchange.waiting paused result promise false do
     throw (IO.userError "the alias exchange changed the pending activation")
@@ -80,7 +80,7 @@ public def main (args : List String) : IO Unit := do
     if swap (rhs (.binary .add (.var "a") (.num 1))) 248 then
       throw (IO.userError "advanced a read ahead of its initializer")
     let abrupt := rhs (.unary .not (.call (.var "fail") []))
-    let .throw (.num thrown) _ := Machine.runUnits true 256 [abrupt] left.ready
+    let .throw (.num thrown) _ := Machine.runUnits 256 [abrupt] left.ready
       | throw (IO.userError "expected a throwing operand")
     unless thrown == 7 do throw (IO.userError "wrong throw")
     if swap abrupt 248 then throw (IO.userError "advanced a throwing operand")
@@ -181,7 +181,7 @@ public def main (args : List String) : IO Unit := do
       let unsafeRead := read b "b" rhs
       if (MachineExchange.checkSchedule? [x, unsafeRead] [unsafeRead, x] 248 left.ready).isSome then
         throw (IO.userError "accepted async dispatch or TDZ dependency")
-    let .ok () initialized := Machine.runUnits true 256 [x] left.ready
+    let .ok () initialized := Machine.runUnits 256 [x] left.ready
       | throw (IO.userError "could not initialize dependency control")
     let depends := read b "b" (.var "a")
     let overwrite := read b "a" (.var "start")
@@ -301,7 +301,7 @@ public def main (args : List String) : IO Unit := do
     let some decoy := spareEnv.vars.lookup "spare"
       | throw (IO.userError "spare cell was missing")
     if alias.stmt matches .decl .var .. then
-      let .ok () reached := Machine.runUnits true 256 [start, seed] left.ready
+      let .ok () reached := Machine.runUnits 256 [start, seed] left.ready
         | throw (IO.userError "alias prefix did not complete")
       let reader : LinkedUnit := (spareId, .decl .const "spare" (.var "alias"), spareEnv)
       if (MachineExchange.checkSchedule? [reader, alias] [alias, reader] 248 reached).isSome then
@@ -310,7 +310,7 @@ public def main (args : List String) : IO Unit := do
       -- writing the spare const would throw both before and after its initialization.
       let wrongDest : LinkedUnit :=
         (alias.id, alias.stmt, {aliasEnv with vars := ("alias", decoy) :: aliasEnv.vars.filter (·.1 != "alias")})
-      let .ok () initialized := Machine.runUnits true 256 [spare] reached
+      let .ok () initialized := Machine.runUnits 256 [spare] reached
         | throw (IO.userError "spare did not initialize")
       for state in [reached, initialized] do
         if (MachineExchange.effect? 248 state wrongDest).isSome then

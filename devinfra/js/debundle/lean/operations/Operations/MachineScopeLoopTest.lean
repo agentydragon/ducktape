@@ -13,7 +13,7 @@ private def visit (values : List Expr) (body : Expr) : Stmt :=
     (.assignOp (.var "i") .add (.num 1)) (.expr body) false
 
 private def expectResult (ss : List Stmt) (expected : Float) : IO Unit := do
-  let .throw (.num n) _ := Machine.runProgram true World.probe [] 512 (.single ss)
+  let .throw (.num n) _ := Machine.runProgram World.probe [] 512 (.single ss)
     | throw (IO.userError "expected loop result")
   unless n == expected do throw (IO.userError s!"expected {expected}, got {n}")
 
@@ -65,7 +65,7 @@ private def retainedLoop : IO Unit := do
   let some _ := transferUnits [] pair.before pair.after 248
     | throw (IO.userError "loop suffix required a shared run")
   let some i := after.env.vars.lookup "i" | throw (IO.userError "missing loop variable")
-  let .ok () final := Machine.runProgram true World.probe [] 256 next.layout.installed
+  let .ok () final := Machine.runProgram World.probe [] 256 next.layout.installed
     | throw (IO.userError "loop did not complete")
   unless (final.cellAt i).bind Binding.value == some (.num 2) do
     throw (IO.userError "wrong final loop index")

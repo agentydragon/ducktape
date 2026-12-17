@@ -17,7 +17,7 @@ def main : IO Unit := do
     undefinedGlobals := ["missing"]
     readOnlyRefs := [(.binding "present", .undef)] }
   let s := { initialState world 1 [] with region := 1 }
-  let call : Call world := Machine.call true 10
+  let call : Call world := Machine.call 10
   let direct := fun (bindings : Startup.Bindings) name =>
     bindings.read call ⟨[], .undef, none⟩ name
   let .unknown (.unansweredHostRef (.binding "missing")) _ := direct (.ambient []) "missing" s |

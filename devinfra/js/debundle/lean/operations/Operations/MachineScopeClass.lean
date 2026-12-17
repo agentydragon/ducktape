@@ -62,10 +62,10 @@ private theorem staticEffects (ok : Elements ms) (agree : Agree (freeMembers ms)
     (fun _ => rfl)
 
 private structure Keys (w : World) (k l : List Frame) : Prop where
-  done : ∀ n ks, (Machine.run true n (.ret (.keys ks), k) : M w Ret) =
-    Machine.run true n (.ret (.keys ks), l)
-  raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
-    Machine.run true n (.raise v, l)
+  done : ∀ n ks, (Machine.run n (.ret (.keys ks), k) : M w Ret) =
+    Machine.run n (.ret (.keys ks), l)
+  raised : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) =
+    Machine.run n (.raise v, l)
 
 private theorem Keys.cons (ret : Keys w k l) (field : Option (Bool × PropertyKey)) :
     Keys w (.membersCons field :: k) (.membersCons field :: l) := by
@@ -81,8 +81,8 @@ private theorem Keys.cons (ret : Keys w k l) (field : Option (Bool × PropertyKe
 
 private theorem visit (ok : Elements ms) (agree : Agree (freeMembers ms) e e')
     (proto c : Addr) (ret : Keys w k l) (n : Nat) :
-    (Machine.run true n (.members e proto c ms, k) : M w Ret) =
-      Machine.run true n (.members e' proto c ms, l) := by
+    (Machine.run n (.members e proto c ms, k) : M w Ret) =
+      Machine.run n (.members e' proto c ms, l) := by
   induction ok generalizing k l n with
   | nil =>
     cases n with

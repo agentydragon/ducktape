@@ -65,8 +65,8 @@ structure DeploymentStartup (promises : List HostPromise) (deployment : WindowDe
   collectionSites : Lean.Json
   observations : List (String × Lean.Json)
   completed : let w := (HostPromise.premisesFor promises).startupWorld deployment.world
-              ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
-                Machine.runProgram true w display referenceFuel candidate = .ok () final ∧
+              ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
+                Machine.runProgram w display referenceFuel candidate = .ok () final ∧
                 observations = deployedObservations deployment promises final
 
 /-- Installing templates on the independent decode yields the very program
@@ -76,8 +76,8 @@ def DeploymentStartup.Verified (startup : DeploymentStartup ps d baseline progra
     (actual : Except String Program) : Prop :=
   reinstall actual templates = .ok startup.candidate ∧
     let w := (HostPromise.premisesFor ps).startupWorld d.world
-    ∃ final, Machine.runProgram true w display referenceFuel baseline = .ok () final ∧
-      Machine.runProgram true w display referenceFuel startup.candidate = .ok () final ∧
+    ∃ final, Machine.runProgram w display referenceFuel baseline = .ok () final ∧
+      Machine.runProgram w display referenceFuel startup.candidate = .ok () final ∧
       startup.observations = deployedObservations d ps final
 
 theorem DeploymentStartup.readback (startup : DeploymentStartup ps d baseline program templates display)

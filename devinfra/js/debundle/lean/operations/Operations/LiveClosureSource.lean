@@ -173,7 +173,7 @@ theorem View.installed_exact {p : CallableReceiver.Plan} (j : View p tree) {n ad
     (side : program = p.initial.installed ∨ program = p.final.layout.installed)
     (shown : r.state.display = p.final.startupDisplay)
     (ok : LiveClosureSource.dispatch j (n + 1) (.obj functionToString) (.obj addr) args r.state = .ok v t) :
-    Machine.runProgram true World.probe p.final.startupDisplay fuel program = .ok () t ∧
+    Machine.runProgram World.probe p.final.startupDisplay fuel program = .ok () t ∧
     (program = p.initial.installed ∨
       reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
         .ok program) ∧

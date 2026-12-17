@@ -532,7 +532,7 @@ private def runAndReport (fuel : Nat) (program : Program) (W : World)
   let incomplete (ending detail : String) :=
     let s := initialState W 0 []
     report order s (status s.world.state) ending detail none
-  match Machine.runProgram true W [] fuel program with
+  match Machine.runProgram W [] fuel program with
   | .ok () s => finish s "normal" ""
   | .throw v s => finish s "throw" (describe s v)
   | .unknown why s => finish s "unknown" why.message

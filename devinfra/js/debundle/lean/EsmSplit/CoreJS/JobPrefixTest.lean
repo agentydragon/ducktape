@@ -14,15 +14,15 @@ its listener behind the already waiting Window callback. -/
 private def prepare (flag : Bool) : M window Addr := do
   let cell ← newCell ⟨some (.bool flag), true⟩
   let env : Env := { vars := [("flag", cell)], this := .undef }
-  let .val method ← Machine.run true 256
+  let .val method ← Machine.run 256
       (.expr env (.func (.mk (.fixed "") .normal false ["resolve", "reject"]
         [.expr (.call (.var "resolve") [.var "flag"])])), [])
     | unknown "expected a then method"
   let receiver ← alloc { proto := none, props := [("then", .data method true true true)] }
-  let invoke := Machine.call true 256
+  let invoke := Machine.call 256
   let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.obj receiver]
   let .obj listener ← invoke (.host Promise.prototypeThen) source [] | unknown "missing derived promise"
-  let .val callback ← Machine.run true 256
+  let .val callback ← Machine.run 256
       (.expr env (.func (.mk (.fixed "") .normal false [] [.throw (.var "flag")])), [])
     | unknown "expected a callback"
   let _ ← invoke (.host WebName.queueMicrotask) .undef [callback]

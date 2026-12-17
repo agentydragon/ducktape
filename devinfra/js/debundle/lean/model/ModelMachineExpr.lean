@@ -12,7 +12,7 @@ variable {W : World}
 synthetic return exposes its value to a focused expression test; this does
 not replace full linked-program or job-drain tests. -/
 def runExpr (fuel : Nat) (env : Env) (expr : Expr) : M W Flow :=
-  Machine.execStmt true fuel env (.ret expr)
+  Machine.execStmt fuel env (.ret expr)
 
 /-- Extract a normally returned expression value from the statement path. -/
 def runValue (fuel : Nat) (env : Env) (expr : Expr) : M W Val := do

@@ -18,7 +18,7 @@ private def expect (label : String) (e : Expr) (expected : Float) (w := World.pr
   let program := Program.single [
     .decl .const "box" (.obj [.getter (.str "value") fail]),
     .throw e]
-  let .throw (.num actual) _ := Machine.runProgram true w [] 128 program
+  let .throw (.num actual) _ := Machine.runProgram w [] 128 program
     | throw (IO.userError s!"{label}: expected a number")
   unless actual == expected do throw (IO.userError s!"{label}: got {actual}")
 
@@ -50,10 +50,10 @@ public def main : IO Unit := do
   unless (check (.logical .and kindOf (.prim .awaitValue [getter]))).isNone do
     throw (IO.userError "accepted a possibly suspending operand")
   let query := Stmt.throw (.unary .typeof (.var "later"))
-  let .throw (.str kind) _ := Machine.runProgram true World.probe [] 64 (.single [query])
+  let .throw (.str kind) _ := Machine.runProgram World.probe [] 64 (.single [query])
     | throw (IO.userError "typeof on an unresolvable name threw")
   unless kind == .text "undefined" do throw (IO.userError "wrong typeof result")
-  let .throw (.error .reference _) _ := Machine.runProgram true World.probe [] 64
+  let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 64
       (.single [query, .decl .let_ "later" (.num 1)])
     | throw (IO.userError "typeof skipped a binding in the temporal dead zone")
   pure ()

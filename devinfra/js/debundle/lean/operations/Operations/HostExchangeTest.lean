@@ -48,8 +48,8 @@ private def successful (fail : Bool) : IO Unit := do
       c.state.world.state == ["registered"] && c.state.world.handed.size == 1 do
     throw (IO.userError "missing earlier host effect or wrong request")
   let some result := c.entries.lookup "result" | throw (IO.userError "missing live result")
-  let p := Machine.runProgram true (host fail) split.startupDisplay 100 split.installed
-  let q := Machine.runProgram true (host fail) split.startupDisplay 100 checked.output
+  let p := Machine.runProgram (host fail) split.startupDisplay 100 split.installed
+  let q := Machine.runProgram (host fail) split.startupDisplay 100 checked.output
   match p, q with
   | .ok () a, .ok () b =>
     unless !fail && a.world.state == ["registered", "return"] &&
@@ -76,10 +76,10 @@ private def refused (decl callback : String) : IO Unit := do
   if callback == "flag" then
     let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
     let invokeSaved (p : Program) : IO (Res (host true) Val) := do
-      let .throw (.str "offline") t := Machine.runProgram true (host true) split.startupDisplay 100 p
+      let .throw (.str "offline") t := Machine.runProgram (host true) split.startupDisplay 100 p
         | throw (IO.userError "did not throw after registration")
       let .ok saved u := fromW (.handle 0) t | throw (IO.userError "lost callback")
-      return Machine.call true 100 saved .undef [] u
+      return Machine.call 100 saved .undef [] u
     let .ok (.bool true) _ ← invokeSaved split.installed | throw (IO.userError "missing earlier write")
     let .throw (.error .reference _) _ ← invokeSaved output | throw (IO.userError "missed callback TDZ")
 

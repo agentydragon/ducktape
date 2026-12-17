@@ -91,9 +91,9 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
   unless entry.body.map Prod.fst == [2, 4] && factory.body.map Prod.fst == [0, 1, 3] do
     throw (IO.userError "the second extraction changed earlier unit identities")
   if shouldThrow then
-    let .throw a before := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 prior.installed |
+    let .throw a before := CoreJS.Machine.runProgram CoreJS.World.probe [] 256 prior.installed |
       throw (IO.userError "the original initializer did not throw")
-    let .throw b after := CoreJS.Machine.runProgram true CoreJS.World.probe [] 256 second.next.installed |
+    let .throw b after := CoreJS.Machine.runProgram CoreJS.World.probe [] 256 second.next.installed |
       throw (IO.userError "the first extracted initializer did not throw")
     let projected := (after.put (second.helperId.toNat + 1) #[] #[]).put (first.helperId.toNat + 1) #[] #[]
     unless a == .str "first" && a == b && after.region == 3 && (CoreJS.StateMatch.probe before projected).isSome do

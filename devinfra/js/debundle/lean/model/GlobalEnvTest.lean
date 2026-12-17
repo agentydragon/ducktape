@@ -15,7 +15,7 @@ private def env : Env :=
   ⟨[], .undef, none⟩
 
 private def call : Call World.probe :=
-  Machine.call true 30
+  Machine.call 30
 
 private def showVal : Val → String
   | .str s => toString s

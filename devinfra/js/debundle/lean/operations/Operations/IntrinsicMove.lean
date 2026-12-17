@@ -59,15 +59,15 @@ open CoreJS.Machine in
 theorem globalStep {s : State w} (l : Lookups) {cell : Addr} {v : Val} (n : Nat)
     (dest : l.globalEnv.vars.lookup l.globalName = some cell)
     (field : Own s globalObject l.kind.name v false) :
-    Machine.runUnits true (n + 15) [l.global] s = write cell v s := by
+    Machine.runUnits (n + 15) [l.global] s = write cell v s := by
   obtain ⟨o, obj, plain, data⟩ := field
   let t := {s with region := l.globalId + 1}
-  have get := getProp_ownData (s := t) (Machine.call true (n+7)) obj plain data
-  have expr : Machine.execStmt true (n+15) l.globalEnv l.global.2.1 t =
+  have get := getProp_ownData (s := t) (Machine.call (n+7)) obj plain data
+  have expr : Machine.execStmt (n+15) l.globalEnv l.global.2.1 t =
       (initVar l.globalEnv l.globalName v >>= fun _ => pure .normal) t := by
     let k := [Frame.declStmt l.globalEnv .const l.globalName]
-    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call true (n+7))
-      (.obj globalObject) (.str l.kind.name))))) >>= Machine.run true (n+7) >>= Ret.flow?) t = _
+    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+7))
+      (.obj globalObject) (.str l.kind.name))))) >>= Machine.run (n+7) >>= Ret.flow?) t = _
     simp only [M.bind_apply, MachineSites.read_ok get]
     exact congrFun (MachineSites.finish l.globalEnv l.globalName v (n+4)) t
   simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply]
@@ -80,19 +80,19 @@ theorem methodStep {s : State w} (l : Lookups) {cell receiver : Addr} {v : Val} 
     (dest : l.methodEnv.vars.lookup l.methodName = some cell)
     (bound : linkedValue s l.methodEnv l.receiver = some (.obj receiver))
     (field : Own s receiver "next" v true) :
-    Machine.runUnits true (n + 15) [l.method] s = write cell v s := by
+    Machine.runUnits (n + 15) [l.method] s = write cell v s := by
   obtain ⟨o, obj, plain, data⟩ := field
   let t := {s with region := l.methodId + 1}
   have read := read_linked (s := t) (env := l.methodEnv) (x := l.receiver) (v := .obj receiver) bound
-  have get := getProp_ownData (s := t) (Machine.call true (n+9)) obj plain data
-  have expr : Machine.execStmt true (n+15) l.methodEnv l.method.2.1 t =
+  have get := getProp_ownData (s := t) (Machine.call (n+9)) obj plain data
+  have expr : Machine.execStmt (n+15) l.methodEnv l.method.2.1 t =
       (initVar l.methodEnv l.methodName v >>= fun _ => pure .normal) t := by
     let k := [Frame.declStmt l.methodEnv .const l.methodName]
     change ((Next.over (.getBase l.methodEnv (.str "next") :: k) <$>
-      guarded (do give (.val (← readVar l.methodEnv l.receiver)))) >>= Machine.run true (n+12) >>= Ret.flow?) t = _
+      guarded (do give (.val (← readVar l.methodEnv l.receiver)))) >>= Machine.run (n+12) >>= Ret.flow?) t = _
     simp only [M.bind_apply, MachineSites.read_ok read]
-    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call true (n+9))
-      (.obj receiver) (.str "next"))))) >>= Machine.run true (n+9) >>= Ret.flow?) t = _
+    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+9))
+      (.obj receiver) (.str "next"))))) >>= Machine.run (n+9) >>= Ret.flow?) t = _
     simp only [M.bind_apply, MachineSites.read_ok get]
     exact congrFun (MachineSites.finish l.methodEnv l.methodName v (n+6)) t
   simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply]
@@ -116,11 +116,11 @@ structure Fresh (l : Lookups) (s : State w) (constructor method : Val)
 
 theorem Fresh.steps {l : Lookups} {s : State w} {constructor method : Val} {a b receiver : Addr}
     (live : Fresh l s constructor method a b receiver) (n : Nat) (tail : List LinkedUnit) :
-    Machine.runUnits true (n + 15) (l.global :: l.method :: tail) s =
-      Machine.runUnits true (n + 15) tail (put (put s a constructor) b method) := by
+    Machine.runUnits (n + 15) (l.global :: l.method :: tail) s =
+      Machine.runUnits (n + 15) tail (put (put s a constructor) b method) := by
   rw [show l.global :: l.method :: tail = [l.global] ++ ([l.method] ++ tail) from rfl, MachineExchange.append,
     M.bind_apply, globalStep l n live.first live.globalField]
-  change Machine.runUnits true (n + 15) ([l.method] ++ tail) (put s a constructor) = _
+  change Machine.runUnits (n + 15) ([l.method] ++ tail) (put s a constructor) = _
   rw [MachineExchange.append, M.bind_apply, methodStep l n live.second live.bound live.methodField]
   rfl
 
@@ -137,7 +137,7 @@ theorem returned {mid : State w} {value ctor method : Val} {a b receiver : Addr}
     (answer : c.production = .ok value mid)
     (live : Fresh l (c.after value mid) ctor method a b receiver) :
     beforeJobs w d (n+15) p =
-      Machine.runUnits true (n+15) tail (put (put (c.after value mid) a ctor) b method) := by
+      Machine.runUnits (n+15) tail (put (put (c.after value mid) a ctor) b method) := by
   rw [(cut.returned answer).2.2.2, rest, live.steps]
 
 open CoreJS.Machine in
@@ -149,23 +149,23 @@ theorem hoistGlobal {s t : State w} {kind : IntegerViewKind} {env : Env}
     (kept : linkedValue t env saved = some (.obj (integerViewConstructor kind)))
     (changed : integerViewConstructor kind ≠ new) :
     let test := Expr.binary .strictEq (.var saved) (.get (.prim .globalObject []) (.str kind.name))
-    Machine.run true (n+15) (.expr env test, []) s = .ok (.val (.bool true)) s ∧
-    Machine.run true (n+15) (.expr env test, []) t = .ok (.val (.bool false)) t := by
+    Machine.run (n+15) (.expr env test, []) s = .ok (.val (.bool true)) s ∧
+    Machine.run (n+15) (.expr env test, []) t = .ok (.val (.bool false)) t := by
   have compare {state : State w} {addr : Addr}
       (field : Own state globalObject kind.name (.obj addr) false)
       (cell : linkedValue state env saved = some (.obj (integerViewConstructor kind))) :
-      Machine.run true (n+15) (.expr env (.binary .strictEq (.var saved)
+      Machine.run (n+15) (.expr env (.binary .strictEq (.var saved)
         (.get (.prim .globalObject []) (.str kind.name))), []) state =
           .ok (.val (.bool (integerViewConstructor kind == addr))) state := by
     obtain ⟨obj, record, plain, prop⟩ := field
     let rhs := Expr.get (.prim .globalObject []) (.str kind.name)
     change ((Next.over [.binaryLeft env .strictEq rhs] <$> guarded (do give (.val (← readVar env saved)))) >>=
-      Machine.run true (n+13)) state = _
+      Machine.run (n+13)) state = _
     simp only [M.bind_apply, MachineSites.read_ok (read_linked cell)]
     let k := [Frame.binaryRight .strictEq (.obj (integerViewConstructor kind))]
-    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call true (n+5))
-      (.obj globalObject) (.str kind.name))))) >>= Machine.run true (n+5)) state = _
-    simp only [M.bind_apply, MachineSites.read_ok (getProp_ownData (Machine.call true (n+5)) record plain prop)]
+    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+5))
+      (.obj globalObject) (.str kind.name))))) >>= Machine.run (n+5)) state = _
+    simp only [M.bind_apply, MachineSites.read_ok (getProp_ownData (Machine.call (n+5)) record plain prop)]
     rfl
   exact ⟨by simpa using compare before captured,
     by simpa only [beq_eq_false_iff_ne.mpr changed] using compare after kept⟩
@@ -184,7 +184,7 @@ theorem Transfer.same (h : Transfer p q d c) :
   exact same _
 
 theorem Transfer.production (h : Transfer p q d c) :
-    Machine.runProgram true w d (n+15) p = Machine.runProgram true w d (n+15) q :=
+    Machine.runProgram w d (n+15) p = Machine.runProgram w d (n+15) q :=
   MachineCheckpoint.transfer h.same
 
 /-- No read of the world is required to compare the linked initial states. -/
@@ -200,24 +200,24 @@ the receiver is known the same property operation runs in either scope,
 even when it invokes an accessor. -/
 theorem globalSame {env env' : Env} {x : Name} (key : JSString) (n : Nat)
     (same : env.vars.lookup x = env'.vars.lookup x) :
-    (Machine.execStmt true (n+15) env
+    (Machine.execStmt (n+15) env
       (.decl .const x (.get (.prim .globalObject []) (.str key))) : M w Flow) =
-    Machine.execStmt true (n+15) env' (.decl .const x (.get (.prim .globalObject []) (.str key))) := by
-  let m : M w Val := getProp (Machine.call true (n+7)) (.obj globalObject) (.str key)
+    Machine.execStmt (n+15) env' (.decl .const x (.get (.prim .globalObject []) (.str key))) := by
+  let m : M w Val := getProp (Machine.call (n+7)) (.obj globalObject) (.str key)
   exact (MachineSites.applyCall env x m (n+4)).trans
     (by simp only [initVar_agree same]; exact (MachineSites.applyCall env' x m (n+4)).symm)
 
 def ordinary (w : World) (n : Nat) (us vs : List LinkedUnit) :
-    Except String (PLift ((Machine.runUnits true (n+15) us : M w Unit) =
-      Machine.runUnits true (n+15) vs)) := do
+    Except String (PLift ((Machine.runUnits (n+15) us : M w Unit) =
+      Machine.runUnits (n+15) vs)) := do
   let some ⟨same⟩ := sameUnits? us vs | throw "changed units"
   if ok : compatible us vs = true then return ⟨run_same same ok (n+7)⟩
   throw "unsupported scope change"
 
 /-- The first statement of either segment may save or reload a global. -/
 def segment (w : World) (n : Nat) : (us vs : List LinkedUnit) →
-    Except String (PLift ((Machine.runUnits true (n+15) us : M w Unit) =
-      Machine.runUnits true (n+15) vs))
+    Except String (PLift ((Machine.runUnits (n+15) us : M w Unit) =
+      Machine.runUnits (n+15) vs))
   | (i, .decl .const x (.get (.prim .globalObject []) (.str key)), env) :: us,
     (j, .decl .const y (.get (.prim .globalObject []) (.str name)), other) :: vs => do
     if h : i = j ∧ x = y ∧ key = name ∧ env.vars.lookup x = other.vars.lookup y then
@@ -252,7 +252,7 @@ def Observed {p : Program} {d : Display} (link : CheckedLink p w d)
     (n : Nat) (entry name : String) (cell : Addr) (value : Val)
     (error : Option Val) (final : State w) : Prop :=
   (∀ e, error = some e → e.engineError = false) ∧
-  Machine.runProgram true w d (n+15) p = MachineCheckpoint.ending error final final ∧
+  Machine.runProgram w d (n+15) p = MachineCheckpoint.ending error final final ∧
     ∃ cells, EntryExports.resolve entry link.linked = .ok cells ∧ (name, cell) ∈ cells ∧
       (final.cellAt cell).bind (·.value) = some value
 
@@ -281,8 +281,8 @@ theorem transport (left : CheckedLink p w d) (right : CheckedLink q w d)
     {pre rest : List LinkedUnit} {u : LinkedUnit}
     (shape : active right = pre ++ u :: rest)
     (same : SameUnits [(a.id, MachineSites.declaration a.dest a.cut.operation a.arg .lexical, a.env)] [u])
-    (before : (Machine.runUnits true (n+15) a.pre : M w Unit) = Machine.runUnits true (n+15) pre)
-    (after : (Machine.runUnits true (n+15) a.cut.rest : M w Unit) = Machine.runUnits true (n+15) rest) :
+    (before : (Machine.runUnits (n+15) a.pre : M w Unit) = Machine.runUnits (n+15) pre)
+    (after : (Machine.runUnits (n+15) a.cut.rest : M w Unit) = Machine.runUnits (n+15) rest) :
     Transfer p q d a.cut := by
   obtain ⟨ready, root⟩ := starts ordered left right
   obtain ⟨id, stmt, env⟩ := u

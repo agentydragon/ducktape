@@ -147,7 +147,7 @@ that use case, not a general interaction proof.
    separate obligation. [Global references](https://github.com/agentydragon/ducktape/pull/25229)
    now live in the runtime. [Site replay](https://github.com/agentydragon/ducktape/pull/25232)
    uses the same machine step as the reference trace.
-4. Retire the remaining non-suspending machine mode. Delete the recursive evaluator, its rules and
+4. Delete the recursive evaluator, its rules and
    build edges. Check the production import closure and the test runners
    for remaining uses. Run proof audits and the ordinary minified splits.
    A missing transfer rule must refuse the move; never promote a stop or
@@ -168,7 +168,7 @@ from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
-Remove the remaining Boolean mode parameter. Require machine evidence at every bound for ordered
+The machine always suspends at await. Require machine evidence at every bound for ordered
 and exchanged placement. Preserve a separate normal startup witness.
 Finally move the remaining preview pivot proofs onto the same machine.
 A throw may expose different private state after a reorder: compare
@@ -193,8 +193,9 @@ initializers in [the exchange checker](Operations/MachineExchange.lean).
 `new RegExp("x")` initializer already uses the same
 [commutation theorem](Operations/MachineReduction.lean) as other local
 actions. [MachineConstruction.evaluateNew](Operations/MachineConstruction.lean)
-now serves direct and factory applications. The recognition of the
-constructor and its allocation effect are still specific to RegExp.
+serves direct and factory applications. [Array and RegExp](https://github.com/agentydragon/ducktape/pull/25360)
+share the direct construction proof. Each supplies its own argument
+checks and allocation law.
 
 1. [Done for RegExp](https://github.com/agentydragon/ducktape/pull/25347): factor [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
    through [Construct](https://tc39.es/ecma262/#sec-construct). Check the
@@ -206,8 +207,8 @@ constructor and its allocation effect are still specific to RegExp.
    writes only its own region and stays valid when the peer region
    changes. Use the reached state for reads of bindings, prototypes
    and arguments. Feed both actions to `MachineReduction.commute`.
-3. Exercise the same rule with modeled forms of
-   `new Array(2)`, including mixed pairs in both orders. Require a
+3. Keep the mixed pairs in both orders. Distinguish the two holes of
+   `new Array(2)` from the one element of `new Array("2")`. Require a
    boxed result model before extending it to `new String("x")`. Check
    distinct identities and contents. Add small refusal
    cases for a replaced constructor, a peer-dependent argument, effectful
@@ -217,8 +218,8 @@ constructor and its allocation effect are still specific to RegExp.
 **Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
 passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
 exposed gaps the library splits did not. Repeat the full matrix with
-replay deleted and the fixes combined. Then remove the machine's unused
-non-suspending mode and the placement dependency on the depth evaluator.
+replay deleted and the fixes combined. Then remove the placement
+dependency on the depth evaluator.
 
 Keep one linked schedule and one script. For unchanged order, transport
 evaluation through the change of scope. For a swap, prove that each

@@ -36,13 +36,13 @@ private def derivedInstance : Program := .single [
 
 def main : IO Unit := do
   let world := EditorInit.page "https://example.test" {}
-  match Machine.runProgram true world [] 1000 derivedInstance with
+  match Machine.runProgram world [] 1000 derivedInstance with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Object heritage evaluation did not complete")
   let inheritedStatic := Program.single [base, .expr (.get (.var "Base") (.str "keys"))]
-  match Machine.runProgram true world [] 1000 inheritedStatic with
+  match Machine.runProgram world [] 1000 inheritedStatic with
   | .unknown (.model "property lookup reaches a host constructor") _ => pure ()
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "inherited host static lookup did not stop")

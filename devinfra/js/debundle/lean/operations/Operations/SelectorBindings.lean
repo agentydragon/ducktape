@@ -90,8 +90,8 @@ theorem transfer (files : Installed sources excluded attempts run failed plan tr
       beforeJobs w plan.names.state.startupDisplay fuel plan.names.state.layout.installed) :
     beforeJobs w plan.names.state.startupDisplay fuel initial.installed =
       beforeJobs w plan.names.state.startupDisplay fuel output ∧
-    Machine.runProgram true w plan.names.state.startupDisplay fuel initial.installed =
-      Machine.runProgram true w plan.names.state.startupDisplay fuel output := by
+    Machine.runProgram w plan.names.state.startupDisplay fuel initial.installed =
+      Machine.runProgram w plan.names.state.startupDisplay fuel output := by
   obtain rfl := files.target
   exact ⟨same, MachineCheckpoint.transfer same⟩
 
@@ -205,7 +205,7 @@ theorem checkpoint (files : Installed sources excluded attempts run failed plan 
     Public r original.name current send ids ∧ v.Observations ∧
     beforeJobs w plan.names.state.startupDisplay fuel output =
       MachineCheckpoint.ending error source.paused source.paused ∧
-    Machine.runProgram true w plan.names.state.startupDisplay fuel output =
+    Machine.runProgram w plan.names.state.startupDisplay fuel output =
       match (generalizing := false) error with
       | none => Machine.drainJobs fuel fuel source.paused
       | some e => .throw e source.paused := by

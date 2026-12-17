@@ -634,8 +634,8 @@ private def checkRetainedCrossingCut : IO Unit := do
     | throw (IO.userError "the crossed exported prefix cell is missing")
   unless sourceSampled == crossedSampled && sourceResult == crossedResult && sourcePrefix == crossedPrefix do
     throw (IO.userError "the throw witness changed public cell addresses")
-  match (Machine.runProgram true (replyWorld true) display 128 graph.installed,
-      Machine.runProgram true (replyWorld true) display 128 crossed) with
+  match (Machine.runProgram (replyWorld true) display 128 graph.installed,
+      Machine.runProgram (replyWorld true) display 128 crossed) with
   | (.throw (.str "registration failed") sourceThrow,
       .throw (.str "registration failed") crossedThrow) =>
     unless sourceThrow.world.state == ["register", "callback-threw"] &&
@@ -691,7 +691,7 @@ private def checkRetainedCrossingCut : IO Unit := do
         throw (IO.userError "the positive control did not keep the writer and live cell in distinct owners")
       let movedReach ← reachRegistration moved.layout.installed
         (w := replyWorld false) (display := display)
-      match Machine.runProgram true (replyWorld false) display 128 moved.layout.installed with
+      match Machine.runProgram (replyWorld false) display 128 moved.layout.installed with
       | .ok () movedFinal =>
         let sourceFinal := reentry.left
         unless sourceFinal.world.state == ["register", "callback-threw"] &&

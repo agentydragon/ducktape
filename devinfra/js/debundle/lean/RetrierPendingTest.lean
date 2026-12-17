@@ -15,7 +15,7 @@ private def observe (program : Program) (state : State World.probe) : Except Str
   let some cell := exports.lookup "observations" | throw "missing observations"
   let read : M World.probe Json := do
     let value ← readCell cell
-    let get (key : String) := getProp (Machine.call true 256) value (.str key)
+    let get (key : String) := getProp (Machine.call 256) value (.str key)
     let .num length ← get "length" | unknown "expected a result array"
     let mut items := #[]
     for i in [:length.toUInt64.toNat] do
@@ -38,7 +38,7 @@ def main (args : List String) : IO Unit := do
   let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
   let decoded ← IO.ofExcept
     (LinkedInput.decodeSingletonSourceNodes nodes "entry.mjs" (profile := .worldReferences))
-  match Machine.runProgram true World.probe [] 256 decoded.program with
+  match Machine.runProgram World.probe [] 256 decoded.program with
   | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
   | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress
   | .throw (.error .type why) _ =>

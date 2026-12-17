@@ -29,7 +29,7 @@ def resume (fuel : Nat) (s : State W) : Option (Addr × Res W Machine.Ret) := do
   guard o.proxy.isNone
   let some (.awaitContinuation frames promise false) := o.code | none
   let some (.pending _) := (s.objAt promise).bind Obj.promise | none
-  return (promise, Machine.run true fuel (.ret (.val argument), frames) { s with jobs := later.toArray })
+  return (promise, Machine.run fuel (.ret (.val argument), frames) { s with jobs := later.toArray })
 
 /-- A then-handler with its own capability has a different settlement
 protocol. Even if an await follows it, do not search past this job. -/
@@ -45,7 +45,7 @@ theorem resume_head {s : State W} {handler promise : Addr} {argument : Val} {lat
     (saved : o.code = some (.awaitContinuation frames promise false))
     (pending : (s.objAt promise).bind Obj.promise = some (.pending reactions)) (fuel : Nat) :
     resume fuel s = some (promise,
-      Machine.run true fuel (.ret (.val argument), frames) { s with jobs := later.toArray }) := by
+      Machine.run fuel (.ret (.val argument), frames) { s with jobs := later.toArray }) := by
   simp [resume, fifo, found, plain, saved, guard, pending]
 
 /-- A continuation that returns a variable observes the live binding.
@@ -72,7 +72,7 @@ theorem return_live {s : State W} {handler promise cell : Addr} {argument value 
       pure (Machine.Next.over [.retStmt, .stmtsRest env []] next)) t = _
     simp only [Machine.enter, Machine.guarded, M.bind_apply, attempt, read]
     rfl
-  change some (promise, Machine.run true (n + 4) (.expr env (.var x), [.retStmt, .stmtsRest env []]) t) = _
+  change some (promise, Machine.run (n + 4) (.expr env (.var x), [.retStmt, .stmtsRest env []]) t) = _
   rw [Machine.run]
   simp only [Machine.Config.stop?, Machine.Config.finished?, Machine.Config.pause?, M.bind_apply, variableStep]
   rfl

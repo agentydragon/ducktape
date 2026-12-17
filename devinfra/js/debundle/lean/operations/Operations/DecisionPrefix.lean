@@ -25,8 +25,8 @@ variable {s : Spec} {r : Reply} {p : Program} {d : Display} {n gap : Nat}
 the conversation, ruling out intrinsic handlers for the chosen name. -/
 def Dispatch (s : Spec) (n : Nat) : Prop :=
   ∀ (r : Reply) (a : State (world s r)),
-    Machine.call true (n+3) (.host s.decideName) .undef [.num s.argument] a =
-      Machine.converse true (n+2) hostCode [] (decision s) a
+    Machine.call (n+3) (.host s.decideName) .undef [.num s.argument] a =
+      Machine.converse (n+2) hostCode [] (decision s) a
 
 /-- Discharge dispatch for the fixture's ambient name with any numeric
 argument. The host primitive table is checked separately by the caller. -/
@@ -142,7 +142,7 @@ structure Branch (p : Program) (d : Display) (s : Spec) (r : Reply) (n gap : Nat
   request : decide.cut.callee = .host s.decideName ∧ decide.cut.argument = .num s.argument
   phase : decide.cut.atCall.world.state = .registered ids.slot
   waiting : Pending ids prior decide.cut.atCall
-  invoked : Machine.call true (n+1) (.obj ids.callback) .undef [.num s.argument]
+  invoked : Machine.call (n+1) (.obj ids.callback) .undef [.num s.argument]
     (atPhase decide.cut.atCall (.calling ids.slot)) = .ok (.num s.argument) returned
   calling : returned.world.state = .calling ids.slot
   written : Pending ids (.num s.argument) returned
@@ -177,7 +177,7 @@ theorem recover (route : Dispatch s n) (valid : s.valid) (i : Ids)
     (phase : c.atCall.world.state = .registered i.slot)
     (held : c.atCall.world.handed[i.slot]? = some i.callback)
     (produced : c.production = result s r t) (done : t.world.state = .answered i.slot) :
-    Machine.call true (n+1) (.obj i.callback) .undef [.num s.argument]
+    Machine.call (n+1) (.obj i.callback) .undef [.num s.argument]
       (atPhase c.atCall (.calling i.slot)) = .ok (.num s.argument) (atPhase t (.calling i.slot)) := by
   unfold MachineSites.Cut.production at produced
   rw [request.1, request.2, route] at produced
