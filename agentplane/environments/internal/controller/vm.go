@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -20,49 +19,6 @@ import (
 
 // KubeVirt maps Filesystem.Name to QEMU's virtiofs tag, which is limited to 36 UTF-8 bytes.
 const maxVirtiofsTagBytes = 36
-
-// vm is the Sandbox's VirtualMachine, or nil; a same-name VM without its UID label is not its.
-func (r *Reconciler) vm(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
-	var vm kubevirtv1.VirtualMachine
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if !ownedBy(&vm, sandbox) {
-		return nil, nil
-	}
-	return &vm, nil
-}
-
-// vmi is the VMI of the Sandbox's VM, or of a VM of its name being deleted, or nil.
-func (r *Reconciler) vmi(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachineInstance, error) {
-	var vmi kubevirtv1.VirtualMachineInstance
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vmi); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	owner := metav1.GetControllerOf(&vmi)
-	if owner == nil || owner.Kind != "VirtualMachine" || owner.Name != sandbox.Name {
-		return nil, nil
-	}
-	return &vmi, nil
-}
-
-// launcher is the VMI's live virt-launcher Pod, the Environment Runtime's incarnation, or nil.
-func (r *Reconciler) launcher(ctx context.Context, sandbox *sandboxapi.Sandbox, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
-	if vmi == nil {
-		return nil, nil
-	}
-	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxLabel: sandbox.Name}); err != nil {
-		return nil, err
-	}
-	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {
-		return !metav1.IsControlledBy(&p, vmi) || !p.DeletionTimestamp.IsZero()
-	})
-	if len(live) != 1 {
-		return nil, nil
-	}
-	return &live[0], nil
-}
 
 func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *unready {
 	for _, filesystem := range filesystems {
