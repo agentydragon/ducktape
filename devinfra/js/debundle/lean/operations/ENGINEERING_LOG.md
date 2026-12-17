@@ -5,6 +5,28 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine exchange without Eval
+
+At `ac3d0ce201`, the last dependency from
+[MachineExchange](Operations/MachineExchange.lean) to the evaluator
+was in RegExp construction. [MachineConstruction](Operations/MachineConstruction.lean)
+now shares the [factory entry and allocation](../EsmSplit/CoreJS/RegExpFactoryRuntime.lean)
+and [fresh parameter cell](../EsmSplit/CoreJS/FreshCell.lean) with the
+recursive proof. The construction test, both proof audits and
+[`operations_machine_schedule_no_eval_test`](BUILD.bazel)
+[passed](https://app.buildbuddy.io/invocation/cc3e31e1-e08c-44e8-a6fe-d6f9b8b46f3d).
+That test guards construction, exchange and scheduling. An import walk
+also found no path to Eval from [MachineFamily](Operations/MachineFamily.lean)
+or [SuspendedPrefix](Operations/SuspendedPrefix.lean).
+[StartupTransfer](Operations/StartupTransfer.lean) still reaches Eval
+through GraphTrace → Graph → Schedule.
+
+Removing a transitive import can break a distant test even when the
+CLI builds. [StagedAwaitTest](Operations/StagedAwaitTest.lean) used
+`OrderedMachine.observed` through startup transfer. It now imports
+the defining module directly. Check both the guard and its downstream
+clients when shrinking a proof module's imports.
+
 ## 2026-12-16: machine budgets and live reads
 
 At `84b710577f`, [ordered execution](Operations/OrderedExecution.lean)

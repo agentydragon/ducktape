@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-budgets-and-live-reads)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-exchange-without-eval)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -187,8 +187,25 @@ turn its TODO into a positive case and retain the unsafe near miss.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
-**Landing order.** Track the integration checks separately from what
-has reached trunk. The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
+**Remaining dependencies.** [Construction, exchange and scheduling](https://github.com/agentydragon/ducktape/pull/25596)
+have a build check against importing the recursive evaluator. Follow
+these paths from the CLI:
+
+- [Startup transfer](Operations/StartupTransfer.lean) gets the accepted
+  links, ordered evidence or exchange plan from `CheckedSchedule`. Pass
+  just those inputs to the machine proof before the job drain. Preserve
+  the difference between a missing ordered witness and a bare pair of
+  links. Keep the full layout proof and normal completion check at
+  publication.
+- [Graph](Operations/Graph.lean) uses [open calls](../EsmSplit/CoreJS/OpenCall.lean)
+  for proofs about arbitrary handlers. Move the executable observations
+  to the machine and check which proofs still require those handlers.
+  Follow the [display writer](Operations/DisplayWriter.lean) separately.
+- [Schedule](Operations/Schedule.lean) still proves behavior using the
+  evaluator. Replace both the exact and linked pivot paths. An import
+  check on machine exchange alone cannot establish this step.
+
+**Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
 [reached-state rules](https://github.com/agentydragon/ducktape/pull/25313)
 cover declarations, local calls and allocation. Startup now carries
