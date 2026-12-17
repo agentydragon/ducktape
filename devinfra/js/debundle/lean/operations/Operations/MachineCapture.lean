@@ -113,7 +113,7 @@ theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
     rw [MachineExchange.append, MachineExchange.append, ← ordered.runs w n, M.bind_apply,
       M.bind_apply, budget.run]
     by_cases short : n+2 < budget.threshold
-    · rw [ite_eq_left short]; rfl
+    · rw [ite_eq_left short]
     · rw [ite_eq_right short]
       exact tail.machine w hw d n
 

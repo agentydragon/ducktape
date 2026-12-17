@@ -45,7 +45,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
       rw [runUnits_append, runUnits_append, ← runUnits_same n ordered.same, M.bind_apply,
         M.bind_apply, LexicalExchange.lexicalRun budget.lexical]
       by_cases short : n < 2 ∧ pre.isEmpty = false
-      · rw [ite_eq_left short]; rfl
+      · rw [ite_eq_left short]
       · rw [ite_eq_right short]
         exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
   | append comparison => exact fun w _ => comparison.runs w
