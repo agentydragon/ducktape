@@ -7684,8 +7684,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
     ],
     targets = [
+        "//devinfra/js/debundle/lean/operations:machine_source_prefix_test_runner",
         "//devinfra/js/debundle/lean/operations:machine_source_read_test_runner",
         "//devinfra/js/debundle/lean/operations:operations_machine_source_call_frame",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_prefix",
         "//devinfra/js/debundle/lean/operations:operations_machine_source_read",
     ],
 )
@@ -7815,10 +7817,40 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
         "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.init_kept",
         "EsmSplit.Approaches.Operations.SourceCallFrame.machineCall?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.return_local",
     ],
     deps = [":operations_machine_source_call_frame"],
+)
+
+lean_library(
+    name = "operations_machine_source_prefix",
+    testonly = True,
+    srcs = ["Operations/MachineSourcePrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_machine_source_call_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_prefix_axioms_test",
+    modules = ["Operations.MachineSourcePrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceCallFrame.machineArgument?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.machinePrefix?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.machineStep?",
+    ],
+    deps = [":operations_machine_source_prefix"],
+)
+
+executable_test(
+    name = "machine_source_prefix_test",
+    src = "Operations/MachineSourcePrefixTest.lean",
+    module_system = True,
+    deps = [":operations_machine_source_prefix"],
 )
 
 lean_library(
@@ -8989,6 +9021,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.number",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Next.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.before",

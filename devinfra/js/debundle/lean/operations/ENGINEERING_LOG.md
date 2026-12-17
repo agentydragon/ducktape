@@ -395,6 +395,13 @@ reader's rows and display. The same test returns the reader and the
 arguments object in a fresh array. A helper that writes through its
 argument returns normally but fails the check, including through a proxy.
 
+[MachineSourcePrefix](Operations/MachineSourcePrefix.lean) combines
+declarations with direct calls to these helpers. Each check uses the
+state left by the preceding unit. The [test](Operations/MachineSourcePrefixTest.lean)
+passes a newly bound alias and a numeric literal to the same helper.
+Both calls finish at 17 statement steps. Redirecting the result cell
+into a protected row fails even if the helper preserves the reader.
+
 ## 2026-12-17: calling the factory that allocated a reader
 
 [SourceAllocation](Operations/SourceAllocation.lean) follows the

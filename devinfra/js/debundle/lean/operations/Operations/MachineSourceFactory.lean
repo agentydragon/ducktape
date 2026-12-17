@@ -62,11 +62,7 @@ def Creation.segment (r : Creation h n) :
   refine ⟨r.pre, r.id, r.env, r.name, .var r.factory, [.num r.arg], r.rest, r.before,
     ⟨r.env, r.name, .obj h.fn, [.num r.arg], { r.before with region := r.id + 1 }, n + 4⟩,
     r.schedule, r.reached, ?_⟩
-  let dest := Machine.Frame.declStmt r.env .const r.name
-  refine .next rfl rfl (.next rfl rfl ?_)
-  refine .next rfl (MachineSites.read_ok r.resolved.callee [.callCallee r.env [.num r.arg], dest]) ?_
-  refine .next rfl rfl (.next rfl rfl (.next rfl rfl ?_))
-  exact .next rfl rfl (.next rfl rfl (.next rfl rfl .here))
+  exact MachineCallBoundary.Reached.number r.resolved.callee r.name r.arg (n + 4)
 
 /-- Stop the linked schedule at any point after the declaration, including
 just before a later call whose dispatcher will change. -/

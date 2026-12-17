@@ -11,8 +11,7 @@ namespace EsmSplit.Approaches.Operations.SourceCallFrame
 
 open CoreJS ModuleFiles SourceReadFrame LiveClosureSource
 
-variable {p : CallableReceiver.Plan} {tree : Readback} {W : World}
-    {rows : List Nat} {s t : State W}
+variable {p : CallableReceiver.Plan} {tree : Readback}
 
 variable (view : View p tree)
 
@@ -93,16 +92,6 @@ def call? (rows : List Nat) (s : State World.probe) (env : Env) (x : Name) (arg 
       | none => none
     | _ => none
   else none
-
-private theorem init_kept {env : Env} {x : Name} {dest : Addr} {v : Val}
-    (slot : env.vars.lookup x = some dest) (away : dest.region ∉ rows)
-    (ran : initVar env x v s = .ok () t) : Kept rows s t := by
-  simp only [initVar, slot, setCell] at ran
-  cases ran
-  refine ⟨?_, fun _ _ => rfl, rfl⟩
-  intro a ha
-  have diff : a.region ≠ dest.region := fun eq => away (eq ▸ ha)
-  simp [State.cellAt, Array.getElem?_modify, Ne.symm diff]
 
 /-- The only other write is the const declaration's own store. -/
 def step? (rows : List Nat) (s : State World.probe) (u : LinkedUnit) (n : Nat) :
