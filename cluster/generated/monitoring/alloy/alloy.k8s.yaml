@@ -1118,6 +1118,7 @@ spec:
         namespace: flux-system
       version: 1.x
   interval: 30m
+  timeout: 10m
   values:
     alloy:
       configMap:
