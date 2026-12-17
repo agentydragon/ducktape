@@ -13,7 +13,7 @@ variable {w : World} {s t : State w} {peer : Nat}
 
 /-- A local peer can replace its region. This also permits entering the
 other allocation region, which changes neither store. -/
-structure Stable (peer : Nat) (s t : State w) : Prop where
+structure Stable {v : World} (peer : Nat) (s : State w) (t : State v) : Prop where
   cells : ∀ a : Addr, a.region ≠ peer+1 → t.cellAt a = s.cellAt a
   heap : ∀ a : Addr, a.region ≠ peer+1 → t.objAt a = s.objAt a
 
@@ -23,7 +23,7 @@ order, even when the statement itself reads external descriptors. -/
 structure Reduction (peer : Nat) (s : State w) (n : Nat) (u : LinkedUnit) where
   action : M w Flow
   frame : Local (u.id+1) (fun c => c.region ≠ peer+1) action
-  same : ∀ t, Stable peer s t → Machine.execStmt (n+8) u.env u.stmt t = action t
+  same : ∀ t : State w, Stable peer s t → Machine.execStmt (n+8) u.env u.stmt t = action t
 
 variable {a b : LinkedUnit} {n : Nat}
 

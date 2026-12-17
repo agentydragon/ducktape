@@ -3349,15 +3349,25 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_declaration",
+    testonly = False,
+    srcs = ["Operations/MachineDeclaration.lean"],
+    module_system = True,
+    deps = [":operations_shared_prefix"],
+)
+
+lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
     srcs = ["Operations/MachineDenseSpread.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_declaration",
         ":operations_machine_projection",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3365,7 +3375,10 @@ executable_test(
     name = "operations_machine_dense_spread_test",
     src = "Operations/MachineDenseSpreadTest.lean",
     module_system = True,
-    deps = [":operations_machine_exchange"],
+    deps = [
+        ":operations_machine_dense_spread",
+        ":operations_machine_exchange",
+    ],
 )
 
 lean_library(
@@ -3412,6 +3425,7 @@ lean_proof_test(
         "Operations.MachineExchange",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDenseSpread.arrayBudget?",
         "EsmSplit.Approaches.Operations.MachineDenseSpread.reduce?",
         "EsmSplit.Approaches.Operations.MachineReduction.commute",
         "EsmSplit.Approaches.Operations.MachineExchange.Scalar.finish",
@@ -3444,7 +3458,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_initializer",
-        ":operations_ordered_machine",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_reachability",
     ],
@@ -3466,6 +3480,18 @@ lean_proof_test(
     deps = [
         ":operations_machine_initializer",
         ":operations_shared_prefix",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_prefix",
+    testonly = False,
+    srcs = ["Operations/MachinePrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_dense_spread",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -3574,13 +3600,21 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_family",
+        ":operations_machine_prefix",
     ],
 )
 
 lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
-    modules = ["Operations.StartupTransfer"],
+    modules = [
+        "Operations.MachineDeclaration",
+        "Operations.MachinePrefix",
+        "Operations.StartupTransfer",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
         "EsmSplit.Approaches.Operations.scheduleBefore?",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
@@ -3590,7 +3624,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.reachedFrom",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],
-    deps = [":operations_startup_transfer"],
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_prefix",
+        ":operations_startup_transfer",
+    ],
 )
 
 lean_library(
@@ -4455,10 +4493,11 @@ lean_library(
     srcs = ["Operations/Reference.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_dense_spread",
+        ":operations_machine_prefix",
         ":operations_machine_trace",
         "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_prefix_projection",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
 )
@@ -4467,7 +4506,10 @@ executable_test(
     name = "reference_coverage_test",
     src = "Operations/ReferenceCoverageTest.lean",
     module_system = True,
-    deps = [":operations_reference"],
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_reference",
+    ],
 )
 
 lean_proof_test(

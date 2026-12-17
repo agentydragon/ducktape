@@ -125,7 +125,7 @@ The caller chooses which heap addresses are stable across the peer. -/
 structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) where
   root : Addr
   value : Val
-  replay : ∀ t : State w, t.cellAt root = s.cellAt root →
+  replay : ∀ {v : World} (t : State v), t.cellAt root = s.cellAt root →
     (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
 
 /-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
@@ -153,7 +153,7 @@ def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : E
           match plain : obj.proxy, field : obj.props.lookup (.str key) with
           | none, some (.data value _ _ _) =>
             return ⟨parent.root, value, by
-              intro t same heap
+              intro _ t same heap
               have read := parent.replay t same heap
               rw [address] at read
               exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
