@@ -638,10 +638,14 @@ others while an async function waits. Replacing the literals with calls
 that both write the captured variable changes the resumed result from
 47 to 72. Operations refuses that move.
 
-For [discarded `await`](../EsmSplit/CoreJS/AwaitFulfillment.lean), the
-reaction has no result capability. [Settling the outer promise](../debug/queued_reaction/QueuedReaction/Resume.lean)
-with a Boolean leaves the next job runnable. These bounded checks do not
-establish general settlement or host scheduling.
+[Await reactions](../EsmSplit/CoreJS/AwaitReaction.lean) supply a value or
+throw to the saved frames. [Delivery](Operations/AwaitDelivery.lean)
+identifies the reporter that runs with the remaining fuel. The
+[FIFO example](../debug/queued_reaction/QueuedReaction/Resume.lean)
+leaves the second invocation runnable after settling the first. A
+[catch](../EsmSplit/CoreJS/AwaitReactionTest.lean) can return or suspend
+again. These results cover one dispatch at a time. The host still
+chooses when to drain the queue.
 
 ## Test inputs
 
