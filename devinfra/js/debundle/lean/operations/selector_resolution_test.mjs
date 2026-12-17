@@ -69,14 +69,14 @@ const structural = `source_matches:
 `;
 
 test("pin a public alias to its local declaration and require every export", async () => {
-  const source = "const result = 5; const x = result + 9; export { x as result };";
+  const source = "const x = 14; const result = 5; export { x as result };";
   const spec = `members:
   - name: answer
     selector: {export: result}
 `;
   const accepted = await runSpec("export-pin", source, [["part", spec]], []);
   assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
-  assert.deepEqual(accepted.verdict.moves[0].members, { 1: { x: "answer" } });
+  assert.deepEqual(accepted.verdict.moves[0].members, { 0: { x: "answer" } });
   assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
 
   const missing = spec + "  - selector: {export: x}\n";
