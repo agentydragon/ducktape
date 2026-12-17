@@ -14,7 +14,7 @@ from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI, ServiceSPIFFEID
+from agentplane.net.peertls.config import SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
 from agentplane.testing.kubernetes_apiserver import KubernetesApiServer
 from agentplane.testing.postgres_url import go_postgres_url
@@ -40,8 +40,8 @@ async def run_policy_controllers(
     postgres_admin_url: str,
     database_names: DatabaseNames,
     *,
-    workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
-    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+    workload_readers: frozenset[str] = frozenset(),
+    workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
 ) -> AsyncIterator[PolicyControllers]:
     """Start namespace-local fixtures, each with its namespace's EnvironmentService over the test's one Environments
     database. Workload readers require the Certificate CRD on the fixture API server."""

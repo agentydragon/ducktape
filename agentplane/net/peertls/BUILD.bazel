@@ -79,7 +79,6 @@ py_library(
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
     ],
-    deps = ["@pypi//pydantic"],
 )
 
 proto_library(

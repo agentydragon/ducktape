@@ -24,7 +24,6 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ServiceSPIFFEID,
 )
 from agentplane.policy_controller import config_pb2
 from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
@@ -81,9 +80,9 @@ class PolicyController(Construct):
         accounts_namespace: str,
         workload_namespaces: Set[str],
         database_url: EnvValue,
-        policy_manager_services: Set[ServiceSPIFFEID],
+        policy_manager_services: Set[str],
         crossplane_provider_agentplane: Pods | None,
-        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]],
+        workload_reader_namespaces: Mapping[str, Set[str]],
         workload_writer_namespaces: config_pb2.WorkloadWriterNamespaces | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,

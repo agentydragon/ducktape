@@ -9,7 +9,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/ser
 
 extend buf.validate.StringRules {
   // The string is a service SPIFFE ID; service IDs never use the agent Identity workload grammar.
-  // Keep the list in sync with the service URIs in credentials.go and ServiceSPIFFEID in config.py.
+  // Keep the list in sync with the service URIs in credentials.go.
   bool service_spiffe_id = 1000 [(buf.validate.predefined).cel = {
     id: "string.service_spiffe_id"
     message: "value must be an Agentplane service SPIFFE ID"

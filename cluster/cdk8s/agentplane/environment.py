@@ -14,7 +14,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSp
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
-from google.protobuf import struct_pb2
+from google.protobuf import duration_pb2, struct_pb2
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
@@ -87,7 +87,7 @@ class CentralSamplerProps:
     provider_read_buffer_bytes: int | None = None
     provider_retry_initial_backoff_seconds: int | None = None
     provider_retry_max_backoff_seconds: int | None = None
-    provider_capacity_retry_window_seconds: int | None = None
+    provider_retry_window: duration_pb2.Duration | None = None
     provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
