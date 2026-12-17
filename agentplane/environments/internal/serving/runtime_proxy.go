@@ -24,9 +24,11 @@ import (
 // runtimeProxy owns a replica-local inventory and callable Runtime connections. It never
 // uses the manager's leader-scoped cache or the Controller's observe-only binding watch.
 type runtimeProxy struct {
-	server *runtimeproxy.Server
-	cache  cache.Cache
-	health *watchhealth.Health
+	timing   recordstore.ReportTiming
+	security peertls.Security
+	server   *runtimeproxy.Server
+	cache    cache.Cache
+	health   *watchhealth.Health
 	// rows answers Sandbox reads, and its change notices enqueue Sandboxes for Runtime discovery.
 	rows *recordstore.Store
 }
@@ -72,7 +74,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 	if _, err := pods.AddEventHandler(server.RuntimeDiscoveryHandler()); err != nil {
 		return nil, err
 	}
-	return &runtimeProxy{server: server, cache: inventory, health: health, rows: rows}, nil
+	return &runtimeProxy{timing: reportTiming(settings), security: security, server: server, cache: inventory, health: health, rows: rows}, nil
 }
 
 // validateRuntimeProxyCredentials requires the dedicated proxy identity for file-backed mTLS.
@@ -93,7 +95,7 @@ func validateRuntimeProxyCredentials(security peertls.Security) error {
 	return nil
 }
 
-func (p *runtimeProxy) run(ctx context.Context) error {
+func (p *runtimeProxy) run(ctx context.Context, address string) error {
 	workers, ctx := errgroup.WithContext(ctx)
 	workers.Go(func() error { return p.cache.Start(ctx) })
 	workers.Go(func() error { return p.server.FollowSandboxRows(ctx, p.rows) })
@@ -102,6 +104,7 @@ func (p *runtimeProxy) run(ctx context.Context) error {
 			return fmt.Errorf("Runtime proxy inventory did not synchronize: %w", ctx.Err())
 		}
 		p.health.MarkSynced()
+		go p.shadow(ctx, address)
 		return p.server.RunRuntimeObservers(ctx)
 	})
 	defer p.health.MarkDraining()

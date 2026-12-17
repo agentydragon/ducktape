@@ -61,8 +61,10 @@ func (c *runtimeConnection) error() error {
 
 // connections is this replica's table of authenticated Runtime observations.
 type connections struct {
-	mu    sync.RWMutex
-	local map[string]*runtimeConnection
+	mu         sync.RWMutex
+	local      map[string]*runtimeConnection
+	attempts   map[string]*attempt
+	generation uint64
 }
 
 func newConnections() *connections {

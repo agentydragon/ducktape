@@ -16,6 +16,7 @@ go_library(
         "//agentplane/environments/observedstate",
         "//agentplane/environments/reference",
         "//agentplane/environments/templatespec",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@io_k8s_apimachinery//pkg/runtime",
         "@io_k8s_apimachinery//pkg/runtime/schema",
@@ -34,6 +35,7 @@ go_library(
     deps = [
         "//agentplane/environments/observedstate",
         "//agentplane/environments/templatespec",
+        "//agentplane/environments/v1:environment_service_go_proto",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
     ],
 )

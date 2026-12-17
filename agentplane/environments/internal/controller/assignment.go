@@ -23,13 +23,13 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 			next.Host = candidate.Address
 			next.IncarnationUID = state.Workload.IncarnationUID
 			next.ExpectedPeerURI = peer
-			next.Admission = "OBSERVE_ONLY"
+			next.Admission = sandboxapi.RuntimeObserveOnly
 			if snapshot.Target == runtimeTarget(sb, w.incarnation(), candidate.CredentialID) && ready && snapshot.BootID != "" {
 				next.AcceptedBootID = snapshot.BootID
-				next.Admission = "SERVING"
+				next.Admission = sandboxapi.RuntimeServing
 			}
 			if sb.DeletionTimestamp != nil || !sandboxRunning(sb) || sandboxQuiescing(sb) || firecrackerSuspending(sb) {
-				next.Admission = "DRAINING"
+				next.Admission = sandboxapi.RuntimeDraining
 			}
 		}
 	}

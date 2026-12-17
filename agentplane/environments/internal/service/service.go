@@ -48,7 +48,8 @@ type Service struct {
 	identities auth.IdentityUIDReader
 	claims     *sandboxclaims.Owner
 	// records holds the Sandbox records and the templates.
-	records *recordstore.Store
+	records      *recordstore.Store
+	reportTiming recordstore.ReportTiming
 	// writes reads and writes the Sandboxes management changes.
 	writes recordstore.Records
 	// sandboxObjects serves the Sandbox reads behind Get, List and Watch from records.
@@ -85,8 +86,12 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	if options.ReportTiming == (recordstore.ReportTiming{}) {
+		options.ReportTiming = recordstore.DefaultReportTiming()
+	}
 	return &Service{
-		namespace: namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
+		reportTiming: options.ReportTiming,
+		namespace:    namespace, objects: objects, identities: identities, claims: options.Claims, records: options.Records,
 		writes:         recordstore.Records{Objects: objects, Store: options.Records, IndependentVolumeDefaults: options.IndependentVolumeDefaults},
 		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
@@ -109,6 +114,7 @@ type Options struct {
 	Claims *sandboxclaims.Owner
 	// Records holds the Sandbox records and the templates; required, and listening.
 	Records            *recordstore.Store
+	ReportTiming       recordstore.ReportTiming
 	RuntimeDiagnostics RuntimeDiagnostics
 	ResourceMetrics    *resourcemetrics.Client
 	GuestResources     GuestResources

@@ -10,6 +10,7 @@ import (
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -157,6 +158,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 		defer workers.Done()
 		defer close(done)
 		defer cancel()
+		defer g.connections.forgetAttempt(destination)
 		_ = retry.Do(workerCtx, retry.NewConstant(time.Second), func(ctx context.Context) error {
 			err := g.observeRuntime(ctx, destination)
 			if err == nil || ctx.Err() != nil {
@@ -238,6 +240,7 @@ func observedSandbox(obj any) (string, bool) {
 }
 
 func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestination) error {
+	attempt := g.connections.beginAttempt(destination)
 	timing := g.config.ControlTiming
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -275,12 +278,15 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 		status.Error(codes.Unavailable, "Environment Runtime state timed out"), watch.Recv, nil,
 		func(response *environmentruntimepb.WatchStateResponse) error {
 			if err := g.config.RunnerSecurity.AuthorizePeer(watch.Context(), destination.peerURI); err != nil {
+				g.connections.failed(attempt, environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_AUTHENTICATION_FAILED)
 				return status.Error(codes.Unauthenticated, "Environment Runtime certificate is no longer valid")
 			}
 			if response.GetEnvironmentRuntimeBootId() == "" || response.GetSandboxUid() != destination.identity.Uid || response.GetIncarnationUid() != destination.podUID {
+				g.connections.failed(attempt, environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_INVALID_IDENTITY)
 				return status.Error(codes.InvalidArgument, "Environment Runtime state has invalid identity")
 			}
 			if connection != nil && connection.bootID != response.EnvironmentRuntimeBootId {
+				g.connections.failed(attempt, environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_BOOT_CHANGED)
 				return status.Error(codes.Aborted, "Environment Runtime boot changed")
 			}
 			validateCtx, release := context.WithTimeout(ctx, timing.LivenessTimeout)
@@ -305,6 +311,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 				))
 			}
 			if err == nil {
+				g.connections.contact(connection, time.Now())
 				connection.resources.Store(response.Resources)
 			}
 			release()

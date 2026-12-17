@@ -19,11 +19,11 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	first := sandboxObject(sandboxUID)
 	first.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
 		Generation: 7, IncarnationUID: "pod-uid", Host: "10.0.0.1", ExpectedPeerURI: "spiffe://runner",
-		Admission: "SERVING", AcceptedBootID: "boot-1",
+		Admission: sandboxapi.RuntimeServing, AcceptedBootID: "boot-1",
 	}
 	second := sandboxObject("00000000-0000-4000-8000-000000000002")
 	second.Name = "workspace-2"
-	second.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, Admission: "DRAINING"}
+	second.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, Admission: sandboxapi.RuntimeDraining}
 	objects := readerWithObjects(t, first, second)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	app := serviceContext(t, peertls.AppURI)
@@ -36,7 +36,7 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	if assignment.GetEnvironmentUid() != string(first.UID) || assignment.GetEnvironmentName() != first.Name ||
 		assignment.GetGeneration() != 7 || assignment.GetIncarnationUid() != "pod-uid" || assignment.GetHost() != "10.0.0.1" ||
 		assignment.GetPort() != sandboxapi.EnvironmentRuntimeServicePort || assignment.GetExpectedPeerUri() != "spiffe://runner" ||
-		assignment.GetAdmission() != "SERVING" || assignment.GetAcceptedBootId() != "boot-1" {
+		assignment.GetAdmission() != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING || assignment.GetAcceptedBootId() != "boot-1" {
 		t.Fatalf("mapped assignment = %v", assignment)
 	}
 	last, err := rpc.ListRuntimeAssignments(app, &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1, PageToken: page.GetNextPageToken()})
@@ -44,7 +44,7 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 		t.Fatalf("withdrawal page = %v, %v", last, err)
 	}
 	got, err := rpc.GetRuntimeAssignment(app, &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(second.UID)})
-	if err != nil || got.GetAssignment().GetAdmission() != "DRAINING" || got.GetAssignment().GetIncarnationUid() != "" {
+	if err != nil || got.GetAssignment().GetAdmission() != sandboxapi.RuntimeDraining || got.GetAssignment().GetIncarnationUid() != "" {
 		t.Fatalf("get withdrawn assignment = %v, %v", got, err)
 	}
 	if _, err := rpc.ListRuntimeAssignments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1}); status.Code(err) != codes.PermissionDenied {
@@ -63,7 +63,7 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 
 func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 	sandbox := sandboxObject(sandboxUID)
-	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: "SERVING"}
+	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
 	objects := readerWithObjects(t, sandbox)
 	rpc := serveDiscovery(t, objects, runtimeconfig.Catalog{})
 	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.AppURI), 15*time.Second)
@@ -77,10 +77,10 @@ func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 		t.Fatalf("initial snapshot = %v", initial)
 	}
 	changed := objects.sandbox(t, sandboxName)
-	changed.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 2, Admission: "DRAINING"}
+	changed.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 2, Admission: sandboxapi.RuntimeDraining}
 	objects.record(t, changed)
 	updated := receiveRuntimeAssignmentSnapshot(t, stream)
-	if len(updated) != 1 || updated[0].GetGeneration() != 2 || updated[0].GetIncarnationUid() != "" || updated[0].GetAdmission() != "DRAINING" {
+	if len(updated) != 1 || updated[0].GetGeneration() != 2 || updated[0].GetIncarnationUid() != "" || updated[0].GetAdmission() != sandboxapi.RuntimeDraining {
 		t.Fatalf("updated snapshot = %v", updated)
 	}
 }

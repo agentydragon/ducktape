@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { EnvironmentRuntimeLifecycleBlockerKind, EnvironmentRuntimeLifecycleMode } from "../../../proto/session_pb";
-import { CreateEnvironmentRequestSchema } from "../../../environments/v1/environment_service_pb";
+import { CreateEnvironmentRequestSchema, RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
 
 import {
   launchEnvironment,
@@ -281,7 +281,7 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
             host: "10.0.0.1",
             port: 7443,
             expectedPeerUri: "spiffe://agentplane.test/first",
-            admission: "SERVING",
+            admission: "RUNTIME_ADMISSION_SERVING",
             acceptedBootId: "first-boot",
           },
         ],
@@ -299,7 +299,7 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
             host: "10.0.0.2",
             port: 7443,
             expectedPeerUri: "spiffe://agentplane.test/second",
-            admission: "DRAINING",
+            admission: "RUNTIME_ADMISSION_DRAINING",
             acceptedBootId: "second-boot",
           },
         ],
@@ -308,11 +308,11 @@ it("reads the complete Runtime assignment inventory across tokenized pages", asy
     );
   vi.stubGlobal("fetch", fetchMock);
 
-  const assignments = await listRuntimeAssignments();
+  const { items: assignments } = await listRuntimeAssignments();
 
   expect(assignments).toHaveLength(2);
   expect(assignments[0]?.generation).toBe(9223372036854775809n);
-  expect(assignments[1]?.admission).toBe("DRAINING");
+  expect(assignments[1]?.admission).toBe(RuntimeAdmission.DRAINING);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/upstream/environments/v1/runtime-assignments?limit=100",
     "/upstream/environments/v1/runtime-assignments?limit=100&page_token=next%2Fpage",

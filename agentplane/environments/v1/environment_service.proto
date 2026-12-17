@@ -203,6 +203,116 @@ message ListEnvironmentsResponse {
   string next_page_token = 2;
 }
 
+// Internal mTLS stream. Every request replaces one process's complete observation set.
+// Reports never grant admission or mutate an Environment.
+service RuntimeObservationService {
+  rpc ReportRuntimeObservations(stream RuntimeReport) returns (stream google.protobuf.Empty);
+}
+
+message RuntimeReport {
+  // Identifies the reporting gateway process across all Runtimes it observes.
+  // Stable across stream reconnects; a process restart creates a new ID.
+  string replica_id = 1;
+  // Positive and strictly increasing for each new reporting stream from this
+  // replica process. All frames on a stream carry the same generation. A newer
+  // stream supersedes older streams, including their delayed disconnects.
+  uint64 stream_generation = 2;
+  // True once the current assignment watch has delivered a complete snapshot.
+  // False on watch loss and during initial sync, even if the last complete
+  // snapshot is retained. This says nothing about Runtime reachability.
+  bool synchronized = 3;
+  repeated RuntimeObservation observations = 4;
+  string version = 5;
+}
+
+enum RuntimeConnectionState {
+  RUNTIME_CONNECTION_STATE_UNSPECIFIED = 0;
+  RUNTIME_CONNECTION_STATE_CONNECTED = 1;
+  RUNTIME_CONNECTION_STATE_UNAVAILABLE = 2;
+  RUNTIME_CONNECTION_STATE_AUTHENTICATION_FAILED = 3;
+  RUNTIME_CONNECTION_STATE_DIAL_FAILED = 4;
+  RUNTIME_CONNECTION_STATE_INVALID_IDENTITY = 5;
+  RUNTIME_CONNECTION_STATE_BOOT_CHANGED = 6;
+}
+
+message RuntimeObservation {
+  string environment_uid = 1;
+  // Generation in the last complete discovery snapshot seen by this gateway.
+  uint64 assignment_generation = 2;
+  // Incarnation and host:port selected by the gateway's existing resolver.
+  string incarnation_uid = 3;
+  string endpoint = 4;
+  // Runtime SPIFFE ID the gateway expects when verifying the server certificate.
+  // Present even if the attempted connection failed authentication.
+  string peer_uri = 5;
+  // Boot ID from the authenticated WatchState stream. Only set while connected.
+  string boot_id = 6;
+  // Identifies one connection attempt within the reporting gateway process.
+  uint64 connection_generation = 7;
+  // Gateway receipt time of the last verified WatchState message on this connection.
+  google.protobuf.Timestamp last_contact = 8;
+  // A bounded reason, never raw transport errors.
+  RuntimeConnectionState state = 9;
+}
+
+enum GatewaySyncState {
+  GATEWAY_SYNC_STATE_UNSPECIFIED = 0;
+  GATEWAY_SYNC_STATE_SYNC_PENDING = 1;
+  GATEWAY_SYNC_STATE_SYNCHRONIZED = 2;
+  // Disconnected or expired, regardless of the last reported sync state.
+  GATEWAY_SYNC_STATE_STALE = 3;
+}
+
+message GatewayStatus {
+  string replica_id = 1;
+  string version = 2;
+  google.protobuf.Timestamp reported_at = 3;
+  GatewaySyncState sync_state = 4;
+  uint32 connections = 5;
+}
+
+// Comparison of one gateway's observation with the controller's assignment.
+// Check report freshness and assignment generation before interpreting the
+// connection. A matching observation alone never authorizes forwarding.
+enum RuntimeDiagnostic {
+  RUNTIME_DIAGNOSTIC_UNSPECIFIED = 0;
+  // The reporting stream ended or its heartbeat expired.
+  RUNTIME_DIAGNOSTIC_STALE_REPORT = 1;
+  // The current watch has not delivered a complete assignment snapshot.
+  RUNTIME_DIAGNOSTIC_UNSYNCHRONIZED = 2;
+  // The report has no entry for this Environment.
+  RUNTIME_DIAGNOSTIC_MISSING_OBSERVATION = 3;
+  // The gateway reported a different assignment generation.
+  RUNTIME_DIAGNOSTIC_ASSIGNMENT_CHANGED = 4;
+  // The controller withdrew the endpoint and the gateway has no target.
+  RUNTIME_DIAGNOSTIC_WITHDRAWN = 5;
+  // The controller assigned an endpoint but the gateway has no target.
+  RUNTIME_DIAGNOSTIC_UNAVAILABLE = 6;
+  // The gateway still has a target after the controller withdrew it.
+  RUNTIME_DIAGNOSTIC_STILL_OBSERVING_WITHDRAWN_ENDPOINT = 7;
+  RUNTIME_DIAGNOSTIC_INCARNATION_MISMATCH = 8;
+  RUNTIME_DIAGNOSTIC_ENDPOINT_MISMATCH = 9;
+  // The gateway and controller expect different Runtime SPIFFE IDs.
+  RUNTIME_DIAGNOSTIC_PEER_MISMATCH = 10;
+  // The target matches but there is no authenticated connection. See observed.state.
+  RUNTIME_DIAGNOSTIC_CONNECTION_FAILED = 11;
+  RUNTIME_DIAGNOSTIC_BOOT_MISMATCH = 12;
+  // The connection remains open while the controller drains the Runtime.
+  RUNTIME_DIAGNOSTIC_CONNECTED_WHILE_DRAINING = 13;
+  // The gateway has an authenticated connection, but admission is OBSERVE_ONLY.
+  RUNTIME_DIAGNOSTIC_OBSERVING = 14;
+  // The connection matches but serving admission or an accepted boot ID is missing.
+  RUNTIME_DIAGNOSTIC_NO_SERVING_ADMISSION = 15;
+  // Admission is SERVING and the authenticated boot matches the accepted boot ID.
+  RUNTIME_DIAGNOSTIC_CONNECTED = 16;
+}
+
+message RuntimeComparison {
+  string replica_id = 1;
+  RuntimeObservation observed = 2;
+  RuntimeDiagnostic diagnostic = 3;
+}
+
 message ListRuntimeAssignmentsRequest {
   // Required and bounded to 1..100.
   uint32 limit = 1;
@@ -212,6 +322,7 @@ message ListRuntimeAssignmentsRequest {
 
 message ListRuntimeAssignmentsResponse {
   repeated RuntimeAssignment items = 1;
+  repeated GatewayStatus gateways = 3;
   string next_page_token = 2;
 }
 
@@ -221,6 +332,13 @@ message GetRuntimeAssignmentRequest {
 
 message GetRuntimeAssignmentResponse {
   RuntimeAssignment assignment = 1;
+}
+
+enum RuntimeAdmission {
+  RUNTIME_ADMISSION_UNSPECIFIED = 0;
+  RUNTIME_ADMISSION_OBSERVE_ONLY = 1;
+  RUNTIME_ADMISSION_SERVING = 2;
+  RUNTIME_ADMISSION_DRAINING = 3;
 }
 
 // Runtime assignments are read-only discovery data. An empty incarnation_uid means withdrawn;
@@ -233,8 +351,11 @@ message RuntimeAssignment {
   string host = 5;
   uint32 port = 6;
   string expected_peer_uri = 7;
-  string admission = 8;
+  reserved 8; // Former string admission.
   string accepted_boot_id = 9;
+  // Operator reads only. Discovery streams carry expected state alone.
+  repeated RuntimeComparison comparisons = 10;
+  RuntimeAdmission admission = 11;
 }
 
 message RuntimeAssignmentsSnapshot {
@@ -242,6 +363,8 @@ message RuntimeAssignmentsSnapshot {
 }
 
 message WatchRuntimeAssignmentsResponse {
+  // Operator watches receive replica summaries on the completion frame.
+  repeated GatewayStatus gateways = 3;
   // Each replacement snapshot ends at snapshot_complete. Reconnect starts a fresh snapshot.
   oneof frame {
     RuntimeAssignmentsSnapshot snapshot = 1;

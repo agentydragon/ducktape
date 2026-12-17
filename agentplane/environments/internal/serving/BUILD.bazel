@@ -8,6 +8,7 @@ go_library(
         "config.go",
         "runtime_proxy.go",
         "server.go",
+        "shadow.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/serving",
     deps = [
@@ -47,6 +48,7 @@ go_library(
         "@org_golang_google_grpc//health",
         "@org_golang_google_grpc//health/grpc_health_v1",
         "@org_golang_google_grpc//keepalive",
+        "@org_golang_google_protobuf//types/known/emptypb",
         "@org_golang_x_sync//errgroup",
     ],
 )
