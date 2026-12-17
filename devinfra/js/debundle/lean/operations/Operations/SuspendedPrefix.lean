@@ -56,6 +56,7 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
   return ⟨by
     intro w d k bound
     have enough : n+6 ≤ n+6 ∨ n = 0 := .inl (Nat.le_refl _)
+    unfold ProbeExchange at same
     rw [left World.probe [] (n+6) enough, right World.probe [] (n+6) enough] at same
     simp only [show ¬ n+6 < 2 by omega, false_and, ↓reduceIte] at same
     have transported := congrArg (linkState w d) (Res.ok.inj same).2
