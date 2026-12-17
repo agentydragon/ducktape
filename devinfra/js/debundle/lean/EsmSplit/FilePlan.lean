@@ -20,6 +20,12 @@ def planFile (summaries : Array UnitSummary) (exports : List (Name × Name)) (sp
     (owner, if owner == spec.entry then units ++ [summaries.size] else units) }
   (bundle, mkPlan bundle spec)
 
+/-- Keep the order of imports with the same priority, including sources absent
+from the priority list. Named imports precede retained requests on a tie. -/
+def orderFileImports {α : Type} (priority : List ModName) (source : α → ModName) (named retained : List α) :
+    List α :=
+  sortBy (fun req => priority.idxOf (source req)) (named ++ retained)
+
 end EsmSplit
 
 end

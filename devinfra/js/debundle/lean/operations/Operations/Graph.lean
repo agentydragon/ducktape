@@ -470,8 +470,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
-    let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
-      (named ++ retained)
+    let imports := EsmSplit.orderFileImports priority (·.source) named retained
     if let some request := exact then
       if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
