@@ -11,7 +11,7 @@ import grpc
 import httpx
 import pytest
 import pytest_bazel
-from google.protobuf.json_format import ParseDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 from kubernetes_asyncio import client as k8s_client
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -19,12 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.app.testing.egress_proxy import FakeEgressAdmin, decision
 from agentplane.app.testing.history import SessionHistory
+from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.app.testing.thread_test_support import ThreadHTTP
 from agentplane.egress.api.admin import egress_admin_pb2, egress_admin_pb2_grpc
-from agentplane.grpc.serving import serving
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.history_service.testing.history import History
+from agentplane.net.peertls.config import EGRESS_PROXY_URI
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandboxes.testing.sandbox_namespace import SandboxNamespace
@@ -73,24 +74,22 @@ def egress_admin() -> FakeEgressAdmin:
 
 
 @pytest.fixture
-def egress_token_file(tmp_path: Path) -> Path:
-    token = tmp_path / "egress-token"
-    token.write_text("fake-token")
-    return token
-
-
-@pytest.fixture
 async def app_config(
-    namespace: SandboxNamespace, seeded: None, egress_admin: FakeEgressAdmin, egress_token_file: Path
+    namespace: SandboxNamespace, seeded: None, egress_admin: FakeEgressAdmin, tmp_path: Path
 ) -> AsyncIterator[dict[str, object]]:
     server = grpc.aio.server()
     egress_admin_pb2_grpc.add_EgressAdminServicer_to_server(egress_admin, server)
-    async with serving(server, "127.0.0.1:0", grace_s=0) as port:
+    tls = app_peer_tls(tmp_path / "egress", EGRESS_PROXY_URI)
+    port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
+    await server.start()
+    try:
         yield {
             "sandbox_namespace": namespace.name,
             "egress_admin_url": f"http://127.0.0.1:{port}",
-            "egress_admin_token_file": str(egress_token_file),
+            "egress_admin_tls": MessageToDict(tls.client, preserving_proto_field_name=True),
         }
+    finally:
+        await server.stop(grace=0)
 
 
 @pytest.fixture
@@ -407,8 +406,8 @@ async def database_reconnect_gate(db_url: str) -> AsyncIterator[tuple[str, async
                     writer.close()
 
 
-async def test_generated_egress_watch_streams_decisions_and_rotates_token(
-    http: httpx.AsyncClient, namespace: SandboxNamespace, egress_admin: FakeEgressAdmin, egress_token_file: Path
+async def test_generated_egress_watch_streams_decisions_with_the_app_svid(
+    http: httpx.AsyncClient, namespace: SandboxNamespace, egress_admin: FakeEgressAdmin
 ) -> None:
     subject = (namespace.name, "runner-1")
     egress_admin.decisions[subject] = [decision("2026-09-02T10:00:01Z", "GET", "api.github.com", "allow")]
@@ -432,12 +431,7 @@ async def test_generated_egress_watch_streams_decisions_and_rotates_token(
         (refused,) = second.delta.added
         assert refused.host == "pypi.org"
         assert refused.outcome == egress_admin_pb2.Decision.OUTCOME_DENY
-    assert egress_admin.tokens == ["Bearer fake-token"]
-    await asyncio.to_thread(egress_token_file.write_text, "rotated-token")
-    async with asyncio.timeout(10), http.stream("GET", path, params=params) as response:
-        frame = ParseDict(await anext(_watch_results(response)), egress_admin_pb2.WatchDecisionsResponse())
-        assert len(frame.snapshot.decisions) == 2
-    assert egress_admin.tokens == ["Bearer fake-token", "Bearer rotated-token"]
+    assert egress_admin.tokens == [None]
 
 
 if __name__ == "__main__":

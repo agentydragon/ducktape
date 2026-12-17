@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,14 +31,12 @@ type UpstreamProxy struct {
 // inbound headers; browser credentials and cookies never reach the handler. Responses expose only
 // Content-Type from the generated handler and force the app's cache and buffering headers.
 type HandlerUpstream struct {
-	handler   http.Handler
-	tokenFile string
+	handler http.Handler
 }
 
-// NewHandlerUpstream creates an adapter for a generated HTTP facade handler. If tokenFile is set,
-// it rereads the projected service token for every request to preserve token rotation.
-func NewHandlerUpstream(handler http.Handler, tokenFile string) *HandlerUpstream {
-	return &HandlerUpstream{handler: handler, tokenFile: tokenFile}
+// NewHandlerUpstream creates an adapter for a generated HTTP facade handler.
+func NewHandlerUpstream(handler http.Handler) *HandlerUpstream {
+	return &HandlerUpstream{handler: handler}
 }
 
 // ForwardHTTP adapts the public facade route to the generated handler's /v1/ path and forwards the
@@ -57,13 +54,6 @@ func (p *HandlerUpstream) ForwardHTTP(
 	}
 	if request == nil || request.URL == nil {
 		return errors.New("generated facade request is not configured")
-	}
-	if p.tokenFile != "" {
-		token, err := os.ReadFile(p.tokenFile)
-		if err != nil {
-			return fmt.Errorf("read projected upstream token: %w", err)
-		}
-		bearer = strings.TrimSpace(string(token))
 	}
 	forwarded := request.Clone(ctx)
 	forwarded.URL.Path = "/" + strings.TrimLeft(path, "/")

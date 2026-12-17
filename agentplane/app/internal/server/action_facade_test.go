@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -26,8 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	connectionpb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
-	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	notificationpb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
@@ -250,10 +246,12 @@ type generatedNotificationService struct {
 	sessionID       string
 	subscriptionIDs []string
 	authorization   []string
+	clientIdentity  string
 }
 
 func (s *generatedNotificationService) WatchProviderSubscriptionStatus(request *notificationpb.WatchProviderSubscriptionStatusRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
 	s.subscriptionIDs = request.GetSubscriptionIds()
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
 	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
@@ -261,21 +259,18 @@ func (s *generatedNotificationService) WatchProviderSubscriptionStatus(request *
 
 func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
 	s.sessionID = request.GetSessionId()
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
 	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
 }
 
-func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
+func TestGeneratedNotificationWatchBindsSessionIDAndAppSVID(t *testing.T) {
 	service := &generatedNotificationService{}
-	server := grpc.NewServer()
-	notificationpb.RegisterNotificationsServer(server, service)
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "notification-token")
-	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTokenFile: proto.String(tokenFile), NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
+	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
+		notificationpb.RegisterNotificationsServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/subscriptions:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/subscriptions:watch", ""); err != nil {
@@ -287,21 +282,17 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	if service.sessionID != "a" {
 		t.Fatalf("bound session ID = %v", service.sessionID)
 	}
-	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
-		t.Fatalf("notification authorization = %v", service.authorization)
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
 	}
 }
 
-func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndServiceToken(t *testing.T) {
+func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndAppSVID(t *testing.T) {
 	service := &generatedNotificationService{}
-	server := grpc.NewServer()
-	notificationpb.RegisterNotificationsServer(server, service)
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "notification-token")
-	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTokenFile: proto.String(tokenFile), NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
+	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
+		notificationpb.RegisterNotificationsServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch?subscription_ids=a&subscription_ids=b", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/providerSubscriptions:watch", ""); err != nil {
@@ -313,8 +304,8 @@ func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndServiceToken(t *test
 	if !slices.Equal(service.subscriptionIDs, []string{"a", "b"}) {
 		t.Fatalf("bound subscription IDs = %v", service.subscriptionIDs)
 	}
-	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
-		t.Fatalf("notification authorization = %v", service.authorization)
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
 	}
 }
 
@@ -472,34 +463,6 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	}
 }
 
-func TestGeneratedDispatcherFacadeReadsRotatingServiceToken(t *testing.T) {
-	service := &generatedDispatcherService{}
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "dispatcher-token")
-	if err := os.WriteFile(tokenFile, []byte("first-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{SessionDispatcherTokenFile: proto.String(tokenFile), SessionDispatcherRequestTimeoutS: proto.Float64(10)}).DispatcherHTTP
-	for _, token := range []string{"first-token", "rotated-token"} {
-		if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
-		response := httptest.NewRecorder()
-		if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/dispatches/command-a", ""); err != nil {
-			t.Fatal(err)
-		}
-		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"commandId":"command-a"`) {
-			t.Fatalf("Session Dispatcher facade status=%d body=%s", response.Code, response.Body.String())
-		}
-	}
-	if len(service.authorization) != 2 || service.authorization[0] != "Bearer first-token" || service.authorization[1] != "Bearer rotated-token" {
-		t.Fatalf("Session Dispatcher authorization metadata = %v", service.authorization)
-	}
-}
-
 func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	const unaryTimeout = 50 * time.Millisecond
 	service := &generatedDispatcherService{
@@ -566,7 +529,7 @@ func TestGeneratedDispatcherFacadeFiltersResponseHeadersAndPreservesStreaming(t 
 		t.Fatalf("generated handler did not expose backend metadata for the boundary test: %v", rawResponse.Header())
 	}
 
-	upstream := upstreamproxy.NewHandlerUpstream(handler, "")
+	upstream := upstreamproxy.NewHandlerUpstream(handler)
 	response := httptest.NewRecorder()
 	trackedResponse := &flushCountingResponseWriter{ResponseRecorder: response}
 	request := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches:watch", nil)
@@ -620,17 +583,4 @@ func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDis
 		t.Fatal(err)
 	}
 	return handler
-}
-
-func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertlsconfig.ClientTLS) {
-	t.Helper()
-	ca := peertlstesting.NewCA(t)
-	serverCredentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(grpc.Creds(serverCredentials))
-	serve(server)
-	address := grpcserver.Serve(t, server)
-	return address, peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, serverURI))
 }

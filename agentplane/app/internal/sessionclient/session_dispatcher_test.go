@@ -3,8 +3,6 @@ package sessionclient
 import (
 	"context"
 	"os"
-	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -54,22 +52,19 @@ func dispatcherClient(t *testing.T, config SessionDispatcherConfig, call func(co
 	return client
 }
 
-func TestSessionDispatcherClientCredentialsAndRefusals(t *testing.T) {
-	t.Run("rotating token", func(t *testing.T) {
-		checkDispatcherCalls(t, SessionDispatcherConfig{TokenFile: filepath.Join(t.TempDir(), "token"), Timeout: time.Second})
-	})
-	t.Run("App SVID", func(t *testing.T) {
-		ca := peertlstesting.NewCA(t)
-		credentials, err := ca.Issue(t, peertls.SessionDispatcherURI).ServerCredentials(peertls.AppURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		config := SessionDispatcherConfig{TLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI), Timeout: time.Second}
-		checkDispatcherCalls(t, config, grpc.Creds(credentials))
-	})
+// svidDispatcherClient serves the test dispatcher with the Session Dispatcher SVID, requiring the app SVID.
+func svidDispatcherClient(t *testing.T, timeout time.Duration, call func(context.Context, string) error) (*SessionDispatcherClient, SessionDispatcherConfig) {
+	t.Helper()
+	ca := peertlstesting.NewCA(t)
+	credentials, err := ca.Issue(t, peertls.SessionDispatcherURI).ServerCredentials(peertls.AppURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := SessionDispatcherConfig{TLS: ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI), Timeout: timeout}
+	return dispatcherClient(t, config, call, grpc.Creds(credentials)), config
 }
 
-func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options ...grpc.ServerOption) {
+func TestSessionDispatcherClientCredentialsAndRefusals(t *testing.T) {
 	refusal, err := status.New(codes.FailedPrecondition, "Session is not confirmed").
 		WithDetails(&errdetails.ErrorInfo{Reason: "TEST_REFUSAL_REASON"})
 	if err != nil {
@@ -77,7 +72,7 @@ func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options 
 	}
 	refusedID := uuid.NewString()
 	seen := make(chan []string, 1)
-	client := dispatcherClient(t, config, func(ctx context.Context, id string) error {
+	client, config := svidDispatcherClient(t, time.Second, func(ctx context.Context, id string) error {
 		select {
 		case seen <- metadata.ValueFromIncomingContext(ctx, "authorization"):
 		default:
@@ -87,21 +82,10 @@ func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options 
 			return refusal.Err()
 		}
 		return nil
-	}, options...)
+	})
 
 	id := uuid.NewString()
-	var wantAuthorization []string
-	if config.TokenFile == "" {
-		createAndRead(t, client, id, seen, nil)
-	} else {
-		for _, token := range []string{"token-one", "token-two"} {
-			if err := os.WriteFile(config.TokenFile, []byte(token+"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			wantAuthorization = []string{"Bearer " + token}
-			createAndRead(t, client, id, seen, wantAuthorization)
-		}
-	}
+	createAndRead(t, client, id, seen)
 
 	checkRefusal := func(method string, err error) {
 		t.Helper()
@@ -109,7 +93,7 @@ func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options 
 		if got.GetCode() != want.GetCode() || len(got.GetDetails()) != 1 || !proto.Equal(got.GetDetails()[0], want.GetDetails()[0]) {
 			t.Errorf("%s error = %v, want %v with details", method, err, refusal)
 		}
-		checkAuthorization(t, seen, wantAuthorization)
+		checkNoAuthorization(t, seen)
 	}
 	_, err = client.CreateSession(t.Context(), sessionClientTestRequest(refusedID))
 	checkRefusal("CreateSession", err)
@@ -117,11 +101,7 @@ func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options 
 	checkRefusal("GetSession", err)
 
 	// Subsequent RPCs on this client must fail before dispatch if its credential disappears.
-	credential := config.TokenFile
-	if config.TLS != nil {
-		credential = config.TLS.CertFile
-	}
-	if err := os.Remove(credential); err != nil {
+	if err := os.Remove(config.TLS.CertFile); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CreateSession(t.Context(), sessionClientTestRequest(id)); err == nil {
@@ -135,26 +115,27 @@ func checkDispatcherCalls(t *testing.T, config SessionDispatcherConfig, options 
 	}
 }
 
-func createAndRead(t *testing.T, client *SessionDispatcherClient, id string, seen <-chan []string, want []string) {
+func createAndRead(t *testing.T, client *SessionDispatcherClient, id string, seen <-chan []string) {
 	t.Helper()
 	request := sessionClientTestRequest(id)
 	created, err := client.CreateSession(t.Context(), request)
 	if err != nil || created.GetSession().GetSessionId() != id || !proto.Equal(created.GetSession().GetPlacement(), request.GetSpec().GetPlacement()) {
 		t.Fatalf("CreateSession = %v, %v", created, err)
 	}
-	checkAuthorization(t, seen, want)
+	checkNoAuthorization(t, seen)
 	read, err := client.GetSession(t.Context(), &dispatcherpb.GetSessionRequest{SessionId: id})
 	if err != nil || read.GetSession().GetSessionId() != id {
 		t.Fatalf("GetSession = %v, %v", read, err)
 	}
-	checkAuthorization(t, seen, want)
+	checkNoAuthorization(t, seen)
 }
 
-func checkAuthorization(t *testing.T, seen <-chan []string, want []string) {
+// checkNoAuthorization requires that a call reached the dispatcher without bearer metadata.
+func checkNoAuthorization(t *testing.T, seen <-chan []string) {
 	t.Helper()
 	select {
 	case got := <-seen:
-		if !slices.Equal(got, want) {
+		if len(got) != 0 {
 			t.Error("unexpected dispatcher authorization metadata")
 		}
 	default:
@@ -163,18 +144,13 @@ func checkAuthorization(t *testing.T, seen <-chan []string, want []string) {
 }
 
 func TestSessionDispatcherClientMapsDeadline(t *testing.T) {
-	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("test-token"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	client := dispatcherClient(t, SessionDispatcherConfig{TokenFile: token, Timeout: 50 * time.Millisecond},
-		func(ctx context.Context, _ string) error {
-			if _, ok := ctx.Deadline(); !ok {
-				return status.Error(codes.FailedPrecondition, "dispatcher call has no deadline")
-			}
-			<-ctx.Done()
-			return status.FromContextError(ctx.Err()).Err()
-		})
+	client, _ := svidDispatcherClient(t, 50*time.Millisecond, func(ctx context.Context, _ string) error {
+		if _, ok := ctx.Deadline(); !ok {
+			return status.Error(codes.FailedPrecondition, "dispatcher call has no deadline")
+		}
+		<-ctx.Done()
+		return status.FromContextError(ctx.Err()).Err()
+	})
 	_, err := client.CreateSession(t.Context(), sessionClientTestRequest(uuid.NewString()))
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("CreateSession = %v, want DeadlineExceeded", err)

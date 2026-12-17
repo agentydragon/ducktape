@@ -34,15 +34,24 @@ from agentplane.app import config_pb2
 from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
+from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI
+from agentplane.net.peertls.config import (
+    APP_URI,
+    EGRESS_PROXY_URI,
+    HISTORY_SERVICE_URI,
+    NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
+)
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.postgres_url import go_postgres_url
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
+from agentplane.testing.tls import CertificateAuthority
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
 from testing.mock_oidc import SigningKey, build_mock_oidc_app
@@ -61,7 +70,7 @@ class SandboxesAccess:
 class GatewayAccess:
     target: str
     policy_controller: PolicyController
-    tls: peertls_config_pb2.ClientTLS | None = None
+    tls: peertls_config_pb2.ClientTLS
     environment_runtime_ca: CertificateAuthority | None = None
 
 
@@ -231,11 +240,8 @@ def fixture_config() -> dict[str, object]:
         },
         "session_dispatcher_target": "127.0.0.1:1",
         "history_service_target": "127.0.0.1:1",
+        "policy_service_target": "127.0.0.1:1",
         "notifications_url": unused,
-        "notifications_token_file": "/test-unused-token",
-        "session_dispatcher_token_file": "/test-unused-token",
-        "history_service_token_file": "/test-unused-token",
-        "egress_admin_token_file": "/test-unused-token",
         "egress_admin_url": unused,
         "connection_service_url": unused,
         "action_federation": {
@@ -254,25 +260,25 @@ def fixture_config() -> dict[str, object]:
     }
 
 
-def _unused_environment_service(directory: Path) -> dict[str, object]:
-    """An unreachable EnvironmentService peer for app processes whose tests never call it."""
-    ca = make_ca("unused Environment Service test trust")
-    ca_file = directory / "environment-service-ca.pem"
-    ca_file.write_bytes(ca.cert_pem)
-    certificate, key = issue_workload_leaf(ca, APP_URI, directory)
-    return _message_dict(
-        config_pb2.EnvironmentServicePeer(
-            target="127.0.0.1:1",
-            request_timeout_s=10,
-            tls=peertls_config_pb2.ClientTLS(
-                ca_file=str(ca_file),
-                server_uri=SANDBOX_CONTROLLER_URI,
-                cert_file=str(certificate),
-                key_file=str(key),
-                client_uri=APP_URI,
-            ),
-        )
-    )
+def _unused_peer_tls(directory: Path, server_uri: str) -> peertls_config_pb2.ClientTLS:
+    """App SVID TLS toward `server_uri`, for peers the tests never call."""
+    return app_peer_tls(directory / server_uri.rsplit("/", 1)[-1], server_uri).client
+
+
+def _unused_peers(directory: Path) -> dict[str, object]:
+    """App SVID transport for every peer fixture_config names, plus an unreachable EnvironmentService."""
+    return {
+        "session_dispatcher_tls": _message_dict(_unused_peer_tls(directory, SESSION_DISPATCHER_URI)),
+        "history_service_tls": _message_dict(_unused_peer_tls(directory, HISTORY_SERVICE_URI)),
+        "policy_service_tls": _message_dict(_unused_peer_tls(directory, POLICY_CONTROLLER_URI)),
+        "notifications_tls": _message_dict(_unused_peer_tls(directory, NOTIFICATIONS_URI)),
+        "egress_admin_tls": _message_dict(_unused_peer_tls(directory, EGRESS_PROXY_URI)),
+        "environment_service": _message_dict(
+            config_pb2.EnvironmentServicePeer(
+                target="127.0.0.1:1", request_timeout_s=10, tls=_unused_peer_tls(directory, SANDBOX_CONTROLLER_URI)
+            )
+        ),
+    }
 
 
 def _message_dict(message: Message) -> dict[str, object]:
@@ -292,13 +298,11 @@ async def spawn_go_app(
         nullcontext(listener) if listener is not None else listen_tcp() as endpoint,
         TemporaryDirectory(prefix="go-app-") as directory,
     ):
-        configured = fixture_config() | {"environment_service": _unused_environment_service(Path(directory))} | config
+        configured = fixture_config() | _unused_peers(Path(directory)) | config
         database_url = go_postgres_url(str(configured.pop("database_url")))
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
-        # An override of None removes a fixture default, such as a bearer token file a caller replaces with its SVID.
-        configured = {key: value for key, value in configured.items() if value is not None}
         if oidc is not None:
             configured.setdefault("oidc", _message_dict(oidc))
         config_file = Path(directory) / "config.yaml"
@@ -619,21 +623,9 @@ async def app_process(
                 "kubeconfig": str(sandboxes.kubeconfig),
                 "sandbox_namespace": sandboxes.namespace,
                 "history_service_target": history.read_target,
-                "history_service_token_file": None,
                 "history_service_tls": _message_dict(history.reader_tls),
             }
-            if gateway is None:
-                policy_ca = make_ca("unused Policy Service test trust")
-                policy_ca_file = Path(directory) / "policy-service-ca.pem"
-                policy_ca_file.write_bytes(policy_ca.cert_pem)
-                settings.update(
-                    {
-                        "policy_service_target": "127.0.0.1:1",
-                        "policy_service_token_file": "/test-unused-token",
-                        "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
-                    }
-                )
-            else:
+            if gateway is not None:
                 environments = await backends.enter_async_context(
                     run_environment_service(
                         sandboxes.kubeconfig,
@@ -644,7 +636,6 @@ async def app_process(
                 )
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
-                settings["policy_service_token_file"] = None
                 settings["policy_service_tls"] = _message_dict(policy_service.tls)
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
@@ -652,9 +643,7 @@ async def app_process(
                     )
                 )
                 settings["session_dispatcher_target"] = gateway.target
-                settings["session_dispatcher_token_file"] = None
-                if gateway.tls is not None:
-                    settings["session_dispatcher_tls"] = _message_dict(gateway.tls)
+                settings["session_dispatcher_tls"] = _message_dict(gateway.tls)
             if electric_url is not None:
                 settings["electric_url"] = electric_url
             oidc = config_pb2.Oidc(

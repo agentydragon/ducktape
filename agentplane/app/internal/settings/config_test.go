@@ -43,20 +43,20 @@ func requiredSettings() map[string]any {
 				"jwks_uri": "https://actions.example.test/jwks",
 			},
 		},
-		"sandbox_namespace":          "sandboxes",
-		"session_dispatcher_target":  "session-dispatcher.test.invalid:9090",
-		"session_dispatcher_tls":     appSVIDTLS(peertls.SessionDispatcherURI),
-		"policy_service_target":      "policy-controller.test.invalid:8083",
-		"policy_service_tls":         appSVIDTLS(peertls.PolicyControllerURI),
-		"history_service_target":     "history.test.invalid:9090",
-		"history_service_token_file": "/run/history/token",
+		"sandbox_namespace":         "sandboxes",
+		"session_dispatcher_target": "session-dispatcher.test.invalid:9090",
+		"session_dispatcher_tls":    appSVIDTLS(peertls.SessionDispatcherURI),
+		"policy_service_target":     "policy-controller.test.invalid:8083",
+		"policy_service_tls":        appSVIDTLS(peertls.PolicyControllerURI),
+		"history_service_target":    "history.test.invalid:9090",
+		"history_service_tls":       appSVIDTLS(peertls.HistoryIngressURI),
 		"environment_service": map[string]any{
 			"target": "sandbox-controller.test.invalid:8082", "request_timeout_s": 12,
 			"tls": appSVIDTLS(peertls.SandboxControllerURI),
 		},
-		"notifications_url":        "http://notifications.test.invalid:9090",
-		"notifications_token_file": "/run/notifications/token",
-		"egress_admin_token_file":  "/run/egress/token",
+		"notifications_url": "http://notifications.test.invalid:9090",
+		"notifications_tls": appSVIDTLS(peertls.NotificationsURI),
+		"egress_admin_tls":  appSVIDTLS(peertls.EgressProxyURI),
 	}
 }
 
@@ -93,7 +93,7 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 	}
 	s := c.Settings
 	if c.DatabaseURL != "postgresql://test-user@db.test.invalid/agentplane" || s.GetSandboxNamespace() != "sandboxes" ||
-		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTokenFile() != "/run/history/token" {
+		c.EnvironmentServiceRequestTimeout() != 12*time.Second || s.GetHistoryServiceTarget() != "history.test.invalid:9090" {
 		t.Fatalf("settings were not read: %v", s)
 	}
 	if s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
@@ -144,14 +144,8 @@ func TestUnknownAndRetiredKeysAreIgnored(t *testing.T) {
 	}
 }
 
-func TestServiceCallersPresentTheAppSVIDOrABearerToTheirService(t *testing.T) {
+func TestServiceCallersPresentTheAppSVIDToTheirService(t *testing.T) {
 	settings := requiredSettings()
-	for _, caller := range []string{"history_service", "notifications", "egress_admin"} {
-		delete(settings, caller+"_token_file")
-	}
-	settings["history_service_tls"] = appSVIDTLS(peertls.HistoryIngressURI)
-	settings["notifications_tls"] = appSVIDTLS(peertls.NotificationsURI)
-	settings["egress_admin_tls"] = appSVIDTLS(peertls.EgressProxyURI)
 	settings["actions_tls"] = appSVIDTLS(peertls.ActionsURI)
 	settings["connection_service_tls"] = appSVIDTLS(peertls.MCPEdgeURI)
 	writeSettings(t, settings)
@@ -164,12 +158,8 @@ func TestServiceCallersPresentTheAppSVIDOrABearerToTheirService(t *testing.T) {
 		change func(map[string]any)
 		want   string
 	}{
-		"SVID and bearer": {
-			func(s map[string]any) { s["session_dispatcher_token_file"] = "/run/dispatcher/token" },
-			"settings.session_dispatcher_caller",
-		},
-		"neither SVID nor bearer": {func(s map[string]any) { delete(s, "session_dispatcher_tls") }, "settings.session_dispatcher_caller"},
-		"server-only TLS without bearer": {
+		"no SVID": {func(s map[string]any) { delete(s, "session_dispatcher_tls") }, "settings.session_dispatcher_caller"},
+		"server-only TLS": {
 			func(s map[string]any) { s["session_dispatcher_tls"] = serverOnly },
 			"settings.session_dispatcher_caller",
 		},

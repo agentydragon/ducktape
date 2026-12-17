@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import json
 import socket
-from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -16,30 +15,20 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from agentplane import sandbox_resource
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.testing.tls import make_ca
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
-async def test_go_app_serves_a_parent_owned_listener(
-    empty_postgres_url: str, sandbox: SandboxCluster, tmp_path: Path
-) -> None:
+async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sandbox: SandboxCluster) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
     with listen_tcp() as listener:
-        policy_ca = make_ca("unused Policy Service API test trust")
-        policy_ca_file = tmp_path / "policy-service-ca.pem"
-        policy_ca_file.write_bytes(policy_ca.cert_pem)
         config: dict[str, object] = {
             "database_url": empty_postgres_url,
             "kubeconfig": str(sandbox.server.kubeconfig),
             "sandbox_namespace": sandbox.namespace,
-            "policy_service_target": "127.0.0.1:1",
-            "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
-            "policy_service_token_file": "/test-unused-token",
         }
         async with spawn_go_app(config, listener=listener) as app:
             assert app.url == f"http://{listener.host}:{listener.port}"

@@ -129,7 +129,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	}
 	authentication := testauth.New(t)
 	app := newHTTPServer(authentication.Auth)
-	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	const id = "9b6d568a-2253-43d7-a7d4-190e98359594"
 	body, err := protojson.Marshal(&historypb.ReadThreadEntitiesRequest{Window: &historypb.ReadThreadEntitiesRequest_Range{
 		Range: &historypb.EntityRange{StartEntityIndex: 2, Limit: 1},
@@ -343,7 +343,7 @@ func TestEnvironmentGeneratedFacadeRejectsUnknownAndDispatcherRoutes(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	handler := server.Handler(authentication.Auth)
 	for _, test := range []struct {
 		method, path string
@@ -431,7 +431,7 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 	}
 	authentication := testauth.New(t)
 	app := newHTTPServer(authentication.Auth)
-	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	httpServer := httptest.NewServer(app.Handler(authentication.Auth))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

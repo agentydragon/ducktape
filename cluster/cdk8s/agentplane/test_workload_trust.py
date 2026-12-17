@@ -287,11 +287,9 @@ def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -
         tls = settings[f"{name}_tls"]
         assert tls["server_uri"] == server_uri
         assert tls["client_uri"] == APP_URI
-        assert f"{name}_token_file" not in settings
         _assert_mounted_tls(staging_manifests, mounts, tls, APP_URI)
 
     peer = settings["environment_service"]
-    assert "token_file" not in peer
     assert peer["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
     assert peer["tls"]["client_uri"] == APP_URI
     _assert_mounted_tls(staging_manifests, mounts, peer["tls"], APP_URI)
