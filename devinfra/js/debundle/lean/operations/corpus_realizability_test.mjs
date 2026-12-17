@@ -144,6 +144,18 @@ test("an import edge overrides priority until the ownership removes the inversio
   assert.equal(existsSync(refused.out), false);
 });
 
+test("explicit entry imports cannot reverse registration writes", () => {
+  // Keep the safe ownership and priority. Pinning the entry imports to
+  // second, first would change the public value from 12 to 21.
+  const { verdict, out } = runSpec("realizability_registration_order", {
+    config: "reversed_imports.yaml",
+    expected: 1,
+  });
+  assert.equal(verdict.status, "rejected");
+  assert.match(verdict.reason, /move changes executable source order/);
+  assert.equal(existsSync(out), false);
+});
+
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
   const { entry, verdict } = runSpec("realizability_init", { entry: "early.mjs", ecmascript: true, expected: 1 });
   await assert.rejects(import(entry), ReferenceError);

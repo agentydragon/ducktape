@@ -68,7 +68,7 @@ The slice produces the same SVG in either order on an ordinary host. With an inh
 
 Main 835, `ToolButton`, gives a second test. Its singleton trial names its own initializer. Moving its hook (1547) and context (1534) as well shifts the possible throw to the context's `createContext` call. Reporting the innermost unresolved operation would tell us which summary to implement first. [Trial inventory](remaining_startup_blockers.tsv)
 
-Validate each rule against a positive corpus slice and a crossed effect that observes a different first exception. The bounds-cache control already demonstrates the danger. Advancing editor 1250 across a field installation lets a callback reach a throwing getter. The original throws `TypeError` and the reordered program throws `RangeError`. Keep this refusal and measure how many of the 179 icon placements pass the full checker after each rule. [Executable counterexample](../lean/integration/excalidraw/bounds_cache_write_test.mjs)
+Validate each rule against a positive corpus slice and a crossed effect that observes a different first exception. The bounds-cache control already demonstrates the danger. Advancing editor 1250 across a field installation lets a callback reach a throwing getter. The original throws `TypeError` and the reordered program throws `RangeError`. Keep this refusal and measure how many of the 179 icon placements pass the full checker after each rule. [Executable counterexample](../lean/operations/bounds_cache_write_test.mjs)
 
 #### Icon factory and ShapeCache in the nine-chunk layout
 
