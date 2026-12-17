@@ -17,7 +17,7 @@ metadata:
   name: default
   namespace: public-coder-agent
 imagePullSecrets:
-  - name: forgejo-images-creds
+  - name: ducktape-images-gitlab
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role

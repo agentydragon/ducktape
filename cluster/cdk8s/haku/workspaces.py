@@ -4,50 +4,20 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import k8s
-from external_secrets_crds.io.external_secrets import (
-    ExternalSecretSpecTargetCreationPolicy,
-    ExternalSecretSpecTargetTemplate,
-    ExternalSecretSpecTargetTemplateMergePolicy,
-)
+from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCreationPolicy
 
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo import secret_copy
-from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.haku.namespace import NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.providers.external_secrets.external_secret import (
-    DataFrom,
-    ExternalSecret,
-    SecretStoreRef,
-    remote_data,
-)
+from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
 
 NAME = "haku-workspaces"
 OUTPUT_DIR = f"{GENERATED_ROOT}/haku/workspaces/app"
 
 
 def _external_secrets(chart: Chart) -> None:
-    # Mirror the ducktape-ci Forgejo registry pull credential into haku-sandbox so Haku-authored
-    # workloads can pull private images. Reflects the source secret's
-    # ready-made .dockerconfigjson verbatim and only stamps the type on top (no reassembly, no
-    # hardcoded host); sources the flux-system copy (itself an ExternalSecret against the scoped
-    # kubernetes-forgejo-images-secret-store -- cluster/k8s/forgejo-images/).
-    #
-    # Reads through the wide flux-system store rather than the scoped one, unlike the sibling
-    # proxies: haku-sandbox is on the flux-system store's allowlist regardless, for
-    # alloy-otlp-bearer and haku-mail-token, so switching stores would narrow nothing.
-    ExternalSecret(
-        chart,
-        "forgejo-images-creds",
-        metadata=ApiObjectMetadata(name=pull_credentials.SECRET_NAME, namespace=NAMESPACE),
-        refresh_interval="1h",
-        secret_store_ref=SecretStoreRef.cluster("kubernetes-flux-system-secret-store"),
-        data_from=[DataFrom.from_extract(pull_credentials.SECRET_NAME)],
-        template=ExternalSecretSpecTargetTemplate(
-            type="kubernetes.io/dockerconfigjson", merge_policy=ExternalSecretSpecTargetTemplateMergePolicy.MERGE
-        ),
-    )
     # Mirror the read-only ActivityWatch bearer into haku-sandbox so Haku can query the read route
     # (activitywatch-read.allegedly.works: GET plus POST /api/0/query/, read-only by route
     # construction -- cluster/docs/activitywatch/README.md) from any runtime whose kubeconfig can

@@ -38,7 +38,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on_many,
 )
 from cluster.cdk8s.forgejo import app as forgejo  # a bare `app.HTTP` would not say whose
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.secret_ref import SecretRef
@@ -51,7 +51,7 @@ DATABASE = cluster.PostgresRef.generated(name=f"{NAME}-db", namespace=NAME)
 _DB_OWNER = "indexer"
 _READ_TOKEN = SecretRef(namespace=NAME, name=f"{NAME}-read-token").key("token")
 _HAKU_FORGEJO_GIT = SecretRef(namespace=NAME, name="haku-forgejo-git")
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-index:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-index:unset"
 # The worker listens on its Settings default; nothing passes `--port`.
 _HTTP = Port(name="http", number=Settings.model_fields["port"].default)
 _REPOSITORY_MOUNT = "/var/lib/agentplane-index"
@@ -146,7 +146,7 @@ def _worker(
                 metadata=k8s.ObjectMeta(labels=worker.pods.selector),
                 spec=k8s.PodSpec(
                     service_account_name=instance,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     node_selector={"topology.kubernetes.io/region": "hil"},
                     # The worker reads its repository itself; nothing here talks to the API server.
                     automount_service_account_token=False,
@@ -217,7 +217,6 @@ def chart(app: App) -> Chart:
         annotations={"description": "Single-repository semantic indexes for ducktape and haku-state."},
     )
     _read_token(chart)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAME)
     _database(chart)
     _worker(
         chart,

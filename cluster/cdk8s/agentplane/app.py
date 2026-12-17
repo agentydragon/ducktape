@@ -41,7 +41,6 @@ from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_servi
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.forgejo_registry import image_automation
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.probes import http_probe
@@ -128,7 +127,6 @@ class App(Construct):
 
     def add_platform_resources(self) -> None:
         """Add the public route and Cilium policy used by fleet environments."""
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=self.env.namespace)
         self._add_http_route()
         self._add_network_policy()
 

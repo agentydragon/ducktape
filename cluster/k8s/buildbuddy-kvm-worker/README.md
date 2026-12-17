@@ -17,10 +17,9 @@ promotion requires fresh-boot and real workload qualification before a manual
 digest update. A newer checkout can build a different image because flake
 inputs and shared worker files also affect the derivation.
 
-KubeVirt pulls the private containerDisk using `forgejo-images-creds`. This
-namespace's Flux-owned ExternalSecret reads the existing scoped
-`kubernetes-forgejo-images-secret-store`; no registry credential is copied into
-the guest. The existing `buildbuddy-api-key` Secret and runtime ConfigMap are
+KubeVirt pulls the private containerDisk from GitLab using
+`ducktape-images-gitlab`, which `tf/gitops/gitlab` reflects into this namespace;
+no registry credential is copied into the guest. The existing `buildbuddy-api-key` Secret and runtime ConfigMap are
 attached as read-only ISO disks. The ConfigMap supplies `executor.yaml`,
 `k3s.yaml`, `registries.yaml`, and an explicit `pool` file. The guest waits for
 the disks, verifies its runtime inputs, and uses its SMBIOS UUID as its executor

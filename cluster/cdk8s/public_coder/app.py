@@ -34,7 +34,7 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.generation import config_map_chart, write_charts
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, PARKED_ROOT
@@ -59,7 +59,7 @@ _NAMESPACE_ANNOTATIONS = {
         "outpost. Opens pull requests against public repositories as agentydragon-agent."
     )
 }
-_IMAGE = "git.allegedly.works/ducktape-ci/public-coder-agent:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/public-coder-agent:unset"
 _HOME = "/home/openclaw"
 _CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 _STATE_CLAIM_NAME = "public-coder-agent-state-v2"
@@ -323,11 +323,7 @@ def _deployment(scope: Construct) -> None:
                             )
                         )
                     ),
-                    # The OpenClaw image is on Forgejo; the egress sidecar is on GitLab.
-                    image_pull_secrets=[
-                        k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME),
-                        k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
-                    ],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     init_containers=[
                         k8s.Container(
                             name="seed-config",
@@ -677,12 +673,8 @@ def _rbac(scope: Construct) -> None:
 
 
 def namespace_chart(app: App) -> Chart:
-    """The namespace shared by the public-coder-agent components, and its `default` ServiceAccount.
-
-    The ServiceAccount carries the pull secret for ducktape-ci, a private tenant in the in-cluster
-    Forgejo registry; cluster/k8s/forgejo-images reflects `forgejo-images-creds` into this namespace.
-    The OpenClaw workload uses it to pull its private ducktape-ci image.
-    """
+    """The namespace shared by the public-coder-agent components, and its `default` ServiceAccount,
+    which carries the GitLab registry pull secret for the private OpenClaw image."""
     chart = Chart(app, "namespace", disable_resource_name_hashes=True)
     namespace = namespaces.namespace(
         chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO, labels={"name": NAMESPACE}, annotations=_NAMESPACE_ANNOTATIONS
@@ -691,7 +683,7 @@ def namespace_chart(app: App) -> Chart:
         chart,
         "default-service-account",
         metadata=k8s.ObjectMeta(name="default", namespace=namespace.name),
-        image_pull_secrets=[k8s.LocalObjectReference(name="forgejo-images-creds")],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
     )
     return chart
 
@@ -699,7 +691,6 @@ def namespace_chart(app: App) -> Chart:
 def app_chart(app: App) -> Chart:
     """The OpenClaw workload, its credentials, storage, network policy and RBAC."""
     workload = Chart(app, _NAME, disable_resource_name_hashes=True)
-    pull_credentials.forgejo_images_creds_external_secret(workload, "forgejo-images-creds", namespace=NAMESPACE)
     _credentials(workload)
     _claims(workload)
     _deployment(workload)

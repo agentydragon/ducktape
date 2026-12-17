@@ -13,7 +13,6 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletion
 from cluster.cdk8s import namespaces, piraeus_storage
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -43,7 +42,6 @@ def chart(app: App) -> Chart:
     namespaces.namespace(chart, "retired-namespace", name="openai-platform-session", vpa=Vpa.DISABLED)
     _claim(chart, NAME, NAMESPACE)
     _claim(chart, "openai-platform-session", "openai-platform-session")
-    forgejo_images_creds_external_secret(chart, "registry-creds", namespace=NAMESPACE)
     for name, target in (
         ("owner", None),
         ("chatgpt-read", None),

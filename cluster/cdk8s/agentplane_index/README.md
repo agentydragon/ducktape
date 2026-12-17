@@ -3,16 +3,16 @@
 **Parked (2026-10-20):** not deployed; its namespace and database were deleted. Revive by
 calling `workers.agentplane_index` from `generate_manifests.py` again (Kustomization, artifact,
 `namespace_dependencies`) and restoring the `agentplane-index` entries in `namespace_access.py`,
-`loki_read_proxy.py`, the `kubernetes-forgejo-images-secret-store` namespaces
-(`external_secrets/config.py`) and the `haku-forgejo-git` mirror (`haku/workspaces.py`).
+`loki_read_proxy.py`, the `ducktape_images_pull_namespaces` list (`tf/gitops/gitlab/main.tf`)
+and the `haku-forgejo-git` mirror (`haku/workspaces.py`).
 haku-state has moved to GitLab: give the haku-state worker a GitLab reader token and URL first.
 
 The image target `//agentplane/x/indexing:image` remains buildable, but CI no longer publishes
 it and Flux no longer scans or updates it. Before restoring the deployment, run
 `bbr test //agentplane/x/indexing:tests` and publish a deliberate tag to
-`git.allegedly.works/ducktape-ci/agentplane-index`. Restore the entry in
+`registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-index`. Restore the entry in
 `devinfra/ci/image_targets.json` if automatic publication is wanted. For automatic tag
-tracking, also restore the `agentplane-index` entry in
+tracking, also add `agentplane-index` to `GITLAB_IMAGES` in
 `forgejo_registry/image_automation.py` and an `agentplane-index-image-pins` Component with
 an `$imagepolicy` marker, then include the Component in the regenerated deployment artifact.
 Otherwise, replace the workers' `:unset` image tag with the published tag before deploying.
