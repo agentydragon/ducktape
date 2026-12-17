@@ -35,5 +35,5 @@ public def main : IO Unit := do
     | throw (IO.userError "expected the argument to throw")
   unless t.world.state == ["choose", "fail"] do
     throw (IO.userError "unexpected effects before the argument threw")
-  if (find 100 choose failing).isOk then
-    throw (IO.userError "throwing argument reached the outer call")
+  unless find 100 choose failing matches .error "initializer stopped before dispatch" do
+    throw (IO.userError "expected the argument throw to stop before outer dispatch")
