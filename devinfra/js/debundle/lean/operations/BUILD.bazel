@@ -4253,7 +4253,10 @@ lean_library(
 lean_proof_test(
     name = "operations_machine_intrinsic_budget_axioms_test",
     modules = ["Operations.MachineIntrinsicBudget"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?",
+        "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.Capture.after?_eq_capture?",
+    ],
     deps = [":operations_machine_intrinsic_budget"],
 )
 
