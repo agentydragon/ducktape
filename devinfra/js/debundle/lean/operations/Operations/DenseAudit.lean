@@ -1,6 +1,7 @@
 module
 
 public import Operations.DenseDecision
+public import Operations.JointPlacement
 public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
@@ -99,12 +100,21 @@ theorem Trace.run (rows : Trace s us t n cost) (w : World) (d : Display) (fuel :
 theorem Checked.holds {ps p q} (checked : Checked ps p q) :
     Strength.allOutcomes.Holds (HostPromise.Worlds ps) p q := by
   cases checked with
-  | mk work _ ready left right =>
+  | mk work _ saved left right =>
+    have runs := saved.extendRuns (by
+      intro w _ d fuel
+      rw [left.run, right.run])
     intro w _ d fuel
-    rw [run_after_link fuel (work.pair.before.forWorld w d), run_after_link fuel (work.pair.after.forWorld w d)]
-    change runUnits fuel (unitsOf work.pair.before.linked) (linkState w d work.pair.before.ready) =
-      runUnits fuel (unitsOf work.pair.after.linked) (linkState w d work.pair.after.ready)
-    rw [work.rows.before.all_eq, work.rows.after.all_eq, ← ready, left.run, right.run]
+    refine work.pair.run_of_active saved.prefixLift.schedule.ready saved.prefixLift.schedule.root
+      saved.boundary.empty w d runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
+    · intro units s
+      cases units with
+      | nil => rfl
+      | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
+    · intro n
+      have ran := runs w trivial d (n+1)
+      rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
+      exact ran
 
 end EsmSplit.Approaches.Operations.DenseDecision
 
