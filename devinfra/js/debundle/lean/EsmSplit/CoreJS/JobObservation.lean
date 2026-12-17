@@ -18,6 +18,25 @@ namespace LinkedBehavior.JobObservation
 variable {W : World}
 variable {point : Checkpoint} {r : Res W Unit} {obs : Observation W}
 
+/-- A suspended frame may keep an object, such as the callee of a call
+whose argument awaits. Follow further edges from that object with `Retained.edge`. -/
+theorem Retained.ofAwaitFrame {s : State W} {kind capability handler arg obj frames promise rejected node}
+    (queued : Job.reaction kind capability (some (.obj handler)) arg ∈ s.jobs)
+    (found : s.objAt handler = some obj)
+    (saved : obj.code = some (.awaitContinuation frames promise rejected))
+    (member : node ∈ frames.flatMap Frame.nodes) : Retained s node := by
+  have root : Retained s (.obj handler) := .root queued (by simp [Job.nodes, Val.nodes])
+  exact root.edge (.obj found (by simp [Obj.nodes, saved, Code.nodes, member]))
+
+/-- To exclude a node from the retained heap it suffices to exclude it from
+a closed set containing every queued job's roots. -/
+theorem Retained.envelope {s : State W} {node} {A : HeapNode → Prop} (kept : Retained s node)
+    (roots : ∀ j ∈ s.jobs, ∀ n ∈ j.nodes, A n)
+    (closed : ∀ a b, A a → Edge s a b → A b) : A node := by
+  induction kept with
+  | root queued member => exact roots _ queued _ member
+  | edge _ edge ih => exact closed _ _ ih edge
+
 theorem snapshot_pendingCell {s : State W} {kind capability handler arg obj frames promise rejected frame cell binding}
     (queued : Job.reaction kind capability (some (.obj handler)) arg ∈ s.jobs)
     (found : s.objAt handler = some obj)
@@ -25,11 +44,8 @@ theorem snapshot_pendingCell {s : State W} {kind capability handler arg obj fram
     (paused : frame ∈ frames) (capture : HeapNode.cell cell ∈ Frame.nodes frame)
     (live : s.cellAt cell = some binding) (v : Val) :
     (snapshot s v).retained (.cell cell) = some (.inr binding) := by
-  have root : Retained s (.obj handler) :=
-    .root queued (by simp [Job.nodes, Val.nodes])
-  have kept : Retained s (.cell cell) := root.edge (.obj found (by
-    have member : HeapNode.cell cell ∈ frames.flatMap Frame.nodes := List.mem_flatMap.mpr ⟨frame, paused, capture⟩
-    simp [Obj.nodes, saved, Code.nodes, member]))
+  have kept : Retained s (.cell cell) :=
+    .ofAwaitFrame queued found saved (List.mem_flatMap.mpr ⟨frame, paused, capture⟩)
   change retainedView s _ = _
   rw [retainedView, ite_eq_left kept]
   simp [content, live]

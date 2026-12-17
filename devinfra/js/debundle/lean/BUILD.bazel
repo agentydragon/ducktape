@@ -3209,6 +3209,8 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_fuel",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_violated",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
+        "CoreJS.LinkedBehavior.JobObservation.Retained.ofAwaitFrame",
+        "CoreJS.LinkedBehavior.JobObservation.Retained.envelope",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_pendingCell",
         "CoreJS.LinkedBehavior.JobObservation.stop_empty",
         "CoreJS.LinkedBehavior.JobObservation.engine_empty",
