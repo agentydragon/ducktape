@@ -165,11 +165,7 @@ theorem call_residual {name : String} {fs : List Writer} {v : Val} (route : host
   obtain ⟨frames, last, final, order, history, rest⟩ := deliveries left right live asked n
   obtain ⟨_, _, held, _⟩ := left
   refine ⟨frames, last, final, order, history, Eq.trans ?_ rest⟩
-  unfold hostFallback at route
-  rw [ExternalCall.machine route]
-  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-  erw [M.bind_apply, held.resend]
+  exact ExternalCall.machine_one route held.resend (n + 16 + fs.length)
 
 end CoreJS.InterleavedCallbacks
 

@@ -211,12 +211,8 @@ theorem dispatchStmt {s t u : State w} {env : Env} {host arg : Name}
         >>= fun _ => pure .normal) u := by
   have dispatched : Machine.call (n + 29) (.host handle) .undef [.obj fn] t =
       Machine.converse (deliveryFuel n + 1) hostCode [] (.host handle (.prim .undef) [.handle slot] false)
-        u := by
-    rw [ExternalCall.machine route]
-    simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-    erw [M.bind_apply, hand]
-    rfl
+        u :=
+    ExternalCall.machine_one route hand (deliveryFuel n + 1)
   erw [registrationStmt env host arg (n + 26)]
   simp only [M.bind_apply, lookup, read, dispatched]
 

@@ -78,11 +78,22 @@ theorem machine (route : eligible s name this args) (n : Nat) :
   apply dispatch route (Machine.call n) (Machine.converse n)
   rfl
 
+/-- A single argument with an undefined receiver enters the conversation
+in the successor of its conversion. In particular, a newly handed object
+is already available to the first request, even if the host throws. -/
+theorem machine_one {arg : Val} {input : WVal} {t : State w}
+    (route : eligible s name .undef [arg]) (sent : toW arg s = .ok input t) (n : Nat) :
+    Machine.call (n + 1) (.host name) .undef [arg] s =
+      Machine.converse n hostCode [] (.host name (.prim .undef) [input] false) t := by
+  rw [machine route]
+  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+  erw [M.bind_apply, sent]
+
 theorem machine_num {x : Float} (route : eligible s name .undef [.num x]) (n : Nat) :
     Machine.call (n + 1) (.host name) .undef [.num x] s =
-      Machine.converse n hostCode [] (.host name (.prim .undef) [.prim (.num x)] false) s := by
-  rw [machine route]
-  rfl
+      Machine.converse n hostCode [] (.host name (.prim .undef) [.prim (.num x)] false) s :=
+  machine_one route rfl n
 
 theorem worldArgs_object (name : String) (a : Addr) : worldArgs name .undef [.obj a] = none := by
   unfold worldArgs

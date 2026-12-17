@@ -155,8 +155,8 @@ theorem dispatch (a : AtRequest program d n s op argument result) (primitive : a
     a.cut.production = Machine.converse (n+4) hostCode []
       (.host op (.prim .undef) [.prim arg] false) s := by
   change Machine.call (n+5) a.cut.callee .undef [a.cut.argument] a.cut.atCall = _
-  rw [a.operands.1, a.operands.2, a.state, ExternalCall.machine a.route (n+4), primitive]
-  cases arg <;> rfl
+  rw [a.operands.1, a.operands.2, a.state]
+  exact ExternalCall.machine_one a.route (by rw [primitive]; cases arg <;> rfl) (n+4)
 
 /-- One primitive host throw bypasses both the initializer's assignment
 and the rest of the program. Derive the final state from dispatch. -/

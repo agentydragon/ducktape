@@ -58,10 +58,7 @@ private theorem dispatch {name : String} (known : name = "save" ∨ name = "regi
     Machine.call (n + 1) (.host name) .undef [.obj a] s =
       Machine.converse n hostCode [] (.host name (.prim .undef) [.handle k] false) t := by
   suffices route : ExternalCall.eligible s name .undef [.obj a] by
-    rw [ExternalCall.machine route]
-    simp only [show (toW .undef : M (host propagate) WVal) = pure (.prim .undef) from rfl,
-      List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-    erw [M.bind_apply, hand]
+    exact ExternalCall.machine_one route hand n
   have prefixNe : name.startsWith "get TypedArray.prototype." = false := by
     rcases known with rfl | rfl <;> exact String.startsWith_string_eq_false_iff.mpr (by decide)
   simp only [ExternalCall.eligible, hostAnswers, prefixNe, ExternalCall.worldArgs_object]
@@ -201,8 +198,8 @@ theorem registration {env : Env} {value : Option Bool} {result : Addr} {id : Nat
   obtain ⟨j, u, sent, outer⟩ := handoff (s := start) atWrapper
   have inner := Holds.after_handoff (s := start) held sent
   have frame : u.world.state = some k ∧ u.cellAt cell = some ⟨value.map Val.bool, true⟩ := by
-    simp only [toW] at sent
-    split at sent <;> cases sent <;> exact ⟨remembered, binding⟩
+    rw [(of_sent sent).frame]
+    exact ⟨remembered, binding⟩
   have called : invokeMachine (n + 7) k u = (observation value).delivered u := by
     change ((fromW (.handle k) >>= fun fn => Machine.call (n + 7) fn .undef [] >>= fun x =>
       toW x >>= fun out => pure (Told.value out)) u) = _

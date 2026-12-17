@@ -10,21 +10,6 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS
 
-/-- The deterministic `toW` result, with its retained-slot invariant carried
-alongside the executable slot and state for fixture use. -/
-def handoffWitness {w : World} {s : State w} {a : Addr} {o : Obj}
-    (atObj : s.objAt a = some o) :
-    Σ k : Nat, Σ handed : State w,
-      PLift (toW (.obj a) s = .ok (.handle k) handed ∧ CallbackHandle.Holds handed k a o) := by
-  simp only [toW]
-  split
-  · rename_i k found
-    exact ⟨k, s, ⟨rfl, found, atObj⟩⟩
-  · rename_i fresh
-    refine ⟨s.world.handed.size, _, ⟨rfl, ?_⟩⟩
-    refine ⟨?_, atObj⟩
-    simp [Array.findIdx?_push, fresh, Option.or]
-
 namespace CallbackDelivery
 
 /-- The captured lexical name need not be either public spelling. -/
@@ -60,7 +45,8 @@ def BindingSpec.handoff {w : World} (k : BindingSpec) (s : State w) :
   | some obj =>
     let .isTrue captured := (inferInstance : Decidable (k.captures obj = true))
       | throw "different captured binding"
-    let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
+    let ⟨slot, handed, ⟨sent, info⟩⟩ := CallbackHandle.send s k.callback
+    have held := info.holds found
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
     return ⟨obj, handed, ⟨captured, same ▸ sent, same ▸ held⟩⟩
 

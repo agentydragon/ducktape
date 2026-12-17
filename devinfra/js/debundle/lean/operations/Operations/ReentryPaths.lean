@@ -1,8 +1,9 @@
 module
 
-public import Operations.CallbackBinding
 public import Operations.MachineDirectCall
 public import Operations.TreePrefix
+public import EsmSplit.CoreJS.CallbackHandle
+public import EsmSplit.CoreJS.EntryExports
 
 @[expose] public section
 
@@ -106,7 +107,7 @@ def handoff (c : Shared p q (h.world path) d n k "register") :
   match found : c.site.atCall.objAt k.callback with
   | none => throw "missing callback allocation"
   | some obj =>
-    let ⟨slot, handed, ⟨sent, _⟩⟩ := handoffWitness found
+    let ⟨slot, handed, ⟨sent, _⟩⟩ := CallbackHandle.send c.site.atCall k.callback
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "wrong handed slot"
     let ⟨initial⟩ ← boundary k obj handed .null []
     return ⟨obj, route, found, handed, same ▸ sent, initial⟩

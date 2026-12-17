@@ -54,10 +54,7 @@ theorem runs (checked : Checked [] source candidate false) (saved : checked.plac
       let tail := MachineSites.checkpoint (n + 15) (Machine.runUnits (n + 15) site.rest (site.after p.val next))
       (∀ t, tail = .ok () t → both (.ok () t)) ∧
       (∀ e t, tail = .throw e t → both (.throw e t)) := by
-  obtain ⟨_, _, actual, held⟩ := CallbackHandle.handoff allocated
-  rw [sent] at actual
-  cases actual
-  refine ⟨held, ?_⟩
+  refine ⟨(CallbackHandle.of_sent sent).holds allocated, ?_⟩
   obtain ⟨pair, _, _, _, _, _⟩ := checked.orderedLinks
   have same := (checked.placement.machine.get saved).down.run
     (pair.before.forWorld host []) (pair.after.forWorld host []) (n+15) (by omega)

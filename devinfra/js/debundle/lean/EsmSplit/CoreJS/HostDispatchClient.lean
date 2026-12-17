@@ -113,12 +113,9 @@ theorem OrderedLinks.registerReader {source candidate : Program} {display : Disp
       ∀ m, callSaved (m + 8) t = .ok (.bool false) t ∧ callSaved (m + 8) next = .ok (.bool true) next := by
   have route : hostFallback s "register" a := hostFallback_register s a
   obtain ⟨k, handed, sent, _, before, after⟩ := proof.hostDispatch hit callee args route
-  obtain ⟨_, _, other, held⟩ := CallbackHandle.handoff atObj
-  rw [sent] at other
-  cases other
-  have cells : handed.cells = s.cells := by
-    simp only [toW] at sent
-    split at sent <;> cases sent <;> rfl
+  have info := CallbackHandle.of_sent sent
+  have held := info.holds atObj
+  have cells : handed.cells = s.cells := by rw [info.frame]
   let t := withHostState handed (some k)
   have ready : t.cellAt cell = some ⟨some (.bool false), true⟩ := by
     change handed.cellAt cell = _
@@ -166,9 +163,7 @@ theorem OrderedLinks.visibleCallback {source candidate : Program} {display : Dis
             | .error e => .throw e final
           runProgram w display (n + 3) source = outcome ∧ runProgram w display (n + 3) candidate = outcome := by
   obtain ⟨slot, handed, sent, _, before, after⟩ := links.hostDispatch hit callee args route
-  obtain ⟨_, _, same, held⟩ := CallbackHandle.handoff allocated
-  rw [sent] at same
-  cases same
+  have held := (CallbackHandle.of_sent sent).holds allocated
   refine ⟨links.openCall hit, slot, handed, sent, held, ?_⟩
   intro initial answer final steps
   obtain ⟨events, seen⟩ := steps.visible

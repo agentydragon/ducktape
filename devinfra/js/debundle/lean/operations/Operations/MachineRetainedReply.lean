@@ -1,7 +1,7 @@
 module
 
-public import Operations.CallbackBinding
 public import Operations.MachineDirectCall
+public import EsmSplit.CoreJS.CallbackHandle
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.VisibleCallback
 
@@ -42,7 +42,8 @@ def retained {p q : Program} {d : Display} {c : MachineSites.Cut w n .lexical}
     (callee : c.callee = .host name) (arg : c.argument = .obj a)
     (route : hostFallback c.atCall name a) (allocated : c.atCall.objAt a = some o) :
     Retained p q d c name a o := by
-  let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness allocated
+  let ⟨slot, handed, ⟨sent, info⟩⟩ := CallbackHandle.send c.atCall a
+  have held := info.holds allocated
   have call := dispatch callee arg route sent
   have same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
   refine ⟨slot, handed, sent, held, ?_, ?_⟩

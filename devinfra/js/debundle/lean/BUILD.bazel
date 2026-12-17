@@ -4392,6 +4392,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ExternalCall.dispatch",
         "CoreJS.ExternalCall.machine",
+        "CoreJS.ExternalCall.machine_one",
         "CoreJS.ExternalCall.machine_num",
         "ExternalCallTest.decide_call",
         "ExternalCallTest.save_call",
@@ -4414,6 +4415,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/HostDispatch.lean"],
     module_system = True,
     deps = [
+        ":corejs_callback_handle",
         ":corejs_eval",
         ":corejs_external_call",
         ":corejs_open_call",
@@ -5999,6 +6001,12 @@ lean_proof_test(
     name = "corejs_callback_handle_axioms_test",
     modules = ["EsmSplit.CoreJS.CallbackHandle"],
     required_theorems = [
+        "CoreJS.CallbackHandle.send",
+        "CoreJS.CallbackHandle.of_sent",
+        "CoreJS.CallbackHandle.Sent.kept",
+        "CoreJS.CallbackHandle.Sent.keptLookup",
+        "CoreJS.CallbackHandle.Sent.holds",
+        "CoreJS.CallbackHandle.Sent.resolve",
         "CoreJS.CallbackHandle.handoff",
         "CoreJS.CallbackHandle.Holds.lookup",
         "CoreJS.CallbackHandle.resolve_iff",
@@ -6016,7 +6024,11 @@ executable_test(
     name = "corejs_callback_handle_test",
     src = "CallbackHandleTest.lean",
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [
+        ":corejs_callback_handle",
+        ":corejs_external_call",
+        ":corejs_machine",
+    ],
 )
 
 executable_test(

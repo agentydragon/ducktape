@@ -13,21 +13,76 @@ For a closure this includes its code and captured environment. -/
 def Holds (s : State W) (k : Nat) (a : Addr) (o : Obj) : Prop :=
   s.world.handed.findIdx? (· == a) = some k ∧ s.objAt a = some o
 
+/-- Object conversion can append a slot. It preserves every earlier
+canonical slot and all state outside the handle table. The address need
+not refer to an allocated object for conversion itself to succeed. -/
+structure Sent (s : State W) (a : Addr) (k : Nat) (t : State W) : Prop where
+  canonical : t.world.handed.findIdx? (· == a) = some k
+  table : t.world.handed = if s.world.handed.findIdx? (· == a) = none then
+    s.world.handed.push a else s.world.handed
+  frame : t = { s with world := { s.world with handed := t.world.handed } }
+
+/-- Compute the actual slot and successor once. Both executable checks
+and dispatch proofs use this witness, including on tables with duplicates. -/
+def send (s : State W) (a : Addr) :
+    Σ k : Nat, Σ t : State W, PLift (toW (.obj a) s = .ok (.handle k) t ∧ Sent s a k t) := by
+  simp only [toW]
+  split
+  · rename_i k found
+    exact ⟨k, s, ⟨rfl, found, by simp [found], rfl⟩⟩
+  · rename_i fresh
+    refine ⟨s.world.handed.size, _, ⟨rfl, ?_, ?_, rfl⟩⟩
+    · simp [Array.findIdx?_push, fresh, Option.or]
+    · simp [fresh]
+
+/-- Recover the invariant from an already executed conversion, without
+assuming that the supplied slot was the last one in the table. -/
+theorem of_sent (sent : toW (.obj a) s = .ok (.handle k) t) : Sent s a k t := by
+  obtain ⟨_, _, ⟨actual, info⟩⟩ := send s a
+  rw [sent] at actual
+  cases actual
+  exact info
+
+/-- Appending an address preserves the first slot of every old address. -/
+theorem Sent.kept (info : Sent s a k t) (old : s.world.handed.findIdx? (· == b) = some j) :
+    t.world.handed.findIdx? (· == b) = some j := by
+  rw [info.table]
+  split
+  · simp [Array.findIdx?_push, old, Option.or]
+  · exact old
+
+/-- A host can also use a later alias in an existing table. Even a
+noncanonical slot must still resolve after the next handoff. -/
+theorem Sent.keptLookup (info : Sent s a k t) (old : s.world.handed[j]? = some b) :
+    t.world.handed[j]? = some b := by
+  rw [info.table]
+  split
+  · have bound := (Array.getElem?_eq_some_iff.mp old).1
+    simp [Array.getElem?_push, Nat.ne_of_lt bound, bound, old]
+  · exact old
+
+theorem Sent.holds (info : Sent s a k t) (atObj : s.objAt a = some o) : Holds t k a o := by
+  refine ⟨info.canonical, ?_⟩
+  rw [info.frame]
+  exact atObj
+
 /-- Every allocated object can be handed over, including one previously
 handed to this host. No uniqueness assumption on the initial table is needed. -/
 theorem handoff (atObj : s.objAt a = some o) :
     ∃ k t, toW (.obj a) s = .ok (.handle k) t ∧ Holds t k a o := by
-  simp only [toW]
-  split
-  · rename_i k found
-    exact ⟨k, s, rfl, found, atObj⟩
-  · rename_i fresh
-    refine ⟨_, _, rfl, ?_, atObj⟩
-    simp [Array.findIdx?_push, fresh, Option.or]
+  obtain ⟨k, t, ⟨sent, info⟩⟩ := send s a
+  exact ⟨k, t, sent, info.holds atObj⟩
 
-theorem Holds.lookup (held : Holds s k a o) : s.world.handed[k]? = some a := by
-  obtain ⟨lt, eq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp held.1
+private theorem lookup (found : s.world.handed.findIdx? (· == a) = some k) :
+    s.world.handed[k]? = some a := by
+  obtain ⟨lt, eq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
   rw [Array.getElem?_eq_getElem lt, eq_of_beq eq]
+
+theorem Holds.lookup (held : Holds s k a o) : s.world.handed[k]? = some a :=
+  CallbackHandle.lookup held.1
+
+theorem Sent.resolve (info : Sent s a k t) : fromW (.handle k) t = .ok (.obj a) t := by
+  simp [fromW, lookup info.canonical]
 
 /-- A successful host lookup resolves exactly a handed slot. Allocating a
 heap object alone cannot make its address available to the host. -/
@@ -47,10 +102,12 @@ theorem Holds.resend (held : Holds s k a o) :
 slot, change its object, or change the handle returned on a repeat handoff. -/
 theorem Holds.after_handoff (held : Holds s k a o) {out : WVal}
     (step : toW (.obj b) s = .ok out t) : Holds t k a o := by
-  simp only [toW] at step
-  split at step <;> cases step
-  · exact held
-  · exact ⟨by simp [Array.findIdx?_push, held.1, Option.or], held.2⟩
+  obtain ⟨_, _, ⟨actual, info⟩⟩ := send s b
+  rw [step] at actual
+  cases actual
+  refine ⟨info.kept held.1, ?_⟩
+  rw [info.frame]
+  exact held.2
 
 theorem Holds.after_talk (held : Holds s k a o) {msg : Told} {req : Request}
     (step : talk msg s = .ok req t) : Holds t k a o := by
