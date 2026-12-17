@@ -5116,6 +5116,7 @@ lean_library(
     deps = [
         ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:corejs_class_origin",
+        "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -5131,6 +5132,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceAllocation.origin?",
         "EsmSplit.Approaches.Operations.SourceAllocation.allocate?",
         "EsmSplit.Approaches.Operations.SourceAllocation.Live.call",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Live.transfer",
         "EsmSplit.Approaches.Operations.SourceAllocation.Live.unique",
         "EsmSplit.Approaches.Operations.SourceAllocation.allocated",
     ],
@@ -5220,6 +5222,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Position.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.created",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.machineRead",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.carried?",
@@ -5509,6 +5512,34 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDirectCall.dispatch",
     ],
     deps = [":operations_machine_direct_call"],
+)
+
+lean_library(
+    name = "operations_machine_retained_reply",
+    testonly = True,
+    srcs = ["Operations/MachineRetainedReply.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callback_binding",
+        ":operations_machine_direct_call",
+        "//devinfra/js/debundle/lean:corejs_visible_callback",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_retained_reply_axioms_test",
+    modules = ["Operations.MachineRetainedReply"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineDirectCall.retained"],
+    deps = [":operations_machine_retained_reply"],
+)
+
+assert_no_deps(
+    name = "machine_retained_reply_no_host_dispatch_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_graph_exchange_retained_reply_test",
+        "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
+    ],
 )
 
 lean_library(
@@ -5982,19 +6013,16 @@ executable_test(
     src = "Operations/GraphExchangeRetainedReplyTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_exchange_retained_reply",
         ":operations_graph_realization",
         ":operations_graph_trace",
+        ":operations_machine_retained_reply",
         ":operations_normal_export",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
         "//devinfra/js/debundle/lean/native_js:input",

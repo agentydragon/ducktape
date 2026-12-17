@@ -92,14 +92,39 @@ structure Startup (h : Hoist origin program) (k : Nat) where
   method : getProp (callFn (k + 4)) (.obj allocation.addr) (.str "toString") read.inside =
     .ok (.obj functionToString) read.inside
   live : Live read.inside allocation.addr allocation.env origin.d.child
-  capture : callFn (k + 7) (.obj allocation.addr) .undef [] read.inside =
+  machineCapture : Machine.call (k + 7) (.obj allocation.addr) .undef [] read.inside =
     .ok (.num arg) read.inside
-  intrinsic : invoke c (k + 4) (.obj functionToString) (.obj allocation.addr) [] read.inside =
+  presented : LiveClosureSource.dispatch c.view (k + 4) (.obj functionToString) (.obj allocation.addr) [] read.inside =
     .ok (.str origin.text) read.inside
 
   stored : ∃ after, initVar read.env result (.str origin.text) read.inside = .ok () after
 
 variable {h : Hoist origin program} {k : Nat}
+
+/-- Read the very same closure for its value and its verified source.
+The first call preserves the entire state consumed by the second. -/
+def Startup.readBoth (r : Startup h k) : M World.probe (Val × Val) := do
+  let value ← Machine.call (k + 7) (.obj r.allocation.addr) .undef []
+  let text ← LiveClosureSource.dispatch c.view (k + 4) (.obj functionToString)
+    (.obj r.allocation.addr) []
+  return (value, text)
+
+theorem Startup.machineRead (r : Startup h k) :
+    r.readBoth r.read.inside = .ok (.num r.arg, .str origin.text) r.read.inside := by
+  simp only [Startup.readBoth, M.bind_apply, r.machineCapture, r.presented]
+  rfl
+
+theorem Startup.capture (r : Startup h k) :
+    callFn (k + 7) (.obj r.allocation.addr) .undef [] r.read.inside =
+      .ok (.num r.arg) r.read.inside :=
+  (r.live.transfer k (k + 3)).symm.trans r.machineCapture
+
+theorem Startup.intrinsic (r : Startup h k) :
+    invoke c (k + 4) (.obj functionToString) (.obj r.allocation.addr) [] r.read.inside =
+      .ok (.str origin.text) r.read.inside := by
+  unfold invoke
+  rw [RecursiveSource.intrinsic]
+  exact r.presented
 
 theorem Startup.created (r : Startup h k) :
     inRegion r.make.id (step (invoke c) (k + 6) r.make.env r.make.stmt) r.make.before =
@@ -243,7 +268,12 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
       return ⟨make, factory, name, arg, creation, resolved, a, ran, saved, initialized, read,
-        result, source, receiver, method, live, capture, intrinsic, after, stored⟩
+        result, source, receiver, method, live, (live.transfer k (k + 3)).trans capture,
+        by
+          unfold invoke at intrinsic
+          rw [RecursiveSource.intrinsic] at intrinsic
+          exact intrinsic,
+        after, stored⟩
     | _ => none
   | _ => none
 
