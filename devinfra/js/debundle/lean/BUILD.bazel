@@ -3513,20 +3513,40 @@ lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
     module_system = True,
+    deps = [":corejs_own_data_read"],
+)
+
+assert_no_deps(
+    name = "corejs_guarded_property_write_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_guarded_property_write"],
+)
+
+lean_library(
+    name = "corejs_guarded_property_write_eval",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/GuardedPropertyWriteEval.lean"],
+    module_system = True,
     deps = [
         ":corejs_eval",
-        ":corejs_own_data_read",
+        ":corejs_guarded_property_write",
     ],
 )
 
 lean_proof_test(
     name = "guarded_property_write_axioms_test",
-    modules = ["EsmSplit.CoreJS.GuardedPropertyWrite"],
+    modules = [
+        "EsmSplit.CoreJS.GuardedPropertyWrite",
+        "EsmSplit.CoreJS.GuardedPropertyWriteEval",
+    ],
     required_theorems = [
         "CoreJS.setProp_after_absent",
         "CoreJS.eval_guardedPropertyWrite",
     ],
-    deps = [":corejs_guarded_property_write"],
+    deps = [
+        ":corejs_guarded_property_write",
+        ":corejs_guarded_property_write_eval",
+    ],
 )
 
 lean_library(
