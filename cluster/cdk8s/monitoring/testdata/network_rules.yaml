@@ -38,7 +38,7 @@ tests:
       - expr: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing"}
         eval_time: 18m
         exp_samples:
-          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="severe",node="ovh-ns-severe",severity="warning"}
+          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="severe",node="ovh-ns103656",severity="warning"}
             value: 1
           - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="warning",node="ovh-ns103656",severity="warning"}
             value: 1
