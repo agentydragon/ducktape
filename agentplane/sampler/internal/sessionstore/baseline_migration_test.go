@@ -36,9 +36,12 @@ func TestProviderCommandIndexSupportsRecovery(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), `SET LOCAL enable_seqscan=off`); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := tx.QueryContext(t.Context(), `EXPLAIN SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
-		WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-		AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression`, session.ConversationID, owner.Generation+1)
+	rows, err := tx.QueryContext(t.Context(), `EXPLAIN SELECT 1 FROM sampler_session s
+		JOIN sampler_model_step step ON step.conversation_id=s.conversation_id AND step.command_id=s.active_command
+		JOIN sampler_provider_attempt a ON a.step_id=step.step_id
+		JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.conversation_id=$1 AND i.generation<$2
+		AND a.failure_class='draining' AND NOT a.has_retry_suppression`, session.ConversationID, owner.Generation+1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +57,7 @@ func TestProviderCommandIndexSupportsRecovery(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(plan.String(), "sampler_intent_provider_command_idx") {
+	if !strings.Contains(plan.String(), "sampler_model_step_command_idx") {
 		t.Fatalf("recovery query cannot use provider command index: %s", plan.String())
 	}
 }

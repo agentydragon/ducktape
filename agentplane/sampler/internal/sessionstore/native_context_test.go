@@ -688,3 +688,48 @@ func TestCompactionRejectsStaleBoundary(t *testing.T) {
 		t.Fatalf("accepted a valid prefix belonging to the previous adoption: %v", err)
 	}
 }
+
+func TestOlderCompactionWriterClearsOnlySupersededProvenance(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.AppendInput(ctx, owner, "before roll"); err != nil {
+		t.Fatal(err)
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	first := snapshotFixtureRead(t, store, owner)
+	// Exercise the pre-0055 publication statement, including the case where
+	// another successful attempt produces the same replacement bytes.
+	for _, status := range []string{"rejected", ""} {
+		id, _, err := store.BeginCompaction(ctx, owner, IntentPayload{Kind: PendingIntentCompaction}, first.Context(), nil, providerAttemptTestPolicy())
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := store.DB().BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err := fenceOwner(ctx, tx, owner); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result_json='{}',
+			provider_result_status=NULLIF($2,''),provider_has_result_status=($2<>'') WHERE id=$1`, id, status); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET active_context_id=$2,
+			pending_intent_kind=NULL,pending_intent_id=NULL WHERE id=$1`, owner.ConversationID, first.activeContextID); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		current := snapshotFixtureRead(t, store, owner)
+		if status == "rejected" && current.currentAdoptionID != first.currentAdoptionID ||
+			status == "" && current.currentAdoptionID != "" {
+			t.Fatalf("incorrect current adoption after old writer settlement %q", status)
+		}
+	}
+	if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_compaction_adoption") != 1 {
+		t.Fatal("legacy writer changed recorded history")
+	}
+}
