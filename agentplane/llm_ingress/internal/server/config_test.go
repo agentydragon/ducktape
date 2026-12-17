@@ -1,11 +1,16 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"google.golang.org/protobuf/proto"
 )
 
 const testLiteLLMKey = "test-provider-secret"
@@ -102,6 +107,8 @@ func TestAttributionConfig(t *testing.T) {
 		{name: "header without x- prefix", yaml: "attribution:\n  json_headers:\n    - name: verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
 		{name: "duplicate JSON key", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n        - key: a\n          source: pod_name\n", fails: true},
 		{name: "header duplicated across case", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n    - name: X-Verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
+		{name: "claim enum", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n"},
+		{name: "claim and source", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n      source: session_id\n", fails: true},
 		{name: "baggage key not a token", yaml: "attribution:\n  baggage:\n    - key: not a token\n      source: identity\n", fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -133,6 +140,44 @@ func TestAttributionConfig(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the source forms once the field is reserved.
+func TestFieldClaimReadsEitherFormButNotBoth(t *testing.T) {
+	for claim, source := range map[llmingressconfig.VerifiedClaim]verifiedClaim{
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE:       "namespace",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT: "service_account",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME:        "pod_name",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         "pod_uid",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        "identity",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    "identity_uid",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      "session_id",
+	} {
+		for _, field := range []*llmingressconfig.Field{
+			{Key: proto.String("k"), Source: proto.String(string(source))},
+			{Key: proto.String("k"), Claim: claim.Enum()},
+		} {
+			if err := protovalidate.Validate(field); err != nil {
+				t.Fatal(err)
+			}
+			if got := fieldClaim(field); got != source {
+				t.Errorf("%v read as %q, want %q", field, got, source)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		field *llmingressconfig.Field
+		rule  string
+	}{
+		{&llmingressconfig.Field{Key: proto.String("k"), Source: proto.String("identity"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY.Enum()}, "message.oneof"},
+		{&llmingressconfig.Field{Key: proto.String("k")}, "message.oneof"},
+		{&llmingressconfig.Field{Key: proto.String("k"), Claim: llmingressconfig.VerifiedClaim(99).Enum()}, "enum.defined_only"},
+		{&llmingressconfig.Field{Key: proto.String("k"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_UNSPECIFIED.Enum()}, "enum.not_in"},
+	} {
+		if got := settingstest.RuleIDs(t, protovalidate.Validate(tc.field)); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("%v violated rules %v, want [%s]", tc.field, got, tc.rule)
+		}
 	}
 }
 

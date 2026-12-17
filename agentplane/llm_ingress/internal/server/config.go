@@ -34,6 +34,26 @@ const (
 	verifiedSessionID verifiedClaim = "session_id"
 )
 
+// settingsClaims maps the settings enum to the claim it names.
+var settingsClaims = map[llmingressconfig.VerifiedClaim]verifiedClaim{
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE:       verifiedNamespace,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT: verifiedServiceAccount,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME:        verifiedPodName,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         verifiedPodUID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        verifiedIdentity,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    verifiedIdentityUID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      verifiedSessionID,
+}
+
+// fieldClaim is the claim field reads: claim, else the deprecated source string.
+// CLEANUP(added 2026-12-17): read claim alone once source is reserved.
+func fieldClaim(field *llmingressconfig.Field) verifiedClaim {
+	if claim, ok := settingsClaims[field.GetClaim()]; ok {
+		return claim
+	}
+	return verifiedClaim(field.GetSource())
+}
+
 func claimField(key string, source verifiedClaim) *llmingressconfig.Field {
 	return &llmingressconfig.Field{Key: proto.String(key), Source: proto.String(string(source))}
 }

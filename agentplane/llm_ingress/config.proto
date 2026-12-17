@@ -142,17 +142,39 @@ message JsonHeader {
   repeated Field fields = 2 [(buf.validate.field).repeated.min_items = 1];
 }
 
+// A verified caller field. A ServiceAccount caller has no identity claims and an Identity caller no namespace or
+// service_account claim; only a delegated central-sampler call has a session_id.
+enum VerifiedClaim {
+  VERIFIED_CLAIM_UNSPECIFIED = 0;
+  VERIFIED_CLAIM_NAMESPACE = 1;
+  VERIFIED_CLAIM_SERVICE_ACCOUNT = 2;
+  VERIFIED_CLAIM_POD_NAME = 3;
+  VERIFIED_CLAIM_POD_UID = 4;
+  VERIFIED_CLAIM_IDENTITY = 5;
+  VERIFIED_CLAIM_IDENTITY_UID = 6;
+  VERIFIED_CLAIM_SESSION_ID = 7;
+}
+
 message Field {
+  option (buf.validate.message).oneof = {
+    fields: ["claim", "source"]
+    required: true
+  };
+
   // Literal JSON member or W3C baggage key.
   string key = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Verified caller field supplying the value. A ServiceAccount caller has no identity claims and an Identity caller
-  // no namespace or service_account claim; only a delegated central-sampler call has a session_id. A field whose
-  // claim the caller lacks is omitted.
+  // Verified caller field supplying the value. A field whose claim the caller lacks is omitted.
+  VerifiedClaim claim = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use claim.
+  // CLEANUP(added 2026-12-17): reserve once the producers write claim (step 2 of the enum roll).
   string source = 2 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "namespace",
