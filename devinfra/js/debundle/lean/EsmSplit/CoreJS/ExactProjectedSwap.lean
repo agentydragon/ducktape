@@ -1306,9 +1306,16 @@ theorem AliasLocal.runs {ready pre a b} (cert : AliasLocal ready pre a b) :
       local_units_commute apart (alias.frames w n) (localPivotOk_sound owns n)
         (fun _ equal => equal ▸ away) nofun
 
-private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
-  (aliasLocal? ready pre a b).map fun ⟨cert⟩ => ⟨cert.runs⟩
+/-- The linked prefix is the same whichever side contains the alias. -/
+inductive AliasLocalPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
+  | forward (cert : AliasLocal ready pre a b)
+  | backward (cert : AliasLocal ready pre b a)
+
+theorem AliasLocalPair.runs {ready pre a b} (pair : AliasLocalPair ready pre a b) :
+    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
+  cases pair with
+  | forward cert => exact cert.runs
+  | backward cert => exact fun w d n => (cert.runs w d n).symm
 
 /-- Audit both orientations at every fuel bound, including early exhaustion. -/
 theorem AliasPair.runs {ready a b} (cert : AliasPair ready a b) (pre : List LinkedUnit) :
@@ -1402,7 +1409,8 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     (append : AppendExchange.Certificate ready pre a b → α)
     (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs)
-    (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre)) : Option α :=
+    (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre))
+    (partner : AliasLocalPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
@@ -1418,9 +1426,9 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
     ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>
-    use (checkAliasSwap ready pre a b <|>
-    ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-    checkKeyedWrite ready pre a b <|>
+    ((aliasLocal? ready pre a b).map fun ⟨cert⟩ => partner (.forward cert)) <|>
+    ((aliasLocal? ready pre b a).map fun ⟨cert⟩ => partner (.backward cert)) <|>
+    use (checkKeyedWrite ready pre a b <|>
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
       check {} ready (pre ++ [a, b]) (pre ++ [b, a])))
@@ -1515,6 +1523,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (single : ∀ {pre a b}, VarCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (constant : ∀ {pre a b}, ConstantCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
+    (partner : ∀ {pre a b}, AliasLocalPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
@@ -1528,7 +1537,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
         (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩)
-        (fun cert => ⟨aliases pre cert⟩))
+        (fun cert => ⟨aliases pre cert⟩) (fun pair => ⟨partner pair⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
@@ -1538,7 +1547,8 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
     (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
-    (fun pre {_ _} cert w _ => cert.runs pre w) (fun cert w _ => certReplay cert w) (extra ready) before after plan
+    (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
+    (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
