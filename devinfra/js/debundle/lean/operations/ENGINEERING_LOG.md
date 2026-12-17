@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: ownership depends on readers and initialization order
+
+The same layout on [two Marked releases](https://app.buildbuddy.io/invocation/6c93c1ed-2637-4d1e-979c-fe221758d06d)
+recovers all 125 units on 18.4.0 but misses 76 selectors on 16.4.2.
+The older release inlines helpers such as `pushValues`. A4 keeps the
+public anchors mandatory and infers private helpers from the owners of
+their readers. Check the ownership of each unit on the control release;
+count unresolved selectors separately on the older release.
+
+After [recovering Zod's traversal functions](https://github.com/agentydragon/ducktape/pull/26074),
+the classic parse selectors find twelve more units. Their calls need
+an error constructor from the catchall. Later schema initializers in
+that same catchall need the factories. [A single catchall fails placement](https://app.buildbuddy.io/invocation/9b87ea97-8931-4fd4-926d-fd30d7849737).
+Changing import order cannot reproduce A, B, A with a single execution
+of A. L4 splits the remaining code at named owners and checks that every
+original ordinal occurs in exactly the expected file.
+
 ## 2026-12-17: independent writes and callback frames
 
 [Composing primitive reads](https://github.com/agentydragon/ducktape/pull/26070)

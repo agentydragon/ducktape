@@ -164,6 +164,8 @@ superseded path. Keep IDs stable across rescheduling.
 flowchart LR
   A1[A1 Workload baseline] --> F3[F3 Replace scalar pair dispatch]
   A1 --> A3[A3 Extend real ownership]
+  A1 --> A4[A4 Infer private helpers]
+  A4 --> V
   A2[A2 CLI controls and holdouts] --> F3
   F1[F1 Framed declaration theorem] --> F3
   F2[F2 Recursive expression transfer] --> F3
@@ -175,6 +177,9 @@ flowchart LR
   L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
   L2[L2 Location order theorem] --> L3
   F3 --> L3
+  A3 --> L4[L4 Split catchall intervals]
+  L1 --> L4
+  L4 --> V
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
   R7[R7 Frame isolated calls] --> R2
   R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
@@ -215,6 +220,13 @@ real bundles or by specialized machinery they retire.
       The [full split and consumer](https://app.buildbuddy.io/invocation/77eef428-d101-4ca9-960d-f00ef890eb52)
       passed. Five functions and two namespace units moved out of the
       catchall, raising specific ownership from 418 to 425 of 1,070.
+      [Traversal helpers](https://github.com/agentydragon/ducktape/pull/26074)
+      raised it to 433 across 17 recovered upstream implementations.
+- [ ] **A4** Replace selectors for private functions that disappear in
+      other releases with ownership inferred from their readers. Resolve
+      all mandatory anchors first. Never claim shared, exported or mutated
+      functions. Check aliases, conflicting owners and long chains. Use
+      Marked 18.4.0 as the control and 16.4.2 to measure selector misses.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -260,6 +272,11 @@ other callers of each law.
       bounded graph search and actual entry traversal. Compare costs on A1
       and reversed independent writes. Check cycles from different roots
       and interleaved owners, including an impossible effect order.
+- [ ] **L4** Replace the single catchall file when named code must execute
+      between two stretches of unassigned code. Try contiguous intervals
+      on request. Preserve each named owner and check exact startup order.
+      Derive the required intervals independently at readback. Reject
+      missing, duplicate or colliding parts. Verify the full Zod split.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
@@ -276,13 +293,11 @@ other callers of each law.
       and [call tests](https://github.com/agentydragon/ducktape/pull/26069)
       now use the installed programs. Preserve universal reply coverage
       when retiring the remaining host exchange proof.
-- [ ] **R3** Replace dense, then general fallback evidence with shared
-      prepared rows, export boundary, exact strength and startup route.
-      With the dense route off, [check redirected imports](Operations/DenseRedirectTest.lean)
-      directly: the general route can hide a lost placement. With the
-      general route off, preserve [host crossing](literal_host_crossing_test.mjs)
-      preview emission and the first strict refusal. Remove `BehaviorEvidence.legacy`
-      and its transports when the final producer goes.
+- [x] **R3** [Retain linked row evidence](https://github.com/agentydragon/ducktape/pull/26076)
+      through dense and general placement. Both preserve export bindings,
+      fuel and strength. Removed `BehaviorEvidence.legacy`. Check both
+      redirected operands and preserve the first strict refusal on a
+      previewable host crossing.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit
@@ -295,7 +310,11 @@ other callers of each law.
 - [ ] **R6** Replace [recursive graph readback](Operations/GraphRetainedReplyReadbackRecursive.lean)
       with export-read transfer for every accepted ordered link, including
       changed scopes. Preserve the quantifiers over dispatch, fuel and
-      outcomes. Requiring optional machine evidence would narrow coverage.
+      outcomes. At one tick a leading await can throw where moving an
+      inert declaration ahead exhausts fuel. Use the strict startup
+      witness to exclude that case. For larger budgets, handle changed
+      scopes at the outer call, including arguments and the residual
+      budget. Requiring optional machine evidence would narrow coverage.
 - [ ] **R7** Derive the isolated-call law for [private chains](../EsmSplit/CoreJS/PrivateChain.lean)
       and [host exchange](Operations/HostExchange.lean). Supply entry and
       resume to [the machine step induction](../EsmSplit/CoreJS/MachineUnwindFrame.lean).
@@ -309,8 +328,9 @@ other callers of each law.
 
 - [ ] **H1** Connect [Interaction.Layer](../EsmSplit/CoreJS/Interaction.lean)
       to the actual continuation, job phase and production execution.
-      Start by deriving the [callback queue](Operations/CallbackQueue.lean)
-      ending from the verified steps instead of running it twice.
+      [Check admitted replies once](https://github.com/agentydragon/ducktape/pull/26072)
+      and derive the queue ending from those steps. Still establish the
+      initial queued roots and preserve them through each descendant.
       Preserve effects before throws and across suspension. Require
       progress for each admitted reply.
 - [ ] **H2** Prove the [interaction law](#the-first-theorem) for a reader
