@@ -7,9 +7,11 @@
 # 2026-04-12 (invocation 5a95cd6f showed Role=claude-code, Tags=session:...).
 """
 
+import json
 import os
 import subprocess
 import sys
+import textwrap
 import uuid
 from pathlib import Path
 
@@ -27,6 +29,7 @@ from devinfra.buildbuddy.bbr.bbr import (
     check_base_branch_freshness,
     check_remote_fetch_url,
     main,
+    recovered_exit_code,
 )
 
 BB = "/usr/bin/bb"
@@ -229,6 +232,7 @@ class TestMain:
     def _setup(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
         repo = _make_repo(tmp_path)
         monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bb", lambda: BB)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bbapi", lambda: None)
         monkeypatch.delenv("BBR_BAZELRC", raising=False)
         monkeypatch.chdir(Path(repo.workdir))
         monkeypatch.setattr(sys, "argv", ["bbr", *argv])
@@ -449,3 +453,83 @@ def test_dry_run_does_not_look_up_incidents(
 
 if __name__ == "__main__":
     pytest_bazel.main()
+
+
+def _status(invocation_status: str, bazel_exit_code: str) -> dict[str, object]:
+    """`bbapi invocation status --json`, trimmed from a real response (2026-12-17)."""
+    return {
+        "invocation": [
+            {
+                "id": {"invocationId": USER_INVOCATION_ID},
+                "success": bazel_exit_code == "SUCCESS",
+                "command": "build",
+                "bazelExitCode": bazel_exit_code,
+                "invocationStatus": invocation_status,
+            }
+        ]
+    }
+
+
+class TestRecoveredExitCode:
+    """bb exited nonzero; bbr asks BuildBuddy (through a fake bbapi executable) what happened."""
+
+    def _fake_bbapi(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, statuses: list[dict[str, object]]) -> Path:
+        for i, status in enumerate(statuses):
+            (tmp_path / f"status-{i}.json").write_text(json.dumps(status))
+        calls = tmp_path / "calls"
+        script = tmp_path / "bbapi"
+        script.write_text(
+            textwrap.dedent(f"""\
+                #!/bin/sh
+                echo "$*" >> {calls}
+                if [ "$2" = status ]; then
+                  n=$(grep -c ' status ' {calls})
+                  cat {tmp_path}/status-$((n - 1)).json
+                fi
+                """)
+        )
+        script.chmod(0o755)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bbapi", lambda: str(script))
+        return calls
+
+    def test_bazel_success_overrides_bb_observer_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._fake_bbapi(tmp_path, monkeypatch, [_status("COMPLETE_INVOCATION_STATUS", "SUCCESS")])
+        assert recovered_exit_code(USER_INVOCATION_ID, 1) == 0
+        assert "successful" in capsys.readouterr().err
+
+    @pytest.mark.parametrize(
+        "status",
+        [
+            _status("COMPLETE_INVOCATION_STATUS", "TESTS_FAILED"),
+            _status("DISCONNECTED_INVOCATION_STATUS", ""),
+            {},  # BuildBuddy has no record: Bazel never started
+        ],
+    )
+    def test_anything_but_bazel_success_keeps_bb_code(
+        self, status: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = self._fake_bbapi(tmp_path, monkeypatch, [status])
+        assert recovered_exit_code(USER_INVOCATION_ID, 3) == 3
+        assert "watch" not in calls.read_text()
+
+    def test_running_invocation_is_followed_to_its_end(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        calls = self._fake_bbapi(
+            tmp_path,
+            monkeypatch,
+            [_status("PARTIAL_INVOCATION_STATUS", ""), _status("COMPLETE_INVOCATION_STATUS", "SUCCESS")],
+        )
+        assert recovered_exit_code(USER_INVOCATION_ID, 1) == 0
+        assert calls.read_text().splitlines() == [
+            f"invocation status {USER_INVOCATION_ID} --json",
+            f"invocation watch {USER_INVOCATION_ID}",
+            f"invocation status {USER_INVOCATION_ID} --json",
+        ]
+
+    def test_failing_bbapi_keeps_bb_code(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        script = tmp_path / "bbapi"
+        script.write_text("#!/bin/sh\necho 'rpc error: code = Unavailable' >&2\nexit 1\n")
+        script.chmod(0o755)
+        monkeypatch.setattr("devinfra.buildbuddy.bbr.bbr._find_bbapi", lambda: str(script))
+        assert recovered_exit_code(USER_INVOCATION_ID, 1) == 1

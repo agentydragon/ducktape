@@ -42,8 +42,11 @@ pre-configured GitHub auth instead of `--repo.url`-embedded HTTPS + token.
 `bbr` and the GitHub `bb-remote` action pass `--disable_retry=true` before the Bazel
 verb or `--script`. The CLI otherwise retries the **entire remote command** after
 some transient observer errors, even when the first runner accepted and ran it.
-If observing the run fails, treat its outcome as unknown and inspect the outer
-runner and child Bazel invocation IDs before manually resubmitting. This option
+If observing the run fails, `bbr` asks BuildBuddy for the Bazel invocation it
+minted: it follows a still-running invocation with `bbapi invocation watch` and
+exits 0 when Bazel succeeded, keeping `bb`'s code otherwise. Elsewhere, treat
+the outcome as unknown and inspect the outer runner and child Bazel invocation
+IDs before manually resubmitting. This option
 does not change Bazel's RBE action retries or remote cache. See the
 [observed replay](../debug/ci_remote_cancellation/vm_shutdown_retry.md).
 The explicit `=true` was required by CLI 5.0.466: its remote-flag removal

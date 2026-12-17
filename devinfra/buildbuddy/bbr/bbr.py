@@ -5,12 +5,15 @@ flags from $BBR_BAZELRC.
 See devinfra/buildbuddy/docs/remote.md for how bb remote works under the hood.
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import uuid
+from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -223,6 +226,71 @@ def build_command(user_args: list[str]) -> tuple[list[str], str | None]:
     return cmd, invocation_id
 
 
+class InvocationStatus(StrEnum):
+    """BuildBuddy's `invocationStatus` for a Bazel invocation."""
+
+    COMPLETE = "COMPLETE_INVOCATION_STATUS"
+    PARTIAL = "PARTIAL_INVOCATION_STATUS"
+    DISCONNECTED = "DISCONNECTED_INVOCATION_STATUS"
+
+
+@dataclass(frozen=True)
+class Invocation:
+    status: InvocationStatus
+    succeeded: bool
+
+
+def _find_bbapi() -> str | None:
+    return shutil.which("bbapi")
+
+
+def _lookup_invocation(bbapi: str, invocation_id: str) -> Invocation | None:
+    """BuildBuddy's record of the invocation; None if it has none (Bazel never started)."""
+    output = subprocess.run(
+        [bbapi, "invocation", "status", invocation_id, "--json"], check=True, capture_output=True, text=True
+    ).stdout
+    records = json.loads(output).get("invocation", [])
+    if not records:
+        return None
+    record = records[0]
+    return Invocation(
+        status=InvocationStatus(record["invocationStatus"]), succeeded=record.get("bazelExitCode") == "SUCCESS"
+    )
+
+
+def recovered_exit_code(invocation_id: str, bb_code: int) -> int:
+    """Exit code for a run whose `bb remote` exited nonzero, from BuildBuddy's record of it.
+
+    `bb` also exits nonzero when only its own observation fails: the log stream drops or a
+    post-run output download misses (devinfra/buildbuddy/debug/bb_remote_peers_exhausted.md).
+    bbr minted the Bazel invocation ID, so it follows a still-running invocation to its end
+    and reports success when Bazel succeeded. Anything else keeps bb's code.
+    """
+    bbapi = _find_bbapi()
+    if bbapi is None:
+        _report(f"bb exited {bb_code}; bbapi is not on PATH, so the run's outcome was not checked")
+        return bb_code
+    try:
+        invocation = _lookup_invocation(bbapi, invocation_id)
+        if invocation is not None and invocation.status is InvocationStatus.PARTIAL:
+            _report(f"bb exited {bb_code} while invocation {invocation_id} is still running; following it")
+            subprocess.run([bbapi, "invocation", "watch", invocation_id], check=False)
+            invocation = _lookup_invocation(bbapi, invocation_id)
+    except subprocess.CalledProcessError as e:
+        _report(f"bb exited {bb_code}; bbapi failed ({e.returncode}: {e.stderr.strip()}), so the outcome is unknown")
+        return bb_code
+    if invocation is None:
+        _report(f"bb exited {bb_code}; BuildBuddy has no record of invocation {invocation_id}")
+        return bb_code
+    if invocation.status is InvocationStatus.COMPLETE and invocation.succeeded:
+        _report(
+            f"bb exited {bb_code}, but BuildBuddy records invocation {invocation_id} as successful: "
+            "only bb's observation failed, so outputs it would download may be missing locally"
+        )
+        return 0
+    return bb_code
+
+
 def _bb_environment() -> dict[str, str] | None:
     """Pass a mounted key to bb only for this run, never to dry-run output or repo configuration.
 
@@ -258,7 +326,9 @@ Usage: bbr [--help] [--dry-run] [--invocation-id-file=PATH] [remote flags...] <b
 Runner defaults come from bb's native .bbrc files; pass remote flags before
 the Bazel verb to override them. Bazel defaults come from the
 runner's .bazelrc. $BBR_BAZELRC supplies session metadata before user arguments.
-Transient CLI/observer errors fail the run rather than replaying the remote command.
+Transient CLI/observer errors never replay the remote command. When bb exits
+nonzero, bbr checks BuildBuddy: it follows a still-running invocation to its end
+and exits 0 if Bazel succeeded (needs bbapi on PATH).
 
 Flags:
   --dry-run                  Print the forwarded command without expanding .bbrc
@@ -326,9 +396,12 @@ def main() -> None:
     # Do not pass an env override unless a key file was explicitly configured.
     env = _bb_environment()
     result = subprocess.run(cmd, check=False) if env is None else subprocess.run(cmd, check=False, env=env)
+    code = result.returncode
     if invocation_id is not None:
+        if code != 0:
+            code = recovered_exit_code(invocation_id, code)
         _report(f'invocation {invocation_id}  (bbapi {{target,"target log",artifact,invocation}} {invocation_id})')
-    sys.exit(result.returncode)
+    sys.exit(code)
 
 
 if __name__ == "__main__":
