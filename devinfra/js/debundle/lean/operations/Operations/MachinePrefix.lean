@@ -77,7 +77,7 @@ abbrev ExchangeBudget (s : State World.probe) (us : List LinkedUnit) (n : Nat) :
 private def prependExchange {s mid : State World.probe} {n id : Nat} {env : Env}
     {stmt : Stmt} {us : List LinkedUnit}
     (first : SharedPrefix.Step s n id env stmt mid) (rest : ExchangeBudget mid us n) :
-    ExchangeBudget s ((id, stmt, env) :: us) :=
+    ExchangeBudget s ((id, stmt, env) :: us) n :=
   ⟨rest.1, by
     intro w d k h
     rw [runCons (id, stmt, env) us (first w d k h)]
