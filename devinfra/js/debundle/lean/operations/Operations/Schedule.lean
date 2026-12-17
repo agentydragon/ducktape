@@ -74,6 +74,31 @@ structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   exports : SameExports a b
   evidence : BehaviorEvidence ps a b strength
 
+/-- The record recognizer supplies the actual saved cut and the comparison
+of its original rows. These are erased; only the selection is observable. -/
+inductive CheckedRecord (ps : List HostPromise) (a b : Program) : Prop where
+  | found {effective : List HostPromise} {work : MachineFamily.Prepared a b}
+      (saved : JointPlacement.Saved (HostPromise.Worlds effective) work)
+      (rows : RecordRotation.Comparison effective work.pair.before.ready work.left work.right)
+      (admit : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w)
+
+inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
+  | ordinary (result : ExchangeResult ps a b)
+  | record (hit : CheckedRecord ps a b)
+
+def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
+  | .ordinary checked => checked
+  | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
+      by cases hit with | found saved rows admit => exact .placed ⟨saved, .record rows⟩ admit⟩
+
+def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
+    (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : ExchangeChoice qs a b :=
+  match choice with
+  | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
+  | .record hit => .record (by
+      cases hit with
+      | found saved rows accepted => exact .found saved rows (fun w hw => accepted w (admit w hw)))
+
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
   | behavioral (strength : Strength) (evidence : BehaviorEvidence promises source candidate strength)
@@ -96,13 +121,13 @@ def MoveProof.strength : MoveProof ps a b → Strength
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where
   | ordered (saved : OrderedPlacement source candidate)
-  | exchanged (allowed : allowInitializerSwap = true) (result : ExchangeResult promises source candidate)
+  | exchanged (allowed : allowInitializerSwap = true) (choice : ExchangeChoice promises source candidate)
       (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
       (plan : ExchangePlan promises source candidate)
 
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered saved => .ordered saved
-  | .exchanged _ result _ plan => .behavioral result.strength result.evidence plan
+  | .exchanged _ choice _ plan => .behavioral choice.result.strength choice.result.evidence plan
 
 theorem Checked.ordered_strength (saved : OrderedPlacement a b) :
     (Checked.ordered saved : Checked ps a b allow).proof.strength = .allOutcomes := by
@@ -115,7 +140,7 @@ def Checked.allOutcomesFailure : Checked ps a b allow → Option (Thunk AllOutco
 theorem Checked.exports (checked : Checked ps a b allow) : SameExports a b := by
   cases checked with
   | ordered saved => exact saved.links.sameExports
-  | exchanged _ result _ _ => exact result.exports
+  | exchanged _ choice _ _ => exact choice.result.exports
 
 def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
   match checked with
@@ -168,19 +193,19 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return ⟨exported, empty⟩
   if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
     let machine := saved.checked.unconditional
-    return .exchanged swap ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩
+    return .exchanged swap (.ordinary ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩)
       none (.machine machine)
   if let some placed := JointDecision.capture? promises work savedBoundary then
     let checked := placed.saved.checked
-    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work plan.get)
   if let some placed := JointDecision.lexical? work savedBoundary then
     let checked := placed.saved.checked.unconditional
-    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
   if let some placed := JointDecision.regexp? promises work plan savedBoundary then
     let checked := placed.saved.checked
-    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work plan.get)
   -- This direct descriptor used to pass via the projected script. Use its
   -- checked comparison for placement, but retain the bounded startup route.
@@ -188,23 +213,22 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if plan.get == some [0] then
       let evidence : JointDecision.Placement (HostPromise.Worlds promises) work :=
         ⟨saved, .capture read.comparison⟩
-      return .exchanged swap ⟨.allOutcomes, saved.boundary.exported, .placed evidence (fun _ hw => hw)⟩ none
+      return .exchanged swap (.ordinary ⟨.allOutcomes, saved.boundary.exported, .placed evidence (fun _ hw => hw)⟩) none
         (.script work plan.get)
   if let some placed := JointDecision.append? work plan savedBoundary then
     let checked := placed.saved.checked.unconditional
-    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
   -- These rotations previously needed the projected script; a zero-fuel
   -- machine checkpoint must not become available just because a read was certified.
   if plan.get == some [1,2,3] || plan.get == some [3,2,1] then
     if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
-      let placed : JointDecision.Placement (HostPromise.Worlds promises) work := ⟨saved, .record comparison⟩
-      return .exchanged swap ⟨.allOutcomes, saved.boundary.exported, .placed placed (fun _ hw => hw)⟩ none
+      return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
         (.script work plan.get)
   let replay ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  return .exchanged swap ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩ none
+  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩) none
     (planFor promises work plan (some ⟨linked⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these
@@ -383,7 +407,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
     if let some (machine, ⟨evidence⟩) := checkDenseWork? promises work.get plan then
-      return .exchanged allowed ⟨.allOutcomes, machine.sameExports, evidence⟩ none (.machine machine)
+      return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports, evidence⟩) none (.machine machine)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>
@@ -412,7 +436,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return .script work.get plan.get
-      return .exchanged allowed ⟨strength, exports, .legacy holds⟩ allOutcomesFailure route
+      return .exchanged allowed (.ordinary ⟨strength, exports, .legacy holds⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
@@ -435,8 +459,7 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
   match checked with
   | .ordered saved => return .ordered saved
   | .exchanged allowed result failure plan =>
-    return .exchanged allowed ⟨result.strength, result.exports,
-      result.evidence.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩ failure
+    return .exchanged allowed (result.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)) failure
         (plan.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1))
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}

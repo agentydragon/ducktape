@@ -72,6 +72,8 @@ public def main : IO Unit := do
       | throw (IO.userError "missing reached-record exchange")
     if (RecordRotation.check? [] work boundary).isSome then throw (IO.userError "accepted without Math binding")
     let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    let .exchanged _ (.record _) _ _ := published
+      | throw (IO.userError "record exchange used the general replay")
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
     let a := rows.before.units
     let b := rows.after.units
