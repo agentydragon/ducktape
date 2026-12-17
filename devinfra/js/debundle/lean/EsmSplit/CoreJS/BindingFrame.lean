@@ -227,39 +227,58 @@ abbrev NativeErrorsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr →
   ∀ {α : Type} {P : α → Prop} (kind : NativeErrorKind) (message : Error.NativeMessage),
     ReachFrame G r R cells A P (Error.raiseNative kind message : M W α)
 
+/-- Only the resolved cell must be in the envelope; other bindings in
+the environment may include the protected argument. -/
+theorem reachFrame_resolvedReadVar {r R cells A} (away : Away r R A)
+    (errors : NativeErrorsFramed W G r R cells A) {env : Env} {x : Name} {a : Addr}
+    (found : env.vars.lookup x = some a) (allowed : A (.cell a)) :
+    ReachFrame G r R cells A (SafeVal A) (readVar env x : M W Val) := by
+  unfold readVar
+  rw [found]
+  let next : Option Binding → M W Val
+    | some { value := some v, .. } => pure v
+    | some { value := none, .. } => Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+    | none =>
+      match W.errorRealm with
+      | none => throwErr .reference s!"cannot access '{x}' before initialization"
+      | some _ => unknown "model: missing binding cell"
+  apply (reachFrame_cellAt away a allowed).bind_stateRead (next := next)
+  intro b hb
+  cases b with
+  | none =>
+    simp only [next]
+    split
+    · exact reachFrame_errorValue _ (fun _ hn => by cases hn)
+    · exact reachFrame_unknown r R cells A _ _
+  | some b =>
+    rcases b with ⟨value, mutable⟩
+    cases value with
+    | none => exact errors .reference _
+    | some v =>
+      exact
+        reachFrame_pure r R cells A v (fun n hn => hb _ rfl n (by simpa [Binding.nodes] using hn))
+
 theorem reachFrame_readVar {r R cells A} (away : Away r R A)
     (errors : NativeErrorsFramed W G r R cells A) (env : Env) (x : Name)
     (safe : Env.Safe A env) :
     ReachFrame G r R cells A (SafeVal A) (readVar env x : M W Val) := by
-  have reference why : ReachFrame G r R cells A (SafeVal A) (throwErr .reference why : M W Val) :=
-    reachFrame_errorValue (.error .reference why) (fun _ hn => by cases hn)
-  unfold readVar
   cases found : env.vars.lookup x with
-  | none => exact reference _
-  | some a =>
-    simp only []
-    let next : Option Binding → M W Val
-      | some { value := some v, .. } => pure v
-      | some { value := none, .. } => Error.raiseNative .reference s!"cannot access '{x}' before initialization"
-      | none =>
-        match W.errorRealm with
-        | none => throwErr .reference s!"cannot access '{x}' before initialization"
-        | some _ => unknown "model: missing binding cell"
-    apply (reachFrame_cellAt away a (safe.lookup found)).bind_stateRead (next := next)
-    intro b hb
-    cases b with
-    | none =>
-      simp only [next]
-      split
-      · exact reference _
-      · exact reachFrame_unknown r R cells A _ _
-    | some b =>
-      rcases b with ⟨value, mutable⟩
-      cases value with
-      | none => exact errors .reference _
-      | some v =>
-        exact
-          reachFrame_pure r R cells A v (fun n hn => hb _ rfl n (by simpa [Binding.nodes] using hn))
+  | none => rw [readVar, found]; exact reachFrame_errorValue (.error .reference _) (fun _ hn => by cases hn)
+  | some a => exact reachFrame_resolvedReadVar away errors found (safe.lookup found)
+
+/-- A failed resolved read never enters either continuation, including when
+constructing the native ReferenceError stops. -/
+theorem readVar_failed_bind {env : Env} {x : Name} {a : Addr} {s : State W}
+    (found : env.vars.lookup x = some a) (dead : (s.cellAt a).bind Binding.value = none)
+    (f g : Val → M W α) : (readVar env x >>= f) s = (readVar env x >>= g) s := by
+  simp only [readVar, found, M.bind_apply, getState]
+  cases cell : s.cellAt a with
+  | none => cases W.errorRealm <;> rfl
+  | some b =>
+    rcases b with ⟨v, writable⟩
+    simp [cell] at dead
+    subst v
+    exact congrFun ((Error.raiseNative_bind .reference _ f).trans (Error.raiseNative_bind .reference _ g).symm) s
 
 theorem reachFrame_writeVar {r R cells A} (away : Away r R A) (env : Env) (x : Name) (v : Val)
     (safe : Env.Safe A env) (hv : SafeVal A v) :

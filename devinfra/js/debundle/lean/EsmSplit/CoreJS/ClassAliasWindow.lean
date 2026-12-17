@@ -98,45 +98,25 @@ private theorem ordinary {r src} (nz : r ≠ 0) (u : PreparedUnit)
     frame.accessible _ input runs⟩
 
 private theorem failedCallee {r src} (env : Env) (fn x : Name) (tail : List Expr) {s : State W} {a : Addr}
-    (addr : env.vars.lookup fn = some a) (outside : a.region ≠ r) (dead : (s.cellAt a).bind Binding.value = none)
+    (addr : env.vars.lookup fn = some a) (allowed : ArgumentEnvelope r src (.cell a)) (dead : (s.cellAt a).bind Binding.value = none)
     (hs : Access [] (ArgumentEnvelope r src) s) (nz : r ≠ 0) (runs : Runs (· ≠ src.region) r s.region) (n : Nat) :
     let step := execStmt n env (.expr (.call (.var fn) (.var x :: tail)))
     FramesAt r (· = src) step s ∧ (step s).Accessible [] (ArgumentEnvelope r src) (FlowSafe (ArgumentEnvelope r src)) := by
-  let msg := s!"cannot access '{fn}' before initialization"
-  let stop : M W Flow :=
-    match s.cellAt a with
-    | none =>
-      match W.errorRealm with
-      | none => throwErr .reference msg
-      | some _ => unknown "model: missing binding cell"
-    | some _ => Error.raiseNative .reference msg
+  let stop : M W Flow := readVar env fn >>= fun _ => pure .normal
   have frame : ReachFrame (· ≠ src.region) r (· = src) [] (ArgumentEnvelope r src)
-      (FlowSafe (ArgumentEnvelope r src)) stop := by
-    unfold stop
-    cases s.cellAt a with
-    | none =>
-      cases W.errorRealm
-      · exact reachFrame_errorValue (.error .reference msg) (fun _ h => by cases h)
-      · exact reachFrame_unknown _ _ _ _ _ _
-    | some =>
-      exact nativeErrorsFramed (fun a h => (ArgumentEnvelope.fresh r src a h).1)
-        (ArgumentEnvelope.intrinsic src nz) .reference msg
+      (FlowSafe (ArgumentEnvelope r src)) stop :=
+    (reachFrame_resolvedReadVar ArgumentEnvelope.away
+      (nativeErrorsFramed (fun a h => (ArgumentEnvelope.fresh r src a h).1) (ArgumentEnvelope.intrinsic src nz))
+      addr allowed).bind fun _ _ => reachFrame_pure _ _ _ _ _ (FlowSafe.normal _)
   have run (t : State W) (same : t.cellAt a = s.cellAt a) (k : Nat) :
       execStmt (k + 3) env (.expr (.call (.var fn) (.var x :: tail))) t = stop t := by
-    simp only [execStmt, evalExpr, directExprCall, readVar, addr, M.bind_apply, getState, same, stop]
-    cases cell : s.cellAt a with
-    | none => cases W.errorRealm <;> rfl
-    | some b =>
-      obtain ⟨val, writable⟩ := b
-      simp [cell] at dead
-      subst val
-      cases hp : Error.prototype? W.errorRealm (some .reference) <;> cases row : t.heap[t.region]? <;>
-        simp only [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal, msg]
+    simp only [execStmt, evalExpr, directExprCall, bind_assoc]
+    exact readVar_failed_bind addr (same ▸ dead) _ _
   match n with
   | 0 | 1 | 2 => exact ⟨⟨fun _ _ => rfl, trivial⟩, trivial⟩
   | k + 3 =>
     refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩
-    · rw [run s rfl, run _ (by rw [State.cellAt_put, ite_eq_right outside])]
+    · rw [run s rfl, run _ (by rw [State.cellAt_put, ite_eq_right (show a.region ≠ r from ArgumentEnvelope.away.region _ allowed)])]
       exact frame.replace s H C hs runs
     · rw [run s rfl]
       exact frame.preserves s hs runs
@@ -155,7 +135,7 @@ private theorem direct {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (fn x : Nam
   obtain ⟨bx, v, cell, value, safe⟩ := ht.2
   have outside : a.region ≠ r := (ArgumentEnvelope.away (r := r) (source := src)).region _ fa
   cases live : (t.cellAt a).bind Binding.value with
-  | none => exact failedCallee env fn x tail fnCell outside live ht.1 nz runs n
+  | none => exact failedCallee env fn x tail fnCell fa live ht.1 nz runs n
   | some f =>
     obtain ⟨b, hb, hv⟩ := Option.bind_eq_some_iff.mp live
     exact readArgumentCall_frame env fn x tail (ArgumentRead.of_cell fnCell outside hb hv) (ArgumentRead.of_cell receiver foreign cell value)
