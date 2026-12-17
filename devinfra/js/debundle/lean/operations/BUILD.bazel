@@ -5532,7 +5532,8 @@ lean_library(
     srcs = ["Operations/ReentryPaths.lean"],
     module_system = True,
     deps = [
-        ":operations_retained_alias",
+        ":operations_graph_exchange_retained_reply",
+        ":operations_machine_direct_call",
         ":operations_tree_prefix",
     ],
 )
@@ -5542,10 +5543,12 @@ lean_proof_test(
     modules = ["Operations.ReentryPaths"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ReentryPaths.Covered.installed",
+        "EsmSplit.Approaches.Operations.ReentryPaths.Shared.runs",
         "EsmSplit.Approaches.Operations.ReentryPaths.Step.retained",
         "EsmSplit.Approaches.Operations.ReentryPaths.Handoff.dispatch",
         "EsmSplit.Approaches.Operations.ReentryPaths.Handoff.handles",
         "EsmSplit.Approaches.Operations.ReentryPaths.terminal",
+        "EsmSplit.Approaches.Operations.ReentryPaths.terminalResult",
         "EsmSplit.Approaches.Operations.ReentryPaths.decideHost",
         "EsmSplit.Approaches.Operations.ReentryPaths.confirm",
         "EsmSplit.Approaches.Operations.ReentryPaths.Confirmation.observe",

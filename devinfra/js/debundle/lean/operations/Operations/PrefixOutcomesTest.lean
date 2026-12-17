@@ -466,6 +466,15 @@ def exercise (drift : Bool) : IO Unit := do
 
 end Deep
 
+private def registrationInputs {p : Program} {w : World} {d : Display}
+    (link : CheckedLink p w d) : IO (Nat × Addr) := do
+  let count := (OrderedMachine.active link).findIdx fun u => match u.stmt with
+    | .decl .const "result" _ => true
+    | _ => false
+  let ⟨site, _⟩ ← IO.ofExcept (MachineDirectCall.locate link 96 count)
+  let .obj callback := site.argument | throw (IO.userError "missing callback")
+  return (count, callback)
+
 namespace CallbackPaths
 
 open ReentryPaths
@@ -512,9 +521,7 @@ def exercise (substitute : Bool) : IO Unit := do
   stage text approved fun state _ files => do
     let d := state.startupDisplay
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-    let cut ← IO.ofExcept (ExchangeCut.check pair 2)
-    let reached ← reachRegistration state.installed (w := approved) (display := d)
-    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    let (count, callback) ← registrationInputs (pair.before.forWorld approved d)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>
@@ -525,11 +532,11 @@ def exercise (substitute : Bool) : IO Unit := do
         let some current := cells.lookup "current" | throw (IO.userError "no public alias")
         let some result := cells.lookup "result" | throw (IO.userError "no registration result")
         let some mirror := cells.lookup "mirror" | throw (IO.userError "no mirror")
-        let k : Contract := ⟨reached.address, 0, live⟩
-        let inspect := fun h => ReentryPaths.check cut h d 95 count k
+        let k : Contract := ⟨callback, 0, live⟩
+        let inspect := fun h => ReentryPaths.check pair h d 96 count k
         let ⟨covered⟩ ← IO.ofExcept (inspect ok)
         if substitute then
-          let .ok () t := runProgram approved d 100 state.installed | throw (IO.userError "startup failed")
+          let .ok () t := Machine.runProgram approved d 111 state.installed | throw (IO.userError "startup failed")
           unless current != live && t.cellAt live == t.cellAt current do
             throw (IO.userError "expected distinct same-valued cells")
           unless aliases k cells matches .error "substituted live alias" do
@@ -541,17 +548,17 @@ def exercise (substitute : Bool) : IO Unit := do
         for arg in [false, true] do
           for p in [state.installed, state.layout.installed] do
             let w := ok.world (pathFor arg true none)
-            let .throw (.str "closed") t := runProgram w d 100 p | throw (IO.userError "host did not throw")
+            let .throw (.str "closed") t := Machine.runProgram w d 111 p | throw (IO.userError "host did not throw")
             unless t.cellAt current == some ⟨some (.bool arg), true⟩ &&
                 t.cellAt result == some ⟨none, false⟩ && t.cellAt mirror == some ⟨none, true⟩ do
               throw (IO.userError "host throw lost the write or ran the suffix")
             let openWorld := ok.world (pathFor arg false none)
-            unless runProgram openWorld d 100 p matches .unknown _ _ do
+            unless Machine.runProgram openWorld d 111 p matches .unknown _ _ do
               throw (IO.userError "pending confirmation supplied a completed run")
           let bad := host .drift
-          let ⟨key, _⟩ ← IO.ofExcept (halt cut bad d 95 count k arg)
+          let ⟨key, _⟩ ← IO.ofExcept (halt pair bad d 96 count k arg)
           for answer in answers do
-            let _ ← IO.ofExcept (ReentryPaths.resume cut bad d 95 count k arg key answer)
+            let _ ← IO.ofExcept (ReentryPaths.resume pair bad d 96 count k arg key answer)
         unless inspect (host .drift) matches .error "siblings diverged before their choice" do
           throw (IO.userError "accepted a future-dependent shared write")
         -- The same delivery and final host log cannot substitute for the
@@ -606,9 +613,7 @@ def exercise : IO Unit := do
   stage text approved (units := [1, 2, 3]) fun state _ files => do
     let d := state.startupDisplay
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
-    let reached ← reachRegistration state.installed (w := approved) (display := d)
-    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    let (count, callback) ← registrationInputs (pair.before.forWorld approved d)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>
@@ -618,20 +623,20 @@ def exercise : IO Unit := do
         let some live := cells.lookup "live" | throw (IO.userError "no live export")
         let some stamp := cells.lookup "stamp" | throw (IO.userError "no stamp")
         let some seen := cells.lookup "seen" | throw (IO.userError "no snapshot")
-        let k : ReentryPaths.Contract := ⟨reached.address, 0, live⟩
+        let k : ReentryPaths.Contract := ⟨callback, 0, live⟩
         let ⟨alias⟩ ← IO.ofExcept (ReentryPaths.aliases k cells)
-        let inspect := fun h => ReentryTree.check cut h d 96 count k plan
+        let inspect := fun h => ReentryTree.check pair h d 96 count k plan
         let ⟨covered⟩ ← IO.ofExcept (inspect ok)
         let _installed := covered.installed files.certified pair (List.mem_of_find?_eq_some found)
           resolved alias
         let bad := host true
         for route in plan.routes do
-          let _ ← IO.ofExcept (ReentryTree.runRoute cut bad d 96 count k route)
+          let _ ← IO.ofExcept (ReentryTree.runRoute pair bad d 96 count k route)
           let some last := route.args.getLast? | throw (IO.userError "no delivery")
           for h in [ok, bad] do
             for p in [state.installed, state.layout.installed] do
               let w := h.world route.path
-              let final ← match route.stop, runProgram w d 100 p with
+              let final ← match route.stop, Machine.runProgram w d 111 p with
                 | .closed, .throw (.str "closed") t => pure t
                 | .pending, .unknown (.world "pending") t => pure t
                 | .done, .ok () t => pure t
@@ -691,9 +696,7 @@ def exercise (wrong : Bool) : IO Unit := do
   stage text world (units := [1, 2, 3]) fun state _ files => do
     let d := state.startupDisplay
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
-    let reached ← reachRegistration state.installed (w := world) (display := d)
-    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    let (count, callback) ← registrationInputs (pair.before.forWorld world d)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>
@@ -701,10 +704,10 @@ def exercise (wrong : Bool) : IO Unit := do
       | .error why => throw (IO.userError why)
       | .ok cells =>
         let some live := cells.lookup "live" | throw (IO.userError "missing live")
-        let k : Contract := ⟨reached.address, 0, live⟩
+        let k : Contract := ⟨callback, 0, live⟩
         let ⟨alias⟩ ← IO.ofExcept (aliases k cells)
         let paths := (routes scripts).map Route.path
-        let inspect := fun h => ReentryConfirm.check cut h d 96 count k scripts
+        let inspect := fun h => ReentryConfirm.check pair h d 96 count k scripts
         if wrong then
           unless inspect approved paths matches .error "wrong captured live cell" do
             throw (IO.userError "accepted a callback writing the wrong cell")
@@ -716,7 +719,7 @@ def exercise (wrong : Bool) : IO Unit := do
         unless inspect (host .unknown) paths matches .error "dispatch stopped" do
           throw (IO.userError "accepted a missing confirmation answer")
         for route in routes scripts do
-          let _ ← IO.ofExcept (ReentryConfirm.runRoute cut (host .drift) d 96 count k route)
+          let _ ← IO.ofExcept (ReentryConfirm.runRoute pair (host .drift) d 96 count k route)
         unless inspect (host .drift) paths matches .error "different confirmation point" do
           throw (IO.userError "accepted a write depending on a future confirmation reply")
 
