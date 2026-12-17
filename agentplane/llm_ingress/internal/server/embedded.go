@@ -75,7 +75,7 @@ func (s *EmbeddedService) NewHTTPServer(
 }
 
 func (s *EmbeddedService) newHTTPServer(callers *auth.SVIDResolver, identities *identitycache.Cache) (*http.Server, *grpc.Server, func(), error) {
-	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.settings.GetLogLevels()))
+	handler, err := newIngressHandler(s.config, callers, identities, loggerFor(s.config.settings))
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -154,7 +154,7 @@ func (s *EmbeddedService) serve(
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- server.ServeTLS(listener, "", "") }()
-	loggerFor(s.config.settings.GetLogLevels()).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
+	loggerFor(s.config.settings).Info("serving authenticated model inference and configuration", "address", listener.Addr().String())
 	shutdown := func() error {
 		shutdownContext, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 		defer cancel()

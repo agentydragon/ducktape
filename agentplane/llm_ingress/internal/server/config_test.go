@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
@@ -51,6 +53,36 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 		s.GetModels()[0].GetTotalContextBudgetTokens() != 8192 || s.GetCodexModelCatalogFile() != "/yaml/codex_models.json" ||
 		s.GetLogLevels()["root"] != "INFO" {
 		t.Fatalf("unexpected file settings: %v", s)
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the log_levels forms once the field is reserved.
+func TestLogLevelReadsEitherFormButNotBoth(t *testing.T) {
+	withoutLevels := strings.Replace(validSettings, "log_levels: {root: INFO}\n", "", 1)
+	for form, want := range map[string]slog.Level{
+		"log_levels: {root: DEBUG}\n":                                  slog.LevelDebug,
+		"log_levels: {root: ERROR, agentplane.llm_ingress: WARNING}\n": slog.LevelWarn,
+		"log_level: LOG_LEVEL_WARNING\n":                               slog.LevelWarn,
+		"log_level: LOG_LEVEL_DEBUG\n":                                 slog.LevelDebug,
+		"":                                                             slog.LevelInfo,
+	} {
+		c, err := loadSettings(t, withoutLevels+form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := logLevel(c.settings); got != want {
+			t.Errorf("%q read as %v, want %v", form, got, want)
+		}
+	}
+	for form, rule := range map[string]string{
+		"log_levels: {root: INFO}\nlog_level: LOG_LEVEL_INFO\n": "message.oneof",
+		"log_level: 99\n":                    "enum.defined_only",
+		"log_level: LOG_LEVEL_UNSPECIFIED\n": "enum.not_in",
+	} {
+		err := protosettings.Load(configtest.WriteSettings(t, withoutLevels+form), &llmingressconfig.Settings{})
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
+			t.Errorf("%q violated rules %v, want [%s]", form, got, rule)
+		}
 	}
 }
 
