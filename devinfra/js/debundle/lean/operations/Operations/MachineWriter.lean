@@ -127,8 +127,8 @@ private theorem enter (region : s.cells[s.region]? = some row) (arg : Val)
       .ok (localEnv closed param s.region row.size) (push s row arg) := by
   have entered := FunctionEntry.simpleParameter (w := w) display self param
     [.expr (.assign (.var name) e)] site closed arg args nt
-    (by simp [writer, varNamesOf, Stmt.varNames])
-    (by simp [writer, lexDecls]) (by simp [writer, funDecls])
+    (by simp [varNamesOf, Stmt.varNames])
+    (by simp [lexDecls]) (by simp [funDecls])
   change enterFunction (.mk display .normal self [param] [.expr (.assign (.var name) e)] site)
       closed .undef [arg] .undef s = _
   rw [entered]
