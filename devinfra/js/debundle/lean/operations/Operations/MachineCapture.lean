@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineExchange
 public import Operations.MachineIntrinsicBudget
 public import Operations.MachineSchedule
 
@@ -31,12 +32,6 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
       · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
         rfl⟩
 
-private def marker? (ps : List HostPromise) (s : State World.probe) (id : Nat)
-    (env : Env) (x : Name) (e : Expr) :
-    Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s (id, .decl .const x e, env)) := do
-  let budget ← MachineDeclaration.scalar? s (id, .decl .const x e, env)
-  return ⟨budget.threshold, budget.next, fun fuel w _ => budget.run fuel w trivial⟩
-
 /-- The descriptor and target cells from the capture-first execution.
 The recursive evaluator can reuse this witness without resolving the read again. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
@@ -45,26 +40,54 @@ inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit →
       (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest) (apart : capture.dest ≠ dest) :
       First ps s (i, .decl kind x e, env) (j, .decl .const y rhs, scope)
 
-/-- Both orders must reach the same store at exactly the same machine budget.
-Check the second read in the store after the marker. -/
-private def captureFirst? (allowPair : DeclKind → Expr → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
+/-- Reuse the audit's admitted read in each world. The only possible
+binding read is the var destination; the literal has no inputs. -/
+private theorem exchange {ps s} {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind}
+    {e rhs : Expr} {value : Val} {dest : Addr}
+    (capture : MachineIntrinsicBudget.Capture ps s i env x e kind)
+    (primitive : (capture.source.value matches .obj _) = false)
+    (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest)
+    (apart : capture.dest ≠ dest) :
+    ∀ w, HostPromise.Worlds ps w → ∀ d fuel,
+      Machine.runUnits fuel [(i, .decl kind x e, env), (j, .decl .const y rhs, scope)] (linkState w d s) =
+        Machine.runUnits fuel [(j, .decl .const y rhs, scope), (i, .decl kind x e, env)] (linkState w d s) := by
+  apply MachineExchange.commuteFramedFor
+  intro w hw d
+  let read : MachineProjection.Projection (linkState w d s) env e :=
+    ⟨[], capture.source.value, capture.source.cost, fun t _ _ =>
+      capture.source.read w (HostPromise.intrinsics_worlds hw) t env⟩
+  let lit : MachineProjection.Projection (linkState w d s) scope rhs :=
+    ⟨[], value, 1, fun _ _ _ => MachineProjection.Reads.literal literal⟩
+  have live : kind = .var → ∃ old, (linkState w d s).cellAt capture.dest = some ⟨some old, true⟩ := by
+    cases capture.access with
+    | var cell => exact fun _ => ⟨_, cell⟩
+    | lexical lex _ => exact fun h => (lex h).elim
+  refine ⟨MachineExchange.Framed.declaration read capture.bound live ?_,
+    MachineExchange.Framed.declaration lit marker (by simp) ?_, ?_⟩
+  · intro a h
+    change capture.source.value = .obj a at h
+    rw [h] at primitive
+    contradiction
+  · exact fun a h => (MachineExchange.literalPrimitive literal a h).elim
+  · exact ⟨apart, by
+      change dest ∉ (if kind == .var then [capture.dest] else [])
+      split <;> simp [Ne.symm apart], by
+      change capture.dest ∉ ([] : List Addr)
+      simp⟩
+
+private def captureFirst? (ps : List HostPromise) (s : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (First ps s a b ∧ ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) [a,b] (linkState w d s) = Machine.runUnits (n+2) [b,a] (linkState w d s)))
   | (i, .decl kind x e, env), (j, .decl .const y rhs, scope) => do
-    guard (allowPair kind e rhs)
     let ⟨_, literal⟩ ← rhs.literalValue?.attach
     let capture ← MachineIntrinsicBudget.capture? ps s i env x e kind
     let some dest := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest.val)) | none
-    let afterCapture ← marker? ps capture.budget.next j scope y rhs
-    let marker ← marker? ps s j scope y rhs
-    let afterMarker ← capture.after? marker.next
-    let left := pair capture.budget afterCapture
-    let right := pair marker afterMarker.budget
-    let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
-    let ⟨same⟩ ← StateMatch.probe left.next right.next
-    return ⟨⟨.read capture literal dest.property apart, fun w hw d n => by
-      rw [left.run _ w hw d, right.run _ w hw d, cost, same]⟩⟩
+    guard (s.cellAt dest.val).isSome
+    if primitive : (capture.source.value matches .obj _) = false then
+      return ⟨⟨.read capture literal dest.property apart, fun w hw d n =>
+        exchange (j := j) capture primitive literal dest.property apart w hw d (n+2)⟩⟩
+    else none
   | _, _ => none
 
 structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
@@ -72,27 +95,19 @@ structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
-def comparedWith? (allowPair : DeclKind → Expr → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
+def compared? (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
   | [a,b], vs => do
     let ⟨⟨seen, swapped⟩⟩ ← (show Option (PLift ((First ps s a b ∨ First ps s b a) ∧
         ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runUnits (n+2) [a,b] (linkState w d s) =
           Machine.runUnits (n+2) [b,a] (linkState w d s))) from do
-      if let some ⟨⟨first, ran⟩⟩ := captureFirst? allowPair ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
-      let ⟨⟨back, ran⟩⟩ ← captureFirst? allowPair ps s b a
+      if let some ⟨⟨first, ran⟩⟩ := captureFirst? ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
+      let ⟨⟨back, ran⟩⟩ ← captureFirst? ps s b a
       return ⟨⟨Or.inr back, fun w hw d n => (ran w hw d n).symm⟩⟩)
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
     return ⟨⟨⟨a, b, rfl, seen, ordered.same⟩, fun w hw d n =>
       (swapped w hw d n).trans (congrFun (ordered.runs w n) _)⟩⟩
   | _, _ => none
-
-/-- Division carries an exact budget for either declaration kind and any
-literal marker. Keep the existing startup policy for direct property reads.
-The capture check still has to prove the initializer and marker shapes. -/
-def useConditional (kind : DeclKind) (e marker : Expr) : Bool :=
-  (e matches .binary .div ..) || (kind == .var && (marker matches .num _))
-
-def compared? := comparedWith? useConditional
 
 /-- The common lexical prefix can exhaust the fuel. On success, the
 comparison must check the destination in its actual post-state. -/
@@ -121,10 +136,9 @@ def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List Link
     Option (PLift (Prefixed ps s us vs)) := do
   let cut := us.length - 2
   guard (cut > 0)
-  guard ((us.drop cut).any fun u => u.stmt matches .decl _ _ (.binary .div ..))
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered (us.take cut) (vs.take cut)).toOption
   let budget ← MachinePrefix.lexicalBudget? s (us.take cut)
-  let ⟨tail⟩ ← comparedWith? (fun _ e _ => e matches .binary .div ..) ps budget.next
+  let ⟨tail⟩ ← compared? ps budget.next
     (us.drop cut) (vs.drop cut)
   return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered budget tail⟩
 

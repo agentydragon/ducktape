@@ -120,6 +120,23 @@ private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : I
   let .ok (.val v) _ := run (projected.cost + 1) | throw (IO.userError "binary budget")
   unless v == projected.value do throw (IO.userError "wrong binary result")
   let .fuel := run projected.cost | throw (IO.userError "binary completed one step early")
+  -- The unselected arm reads a binding still in its TDZ. Selecting it
+  -- instead must fail even though the other arm has a known value.
+  let some alias := env.vars.lookup "alias" | throw (IO.userError "missing alias")
+  let test := Expr.binary .strictEq (.var "spacing") (.num 3)
+  let sum := Expr.binary .add scaled (.get (.var "alias") (.str "label"))
+  let expr := Expr.cond test sum (.var "label")
+  let project := MachineProjection.project .empty reached env
+  let some nested := project expr | throw (IO.userError "nested conditional projection")
+  unless nested.cells == [source, source, alias] && nested.value == .num 7 do
+    throw (IO.userError "wrong conditional reads or value")
+  let runNested := fun n => Machine.run n (.expr env expr, []) reached
+  let .fuel := runNested nested.cost | throw (IO.userError "conditional returned early")
+  let .ok (.val answer) _ := runNested (nested.cost + 1) | throw (IO.userError "conditional budget")
+  unless answer == nested.value do throw (IO.userError "wrong machine result")
+  let tdzRead := Expr.cond (.bool false) sum (.var "label")
+  if (project tdzRead).isSome then throw (IO.userError "accepted a selected TDZ read")
+  let .throw _ _ := Machine.run 64 (.expr env tdzRead, []) reached | throw (IO.userError "expected TDZ throw")
   -- The same object admits an identity comparison but not a direct conversion.
   let compare := fun op => MachineProjection.project .empty reached env (.binary op (.var "alias") (.var "options"))
   let some same := compare .strictEq | throw (IO.userError "lost object identity")

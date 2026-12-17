@@ -59,7 +59,7 @@ def Capture.after? {ps : List HostPromise} {s : State World.probe} {id : Nat}
   let ⟨access⟩ ← access? next capture.dest kind
   return checked capture.bound access capture.source
 
-/-- Direct descriptor reads and division by a Number literal use only the
+/-- Closed primitive expressions use direct descriptor reads only from the
 effective promise list. No call is authorized by recognizing a property. -/
 def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s id env x e kind) := do
@@ -93,10 +93,10 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
 private theorem memberDescriptor {entries : List StableIntrinsic} {base key : Expr}
     (source : Intrinsic entries (.get base key)) :
     ∃ d ∈ entries, Expr.get base key = d.readExpr := by
-  obtain ⟨d, mem, shape⟩ := source.descriptor
-  refine ⟨d, mem, ?_⟩
-  cases shape
-  rfl
+  obtain ⟨_, _, _, derivation, _⟩ := source
+  cases derivation with
+  | literal hit => cases hit
+  | direct mem _ => exact ⟨_, mem, rfl⟩
 
 theorem noCapture_after_write (ps : List HostPromise) {written : List HostRef} {binding : String}
     (hit : HostRef.binding binding ∈ written)

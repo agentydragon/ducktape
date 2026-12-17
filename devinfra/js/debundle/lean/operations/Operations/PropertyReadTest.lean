@@ -38,8 +38,8 @@ private def checkProjectedPrefix : IO Unit := do
   let .exchanged _ (.ordinary _) _ _ := published
     | throw (IO.userError "prefixed descriptor was classified as a record rotation")
   let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
-  let .behavioral .allOutcomes _ (.script ..) := layout.proof
-    | throw (IO.userError "prefixed descriptor lost its script route")
+  unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+    throw (IO.userError "missing admitted transfer after the shared seed")
 
 public def main : IO Unit := do
   checkProjectedPrefix
@@ -60,16 +60,15 @@ public def main : IO Unit := do
     let ready := pair.before.ready
     if (ExactProjectedSwap.checkSchedule ready a b (some [0])).isOk ||
         (StableRead.check [] ready a b (some [0])).isOk ||
-        (JointDecision.capture? [.ecmascript] work boundary).isSome then
+        (JointDecision.capture? [] work boundary).isSome then
       throw (IO.userError "fixture no longer requires property projection")
     unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
       throw (IO.userError "original projected exchange missing")
     if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
     let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
-    let .behavioral .allOutcomes _ (.script ..) := layout.proof
-      | throw (IO.userError "property capture changed its startup route")
-    if layout.checkedFor?.isSome then throw (IO.userError "published an unconditional budget")
+    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+      throw (IO.userError "missing admitted property transfer")
     let l := pair.before.forWorld w []
     let r := pair.after.forWorld w []
     let _ ← IO.ofExcept (checkBeforeJobs admitted l r 40 (some layout))
@@ -106,9 +105,8 @@ public def main : IO Unit := do
     let start := linkState w [] pair.before.ready
     let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, checked.proof⟩
-    let .behavioral .allOutcomes _ (.script ..) := layout.proof
-      | throw (IO.userError "lexical property changed its startup route")
-    if layout.checkedFor?.isSome then throw (IO.userError "lexical property exposed all-fuel startup")
+    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+      throw (IO.userError "missing admitted lexical transfer")
     if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "unpromised Math.PI")
     if (StableRead.check [] pair.before.ready work.left work.right (some [0])).isOk ||
         (ExactProjectedSwap.checkSchedule pair.before.ready work.left work.right (some [0])).isOk then

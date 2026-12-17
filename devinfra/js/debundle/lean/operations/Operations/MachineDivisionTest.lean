@@ -34,3 +34,22 @@ public def main : IO Unit := do
     let .ok () done := Machine.runUnits 14 us ready | throw (IO.userError "exhausted at boundary")
     let .ok (.num saved) _ := readVar save.env "saved" done | throw (IO.userError "missing result")
     unless saved == value do throw (IO.userError "projection disagrees with machine")
+  -- The numerator and denominator can independently use the admitted
+  -- read. Repeating it consumes its full cost twice.
+  let .num number := StableIntrinsic.standardMathPI.property.value.val | throw (IO.userError "PI")
+  for (expr, expected, cutoff) in [
+      (Expr.binary .div (.num 1) pi, 1 / number, 14),
+      (Expr.binary .div (.binary .add pi (.num 1)) pi, (number + 1) / number, 24)] do
+    let row : LinkedUnit := (save.id, .decl .var "saved" expr, save.env)
+    let some x := MachineExchange.framed? contract ready row | throw (IO.userError "missing arithmetic frame")
+    let some y := MachineExchange.framed? contract ready marker | throw (IO.userError "missing literal frame")
+    if (MachineExchange.framed? missing ready row).isSome then throw (IO.userError "filtered Math")
+    unless x.threshold == cutoff do throw (IO.userError "incorrect frame threshold")
+    if safe : x.Independent y then
+      have _allFuel := x.commute y safe
+      for order in [[row, marker], [marker, row]] do
+        let .fuel := Machine.runUnits (cutoff - 1) order ready | throw (IO.userError "early result")
+        let .ok () final := Machine.runUnits cutoff order ready | throw (IO.userError "late result")
+        let .ok (.num saved) _ := readVar save.env "saved" final | throw (IO.userError "missing saved")
+        unless saved == expected do throw (IO.userError "wrong arithmetic result")
+    else throw (IO.userError "independent frames conflict")
