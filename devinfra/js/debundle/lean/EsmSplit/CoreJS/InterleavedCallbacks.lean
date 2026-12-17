@@ -159,7 +159,7 @@ theorem History.observed {n : Nat} {frames : List (Writer × State w)} {u : Stat
 
 /-- Register an alias of the first writer. The machine reuses the saved
 slot, and the host resumes at the last reported event in the actual state. -/
-theorem ordered {name : String} {fs : List Writer} {v : Val} (route : hostFallback s name a.addr)
+theorem call_residual {name : String} {fs : List Writer} {v : Val} (route : hostFallback s name a.addr)
     (left : Saved s cell a) (right : Saved s cell b) (live : s.cellAt cell = some ⟨some v, true⟩)
     (asked : Requests w a b (.host name (.prim .undef) [.handle a.slot] false) s.world.state fs) (n : Nat) :
     ∃ frames pending t, frames.map Prod.fst = fs ∧

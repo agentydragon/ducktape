@@ -89,7 +89,7 @@ private def check (cut raised propagate swapped : Bool) : IO Unit := do
       rw [saved.down]
       exact .call (.inl rfl) rfl (.call (.inr rfl) rfl .stop)
     if route : hostFallback s "register" first then
-      have _history := ordered (a := a) (b := b) route left right live asked 0
+      have _history := call_residual (a := a) (b := b) route left right live asked 0
       pure ()
     else throw (IO.userError "registration bypassed the host")
   | _ => throw (IO.userError "writer cell is not live")
