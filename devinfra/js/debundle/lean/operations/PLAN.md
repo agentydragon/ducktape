@@ -189,10 +189,11 @@ flowchart LR
   L2 --> L8[L8 Index shared scopes]
   L8 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
-  R7[R7 Frame isolated calls] --> R2
+  R7[R7 Compare reached call budgets] --> R2
   R8[R8 Reconcile registration budgets] --> R2
   R2[R2 Move universal proof clients] --> R4[R4 Delete recursive evaluator]
-  T1[T1 Retire recursive test runs] --> R4
+  T1[T1 Retire direct test runs] --> R4
+  T2[T2 Replace indirect runner paths] --> R4
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
   R9[R9 Establish accepted input domain] --> R6
   R6 --> R4
@@ -214,16 +215,15 @@ The wider A1 and A2 audits gate V. T1 can proceed while R2 waits for
 universal call and registration proofs. For R6, investigate the domain
 and the transfer argument in parallel; require both before replacement.
 
-| Work   | Owners for this pass                                                      | Handoff                                                                    |
-| ------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| A1     | 2 Array, 4 Shape                                                          | Compare actual ownership and startup on alternate builds.                  |
-| A2     | 9 operations, 11 library splits                                           | Remove duplicate assertions while retaining consumer checks.               |
-| F4     | 15 call placement                                                         | Replace fuel splits or identify the missing frame law.                     |
-| L3, L9 | 6 lookup cost, 16 traversal                                               | Measure the remaining cost and isolate feasible orders the planner misses. |
-| T1     | 1 initializers, 5 arrays and fields, 10 records, 17 RegExp, 18 properties | Preserve boundary observations and audit the replacement proofs.           |
-| R6, R9 | 3 readback, 7 statement decoder, 14 body lowering                         | Agree on the weakest sufficient input guarantee.                           |
-| R8     | 8 registration                                                            | Check the counterexample against the actual acceptance predicate.          |
-| H1     | 12 initial roots, 13 queue operations                                     | Trace the first root check and measure remaining FIFO copies.              |
+| Work       | Owners for this pass                                     | Handoff                                                         |
+| ---------- | -------------------------------------------------------- | --------------------------------------------------------------- |
+| A1         | 2 Array, 4 Shape, 11 Marked                              | Compare actual ownership and startup on alternate builds.       |
+| A2, L9     | 9 CLI controls                                           | Vary chunk IDs and check the impossible order.                  |
+| L3         | 6 declared sort, 16 inferred sort, 15 residual intervals | Measure priority lookups and preserve provider order.           |
+| T1, T2     | 18 direct calls, 1 source replay, 17 dispatch            | Audit full schedules and remove indirect runner dependencies.   |
+| R5, R6, R9 | 3 saved handlers, 7 decoder, 14 readback                 | Establish transfer at the public contract's actual quantifiers. |
+| R7, R8     | 10 private calls, 8 registration                         | Test budget counterexamples on accepted inputs.                 |
+| H1, H2     | 5 payload safety, 13 FIFO, 12 retained aliases           | Trace root provenance, dispatch and client observations.        |
 
 ### Deletion checklist
 
@@ -324,7 +324,7 @@ other callers of each law.
       actual references in nested scopes when [restoring captures](https://github.com/agentydragon/ducktape/pull/26105).
       Check the [D3 Shape holdout](ENGINEERING_LOG.md#2026-12-17-reusing-a-vacated-name)
       and a recursive call whose result changes under capture.
-- [ ] **L7** [Replace the restriction](https://github.com/agentydragon/ducktape/pull/26111) to inferred import lists in interval
+- [x] **L7** [Remove the restriction](https://github.com/agentydragon/ducktape/pull/26111) to inferred import lists in interval
       mode. Keep authored lists fixed, sort inferred requests by first
       source ordinal, then validate actual entry traversal. Refuse a fixed
       list that prevents preserving startup order.
@@ -332,7 +332,7 @@ other callers of each law.
       in both lexical and segment checks. Prove each lookup agrees with
       lexical resolution. Count index construction, reused lookups and
       direct walks in [both paths](ENGINEERING_LOG.md#2026-12-17-reversing-independent-declarations).
-- [ ] **L9** Use the original module evaluation order when inferring
+- [x] **L9** [Use original module evaluation order](https://github.com/agentydragon/ducktape/pull/26117) when inferring
       imports across sources. [Swapping chunk IDs](https://app.buildbuddy.io/invocation/246d4560-f5d9-4624-b39d-1b4021fec907)
       can put a snapshot ahead of the object it reads. Require the same
       behavior with either naming, including a cycle through a deferred
@@ -358,11 +358,17 @@ other callers of each law.
       fuel and strength. Removed `BehaviorEvidence.legacy`. Check both
       redirected operands and preserve the first strict refusal on a
       previewable host crossing.
-- [ ] **T1** Remove direct and indirect recursive test executions.
-      [Record prefixes](https://github.com/agentydragon/ducktape/pull/26107)
-      now use certified bounds. Cover the [remaining runners](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
-      with installed machine runs and existing proofs of the old bounds.
-      Retain checks for early exhaustion, throws and changed state.
+- [ ] **T1** Remove direct recursive test executions. [Record prefixes](https://github.com/agentydragon/ducktape/pull/26107)
+      and [five machine tests](https://github.com/agentydragon/ducktape/pull/26118)
+      reduced the [inventory](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
+      from 21 to 9. Cover record scalars, rotations and property reads.
+      Check machine thresholds, throws and changed state. Audit exchange
+      proofs over the full linked schedules, including unchanged suffixes.
+- [ ] **T2** Retire indirect calls through `InteractiveSchedule` and
+      source replay. Start with `DispatchBudgetTest`: use reached machine
+      requests and continuations and retain the unequal-budget control.
+      For source replay preserve receiver authentication across inherited
+      lookup, proxy forwarding and getters. Check build edges separately.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit
@@ -382,14 +388,13 @@ other callers of each law.
       budget. Compare dispatch at the same input within each semantics:
       [residual budgets differ](ENGINEERING_LOG.md#2026-12-17-a-dispatcher-can-observe-its-remaining-fuel).
       Requiring optional machine evidence would narrow coverage.
-- [ ] **R7** Derive the isolated-call law for [private chains](../EsmSplit/CoreJS/PrivateChain.lean)
-      and [host exchange](Operations/HostExchange.lean). Supply entry and
-      resume to [the machine step induction](../EsmSplit/CoreJS/MachineUnwindFrame.lean).
-      At every budget, replay a change to a hidden binding, preserve that
-      binding and keep the supplied roots and returned or thrown values
-      accessible. Cover constructors and reentry. Use `Preserves.live`
-      for allocated result cells. Require a separate invariant for jobs:
-      [accessible roots](../EsmSplit/CoreJS/HeapAccess.lean) exclude the queue.
+- [ ] **R7** Compare [private chains](../EsmSplit/CoreJS/PrivateChain.lean)
+      at their actual dispatch and resume budgets. [Call isolation](../EsmSplit/CoreJS/MachineCallIsolation.lean)
+      already handles the hidden binding at a common budget. Equal
+      operands can leave [different time to finish](ENGINEERING_LOG.md#2026-12-17-private-call-budgets).
+      Cover one-sided exhaustion, unwinding, the remaining suffix and
+      queued roots. Keep the recursive claim until the replacement
+      covers its accepted domain or the caller proves a sufficient law.
 - [ ] **R8** Resolve the [two-tick counterexample](ENGINEERING_LOG.md#2026-12-17-registration-at-two-ticks)
       before deleting the universal [registration proof](Operations/RegistrationFrame.lean).
       Compare both orders at the original bound, including failures before
