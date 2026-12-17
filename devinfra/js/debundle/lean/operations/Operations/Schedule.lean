@@ -209,7 +209,8 @@ functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
-    (work : MachineFamily.Prepared source candidate) (window plan : Thunk (Option (List Nat)))
+    (work : MachineFamily.Prepared source candidate) (compact : Thunk (Option ExchangeScript.Plan))
+    (plan : Thunk (Option (List Nat)))
     (ready : work.pair.before.ready = work.pair.after.ready)
     {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
@@ -233,7 +234,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
-  if let some placed := JointDecision.regexp? promises work window savedBoundary then
+  if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))
@@ -244,17 +245,20 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   -- These rotations previously needed the projected script; a zero-fuel
   -- machine checkpoint must not become available just because a read was certified.
   if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
-    if window.get == some [1,2,3] || window.get == some [3,2,1] then
+    let shape := compact.get.map (·.take 4)
+    if shape == some [1,2,3] || shape == some [3,2,1] then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
         (.script work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
       return .exchanged swap (.retained (.found saved rows)) none (.script work (.generated plan))
-  if let some (saved, ⟨rows⟩) := RecordScalar.check? work plan.get savedBoundary then
+  let singleton := compact.get.bind fun steps =>
+    if steps.length == 1 then some (steps.take 1) else none
+  if let some (saved, ⟨rows⟩) := RecordScalar.check? work singleton savedBoundary then
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
       (planFor promises work plan (some ⟨saved.boundary⟩))
-  let replay ← StableRead.check promises pair.before.ready first second plan.get
+  let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
   return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩) none
@@ -420,20 +424,18 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   -- When exchanges are allowed, one scan selects the route and finds
   -- the cut. Ordered moves never force the suffix or exchange script.
   let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
-  -- Fixed-shape recognizers all require the checked suffix. Share their
-  -- window script with replay and startup (Prepared.window_script). If
-  -- the suffix failed, diagnostics still need the actual full schedules.
-  let window := Thunk.mk fun _ => do
-    let _ ← work.get.suffix.get.toOption
-    ExchangeScript.scriptFor work.get.left work.get.right
-  let plan := Thunk.mk fun _ =>
-    if work.get.suffix.get.isOk then window.get
-    else ExchangeScript.scriptFor rows.before.units rows.after.units
+  -- A checked suffix contributes no positions (Prepared.window_script).
+  -- Otherwise replay and diagnostics need the actual full schedules.
+  let compact := Thunk.mk fun _ =>
+    if work.get.suffix.get.isOk then ExchangeScript.planFor work.get.left work.get.right
+    else ExchangeScript.planFor rows.before.units rows.after.units
+  -- List-based fallbacks share a single expansion if one actually asks.
+  let plan := Thunk.mk fun _ => compact.get.map ExchangeScript.Plan.toList
   let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
     if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
-      return ← checkExactExchange promises work.get window plan ready swap.1
+      return ← checkExactExchange promises work.get compact plan ready swap.1
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
   match attempt with
   | .ok checked => return checked

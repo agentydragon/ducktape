@@ -12,8 +12,8 @@ open LinkedBehavior
 /-- A grouped step consumes a nonempty part of the script. Its checker
 certifies the complete output, including any untouched suffix. -/
 structure Batch (Step : List LinkedUnit → List LinkedUnit → Prop)
-    (units : List LinkedUnit) (indices : List Nat) where
-  remaining : List Nat
+    (units : List LinkedUnit) (indices : ExchangeScript.Plan) where
+  remaining : ExchangeScript.Plan
   out : List LinkedUnit
   shorter : remaining.length < indices.length
   step : Step units out
@@ -42,17 +42,19 @@ theorem ExchangeTrace.map {A B : List LinkedUnit → List LinkedUnit → Prop}
 /-- Count a grouped exchange once. Positions refer to the schedule reached
 by previous exchanges. The final comparison checks captured bindings too. -/
 def replay {Step : List LinkedUnit → List LinkedUnit → Prop}
-    (group : (us : List LinkedUnit) → (indices : List Nat) → Option (Batch Step us indices))
+    (group : (us : List LinkedUnit) → (indices : ExchangeScript.Plan) →
+      {first : Nat} → {rest : ExchangeScript.Plan} → indices.uncons = some (first, rest) → Option (Batch Step us indices))
     (pair : (pre : List LinkedUnit) → (a b : LinkedUnit) →
       Option (PLift (Step (pre ++ [a, b]) (pre ++ [b, a]))))
-    (target units : List LinkedUnit) :
-    List Nat → Except ExchangeRefusal (Nat × PLift (ExchangeTrace Step units target))
-  | [] => do
+    (target units : List LinkedUnit) (indices : ExchangeScript.Plan) :
+    Except ExchangeRefusal (Nat × PLift (ExchangeTrace Step units target)) :=
+  match hit : indices.uncons with
+  | none => do
     let some ⟨same⟩ := sameUnits? units target |
       throw ("move changes executable source order or captures" : ExchangeRefusal)
     return (0, ⟨.done same⟩)
-  | index :: rest => do
-    match group units (index :: rest) with
+  | some (index, rest) => do
+    match group units indices hit with
     | some batch => do
       let (steps, ⟨more⟩) ← replay group pair target batch.out batch.remaining
       return (steps + 1, ⟨.grouped batch.step more⟩)
@@ -65,10 +67,11 @@ def replay {Step : List LinkedUnit → List LinkedUnit → Prop}
       let next := pos.pre ++ pos.right :: pos.left :: pos.tail
       let (steps, ⟨more⟩) ← replay group pair target next rest
       return (steps + 1, ⟨.adjacent pos step more⟩)
-termination_by indices => indices.length
+termination_by indices.length
 decreasing_by
   · exact batch.shorter
-  · simp_wf
+  · have := ExchangeScript.Plan.uncons_length hit
+    omega
 
 end CoreJS.ExactProjectedSwap
 
