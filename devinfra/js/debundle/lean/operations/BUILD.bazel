@@ -8569,6 +8569,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackSimulation.root",
         "EsmSplit.Approaches.Operations.CallbackSimulation.advance_close",
         "EsmSplit.Approaches.Operations.CallbackSimulation.resume_close",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.certifyWith",
         "EsmSplit.Approaches.Operations.CallbackSimulation.certify",
         "EsmSplit.Approaches.Operations.CallbackSimulation.check",
         "EsmSplit.Approaches.Operations.CallbackSimulation.Covered.installed",
