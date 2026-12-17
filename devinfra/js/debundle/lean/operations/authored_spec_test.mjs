@@ -1070,3 +1070,59 @@ import_order: {main: [owner]}
     assert.equal(existsSync(bad.out), false);
   }
 });
+
+test("a provider continuation reaches the entry's intervals regardless of chunk ID order", async () => {
+  const dir = path.join(tmp, "provider-order");
+  const owners = path.join(dir, "modules");
+  const spec = path.join(dir, "config.yaml");
+  const entry = path.join(dir, "main.js");
+  const pin = (folder, name) => {
+    mkdirSync(path.join(owners, folder), { recursive: true });
+    writeFileSync(path.join(owners, folder, name + ".yaml"), `members: [{selector: {binding: {name: ${name}}}}]\n`);
+  };
+  pin("main", "named");
+  pin("provider", "copy");
+  writeFileSync(path.join(dir, "js-files.txt"), "main.js\ndata.mjs\n");
+  writeFileSync(path.join(dir, "data.mjs"), "const state = {value: 42}; export const copy = state; export {state};");
+  writeFileSync(entry, 'import {copy} from "./data.mjs"; const a = copy; const named = a; export const end = named;');
+  const original = await load(dir, "main.js");
+  assert.equal(original.end.value, 42);
+
+  const split = (provider, name = "provider-" + provider) =>
+    run(name, {
+      entry,
+      spec,
+      owners,
+      flags: ["--host-promise", "ecmascript", "--lower-all"],
+      selectorFlags: ["--chunk", provider + "=data.mjs"],
+    });
+
+  for (const provider of ["before", "zafter"]) {
+    writeFileSync(
+      spec,
+      `main_chunk_id: main
+module_roots: {main: main, provider: ${provider}}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}, ${provider}: {kind: inline_in_entry}}
+import_order: {main: [rest, named], ${provider}: [copy]}
+`
+    );
+    const result = split(provider);
+    certified(result);
+    assert.deepEqual(
+      result.verdict.modules.toSorted(),
+      ["data.mjs", "main.js", "main/named.mjs", "main/rest-part-3.mjs", "main/rest.mjs", provider + "/copy.mjs"].sort()
+    );
+    const emitted = await load(result.out, "main.js");
+    assert.equal(emitted.end.value, original.end.value);
+    assert.equal(emitted.end, (await load(result.out, "data.mjs")).state);
+  }
+  // The non-interval form allows an authored request list; it still has to
+  // include the provider that the entry imports.
+  const ordinary = readFileSync(spec, "utf8").replace(", split_intervals: true", "");
+  writeFileSync(spec, ordinary + "chunk_imports: {main: []}\n");
+  const fixed = split("zafter", "provider-fixed");
+  assert.equal(fixed.status, 1, JSON.stringify(fixed.verdict));
+  assert.match(fixed.verdict.reason, /imports: missing/);
+  assert.equal(existsSync(fixed.out), false);
+});
