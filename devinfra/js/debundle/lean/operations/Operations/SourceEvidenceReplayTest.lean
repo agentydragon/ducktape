@@ -97,6 +97,12 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     | throw (IO.userError "reader did not survive show and factory")
   unless kept.read.pre.map LinkedUnit.id == [19, 20] && kept.arg == 13 do
     throw (IO.userError "missing call prefix")
+  for r in [a, b, carried, kept] do
+    let .ok (value, text) after := r.readBoth r.read.inside
+      | throw (IO.userError "startup reader or verified source stopped")
+    unless value == .num r.arg && text == .str firstReader &&
+        (StateMatch.probe r.read.inside after).isSome do
+      throw (IO.userError "wrong startup capture, source or state")
   -- The alias write returns exactly the same text as show. It does not
   -- qualify for the frame even though normal startup succeeds.
   if (SourceStartupOrigin.startup? h 194 23 25 .checkedCalls).isSome then
@@ -137,7 +143,7 @@ private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree)
       (c.observe? live c.addr 8).isSome do throw (IO.userError "lost allocation evidence")
   for (addr, value, text) in [(a.addr, Val.num 7, firstReader), (b.addr, .num 9, firstReader),
       (c.addr, .num 7, secondReader)] do
-    let .ok got after := callFn 12 (.obj addr) .undef [] live | throw (IO.userError "reader call failed")
+    let .ok got after := Machine.call 12 (.obj addr) .undef [] live | throw (IO.userError "reader call failed")
     unless got == value && (StateMatch.probe live after).isSome do throw (IO.userError "wrong capture")
     let .ok (.str source) final :=
         SourceEvidenceReplay.invoke cert.view 9 (.obj functionToString) (.obj addr) [] after
@@ -173,7 +179,7 @@ private def hiddenRow {p tree fuel} (c : SourceEvidenceReplay.Checked p tree fue
     | throw (IO.userError "missing reader")
   let .ok fn _ := readVar env "read" c.state | throw (IO.userError "missing read")
   let .ok pair _ := readVar env "pair" c.state | throw (IO.userError "missing pair")
-  let .ok receiver _ := getProp (callFn fuel) pair (.str "1") c.state
+  let .ok receiver _ := getProp (Machine.call fuel) pair (.str "1") c.state
     | throw (IO.userError "missing second closure")
   let args := [receiver, Val.bool false]
   let r := c.state.heap.size
@@ -296,6 +302,8 @@ public def main (args : List String) : IO Unit := do
   IO.FS.writeFile (root / entry) (source left)
   let .unknown .. := runProgram World.probe original.final.startupDisplay 200 original.initial.installed |
     throw (IO.userError "stock evaluator did not stop")
+  let .unknown .. := Machine.runProgram World.probe original.final.startupDisplay 200 original.initial.installed |
+    throw (IO.userError "stock machine did not stop")
   stage root "split" original original .normal
   stage root "omitted" original original .omitted
   stage root "fuel" original original .fuel

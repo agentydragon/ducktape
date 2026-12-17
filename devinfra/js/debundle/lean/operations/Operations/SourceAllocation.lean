@@ -2,6 +2,7 @@ module
 
 public import Operations.SourceReplayWorld
 public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.RetainedCallback
 public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
@@ -53,14 +54,37 @@ theorem Live.unique (live : Live s a env f) {o g scope fields}
 def reader (display : DisplayName) (x : Name) (key : InputSliceCheck.Key) : Func :=
   .mk display .normal false [] [.ret (.var x)] (some key)
 
-/-- The zero-argument reader returns its actual captured binding and
-preserves the whole state, hence also the allocation evidence. -/
-theorem Live.call {display x key cell v} (live : Live s a env (reader display x key))
-    (empty : enterFunction (reader display x key) (captured env (reader display x key)) .undef [] .undef s =
-      .ok { captured env (reader display x key) with this := .undef } s)
-    (binding : (captured env (reader display x key)).vars.lookup x = some cell)
-    (value : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
-    callFn (n + 4) (.obj a) .undef [] s = .ok v s := by
+open CoreJS.Machine in
+/-- Both implementations enter the stored closure before reading its
+binding. Compare the entire result, including throws and entry effects. -/
+theorem Live.machine {display x key} (live : Live s a env (reader display x key)) (n : Nat) :
+    Machine.call (n + 7) (.obj a) .undef [] s =
+      (enterFunction (reader display x key) (captured env (reader display x key)) .undef [] >>=
+        fun inner => readVar inner x) s := by
+  obtain ⟨o, found, plain, code⟩ := live
+  let f := reader display x key
+  let closed := captured env f
+  have dispatch : Machine.call (n + 7) (.obj a) .undef [] s =
+      suspendingLocalCall (Machine.call (n + 6)) (Machine.run (n + 6)) f closed .undef [] s := by
+    simp only [Machine.call, Machine.dispatch, continuation?, getState, found, Option.bind_some, code,
+      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
+      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  rw [dispatch]
+  have body (inner : Env) :
+      ((Machine.run (W := W) (n + 6) (.stmts inner f.body, []) >>= Ret.flow?) >>=
+        Flow.functionResult) = readVar inner x := by
+    funext t
+    exact RetainedCallback.returning (readVar inner x) inner n t
+  change ((enterFunction f closed .undef [] >>= fun inner =>
+    (Machine.run (n + 6) (.stmts inner f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
+  simp only [body] <;> rfl
+
+/-- The existing evaluator law holds at its own bound. No equal-fuel
+correspondence for arbitrary functions is assumed. -/
+theorem Live.transfer {display x key} (live : Live s a env (reader display x key)) (m n : Nat) :
+    Machine.call (m + 7) (.obj a) .undef [] s = callFn (n + 4) (.obj a) .undef [] s := by
+  rw [live.machine]
   obtain ⟨o, found, plain, code⟩ := live
   let closed := captured env (reader display x key)
   have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
@@ -70,20 +94,31 @@ theorem Live.call {display x key cell v} (live : Live s a env (reader display x 
       State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
     rfl
   rw [dispatch]
-  let inner := { closed with this := Val.undef }
-  have read : readVar (W := W) inner x s = .ok v s := by
-    change readVar closed x s = _
-    simp only [readVar, closed, binding, M.bind_apply, getState, value]
-    rfl
-  unfold runLocalCall ordinaryCallBody
-  have start : enterFunction (reader display x key) closed .undef [] .undef s = .ok inner s := empty
-  simp only [show (reader display x key).kind.isAsync = false from rfl, Bool.false_eq_true,
-    ↓reduceIte, M.bind_apply, start]
-  change (((readVar inner x >>= fun y => pure (Flow.ret y)) >>= fun flow =>
-    match flow with
-    | .normal => execStmts (n + 2) inner []
-    | other => pure other) >>= Flow.functionResult) s = _
-  simp only [M.bind_apply, read]
+  have body (inner : Env) :
+      (execStmts (W := W) (n + 3) inner (reader display x key).body >>= Flow.functionResult) =
+        readVar inner x := by
+    funext t
+    change (((readVar inner x >>= fun y => pure (Flow.ret y)) >>= fun flow =>
+      match flow with
+      | .normal => execStmts (n + 2) inner []
+      | other => pure other) >>= Flow.functionResult) t = _
+    simp only [M.bind_apply]
+    cases readVar inner x t <;> rfl
+  change _ = ((enterFunction (reader display x key) closed .undef [] >>= fun inner =>
+    execStmts (n + 3) inner (reader display x key).body >>= Flow.functionResult) s)
+  simp only [body] <;> rfl
+
+/-- The zero-argument reader returns its actual captured binding and
+preserves the whole state, hence also the allocation evidence. -/
+theorem Live.call {display x key cell v} (live : Live s a env (reader display x key))
+    (empty : enterFunction (reader display x key) (captured env (reader display x key)) .undef [] .undef s =
+      .ok { captured env (reader display x key) with this := .undef } s)
+    (binding : (captured env (reader display x key)).vars.lookup x = some cell)
+    (value : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
+    callFn (n + 4) (.obj a) .undef [] s = .ok v s := by
+  rw [← live.transfer n n, live.machine, M.bind_apply, empty]
+  change readVar (captured env (reader display x key)) x s = _
+  simp only [readVar, binding, M.bind_apply, getState, value]
   rfl
 
 /-- Select a single lowered declaration by unit, before inspecting a receiver. -/
