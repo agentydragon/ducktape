@@ -9566,3 +9566,14 @@ executable_test(
         ":operations_startup_transfer",
     ],
 )
+
+executable_test(
+    name = "record_prefix_test",
+    src = "Operations/RecordPrefixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_record_scalar_audit",
+        ":operations_schedule",
+        ":operations_startup_transfer",
+    ],
+)
