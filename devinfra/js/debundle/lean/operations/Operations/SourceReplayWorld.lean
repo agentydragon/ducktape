@@ -1,6 +1,7 @@
 module
 
 public import Operations.RecursiveSource
+public import Operations.SourceInstallation
 public import EsmSplit.CoreJS.HoistedFunctionLink
 
 public section
@@ -99,24 +100,6 @@ theorem ordered {source candidate : Program}
   | succ n =>
     rw [active call n (unitsOf pair.before.linked) _ root,
         active call n (unitsOf pair.after.linked) _ root, units_same call _ schedule]
-
-/-- A structural certificate. The checked view binds the complete input
-projection to the physical files; the links constrain the active schedule. -/
-structure Certified (p : CallableReceiver.Plan) (tree : Readback) where
-  view : View p tree
-  candidate : Program
-  decoded : reinstall (GraphRealization.decode p.input p.final tree) p.final.templates = .ok candidate
-  links : HoistedFunctionLink.OrderedLinks p.initial.installed candidate
-
-def check (p : CallableReceiver.Plan) (tree : Readback) : Except String (Certified p tree) := do
-  let view ← LiveClosureSource.check p tree
-  if tag : (p.final.layout.proof matches .ordered _) = true then
-    let ⟨candidate, decoded, installed⟩ ← view.gate.physical.output
-    return ⟨view, candidate, decoded, by
-      rw [installed]
-      exact GraphState.applyAll_orderedLinks p.moved (by
-        cases h : p.final.layout.proof <;> simp [h] at tag ⊢)⟩
-  else throw "source replay requires ordered links"
 
 /-- Both executions use the final display and the same authenticated view.
 This covers refusal and exhaustion as well as normal startup. -/

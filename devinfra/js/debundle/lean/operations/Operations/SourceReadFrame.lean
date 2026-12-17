@@ -1,5 +1,6 @@
 module
 
+public import Operations.RecursiveSource
 public import Operations.SourceAllocation
 public import EsmSplit.CoreJS.MoveLocal
 

@@ -116,7 +116,7 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
   unless kept.read.pre.map LinkedUnit.id == [19, 20] && kept.arg == 13 do
     throw (IO.userError "missing call prefix")
   for r in [a, b, carried, kept] do
-    let .ok (value, text) after := r.readBoth r.read.inside
+    let .ok (value, text) after := r.allocation.readBoth 194 r.read.inside
       | throw (IO.userError "startup reader or verified source stopped")
     unless value == .num r.arg && text == .str firstReader &&
         (StateMatch.probe r.read.inside after).isSome do

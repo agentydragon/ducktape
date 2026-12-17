@@ -1,5 +1,6 @@
 module
 
+public import Operations.RecursiveAllocation
 public import Operations.SourceLinkOrigin
 public import Operations.SourceReadFrame
 public import Operations.SourceCallFrame
@@ -99,18 +100,9 @@ structure Startup (h : Hoist origin program) (k : Nat) where
 
 variable {h : Hoist origin program} {k : Nat}
 
-/-- Read the very same closure for its value and its verified source.
-The first call preserves the entire state consumed by the second. -/
-def Startup.readBoth (r : Startup h k) : M World.probe (Val × Val) := do
-  let value ← Machine.call (k + 7) (.obj r.allocation.addr) .undef []
-  let text ← LiveClosureSource.dispatch c.view (k + 4) (.obj functionToString)
-    (.obj r.allocation.addr) []
-  return (value, text)
-
 theorem Startup.machineRead (r : Startup h k) :
-    r.readBoth r.read.inside = .ok (.num r.arg, .str origin.text) r.read.inside := by
-  simp only [Startup.readBoth, M.bind_apply, r.machineCapture, r.presented]
-  rfl
+    r.allocation.readBoth k r.read.inside = .ok (.num r.arg, .str origin.text) r.read.inside :=
+  r.allocation.readBoth_ok r.machineCapture r.presented
 
 theorem Startup.capture (r : Startup h k) :
     callFn (k + 7) (.obj r.allocation.addr) .undef [] r.read.inside =
@@ -181,7 +173,7 @@ def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn a
   readVar env name s = .ok (.obj a.addr) s ∧
   Live s a.addr a.env origin.d.child ∧
   Machine.call (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
-  invoke c (k + 4) (.obj functionToString) (.obj a.addr) [] s = .ok (.str origin.text) s
+  dispatch c.view (k + 4) (.obj functionToString) (.obj a.addr) [] s = .ok (.str origin.text) s
 
 /-- Reached call checks and syntax-only declaration checks both produce
 the same preservation certificate. Neither falls back to revalidation. -/
@@ -240,8 +232,7 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
       rfl
     · obtain ⟨o, atAddr, ordinary, closure⟩ := current.live
       have methodAt := (kept.obj functionToString (by simp [footprint])).trans found
-      unfold invoke
-      rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
+      rw [dispatch_lookup c.view (kept.display.trans shown)
         methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
 
 /-- Retain the effectful check for proxies and getters. Only the ordinary
@@ -279,12 +270,7 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
       return ⟨make, factory, name, arg, creation, resolved, a, saved, initialized, read,
-        result, source, receiver, method, live, capture,
-        by
-          unfold invoke at intrinsic
-          rw [RecursiveSource.intrinsic] at intrinsic
-          exact intrinsic,
-        after, stored⟩
+        result, source, receiver, method, live, capture, intrinsic, after, stored⟩
     | _ => none
   | _ => none
 
