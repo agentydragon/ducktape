@@ -99,6 +99,10 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: OTEL_METRICS_EXPORTER
+              value: otlp
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: cumulative
             - name: GOMEMLIMIT
               value: 819MiB
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE
