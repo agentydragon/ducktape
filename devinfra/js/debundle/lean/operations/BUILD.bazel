@@ -7623,6 +7623,7 @@ lean_library(
     srcs = ["Operations/MachineSourceStartup.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_source_calls",
         ":operations_machine_source_factory",
         ":operations_machine_source_method",
         ":operations_machine_source_prefix",
@@ -7636,6 +7637,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.source",
         "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.stock",
+        "EsmSplit.Approaches.Operations.MachineSourceStartup.authenticatedPrefix?",
         "EsmSplit.Approaches.Operations.MachineSourceStartup.startup?",
     ],
     deps = [":operations_machine_source_startup"],
@@ -8080,6 +8082,8 @@ lean_proof_test(
 assert_no_deps(
     name = "machine_source_calls_no_replay_test",
     forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
         "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
         "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
     ],
@@ -8095,11 +8099,11 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_machine_source_calls",
+        ":operations_machine_source_startup",
         ":operations_source_allocation",
         ":operations_source_installation",
         ":operations_source_isolation",
         ":operations_source_method",
-        ":operations_source_startup_origin",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

@@ -3,7 +3,7 @@ module
 import Operations.MachineSourceCalls
 import Operations.SourceAllocation
 import Operations.SourceMethod
-import Operations.SourceStartupOrigin
+import Operations.MachineSourceStartup
 import Operations.SourceInstallation
 import Operations.SourceIsolation
 import EsmSplit.ESTreeEmit
@@ -93,49 +93,52 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     (side : program = p.initial.installed ∨ program = cert.candidate) : IO Unit := do
   let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing linked factory")
   let some wrong := SourceLinkOrigin.hoist? other program side | throw (IO.userError "missing second hoist")
+  -- Match the full startup budget: 183 + 17 machine ticks.
   -- Read an external binding and allocate an array in the next unit.
-  let some carried := SourceStartupOrigin.startup? h 194 11 14 .independentDecls
+  let some carried := MachineSourceStartup.startup? h 183 11 14 .independentDecls
     | throw (IO.userError "independent declarations did not carry the reader")
-  unless carried.read.pre.map LinkedUnit.id == [12, 13] && carried.arg == 11 do
+  unless carried.pre.map LinkedUnit.id == [12, 13] && carried.make.arg == 11 do
     throw (IO.userError "wrong prefix for carried reader")
   -- A successful write to the protected closure can leave its source
   -- unchanged. The declaration frame must still reject that prefix.
-  if (SourceStartupOrigin.startup? h 194 15 17 .independentDecls).isSome then
+  if (MachineSourceStartup.startup? h 183 15 17 .independentDecls).isSome then
     throw (IO.userError "accepted a competing object write")
-  if (SourceStartupOrigin.startup? h 194 4 9 .independentDecls).isSome then
+  if (MachineSourceStartup.startup? h 183 4 9 .independentDecls).isSome then
     throw (IO.userError "silently fell back to receiver revalidation")
   -- Units 4 and 5 call the same factory. Units 9 and 10 read those readers
   -- directly after the other allocations and two intervening calls to show.
-  let some a := SourceStartupOrigin.startup? h 194 4 9 .checkedCalls | throw (IO.userError "first startup read")
-  let some b := SourceStartupOrigin.startup? h 194 5 10 .revalidate | throw (IO.userError "second startup read")
-  unless a.arg == 7 && b.arg == 9 && a.allocation.addr != b.allocation.addr &&
-      a.read.pre.map LinkedUnit.id == [5, 6, 7, 8] do
+  let some a := MachineSourceStartup.startup? h 183 4 9 .checkedCalls | throw (IO.userError "first startup read")
+  let some b := MachineSourceStartup.startup? h 183 5 10 .revalidate | throw (IO.userError "second startup read")
+  unless a.make.arg == 7 && b.make.arg == 9 && a.make.allocation.addr != b.make.allocation.addr &&
+      a.pre.map LinkedUnit.id == [5, 6, 7, 8] do
     throw (IO.userError "missing distinct allocations or intervening units")
-  methodControl b.read.inside b.allocation.addr a.allocation.addr
+  methodControl {b.before with region := b.id + 1} b.make.allocation.addr a.make.allocation.addr
   -- A returned intrinsic read followed by a second factory allocation.
-  let some kept := SourceStartupOrigin.startup? h 194 18 21 .checkedCalls
+  let some kept := MachineSourceStartup.startup? h 183 18 21 .checkedCalls
     | throw (IO.userError "reader did not survive show and factory")
-  unless kept.read.pre.map LinkedUnit.id == [19, 20] && kept.arg == 13 do
+  unless kept.pre.map LinkedUnit.id == [19, 20] && kept.make.arg == 13 do
     throw (IO.userError "missing call prefix")
   for r in [a, b, carried, kept] do
-    let .ok (value, text) after := r.allocation.readBoth 194 r.read.inside
+    let inside := {r.before with region := r.id + 1}
+    let .ok (value, text) after := r.make.allocation.readBoth 194 inside
       | throw (IO.userError "startup reader or verified source stopped")
-    unless value == .num r.arg && text == .str firstReader &&
-        (StateMatch.probe r.read.inside after).isSome do
+    unless value == .num r.make.arg && text == .str firstReader &&
+        (StateMatch.probe inside after).isSome do
       throw (IO.userError "wrong startup capture, source or state")
   -- The alias write returns exactly the same text as show. It does not
   -- qualify for the frame even though normal startup succeeds.
-  if (SourceStartupOrigin.startup? h 194 23 25 .checkedCalls).isSome then
+  if (MachineSourceStartup.startup? h 183 23 25 .checkedCalls).isSome then
     throw (IO.userError "accepted a write through the reader alias")
-  if (SourceLinkOrigin.resolve? wrong a.make.inside a.make.env a.factory).isSome then
+  let created := {a.make.before with region := a.make.id + 1}
+  if (SourceLinkOrigin.resolve? wrong created a.make.env a.make.factory).isSome then
     throw (IO.userError "accepted wrong linked factory")
-  if (a.allocation.check? a.read.inside b.allocation.addr 197).isSome then
+  if (a.make.allocation.check? {a.before with region := a.id + 1} b.make.allocation.addr 197).isSome then
     throw (IO.userError "accepted same-code different receiver")
   -- Synthetic change to a captured cell, leaving code and the receiver untouched.
-  let some cell := a.allocation.env.vars.lookup site.d.param | throw (IO.userError "missing capture")
-  let stale := a.read.inside.assign cell (.num 9)
-  unless (a.allocation.check? stale a.allocation.addr 197).isSome &&
-      (a.allocation.observe? stale a.allocation.addr 197).isNone do
+  let some cell := a.make.allocation.env.vars.lookup site.d.param | throw (IO.userError "missing capture")
+  let stale := {a.before with region := a.id + 1}.assign cell (.num 9)
+  unless (a.make.allocation.check? stale a.make.allocation.addr 197).isSome &&
+      (a.make.allocation.observe? stale a.make.allocation.addr 197).isNone do
     throw (IO.userError "stale capture was not distinguished from intact code")
 
 private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree) : IO Unit := do
