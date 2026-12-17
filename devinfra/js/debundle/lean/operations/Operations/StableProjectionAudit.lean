@@ -137,6 +137,7 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
   cases step with
   | exactRuns h => exact h
   | batch checked | single checked | constant checked => exact fun w _ => checked.runs w
+  | aliases pre cert => exact fun w _ => cert.runs pre w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
   | capture first => exact firstRuns first
   | reverseCapture first => exact fun w hw d n => (firstRuns first w hw d n).symm

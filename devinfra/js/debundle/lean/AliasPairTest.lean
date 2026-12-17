@@ -19,6 +19,9 @@ public def main : IO Unit := do
     let (x, y) := if reverse then (b, a) else (a, b)
     let some ⟨cert⟩ := ExactProjectedSwap.aliasPair? ready x y
       | throw (IO.userError "refused two copies of a shared source")
+    let selected := ExactProjectedSwap.checkExchangeWithAppend ready [root] x y
+      (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => true)
+    unless selected == some true do throw (IO.userError "alias-pair evidence bypassed")
     have _audit := cert.runs [root] World.probe [] 2
     let .ok (1, _) := ExactProjectedSwap.checkScheduleSteps ready [root,x,y] [root,y,x] (some [1])
       | throw (IO.userError "lost the prefixed alias exchange")
