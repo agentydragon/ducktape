@@ -2841,6 +2841,7 @@ lean_proof_test(
     modules = ["Operations.MachineScopeAssign"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assign",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignLogical",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.assignOp",
     ],
     deps = [":operations_machine_scope_assign"],

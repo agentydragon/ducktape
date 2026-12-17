@@ -86,6 +86,27 @@ theorem Scoped.assignOp {t : Target} (target : ScopedTarget t) (op : BinOp) (val
     intro old
     exact value (agree.mono fun _ hx => List.mem_append_right _ hx) (putOp same ret op old) m
 
+/-- [Logical assignment](https://tc39.es/ecma262/#sec-assignment-operators-runtime-semantics-evaluation)
+reads the reference once. Short-circuiting returns the old value without
+evaluating the RHS or writing; otherwise PutValue uses the saved reference. -/
+theorem Scoped.assignLogical {t : Target} (target : ScopedTarget t) (op : LogOp) (value : Scoped rhs) :
+    Scoped (.assignLogical t op rhs) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine target.consume (agree.mono fun _ hx => List.mem_append_left _ hx) ret
+      (fun env => .assignLogicalTarget env op rhs) (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) ?_ n
+    intro r same m
+    simp only [resume, Ret.ref?, pure_bind, getRef_agree _ same]
+    apply Resumes.bind ret
+    intro old
+    apply Resumes.bind ret
+    intro skip
+    split
+    · exact ret.value m old
+    · exact value (agree.mono fun _ hx => List.mem_append_right _ hx) (assignPut same ret) m
+
 end EsmSplit.Approaches.Operations.MachineScope
 
 end
