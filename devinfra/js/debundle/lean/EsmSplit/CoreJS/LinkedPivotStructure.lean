@@ -380,4 +380,17 @@ def checkIsolated? {w} (s : State w) (q : Nat) (units : List PreparedUnit) :
         return ⟨hq, accessOk_outsideRegion access, isolatedUnits_of_check scopes⟩
   none
 
+private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
+    (stack : List Nat) (seen : Std.HashSet Nat) : Std.HashSet Nat :=
+  match stack with
+  | [] => seen
+  | q :: rest =>
+    if seen.contains q then closeIncoming incoming rest seen
+    else closeIncoming incoming ((incoming.getD q {}).toList ++ rest) (seen.insert q)
+
+/-- Region predecessors of `r`, including `r` itself. Check proposals against
+the linked heap before using their complement as an evaluation envelope. -/
+def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Nat) : Std.HashSet Nat :=
+  closeIncoming incoming [r] {}
+
 end CoreJS.LinkedBehavior

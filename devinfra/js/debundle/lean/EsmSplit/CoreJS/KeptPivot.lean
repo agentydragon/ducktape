@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HiddenRegion
 public import EsmSplit.CoreJS.LinkedPivot
+public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.ThrowEquivalent
 
@@ -273,19 +274,6 @@ def keptEnvelope {w} (ready : State w) (pre crossed : List PreparedUnit) (r : Na
     throw (path visit)
   let N ← (closeFrom ready r safeRegion stack {}).mapError path
   return (K, N)
-
-private partial def closeIncoming (incoming : Std.HashMap Nat (Std.HashSet Nat))
-    (stack : List Nat) (seen : Std.HashSet Nat) : Std.HashSet Nat :=
-  match stack with
-  | [] => seen
-  | q :: rest =>
-    if seen.contains q then closeIncoming incoming rest seen
-    else closeIncoming incoming ((incoming.getD q {}).toList ++ rest) (seen.insert q)
-
-/-- Region predecessors of `r`, including `r` itself. Check proposals against
-the linked heap before using their complement as an evaluation envelope. -/
-def incomingRegionClosure (incoming : Std.HashMap Nat (Std.HashSet Nat)) (r : Nat) : Std.HashSet Nat :=
-  closeIncoming incoming [r] {}
 
 /-- Excluding the incoming closure of the pivot gives a forward-closed envelope.
 The coarser region graph is tried first; the record-level envelope can still
