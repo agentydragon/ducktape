@@ -180,7 +180,7 @@ bbr test //devinfra/js/debundle/lean/x/es_order:es_order_sweep_test  # 500 graph
 
 ## 11. Historical debundle e2e cases
 
-debundle does the same job without Lean. Its corpus ([`cases`](../../../cases)) pairs a bundle and a spec with the verdict debundle must give.
+The [Rust debundler's corpus](https://github.com/agentydragon/ducktape/tree/606c71be8a/devinfra/js/debundle/cases) paired each bundle and spec with its expected verdict.
 The original experiment compared diagnostic previews with Node. [Archived corpus adapter](https://github.com/agentydragon/ducktape/blob/606c71be8a/devinfra/js/debundle/lean/debundle_cases/README.md)
 
 | Outcome                                                                                    | Entries |

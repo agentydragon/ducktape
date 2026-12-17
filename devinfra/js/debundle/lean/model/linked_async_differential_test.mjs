@@ -70,10 +70,7 @@ for (const source of [
 
 // Use the exact arrow bytes from the saved memo case, with a host-free
 // caller that supplies its lexical label independently of the real cache.
-const memo = readFileSync(
-  new URL("../../cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js", import.meta.url),
-  "utf8"
-);
+const memo = readFileSync(process.env.MEMO_SOURCE, "utf8");
 const parsed = acorn.parse(memo, { ecmaVersion: "latest", sourceType: "module" });
 const assignment = parsed.body[1].body.body[1].argument.expressions[0].consequent.expressions[0];
 assert.equal(assignment.left.name, "memo");

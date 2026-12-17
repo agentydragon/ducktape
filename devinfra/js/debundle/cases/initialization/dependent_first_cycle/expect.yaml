@@ -1,3 +1,0 @@
-spec.yaml:
-  accept:
-    stdout: "alpha alpha-beta alpha-beta\n"

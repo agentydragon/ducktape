@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runSpec } from "./cli_fixture.mjs";
+
+// TODO: prove asynchronous module scheduling (including async disposal) so
+// these splits certify and the emitted modules finish linking and evaluating.
+for (const entry of ["object_key.mjs", "class_key.mjs", "loop.mjs", "dispose.mjs"]) {
+  test(`module evaluation can suspend in ${entry}`, () => {
+    const { verdict } = runSpec("realizability_await", { entry, expected: 1 });
+    assert.match(verdict.reason, /top-level `await`/);
+  });
+}
+
+test("await inside an async method or function does not suspend the module", async () => {
+  const method = runSpec("realizability_await");
+  const { Worker } = await method.importOutput();
+  assert.equal(await new Worker().run(), 42);
+
+  const fn = runSpec("realizability_await", { entry: "function.mjs", ecmascript: true });
+  assert.equal(await (await fn.importOutput()).result, 42);
+});
+
+test("a packed declaration has independent dependencies for each owner", async () => {
+  const { importOutput } = runSpec("realizability_declarators");
+  const { first, second, result } = await importOutput();
+  assert.deepEqual([first, second, result], [2, 42, 1]);
+});
+
+const unsafeOrder = /source order|throw ahead|cannot exchange/;
+
+for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
+  test(`neither owner can run first without an early lexical read in ${entry}`, async () => {
+    const attempt = runSpec("realizability_declarators", { entry, expected: 1 });
+    assert.match(attempt.verdict.reason, unsafeOrder);
+    const { result } = await import(attempt.entry);
+    assert.deepEqual(result, entry === "cycle.mjs" ? 1 : { value: 42 });
+  });
+}
+
+test("independent interleaved constants do not create a cycle", async () => {
+  // TODO: prove the independent record and array allocations commute,
+  // then check these same exports in the published tree.
+  const { entry, verdict } = runSpec("realizability_declarators", { entry: "pure.mjs", expected: 1 });
+  assert.equal(verdict.reference.end, "normal");
+  assert.equal(verdict.guarantee, "up-to-stop");
+  const { result, second } = await import(entry);
+  assert.deepEqual(result, { base: 1, first: "x" });
+  assert.deepEqual(second, [42]);
+});
+
+test("an explicit catchall keeps effects on both sides of the selected initializer", async () => {
+  const { importOutput, verdict } = runSpec("realizability_catchall");
+  assert.deepEqual(
+    verdict.moves.map((move) => move.owner),
+    ["body"]
+  );
+  const { trace, snapshot } = await importOutput();
+  assert.equal(snapshot, "before:middle");
+  assert.equal(trace, "before:middle:after");
+});
+
+test("the catchall owns the job that rebinds its live export", async () => {
+  const { importOutput } = runSpec("realizability_catchall", { entry: "rebind.mjs", ecmascript: true });
+  const { initial, snapshot } = await importOutput();
+  assert.equal(initial, null);
+  assert.equal(snapshot, true);
+});
+
+test("an explicit statement stays out of the catchall beside an unrelated provider", async () => {
+  const { ast, importOutput } = runSpec("realizability_claims");
+  for (const [owner, calls] of [
+    ["start", ["before"]],
+    ["body", ["after"]],
+    ["extra", []],
+  ]) {
+    const statements = ast(`main/${owner}.mjs`).body.filter((s) => s.type === "ExpressionStatement");
+    assert.deepEqual(
+      statements.map((s) => s.expression.arguments[0].value),
+      calls
+    );
+  }
+  const { snapshot, trace, provider } = await importOutput();
+  assert.deepEqual([snapshot, trace, provider()], ["before", "beforeafter", 42]);
+});
+
+test("a retained lazy back reference cannot make an early read of the entry safe", async () => {
+  const refused = runSpec("realizability_retained", { expected: 1 });
+  assert.match(refused.verdict.reason, unsafeOrder);
+  const { importOutput } = runSpec("realizability_retained", { config: "provider.yaml" });
+  assert.equal((await importOutput()).lazy(), "alpha-beta");
+});
+
+test("a startup read can cross owners directly or through two residual calls", async () => {
+  const direct = runSpec("realizability_init");
+  assert.equal((await direct.importOutput()).initial, "ready");
+  const chain = runSpec("realizability_init", { entry: "chain.mjs", config: "chain.yaml" });
+  assert.equal((await chain.importOutput()).initial, "ready");
+});
+
+test("starting the state owner first cannot repair an original TDZ throw", async () => {
+  const { entry, verdict } = runSpec("realizability_init", { entry: "early.mjs", ecmascript: true, expected: 1 });
+  await assert.rejects(import(entry), ReferenceError);
+  assert.equal(verdict.reference.end, "stopped");
+  assert.match(verdict.reference.reason, /cannot access .*state.* before initialization/);
+});
+
+test("a hoisted factory can close the import cycle without reading the list early", async () => {
+  const { importOutput } = runSpec("realizability_factory");
+  const { list, readList } = await importOutput();
+  assert.deepEqual(list, [1]);
+  assert.equal(readList(), list);
+});
+
+test("entering a cycle through an early reader keeps the initializer after state", async () => {
+  const { importOutput } = runSpec("realizability_cycle");
+  const { initial, early, readMiddle } = await importOutput();
+  assert.deepEqual([initial, early(), readMiddle()], ["ready", "ready", "ready-mid"]);
+});
+
+test("heritage invokes its callback eagerly while a back reference stays lazy", async () => {
+  const { importOutput } = runSpec("realizability_heritage", { ecmascript: true });
+  const { api, Derived, back } = await importOutput();
+  assert.equal(api.seen, 1);
+  assert.equal(back(), Derived);
+});
+
+test("pruning a named import from the entry retains its module's load order", async () => {
+  const { importOutput } = runSpec("realizability_load");
+  const { first, second } = await importOutput();
+  assert.deepEqual([first, second], ["source:first", "source:first:second"]);
+});

@@ -1,3 +1,0 @@
-spec.yaml:
-  accept:
-    stdout: "x-impl av-impl av-impl\n"

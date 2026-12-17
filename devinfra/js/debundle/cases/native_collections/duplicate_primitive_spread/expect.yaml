@@ -1,3 +1,0 @@
-spec.yaml:
-  accept:
-    stdout: "before\nafter 3 a,b,c\n"

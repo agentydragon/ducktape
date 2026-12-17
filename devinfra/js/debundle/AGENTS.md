@@ -59,6 +59,17 @@ are measured dead ends — reopen only with a new measurement.
   rejection of an unsafe move in its own fixture through the actual checker, with a safe
   control where useful. Never mine a library for a convenient expression or mutate its
   output to test an individual rule.
+- For synthetic Operations regressions, keep a shared source and its
+  handwritten specs in `lean/operations/fixtures/cli/<group>_<case>/`.
+  Use `entry.mjs`, `js-files.txt`, `config.yaml` and `modules/<owner>.yaml`.
+  Vary the config or flags on that source for nearby successes and refusals.
+  Keep intentionally invalid parser inputs as `.mjs.txt` or `.js.txt`.
+- Use [runSpec](lean/operations/cli_fixture.mjs) in `corpus_<group>_test.mjs`.
+  Each call gets a fresh output path. Check the relevant behavior with
+  `importOutput()`, inspect placements with `ast(relative)`, or require a
+  specific refusal with `expected: 1` and an assertion on the verdict.
+  For `expected: 2` check exactly which requests survived. Keep tests for
+  internal proof invariants in Lean.
 - Keep source inspection, private framework state, unit numbers, exact diagnostics and startup
   trace replay out of smoke assertions. Use traces for diagnosis. Label placement previews
   explicitly; running one successfully does not establish certified publication.

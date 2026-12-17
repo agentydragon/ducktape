@@ -12,6 +12,7 @@ const tmp = process.env.TEST_TMPDIR;
 function split(name, run = name, edit = () => {}, source = "entry.mjs", flags = []) {
   const input = path.join(tmp, `${run}-input`);
   cpSync(path.join(fixtures, name), input, { recursive: true, dereference: true });
+  cpSync(path.join(fixtures, "log.mjs"), path.join(input, "log.mjs"));
   edit(input);
   const out = path.join(tmp, `${run}-out`);
   const result = spawnSync(

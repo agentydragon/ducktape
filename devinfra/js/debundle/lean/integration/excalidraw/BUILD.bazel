@@ -235,20 +235,21 @@ js_test(
 js_test(
     name = "lowering_census",
     data = [
-        "//devinfra/js/debundle/cases:corpus_files",
         "//devinfra/js/debundle/excalidraw:bundle",
         "//devinfra/js/debundle/lean:corejs",
         "//devinfra/js/debundle/lean/frontend:parser",
         "//devinfra/js/debundle/lean/frontend:scope_metadata",
         "//devinfra/js/debundle/lean/integration/library_splits:prepare",
+        "//devinfra/js/debundle/lean/operations:cli_sources",
     ],
     entry_point = "lowering_census.mjs",
     env = {
+        "CLI_SOURCES": "$(rootpaths //devinfra/js/debundle/lean/operations:cli_sources)",
         "COREJS": "$(rootpath //devinfra/js/debundle/lean:corejs)",
-        "CORPUS_MANIFEST": "$(rootpath //devinfra/js/debundle/cases:corpus_files)",
         "EXCALIDRAW_OUTPUTS": "$(rootpaths //devinfra/js/debundle/excalidraw:bundle)",
         "LIBRARY_PREPARE": "$(rootpath //devinfra/js/debundle/lean/integration/library_splits:prepare)",
     },
+    no_copy_to_bin = ["//devinfra/js/debundle/lean/operations:cli_sources"],
     shard_count = 4,
     tags = [
         "bench",

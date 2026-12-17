@@ -1,0 +1,3 @@
+members:
+  - name: readValue
+    selector: { binding: { name: readValue, kind: function_declaration } }

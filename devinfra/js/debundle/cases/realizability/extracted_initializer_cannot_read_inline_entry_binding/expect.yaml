@@ -1,2 +1,0 @@
-spec.yaml:
-  reject: { entry: static/app, cycle: { modules: [mod_x] } }

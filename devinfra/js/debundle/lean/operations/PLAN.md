@@ -107,8 +107,8 @@ Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-1
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
-1. **Finish the regression suite and reconcile outstanding work.** Complete
-   the [CLI corpus migration](#cli-corpus-migration). Audit the old integration
+1. **Reconcile outstanding work.** Use the [CLI corpus](#cli-corpus-migration)
+   to check each recovered capability. Audit the old integration
    branch by capability before retiring it. Port the clock proof in
    [#24754](https://github.com/agentydragon/ducktape/pull/24754) to the machine
    and check both a later input and exhaustion.
@@ -136,11 +136,10 @@ case alone. Keep browser and Node feature expansion out of this milestone.
 
 ### CLI corpus migration
 
-The retired Rust suite used 168 directories for 188 spec outcomes. Account
-for each outcome: retain it, identify an equivalent control, explain why
-the old expectation was invalid or obsolete, or record a specific missing
-proof. For a valid split we cannot prove yet, check the current refusal
-and leave a TODO naming the intended success and the blocking obligation.
+The [CLI tests](cli_fixture.mjs) now own the regression cases. The
+[engineering log](ENGINEERING_LOG.md#2026-12-16-cli-corpus) explains how
+we consolidated the old outcomes. When the checker learns a missing law,
+turn its TODO into a positive case and retain the unsafe near miss.
 
 - Keep proof invariants such as a corrupted capture or a one-tick
   suspension in small Lean tests. Exercise user-visible behavior through
@@ -156,10 +155,8 @@ and leave a TODO naming the intended success and the blocking obligation.
   requests, including a partially refused rename. Include a normal
   prefix whose queued job stops. Compare abrupt completions with native
   JavaScript, including which ones a `catch` can observe.
-- Repoint all fixture consumers, including parser, model and census
-  targets. Run them with the consolidated CLI tests. Remove the old
-  `devinfra/js/debundle/cases/` tree and stale references in the same
-  migration. Keep the [library ladder](../integration/library_splits/COMPLEXITY_LADDER.md)
+- Share the same sources with parser, model and census tests. Keep
+  the [library ladder](../integration/library_splits/COMPLEXITY_LADDER.md)
   for complete workloads.
 
 ### One machine and one schedule

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { dump } from "../../frontend/parser.mjs";
 import { topLevelStatements } from "../../frontend/scope_metadata.mjs";
@@ -107,20 +107,8 @@ function source(corpus, name, profile, file) {
   }
   census(corpus, name, profile, ast);
 }
-const corpusRoot = path.dirname(process.env.CORPUS_MANIFEST);
-const manifest = JSON.parse(readFileSync(process.env.CORPUS_MANIFEST, "utf8"));
-const caseDirs = manifest.filter(({ path: p }) => p.endsWith("/expect.yaml")).map(({ path: p }) => path.dirname(p));
-for (const dir of caseDirs) {
-  const list = path.join(corpusRoot, dir, "js-files.txt");
-  const files = existsSync(list)
-    ? readFileSync(list, "utf8").split(/\r?\n/).filter(Boolean)
-    : manifest
-        .map(({ path: p }) => p)
-        .filter((p) => p.startsWith(`${dir}/`) && p.endsWith(".js"))
-        .map((p) => p.slice(dir.length + 1));
-  for (const file of files) {
-    if (selected()) source("debundle", `${dir}/${file}`, "empty", path.join(corpusRoot, dir, file));
-  }
+for (const file of process.env.CLI_SOURCES.split(" ").sort()) {
+  if (selected()) source("cli", file, "empty", file);
 }
 const libraries = path.join(tmp, "libraries");
 mkdirSync(libraries);

@@ -1,0 +1,3 @@
+members:
+  - name: install
+    selector: { binding: { name: install, kind: function_declaration } }
