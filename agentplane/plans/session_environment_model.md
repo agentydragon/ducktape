@@ -705,9 +705,10 @@ declaratively managed one.
 
 Today two binaries split Session-facing and environment-facing responsibilities: Sessions (Dispatcher)
 and Environments (Sandbox Controller, EnvironmentService, Runtime proxy, Executor), decided in
-[the two-binary decision](../docs/adr_two_binaries.md). The [target control plane](service_and_storage_boundaries.md#control-plane-provisioners-and-runtime-gateway)
+[the two-binary decision](../docs/adr_two_binaries.md). The [target control plane](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
 combines Dispatcher and Environment management in one binary and PostgreSQL database.
-Provisioners and the Runtime gateway use authenticated gRPC. Dispatcher still owns the
+Kubernetes reconciliation runs in that binary. The separate Runtime gateway uses
+authenticated gRPC. Dispatcher still owns the
 usable Session route; Environment management owns the Volume reservation.
 
 | Owner                           | Owns                                                                                                                                                                                                      | Does not own                                                                                           |

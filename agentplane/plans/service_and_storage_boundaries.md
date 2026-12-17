@@ -283,7 +283,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 - [ ] **Actions — `actions`.** _Decision recorded._ Actions owns the accepted request and its outcome even after the submitting MCP Connection closes. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
-- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** [Control plane direction](#control-plane-provisioners-and-runtime-gateway). Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
+- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** [Control plane direction](#control-plane-kubernetes-backend-and-runtime-gateway). Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
 - [ ] **Notifications — `notifications`.** _Direction recorded._ Today Notifications stores subscriptions, source receipts and checkpoints. [Subscription ownership](#who-matches-observations-and-who-delivers-them) would move subscription lifecycle to Dispatcher.
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
@@ -292,7 +292,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 
 ### Environment execution, networking and provisioning
 
-- [ ] **Environments and Sandbox Controller.** [Target split](#control-plane-provisioners-and-runtime-gateway). Today one binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environments and Sandbox Controller.** [Target split](#control-plane-kubernetes-backend-and-runtime-gateway). Today one binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
 - [ ] **Environment Runtime and native harnesses.** _Inventoried._ The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** _Inventoried._ Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** _Discussed._ Pod sidecars, VM launcher relays and the standing `haku-gitlab-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
@@ -816,27 +816,34 @@ PolicyService saves a deployment; separating it would let the API run without th
 cluster credentials.
 [Expiry and recovery test](../policy_controller/internal/controller/kubernetes_intents_integration_test.go)
 
-### Control plane, provisioners and Runtime gateway
+### Control plane, Kubernetes backend and Runtime gateway
 
 **Planning direction.** Today [two binaries](../docs/adr_two_binaries.md) use separate databases.
-Target three independently deployable components for this part of Agentplane. Keep the existing
-gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). Wire contracts remain open.
+Target two independently deployable components for this part of Agentplane. Keep the existing
+gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). The gateway contract remains open.
 
 - **Control plane.** Combine Dispatcher and Environment management in one binary. Keep distinct
   Session and Environment APIs. Only this component accesses the shared PostgreSQL database for
   Sessions, Environments and Volumes. It owns desired state, backend assignment, reservations,
-  admission, wake policy and placement. It needs neither Kubernetes credentials nor direct Runtime
-  connections. Crossplane can submit declarations through the management API.
-- **Provisioner.** The Kubernetes reconciler watches assigned compute and storage requests,
-  manages Pods, VMs and claims, and reports observed workload UIDs, endpoints, attachments
-  and teardown. Only this component needs Kubernetes management credentials. It can initiate
-  all calls to the control plane and need never serve agent traffic. Constrain what requests
-  can provision so a caller cannot exercise arbitrary Kubernetes privileges.
+  admission, wake policy and placement.
+  Crossplane can submit declarations through the management API.
+- **Kubernetes backend inside the control plane.** Keep the reconciler as Go code with
+  direct Kubernetes clients and typed access to Environment records. It renders templates,
+  manages Pods, VMs and claims, and interprets native watches. Preserve workload UIDs,
+  attachments and resource readings for diagnosis. Expose guarantees to placement: a cold
+  restart with retained disks cannot satisfy a requirement to preserve processes.
 - **Runtime gateway.** Authenticate callers and Runtimes, maintain connections, observe boot
   identity and readiness, and fence calls to the intended incarnation. Forward native
   `HarnessHost` calls from Dispatcher, `Executor` calls from the sampler and lifecycle calls
   such as Quiesce. Report Runtime observations separately from infrastructure status. Handling
   workload traffic requires neither Kubernetes management authority nor database credentials.
+
+The whole control plane can exercise its Kubernetes ServiceAccount permissions. Limit
+those grants to the necessary operations and namespaces. Have cluster administrators
+enforce workload restrictions independently through admission policy, including which
+ServiceAccounts and Secrets a Pod may use. A separate provisioner would make sense if
+a cluster owner needed independent authorization or the API server were unreachable
+from the control plane. Neither requires defining a universal provisioning protocol now.
 
 #### Where the transaction ends
 
@@ -845,34 +852,28 @@ in one transaction conditional on the Environment still accepting wakes. Likewis
 a native Session's [store reference](session_environment_model.md#derive-store-assignment-from-the-volume-reservation)
 can check the reservation against concurrent teardown. Keep Session identity and provenance
 after the Environment is gone. A commit cannot prove that a process stopped or a disk detached.
-Before reuse, reconcile Runtime shutdown evidence and the provisioner's storage release evidence.
+Before reuse, reconcile Runtime shutdown evidence and the backend's storage release evidence.
 
-Use authenticated gRPC even for first-party backends. Shared table access would let a second
-writer quietly acquire responsibility for lifecycle decisions. Specify what each caller may
-observe and report, independently of how those facts are stored:
+After a commit, reconcile the latest desired generation against live resources.
+Recheck ownership and UID pins before mutations and resynchronize after watch gaps.
+A failed read never proves removal. Keep Kubernetes retries outside SQL transactions.
 
-- **Provisioning:** scope desired-state snapshots and changes to the authenticated backend.
-  Resynchronize after watch gaps. Accept repeat reports idempotently and reject stale or
-  foreign observations against the resource UID, assignment and desired generation.
-- **Connectivity:** the control plane authorizes registration and incarnation changes. The
-  gateway verifies the peer against that assignment and reports connectivity. Losing a
-  connection proves neither shutdown nor safe takeover. Define replacement and revocation
-  before supporting Runtime-initiated connections.
-
-These contracts cost us versioning and reconnect logic. A control plane outage can delay
-new provisioning; losing the watch must never be interpreted as an empty desired state.
+Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
+and incarnation changes. The gateway verifies the peer against that assignment and reports
+connectivity. Losing a connection proves neither shutdown nor safe takeover. Define
+replacement and revocation before supporting Runtime-initiated connections.
 
 #### Provisioning and connection direction are independent
 
-Today Environments dials managed Runtimes. A future Docker provisioner could implement the
-same provisioning API whether the gateway or Runtime dials. A user could instead enroll a
+Today Environments dials managed Runtimes. A future Docker backend could use the Docker
+API whether the gateway or Runtime dials. A user could instead enroll a
 laptop and start a process that authenticates to the gateway and announces its capabilities,
 with no provisioner at all. A name alone cannot claim an existing registration. Disconnecting
 leaves the registration intact; revoking it grants no right to erase the laptop's files.
 Expose start, wake, storage and transfer operations only where supported.
 
-Test the boundary without Kubernetes: run the control plane with PostgreSQL, a fake provisioner
-speaking the production protocol and a local Runtime through the gateway. Exercise shutdown,
+Test the boundary without Kubernetes: run the control plane with PostgreSQL, an in-process
+fake backend and a local Runtime through the gateway. Exercise shutdown,
 reconnect and stale reports during store transfer. Separately test an enrolled Runtime without
 a provisioner and, once supported, a central chat Session without any Environment.
 

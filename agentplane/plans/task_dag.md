@@ -44,8 +44,8 @@ child Sessions. See the [release decisions](#release-decisions) before dispatch.
 
 Today the [two binaries](../docs/adr_two_binaries.md) have separate duties. Sessions owns admission,
 delivery and automatic wake. Environments owns Sandbox lifecycle and calls into its Runtime.
-The [target deployment split](service_and_storage_boundaries.md#control-plane-provisioners-and-runtime-gateway)
-combines management and dispatch while separating provisioning and Runtime access.
+The [target deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
+combines dispatch, management and Kubernetes reconciliation while separating Runtime access.
 It does not require completing that migration before independent harness recovery work.
 
 **Quality bar for every selected outcome:** sound domain models, clear ownership/lifetimes and
@@ -4770,14 +4770,14 @@ Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for 
 mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
 rehearsal can overlap; the order below is for transferring authority.
 
-| Outcome          | State / prerequisite          | Exit evidence                                                                         |
-| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
-| `CP_CONTRACTS`   | Ready for design and fixtures | Old Runtime, fake backend, denied stale updates and drain instrumentation             |
-| `CP_GATEWAY`     | After `CP_CONTRACTS`          | Active streams finish, new traffic routes, observer takeover and rollback tested      |
-| `CP_PROVISIONER` | Switch after `CP_GATEWAY`     | Single reconciler adopts live workloads without replacement                           |
-| `CP_MANAGEMENT`  | Switch after `CP_PROVISIONER` | Combined binary serves both APIs with existing stores and no Kubernetes grants        |
-| `CP_DATABASE`    | Switch after `CP_MANAGEMENT`  | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery |
-| `CP_RETIRE`      | After `CP_DATABASE`           | Restore verified and unused compatibility paths retired                               |
+| Outcome         | State / prerequisite                | Exit evidence                                                                         |
+| --------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| `CP_BACKEND`    | Ready                               | Existing controller preserves observations, suspension semantics and storage pins     |
+| `CP_GATEWAY`    | After `CP_BACKEND`                  | Active streams finish, new traffic routes, observer takeover and rollback tested      |
+| `CP_PREPARE`    | Before management switch            | Combined binary passes admission tests and read-only comparisons                      |
+| `CP_MANAGEMENT` | After `CP_GATEWAY` and `CP_PREPARE` | Both APIs on existing stores; one reconciler adopts workloads without replacement     |
+| `CP_DATABASE`   | Switch after `CP_MANAGEMENT`        | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery |
+| `CP_RETIRE`     | After `CP_DATABASE`                 | Restore verified and unused compatibility paths retired                               |
 
 ### Existing Go layout work
 
