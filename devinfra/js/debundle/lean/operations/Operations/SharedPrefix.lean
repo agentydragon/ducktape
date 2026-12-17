@@ -137,7 +137,7 @@ def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr)
                 return ⟨write (.num value), by
                   intro w d k h
                   have ge : 14 ≤ k := by omega
-                  rw [he, if_neg (show ¬ k < 2 by omega)]
+                  rw [he, ite_eq_right (show ¬ k < 2 by omega)]
                   let localState := {linkState w d s with region := id + 1}
                   have call := constantInitializer (s := localState) linked cell found plain code x (k-14)
                   rw [show k-14+16 = k+2 by omega] at call

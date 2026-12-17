@@ -189,7 +189,7 @@ private theorem local_frame {next : Call W} (framed : CallFramed G r R cells A n
   split
   · rename_i isAsync
     have diff : f.kind ≠ .normal := by intro eq; simp [eq, FuncKind.isAsync] at isAsync
-    rw [if_neg diff]
+    rw [ite_eq_right diff]
     have resolve := AsyncPrefix.resolveObject_reachFrame away (nativeErrorsFramed object roots) (stock.call cells)
       (reachFrame_prim away (callFn n) (stock.call cells) object (roots _) (roots _) (roots _) roots)
     exact AsyncPrefix.invokeBody_reachFrame away promiseProto (roots _) object resolve fun promise hp =>

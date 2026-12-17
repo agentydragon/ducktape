@@ -661,7 +661,7 @@ private def numeric? (p : Facts) (env : Env) : (e : Expr) → Option (Numeric p 
             rw [ha, pure_bind]
             rcases b.evaluates (w := w) n with hf | hy
             · rw [hf]; exact Or.inl rfl
-            rw [hy, pure_bind, applyBinary, if_neg (by exact Bool.false_ne_true), binop_numericResult hb w.hostObject]
+            rw [hy, pure_bind, applyBinary, ite_eq_right (by exact Bool.false_ne_true), binop_numericResult hb w.hostObject]
             exact Or.inr rfl⟩
     | _ =>
       none

@@ -212,9 +212,9 @@ private theorem reachFrame_hostInvoke {r R cells A n} (away : Away r R A)
     · intro s H C hs hr
       rw [answersPut s H C]
       by_cases h : hostAnswers s name this args = true
-      · simp only [if_pos h]
+      · simp only [ite_eq_left h]
         exact hostFrame.replace s H C hs hr
-      · simp only [if_neg h]
+      · simp only [ite_eq_right h]
         exact worldFrame.replace s H C hs hr
     · intro s hs hr
       by_cases h : hostAnswers s name this args = true
@@ -587,7 +587,7 @@ theorem callFn_reachFrame_of_steps {r R cells A n} (away : Away r R A)
         fun same => define (congrArg Val.host same)
       have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
         fun same => read (congrArg Val.host same)
-      simp [callFn, notReflectGet, notReflectSet, different, notReflected, notDefine, notRead]
+      simp [callFn]
     | _ => rfl
   rw [regular]
   apply reachFrame_withArgumentsTag away (callFn n) prev callee this ht

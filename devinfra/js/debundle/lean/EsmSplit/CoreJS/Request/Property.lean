@@ -2070,7 +2070,7 @@ theorem reachFrame_prim_getPrototypeOf {r R cells A} (away : Away r R A) (call :
     cases h : o.proto with
     | none => exact reachFrame_pure r R cells A Val.null (fun _ hn => by cases hn)
     | some p =>
-      simp only [h, prototypeValue]
+      simp only [prototypeValue]
       repeat' split
       all_goals first
         | exact reachFrame_pure r R cells A (Val.obj p) (safeVal_obj.2 (ho _ (by simp [Obj.nodes, h])))

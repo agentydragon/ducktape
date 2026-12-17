@@ -58,7 +58,7 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
           rw [value, pure_bind]
           rcases b.result w fuel env with exhausted | value
           · rw [exhausted]; exact .inl rfl
-          rw [value, pure_bind, applyBinary, convert, if_neg (by decide), binop_numericResult opResult w.hostObject]
+          rw [value, pure_bind, applyBinary, convert, ite_eq_right (by decide), binop_numericResult opResult w.hostObject]
           exact .inr rfl⟩
     | _, _ => none
   -- A projected own read `.seq .undef literal`.

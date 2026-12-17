@@ -26,7 +26,7 @@ theorem World.StableRead.readObservedRef_eq_pure {w : World} {ref value} (h : w.
     | some _ => simp [modeledRealmAddr?, h, noFunction, Option.orElse] at plain
   have noError : errorRealmAddr? value.val = none := by
     simpa [modeledRealmAddr?, noFunction, noInteger, Option.orElse] using plain
-  simp only [readObservedRef, raw, pure_bind, noFunction, Bool.false_eq_true, if_false, noInteger, noError, Option.elim, ite_self]
+  simp only [readObservedRef, raw, pure_bind, noFunction, Bool.false_eq_true, ite_false, noInteger, noError, Option.elim, ite_self]
 
 /-- The global binding spelling and the identity its lookup must return. See
 [ResolveBinding](https://tc39.es/ecma262/#sec-resolvebinding). -/

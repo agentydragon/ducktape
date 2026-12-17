@@ -35,7 +35,7 @@ theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
   simpa [factory] using FunctionEntry.simpleParameter label self p [.ret (body p)] site closed (.str text)
     (by simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noArgs)
     (by simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noTarget)
-    (by simp [body, varNamesOf, Stmt.varNames]) (by simp [body, lexDecls])
+    (by simp [varNamesOf, Stmt.varNames]) (by simp [body, lexDecls])
     (by simp [body, funDecls])
 
 theorem body_eval {s : State w} {env : Env} {p : Name} {cell : Addr}

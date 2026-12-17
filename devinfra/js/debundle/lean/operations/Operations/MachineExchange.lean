@@ -63,7 +63,7 @@ structure Write (u : LinkedUnit) where
 theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : State w) :
     CoreJS.inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) s =
       .ok .normal {s.assign x.cell x.value with region := 0} := by
-  rw [x.budget w (n+6), if_neg (by omega)]
+  rw [x.budget w (n+6), ite_eq_right (by omega)]
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
@@ -275,7 +275,7 @@ theorem commuteBinding (x : BindingWrite a n s)
   have sees : Sees (b.id+1) (fun c => c.region ≠ x.cell.region)
       {s with region := b.id+1} {s.assign x.cell x.value with region := b.id+1} := by
     refine ⟨rfl, rfl, rfl, ?_, fun c hc => (State.cellAt_assign_other s _ _ c (fun h => hc (h ▸ rfl))).symm⟩
-    simp only [State.assign, Array.getElem?_modify, Ne.symm away, away, ↓reduceIte]
+    simp only [State.assign, Array.getElem?_modify, away, ↓reduceIte]
   obtain ⟨H, C, rfl, moved⟩ := localStep _ _ _ _ sees ok
   have kept : (s.put (b.id+1) H C).cellAt x.cell = s.cellAt x.cell := by
     simp only [State.cellAt_put, away, ↓reduceIte]

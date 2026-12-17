@@ -64,7 +64,7 @@ private def initializer? (ps : List HostPromise) (e : Expr) :
     match h : regexpConstructorData [.str text] with
     | .error _ => none
     | .ok data => ps.attach.findSome? fun
-      | ⟨.observations name obs, mem⟩ => do
+      | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
         return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨fun w hw n env =>
           regexp_eq (read w (hw _ mem)) h env n⟩⟩
