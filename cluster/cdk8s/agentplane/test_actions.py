@@ -22,7 +22,6 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
@@ -223,7 +222,7 @@ def test_action_service_allows_only_configured_service_callers(
     pod = deployment["spec"]["template"]["spec"]
     container = one(item for item in pod["containers"] if item["name"] == "actions")
 
-    assert staging_settings["service_readers"] == [NOTIFICATIONS_URI]
+    assert not staging_settings.get("service_readers")
     assert staging_settings["operator_services"] == [APP_URI]
     assert staging_settings["connection_delegation_service"] == MCP_EDGE_URI
     assert {auth["mode"] for auth in staging_settings["rpc"]["auth"]} == {"spiffe"}

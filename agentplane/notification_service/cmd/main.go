@@ -13,7 +13,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -25,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/actions"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github"
 	githubclient "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client" // Distinguish GitHub transport from the Kubernetes client.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication"
@@ -120,17 +118,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer dispatcherConnection.Close()
 	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
-	actionsSettings := s.GetActions()
-	actionsTarget, err := actionsEndpoint(actionsSettings.GetUrl())
-	if err != nil {
-		return err
-	}
-	actionsConnection, err := bearer.Dial(actionsTarget, durations.ActionsRequestTimeout(actionsSettings),
-		peertls.ClientTLSFromConfig(actionsSettings.GetTls()))
-	if err != nil {
-		return err
-	}
-	defer actionsConnection.Close()
 	runner := transaction.New(db)
 	subscriptions := subscriptionstore.New(db, runner, c.quotas())
 	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
@@ -141,28 +128,22 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	app := c.githubApp
 	publisher := publication.Adapter{Mode: wakeMode(app)}
 	delivery := mailbox.Observations{Client: dispatcher}
-	scans := []string{"actions", "github"}
+	scans := []string{"github"}
 	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
 	if err != nil {
 		return fmt.Errorf("initialize GitHub receipt metrics: %w", err)
 	}
 	defer receiptMetrics.Unregister()
-	actionsSource := &actions.Source{
-		Service: actionpb.NewActionServiceClient(actionsConnection), Store: subscriptions,
-		Mailbox: delivery,
-	}
 	options := rpc.Options{
 		Store: subscriptions, Wakeups: hub,
-		// The Action Service source authorizes a subscription the same way it reads one.
-		Actions:                actionsSource,
 		Sessions:               dispatcher,
 		OperatorReaderServices: s.GetOperatorReaderServices(),
 		RequestTimeout:         durations.RequestTimeout(s),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: s.GetGithub()}
-	providers := map[string]sources.Provider{"actions": actionsSource}
+	providers := map[string]sources.Provider{}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
 		if publisher.Mode == "app" {

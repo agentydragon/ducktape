@@ -216,7 +216,7 @@ flowchart LR
     SUBSCRIPTION_DISPATCHER_CUTOVER[Dispatcher owns subscriptions in staging]
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
-    NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
+    NOTIFICATION_SERVICE_SPLIT[Roll out Actions and GitHub subscription providers]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Deferred: unify Dispatcher mailbox writes]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
@@ -310,35 +310,15 @@ accepted.
 
 ### `NOTIFICATION_SERVICE_SPLIT` — split, move or rename the Notification Service's responsibilities
 
-**Unscheduled; operator, 2026-10-17 PDT.** The Dispatcher owns mailbox entries, direct messages,
-notices, subscription records and delivery eligibility. The Notification
-Service still runs provider scheduling and matching, including GitHub webhooks, and keeps source
-progress. Staging is configured for Dispatcher subscriptions by
-[#25335](https://github.com/agentydragon/ducktape/pull/25335); see the staging checks
-under [`SUBSCRIPTION_DISPATCHER_CUTOVER`](#subscription_dispatcher_cutover--finish-the-staging-dispatcher-phase).
-Decide whether to separate the GitHub actor and what to call the remaining service.
-The operator also asked on 2026-10-21 to review naming and inbox vocabulary together, including
-messages, provider events, subscriptions and notices.
+**Implementation under review; rollout pending.** [Provider stack](https://github.com/agentydragon/ducktape/stack/25985)
+keeps subscriptions, delivery eligibility, receipts and provider diagnostics in Dispatcher. Actions
+reads its own event history. Notifications retains the GitHub App, webhook, database and service
+identity. The earlier [design notes](notification_service_split.md) include naming alternatives.
 
-**Operator direction, 2026-11-14 01:11–01:12 UTC:** the service "might make good sense to split
-into, approximately", "one service/thing that holds inboxes for agents" and "github webhook
-processing as one actor that can tell this service 'i have this message and want to add it into
-those inboxes'"; and "it's a little bit unclear at this point how the 'subscribe
-to x from a source' seam would look; it would need to handle actions and github both". The seam is
-the open design: who owns subscription records, who matches source events to subscribers, and who
-appends to an inbox with what idempotency key and authority, with Action results and GitHub as the
-two required sources. Sources now append to the Dispatcher before advancing their checkpoint.
+Deploy the Dispatcher provider API and Actions worker before migrating ownership. Verify existing
+Action watches resume without duplicate mailbox entries and GitHub watches continue to advance.
+Only then remove the Notifications reader grant and roll the GitHub-only worker.
 
-**Not released; operator, 2026-11-17 03:59 UTC:** "for now we keep all this in one service, because
-i don't quite like the form of this seam yet - but we keep it open for future considerations and if
-there's cleanups to apply on the current form, we can do those". The seam sketched that night, and
-the `inboxes` rename that went with it, are in
-[`notification_service_split.md`](notification_service_split.md). Cleanups of the current form are
-released one by one. **Exit:** a reviewed seam covering both sources, the resulting component names,
-and the moves it implies as their own nodes.
-
-The whole Notification Service remains one service. The remaining split review concerns provider
-processing and component names; subscription ownership in Dispatcher mode is already implemented.
 Evaluate shared GitHub ingestion and reads under
 [`GITHUB_OBSERVATION_SERVICE`](#github_observation_service--shared-github-observations).
 This split no longer decides whether Dispatcher owns subscription records.

@@ -35,7 +35,6 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -374,7 +373,6 @@ class Actions(Construct):
             content=yaml_config(
                 config_pb2.Settings(
                     rpc=rpc,
-                    service_readers=[NOTIFICATIONS_URI],
                     operator_services=[APP_URI],
                     connection_delegation_service=MCP_EDGE_URI,
                     session_delegation_service=CENTRAL_SAMPLER_URI
