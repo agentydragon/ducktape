@@ -2,8 +2,9 @@ module
 
 import EsmSplit.CoreJS.Machine
 import Operations.Discover
-import EsmSplit.CoreJS.ClassAliasWindow
 import Operations.MachineReadArgument
+import EsmSplit.CoreJS.ClassAliasWindow
+import EsmSplit.CoreJS.ReadArgumentFrame
 import EsmSplit.CoreJS.UndefinedCall
 
 
@@ -55,7 +56,7 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let some pos := units.findIdx? (fun u => u.stmt matches .expr (.call (.var _) (.var _ :: _))) |
     throw (IO.userError "missing field position")
   let some field := units[pos]? | throw (IO.userError "missing field environment")
-  let .ok () s := Machine.runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
+  let .ok () s := runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
     throw (IO.userError "receiver did not initialize")
   if mode == "lookup-guard" || mode == "lookup-getter" then
     checkLookupGuard field s (mode == "lookup-guard")
@@ -67,16 +68,21 @@ private def checkField (program : Program) (mode : String) : IO Unit := do
   let certified := (LinkedBehavior.classAliasWindow? ready (Thunk.mk fun _ => none) pre crossed alias).isSome
   unless certified == expected do
     throw (IO.userError s!"expected the all-world alias window to be {expected}, got {certified}")
+  let accepted := (checkCallAliasAt? s field alias).isSome
+  unless accepted == expected do
+    throw (IO.userError s!"expected the reached call's outer-cell frame to be {expected}, got {accepted}")
+  let .ok () reached := Machine.runUnits 256 (units.take pos) (LinkedBehavior.linkState (world none) [] ready) |
+    throw (IO.userError "machine receiver did not initialize")
   let .decl kind name (.var y) := alias.stmt | throw (IO.userError "expected a plain alias")
   let .expr (.call (.var fn) (.var x :: tail)) := field.stmt | throw (IO.userError "expected a field call")
   let some a := argumentAlias? (alias.id + 1) alias.env name y | throw (IO.userError "nonlocal alias")
   -- The machine checks the reached reads and the tail grammar. The
   -- remaining frame is an explicit premise of the successful swap.
-  match MachineReadArgument.check { s with region := field.id + 1 }
+  match MachineReadArgument.check { reached with region := field.id + 1 }
       (alias.id + 1) a.source field.env fn x tail with
   | some site =>
     unless expected do throw (IO.userError "accepted a write to the outer binding")
-    have _cross := MachineReadArgument.alias_commute (s := s) (j := field.id) kind a site
+    have _cross := MachineReadArgument.alias_commute (s := reached) (j := field.id) kind a site
     pure ()
   | none =>
     if expected then throw (IO.userError "rejected a safe field alias")
