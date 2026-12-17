@@ -104,7 +104,9 @@ theorem Renames.restore_reuse (x y tmp : String) (distinct : x ≠ y)
 structure RenameFacts where
   /-- Module and import identities and globals, reserved across all split files. -/
   resolved : Std.HashSet String := {}
-  /-- Original units containing a module declaration or reference, including class self references. -/
+  /-- Units with capture-sensitive occurrences, including class self references.
+  The outer name of a top-level function declaration is outside its own
+  parameters and body. References there still count. -/
   occurrences : Std.HashMap String (List Nat) := {}
   /-- Nested spellings are local to one original top-level unit. -/
   nested : Std.HashMap String (Std.HashSet Nat) := {}
@@ -171,7 +173,7 @@ def RenameFacts.capture (facts : RenameFacts) (x shown : String) : Bool :=
   (facts.occurrences.getD x []).any sites.contains
 
 def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
-    (facts : RenameFacts) (node : Node) : RenameFacts :=
+    (facts : RenameFacts) (node : Node) (outerFunction : Option String := none) : RenameFacts :=
   let name (facts : RenameFacts) (x : String) : RenameFacts :=
     if inBody then facts else { facts with named := facts.named.insert x }
   let assigned (facts : RenameFacts) (left : Pattern) : RenameFacts :=
@@ -191,7 +193,8 @@ def scanNode (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : B
           { facts with nested := facts.nested.insert id.name ((facts.nested.getD id.name {}).insert unit) }
         | some _ => { facts with resolved := facts.resolved.insert id.name }
       let facts :=
-        if id.binding == some .module || ClassSelf.references self id then
+        if (id.binding == some .module && !(id.declares && outerFunction == some id.name)) ||
+            ClassSelf.references self id then
           let seen := facts.occurrences.getD id.name []
           if seen.head? == some unit then facts
           else { facts with occurrences := facts.occurrences.insert id.name (unit :: seen) }
@@ -240,15 +243,31 @@ theorem scan_default_arrow (self : Option ClassSelf.Binding) (unit : Nat) (expor
   · intro facts
     simp [scanNode, anonymousDefinition, resolved, show (Resolution.module == Resolution.module) = true from rfl]
 
-partial def scan (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+/-- Even in the declaring function's own unit, a module use in a
+parameter default or closure must still participate in capture checking. -/
+theorem scan_module_use (self : Option ClassSelf.Binding) (unit : Nat) (exported inBody : Bool)
+    (facts : RenameFacts) (id : Identifier) (outer : Option String)
+    (resolved : id.binding = some .module) (use : id.declares = false) :
+    unit ∈ (scanNode self unit exported inBody facts (.identifier id) outer).occurrences.getD id.name [] := by
+  simp [scanNode, resolved, use, show (Resolution.module == Resolution.module) = true from rfl]
+  split
+  · cases h : facts.occurrences.getD id.name [] <;> simp_all
+  · simp
+
+partial def scan (self : Option ClassSelf.Binding) (outer : Option String) (unit : Nat) (exported inBody : Bool)
     (facts : RenameFacts) (node : Node) : RenameFacts :=
-  node.children.foldl (scan self unit exported (inBody || opensBody node))
-    (scanNode self unit exported inBody facts node)
+  node.children.foldl (scan self outer unit exported (inBody || opensBody node))
+    (scanNode self unit exported inBody facts node outer)
 
 def RenameFacts.ofNodes (nodes : Array TopLevel) : RenameFacts :=
   nodes.zipIdx.foldl (init := {}) fun facts (node, i) =>
     let exported := node.item matches .exportNamed { declaration := some _, .. }
-    scan (ClassSelf.ofItem node.item) i exported false facts (Node.ofModuleItem node.item)
+    -- Only declaration names resolved in the enclosing module are eligible.
+    -- A named function expression or class can introduce its own scope.
+    let outer := match node.item with
+      | .statement (.declaration (.function_ f)) => f.id.map (·.name)
+      | _ => none
+    scan (ClassSelf.ofItem node.item) outer i exported false facts (Node.ofModuleItem node.item)
 
 /-- Once renamed, a binding no longer answers to its original name.
 No other identity may already own that spelling in the incoming table. -/
@@ -390,8 +409,8 @@ theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
       have same := separated.2 p (List.mem_of_find?_eq_some found) _ owner matchName
       simpa [found] using same
 
-/-- Even after a sequence of display changes, every unit that mentions
-a respelled identity is clear of nested bindings of its final spelling. -/
+/-- Even after a sequence of display changes, every unit with a capture-sensitive
+occurrence of a respelled identity is clear of nested bindings of its final spelling. -/
 theorem Renames.Separated.no_capture {r : Renames} {facts : RenameFacts} (safe : r.Separated facts)
     {x : String} {unit : Nat} (changed : r.display x ≠ x) (site : unit ∈ facts.occurrences.getD x []) :
     (facts.nested.getD (r.display x) {}).contains unit = false := by
@@ -557,11 +576,7 @@ def restoreItem (restore : String → String) (worker : String → Bool) (import
   | .exportNamed e@{ declaration := none, source := none, .. } =>
     .exportNamed { e with specifiers := e.specifiers.map (restoreExportSpecifier restore ownExports) }
   | _ =>
-    let classSelf := ClassSelf.ofItem item
-    Id.run <| ESTree.Map.moduleItem {
-      function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map restore) }
-      taggedQuasi := pure
-      identifier := restoreIdentifier restore classSelf } item
+    ESTreeEmit.mapBindings restore (restoreIdentifier restore (ClassSelf.ofItem item)) item
 
 def restoreProgram (restore : String → String) (worker : String → Bool) (name : String) (p : Program) : Program :=
   { p with body := p.body.map fun node =>

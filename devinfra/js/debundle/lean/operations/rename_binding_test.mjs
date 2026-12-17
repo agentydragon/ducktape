@@ -534,6 +534,12 @@ for (const [name, source, rename, reason] of [
   ["a module binding", "const a = 1; const b = 2; export { a, b };", { binding: "a", to: "b" }, /already names/],
   ["a global the module reads", "const a = 1; console.log(a);", { binding: "a", to: "console" }, /already names/],
   [
+    "a function read by a default before a shadowing parameter is initialized",
+    "function f(a = f, y = 1) { return a; } export { f };",
+    { binding: "f", to: "y" },
+    /already names/,
+  ],
+  [
     "capture by an inner binding",
     "const a = 1; export function f() { const y = 2; return a + y; }",
     { binding: "a", to: "y" },
