@@ -30,6 +30,30 @@ oci_load(
     repo_tags = ["agentplane-environments:latest"],
 )
 
+pkg_tar(
+    name = "runtime_gateway_binary_layer",
+    srcs = ["//agentplane/environments/runtimegateway/cmd:runtime-gateway"],
+    package_dir = "/usr/local/bin",
+)
+
+# The gateway reads mounted service certificates and its peer CA; it needs no system CA bundle.
+oci_image(
+    name = "runtime_gateway_image",
+    base = "@distroless_static_debian13_linux_amd64",
+    entrypoint = ["/usr/local/bin/runtime-gateway"],
+    labels = {"org.opencontainers.image.source": "https://github.com/agentydragon/ducktape"},
+    tars = [":runtime_gateway_binary_layer"],
+    user = "1000:1000",
+    visibility = ["//visibility:public"],
+    workdir = "/",
+)
+
+oci_load(
+    name = "load_runtime_gateway",
+    image = ":runtime_gateway_image",
+    repo_tags = ["agentplane-runtime-gateway:latest"],
+)
+
 proto_library(
     name = "config_proto",
     srcs = ["config.proto"],

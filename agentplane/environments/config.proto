@@ -52,6 +52,8 @@ message Settings {
   ];
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
+  // The standalone, shadow-only Runtime gateway. Its reporting stream cannot alter a binding.
+  RuntimeGatewaySettings runtime_gateway = 16;
 
   reserved 10;
   reserved runner_gateway_token_file;
@@ -215,6 +217,37 @@ message RuntimeProxy {
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 6;
   reserved audience;
+}
+
+// Settings for the Runtime gateway running beside Environments during observation parity.
+message RuntimeGatewaySettings {
+  option (buf.validate.message).cel = {
+    id: "runtime_gateway.peer_identities"
+    message: "Runtime gateway must use its RuntimeProxy SVID to reach the Sandbox Controller and Runtime"
+    expression: "this.environments_tls.server_uri == 'spiffe://agentplane/sandbox-controller' && this.environments_tls.client_uri == 'spiffe://agentplane/runtime-proxy' && has(this.runner_security.mtls)"
+  };
+
+  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  // Environments gRPC target, normally environments.<namespace>.svc:8082.
+  string environments_target = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // RuntimeProxy SVID verifies the Sandbox Controller and authenticates this gateway.
+  agentplane.net.peertls.ClientTLS environments_tls = 3 [(buf.validate.field).required = true];
+  // File-backed mutual TLS to each Runtime's expected peer identity.
+  agentplane.net.peertls.Security runner_security = 4 [(buf.validate.field).required = true];
+  string metrics_bind_address = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string health_probe_bind_address = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Full Runtime observations sent to Environments. Defaults are 5s and 30s.
+  google.protobuf.Duration report_interval = 7 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration report_timeout = 8 [(buf.validate.field).duration.gt = {}];
 }
 
 // A Prometheus-compatible instant-query endpoint. URL rules live in Go.
