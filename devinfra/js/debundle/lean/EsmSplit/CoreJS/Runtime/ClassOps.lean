@@ -104,6 +104,20 @@ def derivedScope (before : List Stmt) (args : SuperCall) (body : Func) (captured
   | .withRest name _ _ fixed rest _ _ => .withRest name .classCtor false fixed rest statements
   | _ => .mk body.display .classCtor false body.params statements
 
+/-- Publish the constructor after the member keys are known. The caller supplies the static initializers. -/
+@[inline] abbrev finishDerivedMembers (env : Env) (name : DisplayName) (self : Bool) (members : List ClassMember)
+    (ctor : Option (List Stmt × SuperCall × Func)) (c : Addr) (ctorEnv : Env)
+    (keys : List (Bool × PropertyKey)) (initStatic : M W Unit) : M W Val := do
+  let fields :=
+    (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
+      if static then none else some (k, init)
+  (if fields.isEmpty then pure ()
+      else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
+      fun _ => do
+      initSelf env self name.spelling (.obj c)
+      initStatic
+      pure (.obj c)
+
 /-- Build the class after evaluating and checking its heritage. -/
 def finishDerived
     (runMembers : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
@@ -122,15 +136,7 @@ def finishDerived
               ("prototype", .data (.obj proto) false false false)] }
   initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
   let keys ← runMembers env proto c members
-  let fields :=
-    (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
-      if static then none else some (k, init)
-  (if fields.isEmpty then pure ()
-      else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
-      fun _ => do
-      initSelf env self name.spelling (.obj c)
-      initStatic c keys
-      pure (.obj c)
+  finishDerivedMembers env name self members ctor c ctorEnv keys (initStatic c keys)
 
 /-- Check and invoke the superclass selected before evaluating the super arguments.
 The caller retains the original new target through every superclass dispatch. -/

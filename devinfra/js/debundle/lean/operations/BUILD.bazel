@@ -9385,6 +9385,7 @@ lean_library(
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_key_lookup",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
     ],
 )
 
@@ -9396,6 +9397,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.AtRequest.thrown",
         "EsmSplit.Approaches.Operations.HostExchange.AtRequest.returned",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.joined",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.realize",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.aliases",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.machineWriter",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
@@ -9906,6 +9908,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.production",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
+        "EsmSplit.Approaches.Operations.MachinePrivate.ReturnsTo.of_preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
         "EsmSplit.Approaches.Operations.MachinePrivate.checkpoint_of_steps",
@@ -9933,6 +9936,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFramed",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeWithJobs",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
@@ -9980,9 +9984,9 @@ lean_library(
     srcs = ["Operations/MachinePrivateRegistration.lean"],
     module_system = True,
     deps = [
-        ":operations_interactive_call",
         ":operations_machine_private_observation",
-        "//devinfra/js/debundle/lean:corejs_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -10018,7 +10022,6 @@ executable_test(
         ":operations_machine_direct_call",
         ":operations_machine_private_registration",
         ":operations_private_registration_fixture",
-        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 

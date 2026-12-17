@@ -81,7 +81,7 @@ theorem local_finishDerived_plain (n : Nat) (env : Env) (name : DisplayName) (se
     (ctor : Option (List Stmt × SuperCall × Func)) (h : plainClassMembers members = true)
     (selfLocal : ∀ v, Local r R (initSelf env self name.spelling v : M W Unit)) :
     Local r R (finishDerived (evalMembers n) env name self members parents ctor : M W Val) := by
-  unfold finishDerived
+  unfold finishDerived finishDerivedMembers
   simp only [plainClassMembers_fieldInits h, List.zip_nil_right, List.filterMap_nil,
     List.isEmpty_nil]
   refine (local_alloc _).bind fun proto ⟨s1, s1', hr1, h1⟩ => ?_

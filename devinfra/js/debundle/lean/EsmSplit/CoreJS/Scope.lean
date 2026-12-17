@@ -260,7 +260,7 @@ theorem Same.derived_succ (env env' : Env) (name : DisplayName) (self : Bool) (p
     refine
       M.bind_congr (ih.expr _ _ _ (h2.mono fun x hx => List.mem_append_left _ hx)) fun base => ?_
     refine M.bind_congr rfl fun parents => ?_
-    unfold finishDerived
+    unfold finishDerived finishDerivedMembers
     have sameCode := derivedCtorCode_agree (members := members) (ctor := ctor)
       (both.mono fun x hx => by
         rcases List.mem_append.mp hx with h | h

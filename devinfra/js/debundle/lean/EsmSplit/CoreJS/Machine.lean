@@ -131,20 +131,9 @@ def derivedClassStart (env : Env) (name : DisplayName) (parents : Addr × Option
 /-- `finishDerived` after its members, with the static initializers of `evalExpr`'s `derived` rule. -/
 def derivedClassFinish (eval : Env → Expr → M W Val) (env : Env) (name : DisplayName) (self : Bool)
     (members : List ClassMember) (ctor : Option (List Stmt × SuperCall × Func)) (c : Addr) (ctorEnv : Env)
-    (keys : List (Bool × PropertyKey)) : M W Val := do
-  let fields :=
-    (keys.zip (fieldInits members)).filterMap fun ((static, k), init) =>
-      if static then none else some (k, init)
-  (if fields.isEmpty then pure ()
-      else modifyObj c fun o => { o with code := some (derivedCtorCode ctorEnv ctor fields).1 }) >>=
-      fun _ => do
-      initSelf env self name.spelling (.obj c)
-      evalStaticInitializers
-        (eval
-          { env with
-            this := .obj c, home := some c })
-        c (staticInitializers members keys)
-      pure (.obj c)
+    (keys : List (Bool × PropertyKey)) : M W Val :=
+  finishDerivedMembers env name self members ctor c ctorEnv keys
+    (evalStaticInitializers (eval { env with this := .obj c, home := some c }) c (staticInitializers members keys))
 
 /-- The next turn of a loop after its body or post-test: fresh `let` bindings, then the update. -/
 def loopAdvance (env : Env) (fresh : List Name) (test update : Expr) (body : Stmt)

@@ -166,7 +166,7 @@ theorem derivedHeritageLocal {n id : Nat} {env : Env} {dest parent : Name} {name
         have finish :
             (finishDerived (evalMembers (n + 1)) localEnv name self members (a, some proto) ctor : M W Val) ready =
               .ok result built := by
-          simpa only [finishDerived, staticInitializers_plain plain, evalStaticInitializers] using heritage
+          simpa only [finishDerived, finishDerivedMembers, staticInitializers_plain plain, evalStaticInitializers] using heritage
         let action : M W Flow := do
           let e ← selfScope env self name.spelling
           let v ← finishDerived (evalMembers (n + 1)) e name self members (a, some proto) ctor

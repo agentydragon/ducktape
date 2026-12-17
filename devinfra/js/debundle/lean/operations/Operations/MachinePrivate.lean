@@ -104,6 +104,15 @@ def ReturnsTo (result : Addr) : Res w Val → Prop
   | .ok _ s => (s.cellAt result).isSome
   | _ => True
 
+/-- Dispatch may change the binding. Publishing its answer needs only
+the address, which a frame keeps live even outside the hidden row. -/
+theorem ReturnsTo.of_preserves {r : Nat} {R : Addr → Prop} {s : State w} {reply : Res w Val}
+    (kept : reply.Preserves r R s) (allocated : (s.cellAt result).isSome) :
+    ReturnsTo result reply := by
+  cases reply with
+  | ok _ t => exact (show Preserves r R s t from kept).live result allocated
+  | _ => trivial
+
 theorem Matched.resume (ok : Matched hidden a b) (flag : Val)
     {reply : Res w Val} (valid : ReturnsTo a.result reply) :
     b.resume (replay hidden flag reply) = replay hidden flag (a.resume reply) := by

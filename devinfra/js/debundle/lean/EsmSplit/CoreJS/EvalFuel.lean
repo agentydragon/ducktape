@@ -105,7 +105,7 @@ private theorem Mono.chain (env : Env) (steps : List (ChainStep Expr)) (value re
 
 theorem Mono.expr_succ (env : Env) (e : Expr) :
     (evalExpr (n + 1) env e : M W _) ⊑ evalExpr (m + 1) env e := by
-  cases e <;> unfold evalExpr <;> try unfold finishDerived
+  cases e <;> unfold evalExpr <;> try unfold finishDerived finishDerivedMembers
   case chain =>
     exact M.le_bind (ih.expr _ _) fun value => ih.chain _ _ _ _ _
   all_goals mono ih <;> contradiction
