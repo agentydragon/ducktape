@@ -3479,6 +3479,32 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "operations_machine_intrinsic_budget",
+    testonly = False,
+    srcs = ["Operations/MachineIntrinsicBudget.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_declaration",
+        ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_intrinsic_budget_axioms_test",
+    modules = ["Operations.MachineIntrinsicBudget"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?"],
+    deps = [":operations_machine_intrinsic_budget"],
+)
+
+executable_test(
+    name = "operations_machine_intrinsic_budget_test",
+    src = "Operations/MachineIntrinsicBudgetTest.lean",
+    module_system = True,
+    deps = [":operations_machine_intrinsic_budget"],
+)
+
+lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
     srcs = ["Operations/MachineDenseSpread.lean"],
