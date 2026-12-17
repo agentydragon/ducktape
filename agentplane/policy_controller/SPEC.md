@@ -12,7 +12,8 @@ every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` record
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 Kubernetes client configuration and telemetry still use their infrastructure environment.
-Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves the same PostgreSQL
+Kubernetes runs when `kubernetes` is set (and, from the deprecated flat fields, unless `kubernetes_enabled: false`).
+Without it, the binary serves the same PostgreSQL
 catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
 only a catalog scope. Database expiry still runs, but native effects and owner collection require
 Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
@@ -218,8 +219,8 @@ impersonation. Remove its grants and access to its credential when retiring the 
 ## Workload credentials
 
 Workload registrations live in the controller's PostgreSQL database and are served through
-PolicyService. Each keeps the shape of a `WorkloadCredential`. With `workload_issuer` and
-`workload_namespaces` set, the controller hosts the
+PolicyService. Each keeps the shape of a `WorkloadCredential`. With `kubernetes.workload_issuance` set, the
+controller hosts the
 [workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
 three-segment workload URIs:
