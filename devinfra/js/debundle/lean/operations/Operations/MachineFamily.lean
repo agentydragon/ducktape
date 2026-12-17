@@ -2,7 +2,7 @@ module
 
 public import Operations.CheckpointSelection
 public import Operations.MachineSchedule
-public import Operations.SuspendExchange
+public import Operations.SuspendedPrefix
 
 @[expose] public section
 

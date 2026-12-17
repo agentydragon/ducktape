@@ -1,6 +1,7 @@
 module
 
 import Operations.StartupTransfer
+import Operations.SuspendExchange
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

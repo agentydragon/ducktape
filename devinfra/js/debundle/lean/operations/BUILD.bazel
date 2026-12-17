@@ -2525,6 +2525,7 @@ test_runner(
     src = "Operations/OrderedAliasTest.lean",
     module_system = True,
     deps = [
+        ":operations_ordered_machine",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -2547,6 +2548,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_startup_transfer",
+        ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -3592,16 +3594,27 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_suspended_prefix",
+    testonly = False,
+    srcs = ["Operations/SuspendedPrefix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_prefix",
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
+    ],
+)
+
+lean_library(
     name = "operations_suspend_exchange",
     testonly = False,
     srcs = ["Operations/SuspendExchange.lean"],
     module_system = True,
     deps = [
         ":operations_graph_realization",
-        ":operations_machine_exchange",
-        ":operations_machine_prefix",
-        ":operations_machine_schedule",
         ":operations_ordered_machine",
+        ":operations_suspended_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
@@ -3618,7 +3631,10 @@ executable_test(
 
 lean_proof_test(
     name = "operations_suspend_exchange_axioms_test",
-    modules = ["Operations.SuspendExchange"],
+    modules = [
+        "Operations.SuspendExchange",
+        "Operations.SuspendedPrefix",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SuspendExchange.budgetPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
@@ -3636,7 +3652,7 @@ lean_library(
     deps = [
         ":operations_checkpoint_selection",
         ":operations_machine_schedule",
-        ":operations_suspend_exchange",
+        ":operations_suspended_prefix",
     ],
 )
 
@@ -3667,6 +3683,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_startup_transfer",
+        ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3687,6 +3704,7 @@ lean_library(
     srcs = ["Operations/StartupTransfer.lean"],
     module_system = True,
     deps = [
+        ":operations_graph_trace",
         ":operations_machine_family",
         ":operations_machine_prefix",
         ":operations_ordered_placement",
