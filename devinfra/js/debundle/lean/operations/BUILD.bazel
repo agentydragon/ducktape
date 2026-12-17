@@ -2306,6 +2306,7 @@ lean_library(
         ":operations_machine_regexp_direct",
         ":operations_machine_regexp_reader",
         ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
 )
 
@@ -2314,6 +2315,7 @@ lean_proof_test(
     modules = ["Operations.MachineRegExp"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.compare?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.resolveFactory_after_write",
     ],
     deps = [":operations_machine_regexp"],
 )
