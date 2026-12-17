@@ -33,8 +33,8 @@ theorem appendString {env : Env} {x : Name} {c : Addr} {a : String} {s : State w
     | succ n =>
       have done := SharedPrefix.finishPut linked live (.str (.text (a ++ b))) n
       simp only [M.bind_apply] at done
-      rw [show n+1+4 < 8 ↔ n < 3 by omega]
-      exact done
+      simp only [show n+1+4 < 8 ↔ n < 3 by omega]
+      cases n <;> exact done
 
 /-- Both the reached-state exchange and the prefix budget use the same
 resolved write. Transport requires the complete live binding, not just
