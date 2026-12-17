@@ -29,3 +29,12 @@ test("only the loader assigning its async callback to the memo moves", async () 
     assert.equal(await load("b"), "load:second:b");
   }
 });
+
+test("rebasing a dynamic import preserves the surrounding callable text", async () => {
+  const { entry, importOutput } = runSpec("loaders_specifier");
+  const original = await import(entry);
+  const api = await importOutput();
+  assert.equal(api.load, (await importOutput("main/loader.mjs")).load);
+  assert.equal(await api.load(), api);
+  assert.equal(api.load.toString(), original.load.toString().replace("./entry.mjs", "../entry.mjs"));
+});
