@@ -65,5 +65,5 @@ public def main : IO Unit := do
   let dependent := record [.init (.str "x") (.var "moved")]
   refuses (entry [dependent,marker]) (split dependent) "accepted a read before its initializer"
   refuses original (split (record [.init (.str "x") (.num 2)])) "accepted changed candidate initializer"
-  let before : Nat × Stmt := (2,.decl .const "prior" (.num 0))
-  refuses (entry [before,r,marker]) (entry [before,marker,r]) "generalized a ready-state witness past an earlier unit"
+  let before : Nat × Stmt := (2,.decl .const "prior" (.obj []))
+  refuses (entry [before,r,marker]) (entry [before,marker,r]) "generalized a ready-state witness past an unchecked allocation"

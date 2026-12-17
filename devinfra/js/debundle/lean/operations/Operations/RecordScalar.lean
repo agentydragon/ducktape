@@ -71,9 +71,12 @@ theorem First.machine {s r m} (h : First s r m) (w : World) (d : Display) (fuel 
     rw [left.run fuel w hw d, right.run fuel w hw d]
     simp only [left, right, MachineCapture.pair, budget, Marker.budget, Nat.max_comm]
 
-inductive Witness (s : State World.probe) : List LinkedUnit → List LinkedUnit → Prop where
-  | swap {a b vs} (seen : First s a b ∨ First s b a) (ordered : MachineExchange.Ordered [b,a] vs) :
+inductive Witness : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
+  | swap {s a b vs} (seen : First s a b ∨ First s b a) (ordered : MachineExchange.Ordered [b,a] vs) :
       Witness s [a,b] vs
+  | afterLiteral {s u us rest vs dest v} (head : Marker u dest v)
+      (tail : Witness (written s dest v) us rest) (ordered : MachineExchange.Ordered (u :: rest) vs) :
+      Witness s (u :: us) vs
 
 private def compare? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Witness s us vs))
   | [a,b], vs => do
@@ -83,20 +86,44 @@ private def compare? (s : State World.probe) : (us vs : List LinkedUnit) → Opt
     return ⟨.swap seen.down ordered⟩
   | _, _ => none
 
+/-- One checked lexical write runs before the proposed adjacent exchange.
+The right schedule must keep its identity, statement and captured cells. -/
+private def afterLiteral? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Witness s us vs))
+  | (id, .decl .const x e, env) :: us, v :: vs => do
+    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
+    guard (s.cellAt dest).isSome
+    let ⟨value,lit⟩ ← e.literalValue?.attach
+    let u : LinkedUnit := (id, .decl .const x e, env)
+    let ⟨ordered⟩ ← (MachineExchange.checkOrdered (u :: vs) (v :: vs)).toOption
+    let ⟨tail⟩ ← compare? (written s dest value) us vs
+    return ⟨.afterLiteral (.mk bound lit) tail ordered⟩
+  | _, _ => none
+
 theorem Witness.machine {s us vs} (h : Witness s us vs) :
     MachineFamily.PrefixRuns (fun _ => True) s us vs := by
-  cases h with
+  induction h with
   | swap seen ordered =>
     intro w _ d n
     rw [← ordered.runs w n]
     exact seen.elim (fun f => f.machine w d (n+2)) (fun f => (f.machine w d (n+2)).symm)
 
+  | @afterLiteral s u us rest vs dest v head _ ordered ih =>
+    intro w _ d n
+    rw [← ordered.runs w n]
+    have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
+    have step := (head.budget s).run (n+2) w admitted d
+    rw [MachinePrefix.runCons u us step, MachinePrefix.runCons u rest step]
+    by_cases low : n+2 < (head.budget s).threshold <;> simp only [low, ↓reduceIte]
+    exact ih w trivial d n
+
 def check? (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (JointPlacement.Saved (fun _ => True) work ×
       PLift (Witness work.pair.before.ready work.left work.right)) := do
-  guard (plan == some [0])
-  let ⟨rows⟩ ← compare? work.pair.before.ready work.left work.right
+  let ⟨rows⟩ ← match plan with
+    | some [0] => compare? work.pair.before.ready work.left work.right
+    | some [1] => afterLiteral? work.pair.before.ready work.left work.right
+    | _ => none
   let saved ← JointPlacement.finishMachineFor _ work boundary rows.machine
   return (saved,⟨rows⟩)
 
