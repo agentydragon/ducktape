@@ -8,8 +8,6 @@ namespace CoreJS.CallbackInitialization
 
 open RetainedCallback HoistedFunctionLink
 
-def message := "cannot access 'value' before initialization"
-
 /-- Keep the slot even when the first call throws. -/
 def host (propagate : Bool) : World where
   σ := Option Nat
@@ -38,8 +36,6 @@ theorem early (held : s.world.handed[k]? = some a)
   simp only [M.bind_apply, resolve, call_reader atObj ordinary code, readVar, capture, getState, pending]
   cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : s.heap[s.region]? <;>
     simp [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal, message] <;> rfl
-
-def declaration := Stmt.decl .let_ "value" (.bool false)
 
 /-- Stop after hoisting and handing over the function, before the let. -/
 def handReader : M w WVal := do
