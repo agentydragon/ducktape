@@ -33,7 +33,8 @@ theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
       (newCell { value := some (.str text), mutable := true } >>= fun c =>
         pure { closed with this := .undef, vars := (p, c) :: closed.vars }) := by
   simpa [factory] using FunctionEntry.simpleParameter label self p [.ret (body p)] site closed (.str text)
-    (by simp [body, noArgs]) (by simp [body, noTarget])
+    (by simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noArgs)
+    (by simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noTarget)
     (by simp [body, varNamesOf, Stmt.varNames]) (by simp [body, lexDecls])
     (by simp [body, funDecls])
 
