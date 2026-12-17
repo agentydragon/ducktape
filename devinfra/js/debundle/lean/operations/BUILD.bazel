@@ -2559,6 +2559,7 @@ lean_proof_test(
     name = "machine_scope_statements_axioms_test",
     modules = ["Operations.MachineScopeStatements"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.enterAt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
@@ -2579,7 +2580,7 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineScopeLoop.lean"],
     module_system = True,
-    deps = [":operations_machine_scope_statements"],
+    deps = [":operations_machine_scope_binding"],
 )
 
 executable_test(
@@ -2625,6 +2626,7 @@ lean_proof_test(
     modules = ["Operations.MachineScopeBinding"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bind",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedBinding.array",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedElements.cons",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedRest.collect",
@@ -2750,6 +2752,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.nullary",
         "EsmSplit.Approaches.Operations.MachineScope.loop",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.forOf",
         "EsmSplit.Approaches.Operations.MachineScope.statement",
     ],
     deps = [

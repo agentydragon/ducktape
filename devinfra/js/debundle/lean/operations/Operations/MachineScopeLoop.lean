@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineScopeStatements
+public import Operations.MachineScopeBinding
 
 @[expose] public section
 
@@ -142,6 +142,110 @@ theorem loop (hi : ScopedStmts init) (ht : Scoped test) (hu : Scoped update)
         rcases List.mem_append.1 hx with hx | hx
         · exact List.mem_append_right _ (fresh_lex init x hx)
         · exact List.mem_append_left _ (List.mem_append_right _ hx)
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
+variable {kind : DeclKind} {p : BindingPattern} {source : Expr}
+
+/-- The lexical names hide outer bindings both during ForIn/OfHeadEvaluation
+and in the fresh environment created for each ForIn/OfBodyEvaluation turn.
+A var pattern keeps the outer cells. -/
+private theorem forOfScope
+    (x : Name) (hx : x ∈ source.free ++ p.free ++ body.free) :
+    x ∈ (Stmt.forOf kind p source body).free ∨ x ∈ lexNames [.bind kind p .undef] := by
+  cases kind <;> by_cases own : x ∈ p.names <;>
+    simp [Stmt.free, lexNames, lexDecls, Function.comp_def, own] at hx ⊢ <;> assumption
+
+private theorem closeTurn (ret : ReturnsFlow w k l) (cursor : IteratorCursor)
+    (completion : Except Val Flow) (n : Nat) :
+    advance (w := w) k n (do give (.flow (← iteratorClose (Machine.call n) cursor completion))) =
+      advance l n (do give (.flow (← iteratorClose (Machine.call n) cursor completion))) :=
+  advanceBind (ret.raised n) rfl fun f => ret.flow n f
+
+/-- [ForIn/OfBodyEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-forin-div-ofbodyevaluation-lhs-stmt-iteratorrecord-iterationkind-lhskind-labelset)
+for synchronous iteration. A binding failure and a body throw both close
+the post-step cursor. Normal completion and continue use it for the next step. -/
+private theorem forOfTurns (ret : ReturnsFlow w k l) (binding : ScopedBinding p)
+    (hb : ScopedStmt body) (agree : Agree (Stmt.forOf kind p source body).free e e')
+    (cursor : IteratorCursor) (n : Nat) :
+    (Machine.run n (.forOfNext e kind p body cursor, k) : M w Ret) =
+      Machine.run n (.forOfNext e' kind p body cursor, l) := by
+  induction n using Nat.strongRecOn generalizing cursor with
+  | ind n ih =>
+    cases n with
+    | zero => rfl
+    | succ n =>
+      change advance k n (enter (hooks w n) (.forOfNext e kind p body cursor)) =
+        advance l n (enter (hooks w n) (.forOfNext e' kind p body cursor))
+      simp only [enter]
+      refine advanceBind (ret.raised n) rfl ?_
+      rintro (_ | ⟨v, next⟩)
+      · exact ret.flow n .normal
+      cases n with
+      | zero => rfl
+      | succ n =>
+        let turn := fun env => Frame.forOfTurn env kind p body next
+        have raised (i : Nat) (err : Val) :
+            (Machine.run i (.raise err, turn e :: k) : M w Ret) =
+              Machine.run i (.raise err, turn e' :: l) := by
+          cases i with
+          | zero => rfl
+          | succ i => exact closeTurn ret next (.error err) i
+        refine enterAt (k := turn e :: k) (l := turn e' :: l) (enterBlock e [.bind kind p .undef])
+          (enterBlock e' [.bind kind p .undef]) (fun env => (.bind env kind p v, [.forOfBound env body]))
+          (fun env => (.bind env kind p v, [.forOfBound env body])) n (raised n) ?_
+        refine enterBlock_congr (N' := source.free ++ p.free ++ body.free)
+          _ agree forOfScope (by simp [funDecls]) fun inner inner' same => congrArg pure ?_
+        apply binding.bounded (same.mono fun x hx => by simp [hx]) kind v n
+        · intro m hm
+          cases m with
+          | zero => rfl
+          | succ m =>
+            apply hb.bounded (same.mono fun x hx => by simp [hx])
+              (k := turn e :: k) (l := turn e' :: l) m
+            · intro j hj f
+              cases j with
+              | zero => rfl
+              | succ j =>
+                cases f with
+                | normal | cont => exact ih j (by omega) next
+                | brk => exact closeTurn ret next (.ok .normal) j
+                | ret v => exact closeTurn ret next (.ok (.ret v)) j
+                | breakTo label => exact closeTurn ret next (.ok (.breakTo label)) j
+                | continueTo label => exact closeTurn ret next (.ok (.continueTo label)) j
+            · exact fun j _ => raised j
+        · intro m _ err
+          cases m with
+          | zero => rfl
+          | succ m => exact raised m err
+
+/-- [ForIn/OfHeadEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-forin-div-ofheadevaluation-tdznames-expr-iterationkind)
+for synchronous for-of. GetIterator runs only after evaluating the
+source with the lexical names uninitialized. -/
+theorem ScopedStmt.forOf (kind : DeclKind) (binding : ScopedBinding p)
+    (src : Scoped source) (hb : ScopedStmt body) : ScopedStmt (.forOf kind p source body) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine enterAt (k := k) (l := l) (enterBlock e [.bind kind p .undef]) (enterBlock e' [.bind kind p .undef])
+      (fun env => (.expr env source, [.forOfSource e kind p body]))
+      (fun env => (.expr env source, [.forOfSource e' kind p body])) n (ret.raised n) ?_
+    refine enterBlock_congr (N' := source.free ++ p.free ++ body.free)
+      _ agree forOfScope (by simp [funDecls]) fun inner inner' same => congrArg pure ?_
+    apply src (same.mono fun x hx => by simp [hx])
+      (k := .forOfSource e kind p body :: k) (l := .forOfSource e' kind p body :: l) _ n
+    constructor
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m =>
+        change advance k m (resume (hooks w m) (.val v) (.forOfSource e kind p body)) =
+          advance l m (resume (hooks w m) (.val v) (.forOfSource e' kind p body))
+        simp only [resume, Ret.val?, pure_bind]
+        exact advanceBind (ret.raised m) rfl fun cursor => forOfTurns ret binding hb agree cursor m
     · intro m err
       cases m with
       | zero => rfl

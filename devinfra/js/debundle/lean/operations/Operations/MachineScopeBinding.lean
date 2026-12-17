@@ -23,6 +23,19 @@ def ScopedBinding (p : BindingPattern) : Prop :=
 
 variable {p : BindingPattern} {a : Expr}
 
+/-- The continuation of a binding can start another loop iteration.
+It only needs to agree at the remaining step bounds. -/
+theorem ScopedBinding.bounded {w : World} {e e' : Env} {k l : List Frame}
+    (scope : ScopedBinding p) (agree : Agree p.free e e') (kind : DeclKind) (v : Val) (n : Nat)
+    (done : ∀ m ≤ n, (Machine.run m (.ret .unit, k) : M w Ret) = Machine.run m (.ret .unit, l))
+    (raised : ∀ m ≤ n, ∀ err, (Machine.run m (.raise err, k) : M w Ret) =
+      Machine.run m (.raise err, l)) :
+    (Machine.run n (.bind e kind p v, k) : M w Ret) = Machine.run n (.bind e' kind p v, l) := by
+  refine (scope agree (k := k) (l := k) ⟨fun _ => rfl, fun _ _ => rfl⟩ kind v n).trans ?_
+  apply ResultKind.unit.bounded (.bind e' kind p v) n _ (fun m hm _ => done m hm) raised
+  intro i j ret err
+  exact scope (e := e') (e' := e') ⟨rfl, rfl, fun _ _ => rfl⟩ ⟨fun m => ret m (), err⟩ kind v n
+
 theorem ScopedBinding.name (x : Name) : ScopedBinding (.name x) := by
   intro w e e' agree k l ret kind v n
   cases n with

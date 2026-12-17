@@ -345,6 +345,11 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
     let ⟨update⟩ ← check u
     let ⟨body⟩ ← checkStmt b
     return ⟨loop init test update body post⟩
+  | .forOf kind pattern source body => do
+    let ⟨binding⟩ ← checkBinding pattern
+    let ⟨src⟩ ← check source
+    let ⟨step⟩ ← checkStmt body
+    return ⟨ScopedStmt.forOf kind binding src step⟩
   | .tryCatch body param handler => do
     let ⟨protectedBody⟩ ← checkStmt body
     let ⟨caught⟩ ← checkStmt handler

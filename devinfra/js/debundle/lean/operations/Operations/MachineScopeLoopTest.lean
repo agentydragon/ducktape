@@ -74,7 +74,29 @@ private def retainedLoop : IO Unit := do
   if (sameUnits? [before] [wrong]).isSome then
     throw (IO.userError "accepted the loop index in place of its bound")
 
+private def checkForOf : IO Unit := do
+  let loop := Stmt.forOf .const (.name "x") (.arr [.num 0, .num 1]) (.expr
+    (.assign (.member (.var "readers") (.var "x"))
+      (.func (.mk (.fixed "") .normal false [] [.ret (.var "x")]))))
+  unless supported loop do throw (IO.userError "rejected a for-of with a captured binding")
+  let start := [Stmt.decl .let_ "x" (.num 7), .decl .const "readers" (.arr []), loop]
+  for index in ([0, 1] : List Float) do
+    expectResult (start ++ [.throw (.call (.get (.var "readers") (.num index)) [])]) index
+  expectResult (start ++ [.throw (.var "x")]) 7
+  -- The source sees the uninitialized loop name, not the outer array.
+  let tdz := Stmt.forOf .let_ (.name "x") (.var "x") (.block [])
+  unless supported tdz do throw (IO.userError "rejected a for-of with a shadowed source")
+  let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 128
+      (.single [.decl .const "x" (.arr []), tdz])
+    | throw (IO.userError "for-of source missed its temporal dead zone")
+  let pause := Expr.prim .awaitValue [.undef]
+  for s in [Stmt.forOf .let_ (.name "x") pause (.block []),
+      .forOf .let_ (.defaultValue (.name "x") pause) (.arr []) (.block []),
+      .forOf .let_ (.name "x") (.arr []) (.expr pause)] do
+    if supported s then throw (IO.userError "accepted a suspending for-of")
+
 public def main : IO Unit := do
+  checkForOf
   retainedLoop
   -- Body-local cells are fresh even when the loop index is shared.
   let locals := [Stmt.decl .let_ "local" (.binary .add (.var "i") (.num 10)),
