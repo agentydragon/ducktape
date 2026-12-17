@@ -4197,10 +4197,40 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_alias_pair",
+    srcs = ["EsmSplit/CoreJS/AliasPair.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_program_link",
+        ":corejs_region_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_alias_pair_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_alias_pair"],
+)
+
+executable_test(
+    name = "corejs_alias_pair_test",
+    src = "AliasPairTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_alias_pair",
+        ":corejs_exact_projected_swap",
+    ],
+)
+
+lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
     module_system = True,
     deps = [
+        ":corejs_alias_pair",
         ":corejs_append_exchange_replay",
         ":corejs_caught_allocation",
         ":corejs_cell_footprint",
@@ -4241,6 +4271,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.ExactProjectedSwap"],
     required_theorems = [
         "CoreJS.ExactProjectedSwap.check",
+        "CoreJS.ExactProjectedSwap.AliasPair.runs",
+        "CoreJS.ExactProjectedSwap.aliasPair?",
         "CoreJS.ExactProjectedSwap.checkAliasPair",
         "CoreJS.ExactProjectedSwap.checkSchedule",
         "CoreJS.ExactProjectedSwap.checkTraceFor",

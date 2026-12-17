@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.AliasPair
 public import EsmSplit.CoreJS.AppendExchangeReplay
 public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
@@ -706,15 +707,6 @@ private def trueWriteSwap? (ready : State World.probe) :
     | _, _ => none
   | _, _, _ => none
 
-/-- Lexical declarations initialize their own cell. A `var` initializer is
-an assignment, so it also needs an initialized, mutable target from linking. -/
-private def declWritable? (kind : DeclKind) (ready : State World.probe) (cell : Addr) :
-    Option (PLift (kind = .var → Writable ready cell)) :=
-  if isVar : kind = .var then
-    if writable : writableAt ready cell then some ⟨fun _ => writable_of_writableAt writable⟩
-    else none
-  else some ⟨fun h => (isVar h).elim⟩
-
 private def checkSwap (ready : State World.probe) (before after : List LinkedUnit) :
     Option (PLift (∀ w display n, runUnits n before (linkState w display ready) =
       runUnits n after (linkState w display ready))) := do
@@ -1274,11 +1266,6 @@ private theorem trackInit_sound {w : World} {n : Nat} {c : Addr} {units : List L
 private def readable (ready : State World.probe) (c : Addr) (pre : List LinkedUnit) : Bool :=
   writableAt ready c || ((ready.cellAt c).isSome && pre.foldl (trackInit c) false)
 
-private structure Alias (ready : State World.probe) (u : LinkedUnit) where
-  source : Addr
-  uniform : Uniform ready u (fun pre => readable ready source pre = true)
-  frames : ∀ w n, Local (u.id + 1) (fun c => c = source) (execStmt n u.env u.stmt : M w Flow)
-
 private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {env : Env} {name input : Name} {target source : Addr}
     (targetLinked : env.vars.lookup name = some target)
@@ -1315,28 +1302,21 @@ private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : Decl
       (sizedAfterPrefix rows.1 rows.2 run) initialized (by simp [Keyed, Expr.keyReads]) own
     exact ⟨flow, _, runUnit_of finished⟩
 
-/-- Keep the source as a read dependency. Each exchange must check its
-readiness at the actual position in the schedule. -/
-private def alias? (ready : State World.probe) : (u : LinkedUnit) → Option (Alias ready u)
-  | (id, .decl kind name (.var input), env) =>
-    match targetLinked : env.vars.lookup name, sourceLinked : env.vars.lookup input with
-    | some target, some source => do
-      let ⟨targetWritable⟩ ← declWritable? kind ready target
-      if valid : target.region = id + 1 ∧ id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
-        return {
-          source
-          uniform := uniformAlias targetLinked sourceLinked targetWritable valid.2
-          frames := fun w n =>
-            decl_local (W := w) (r := id + 1) (R := fun c => c = source) (e := .var input) rfl n env kind name
-              (by
-                intro x member c lookup
-                have eq : x = input := by simpa [Expr.readsNow] using member
-                subst x
-                exact Or.inl (Option.some.inj (lookup.symm.trans sourceLinked)))
-              (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans targetLinked))).trans valid.1) }
-      else none
-    | _, _ => none
-  | _ => none
+private theorem Alias.uniform {ready u} (a : Alias ready u) :
+    Uniform ready u (fun pre => readable ready a.source pre = true) := by
+  obtain ⟨id, kind, name, input, env, target, rfl, dst, src, writable, _, bounds⟩ := a.row
+  exact uniformAlias dst src writable bounds
+
+private theorem Alias.frames {ready u} (a : Alias ready u) (w : World) (n : Nat) :
+    Local (u.id + 1) (fun c => c = a.source) (execStmt n u.env u.stmt : M w Flow) := by
+  obtain ⟨id, kind, name, input, env, target, rfl, dst, src, _, region, _⟩ := a.row
+  exact decl_local (W := w) (r := id + 1) (R := fun c => c = a.source) (e := .var input) rfl n env kind name
+    (by
+      intro x member c lookup
+      have eq : x = input := by simpa [Expr.readsNow] using member
+      subst x
+      exact Or.inl (Option.some.inj (lookup.symm.trans src)))
+    (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans dst))).trans region)
 
 private def aliasPartner (u : LinkedUnit) : Bool :=
   match u.stmt with
@@ -1357,20 +1337,19 @@ private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (
         (fun _ equal => equal ▸ valid.2.1) nofun⟩
   else none
 
-/-- Two aliases may share a source. Each source must already be initialized
-at link time and lie outside the other declaration's write region. Retain
-the uniform bound proof, including exhaustion before either write. -/
+/-- Audit both orientations at every fuel bound, including early exhaustion. -/
+theorem AliasPair.runs {ready a b} (cert : AliasPair ready a b) (pre : List LinkedUnit) :
+    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
+  cases cert with
+  | checked x y apart left right liveX liveY =>
+    exact swapUniform pre x.uniform y.uniform (by simp [readable, liveX])
+      (by simp [readable, liveY]) fun w n =>
+      local_units_commute apart (x.frames w n) (y.frames w n)
+        (fun _ equal => equal ▸ left) (fun _ equal => equal ▸ right)
+
 def checkAliasPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  let x ← alias? ready a
-  let y ← alias? ready b
-  if disjoint : a.id ≠ b.id ∧ x.source.region ≠ b.id + 1 ∧ y.source.region ≠ a.id + 1 ∧
-      writableAt ready x.source = true ∧ writableAt ready y.source = true then
-    return ⟨swapUniform pre x.uniform y.uniform (by simp [readable, disjoint.2.2.2.1])
-      (by simp [readable, disjoint.2.2.2.2]) fun w n =>
-      local_units_commute disjoint.1 (x.frames w n) (y.frames w n)
-        (fun _ equal => equal ▸ disjoint.2.1) (fun _ equal => equal ▸ disjoint.2.2.1)⟩
-  else none
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
+  (aliasPair? ready a b).map fun ⟨cert⟩ => ⟨cert.runs pre⟩
 
 /-- Project both orders and check that the same two independent units
 remain in opposite order after a common projected prefix. -/
