@@ -158,5 +158,6 @@ public def main : IO Unit := do
             let missing : Choices := fun e => if e.operation == "decide" then [] else replies e
             unless inspect k expected missing matches .error "missing response" do
               throw (IO.userError "accepted a missing decision")
-            unless inspect k { expected with writes := [.num 13, .num 132] } replies matches .error _ do
-              throw (IO.userError "accepted reversed writes")
+          -- Even when this host throws, the admitted recovery must drain in FIFO order.
+          unless inspect k { expected with writes := [.num 13, .num 132] } replies matches .error "different live write" do
+            throw (IO.userError "accepted reversed writes")
