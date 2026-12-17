@@ -112,15 +112,15 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
     (promised : entry.Satisfied w) (direct : entry.DirectRead)
     (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
     (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
-    (i j : Nat) (num : Float) (fuel : Nat) :
+    {rhs : Expr} {value : Val} (literalValue : rhs.literalValue? = some value) (i j fuel : Nat) :
     let capture : LinkedUnit := (i, .decl .var x entry.readExpr, env)
-    let literal : LinkedUnit := (j, .decl .const y (.num num), scope)
+    let literal : LinkedUnit := (j, .decl .const y rhs, scope)
     runUnits fuel [capture, literal] s = runUnits fuel [literal, capture] s := by
   intro capture literal
   have mark (n : Nat) (t : State w) :
-      unitStep (n+2) literal t = .ok .normal {t.assign marker (.num num) with region := 0} := by
+      unitStep (n+2) literal t = .ok .normal {t.assign marker value with region := 0} := by
     simp only [literal, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-      execStmt, evalExpr, pure_bind, initVar, target]
+      execStmt, evalExpr_literalValue literalValue, pure_bind, initVar, target]
     rfl
   let v := entry.property.value.val
   have save (n : Nat) (t : State w) (cell : t.cellAt dest = some ⟨some old, true⟩) :
@@ -136,26 +136,26 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
     rw [runUnits_cons_apply _ literal, mark]
     rfl
   | n+4 =>
-    have kept : ({s.assign marker (.num num) with region := 0} : State w).cellAt dest =
-        some ⟨some old, true⟩ := (s.cellAt_assign_other marker (.num num) dest apart).trans live
+    have kept : ({s.assign marker value with region := 0} : State w).cellAt dest =
+        some ⟨some old, true⟩ := (s.cellAt_assign_other marker value dest apart).trans live
     have states :
-        {({s.assign dest v with region := 0}).assign marker (.num num) with region := 0} =
-          {({s.assign marker (.num num) with region := 0}).assign dest v with region := 0} := by
+        {({s.assign dest v with region := 0}).assign marker value with region := 0} =
+          {({s.assign marker value with region := 0}).assign dest v with region := 0} := by
       simpa only [State.assign] using congrArg (fun t : State w => {t with region := 0})
-        (s.assign_comm dest marker v (.num num) apart)
+        (s.assign_comm dest marker v value apart)
     simp only [runUnits_cons_apply, save n s live, mark (n+2), save n _ kept, states]
 
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
-  | read capture marker apart =>
+  | read capture literal marker apart =>
     intro w hw d n
     obtain ⟨old, live⟩ := capture.live
     obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
     rw [same]
     exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
-      (old := old) live marker apart _ _ _ n
+      (old := old) live marker apart literal _ _ n
 
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
@@ -163,7 +163,7 @@ private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
     let some marker := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none
-    return ⟨firstRuns (.read capture marker.property apart)⟩
+    return ⟨firstRuns (.read capture rfl marker.property apart)⟩
   | _, _ => none
 
 /-- Discharge this exchange on the original rows without synthesizing
