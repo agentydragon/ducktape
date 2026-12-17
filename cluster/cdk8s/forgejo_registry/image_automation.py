@@ -1,9 +1,7 @@
-"""Authenticated Flux scans for the ducktape-ci Forgejo registry and, during the move to GitLab,
-the images already published there.
+"""Authenticated Flux scans for the images CI publishes to the GitLab registry.
 
 This chart tracks Ducktape devel tags and Attendant main tags. Platform Sessions declares its provider images in its own
-chart and tracks main tags. The tenant Receiver filters package pushes for both rosters.
-The ImageUpdateAutomation in flux-image-automation-ghcr writes the selected tags to
+chart and tracks main tags. The ImageUpdateAutomation in flux-image-automation-ghcr writes the selected tags to
 each workload's image-pins/ Component.
 """
 
@@ -17,24 +15,20 @@ from flux_imagerepository_crds.io.fluxcd.toolkit.image import (
 )
 
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import pull_credentials
 from cluster.cdk8s.image_automation import newest_ci_tag_policy
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 
+# A Forgejo-era name, kept: renaming the Flux Kustomization would hand its objects to a new owner.
 NAME = "flux-image-automation-forgejo"
 # Flux's own namespace, where the image-reflector controller reads these.
 NAMESPACE = "flux-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/flux-image-automation-forgejo"
-REGISTRY = "git.allegedly.works/ducktape-ci"
 
-# The ImagePolicy takes the entry's name, and that name is
-# what an image-pins/ Component's marker references
+# Images CI publishes to GitLab (`devinfra/ci/image_targets.json`). They kept their Forgejo-era
+# ImageRepository and ImagePolicy names and Flux owner through the move. The ImagePolicy takes the
+# entry's name, and that name is what an image-pins/ Component's marker references
 # (`{"$imagepolicy": "flux-system:<name>:tag"}`), so renaming one is a coordinated change
 # across every directory that pins the image -- not a rename here.
-IMAGES: tuple[str, ...] = ()
-
-# Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
-# their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
 GITLAB_REGISTRY = "registry-gitlab.allegedly.works/agentydragon/ducktape"
 # Written by `tf/gitops/gitlab` and reflected into flux-system and each consumer namespace.
 GITLAB_PULL_SECRET = "ducktape-images-gitlab"
@@ -117,34 +111,27 @@ _REPOSITORIES = {"grocy-mcp-oidc-server": "grocy-mcp", "tana-mcp": "tana-desktop
 
 
 def package_name(image: str) -> str:
-    """The registry repository name, used by the registry scans and the Forgejo push webhook."""
+    """The registry repository name, used by the registry scans."""
     return _REPOSITORIES.get(image, image)
-
-
-def track_ci_image(chart: Chart, name: str, *, prefix: str) -> None:
-    """Scan the private Forgejo package and select its newest CI tag for the given branch."""
-    _track(chart, name, image=f"{REGISTRY}/{package_name(name)}", secret=pull_credentials.SECRET_NAME, prefix=prefix)
 
 
 def track_gitlab_image(chart: Chart, name: str, *, prefix: str) -> None:
     """Scan the GitLab repository and select its newest CI tag for the given branch."""
-    _track(chart, name, image=f"{GITLAB_REGISTRY}/{package_name(name)}", secret=GITLAB_PULL_SECRET, prefix=prefix)
-
-
-def _track(chart: Chart, name: str, *, image: str, secret: str, prefix: str) -> None:
     repository = ImageRepository(
         chart,
         f"{name}-repository",
         metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
-        spec=ImageRepositorySpec(image=image, interval="5m", secret_ref=ImageRepositorySpecSecretRef(name=secret)),
+        spec=ImageRepositorySpec(
+            image=f"{GITLAB_REGISTRY}/{package_name(name)}",
+            interval="5m",
+            secret_ref=ImageRepositorySpecSecretRef(name=GITLAB_PULL_SECRET),
+        ),
     )
     newest_ci_tag_policy(chart, repository, prefix=prefix)
 
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    for name in IMAGES:
-        track_ci_image(chart, name, prefix="devel")
     for name in GITLAB_IMAGES:
         track_gitlab_image(chart, name, prefix="devel")
     for name in GITLAB_MAIN_IMAGES:
@@ -163,7 +150,7 @@ def flux_image_automation_forgejo(
         wait=None,
         depends_on=flux_kustomization_depends_on_many(flux_image_automation_ghcr),
         description=(
-            "Image automation for images hosted in our Forgejo registry "
-            "(authenticated scans via the reflected ducktape-ci credential)."
+            "Image automation for images CI publishes to the GitLab registry "
+            "(authenticated scans via the reflected ducktape-images-gitlab pull secret)."
         ),
     )
