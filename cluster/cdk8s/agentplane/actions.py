@@ -79,8 +79,6 @@ def _peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_
     """`service`, called with the Action Service SVID."""
     return config_pb2.ServicePeer(
         target=service.authority,
-        # The empty token file is spelled out, as the file has always stated it.
-        token_file="",
         request_timeout_s=timeout_seconds,
         tls=workload_tls.service_client_tls(server_uri, client_uri=ACTIONS_URI),
     )

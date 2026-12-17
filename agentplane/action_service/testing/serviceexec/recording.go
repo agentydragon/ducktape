@@ -4,8 +4,6 @@ package serviceexectest
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,6 +13,8 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -167,8 +168,8 @@ func (b *RecordingBackend) assertCaller(ctx context.Context) {
 		}
 		return
 	}
-	if !ok || len(metadata.Get("authorization")) != 1 || metadata.Get("authorization")[0] != "Agentplane-Delegated delegated-test-token" {
-		b.T.Fatalf("authorization metadata = %v", metadata.Get("authorization"))
+	if !ok || len(metadata.Get("authorization")) != 0 {
+		b.T.Fatalf("authorization metadata = %v, want none beside the Action Service SVID", metadata.Get("authorization"))
 	}
 	values := metadata.Get(auth.DelegationMetadataKey)
 	if len(values) != 1 {
@@ -251,16 +252,18 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	if backend.T == nil {
 		backend.T = t
 	}
-	server := grpc.NewServer()
+	ca := transporttesting.NewCA(t)
+	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(serverTLS)))
 	environmentpb.RegisterEnvironmentServiceServer(server, backend)
 	dispatcherpb.RegisterSessionDispatcherServer(server, backend)
 	historypb.RegisterHistoryServiceServer(server, backend)
 	serverAddr := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "dispatcher-token")
-	if err := os.WriteFile(tokenFile, []byte("delegated-test-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	connection, err := workloadgrpc.DialDelegated(serverAddr, tokenFile, 2_000_000_000, nil, workloadgrpc.ClientInterceptors{})
+	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
+	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 2*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}

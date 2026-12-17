@@ -182,8 +182,8 @@ message Settings {
 message ServicePeer {
   option (buf.validate.message).cel = {
     id: "service_peer.caller"
-    message: "a service peer needs exactly one caller credential: the Action Service's SVID or a bearer token file"
-    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/actions' && this.token_file == '' : this.token_file != ''"
+    message: "a service peer's tls.client_uri must be spiffe://agentplane/actions"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/actions'"
   };
   option (buf.validate.message).cel = {
     id: "service_peer.request_timeout.required"
@@ -201,8 +201,6 @@ message ServicePeer {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Projected token path; empty when the peer uses the service SVID.
-  string token_file = 2;
   // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
   // PRs).
   double request_timeout_s = 3 [
@@ -213,8 +211,12 @@ message ServicePeer {
     }
   ];
   google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
-  // Verifies the peer's SVID, optionally presenting the Action Service's.
-  agentplane.net.peertls.ClientTLS tls = 4;
+  // Verifies the peer's SVID and presents the Action Service's.
+  agentplane.net.peertls.ClientTLS tls = 4 [(buf.validate.field).required = true];
+
+  // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
+  reserved 2;
+  reserved token_file;
 }
 
 // The discovery and ownership unit: one executor binding, many Actions.

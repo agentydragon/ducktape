@@ -3,8 +3,6 @@ package orchestrationv1
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +16,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -25,12 +25,11 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
-
-const profileTestToken = "delegated-profile-test-token"
 
 func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	f := newFixture(t)
@@ -49,15 +48,17 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED},
 		},
 	}
-	server := grpc.NewServer(grpc.UnaryInterceptor(peer.capture))
+	ca := transporttesting.NewCA(t)
+	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.UnaryInterceptor(peer.capture), grpc.Creds(credentials.NewTLS(serverTLS)))
 	environmentpb.RegisterEnvironmentServiceServer(server, peer)
 	dispatcherpb.RegisterSessionDispatcherServer(server, peer)
 	address := grpcserver.Serve(t, server)
-	tokenPath := filepath.Join(t.TempDir(), "delegated-token")
-	if err := os.WriteFile(tokenPath, []byte(profileTestToken), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	connection, err := workloadgrpc.DialDelegated(address, tokenPath, 10*time.Second, nil, workloadgrpc.ClientInterceptors{})
+	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
+	connection, err := workloadgrpc.DialDelegated(address, "", 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,8 +128,8 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 		if !proto.Equal(call.envelope.GetIdentity(), callerIdentity) {
 			t.Errorf("%s delegated Identity = %v, want %v", call.method, call.envelope.GetIdentity(), callerIdentity)
 		}
-		if call.authorization != auth.DelegatedScheme+" "+profileTestToken {
-			t.Errorf("%s authorization = %q", call.method, call.authorization)
+		if call.authorization != "" {
+			t.Errorf("%s authorization = %q, want none beside the Action Service SVID", call.method, call.authorization)
 		}
 		if _, found := provenance[call.envelope.GetAction().GetRequestId()+":"+call.envelope.GetAction().GetExecutionId()]; !found {
 			t.Errorf("%s provenance = %v, which belongs to no caller-profile Action", call.method, call.envelope.GetAction())

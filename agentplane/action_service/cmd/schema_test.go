@@ -27,10 +27,6 @@ func svidPeer(field, server, client string) string {
 `
 }
 
-func bearerPeer(field string) string {
-	return field + ": {target: peer.test:8443, token_file: /test/token, request_timeout_s: 5}\n"
-}
-
 func group(key, executor string, extra ...string) string {
 	return "  " + key + ":\n    title: Test group\n    description: A test group.\n    executor: {kind: " + executor +
 		", description: A test executor.}\n" + strings.Join(extra, "")
@@ -97,10 +93,10 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
 		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
-		"pinned SVID peers and a bearer peer": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
+		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
-			bearerPeer("session_delegation_dispatcher"),
+			svidPeer("session_delegation_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if rules := violatedRules(t, document); len(rules) > 0 {
@@ -145,15 +141,11 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"session_service_dispatcher at another service",
 			svidPeer("session_service_dispatcher", peertls.HistoryIngressURI, peertls.ActionsURI), "settings.session_service_dispatcher",
 		},
-		{"session_service_history over a bearer", bearerPeer("session_service_history"), "settings.session_service_history"},
 		{
 			"peer presenting another service's SVID",
 			svidPeer("session_delegation_history", peertls.HistoryIngressURI, peertls.AppURI), "service_peer.caller",
 		},
-		{"peer with both an SVID and a token", strings.Replace(
-			svidPeer("session_delegation_history", peertls.HistoryIngressURI, peertls.ActionsURI),
-			"request_timeout_s: 5", "request_timeout_s: 5\n  token_file: /test/token", 1), "service_peer.caller"},
-		{"peer without a credential", "session_delegation_history: {target: \"p:1\", request_timeout_s: 5}\n", "service_peer.caller"},
+		{"peer without the Action Service SVID", "session_delegation_history: {target: \"p:1\", request_timeout_s: 5}\n", "service_peer.caller"},
 		{
 			"profile selected for an Action that is not a direct tool", "action_groups:\n" + group("test-group", "mcp",
 				"    actions:\n      get: {allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"),
