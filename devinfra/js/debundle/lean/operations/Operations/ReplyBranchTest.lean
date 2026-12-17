@@ -38,10 +38,10 @@ private def source : Program :=
 
 /-- The mutation changes just one import. The provider's write still
 targets its own live cell, and both versions export the same result cell. -/
-private def split (binding : String) : Program :=
+private def split (binding : String) (body := entry) (extra : List (Name × Name) := []) : Program :=
   ⟨"entry", [
     ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
-    ⟨"entry", [⟨"provider", [("write", "write"), (binding, "live")]⟩], entry, [("result", "result")]⟩]⟩
+    ⟨"entry", [⟨"provider", ([("write", "write"), (binding, "live")] ++ extra)⟩], body, [("result", "result")]⟩]⟩
 
 private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
     IO (Σ v : Bool, Observation (host reply) [] 24 p result useLive (.bool v)) := do
@@ -72,23 +72,36 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
           let .isTrue h := (inferInstance : Decidable
             (branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩))
             | throw (IO.userError "wrong target binding")
-          match done : (Machine.runUnits 32 [(id, lastRead test binding x, env)] >>=
-              fun _ => Machine.drainJobs 32 32) s with
-          | .ok () final =>
-            let .isTrue cell := (inferInstance : Decidable
-              (final.cellAt result = some ⟨some (if useLive then Val.bool value else .bool false), false⟩))
-              | throw (IO.userError "unexpected conditional read")
-            unless final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
-              throw (IO.userError "changed provider cell after the conditional read")
-            return ⟨value, ⟨linked, [a, b, c, d], id, env, test, binding, x, s, raw, final, units,
-              ran, by rw [answer, left], by rw [truth, h.1], by rw [read, right],
-              h.2.1, h.2.2, done, cell⟩⟩
-          | _ => throw (IO.userError "the machine did not complete the conditional read")
+          let .isTrue drained := (inferInstance : Decidable (s.jobs = #[] ∧ s.microtaskErrors = #[]))
+            | throw (IO.userError "callback left jobs or checkpoint errors")
+          have answered : readVar env test s = .ok raw s := by rw [answer, left]
+          have picked : toBoolean raw world.hostObject = .ok useLive := by rw [truth, h.1]
+          have operand : readVar env binding s = .ok (.bool value) s := by rw [read, right]
+          let final := {s.assign result (if useLive then .bool value else .bool false) with region := 0}
+          have done := finishClean (n := 24) id answered picked operand h.2.1 h.2.2 drained.1 drained.2
+          unless final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
+            throw (IO.userError "changed provider cell after the conditional read")
+          return ⟨value, ⟨linked, [a, b, c, d], id, env, test, binding, x, s, raw, final, units,
+            ran, answered, picked, operand, h.2.1, h.2.2, done.1, done.2⟩⟩
       | _, _ => throw (IO.userError "missing conditional operand")
     | _ => throw (IO.userError "registration did not finish")
   | _ => throw (IO.userError "unexpected schedule")
 
+/-- Both layouts read the same live cell on a truthy reply. A suspension inside
+that branch could retain the additional import, so structural agreement alone
+cannot transfer the machine execution. -/
+private def unsupportedScope : IO Unit := do
+  let pause := Expr.binary .add (.prim .awaitValue [.var "live"]) (.num 1)
+  let body := entry.take 1 ++ [(4, Stmt.decl .const "result" (.cond (.var "reply") pause (.bool false)))]
+  let pair ← IO.ofExcept (checkProbePair (split "live" body) (split "live" body [("snapshot", "unused")]))
+  let structural ← IO.ofExcept (checkLinkedMove [] pair)
+  if OrderedMachine.compatible (OrderedMachine.active pair.before) (OrderedMachine.active pair.after) then
+    throw (IO.userError "accepted the changed scope at a suspension")
+  if (structural.placement.before? pair 32).isSome then
+    throw (IO.userError "transferred the missed-reply comparison through an unsupported scope")
+
 def main : IO Unit := do
+  unsupportedScope
   let kept := split "live"
   let changed := split "snapshot"
   let some [("result", result)] := exports World.probe source | throw (IO.userError "missing source export")

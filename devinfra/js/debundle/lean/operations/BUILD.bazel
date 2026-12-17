@@ -1979,9 +1979,10 @@ lean_library(
     srcs = ["Operations/MachineMissedReply.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_segments",
+        ":operations_machine_sites",
         ":operations_ordered_execution",
         ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_machine_job",
     ],
 )
 
@@ -1991,6 +1992,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.program",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
         "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
     ],
