@@ -8046,6 +8046,28 @@ lean_proof_test(
     deps = [":operations_interactive_pair"],
 )
 
+lean_library(
+    name = "operations_reply_successor",
+    testonly = True,
+    srcs = ["Operations/ReplySuccessor.lean"],
+    module_system = True,
+    deps = [
+        ":operations_interactive_pair",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "reply_successor_axioms_test",
+    modules = ["Operations.ReplySuccessor"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.raisedFirst",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.resumeReturned",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.sameReturn",
+    ],
+    deps = [":operations_reply_successor"],
+)
+
 executable_test(
     name = "interactive_pair_test",
     src = "Operations/InteractivePairTest.lean",
