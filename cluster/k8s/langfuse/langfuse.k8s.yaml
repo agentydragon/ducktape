@@ -665,3 +665,178 @@ spec:
       app.kubernetes.io/name: langfuse-archive
       k8s:io.kubernetes.pod.namespace: langfuse
   ingress: []
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: langfuse-clickhouse-retention
+  namespace: langfuse
+data:
+  retention.sh: |
+    #!/bin/bash
+    # Drops the monthly partitions of `langfuse.events_full` and `langfuse.events_core` that are older
+    # than the current UTC month minus `RETENTION_MONTHS`. With `DRY_RUN=true` it only lists them.
+    # Env: CLICKHOUSE_HOST, CLICKHOUSE_PORT, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD, RETENTION_MONTHS, DRY_RUN.
+    set -euo pipefail
+
+    case "$DRY_RUN" in true | false) ;; *)
+      echo "DRY_RUN=$DRY_RUN: want true or false" >&2
+      exit 1
+      ;;
+    esac
+    if ! [[ $RETENTION_MONTHS =~ ^[1-9][0-9]*$ ]]; then
+      echo "RETENTION_MONTHS=$RETENTION_MONTHS: want a positive integer" >&2
+      exit 1
+    fi
+
+    q() { clickhouse-client --host="$CLICKHOUSE_HOST" --port="$CLICKHOUSE_PORT" --query="$1"; }
+    tables="'events_full', 'events_core'"
+    parts="FROM system.parts WHERE database = 'langfuse' AND table IN ($tables) AND active"
+
+    # Langfuse owns this schema. A missing table or a partition ID that is not `YYYYMM` means it
+    # changed: fail (the CronJob alerts) rather than silently stop deleting.
+    found=$(q "SELECT count() FROM system.tables WHERE database = 'langfuse' AND name IN ($tables)")
+    if [ "$found" != 2 ]; then
+      echo "found $found of the 2 tables ($tables) in database langfuse" >&2
+      exit 1
+    fi
+    unexpected=$(q "SELECT DISTINCT table || ' ' || partition_id $parts AND NOT match(partition_id, '^[0-9]{6}\$')")
+    if [ -n "$unexpected" ]; then
+      echo "partitions not named YYYYMM:" >&2
+      echo "$unexpected" >&2
+      exit 1
+    fi
+
+    cutoff=$(q "SELECT toYYYYMM(addMonths(toStartOfMonth(now('UTC')), -$RETENTION_MONTHS))")
+    drops=$(q "SELECT table, partition_id, formatReadableSize(sum(bytes_on_disk)) $parts
+    	AND toUInt32(partition_id) < $cutoff GROUP BY table, partition_id ORDER BY table, partition_id FORMAT TSV")
+    echo "dry_run=$DRY_RUN retention_months=$RETENTION_MONTHS: dropping partitions before $cutoff"
+    [ -n "$drops" ] || exit 0
+    while IFS=$'\t' read -r table partition size; do
+      echo "langfuse.$table partition $partition ($size on this replica)"
+      # One shard: a replicated table drops the partition on every replica. Its months outgrow
+      # the server's 50 GB `max_partition_size_to_drop` guard, which this deliberate drop lifts.
+      [ "$DRY_RUN" = true ] \
+        || q "ALTER TABLE langfuse.$table DROP PARTITION ID '$partition' SETTINGS max_partition_size_to_drop = 0"
+    done <<<"$drops"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    description: "Drops Langfuse ClickHouse event partitions (events_full, events_core) older than the current month minus 3 months. Dry run: only lists them."
+  labels:
+    app.kubernetes.io/name: langfuse-clickhouse-retention
+  name: langfuse-clickhouse-retention
+  namespace: langfuse
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: langfuse-clickhouse-retention
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - command:
+                - /bin/bash
+                - /script/retention.sh
+              env:
+                - name: CLICKHOUSE_HOST
+                  value: clickhouse.clickhouse.svc
+                - name: CLICKHOUSE_PORT
+                  value: "9000"
+                - name: CLICKHOUSE_USER
+                  valueFrom:
+                    secretKeyRef:
+                      key: username
+                      name: clickhouse-langfuse-credentials
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: password
+                      name: clickhouse-langfuse-credentials
+                - name: RETENTION_MONTHS
+                  value: "3"
+                - name: DRY_RUN
+                  value: "true"
+                - name: HOME
+                  value: /tmp
+              image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
+              imagePullPolicy: IfNotPresent
+              name: retention
+              resources:
+                limits:
+                  memory: 1Gi
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - mountPath: /script
+                  name: script
+                  readOnly: true
+                - mountPath: /tmp
+                  name: tmp
+          enableServiceLinks: false
+          nodeSelector:
+            topology.kubernetes.io/zone: hil-ovh
+          restartPolicy: Never
+          securityContext:
+            runAsGroup: 101
+            runAsNonRoot: true
+            runAsUser: 101
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - configMap:
+                name: langfuse-clickhouse-retention
+              name: script
+            - emptyDir: {}
+              name: tmp
+  schedule: 30 3 * * *
+  successfulJobsHistoryLimit: 3
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: langfuse-clickhouse-retention
+  namespace: langfuse
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            clickhouse.altinity.com/app: chop
+            clickhouse.altinity.com/chi: clickhouse
+            clickhouse.altinity.com/namespace: clickhouse
+            clickhouse.altinity.com/ready: "yes"
+            k8s:io.kubernetes.pod.namespace: clickhouse
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: langfuse-clickhouse-retention
+      k8s:io.kubernetes.pod.namespace: langfuse
+  ingress: []

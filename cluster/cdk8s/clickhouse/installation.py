@@ -54,7 +54,13 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 from prometheus_operator_podmonitor_crds.com.coreos.monitoring import PodMonitor, PodMonitorSpec, PodMonitorSpecSelector
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import agent_access_profiles as access, cilium, node_scheduling, piraeus_storage
+from cluster.cdk8s import (
+    agent_access_profiles as access,
+    cilium,
+    langfuse_clickhouse_retention,
+    node_scheduling,
+    piraeus_storage,
+)
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on
@@ -578,6 +584,12 @@ def networkpolicy_chart(app: App) -> Chart:
                 k8s.NetworkPolicyIngressRule(
                     from_=_from_namespace("langfuse", {"app.kubernetes.io/name": "langfuse"}),
                     ports=_ports(client.HTTP.pod_port, client.NATIVE.pod_port),
+                ),
+                k8s.NetworkPolicyIngressRule(
+                    from_=_from_namespace(
+                        langfuse_clickhouse_retention.PODS.namespace, langfuse_clickhouse_retention.PODS.selector
+                    ),
+                    ports=_ports(client.NATIVE.pod_port),
                 ),
             ],
         ),
