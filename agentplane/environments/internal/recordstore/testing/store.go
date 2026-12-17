@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,7 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	}
 	stored := sandbox.DeepCopy()
 	stored.ResourceVersion = ""
+	stored.Status.RuntimeAssignment = nil
 	object, err := json.Marshal(stored)
 	if err != nil {
 		t.Fatal(err)
@@ -83,7 +85,15 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 	if ref := sandbox.Spec.Identity; ref != nil && ref.UID != "" {
 		identityName, identityUID = ref.Name, ref.UID
 	}
-	sandbox.ResourceVersion = notified(t, db, sandbox.Namespace+"/"+sandbox.Name, `INSERT INTO sandbox_record
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM runtime_assignment WHERE environment_uid=(SELECT uid FROM sandbox_record WHERE namespace=$1 AND name=$2)`, sandbox.Namespace, sandbox.Name); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sandbox_record
 		(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
 		VALUES ($1, $2, $3, $4, COALESCE(NULLIF($5, '')::bigint, nextval('sandbox_record_version')),
 			NULLIF($6, '')::uuid, NULLIF($7, ''), NULLIF($8, '')::uuid)
@@ -92,7 +102,22 @@ func Record(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox) {
 			template_uid = CASE WHEN sandbox_record.uid = EXCLUDED.uid THEN sandbox_record.template_uid ELSE EXCLUDED.template_uid END,
 			acting_identity_name = EXCLUDED.acting_identity_name, acting_identity_uid = EXCLUDED.acting_identity_uid
 		RETURNING resource_version::text`,
-		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID)
+		sandbox.UID, sandbox.Namespace, sandbox.Name, object, sandbox.ResourceVersion, sandbox.Spec.TemplateUID, identityName, identityUID).Scan(&sandbox.ResourceVersion); err != nil {
+		t.Fatal(err)
+	}
+	if a := sandbox.Status.RuntimeAssignment; a != nil {
+		port := a.Port
+		if port == 0 && a.IncarnationUID != "" {
+			port = sandboxapi.EnvironmentRuntimeServicePort
+		}
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO runtime_assignment
+ (environment_uid,generation,incarnation_uid,host,port,expected_peer_uri,admission,accepted_boot_id)
+ VALUES ($1,$2,NULLIF($3,''),NULLIF($4,''),NULLIF($5,0),NULLIF($6,''),$7,NULLIF($8,''))`,
+			sandbox.UID, a.Generation, a.IncarnationUID, a.Host, port, a.ExpectedPeerURI, strings.TrimPrefix(a.Admission.String(), "RUNTIME_ADMISSION_"), a.AcceptedBootID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notifyAndCommit(t, tx, sandbox.Namespace+"/"+sandbox.Name)
 }
 
 // Forget deletes the named Sandbox's row and notifies its change as a store write does.
@@ -146,13 +171,18 @@ func notified(t *testing.T, db *sql.DB, key, statement string, args ...any) stri
 	if err := tx.QueryRowContext(t.Context(), statement, args...).Scan(&returned); err != nil {
 		t.Fatalf("change one row: %v", err)
 	}
+	notifyAndCommit(t, tx, key)
+	return returned
+}
+
+func notifyAndCommit(t *testing.T, tx *sql.Tx, key string) {
+	t.Helper()
 	if _, err := tx.ExecContext(t.Context(), `SELECT pg_notify($1, $2)`, recordstore.Channel, key); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	return returned
 }
 
 // ChangeWithLostNotice writes sandbox over its row at the next resource version, which it sets on sandbox, without the
@@ -162,6 +192,7 @@ func ChangeWithLostNotice(t *testing.T, db *sql.DB, sandbox *sandboxapi.Sandbox)
 	t.Helper()
 	stored := sandbox.DeepCopy()
 	stored.ResourceVersion = ""
+	stored.Status.RuntimeAssignment = nil
 	object, err := json.Marshal(stored)
 	if err != nil {
 		t.Fatal(err)

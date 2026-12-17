@@ -117,7 +117,7 @@ func (s *Store) RequestDeletion(ctx context.Context, sandbox *sandboxapi.Sandbox
 // Remove deletes the record of a Sandbox whose deletion was requested, once its teardown ended.
 func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		current, _, err := lockRead(ctx, tx, sandbox)
+		current, _, err := s.lockRead(ctx, tx, sandbox)
 		if err != nil {
 			return err
 		}
@@ -138,25 +138,9 @@ func (s *Store) write(
 	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, change func(next *sandboxapi.Sandbox, now time.Time),
 ) error {
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
-		current, now, err := lockRead(ctx, tx, sandbox)
+		current, now, err := s.lockRead(ctx, tx, sandbox)
 		if err != nil {
 			return err
-		}
-		// lockRead already holds the Sandbox row. The contract cannot remove
-		// the JSON copy between this check and commit.
-		var columns runtimeAssignmentColumns
-		var assignment *sandboxapi.RuntimeAssignment
-		if s.typedAssignments {
-			if err := scanExistingRuntimeAssignment(ctx, tx, current.UID, &columns); err != nil {
-				return err
-			}
-			assignment, err = columns.value()
-			if err != nil {
-				return err
-			}
-			if columns.contracted {
-				current.Status.RuntimeAssignment = assignment
-			}
 		}
 		next := current.DeepCopy()
 		change(next, now)
@@ -172,7 +156,7 @@ func (s *Store) write(
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
 		}
-		if err := s.syncRuntimeAssignment(ctx, tx, current, next, assignment); err != nil {
+		if err := s.syncRuntimeAssignment(ctx, tx, current, next); err != nil {
 			return err
 		}
 		same, err := sameRecord(next, current)
@@ -186,13 +170,7 @@ func (s *Store) write(
 		if generational {
 			next.Generation++
 		}
-		// Keep the assignment in memory for comparisons, notifications and
-		// the caller, but stop serializing it once the database forbids it.
-		stored := *next
-		if columns.contracted {
-			stored.Status.RuntimeAssignment = nil
-		}
-		object, err := record(&stored)
+		object, err := record(next)
 		if err != nil {
 			return err
 		}
@@ -210,7 +188,7 @@ func (s *Store) write(
 
 // lockRead reads sandbox's record for update, with the transaction's time. It fails with ErrChanged unless the record
 // is the incarnation and resource version sandbox was read at.
-func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
+func (s *Store) lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sandboxapi.Sandbox, time.Time, error) {
 	name := client.ObjectKeyFromObject(sandbox)
 	var object []byte
 	var version, identityName, identityUID string
@@ -234,6 +212,16 @@ func lockRead(ctx context.Context, tx *sql.Tx, sandbox *sandboxapi.Sandbox) (*sa
 		return nil, now, fmt.Errorf("Sandbox %s read as UID %s at version %s is recorded as UID %s at version %s: %w",
 			name, sandbox.UID, sandbox.ResourceVersion, current.UID, current.ResourceVersion, ErrChanged)
 	}
+	if s.typedAssignments {
+		var columns runtimeAssignmentColumns
+		if err := scanExistingRuntimeAssignment(ctx, tx, current.UID, &columns); err != nil {
+			return nil, now, err
+		}
+		current.Status.RuntimeAssignment, err = columns.value()
+		if err != nil {
+			return nil, now, err
+		}
+	}
 	return current, now, nil
 }
 
@@ -242,6 +230,10 @@ func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
 	_, bUID := identityColumns(b)
 	if aUID != bUID {
 		return false, nil
+	}
+	// An assignment-only change must advance the resource version and notify watchers.
+	if equal, err := runtimeAssignmentsEqual(a.Status.RuntimeAssignment, b.Status.RuntimeAssignment); err != nil || !equal {
+		return false, err
 	}
 	first, err := record(a)
 	if err != nil {

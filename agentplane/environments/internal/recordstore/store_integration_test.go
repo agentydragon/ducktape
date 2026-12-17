@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,7 +65,7 @@ func recorded(t *testing.T, db *sql.DB, uid types.UID) *sandboxapi.Sandbox {
 // the rows became the records.
 func put(t *testing.T, store *Store, sandbox *sandboxapi.Sandbox) {
 	t.Helper()
-	object, err := record(sandbox)
+	object, err := json.Marshal(sandbox)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +231,12 @@ func TestRuntimeAssignmentMigrationBackfillsAssignmentsAndWithdrawals(t *testing
 		t.Fatal(err)
 	}
 	store.typedAssignments = true
+	if got := get(t, store, active); got.Spec.Bootstrap != active.Spec.Bootstrap || got.ResourceVersion != "1" {
+		t.Fatal("migration changed bootstrap or resource version")
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM sandbox_record WHERE replace(object::text, '\u0000', '\u0001')::json #> '{status,runtimeAssignment}' IS NOT NULL`); n != 0 {
+		t.Fatalf("JSON copies remaining: %d", n)
+	}
 
 	var generation int64
 	var incarnation, host, peer, admission, boot sql.NullString
@@ -255,8 +262,8 @@ func TestRuntimeAssignmentMigrationBackfillsAssignmentsAndWithdrawals(t *testing
 		t.Fatalf("backfilled withdrawal = %d, %v, %v, %v, %v, %v, %v", generation, incarnation, host, port, peer, admission, boot)
 	}
 
-	if got := get(t, store, active).Status.RuntimeAssignment; got == nil || got.Generation != 11 || got.Port != 0 {
-		t.Fatalf("JSON fallback for legacy active assignment = %+v", got)
+	if got := get(t, store, active).Status.RuntimeAssignment; got == nil || got.Generation != 11 || got.Port != sandboxapi.EnvironmentRuntimeServicePort {
+		t.Fatalf("typed legacy active assignment = %+v", got)
 	}
 	items, _, err := store.List(t.Context(), testNamespace, "", 10)
 	if err != nil || len(items) != 3 || items[2].Status.RuntimeAssignment == nil || items[2].Status.RuntimeAssignment.Generation != 12 ||
@@ -301,4 +308,32 @@ func TestGatewayReportsWakeOtherReplicas(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
+}
+
+func TestAssignmentContractRefusesDriftAndLegacyWrites(t *testing.T) {
+	store := &Store{db: postgres.Open(t, integrationDatabase.Clone(t))}
+	db := store.db
+	migratetest.UpTo(t, db, schema, 14)
+	sb := testSandbox("contract", firstUID, "", "1")
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 3, IncarnationUID: "pod", Admission: sandboxapi.RuntimeServing}
+	put(t, store, sb)
+	migratetest.UpTo(t, db, schema, 15)
+	postgres.Exec(t, db, `UPDATE runtime_assignment SET generation=4`)
+	if err := Up(t.Context(), db); err == nil || !strings.Contains(err.Error(), "JSON and columns disagree") {
+		t.Fatalf("drift: %v", err)
+	}
+	if n := postgres.Count(t, db, `SELECT count(*) FROM sandbox_record WHERE replace(object::text, '\u0000', '\u0001')::json #> '{status,runtimeAssignment}' IS NOT NULL`); n != 1 {
+		t.Fatalf("lost JSON after rollback: %d", n)
+	}
+	postgres.Exec(t, db, `UPDATE runtime_assignment SET generation=3`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := json.Marshal(sb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE sandbox_record SET object=$1`, legacy); err == nil {
+		t.Fatal("old writer restored JSON assignment")
+	}
 }

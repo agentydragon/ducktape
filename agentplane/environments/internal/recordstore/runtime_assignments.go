@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -20,13 +19,7 @@ type runtimeAssignmentRowScanner interface {
 	Scan(...any) error
 }
 
-// The contract installs this check in the same transaction that removes JSON.
-// Read it in each statement snapshot: replicas may span the migration.
-const assignmentsContracted = `EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
- WHERE conrelid = 'sandbox_record'::regclass AND conname = 'runtime_assignment_only_in_columns' AND convalidated)`
-
 type runtimeAssignmentColumns struct {
-	contracted      bool
 	generation      sql.NullInt64
 	incarnationUID  sql.NullString
 	host            sql.NullString
@@ -41,7 +34,7 @@ func scanRuntimeAssignmentColumns(scanner runtimeAssignmentRowScanner, object *[
 ) error {
 	return scanner.Scan(object, version, templateUID, identityName, identityUID,
 		&assignment.generation, &assignment.incarnationUID, &assignment.host, &assignment.port,
-		&assignment.expectedPeerURI, &assignment.admission, &assignment.acceptedBootID, &assignment.contracted)
+		&assignment.expectedPeerURI, &assignment.admission, &assignment.acceptedBootID)
 }
 
 func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error) {
@@ -115,88 +108,31 @@ func runtimeAssignmentsEqual(a, b *sandboxapi.RuntimeAssignment) (bool, error) {
 	return *first == *second, nil
 }
 
-// compareRuntimeAssignmentRead keeps JSON as the read fallback during mixed-version operation. A typed row still
-// preserves an assignment's withdrawal generation if an older writer drops the JSON field entirely.
-func compareRuntimeAssignmentRead(ctx context.Context, sandbox *sandboxapi.Sandbox, columns runtimeAssignmentColumns) error {
-	typed, err := columns.value()
-	if err != nil {
-		return err
-	}
-	if columns.contracted {
-		sandbox.Status.RuntimeAssignment = typed
-		return nil
-	}
-	legacy := sandbox.Status.RuntimeAssignment
-	if legacy != nil && legacy.IncarnationUID == "" {
-		legacy, err = normalizeRuntimeAssignment(legacy)
-		if err != nil {
-			return err
-		}
-		sandbox.Status.RuntimeAssignment = legacy
-	}
-	equal, err := runtimeAssignmentsEqual(legacy, typed)
-	if err != nil {
-		return err
-	}
-	if equal {
-		return nil
-	}
-	if legacy == nil && typed != nil {
-		// A missing JSON field cannot distinguish a never-assigned Environment from an old writer's withdrawal.
-		// Preserve the marker, and turn a lost active target into an explicit, fenced withdrawal.
-		if typed.IncarnationUID != "" {
-			if typed.Generation == int64(^uint64(0)>>1) {
-				return errors.New("Runtime assignment generation cannot advance after withdrawal")
-			}
-			typed.Generation++
-			typed.IncarnationUID = ""
-			typed.Host = ""
-			typed.Port = 0
-			typed.ExpectedPeerURI = ""
-			typed.AcceptedBootID = ""
-		}
-		sandbox.Status.RuntimeAssignment = typed
-	}
-	jsonGeneration, typedGeneration := int64(-1), int64(-1)
-	if legacy != nil {
-		jsonGeneration = legacy.Generation
-	}
-	if typed != nil {
-		typedGeneration = typed.Generation
-	}
-	slog.WarnContext(ctx, "Runtime assignment JSON and typed columns disagree; using the JSON value when present",
-		"environment_uid", sandbox.UID, "json_generation", jsonGeneration, "typed_generation", typedGeneration)
-	return nil
-}
-
-func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox, stored *sandboxapi.RuntimeAssignment) error {
+func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox) error {
 	if !s.typedAssignments {
 		return nil
 	}
-	var err error
+	stored := current.Status.RuntimeAssignment
 	desired := next.Status.RuntimeAssignment
-	if desired == nil {
-		desired, err = missingAssignmentWithdrawal(current.Status.RuntimeAssignment, stored)
-		if err != nil {
-			return err
+	if desired == nil && stored != nil {
+		if stored.IncarnationUID == "" {
+			desired = stored
+		} else {
+			if stored.Generation == int64(^uint64(0)>>1) {
+				return errors.New("Runtime assignment generation cannot advance after withdrawal")
+			}
+			desired = &sandboxapi.RuntimeAssignment{Generation: stored.Generation + 1}
 		}
-		next.Status.RuntimeAssignment = desired
 	}
 	if desired == nil {
 		return nil
 	}
 
-	// The JSON write retains the caller's legacy port omission, but the typed representation stores the known default.
-	if desired.IncarnationUID == "" {
-		desired.Host = ""
-		desired.Port = 0
-		desired.ExpectedPeerURI = ""
-		desired.AcceptedBootID = ""
-	}
 	encoded, err := normalizeRuntimeAssignment(desired)
 	if err != nil {
 		return err
 	}
+	next.Status.RuntimeAssignment = encoded
 	if stored != nil {
 		if encoded.Generation < stored.Generation {
 			return fmt.Errorf("Runtime assignment generation %d is older than stored generation %d: %w",
@@ -230,33 +166,19 @@ func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, 
 	return err
 }
 
-func missingAssignmentWithdrawal(current, stored *sandboxapi.RuntimeAssignment) (*sandboxapi.RuntimeAssignment, error) {
-	// A legacy writer can advance JSON past a typed withdrawal. Preserve only
-	// the newest marker, or advance beyond the newest active assignment.
-	latest := current
-	if latest == nil || stored != nil && stored.Generation > latest.Generation {
-		latest = stored
-	}
-	if latest == nil || latest.IncarnationUID == "" {
-		return latest, nil
-	}
-	generation := latest.Generation
-	if generation == int64(^uint64(0)>>1) {
-		return nil, errors.New("Runtime assignment generation cannot advance after withdrawal")
-	}
-	return &sandboxapi.RuntimeAssignment{Generation: generation + 1}, nil
-}
-
 func runtimeAdmissionName(admission environmentpb.RuntimeAdmission) string {
 	return strings.TrimPrefix(admission.String(), "RUNTIME_ADMISSION_")
 }
 
 func scanExistingRuntimeAssignment(ctx context.Context, tx *sql.Tx, uid any, columns *runtimeAssignmentColumns) error {
-	// Always return the format, even for an Environment receiving its first assignment.
-	return tx.QueryRowContext(ctx, `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id, `+assignmentsContracted+`
- FROM (VALUES (1)) AS singleton(n)
- LEFT JOIN (SELECT * FROM runtime_assignment WHERE environment_uid=$1 FOR UPDATE) AS assignment ON true`, uid).Scan(
-		&columns.generation, &columns.incarnationUID, &columns.host, &columns.port, &columns.expectedPeerURI, &columns.admission, &columns.acceptedBootID, &columns.contracted)
+	err := tx.QueryRowContext(ctx, `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id
+		FROM runtime_assignment WHERE environment_uid = $1 FOR UPDATE`, uid).Scan(
+		&columns.generation, &columns.incarnationUID, &columns.host, &columns.port,
+		&columns.expectedPeerURI, &columns.admission, &columns.acceptedBootID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 func migrateRuntimeAssignments(ctx context.Context, tx *sql.Tx) error {
@@ -345,4 +267,109 @@ func migrateRuntimeAssignments(ctx context.Context, tx *sql.Tx) error {
 		first = false
 	}
 	return nil
+}
+
+// contractRuntimeAssignments requires all JSON readers and writers to be retired.
+// Compare both representations under the same lock as removal. Never choose a
+// winner on disagreement: the expand release can still repair the row.
+func contractRuntimeAssignments(ctx context.Context, tx *sql.Tx) error {
+	// Acquire the writer fence before scanning: bridge writers take SELECT
+	// FOR UPDATE before modifying either table. Allow plain reads during the scan.
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE sandbox_record, runtime_assignment IN EXCLUSIVE MODE`); err != nil {
+		return err
+	}
+	var after *uuid.UUID
+	for {
+		rows, err := tx.QueryContext(ctx, `SELECT s.uid,s.object,a.generation,a.incarnation_uid,a.host,a.port,a.expected_peer_uri,a.admission,a.accepted_boot_id
+ FROM sandbox_record s LEFT JOIN runtime_assignment a ON a.environment_uid=s.uid
+ WHERE ($1::uuid IS NULL OR s.uid>$1) ORDER BY s.uid LIMIT $2`, after, runtimeAssignmentBackfillBatch)
+		if err != nil {
+			return err
+		}
+		type rewrite struct {
+			uid    uuid.UUID
+			object []byte
+		}
+		var updates []rewrite
+		count := 0
+		for rows.Next() {
+			var uid uuid.UUID
+			var raw []byte
+			var c runtimeAssignmentColumns
+			if err := rows.Scan(&uid, &raw, &c.generation, &c.incarnationUID, &c.host, &c.port, &c.expectedPeerURI, &c.admission, &c.acceptedBootID); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			clean, err := removeAssignmentJSON(raw, c)
+			if err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("contract Runtime assignment for Environment %s: %w", uid, err)
+			}
+			if clean != nil {
+				updates = append(updates, rewrite{uid, clean})
+			}
+			after = &uid
+			count++
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, u := range updates {
+			if _, err := tx.ExecContext(ctx, `UPDATE sandbox_record SET object=$2 WHERE uid=$1`, u.uid, u.object); err != nil {
+				return err
+			}
+		}
+		if count < runtimeAssignmentBackfillBatch {
+			break
+		}
+	}
+	// PostgreSQL's JSON path operators decode unrelated strings, including
+	// escaped NUL in bootstrap data. Mask it only for this key-presence check.
+	_, err := tx.ExecContext(ctx, `ALTER TABLE sandbox_record
+ ADD CONSTRAINT runtime_assignment_only_in_columns CHECK ((replace(object::text, '\u0000', '\u0001')::json #> '{status,runtimeAssignment}') IS NULL)`)
+	return err
+}
+
+// Preserve unknown fields and escaped NULs, which a jsonb cast would reject.
+func removeAssignmentJSON(raw []byte, c runtimeAssignmentColumns) ([]byte, error) {
+	var object, status map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return nil, err
+	}
+	if data := object["status"]; data != nil {
+		if err := json.Unmarshal(data, &status); err != nil {
+			return nil, err
+		}
+	}
+	data, exists := status["runtimeAssignment"]
+	var legacy *sandboxapi.RuntimeAssignment
+	if exists {
+		if err := json.Unmarshal(data, &legacy); err != nil {
+			return nil, err
+		}
+	}
+	typed, err := c.value()
+	if err != nil {
+		return nil, err
+	}
+	equal, err := runtimeAssignmentsEqual(legacy, typed)
+	if err != nil {
+		return nil, err
+	}
+	if !equal {
+		return nil, errors.New("Runtime assignment JSON and columns disagree")
+	}
+	if !exists {
+		return nil, nil
+	}
+	delete(status, "runtimeAssignment")
+	object["status"], err = json.Marshal(status)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(object)
 }

@@ -154,8 +154,8 @@ const (
 	RuntimeDraining    = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
 )
 
-// RuntimeAssignment is the controller's expected endpoint, persisted as
-// status.runtimeAssignment in the sandbox_record.object JSON column.
+// RuntimeAssignment is the controller's expected endpoint, stored in runtime_assignment.
+// Migration 15 still decodes the historical status.runtimeAssignment JSON field.
 // A generation without an incarnation records a withdrawal.
 type RuntimeAssignment struct {
 	Generation      int64                          `json:"generation"`
