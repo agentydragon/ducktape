@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -47,7 +47,7 @@ private def checkBacking : IO Unit := do
     | throw (IO.userError "missing parent")
   let .ok view s := alloc { proto := some parent, props := [], kind := .integerView ⟨"backing", 2, .uint8⟩ } s
     | throw (IO.userError "missing view")
-  let get := getProp (callFn 100) (.obj view)
+  let get := getProp (Machine.call 100) (.obj view)
   let .unknown (.world "missing typed-array backing") _ := get (.str "0") s
     | throw (IO.userError "missing storage answered an indexed read")
   let .unknown (.world "missing typed-array backing") _ := readOwnProperty view (.str "0") s
@@ -55,12 +55,12 @@ private def checkBacking : IO Unit := do
   let .ok .undef _ := get (.str "2") s | throw (IO.userError "invalid index did not yield undefined")
   let .ok none _ := readOwnProperty view (.str "2") s | throw (IO.userError "invalid descriptor")
   let ctor := Val.obj (integerViewConstructor .uint8)
-  let .ok (.obj real) allocated := constructTarget 100 ctor ctor [.num 2] (initialState ECMAScriptStartup.world 0 [])
+  let .ok (.obj real) allocated := Machine.construct 100 ctor ctor [.num 2] (initialState ECMAScriptStartup.world 0 [])
     | throw (IO.userError "could not allocate a typed array")
-  let .ok (.num zero) _ := getProp (callFn 100) (.obj real) (.str "0") allocated
+  let .ok (.num zero) _ := getProp (Machine.call 100) (.obj real) (.str "0") allocated
     | throw (IO.userError "missing allocated zero")
   unless zero.toBits == 0 do throw (IO.userError "allocated element should be +0")
-  let .ok .undef _ := getProp (callFn 100) (.obj real) (.str "2") allocated
+  let .ok .undef _ := getProp (Machine.call 100) (.obj real) (.str "2") allocated
     | throw (IO.userError "allocated view returned an out-of-range element")
   let some {kind := .integerView heap, ..} := allocated.objAt real | throw (IO.userError "missing view metadata")
   let js : ECMAScriptStartup.RealmState := allocated.world.state
@@ -70,7 +70,7 @@ private def checkBacking : IO Unit := do
   -- the bytes, including a short copy that still has a zero at index 0.
   let withBuffers (buffers : Array TypedArrays.Buffer) : State ECMAScriptStartup.world :=
     { allocated with world := { allocated.world with state := { js with memory := { memory with buffers } } } }
-  let read := getProp (callFn 100) (.obj real)
+  let read := getProp (Machine.call 100) (.obj real)
   let .ok (.num stored) _ := read (.str "0") (withBuffers #[.copied #[0, 0]])
     | throw (IO.userError "could not read a stored zero")
   unless stored.toBits == 0 do throw (IO.userError "stored zero should be +0")
