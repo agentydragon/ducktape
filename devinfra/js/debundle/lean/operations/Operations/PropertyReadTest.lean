@@ -36,9 +36,9 @@ public def main : IO Unit := do
     unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
       throw (IO.userError "original projected exchange missing")
     if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
-    let some (saved, ⟨prefix⟩) := PropertyRead.check? [.ecmascript] work boundary
+    let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
       | throw (IO.userError "property proof missing")
-    have _ := saved.extendRuns prefix.runs w admitted []
+    have _ := saved.extendRuns facts.runs w admitted []
     have _ := saved.checked.before w admitted []
     let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
     let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
