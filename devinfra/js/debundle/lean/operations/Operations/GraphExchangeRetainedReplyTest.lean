@@ -38,6 +38,9 @@ private abbrev exchangeWorldWithReply (throwReply returnedValue : Bool) : World 
 
 private abbrev exchangeWorld (throwReply : Bool) : World := exchangeWorldWithReply throwReply true
 
+private abbrev missingRegistrar : World :=
+  { exchangeWorld false with hostRef := fun _ _ => none }
+
 private def sourceText : String :=
   "const left = 11; const right = 22; export let prefix = false; " ++
   "function markPrefix() { prefix = true; } markPrefix(); export let live = false; " ++
@@ -316,9 +319,8 @@ def test : IO Unit := do
     let display := moved.startupDisplay
     let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
     let ⟨count, same⟩ ← registration pair
-    let missing := { exchangeWorld false with hostRef := fun _ _ => none }
-    letI : DecidableEq missing.σ := inferInstanceAs (DecidableEq (List String))
-    let .error "incomplete machine prefix" := MachineDirectCall.sharedAfter pair missing display 93 count same
+    let .error "incomplete machine prefix" :=
+        MachineDirectCall.sharedAfter pair missingRegistrar display 93 count same
       | throw (IO.userError "an unanswered registrar lookup supplied a call site")
     checkWorld pair count same display false
     checkWorld pair count same display true
