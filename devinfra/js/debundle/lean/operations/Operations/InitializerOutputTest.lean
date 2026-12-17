@@ -1,6 +1,7 @@
 module
 
 import Operations.InitializerOutput
+import EsmSplit.CoreJS.JobObservation
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 import NativeJs.Input
@@ -106,7 +107,55 @@ private def twoExtractions (shouldThrow : Bool) : IO Unit := do
     refuse first.next (secondCaller.replace ", initialize, " ", other as initialize, ") secondProvider
       "unchanged existing requests" 4 "initializeSecond"
 
+open CoreJS LinkedBehavior.JobObservation in
+private def pendingCapture (s : State World.probe) : IO { a : Addr //
+    ∃ binding : Binding, (snapshot s (.str "early")).retained (.cell a) = some (.inr binding) ∧
+      binding.value = some (.num 42) } := do
+  unless s.world.handed.isEmpty do throw (IO.userError "unexpected host root")
+  let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := s.jobs.toList |
+    throw (IO.userError "expected the fulfillment job from await")
+  let some (.awaitContinuation frames _ false) := (s.objAt handler).bind Obj.code |
+    throw (IO.userError "missing saved activation")
+  let some live := frames.findSome? (fun
+      | .stmtsRest env _ => env.vars.lookup "live"
+      | _ => none) | throw (IO.userError "missing factory-local binding")
+  if saved : savedByAwait s (.cell live) then
+    have retained : Retained s (.cell live) := .ofSaved saved
+    match found : s.cellAt live with
+    | some binding =>
+      if value : binding.value = some (.num 42) then
+        return ⟨live, binding, by rw [retained.read]; simp [LinkedBehavior.content, found], value⟩
+    | none => pure ()
+    throw (IO.userError "wrong value in the retained binding")
+  throw (IO.userError "the pending job lost its capture")
+
+open CoreJS in
+private def queuedInitializer (early : Bool) : IO Unit := do
+  let body := "{ const live = 42; return (async () => { await 0; return live; })(); }"
+  let tail := if early then " throw 'early';" else ""
+  let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock (original.replace "42" body ++ tail)))
+  let output ← IO.ofExcept (check prior (caller ++ tail) (provider.replace "42" body))
+  let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry output.beforeLink.linked)
+  let some result := exports.lookup "result" | throw (IO.userError "missing result export")
+  let run := Machine.runProgram World.probe [] 256
+  if early then
+    let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
+    let .throw (.str "early") after := run output.next.installed | throw (IO.userError "missing extracted throw")
+    let live ← pendingCapture before
+    let extracted ← pendingCapture after
+    let projected ← pendingCapture (after.put (output.helperId.toNat + 1) #[] #[])
+    unless live.val == extracted.val && live.val == projected.val && before.jobs == after.jobs do
+      throw (IO.userError "private row erasure changed the pending job or its live binding")
+  else
+    for p in [prior.installed, output.next.installed] do
+      let .ok () done := run p | throw (IO.userError "initializer did not finish")
+      let some (.obj promise) := (done.cellAt result).bind Binding.value | throw (IO.userError "missing result promise")
+      unless done.jobs.isEmpty && (done.objAt promise).bind Obj.promise == some (.fulfilled (.num 42)) do
+        throw (IO.userError "job did not finish with its captured value")
+
 public def main : IO Unit := do
   oneExtraction
   twoExtractions false
   twoExtractions true
+  queuedInitializer true
+  queuedInitializer false

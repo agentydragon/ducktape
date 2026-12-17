@@ -191,11 +191,11 @@ depend directly or indirectly on each old CoreJS module. See the
 [reproduction and wider test counts](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies).
 Rows overlap. The goal for each is zero.
 
-| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `8bae6c4c08` |
-| ------------------ | -------------------: | -------------------: | -------------------: |
-| Eval               |                  145 |                  100 |                   87 |
-| Schedule           |                  119 |                   92 |                   77 |
-| DirectCallSchedule |                   32 |                   26 |                    0 |
+| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `8bae6c4c08` | Dec 17, `02d3af2b54` |
+| ------------------ | -------------------: | -------------------: | -------------------: | -------------------: |
+| Eval               |                  145 |                  100 |                   87 |                   82 |
+| Schedule           |                  119 |                   92 |                   77 |                   42 |
+| DirectCallSchedule |                   32 |                   26 |                    0 |                    0 |
 
 **Remaining dependencies.** The [build check](BUILD.bazel)
 `operations_machine_schedule_no_eval_test` covers construction, exchange,
@@ -204,17 +204,22 @@ machine schedules, suspended prefixes, machine families and the
 [Startup transfer](Operations/StartupTransfer.lean) projects the machine
 inputs from `CheckedSchedule`. The CLI still needs the layout proof.
 
-- [Schedule](Operations/Schedule.lean) now accepts exact lexical and
-  intrinsic capture exchanges from [the machine decision](Operations/JointDecision.lean).
-  Keep the effective host promises with each capture. A conflicting
-  write can remove a promise before placement.
-- Migrate [constant calls](Operations/ConstantCallPlacement.lean) next.
-  Keep the linked callee, its overwrite controls and the shared suffix
-  in the decision. Move the last use of the synchronous
-  [joint placement proof](Operations/JointPlacement.lean) to the audit.
-  Then follow `BehaviorEvidence.legacy` through the remaining stable
-  reads, dense exchanges and linked pivots. Preserve the strength of
-  each result and the strict startup completion check.
+- [Exact placement](Operations/Schedule.lean) uses the machine for
+  constant calls, lexical exchanges, intrinsic captures and some RegExp
+  constructions. [Dense placement](Operations/DenseDecision.lean) shares a
+  reached trace between the machine and the audit for supported spreads.
+  Preserve the first failed obligation and the effective host promises.
+- Trace both `.active` and `.legacy` back to their producers. The
+  [stable read](Operations/StableRead.lean) fallback still needs synchronous
+  runs for the active rows. The dense fallback still checks both schedules.
+  For the linked pivot, apply the [read crossing](Operations/LinkedPivotRead.lean)
+  at the reached state. An exchange script needs a proof at the requested
+  budget; keep the strict completion check before publishing.
+- For terminal extraction, prove that erasing the helper row preserves
+  queued jobs and every cell they retain. Use the
+  [queued initializer](Operations/InitializerOutputTest.lean) as a control.
+  An unchanged thrown value and handed heap do not imply that a resumed
+  job sees the same bindings.
 - Remove the [synchronous scheduler](../EsmSplit/CoreJS/Schedule.lean)
   from state and allocation proofs that only need local effects. Check
   the CLI import graph after each split. Preserve the [frame dependency
