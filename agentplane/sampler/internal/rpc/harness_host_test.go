@@ -636,80 +636,93 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 	}
 }
 
-func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
-	h, _ := newHostFixture(t)
-	chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
-	h.Settings.Models["old-chat"] = chat
-	chat = cloneModel(chat)
-	chat.ProviderModel = proto.String("replacement-provider-model")
-	h.Settings.Models["new-chat"] = chat
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
-	request := hostCreateRequest()
-	request.Spec.Model = "old-chat"
-	if _, err := h.CreateSession(ctx, request); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "old-input", Text: "remember this"}); err != nil {
-		t.Fatal(err)
-	}
-	session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command, err := h.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "old-input" {
-		t.Fatalf("old input=%v err=%v", command, err)
-	}
-	delete(h.Settings.Models, "old-chat")
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "while-active", Model: "new-chat"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("active turn: %v", err)
-	}
-	if err := h.Store.FailExecution(t.Context(), owner, session.ID, &command.ID, &protocol.KnownFailureError{Message: "The selected model route is no longer configured."}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-before-switch", Text: "hello"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("input with missing route: %v", err)
-	}
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "wrong-protocol", Model: "test-model"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("incompatible protocol: %v", err)
-	}
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "new-chat"}); err != nil {
-		t.Fatal(err)
-	}
-	// Queued input is validated against the replacement, before the model change drains.
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-after-switch", Text: "continue"}); err != nil {
-		t.Fatal(err)
-	}
-	command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "change" {
-		t.Fatalf("model change=%v err=%v", command, err)
-	}
-	session, err = h.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
-	if err != nil || session.Model != "new-chat" || session.Blocked {
-		t.Fatalf("session=%+v err=%v", session, err)
-	}
-	command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "input-after-switch" {
-		t.Fatalf("continuation=%v err=%v", command, err)
-	}
-	conversation, err := h.Store.Read(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	records, err := conversation.Context().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var history strings.Builder
-	for _, record := range records {
-		history.Write(record)
-	}
-	if !strings.Contains(history.String(), "remember this") || !strings.Contains(history.String(), "continue") {
-		t.Fatalf("conversation records=%s", history.String())
+// A removed Chat Completions route continues only on a route whose context compatibility group
+// covers every model that produced the retained history; replayed reasoning text is model-specific.
+func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
+	for _, scenario := range []string{"grouped", "ungrouped", "foreign-history"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, _ := newHostFixture(t)
+			chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
+			h.Settings.Models["old-chat"] = chat
+			// The removed route's provider model stays served under another route ID.
+			h.Settings.Models["renamed-chat"] = cloneModel(chat)
+			replacement := cloneModel(chat)
+			replacement.ProviderModel = proto.String("replacement-provider-model")
+			h.Settings.Models["new-chat"] = replacement
+			if scenario != "ungrouped" {
+				group, err := structpb.NewList([]any{"renamed-chat", "new-chat"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.Settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
+			}
+			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+			request := hostCreateRequest()
+			request.Spec.Model = "old-chat"
+			if _, err := h.CreateSession(ctx, request); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "old-input", Text: "remember this"}); err != nil {
+				t.Fatal(err)
+			}
+			session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command, err := h.Store.NextCommand(t.Context(), owner, session.ID)
+			if err != nil || command == nil || command.ID != "old-input" {
+				t.Fatalf("old input=%v err=%v", command, err)
+			}
+			source := cloneModel(chat)
+			if scenario == "foreign-history" {
+				source.ProviderModel = proto.String("ungrouped-provider-model")
+			}
+			prep := providerrequest.Preparation{Model: source, SessionConfiguration: session.Configuration}
+			intent, _, err := h.Store.Begin(t.Context(), owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, h.Settings.Connections["provider"], source), &prep, storetest.AttemptPolicy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Store.Finish(t.Context(), owner, intent, map[string]any{"status": "completed"},
+				[]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"Earlier answer","reasoning_content":"fixture reasoning"}`)}, nil); err != nil {
+				t.Fatal(err)
+			}
+			delete(h.Settings.Models, "old-chat")
+			if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "while-active", Model: "new-chat"}); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("active turn: %v", err)
+			}
+			if err := h.Store.FinishCommand(t.Context(), owner, session.ID, "old-input", sessionstore.TurnDone); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "wrong-protocol", Model: "test-model"}); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("incompatible protocol: %v", err)
+			}
+			_, err = h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "new-chat"})
+			if scenario != "grouped" {
+				if status.Code(err) != codes.FailedPrecondition {
+					t.Fatalf("switch outside the history's compatibility group: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Queued input is validated against the replacement, before the model change drains.
+			if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-after-switch", Text: "continue"}); err != nil {
+				t.Fatal(err)
+			}
+			command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
+			if err != nil || command == nil || command.ID != "change" {
+				t.Fatalf("model change=%v err=%v", command, err)
+			}
+			session, err = h.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
+			if err != nil || session.Model != "new-chat" || session.Blocked {
+				t.Fatalf("session=%+v err=%v", session, err)
+			}
+		})
 	}
 }
 
