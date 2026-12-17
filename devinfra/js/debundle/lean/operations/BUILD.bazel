@@ -1902,7 +1902,7 @@ lean_library(
     srcs = ["Operations/ScheduleEvidence.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_program_link",
         "//devinfra/js/debundle/lean:corejs_structural_refusal",
     ],
 )
