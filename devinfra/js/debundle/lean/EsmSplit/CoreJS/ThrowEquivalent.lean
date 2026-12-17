@@ -230,14 +230,6 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
         (keep t t' f u hu ht h)
     | throw | unknown | fuel | violated => rfl
 
-/-- Every exposed node lies in a closed envelope that holds the thrown value. -/
-theorem Exposed.envelope {A : HeapNode → Prop} {t : State W} {v : Val} (access : Access [] A t)
-    (safe : SafeVal A v) {node : HeapNode} (h : Exposed t v node) : A node := by
-  induction h with
-  | handed ha => exact access.handed _ ha
-  | thrown hn => exact safe _ hn
-  | edge _ he ih => exact access.closed _ _ ih he
-
 /-- Replacing a region the envelope avoids keeps the edges out of the envelope. -/
 private theorem edge_put {A : HeapNode → Prop} {t : State W} {r : Nat}
     (away : ∀ node, A node → node.addr.region ≠ r) {H : Array Obj} {C : Array Binding}

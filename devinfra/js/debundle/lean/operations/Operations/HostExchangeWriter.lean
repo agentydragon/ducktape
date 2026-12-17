@@ -5,7 +5,7 @@ public import Operations.DisplayWriter
 public import Operations.HostIsolation
 public import Operations.MachineDirectCall
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.BindingUpdate
 
 @[expose] public section
 

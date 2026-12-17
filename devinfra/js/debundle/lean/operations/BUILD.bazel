@@ -6100,7 +6100,7 @@ lean_library(
         ":operations_host_isolation",
         ":operations_machine_direct_call",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
 
@@ -6117,6 +6117,15 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
     ],
     deps = [":operations_host_exchange_writer"],
+)
+
+assert_no_deps(
+    name = "host_exchange_writer_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_host_exchange_writer",
+        "//devinfra/js/debundle/lean/operations:operations_host_isolation",
+    ],
 )
 
 assert_no_deps(
