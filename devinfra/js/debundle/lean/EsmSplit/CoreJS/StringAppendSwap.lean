@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCheck
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.StringAppendPrefix
 
 public section
 
@@ -12,14 +12,11 @@ open LinkedBehavior
 
 variable {w : World} {c : Addr} {v : Option Val}
 
-private def Has (s : State w) (c : Addr) (v : Option Val) :=
-  s.cellAt c = some ⟨v, true⟩
-
 /-- A local initializer can capture the cell, but a successful step
 replaces only its own region. -/
 private theorem keep {u : LinkedUnit} (ok : localPivotOk u = true)
     (away : c.region ≠ u.id + 1) {s t : State w} {n : Nat} {f : Flow}
-    (before : Has s c v) (ran : unitStep n u s = .ok f t) : Has t c v := by
+    (before : Has s c v) (ran : runUnit n u.env u.id u.stmt s = .ok f t) : Has t c v := by
   obtain ⟨mid, done, rfl⟩ := runUnit_ok ran
   obtain ⟨h, cells, rfl, _⟩ := localPivotOk_sound ok n _ _ _ _ (Sees.refl rfl) done
   change (State.put {s with region := u.id + 1} (u.id + 1) h cells).cellAt c = _
@@ -43,30 +40,6 @@ private theorem initialized {env : Env} {x : Name} {k : DeclKind} {a : JSString}
     rw [State.cellAt_assign_self, show s.cellAt c = _ from before]
     rfl
 
-private def track (c : Addr) (v : Option Val) : (pre : List LinkedUnit) →
-    Option (Σ value : Option Val, PLift (∀ {w : World} {s t : State w} {n : Nat},
-      Has s c v → runUnits n pre s = .ok () t → Has t c value))
-  | [] => some ⟨v, ⟨by intro _ _ _ _ h run; cases run; exact h⟩⟩
-  | u :: us => do
-    if ok : localPivotOk u = true ∧ c.region ≠ u.id + 1 then
-      let ⟨value, ⟨tail⟩⟩ ← track c v us
-      return ⟨value, ⟨by
-        intro _ _ _ _ before run
-        obtain ⟨_, _, step, rest⟩ := bind_ok run
-        exact tail (keep ok.1 ok.2 before step) rest⟩⟩
-    else
-      match hu : u with
-      | (_, .decl _ x (.str a), env) =>
-        if linked : env.vars.lookup x = some c then
-          let ⟨value, ⟨tail⟩⟩ ← track c (some (.str a)) us
-          return ⟨value, ⟨by
-            subst u
-            intro _ _ _ _ before run
-            obtain ⟨_, _, step, rest⟩ := bind_ok run
-            exact tail (initialized linked before step) rest⟩⟩
-        else none
-      | _ => none
-
 private def appendUnit (id : Nat) (env : Env) (x : Name) (b : String) : LinkedUnit :=
   (id, .expr (.assignOp (.var x) .add (.str (.text b))), env)
 
@@ -78,7 +51,8 @@ padded initializer. Neither step allocates, so its region is immaterial. -/
 private theorem project {env : Env} {x : Name} {a : String} {s : State w}
     (linked : env.vars.lookup x = some c) (known : Has s c (some (.str (.text a))))
     (b : String) (id owner n : Nat) :
-    unitStep n (appendUnit id env x b) s = unitStep n (projected owner env x a b) s := by
+    runUnit n env id (appendUnit id env x b).stmt s =
+      runUnit n env owner (projected owner env x a b).stmt s := by
   match n with
   | 0 | 1 | 2 => rfl
   | n + 3 =>
@@ -101,7 +75,7 @@ private theorem project {env : Env} {x : Name} {a : String} {s : State w}
       rw [M.bind_apply, write]
       rfl
     dsimp only [t] at append
-    simp only [unitStep, appendUnit, projected, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+    simp only [appendUnit, projected, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
       runUnit, inRegion_result, execStmt, initVar, linked, M.bind_apply, append]
     rfl
 
@@ -113,27 +87,29 @@ prefix still runs, and either order restores the original append. -/
 private theorem restore {ready : State World.probe} {pre : List LinkedUnit}
     {env : Env} {x : Name} {a b : String} {id owner : Nat} {pivot : LinkedUnit}
     (linked : env.vars.lookup x = some c)
-    (known : ∀ (w : World) display n (s : State w),
-      runUnits n pre (linkState w display ready) = .ok () s → Has s c (some (.str (.text a))))
+    {old : Option Val} (initial : Has ready c old)
+    (tracked : Prefix localPivotOk c old pre (some (.str (.text a))))
     (ok : localPivotOk pivot = true) (away : c.region ≠ pivot.id + 1)
     (swap : EqualRuns ready (pre ++ [projected owner env x a b, pivot])
       (pre ++ [pivot, projected owner env x a b])) :
     EqualRuns ready (pre ++ [appendUnit id env x b, pivot]) (pre ++ [pivot, appendUnit id env x b]) := by
   intro w display n
-  have eq := swap w display n
-  simp only [runUnits_append, M.bind_apply] at eq ⊢
-  cases run : runUnits n pre (linkState w display ready) with
-  | ok _ s =>
-    rw [run] at eq
-    have initial := known w display n s run
-    simp only [runUnits_cons_apply, project linked initial b id owner n] at eq ⊢
-    cases step : unitStep n pivot s with
-    | ok f t =>
-      rw [step] at eq
-      simp only [project linked (keep ok away initial step) b id owner n]
-      exact eq
-    | _ => rw [step] at eq; exact eq
-  | _ => rfl
+  have cons (u : LinkedUnit) (us : List LinkedUnit) :
+      runUnits (W := w) n (u :: us) = (runUnit n u.env u.id u.stmt >>= fun _ => runUnits n us) := rfl
+  have replace {left right : List LinkedUnit}
+      (same : ∀ s : State w, Has s c (some (.str (.text a))) →
+        runUnits n left s = runUnits n right s) :=
+    tracked.congr (runUnits n) (fun u => runUnit n u.env u.id u.stmt) cons
+      (fun h d v ran => keep h d v ran) (fun h v ran => initialized h v ran) same
+      (s := linkState w display ready) initial
+  refine Eq.trans (replace ?_) ((swap w display n).trans (replace ?_))
+  · intro s live
+    simp only [cons, M.bind_apply, project linked live b id owner n]
+  · intro s live
+    simp only [cons, M.bind_apply]
+    cases ran : runUnit n pivot.env pivot.id pivot.stmt s with
+    | ok f t => simp only [project linked (keep ok away live ran) b id owner n]
+    | _ => rfl
 
 /-- Only the checked prefix may establish the string value. The callback
 must prove the exact swap of the projected unit at that same prefix. -/
@@ -148,10 +124,9 @@ def check? (ready : State World.probe) (pre : List LinkedUnit)
       if ok : localPivotOk pivot = true ∧ c.region ≠ pivot.id + 1 then
         match initial : ready.cellAt c with
         | some ⟨old, true⟩ =>
-          let ⟨some (.str (.text a)), ⟨known⟩⟩ ← track c old pre | none
+          let ⟨some (.str (.text a)), ⟨tracked⟩⟩ ← track localPivotOk c old pre | none
           let ⟨swap⟩ ← localSwap (projected (c.region - 1) env x a b) pivot
-          return ⟨restore linked (fun w d _ _ run =>
-            known (s := linkState w d ready) initial run) ok.1 ok.2 swap⟩
+          return ⟨restore linked initial tracked ok.1 ok.2 swap⟩
         | _ => none
       else none
   | _, _ => none
