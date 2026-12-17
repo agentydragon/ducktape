@@ -1,56 +1,6 @@
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: agentplane-environment-firecracker
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-environment-firecracker
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-environment-firecracker
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: agentplane-environment-vm
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-environment-vm
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-environment-vm
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-environment-vm
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: agentplane-action-service
   namespace: flux-system
 spec:
@@ -169,6 +119,56 @@ spec:
     pattern: ^devel-\d{14}-[0-9a-f]{7}$
   imageRepositoryRef:
     name: agentplane-egress-sidecar
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-environment-firecracker
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-environment-firecracker
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-environment-firecracker
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-environment-vm
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-environment-vm
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-environment-vm
   policy:
     alphabetical:
       order: asc

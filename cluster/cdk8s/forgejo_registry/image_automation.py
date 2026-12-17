@@ -31,12 +31,7 @@ REGISTRY = "git.allegedly.works/ducktape-ci"
 # what an image-pins/ Component's marker references
 # (`{"$imagepolicy": "flux-system:<name>:tag"}`), so renaming one is a coordinated change
 # across every directory that pins the image -- not a rename here.
-IMAGES = (
-    # keep-sorted start
-    "agentplane-environment-firecracker",
-    "agentplane-environment-vm",
-    # keep-sorted end
-)
+IMAGES: tuple[str, ...] = ()
 
 # Images CI publishes to GitLab instead (`devinfra/ci/image_targets.json`). They stay in this chart so
 # their ImageRepository and ImagePolicy keep the same names and Flux owner through the move.
@@ -50,6 +45,8 @@ GITLAB_IMAGES = (
     "agentplane-central-sampler",
     "agentplane-egress-proxy",
     "agentplane-egress-sidecar",
+    "agentplane-environment-firecracker",
+    "agentplane-environment-vm",
     "agentplane-environments",
     "agentplane-firecracker-launcher",
     "agentplane-frontend",

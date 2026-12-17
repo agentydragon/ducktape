@@ -173,7 +173,7 @@ VM_RUNNER_DISK_IMAGE = {
 
 FIRECRACKER_GUEST_IMAGES = {
     "//agentplane/firecracker:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher:unset",
-    "//agentplane/system_tests/firecracker:boot_image": "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset",
+    "//agentplane/system_tests/firecracker:boot_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker:unset",
 }
 
 MCP_EDGE_IMAGES = {

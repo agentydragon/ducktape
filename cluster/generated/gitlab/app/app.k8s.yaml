@@ -340,6 +340,14 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: agentplane-environment-firecracker
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
+      name: agentplane-environment-vm
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: agentplane-environments
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
