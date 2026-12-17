@@ -43,7 +43,6 @@ from agentplane.app import config_pb2 as app_config
 from agentplane.egress.config_pb2 import FeatureGates
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
-from agentplane.identity.operator.token_profile import TokenProfile
 from agentplane.llm_ingress import config_pb2
 from agentplane.llm_ingress.models import VerifiedClaim
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -338,14 +337,14 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     issuer=f"{_ACTIONS_OIDC_APP}/",
     audience="agentplane-staging-actions",
     jwks_uri=f"{_ACTIONS_OIDC_APP}/jwks/",
-    token_profile=TokenProfile.AUTHENTIK,
+    profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
 _ACTION_FEDERATION = app_config.ActionFederation(
     mode="exchange",
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
     token_endpoint=f"{_AUTHENTIK}/application/o/token/",
     login_jwks_uri=f"{_AUTHENTIK}/application/o/agentplane-staging/jwks/",
-    login_token_profile=TokenProfile.AUTHENTIK,
+    login_profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
     target=_FEDERATION_TARGET,
     scope="openid",
 )

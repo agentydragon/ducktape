@@ -7227,15 +7227,15 @@ data:
     action_federation:
       service_url: http://actions.agentplane-staging.svc:8080/
       login_jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging/jwks/
-      login_token_profile: authentik
       target:
         issuer: https://auth.allegedly.works/application/o/agentplane-staging-actions/
         audience: agentplane-staging-actions
         jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
-        token_profile: authentik
+        profile: TOKEN_PROFILE_AUTHENTIK
       scope: openid
       mode: exchange
       token_endpoint: https://auth.allegedly.works/application/o/token/
+      login_profile: TOKEN_PROFILE_AUTHENTIK
     frontend_config:
       trace_search:
         grafana_base_url: https://grafana.allegedly.works/
@@ -12569,7 +12569,7 @@ data:
       issuer: https://auth.allegedly.works/application/o/agentplane-staging-actions/
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
-      token_profile: authentik
+      profile: TOKEN_PROFILE_AUTHENTIK
     action_groups:
       environments:
         title: Environments
@@ -14529,7 +14529,7 @@ data:
       issuer: https://auth.allegedly.works/application/o/agentplane-staging-actions/
       audience: agentplane-staging-actions
       jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
-      token_profile: authentik
+      profile: TOKEN_PROFILE_AUTHENTIK
     identity_claims:
       mode: "on"
       call_timeout_seconds: 5
