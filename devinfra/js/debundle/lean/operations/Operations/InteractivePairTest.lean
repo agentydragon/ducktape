@@ -1,0 +1,56 @@
+module
+
+import Operations.InteractivePair
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations.InteractiveCall
+
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
+private def yes : Answer := .ok (.bool true)
+private def no : Answer := .ok (.bool false)
+private def failed : Answer := .error (.str "offline")
+
+private def plan : Two.Plan :=
+  ⟨⟨"choose", [yes, failed, no]⟩, ⟨"report", [yes, failed, no]⟩⟩
+
+private def exampleProgram (denied : Expr) (endValue : Expr := .num 4) : Program :=
+  Program.single [
+    .decl .const "grant" (.call (.host "choose") []),
+    .decl .const "receipt" (.call (.host "report") [.cond (.var "grant") (.num 1) denied]),
+    .decl .const "result" (.cond (.var "receipt") (.num 3) endValue)]
+
+private def source := exampleProgram (.num 2)
+
+private def compareWith (p : Program) (spec : Two.Plan := plan) :=
+  (checkProbePair source p).bind fun links =>
+    Two.checkLinked links World.probe [] 98 (0, 0) (0, 0) spec
+
+public def main : IO Unit := do
+  let candidate := exampleProgram (.binary .add (.num 1) (.num 1))
+  let accepted ← IO.ofExcept (compareWith candidate)
+  have _forward := accepted.equivalent
+  have _backward := accepted.equivalent.symm
+  for (r, expected) in [(yes, Val.num 1), (no, .num 2)] do
+    let .waiting s ← IO.ofExcept (accepted.source.advance r)
+      | throw (IO.userError "a return did not reach the second request")
+    unless s.request.callee == .host "report" && s.request.args == [expected] do
+      throw (IO.userError "second request ignored the first reply")
+    let .throw (.str "offline") _ := s.finish failed
+      | throw (IO.userError "second throw did not skip the suffix")
+  let .done (.throw (.str "offline") _) ← IO.ofExcept (accepted.source.advance failed)
+    | throw (IO.userError "first throw reached the second request")
+
+  let wrongArg := exampleProgram (.num 5)
+  let _ ← IO.ofExcept (compareWith wrongArg {plan with first := {plan.first with answers := [yes]}})
+  unless compareWith wrongArg matches .error "request changed" do
+    throw (IO.userError "missed a denial-only request change")
+  let wrongSuffix := exampleProgram (.num 2) (.num 6)
+  let _ ← IO.ofExcept (compareWith wrongSuffix {plan with second := {plan.second with answers := [yes]}})
+  unless compareWith wrongSuffix matches .error "normal state changed" do
+    throw (IO.userError "missed a second denial changing the final value")
+  unless compareWith candidate {plan with second := {plan.second with answers := []}} matches
+      .error "empty protocol" do
+    throw (IO.userError "accepted an unanswered second request")
+  let links ← IO.ofExcept (checkProbePair source source)
+  if (Two.checkLinked links World.probe [] 98 (0, 1) (0, 1) plan).isOk then
+    throw (IO.userError "matching missing requests counted as equivalence")

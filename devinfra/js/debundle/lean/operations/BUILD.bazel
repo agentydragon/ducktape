@@ -6454,6 +6454,34 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_interactive_pair",
+    testonly = True,
+    srcs = ["Operations/InteractivePair.lean"],
+    module_system = True,
+    deps = [
+        ":operations_interactive_call",
+        ":operations_machine_call_boundary",
+    ],
+)
+
+lean_proof_test(
+    name = "interactive_pair_axioms_test",
+    modules = ["Operations.InteractivePair"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.Certificate.equivalent",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.Certificate.installed",
+    ],
+    deps = [":operations_interactive_pair"],
+)
+
+executable_test(
+    name = "interactive_pair_test",
+    src = "Operations/InteractivePairTest.lean",
+    module_system = True,
+    deps = [":operations_interactive_pair"],
+)
+
+lean_library(
     name = "operations_host_isolation",
     testonly = True,
     srcs = ["Operations/HostIsolation.lean"],
