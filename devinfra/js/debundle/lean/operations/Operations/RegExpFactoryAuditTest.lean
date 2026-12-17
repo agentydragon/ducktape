@@ -45,7 +45,11 @@ public def main : IO Unit := do
         | _ => throw (IO.userError "unexpected evaluator result")
   let some src := call.env.vars.lookup "build" | throw (IO.userError "missing factory cell")
   let .ok fn _ := readVar box.env "box" reached | throw (IO.userError "missing reader object")
-  if (MachineRegExp.factorySwap? ps (reached.assign src fn) us vs plan).isSome then
+  unless (RegExpFactory.check? ps s [box] call lit).isSome do
+    throw (IO.userError "lost factory exchange after a preserving prefix")
+  let replaced := reached.assign src fn
+  if (RegExpFactory.check? ps replaced [] call lit).isSome ||
+      (MachineRegExp.factorySwap? ps replaced us vs plan).isSome then
     throw (IO.userError "trusted the declaration after replacing the callee")
   if (MachineRegExp.factorySwap? [] reached us vs plan).isSome then
     throw (IO.userError "accepted a call without the native promise")
