@@ -74,8 +74,8 @@ theorem wrong_handler (flag : Bool) :
 /-- The real job dispatch resumes the same frames and settles the outer
 promise. This primitive result has no listeners to enqueue. -/
 def settled (flag : Bool) : State World.probe :=
-  (match Machine.stepJob 9 (both flag) with
-   | .ok (some _) s => some s
+  (match AsyncPrefix.complete (Machine.call 8) promise (.ok (.bool flag)) (remaining flag) with
+   | .ok _ s => some s
    | _ => none).get (by rfl)
 
 theorem after_settlement (flag : Bool) (n : Nat) :
