@@ -1,5 +1,6 @@
 module
 
+import Operations.CallbackBinding
 import Operations.HostExchange
 import NativeJs.Input
 
@@ -24,9 +25,9 @@ private abbrev host (fail : Bool) : World where
 
 -- Move the prefix to a provider with the ordinary exact layout checker.
 -- Preserve the decoder's IDs when proposing the remaining exchange.
-private def exampleGraph (decl callback : String) : IO (GraphState × Program) := do
+private def exampleGraph (decl body : String) (bindings := "") : IO (GraphState × Program) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource (
-    "const ask = choose; function saved() { return " ++ callback ++ "; } " ++
+    "const ask = choose; " ++ bindings ++ "function saved() { " ++ body ++ " } " ++
     "const ready = !!!!register(saved); " ++ decl ++ " export const result = ask(ready);"))
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
@@ -35,12 +36,12 @@ private def exampleGraph (decl callback : String) : IO (GraphState × Program) :
   let split ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
   let p := split.checked.program
   let some m := p.find file.name | throw (IO.userError "missing entry")
-  let [saved, ready, pivot, call] := m.body | throw (IO.userError "unexpected units")
-  let target := { m with body := [saved, ready, call, pivot] }
+  let call :: pivot :: earlier := m.body.reverse | throw (IO.userError "missing exchange")
+  let target := { m with body := earlier.reverse ++ [call, pivot] }
   return (split, { p with modules := p.modules.map fun part => if part.name == m.name then target else part })
 
 private def successful (fail : Bool) : IO Unit := do
-  let (split, candidate) ← exampleGraph "const flag = true;" "ready"
+  let (split, candidate) ← exampleGraph "const flag = true;" "return ready;"
   let checked ← IO.ofExcept (checkInstalled split candidate (host fail) 96 2)
   have _preserved := checked.equivalent checked.installed
   let c := checked.proof
@@ -67,7 +68,7 @@ private def successful (fail : Bool) : IO Unit := do
     | throw (IO.userError "accepted an exhausted prefix")
 
 private def refused (decl callback : String) : IO Unit := do
-  let (split, candidate) ← exampleGraph decl callback
+  let (split, candidate) ← exampleGraph decl ("return " ++ callback ++ ";")
   let .error "exposed initializer" := checkInstalled split candidate (host true) 96 2
     | throw (IO.userError "did not reject the exposed private cell")
 
@@ -83,7 +84,42 @@ private def refused (decl callback : String) : IO Unit := do
     let .ok (.bool true) _ ← invokeSaved split.installed | throw (IO.userError "missing earlier write")
     let .throw (.error .reference _) _ ← invokeSaved output | throw (IO.userError "missed callback TDZ")
 
+-- Both schedules publish the same namespace, even in the bad pair. The
+-- twin agrees at the throw and only misses the subsequent retained write.
+private def writerAfterThrow (redirect : Bool) : IO Unit := do
+  let target := if redirect then "twin" else "live"
+  let bindings := "export let live = false; let twin = false; export { " ++ target ++ " as alias }; "
+  let (split, candidate) ← exampleGraph "const flag = true;" "live = true;" bindings
+  let checked ← IO.ofExcept (checkInstalled split candidate (host true) 96 4)
+  let c := checked.proof
+  let some fn := c.state.world.handed[0]? | throw (IO.userError "missing registration")
+  let some obj := c.state.objAt fn | throw (IO.userError "missing writer")
+  let some live := c.entries.lookup "live" | throw (IO.userError "missing live export")
+  let k : CallbackDelivery.BindingSpec := ⟨fn, 0, "live", live, "live", "alias"⟩
+  unless k.captures obj do throw (IO.userError "writer lost its live capture")
+  for (program, flag) in [(split.installed, some (Val.bool true)), (checked.output, none)] do
+    let some rows := exports (host true) program | throw (IO.userError "missing exports")
+    let some alias := rows.lookup "alias" | throw (IO.userError "missing alias")
+    match CallbackDelivery.aliases k rows, redirect with
+    | .ok _, false | .error "different public cell", true => pure ()
+    | _, _ => throw (IO.userError "wrong writer alias verdict")
+    let .throw (.str "offline") s := Machine.runProgram (host true) split.startupDisplay 100 program
+      | throw (IO.userError "expected a throw after registration")
+    unless s.world.state == ["registered", "throw"] && s.cellAt c.cell == some ⟨flag, false⟩ &&
+        s.world.handed == #[fn] && s.cellAt c.site.result == some ⟨none, false⟩ &&
+        s.cellAt live == some ⟨some (.bool false), true⟩ && s.cellAt alias == s.cellAt live do
+      throw (IO.userError "wrong state before retained write")
+    let .ok (.obj saved) u := fromW (.handle k.slot) s | throw (IO.userError "lost writer")
+    unless saved == fn do throw (IO.userError "replaced writer")
+    let .ok .undef t := Machine.call 100 (.obj saved) .undef [] u
+      | throw (IO.userError "retained writer did not return normally")
+    unless t.cellAt live == some ⟨some (.bool true), true⟩ &&
+        t.cellAt alias == some ⟨some (.bool (!redirect)), true⟩ && t.cellAt c.cell == s.cellAt c.cell do
+      throw (IO.userError "wrong live alias or private flag after retained write")
+
 public def main : IO Unit := do
+  writerAfterThrow false
+  writerAfterThrow true
   successful false
   successful true
   refused "export const flag = true;" "ready"
