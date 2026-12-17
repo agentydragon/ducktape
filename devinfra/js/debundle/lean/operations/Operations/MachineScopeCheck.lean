@@ -32,6 +32,13 @@ theorem Scoped.literal {a : Expr} {v : Val} (hit : a.literalValue? = some v) : S
     cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
       subst v <;> exact ret.value n _
 
+/-- A lowered host handle enters the continuation directly, without a lookup. -/
+theorem Scoped.host (name : String) : Scoped (.host name) := by
+  intro w e e' _ k l ret n
+  cases n with
+  | zero => rfl
+  | succ n => exact ret.value n (.host name)
+
 theorem Scoped.nullary (p : Prim) : Scoped (.prim p []) := by
   intro w e e' agree k l ret
   exact ret.nullary p
@@ -40,6 +47,15 @@ mutual
 /-- Build evidence bottom up; no value, descriptor, or world is inspected. -/
 def check : (a : Expr) → Option (PLift (Scoped a))
   | .regexp data => some ⟨Scoped.regexp data⟩
+  | .host name => some ⟨Scoped.host name⟩
+  | .this => some ⟨by
+    intro w e e' agree k l ret n
+    cases n with
+    | zero => rfl
+    | succ n =>
+      change (Machine.run n (.ret (.val e.this), k) : M w Ret) = Machine.run n (.ret (.val e'.this), l)
+      rw [agree.this]
+      exact ret.value n _⟩
   | .var x => some ⟨by
     intro w e e' agree k l ret
     exact Immediate.eval (.named (agree.vars x (by simp [Expr.free]))) ret⟩
@@ -118,6 +134,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨target⟩ ← checkTarget t
     let ⟨value⟩ ← check rhs
     return ⟨Scoped.assignOp target op value⟩
+  | .assignLogical t op rhs => do
+    let ⟨target⟩ ← checkTarget t
+    let ⟨value⟩ ← check rhs
+    return ⟨Scoped.assignLogical target op value⟩
   | .arr es => do
     let ⟨args⟩ ← Args.check es
     return ⟨Scoped.array args⟩

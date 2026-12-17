@@ -63,6 +63,9 @@ private def checkScopes (expr : Expr) : IO Unit := do
 private def names : IO Unit := do
   let set := fun rhs => Expr.assign (.var "x") rhs
   let add := fun rhs => Expr.assignOp (.var "x") .add rhs
+  let logical := Expr.assignLogical (.var "x")
+  for op in [LogOp.or, .and, .nullish] do
+    checkScopes (logical op (.var "y"))
   checkScopes (set (.var "y"))
   checkScopes (add (.var "y"))
   let run := fun stmts => Machine.runProgram World.probe [] 128 (.single stmts)
@@ -77,7 +80,18 @@ private def names : IO Unit := do
     | throw (IO.userError "simple assignment read the target before the RHS")
   let .throw (.error .reference _) _ := run [.expr (add fail), later]
     | throw (IO.userError "compound assignment evaluated the RHS before the TDZ read")
-  for op in [set, add] do
+  let .throw (.error .reference _) _ := run [.expr (logical .or fail), later]
+    | throw (IO.userError "logical assignment ran the RHS before GetValue")
+  -- Short-circuit before either the throwing RHS or a write to the constant.
+  for (op, old) in [(LogOp.or, 1), (.and, 0), (.nullish, 0)] do
+    let .throw (.num result) _ := run [.decl .const "x" (.num old), .throw (logical op fail)]
+      | throw (IO.userError "short-circuit failed")
+    unless result == old do throw (IO.userError "logical assignment evaluated the skipped RHS")
+  let .throw (.num result) _ := run [.decl .let_ "x" (.num 0),
+      .decl .const "result" (logical .or (.num 40)), .throw (.binary .add (.var "result") (.var "x"))]
+    | throw (IO.userError "missing logical assignment result")
+  unless result == 80 do throw (IO.userError "logical assignment lost its result or write")
+  for op in [set, add, logical .and] do
     let .throw (.error .type _) _ := run [.decl .const "x" (.num 1), .expr (op (.num 2))]
       | throw (IO.userError "wrote a constant binding")
     let .throw (.num _) _ := run [.decl .const "x" (.num 1), .expr (op fail)]
@@ -90,11 +104,14 @@ private def references : IO Unit := do
   let post := Expr.update target true false
   let remove := Expr.delete (.var "x") (.var "y")
   let add := Expr.assignOp target .add
-  for a in [post, remove, add (.num 1)] do
+  unless (check (.assignLogical (.member .this (.str "key")) .nullish (.host "value"))).isSome do
+    throw (IO.userError "rejected logical assignment with this and a host handle")
+  for a in [post, remove, add (.num 1), .assignLogical target .or (.num 1)] do
     checkScopes a
     unless supported (.expr a) do throw (IO.userError "rejected a reference statement")
   let pause := Expr.prim .awaitValue [.num 1]
-  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause] do
+  for a in [Expr.update (.member pause .undef) false true, Expr.delete .undef pause, add pause,
+      .assignLogical target .nullish pause, .assignLogical (.member pause .undef) .or (.num 1)] do
     if supported (.expr a) then throw (IO.userError "accepted a suspending operand")
   let run := fun props stmts => Machine.runProgram World.probe [] 256 (.single ([
     .decl .let_ "x" (.obj props), .decl .let_ "y" (.num 1),
