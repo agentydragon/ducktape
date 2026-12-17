@@ -1,7 +1,9 @@
 module
 
+public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.FreshCell
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.KeyLookup
+public import EsmSplit.CoreJS.LinkAllocation
 
 @[expose] public section
 
@@ -124,7 +126,7 @@ theorem declareTops_distinct :
     cases h
     intro q hq
     rcases List.mem_cons.1 hq with rfl | hq
-    · obtain ⟨u, u', hu⟩ := inRegion_ok hf
+    · obtain ⟨_, hu, _⟩ := inRegion_ok_state hf
       exact newCells_distinct _ hu
     · exact declareTops_distinct rest ht q hq
 
