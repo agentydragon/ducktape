@@ -223,6 +223,27 @@ private def corrupt (input : GraphInput) (state : GraphState)
       (state.checkInstallation wrong).isOk then
     throw (IO.userError s!"accepted changed {file}")
 
+-- A real write before the throw cannot move past the call. Keep the
+-- same prefix and change only the current value of the reset cell.
+private def nontrivialReset {p : Program} (source : CheckedLink p World.probe []) (display : Display) :
+    IO Unit := do
+  let link := source.forWorld (host true) display
+  let rows := unitsOf link.linked
+  let [reset, call, _] := rows.drop 4 | throw (IO.userError "unexpected reset suffix")
+  let .decl .var x .undef := reset.stmt | throw (IO.userError "missing var reset")
+  let some flag := reset.env.vars.lookup x | throw (IO.userError "missing reset binding")
+  let .ok () reached := Machine.runUnits 100 (rows.take 4) link.ready
+    | throw (IO.userError "registration prefix did not complete")
+  let early := [reset, call]
+  let late := [call, reset]
+  let written := reached.assign flag (.bool true)
+  let failed := atThrow (w := host true) flag (.str "failed")
+  unless failed (Machine.runUnits 100 early written) == some (some .undef) &&
+      failed (Machine.runUnits 100 late written) == some (some (.bool true)) do
+    throw (IO.userError "expected the delayed reset to strand the flag on throw")
+  if (MachineExchange.checkSchedule? early late 92 written).isSome then
+    throw (IO.userError "accepted a nontrivial reset across a throw")
+
 private def stagedCrossing (layout : LayoutCase) : IO Unit := do
   let (input, state) ← stage layout
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
@@ -232,6 +253,7 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
   let original ← IO.ofExcept state.originalLink
   let pair : CheckedProbePair state.installed state.layout.installed :=
     ⟨original.link, ← IO.ofExcept state.layout.link⟩
+  if layout == .reset then nontrivialReset pair.before state.startupDisplay
   let expected ← match layout, unitsOf pair.before.linked with
     | .ordered, rows => pure rows
     | .literal, [flag, live, writer, reader, saved, call, seen] =>
