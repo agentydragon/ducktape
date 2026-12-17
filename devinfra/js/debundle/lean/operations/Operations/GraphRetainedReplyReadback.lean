@@ -1,5 +1,6 @@
 module
 
+public import Operations.GraphOpenCall
 public import Operations.GraphRetainedReply
 public import Operations.GraphTrace
 

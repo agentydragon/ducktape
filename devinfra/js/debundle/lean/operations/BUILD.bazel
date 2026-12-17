@@ -2169,11 +2169,11 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_module_input",
         "//devinfra/js/debundle/lean:corejs_module_location",
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
 
@@ -2186,6 +2186,16 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_main",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_export_read",
+    srcs = ["Operations/MachineExportRead.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_checkpoint",
     ],
 )
 
@@ -5684,6 +5694,7 @@ lean_library(
     srcs = ["Operations/GraphRetainedReplyReadback.lean"],
     module_system = True,
     deps = [
+        ":operations_graph_open_call",
         ":operations_graph_retained_reply",
         ":operations_graph_trace",
     ],
@@ -6688,6 +6699,7 @@ executable_test(
         ":operations_graph_trace",
         ":operations_host_branch",
         ":operations_machine_direct_call",
+        ":operations_machine_export_read",
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
