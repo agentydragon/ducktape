@@ -117,6 +117,7 @@ class LlmIngress(Construct):
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
+            go_memory_limit=True,
         )
         public_web_pki.mount(self, workload.container)
         if catalog_map is not None:

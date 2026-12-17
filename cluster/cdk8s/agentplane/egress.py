@@ -836,6 +836,7 @@ class Egress(Construct):
             traffic_distribution=self.env.egress.traffic_distribution,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            go_memory_limit=True,
         )
         if zones is not None:
             workload.deployment.scheduling.attract(

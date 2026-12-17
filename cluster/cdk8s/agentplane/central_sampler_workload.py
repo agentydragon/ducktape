@@ -189,6 +189,7 @@ class CentralSampler(Construct):
             placement=placement,
             registry_secret_name=registry_secret_name,
             telemetry_enabled=True,
+            go_memory_limit=True,
         )
         settings_file.mount_into(workload.container, env=central_sampler.CONFIG_FILE_ENV)
         workload.container.mount(_LOGS_PATH, Volume.from_empty_dir(self, "logs-volume", "logs"))
