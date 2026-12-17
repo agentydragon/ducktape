@@ -154,9 +154,9 @@ from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
 from cluster.cdk8s.flux import Kustomization, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import sops_decryption
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import namespace as haku_namespace, ui_egress as haku_ui_egress
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner as haku_gitlab_ci
 from cluster.cdk8s.litellm.secrets import ANTHROPIC_API_KEY

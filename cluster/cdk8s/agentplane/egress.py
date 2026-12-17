@@ -78,7 +78,7 @@ from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.cert_manager.interception_ca import interception_root_ca
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.litellm.credentials import CHEAP_EXPERIMENTS_KEY

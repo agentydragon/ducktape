@@ -36,7 +36,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints

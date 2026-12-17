@@ -53,9 +53,9 @@ from cluster.cdk8s import cilium, namespaces, piraeus_storage
 from cluster.cdk8s.cert_manager.cluster_ca import LONG_LIVED_CA
 from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import GATEWAY_CLASS
 from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa

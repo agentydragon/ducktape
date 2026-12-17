@@ -13,8 +13,8 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.namespaces import initial_request_annotations
 from cluster.cdk8s.plaid_mcp.db import NAMESPACE, POSTGRES
 from cluster.cdk8s.plaid_mcp.secret_copy import copy_secret

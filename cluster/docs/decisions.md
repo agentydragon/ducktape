@@ -444,7 +444,7 @@ applications").
   `codex-pod-messages`, are also no longer provisioned.
 - **budget (Fava)**: `cluster/parked/budget/` — decommissioned read-only Beancount
   ledger viewer. Its `budget` namespace remains active at
-  `cluster/generated/forgejo/budget-namespace/`. The ledger data lives in GitLab
+  `cluster/generated/budget-namespace/`. The ledger data lives in GitLab
   `agentydragon/ledger`. Its Authentik
   application and proxy provider were deleted through a `state: absent` blueprint, since
   removed, per <sso.md> § "Deleting Authentik providers or applications".

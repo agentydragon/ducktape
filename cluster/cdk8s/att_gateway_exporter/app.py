@@ -23,7 +23,7 @@ from att_gateway.settings import Settings, SyslogLevel, SyslogSettings
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.att_gateway_exporter import access_code
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.home_lan import HOME_LAN
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy, grafana_instance

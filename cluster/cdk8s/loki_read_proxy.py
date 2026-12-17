@@ -13,7 +13,7 @@ from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import cilium, namespaces
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import loki_endpoints
 from cluster.cdk8s.namespaces import Vpa

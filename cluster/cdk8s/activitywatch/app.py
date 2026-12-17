@@ -17,8 +17,8 @@ from cluster.cdk8s import cilium, namespaces, piraeus_storage
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy

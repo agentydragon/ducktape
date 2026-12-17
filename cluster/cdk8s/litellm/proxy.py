@@ -52,9 +52,9 @@ from cluster.cdk8s.flux import (
     flux_kustomization_depends_on_many,
     write_kustomization,
 )
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_app
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import database
 from cluster.cdk8s.litellm.config import main_proxy_config
 from cluster.cdk8s.litellm.endpoint import NAME, NAMESPACE, SERVICE

@@ -38,7 +38,7 @@ from kubevirt_virtualmachine_crds.io.kubevirt import (
 from cluster.cdk8s.agentplane import template_storage
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.guest_contract import KUBEVIRT
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import HostDiskRoot, container_disk_template
 
 NAME = "environment-vm"

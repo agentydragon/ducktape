@@ -27,7 +27,7 @@ from kubevirt_virtualmachine_crds.io.kubevirt import VirtualMachine
 
 from cluster.cdk8s import cilium, pod_policy
 from cluster.cdk8s.api_resource import custom_resource, named_resource
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.controllers.vm_image_restart.settings import Settings
 from util.settings_contract import env_name

@@ -27,8 +27,8 @@ from gateway_api_crds.io.k8s.networking.gateway import (
 )
 
 from cluster.cdk8s import disruption_budget, namespaces, node_scheduling, pod_policy, probes
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.gateway_api.http_route import RouteFilter, RouteMatch

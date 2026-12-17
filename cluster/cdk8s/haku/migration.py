@@ -33,7 +33,7 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 
 from cluster.cdk8s import node_scheduling, pod_policy
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import console
 from cluster.cdk8s.haku.database import NAMESPACE
 

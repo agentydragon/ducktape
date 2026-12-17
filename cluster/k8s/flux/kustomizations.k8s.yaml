@@ -1157,7 +1157,7 @@ spec:
     - name: external-secrets-operator
       namespace: ducktape-flux
   interval: 1h
-  path: ./cluster/generated/forgejo/budget-namespace
+  path: ./cluster/generated/budget-namespace
   prune: true
   sourceRef:
     kind: ExternalArtifact

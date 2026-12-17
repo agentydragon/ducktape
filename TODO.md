@@ -195,14 +195,10 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
 
 Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
 
-- [ ] Delete `props/deploy/forgejo/` (retired tofu-controller `Terraform` for the props Forgejo user, not
-      in the props package; its state is moot with Forgejo gone), its mention in <props/README.md>, then
-      the `svalabs/forgejo` mirror pin in `MODULE.bazel`, its last user.
-- [ ] Rename `cluster/cdk8s/forgejo_registry/` (`image_automation.py`, GitLab image tracking only) and its
-      `flux-image-automation-forgejo` chart/Kustomization/output dir to GitLab names. Renaming the
-      Kustomization moves its objects to a new Flux owner: orphan + reapply, or accept a re-create.
-- [ ] Move `cluster/cdk8s/forgejo/budget_namespace.py` (owns the `budget` namespace, parked Fava) out of
-      `cluster/cdk8s/forgejo/` and delete the package.
+- [ ] Rename the `flux-image-automation-forgejo` Kustomization, chart and output dir
+      (<cluster/cdk8s/gitlab/image_automation.py>, GitLab image tracking only) to a GitLab name. Renaming the
+      Kustomization moves its ImageRepositories/ImagePolicies to a new Flux owner: orphan + reapply, or
+      accept a re-create.
 - [ ] Rename `nix/home/modules/forgejo-ssh.nix` and the `ssh_keys/*-forgejo.{pub,sops.key}` per-host keys
       (`~/.ssh/agentydragon_forgejo_id_ed25519`): they now only configure `gitlab.allegedly.works`. Update
       `.sops.yaml` rules, host imports and the GitLab-side key registrations together.

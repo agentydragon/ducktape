@@ -11,7 +11,7 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 )
 
 from cluster.cdk8s.container_resources import quantities
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import BASALT_PORT, NAMESPACE, Backend
 from cluster.cdk8s.service_ref import Port, ServiceRef

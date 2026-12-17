@@ -13,7 +13,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import namespaces
 from cluster.cdk8s.container_resources import quantities
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import NAMESPACE
 from cluster.cdk8s.ollama.tabby_endpoint import MODEL_NAME, NAME, PORT, SWITCHING_SERVICE

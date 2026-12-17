@@ -9,7 +9,7 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 
-OUTPUT_DIR = f"{GENERATED_ROOT}/forgejo/budget-namespace"
+OUTPUT_DIR = f"{GENERATED_ROOT}/budget-namespace"
 _NAMESPACE = "budget"
 
 

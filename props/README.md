@@ -83,8 +83,6 @@ train/valid/test split, plus issue YAMLs (true and false positives). Direnv sets
 `props/deploy/` is the one Kustomize package (namespace, CNPG database, secrets, RBAC, app). It
 is parked: Flux registers it via `props/deploy/flux-kustomization.yaml` (`suspend: true`); to
 revive, restore that declaration to the root Flux bundle with `suspend: false`.
-`props/deploy/forgejo/` holds retired Terraform kept for state/cleanup provenance and is not in
-the package.
 
 The backend image (`//props/backend:image`) bundles backend, frontend assets and every specimen
 artifact at `/specimens/{slug}/`. `config.toml` (ConfigMap) enables `auto_migrate` and
