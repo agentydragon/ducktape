@@ -44,10 +44,11 @@ function run(label, spec, { text = source, reason, flags = [], requests = [move,
   return { entry, out, verdict };
 }
 
-async function observe(file, propagate) {
+async function observe(file, propagate, guarded = false) {
   const calls = [];
   let retained;
   let failure;
+  let atCatch;
   globalThis.listen = function (fn) {
     assert.equal(this, undefined);
     calls.push("listen");
@@ -80,10 +81,26 @@ async function observe(file, propagate) {
       assert.equal(ns.snapshot, true);
       assert.equal(retained(false), true);
       assert.equal(ns.current, false);
+      if (guarded) {
+        assert.throws(
+          () => retained("halt"),
+          (reason) => reason === "halt"
+        );
+        atCatch = ns.current;
+        assert.equal(ns.alias, retained);
+        assert.deepEqual(
+          [true, false].map((bit) => [retained(bit), ns.current]),
+          [
+            [true, true],
+            [true, false],
+          ]
+        );
+      }
       assert.equal(ns.snapshot, true);
     }
     assert.ok(failure instanceof ReferenceError);
     assert.match(failure.message, /snapshot/);
+    return atCatch;
   } finally {
     delete globalThis.listen;
     delete globalThis.confirm;
@@ -140,6 +157,19 @@ for (const file of ["entry.mjs", "cells.mjs"]) {
   assert.equal(readFileSync(path.join(partial.out, file), "utf8"), readFileSync(path.join(normal.out, file), "utf8"));
 }
 await observe(path.join(partial.out, "entry.mjs"), false);
+
+// After confirmation, only the live value at the catch distinguishes a
+// writer that assigns the string before throwing it. Fresh calls erase it.
+const guarded = source.replace("update(bit) {", 'update(bit) { if (typeof bit === "string") throw bit;');
+const confirmed = run("guarded", pinned, { ...replay, text: guarded, status: 2 });
+assert.deepEqual(confirmed.verdict.accepted, [1, 3]);
+assert.equal(await observe(confirmed.entry, false, true), false);
+assert.equal(await observe(path.join(confirmed.out, "entry.mjs"), false, true), false);
+const assigns = run("assigns-before-throw", caught, {
+  text: guarded.replace("throw bit;", "{ flag = bit; throw bit; }"),
+  reason: /unexpected callback body/,
+});
+assert.equal(await observe(assigns.entry, false, true), "halt");
 
 const stopped = run(
   "partial-propagated",
