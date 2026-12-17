@@ -3,23 +3,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { strictRefusal } from "./check_move.mjs";
 
 const root = process.env.TEST_TMPDIR;
 execFileSync(process.env.STARTUP_RUNNER, [root], { stdio: "inherit" });
-
-const log = path.join(root, "move.json");
-writeFileSync(
-  log,
-  JSON.stringify([
-    { source: "entry.mjs", target: "reader.mjs", units: [0, 1] },
-    { op: "rename", module: "reader.mjs", binding: "seed", to: "initial" },
-    { op: "rename", module: "reader.mjs", binding: "read", to: "fetchValue" },
-  ])
-);
-const refused = strictRefusal([path.join(root, "entry.mjs"), log, path.join(root, "strict")]);
-assert.equal(refused.reference.end, "stopped");
-assert.equal(refused.reference.reason, "unimplemented host function %Function.prototype.toString%");
 
 // Independent single-file control: no emitter or staged text as input.
 writeFileSync(

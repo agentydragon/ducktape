@@ -7085,6 +7085,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_presented_call",
         "//devinfra/js/debundle/lean/operations:operations_presented_call",
         "//devinfra/js/debundle/lean/operations:source_presentation_test_runner",
+        "//devinfra/js/debundle/lean/operations:startup_presentation_runner",
     ],
 )
 
@@ -7143,7 +7144,6 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_machine_presented_call",
-        ":operations_startup_presentation",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -7152,16 +7152,9 @@ test_runner(
 
 js_test(
     name = "startup_presentation_test",
-    data = [
-        "check_move.mjs",
-        ":startup_presentation_runner",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    data = [":startup_presentation_runner"],
     entry_point = "startup_presentation_test.mjs",
-    env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "STARTUP_RUNNER": "$(rootpath :startup_presentation_runner)",
-    },
+    env = {"STARTUP_RUNNER": "$(rootpath :startup_presentation_runner)"},
 )
 
 lean_library(

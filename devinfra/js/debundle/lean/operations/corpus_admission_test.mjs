@@ -78,3 +78,15 @@ test("mapping registry entries stores the callback until after the write", async
   const ns = await import(pathToFileURL(entry));
   assert.deepEqual([ns.duringConstruction, ns.invocations, ns.result], [0, 1, 42]);
 });
+
+test("a helper reading the intrinsic function source stops startup before publication", () => {
+  const { verdict } = runSpec("admission_function_source", { flags: ["--renames=on"], expected: 1 });
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "unimplemented host function %Function.prototype.toString%");
+});
+
+test("a helper calling an own toString keeps its receiver after the move", async () => {
+  const { importOutput } = runSpec("admission_function_source", { entry: "override.mjs", flags: ["--renames=on"] });
+  assert.equal((await importOutput()).text, "override");
+  assert.equal((await importOutput("main/reader.mjs")).fetchValue(), 7);
+});
