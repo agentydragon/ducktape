@@ -1,22 +1,12 @@
-"""The Receiver that Forgejo's `package` webhook (container-registry push) and `push` webhook
-(git push to haku-state) hit, both provisioned by tf/gitops/haku-state. It force-reconciles
-every polling leg of the haku-ui deploy chain:
-registry scan -> ImageUpdateAutomation tag-bump commit -> GitRepository fetch -> workloads
-apply (kustomize-controller reconciles on the new source artifact by itself, so it needs no
-entry here). The receiver is `generic` (payload ignored), so either event pokes all listed
-resources; the cross-pokes are harmless no-op reconciles. A second, `gitlab` Receiver takes
-pushes to the GitLab copy of haku-state and fetches both haku-state sources.
+"""The Receiver that takes pushes to haku-state's GitLab project and fetches both haku-state
+sources, so the `haku-state-workloads` apply follows a push without waiting for the poll.
+tf/gitops/gitlab owns the project hook and its token Secret; GitLab's token header verifies
+each hit.
 
 Operator-owned (NOT in Haku's haku-state): a Receiver lists resources to force-reconcile,
 which the notification-controller patches cluster-wide, a cross-namespace primitive we
-deliberately keep out of Haku's hands. The image-automation objects it triggers are Haku's
-own (haku-sandbox), referenced cross-namespace.
-
-`generic` because Flux has no Forgejo/Gitea receiver type, and Forgejo's HMAC headers
-(X-Gitea-Signature / X-Hub-Signature-256) don't match generic-hmac's X-Signature. Security
-is therefore the unguessable sha256(token) webhook path; a leaked URL only triggers harmless
-re-scans/re-fetches. The token is the forgejo-webhook-token Secret, which tf/gitops/haku-state
-mints and derives the Forgejo webhook URLs' path from; this chart copies it into flux-system.
+deliberately keep out of Haku's hands. The `haku-state-write` source it fetches is Haku's own
+(haku-sandbox), referenced cross-namespace.
 """
 
 from __future__ import annotations
@@ -29,7 +19,6 @@ from flux_receiver_crds.io.fluxcd.toolkit.notification import (
     ReceiverSpecType,
 )
 
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.haku.namespace import NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.providers.flux.notification import ReceiverResource
@@ -37,36 +26,10 @@ from cluster.cdk8s.providers.flux.notification import ReceiverResource
 NAME = "haku-ui-image-webhook"
 OUTPUT_DIR = f"{GENERATED_ROOT}/haku/ui-image-webhook"
 _RECEIVER_NAMESPACE = "flux-system"
-_TOKEN_SECRET = "forgejo-webhook-token"
 
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    secret_copy.secret_copy(chart, _TOKEN_SECRET, reader=secret_copy.reader(chart, _RECEIVER_NAMESPACE))
-    Receiver(
-        chart,
-        "receiver",
-        metadata=ApiObjectMetadata(name="haku-ui-forgejo", namespace=_RECEIVER_NAMESPACE),
-        spec=ReceiverSpec(
-            type=ReceiverSpecType.GENERIC,
-            secret_ref=ReceiverSpecSecretRef(name=_TOKEN_SECRET),
-            resources=[
-                ReceiverResource.image_repository("haku-ui", namespace=NAMESPACE),
-                # haku-anki's registry scan rides the same package webhook.
-                ReceiverResource.image_repository("haku-anki", namespace=NAMESPACE),
-                ReceiverResource.image_update_automation("haku-ui", namespace=NAMESPACE),
-                # The apply leg: fetch the tag-bump commit (and any haku-state push)
-                # immediately; the haku-state-workloads Kustomization then reconciles off the
-                # fresh artifact.
-                ReceiverResource.git_repository("haku-state", namespace="flux-system"),
-                # ImageUpdateAutomation's own git source. It clones directly when reconciling,
-                # but a fresh artifact keeps anything else consuming this source current too.
-                ReceiverResource.git_repository("haku-state-write", namespace=NAMESPACE),
-            ],
-        ),
-    )
-    # GitLab main pushes, verified by GitLab's token header. tf/gitops/gitlab owns the hook
-    # and its Secret. Until the cutover both sources still read Forgejo, so a hit is a no-op fetch.
     Receiver(
         chart,
         "gitlab-receiver",

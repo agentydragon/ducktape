@@ -9,7 +9,7 @@ runner, at the GitLab cutover.
 The jobs are Haku-authored, so they are contained:
 
 - **Own namespace.** Haku has no RBAC in `haku-gitlab-ci`, only the generated log-read grant.
-- **Egress fence.** DNS and in-cluster ports only (GitLab workhorse, Forgejo, oci-cache, the
+- **Egress fence.** DNS and in-cluster ports only (GitLab workhorse, oci-cache, the
   public Gateway names). Public hosts are reachable only through the `haku-gitlab-ci-egress` relay
   (`egress_gateway.py`), as that Identity under the `haku-gitlab-ci-build-fetch` PolicySet
   (`agentplane/actions_staging_policies.py`). Only the relay mounts the SVID.
@@ -25,8 +25,8 @@ The jobs are Haku-authored, so they are contained:
   Its `preStop` sends SIGQUIT, so a rollout, eviction or drain lets running jobs finish
   (`terminationGracePeriodSeconds`: job timeout plus ten minutes). Job Pods are bare Pods, which
   `kubectl drain` refuses to delete without `--force`.
-- **Credentials.** Every job mounts `haku-forgejo-git` (haku's Forgejo login) at
-  `$HAKU_FORGEJO_CREDENTIALS`, for pushes to `haku/*` in the Forgejo registry. GitLab itself holds no job credential besides its own job token.
+- **Credentials.** Jobs hold no credential besides GitLab's own job token, which also pushes the
+  images to haku-state's project registry.
 
 **Gotcha:** the interception CA is only mounted at `/egress-proxy-ca`, with the usual CA
 variables pointing at it, not overlaid on the system bundle. The runner cannot mount one

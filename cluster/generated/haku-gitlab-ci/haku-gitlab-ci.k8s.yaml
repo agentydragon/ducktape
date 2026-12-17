@@ -32,8 +32,6 @@ spec:
               protocol: TCP
             - port: "443"
               protocol: TCP
-            - port: "3000"
-              protocol: TCP
             - port: "5000"
               protocol: TCP
             - port: "8181"
@@ -78,81 +76,6 @@ metadata:
   name: haku-gitlab-job
   namespace: haku-gitlab-ci
 automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: forgejo-secret-reader
-  namespace: haku-gitlab-ci
-automountServiceAccountToken: false
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: haku-gitlab-ci-haku-forgejo-git-reader
-  namespace: forgejo
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-forgejo-git
-    resources:
-      - secrets
-    verbs:
-      - get
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: haku-gitlab-ci-haku-forgejo-git-reader
-  namespace: forgejo
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: haku-gitlab-ci-haku-forgejo-git-reader
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: forgejo-secret-reader
-    namespace: haku-gitlab-ci
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-haku-gitlab-ci-haku-forgejo-git-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - haku-gitlab-ci
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: forgejo-secret-reader
-      remoteNamespace: forgejo
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: haku-forgejo-git
-  namespace: haku-gitlab-ci
-spec:
-  dataFrom:
-    - extract:
-        key: haku-forgejo-git
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-haku-gitlab-ci-haku-forgejo-git-secret-store
-  target:
-    creationPolicy: Owner
-    name: haku-forgejo-git
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
@@ -219,7 +142,6 @@ spec:
             "REQUESTS_CA_BUNDLE=/egress-proxy-ca/ca-certificates.crt",
             "NODE_EXTRA_CA_CERTS=/egress-proxy-ca/ca-certificates.crt",
             "PIP_CERT=/egress-proxy-ca/ca-certificates.crt",
-            "HAKU_FORGEJO_CREDENTIALS=/run/secrets/haku-forgejo",
         ]
         output_limit = 16384
 
@@ -290,9 +212,6 @@ spec:
         [runners.kubernetes.volumes]
         config_map = [
             { name = "agentplane-egress-ca", mount_path = "/egress-proxy-ca", read_only = true },
-        ]
-        secret = [
-            { name = "haku-forgejo-git", mount_path = "/run/secrets/haku-forgejo", read_only = true },
         ]
         empty_dir = [
             { name = "home", mount_path = "/home/ci" },

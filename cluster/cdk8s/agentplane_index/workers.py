@@ -37,7 +37,6 @@ from cluster.cdk8s.flux import (
     flux_kustomization,
     flux_kustomization_depends_on_many,
 )
-from cluster.cdk8s.forgejo import app as forgejo  # a bare `app.HTTP` would not say whose
 from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -50,7 +49,8 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 DATABASE = cluster.PostgresRef.generated(name=f"{NAME}-db", namespace=NAME)
 _DB_OWNER = "indexer"
 _READ_TOKEN = SecretRef(namespace=NAME, name=f"{NAME}-read-token").key("token")
-_HAKU_FORGEJO_GIT = SecretRef(namespace=NAME, name="haku-forgejo-git")
+# A `haku_state_clients` entry in tf/gitops/gitlab would mint this; add one before reviving.
+_HAKU_STATE_GIT = SecretRef(namespace=NAME, name="haku-state-gitlab-agentplane-index")
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-index:unset"
 # The worker listens on its Settings default; nothing passes `--port`.
 _HTTP = Port(name="http", number=Settings.model_fields["port"].default)
@@ -246,11 +246,11 @@ def chart(app: App) -> Chart:
         chart,
         instance="haku-state",
         database="haku_state",
-        url=f"{forgejo.HTTP.url}/haku/haku-state.git",
+        url="https://gitlab.allegedly.works/haku/haku-state.git",
         branch="main",
         env=(
-            _HAKU_FORGEJO_GIT.key("username").env_var(env_name(Settings, "git_username")),
-            _HAKU_FORGEJO_GIT.key("password").env_var(env_name(Settings, "git_password")),
+            _HAKU_STATE_GIT.key("username").env_var(env_name(Settings, "git_username")),
+            _HAKU_STATE_GIT.key("password").env_var(env_name(Settings, "git_password")),
         ),
         replicas=0,
     )
@@ -269,8 +269,8 @@ def agentplane_index(
         NAME,
         directory,
         timeout="10m",
-        # The haku-state index worker reads haku-forgejo-git, which the haku-state
-        # Terraform reflects into this Namespace; waiting for that worker would hold
+        # The haku-state index worker reads a token tf/gitops/gitlab reflects into this
+        # Namespace; waiting for that worker would hold
         # this Kustomization NotReady until the Terraform has applied.
         wait=False,
         health_checks=[

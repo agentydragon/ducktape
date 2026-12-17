@@ -3,9 +3,9 @@
 **Parked (2026-10-20):** not deployed; its namespace and database were deleted. Revive by
 calling `workers.agentplane_index` from `generate_manifests.py` again (Kustomization, artifact,
 `namespace_dependencies`) and restoring the `agentplane-index` entries in `namespace_access.py`,
-`loki_read_proxy.py`, the `ducktape_images_pull_namespaces` list (`tf/gitops/gitlab/main.tf`)
-and the `haku-forgejo-git` mirror (`haku/workspaces.py`).
-haku-state has moved to GitLab: give the haku-state worker a GitLab reader token and URL first.
+`loki_read_proxy.py` and the `ducktape_images_pull_namespaces` list (`tf/gitops/gitlab/main.tf`),
+and add an `agentplane-index` reader (`read_repository`, namespace `agentplane-index`) to
+`haku_state_clients` in the same file.
 
 The image target `//agentplane/x/indexing:image` remains buildable, but CI no longer publishes
 it and Flux no longer scans or updates it. Before restoring the deployment, run
@@ -21,16 +21,15 @@ Otherwise, replace the workers' `:unset` image tag with the published tag before
 ([service contract](../../../agentplane/x/indexing/SPEC.md)) per indexed branch into namespace
 `agentplane-index`:
 
-| Service           | Database     | Remote                                                 | Branch  |
-| ----------------- | ------------ | ------------------------------------------------------ | ------- |
-| `ducktape:8080`   | `ducktape`   | `https://github.com/agentydragon/ducktape.git`         | `devel` |
-| `haku-state:8080` | `haku_state` | `http://forgejo-http.forgejo:3000/haku/haku-state.git` | `main`  |
+| Service           | Database     | Remote                                               | Branch  |
+| ----------------- | ------------ | ---------------------------------------------------- | ------- |
+| `ducktape:8080`   | `ducktape`   | `https://github.com/agentydragon/ducktape.git`       | `devel` |
+| `haku-state:8080` | `haku_state` | `https://gitlab.allegedly.works/haku/haku-state.git` | `main`  |
 
 Each worker keeps a bare clone in an emptyDir and fetches it on every poll, so a commit
 costs one incremental fetch and a pod restart costs one clone. Ducktape is public and its
 worker holds no Git credential. Haku state is private, so its worker reads
-`haku-forgejo-git`, the `haku-state` Terraform credential that Reflector mirrors here from
-`haku-sandbox`.
+`haku-state-gitlab-agentplane-index`, a GitLab project token that Reflector mirrors here.
 
 Both embed with Ollama's internal `/v1/embeddings` endpoint and `qwen3-embedding:4b` (2560
 dimensions); the query instruction matches Qwen's query/document asymmetry. Workers and
