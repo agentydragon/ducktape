@@ -2504,6 +2504,7 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.observeBoth",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.readback",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",

@@ -14,7 +14,8 @@ variable {ps : List HostPromise} {entry : String} {input : GraphInput}
 
 /-- The names in the callback proof are those from the emitter's single
 renamed part. Both namespaces must resolve the configured alias, even when
-the graph scan chose a different name for the registered function. -/
+the graph scan chose a different name for the registered function. Each
+finite Boolean delivery sequence starts at the programs' own final states. -/
 def Pair (v : Validated state spec) (source output : Program) : Prop :=
   let e := v.evidence
   let c := e.checked
@@ -25,7 +26,7 @@ def Pair (v : Validated state spec) (source output : Program) : Prop :=
   e.site.env.vars.lookup e.site.arg = some c.fnCell ∧
   c.closed.vars.lookup c.scalar.spelling = some c.cell ∧
   e.snapshot.env.vars.lookup e.snapshot.source = some c.cell ∧
-  ∀ n, v.Observed source [] n [] ∧ v.Observed output d n [] ∧
+  ∀ n, (∀ bits, v.Observed source [] n bits ∧ v.Observed output d n bits) ∧
     e.derived.Observations v.delivery [] n ∧ e.derived.Observations v.delivery d n
 
 /-- Replay original ordinals on the decoded files, and execute the program
@@ -41,25 +42,16 @@ theorem integrated
   let e := v.evidence
   let c := e.checked
   have placed := GraphState.applyAll_placement initialized accepted
-  have linked := e.fromLog accepted v.delivery v.route
-  obtain ⟨changed, _, argument, captured, copied, _⟩ := linked 0
   have distinct : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  refine ⟨placed.readback read.decoded, _, read.installed, c.table, changed, ?_, argument, captured, copied, ?_⟩
+  refine ⟨placed.readback read.decoded, _, read.installed, c.table, ?_, ?_,
+    e.site.target, c.capture, e.snapshot.fromLive, ?_⟩
+  · simpa [Display.render] using v.evidence.checked.changed
   · unfold c e at distinct
     simp [Display.render, List.lookup, beq_eq_false_iff_ne.mpr distinct]
   intro n
-  obtain ⟨_, _, _, _, _, start, _, left, right⟩ := linked n
-  refine ⟨?_, (v.readback read _ read.installed n []).1, left, right⟩
-  obtain ⟨_, _, final, _, steps, ready⟩ := (v.sequence n []).2.1
-  change final = v.evidence.derived.done v.delivery [] at steps
-  subst final
-  refine ⟨?_, start, _, rfl, rfl, ?_, ?_, ?_, ?_⟩
-  · rw [← (GraphState.applyAll_context accepted).1]
-    exact ⟨_, (publishedNames e (world spec) []).1, lookup_mem v.argument, c.exported⟩
-  · simp [fromW, ready.held]
-  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+  obtain ⟨_, _, _, _, _, _, _, left, right⟩ := e.fromLog accepted v.delivery v.route n
+  rw [← (GraphState.applyAll_context accepted).1]
+  exact ⟨v.observeBoth n, left, right⟩
 
 /-- Proof retained by the strict source-log path. No claim about a
 keep-going subset or a different log shape is needed here. -/
