@@ -74,9 +74,9 @@ theorem First.machine {s r m} (h : First s r m) (w : World) (d : Display) (fuel 
 inductive Witness : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
   | swap {s a b vs} (seen : First s a b ∨ First s b a) (ordered : MachineExchange.Ordered [b,a] vs) :
       Witness s [a,b] vs
-  | afterLiteral {s u us rest vs dest v} (head : Marker u dest v)
-      (tail : Witness (written s dest v) us rest) (ordered : MachineExchange.Ordered (u :: rest) vs) :
-      Witness s (u :: us) vs
+  | afterPrefix {s pre us rest vs} (budget : MachinePrefix.LexicalBudget s pre)
+      (tail : Witness budget.next us rest) (ordered : MachineExchange.Ordered (pre ++ rest) vs) :
+      Witness s (pre ++ us) vs
 
 private def compare? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Witness s us vs))
   | [a,b], vs => do
@@ -86,18 +86,21 @@ private def compare? (s : State World.probe) : (us vs : List LinkedUnit) → Opt
     return ⟨.swap seen.down ordered⟩
   | _, _ => none
 
-/-- One checked lexical write runs before the proposed adjacent exchange.
-The right schedule must keep its identity, statement and captured cells. -/
-private def afterLiteral? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Witness s us vs))
-  | (id, .decl .const x e, env) :: us, v :: vs => do
-    let ⟨dest,bound⟩ ← (env.vars.lookup x).attach
-    guard (s.cellAt dest).isSome
-    let ⟨value,lit⟩ ← e.literalValue?.attach
-    let u : LinkedUnit := (id, .decl .const x e, env)
-    let ⟨ordered⟩ ← (MachineExchange.checkOrdered (u :: vs) (v :: vs)).toOption
-    let ⟨tail⟩ ← compare? (written s dest value) us vs
-    return ⟨.afterLiteral (.mk bound lit) tail ordered⟩
-  | _, _ => none
+/-- The single script index splits the prepared rows. Check the swapped pair
+from the post-state of the common literal declarations at that index. -/
+private def afterPrefix? (s : State World.probe) (i : Nat) (us vs : List LinkedUnit) :
+    Option (PLift (Witness s us vs)) := do
+  let pre := us.take i
+  let tail := us.drop i
+  let rest := vs.drop i
+  guard (tail.length == 2 && rest.length == 2)
+  guard (pre.all fun u => match u.stmt with
+    | .decl .const _ e => e.literalValue?.isSome
+    | _ => false)
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ rest) vs).toOption
+  let budget ← MachinePrefix.lexicalBudget? s pre
+  let ⟨swap⟩ ← compare? budget.next tail rest
+  return ⟨List.take_append_drop i us ▸ Witness.afterPrefix budget swap ordered⟩
 
 theorem Witness.machine {s us vs} (h : Witness s us vs) :
     MachineFamily.PrefixRuns (fun _ => True) s us vs := by
@@ -107,13 +110,10 @@ theorem Witness.machine {s us vs} (h : Witness s us vs) :
     rw [← ordered.runs w n]
     exact seen.elim (fun f => f.machine w d (n+2)) (fun f => (f.machine w d (n+2)).symm)
 
-  | @afterLiteral s u us rest vs dest v head _ ordered ih =>
+  | @afterPrefix s pre us rest vs budget tail ordered ih =>
     intro w _ d n
-    rw [← ordered.runs w n]
-    have admitted : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-    have step := (head.budget s).run (n+2) w admitted d
-    rw [MachinePrefix.runCons u us step, MachinePrefix.runCons u rest step]
-    by_cases low : n+2 < (head.budget s).threshold <;> simp only [low, ↓reduceIte]
+    rw [← ordered.runs w n, MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, budget.run]
+    by_cases low : n+2 < budget.threshold <;> simp only [low, ↓reduceIte]
     exact ih w trivial d n
 
 def check? (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
@@ -122,7 +122,7 @@ def check? (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
       PLift (Witness work.pair.before.ready work.left work.right)) := do
   let ⟨rows⟩ ← match plan with
     | some [0] => compare? work.pair.before.ready work.left work.right
-    | some [1] => afterLiteral? work.pair.before.ready work.left work.right
+    | some [i+1] => afterPrefix? work.pair.before.ready (i+1) work.left work.right
     | _ => none
   let saved ← JointPlacement.finishMachineFor _ work boundary rows.machine
   return (saved,⟨rows⟩)

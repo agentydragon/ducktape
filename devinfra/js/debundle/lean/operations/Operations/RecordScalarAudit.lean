@@ -2,6 +2,7 @@ module
 
 public import Operations.RecordRotationAudit
 public import Operations.RecordScalar
+public import Operations.LexicalExchange
 
 public section
 
@@ -47,13 +48,10 @@ theorem Witness.runs {s us vs} (h : Witness s us vs) (w : World) (d : Display) (
   | swap seen ordered =>
     rw [← runUnits_same n ordered.same]
     exact seen.elim (fun f => f.eval w d n) (fun f => (f.eval w d n).symm)
-  | @afterLiteral s u us rest vs dest v head _ ordered ih =>
-    rw [← runUnits_same n ordered.same]
-    obtain ⟨id,stmt,env⟩ := u
-    change ((runUnit n env id stmt >>= fun _ => runUnits n us) _) =
-      ((runUnit n env id stmt >>= fun _ => runUnits n rest) _)
-    simp only [M.bind_apply, head.eval s w d n]
-    by_cases low : n < 2 <;> simp only [low, ↓reduceIte]
+  | @afterPrefix s pre us rest vs budget tail ordered ih =>
+    rw [← runUnits_same n ordered.same, runUnits_append, runUnits_append, M.bind_apply, M.bind_apply,
+      LexicalExchange.lexicalRun budget.lexical]
+    by_cases low : n < 2 ∧ pre.isEmpty = false <;> simp only [low, ↓reduceIte]
     exact ih
 
 end EsmSplit.Approaches.Operations.RecordScalar
