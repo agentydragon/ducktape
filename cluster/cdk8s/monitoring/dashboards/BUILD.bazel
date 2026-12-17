@@ -81,6 +81,12 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard_visual_test(
+    name = "kubernetes_runtime_dashboard_visual_test",
+    src = "test_kubernetes_runtime_dashboard_visual.py",
+    dashboard = ":kubernetes-runtime.json",
+)
+
+grafana_dashboard_visual_test(
     name = "ovh_network_health_dashboard_visual_test",
     dashboard = ":ovh-network-health.json",
     fixture_data = ":visual_fixtures/ovh-network-health.json",
@@ -167,6 +173,15 @@ grafana_dashboard(
     deps = [
         ":foundation",
         "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "kubernetes_runtime",
+    srcs = ["kubernetes_runtime.py"],
+    deps = [
+        ":foundation",
         "@pypi//grafana_foundation_sdk",
     ],
 )
