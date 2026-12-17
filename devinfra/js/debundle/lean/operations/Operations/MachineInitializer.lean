@@ -35,6 +35,35 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
     match n with
     | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
 
+/-- A lexical callee resolved in the reached store. Declare its cell and object once,
+so prefix execution and exchange use the very same dispatch check. -/
+structure ConstantCallee (s : State w) (env : Env) (f : Name) where
+  src : Addr
+  fn : Addr
+  obj : Obj
+  writable : Bool
+  name : DisplayName
+  self : Bool
+  site : Option (Nat × Nat)
+  value : Float
+  closed : Env
+  linked : env.vars.lookup f = some src
+  cell : s.cellAt src = some ⟨some (.obj fn), writable⟩
+  found : s.objAt fn = some obj
+  plain : obj.proxy = none
+  code : obj.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed [])
+
+def constantCallee? (s : State w) (env : Env) (f : Name) : Option (ConstantCallee s env f) := do
+  let ⟨src, linked⟩ ← (env.vars.lookup f).attach
+  match cell : s.cellAt src with
+  | some ⟨some (.obj fn), writable⟩ =>
+    let ⟨obj, found⟩ ← (s.objAt fn).attach
+    match plain : obj.proxy, code : obj.code with
+    | none, some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []) =>
+      return ⟨src, fn, obj, writable, name, self, site, value, closed, linked, cell, found, plain, code⟩
+    | _, _ => none
+  | _ => none
+
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
 theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :

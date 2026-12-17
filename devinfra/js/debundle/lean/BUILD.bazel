@@ -4175,6 +4175,7 @@ lean_library(
     deps = [
         ":corejs_callee_read_prefix",
         ":corejs_cell_footprint",
+        ":corejs_eval_literal_value",
         ":corejs_indep_swap",
         ":corejs_link_world",
         ":corejs_linked_pivot_reads",

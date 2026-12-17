@@ -9,7 +9,7 @@ public def main : IO Unit := do
     .funDecl (.mk (.fixed "make") .normal false [] [.ret (.num 1)] none),
     .decl .const "alias" (.var "make"),
     .decl .const "result" (.call (.var "alias") []),
-    .decl .const "marker" (.str "tag")]
+    .decl .const "marker" (.bool false)]
   let .ok linked ready := link p (initialState World.probe p.regions [])
     | throw (IO.userError "missing constant-call link")
   let [_, copy, call, tag] := unitsOf linked | throw (IO.userError "missing saved-call rows")
@@ -26,7 +26,7 @@ public def main : IO Unit := do
     let .ok () final := Machine.runUnits 13 (after call) ready
       | throw (IO.userError "saved call did not complete")
     unless (final.cellAt dst).bind Binding.value == some (.num 1) &&
-        (final.cellAt mark).bind Binding.value == some (.str "tag") do
+        (final.cellAt mark).bind Binding.value == some (.bool false) do
       throw (IO.userError "saved call or marker wrote the wrong value")
     if (ConstantCallPlacement.exchanged? ready (before redirected) (after redirected)).isSome then
       throw (IO.userError "accepted a saved call redirected into the marker cell")

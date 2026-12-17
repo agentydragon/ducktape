@@ -2451,6 +2451,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        ":operations_machine_exchange",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
 )
@@ -5034,6 +5035,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.commuteBinding",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteWriter",
         "EsmSplit.Approaches.Operations.MachineExchange.commuteReached",
+        "EsmSplit.Approaches.Operations.MachineExchange.Framed.constantCall",
         "EsmSplit.Approaches.Operations.MachineExchange.Framed.declaration",
         "EsmSplit.Approaches.Operations.MachineExchange.Framed.effect",
         "EsmSplit.Approaches.Operations.MachineExchange.framed?",
