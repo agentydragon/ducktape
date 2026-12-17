@@ -191,31 +191,52 @@ theorem savedAfterPrefix {src dst fn : Addr} {env : Env} {x f : Name} {id : Nat}
   obtain ⟨live, closure⟩ := CalleeReadPrefix.preserves kept tail
   exact ⟨live.trans saved, closure.trans (same.trans obj)⟩
 
-private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) :
-    Option (PLift (∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
-      t.cellAt src = ready.cellAt src ∧ t.objAt fn = ready.objAt fn)) := do
-  if framed : CalleeReadPrefix.checkPrefix src fn pre then
-    return ⟨fun _ _ _ _ run => CalleeReadPrefix.preserves framed run⟩
-  if same : fn.region = src.region then
-    let ⟨nonzero, access, safe⟩ ← checkIsolated? ready src.region (PreparedUnit.ofUnits pre)
-    have isolated : ∀ u ∈ pre, IsolatedUnit src.region u := by
-      rwa [PreparedUnit.ofUnits_units] at safe
-    return ⟨fun _ _ _ _ run =>
-      calleeAfterPrefix same nonzero (CoreJS.LinkedBehavior.Access.linkState access) isolated run⟩
-  else none
+/-- Keep the route to the actual callee, including the linked save when
+the source starts uninitialized. -/
+inductive Callee (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) : Bool → Prop where
+  | framed {writable} (binding : ready.cellAt src = some ⟨some (.obj fn), writable⟩)
+      (safe : CalleeReadPrefix.checkPrefix src fn pre = true) : Callee ready pre src fn writable
+  | isolated {writable} (binding : ready.cellAt src = some ⟨some (.obj fn), writable⟩)
+      (same : fn.region = src.region) (nonzero : src.region ≠ 0)
+      (access : Access [] (Outside src.region) ready)
+      (safe : ∀ u ∈ pre, IsolatedUnit src.region u) : Callee ready pre src fn writable
+  | saved {id : Nat} {env : Env} {x f : Name} {before after : List LinkedUnit}
+      {supplier : Addr} {writable : Bool}
+      (cut : pre = before ++ (id, .decl .const x (.var f), env) :: after)
+      (source : env.vars.lookup f = some supplier) (target : env.vars.lookup x = some src)
+      (found : ready.cellAt supplier = some ⟨some (.obj fn), writable⟩)
+      (pending : ready.cellAt src = some ⟨none, false⟩)
+      (supplierSafe : CalleeReadPrefix.checkPrefix supplier fn before = true)
+      (empty : CalleeReadPrefix.checkPrefix src fn before = true)
+      (kept : CalleeReadPrefix.checkPrefix src fn after = true) : Callee ready pre src fn false
 
-/-- Carry the actual address and mutability into the existing call proof.
-The function object itself must still be the one inspected in ready. -/
+theorem Callee.reached {ready pre src fn writable}
+    (callee : Callee ready pre src fn writable) (w : World) (d : Display) (n : Nat) (t : State w)
+    (run : runUnits n pre (linkState w d ready) = .ok () t) :
+    t.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ t.objAt fn = ready.objAt fn := by
+  cases callee with
+  | framed binding safe =>
+    obtain ⟨cell, obj⟩ := CalleeReadPrefix.preserves safe run
+    exact ⟨cell.trans binding, obj⟩
+  | isolated binding same nonzero access safe =>
+    obtain ⟨cell, obj⟩ := calleeAfterPrefix same nonzero (CoreJS.LinkedBehavior.Access.linkState access) safe run
+    exact ⟨cell.trans binding, obj⟩
+  | saved cut source target found pending supplierSafe empty kept =>
+    rw [cut] at run
+    exact savedAfterPrefix source target found pending supplierSafe empty kept w d n t run
+
 private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : Addr) :
-    Option (Σ fn : Addr, Σ writable : Bool, PLift (∀ w display n t,
-      runUnits n pre (linkState w display ready) = .ok () t →
-      t.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ t.objAt fn = ready.objAt fn)) := do
+    Option (Σ fn : Addr, Σ writable : Bool, PLift (Callee ready pre src fn writable)) := do
   match binding : ready.cellAt src with
   | some ⟨some (.obj fn), writable⟩ =>
-    let ⟨stable⟩ ← stable? ready pre src fn
-    return ⟨fn, writable, ⟨fun w d n t run => by
-      obtain ⟨cell, obj⟩ := stable w d n t run
-      exact ⟨cell.trans binding, obj⟩⟩⟩
+    if framed : CalleeReadPrefix.checkPrefix src fn pre then
+      return ⟨fn, writable, ⟨.framed binding framed⟩⟩
+    if same : fn.region = src.region then
+      let ⟨nonzero, access, safe⟩ ← checkIsolated? ready src.region (PreparedUnit.ofUnits pre)
+      have isolated : ∀ u ∈ pre, IsolatedUnit src.region u := by
+        rwa [PreparedUnit.ofUnits_units] at safe
+      return ⟨fn, writable, ⟨.isolated binding same nonzero access isolated⟩⟩
+    else none
   | some ⟨none, false⟩ =>
     -- Locate the save by linked destination, not by spelling.
     let i := pre.findIdx fun u => match u.stmt with
@@ -230,46 +251,69 @@ private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : A
           if safe : CalleeReadPrefix.checkPrefix supplier fn (pre.take i) = true ∧
               CalleeReadPrefix.checkPrefix src fn (pre.take i) = true ∧
               CalleeReadPrefix.checkPrefix src fn after = true then
-            return ⟨fn, false, ⟨by
-              intro w display n t run
-              rw [← List.take_append_drop i pre, rest] at run
-              exact savedAfterPrefix supplierLookup saveDest found binding safe.1 safe.2.1 safe.2.2
-                w display n t run⟩⟩
+            have cut : pre = pre.take i ++ (id, .decl .const x (.var f), env) :: after := by
+              rw [← rest, List.take_append_drop]
+            return ⟨fn, false, ⟨.saved cut supplierLookup saveDest found binding safe.1 safe.2.1 safe.2.2⟩⟩
           else none
         | _ => none
       else none
     | _ => none
   | _ => none
 
-/-- Reuse the linked closure only with evidence for every state reaching the pair. -/
-def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
-    Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
-      runUnits n (pre ++ [v, u]) (linkState w display ready)))
+/-- Both declarations, their actual destinations and the callable object
+are checked before the exchange can enter a replay trace. -/
+inductive Certificate (ready : State World.probe) (pre : List LinkedUnit) :
+    LinkedUnit → LinkedUnit → Prop where
+  | call {i j : Nat} {env other closed : Env} {f result label : Name} {marker : JSString}
+      {src dst mark a : Addr} {writable self : Bool} {o : Obj} {name : DisplayName}
+      {value : Float} {site : Option (Nat × Nat)}
+      (linked : env.vars.lookup f = some src) (target : env.vars.lookup result = some dst)
+      (binding : other.vars.lookup label = some mark)
+      (distinct : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark)
+      (callee : Callee ready pre src a writable) (obj : ready.objAt a = some o)
+      (plain : o.proxy = none)
+      (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed [])) :
+      Certificate ready pre (i, .decl .const result (.call (.var f) []), env)
+        (j, .decl .const label (.str marker), other)
+
+def certificate? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : LinkedUnit) →
+    Option (PLift (Certificate ready pre u v))
   | pre, (i, .decl .const result (.call (.var f) []), env),
       (j, .decl .const label (.str marker), other) => do
     let ⟨src, srcLookup⟩ ← (env.vars.lookup f).attach
     let ⟨dst, dstLookup⟩ ← (env.vars.lookup result).attach
     let ⟨mark, markLookup⟩ ← (other.vars.lookup label).attach
     if distinct : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
-      let ⟨a, writable, ⟨stable⟩⟩ ← callee? ready pre src
+      let ⟨a, _, ⟨callee⟩⟩ ← callee? ready pre src
       match obj : ready.objAt a with
       | some o =>
         match plain : o.proxy, code : o.code with
-        | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] site) _ []) =>
-          return ⟨by
-            intro w display n
-            have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
-              (writable := writable)
-              (marker := marker) srcLookup dstLookup markLookup plain code distinct n
-            simp only [runUnits_append, M.bind_apply]
-            cases run : runUnits n pre (linkState w display ready) with
-            | ok _ t =>
-              obtain ⟨cell, closure⟩ := stable w display n t run
-              exact h.swap [] t ⟨cell, closure.trans obj⟩
-            | _ => rfl⟩
+        | none, some (.closure (.mk _ .normal _ [] [.ret (.num _)] _) _ []) =>
+          return ⟨.call srcLookup dstLookup markLookup distinct callee obj plain code⟩
         | _, _ => none
       | none => none
     else none
   | _, _, _ => none
+
+theorem Certificate.runs {ready pre u v} (cert : Certificate ready pre u v) :
+    ∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
+      runUnits n (pre ++ [v, u]) (linkState w display ready) := by
+  cases cert with
+  | @call i j env other closed f result label marker src dst mark a writable self o name value site
+      linked target binding distinct callee obj plain code =>
+    intro w display n
+    have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
+      (writable := writable) (marker := marker) linked target binding plain code distinct n
+    simp only [runUnits_append, M.bind_apply]
+    cases run : runUnits n pre (linkState w display ready) with
+    | ok _ t =>
+      obtain ⟨cell, closure⟩ := callee.reached w display n t run
+      exact h.swap [] t ⟨cell, closure.trans obj⟩
+    | _ => rfl
+
+def check? (ready : State World.probe) (pre : List LinkedUnit) (u v : LinkedUnit) :
+    Option (PLift (∀ w display n, runUnits n (pre ++ [u, v]) (linkState w display ready) =
+      runUnits n (pre ++ [v, u]) (linkState w display ready))) :=
+  (certificate? ready pre u v).map fun ⟨cert⟩ => ⟨cert.runs⟩
 
 end CoreJS.ConstantCallSwap
