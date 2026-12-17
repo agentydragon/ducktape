@@ -264,7 +264,10 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "notifications")
     settings = mounted_settings.notifications(staging_manifests)
-    for peer, server_uri in {"actions": ACTIONS_URI, "session_dispatcher": SESSION_DISPATCHER_URI}.items():
+    for peer, server_uri in {
+        "policy_service": POLICY_CONTROLLER_URI,
+        "session_dispatcher": SESSION_DISPATCHER_URI,
+    }.items():
         tls = settings[peer]["tls"]
         assert tls["server_uri"] == server_uri
         assert tls["client_uri"] == NOTIFICATIONS_URI
