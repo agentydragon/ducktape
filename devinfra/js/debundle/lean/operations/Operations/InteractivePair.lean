@@ -154,8 +154,8 @@ theorem Certificate.equivalent (cert : Certificate p q w d n plan) :
     obtain ⟨x, y, left, right, same⟩ := cert.complete r hr.2
     exact ⟨x, y, by rw [left]; rfl, by rw [right]; rfl, same.equivalent plan _ _⟩
 
-/-- The fixed-world handler must implement the proposed answer in the
-captured store, including the effects (if any) before a throw. -/
+/-- The handler must give the proposed answer and leave the captured
+state unchanged, even when the answer is a throw. -/
 def Answers (call : MachineCallBoundary.Request w) (r : Answer) : Prop :=
   call.dispatch call.state = answer r call.state
 
