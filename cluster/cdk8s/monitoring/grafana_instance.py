@@ -351,6 +351,7 @@ _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
     ),
     LocalDashboard("interface-flap-frequency", "Network", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
     LocalDashboard("node-memory", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("ovh-network-health", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("cluster-storage-io", "Storage", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
     LocalDashboard("s3-operations", "Storage", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("cluster-disk-usage", "Storage", (("DS_MIMIR", "mimir"),)),

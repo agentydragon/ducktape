@@ -1,0 +1,1508 @@
+{
+  "variables": {
+    "node": ["node-a", "node-b"],
+    "dns_name": ["peer.example.test"],
+    "namespace": ["app-one"]
+  },
+  "panels": {
+    "10": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      },
+      "B": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "B",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-b"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "11": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [3.5, 3.71, 3.92, 4.13, 4.34, 4.55, 4.76, 4.97, 5.18, 5.39, 5.6, 5.81]
+              ]
+            }
+          }
+        ]
+      },
+      "B": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "B",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-b"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [3.5, 3.71, 3.92, 4.13, 4.34, 4.55, 4.76, 4.97, 5.18, 5.39, 5.6, 5.81]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "12": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      },
+      "B": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "B",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-b"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "20": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      },
+      "B": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "B",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      },
+      "C": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "C",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "21": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "queue": "0"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [1.5, 1.67, 1.84, 2.01, 2.18, 2.35, 2.52, 2.69, 2.86, 3.03, 3.2, 3.37]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "22": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "23": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [3.5, 3.71, 3.92, 4.13, 4.34, 4.55, 4.76, 4.97, 5.18, 5.39, 5.6, 5.81]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "24": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "30": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "cpu": "2"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "31": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [3.5, 3.71, 3.92, 4.13, 4.34, 4.55, 4.76, 4.97, 5.18, 5.39, 5.6, 5.81]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "32": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "cpu": "2"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "33": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [1.5, 1.67, 1.84, 2.01, 2.18, 2.35, 2.52, 2.69, 2.86, 3.03, 3.2, 3.37]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "34": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "40": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "direction": "INGRESS",
+                    "reason": "Policy denied"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "41": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "map_name": "ct4_global"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [
+                  0.14, 0.15000000000000002, 0.16, 0.17, 0.14, 0.15000000000000002, 0.16, 0.17, 0.14,
+                  0.15000000000000002, 0.16, 0.17
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "42": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "protocol": "TCP",
+                    "status": "alive"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "43": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "server_type": "vip",
+                    "server": "kube-dns",
+                    "protocol": "udp"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "44": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "server_type": "backend",
+                    "server": "10.0.0.10",
+                    "protocol": "udp",
+                    "name": "peer.example.test"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "45": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "server_type": "backend",
+                    "server": "10.0.0.10",
+                    "protocol": "udp",
+                    "name": "peer.example.test"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [
+                  0.004, 0.0044, 0.0048000000000000004, 0.0052, 0.004, 0.0044, 0.0048000000000000004, 0.0052, 0.004,
+                  0.0044, 0.0048000000000000004, 0.0052
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "46": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "server_type": "backend",
+                    "server": "10.0.0.10",
+                    "protocol": "udp",
+                    "name": "peer.example.test"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "47": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "server_type": "backend",
+                    "server": "10.0.0.10",
+                    "protocol": "udp",
+                    "result": "timeout"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.0, 0.0, 0.04, 0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.0, 0.0, 0.0]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "48": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "proto": "udp"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "49": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [1.5, 1.67, 1.84, 2.01, 2.18, 2.35, 2.52, 2.69, 2.86, 3.03, 3.2, 3.37]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "50": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "rcode": "NOERROR"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [2.5, 2.69, 2.88, 3.07, 3.26, 3.45, 3.64, 3.83, 4.02, 4.21, 4.4, 4.59]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "52": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "namespace": "app-one"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      },
+      "B": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "B",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "namespace": "app-one"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [0.5, 0.65, 0.8, 0.95, 1.1, 1.25, 1.4, 1.55, 1.7, 1.85, 2.0, 2.15]
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "53": {
+      "A": {
+        "frames": [
+          {
+            "schema": {
+              "refId": "A",
+              "meta": {
+                "type": "timeseries-multi",
+                "typeVersion": [0, 1]
+              },
+              "fields": [
+                {
+                  "name": "Time",
+                  "type": "time",
+                  "typeInfo": {
+                    "frame": "time.Time"
+                  },
+                  "config": {
+                    "interval": 3600000
+                  }
+                },
+                {
+                  "name": "Value",
+                  "type": "number",
+                  "typeInfo": {
+                    "frame": "float64"
+                  },
+                  "labels": {
+                    "node": "node-a",
+                    "namespace": "app-one",
+                    "pod": "api-0"
+                  }
+                }
+              ]
+            },
+            "data": {
+              "values": [
+                [
+                  1738371600000, 1738375200000, 1738378800000, 1738382400000, 1738386000000, 1738389600000,
+                  1738393200000, 1738396800000, 1738400400000, 1738404000000, 1738407600000, 1738411200000
+                ],
+                [1.5, 1.67, 1.84, 2.01, 2.18, 2.35, 2.52, 2.69, 2.86, 3.03, 3.2, 3.37]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}
