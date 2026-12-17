@@ -1217,6 +1217,104 @@ responsive. Record useful sizing evidence in VM documentation. Installed tools a
 builds do not authorize local Bazel in agent containers. Further guest slimming is independent of
 this acceptance.
 
+### Environment filesystem layout
+
+Operator, 2026-12-17, after `optiplex` evicted Pod Sandboxes three times in 30 hours: agents'
+scratch checkouts filled the shared 20 GiB `/tmp` `emptyDir` on the kubelet partition. The
+operator asked for one consistent layout across Pod, VM and Firecracker Sandboxes. No volume should
+be mounted under another volume's mount. Agent-visible directories should not be hidden in
+dot-directories. `/tmp` should be ordinary temporary storage. Harness state belongs on the state
+claim; the agent's home and working files belong on the workspace claim. Nothing should be mounted
+at `/home`. Containers should share only what they need.
+
+Current layout:
+
+| Path        | Pod                                               | KubeVirt VM                        | Firecracker                                                     |
+| ----------- | ------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
+| State claim | `/state`                                          | `/state` (virtiofs)                | `/state` (disk)                                                 |
+| Workspace   | `/state/workspaces`, nested in `/state`           | `/state/workspaces` (disk), nested | `/state/workspaces` (disk), nested ([guest contract][fc-guest]) |
+| `HOME`      | `/home/runner`, its own `emptyDir`                | `/state/home`, on the state claim  | `/state/home`, on the state claim                               |
+| `/tmp`      | 20 GiB `emptyDir` on the node's kubelet partition | 1 GiB tmpfs                        | directory on the guest rootfs                                   |
+
+[fc-guest]: ../env/images/firecracker_guest_contract.json
+
+In flight: [#25661](https://github.com/agentydragon/ducktape/pull/25661) (2026-12-17) removes the
+state claim from the Pod `codex-executor` container and has Pod Runtimes enforce `/state/workspaces`
+as the workspace root, as VM and Firecracker Runtimes already do.
+[#25649](https://github.com/agentydragon/ducktape/pull/25649) (`HOME` and `TMPDIR` in dot-directories
+under the workspace) took the layout the operator rejected; `HOME_AND_SCRATCH_LAYOUT` replaces it.
+
+```mermaid
+flowchart LR
+    ENVIRONMENT_LAYOUT_DESIGN[Decision: one filesystem layout for Pod, VM and Firecracker]
+    WORKSPACE_MOUNT_UNNEST[Mount the workspace claim outside the state claim]
+    HOME_AND_SCRATCH_LAYOUT[HOME and scratch on the workspace claim; small /tmp]
+    RUNTIME_STATE_EXPOSURE_DESIGN[Decision: which processes see which Runtime and harness state]
+    ENVIRONMENT_LAYOUT_DESIGN --> WORKSPACE_MOUNT_UNNEST
+    ENVIRONMENT_LAYOUT_DESIGN --> HOME_AND_SCRATCH_LAYOUT
+    WORKSPACE_MOUNT_UNNEST -. sequencing hold: final workspace path .-> HOME_AND_SCRATCH_LAYOUT
+    RUNTIME_STATE_EXPOSURE_DESIGN -. related .-> VM_INTRA_SANDBOX_HARDENING
+    STATE_VOLUME_BLOCK -. related attachment change .-> WORKSPACE_MOUNT_UNNEST
+```
+
+### `ENVIRONMENT_LAYOUT_DESIGN` — one filesystem layout for Pod, VM and Firecracker
+
+**Decision; operator preferences recorded 2026-12-17.** Write down the target paths for all three
+kinds, then settle the remaining choices:
+
+- **Workspace mount path.** Recommendation: `/workspaces`, the same in Pods and guests, with
+  `WORKSPACE_ROOT`, launch presets (`/state/workspaces/{session_id}`) and the VM and Firecracker
+  guest mounts following it.
+- **Retained Sessions.** Runtime refuses to load a Session whose recorded working directory is
+  outside the workspace root, and every staging Session today records `/state/workspaces/<id>`.
+  Either accept that retained staging Sessions stop loading (recommended; staging state is
+  disposable), or have Runtime map the old prefix for one release.
+- **`HOME`.** A visible directory on the workspace claim; pick its name and whether it is per
+  Sandbox or per Session.
+- **`/tmp`.** `emptyDir` in Pods (1–5 GiB was suggested) and tmpfs in VMs. Firecracker is open:
+  tmpfs, the rootfs directory, or a disk. Decide whether `TMPDIR` points somewhere larger on the
+  workspace claim, and how that scratch gets cleaned.
+- **Where the state claim's harness directories go.** VM and Firecracker guests keep `HOME` on the state claim today;
+  moving it changes where native tools write caches and credentials.
+
+**Exit:** the operator approves a per-kind path table and the retained-Session choice.
+
+### `WORKSPACE_MOUNT_UNNEST` — mount the workspace claim outside the state claim
+
+**Blocked on `ENVIRONMENT_LAYOUT_DESIGN`.** Mount the workspace claim at the chosen path in Pod
+containers, the KubeVirt guest and the Firecracker guest contract, with no claim mounted inside
+another. Move `WORKSPACE_ROOT`, Runtime `workspace_root`, launch presets, the app catalog and system
+tests together. Apply the retained-Session choice.
+**Exit:** generated manifests and guest configuration show no nested claim mounts. Pod, VM and
+Firecracker system tests start Sessions under the new root.
+
+### `HOME_AND_SCRATCH_LAYOUT` — agent home and scratch on the workspace claim
+
+**Blocked on `ENVIRONMENT_LAYOUT_DESIGN`; lands after `WORKSPACE_MOUNT_UNNEST` so paths move
+once.** Remove the `/home/runner` `emptyDir`. Set `HOME` (and `TMPDIR` if the decision keeps it) in
+both workload containers and the harness environment, to visible directories on the workspace
+claim. Shrink the Pod `/tmp` `emptyDir` to the chosen size; give VMs and Firecracker the chosen
+`/tmp`. Supersedes #25649.
+**Exit:** large agent scratch (checkouts, Bazel output bases) lands on the workspace claim in all
+three kinds. A Pod's node ephemeral-storage use stays within the `/tmp` limit under an ordinary
+coding Session.
+
+### `RUNTIME_STATE_EXPOSURE_DESIGN` — which processes see which Runtime and harness state
+
+**Decision; unscheduled; operator, 2026-12-17: the state claim is shared with processes that need
+only part of it.** #25661 removes the executor case. What remains:
+
+- Claude's tool commands run in `environment-runtime` and can read and write all of `/state`:
+  Runtime journals, `runtime-resources.db`, `CODEX_HOME` and every Session's Claude configuration.
+- Each Claude Session and the shared Codex app-server can see every other Session's state.
+- In VMs, harness `HOME` sits on the state claim.
+
+Options include running Claude's tools through the executor, giving each harness a mount namespace
+with only its own state, or recording that the Sandbox stays the trust boundary.
+`VM_INTRA_SANDBOX_HARDENING` currently defers this for VMs; this decision reopens or confirms it
+for all kinds.
+**Exit:** the operator chooses which processes see which state and names any implementation nodes.
+
 ## 5. Independent UI and narrowly scoped service work
 
 These candidates need no multiagent or VM decision. Any implementation that turns out to require
