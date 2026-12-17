@@ -4262,6 +4262,13 @@ lean_library(
     deps = [":operations_machine_read_window"],
 )
 
+executable_test(
+    name = "machine_literal_peer_test",
+    src = "Operations/MachineLiteralPeerTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
 lean_proof_test(
     name = "machine_literal_peer_axioms_test",
     modules = ["Operations.MachineLiteralPeer"],
