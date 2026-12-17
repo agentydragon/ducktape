@@ -19,6 +19,16 @@ theorem confined {m : M W α} (away : r ∉ rows) (here : s.region = r)
     (frame : Local r (fun _ => True) m) : Bounded rows s m := by
   exact fun _ _ ran => Kept.ofLocal away here frame ran
 
+theorem init_kept {t : State W} {env : Env} {x : Name} {dest : Addr} {v : Val}
+    (slot : env.vars.lookup x = some dest) (away : dest.region ∉ rows)
+    (ran : initVar env x v s = .ok () t) : Kept rows s t := by
+  simp only [initVar, slot, setCell] at ran
+  cases ran
+  refine ⟨?_, fun _ _ => rfl, rfl⟩
+  intro a ha
+  have diff : a.region ≠ dest.region := fun eq => away (eq ▸ ha)
+  simp [State.cellAt, Array.getElem?_modify, Ne.symm diff]
+
 /-- A single return has no block declarations. Even implicit arguments and
 new.target bindings stay in the caller's allocation region. -/
 theorem entry_local (name : DisplayName) (params : List Name) (e : Expr)

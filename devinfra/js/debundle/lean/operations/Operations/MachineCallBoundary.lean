@@ -64,6 +64,18 @@ theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
   rw [Machine.run, running]
   exact congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state
 
+/-- A lexical callee and a numeric literal reach dispatch in nine steps.
+Neither operand changes the state or invokes a nested handler. -/
+theorem Reached.number {env : Env} {f : Name} {callee : Val}
+    (read : readVar env f s = .ok callee s) (x : Name) (arg : Float) (n : Nat) :
+    Reached ⟨env, x, callee, [.num arg], s, n⟩ (n + 13)
+      (.stmt env (.decl .const x (.call (.var f) [.num arg])), []) s := by
+  let dest := Machine.Frame.declStmt env .const x
+  refine .next rfl rfl (.next rfl rfl ?_)
+  refine .next rfl (MachineSites.read_ok read [.callCallee env [.num arg], dest]) ?_
+  refine .next rfl rfl (.next rfl rfl (.next rfl rfl ?_))
+  exact .next rfl rfl (.next rfl rfl (.next rfl rfl .here))
+
 def boundary : (n : Nat) → (c : Config) → (s : State w) →
     Option { a : Request w // Reached a n c s }
   | n + 4, (.ret (.vals args), [.callArgs callee .undef, .declStmt env .const x]), t =>
