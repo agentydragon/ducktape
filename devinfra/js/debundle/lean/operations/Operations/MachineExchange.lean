@@ -10,7 +10,8 @@ public import Operations.MachineRegion
 public import Operations.MachineSegments
 public import Operations.MachineWriter
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.LinkedPivotCheck
 

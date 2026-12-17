@@ -3110,6 +3110,15 @@ lean_library(
     deps = [":operations_machine_checkpoint"],
 )
 
+assert_no_deps(
+    name = "operations_checkpoint_writes_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
+        "//devinfra/js/debundle/lean/operations:operations_machine_writer",
+    ],
+)
+
 lean_proof_test(
     name = "checkpoint_selection_axioms_test",
     modules = ["Operations.CheckpointSelection"],
@@ -3286,7 +3295,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_projection",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_function_entry",
     ],
 )
@@ -3464,7 +3474,8 @@ lean_library(
         ":operations_machine_segments",
         ":operations_machine_writer",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
     ],

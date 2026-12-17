@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.HeapGraph
 public import EsmSplit.CoreJS.OpaqueFrame
 
@@ -366,10 +366,6 @@ theorem Access.world {cells : List (Option Addr)} {A : HeapNode → Prop} {s : S
   | obj ho hn => exact .obj (by simpa [State.objAt] using ho) hn
   | cell hc hn => exact .cell (by simpa [State.cellAt] using hc) hn
 
-theorem State.cellAt_assign_other (s : State W) (a : Addr) (v : Val) (c : Addr) (hne : c ≠ a) :
-    (s.assign a v).cellAt c = s.cellAt c :=
-  cellAt_modify s a _ c hne
-
 theorem State.assign_writable (s : State W) (a : Addr) (v : Val) (c : Addr)
     (h : Writable s c) : Writable (s.assign a v) c := by
   obtain ⟨old, found⟩ := h
@@ -412,18 +408,6 @@ theorem State.assign_preserves {r : Nat} {R : Addr → Prop} {A : HeapNode → P
     by_cases eq : c = a
     · subst c; simpa [State.cellAt_assign_self] using hc
     · simpa [State.cellAt_assign_other _ _ _ _ eq] using hc
-
-/-- An update outside a replaced region commutes with that replacement. -/
-theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.region ≠ r)
-    (H : Array Obj) (C : Array Binding) : (s.put r H C).assign a v = (s.assign a v).put r H C := by
-  have hh : (s.cells.set! r C)[a.region]? = s.cells[a.region]? := by simp [Ne.symm ha]
-  have he :
-    (s.cells.set! r C).modify a.region (·.modify a.index fun b => { b with value := some v }) =
-      (s.cells.modify a.region (·.modify a.index fun b => { b with value := some v })).set! r
-        C := by
-    rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
-  simp only [State.assign, State.put]
-  rw [he]
 
 end CoreJS
 

@@ -1,7 +1,8 @@
 module
 
 public import Operations.MachineProjection
-public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.FunctionEntry
 
 public section

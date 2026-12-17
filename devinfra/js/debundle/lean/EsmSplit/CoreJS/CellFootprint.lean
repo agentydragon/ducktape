@@ -18,64 +18,12 @@ namespace CoreJS
 
 variable {W : World} {α β : Type}
 
-private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
-    (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
-  apply Array.ext_getElem?
-  intro j
-  by_cases h : i = j
-  · subst j
-    simp [Array.getElem?_modify, found, same]
-  · simp [Array.getElem?_modify, h]
-
-theorem State.assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {value : Val}
-    (found : s.cellAt a = some old) (same : { old with value := some value } = old) :
-    s.assign a value = s := by
-  obtain ⟨row, rowFound, cellFound⟩ := Option.bind_eq_some_iff.mp found
-  let updateBinding : Binding → Binding := fun b => { b with value := some value }
-  have rowSame : row.modify a.index updateBinding = row :=
-    arrayModifyAt_eq_self cellFound (f := updateBinding) same
-  have cellsSame := arrayModifyAt_eq_self rowFound
-    (f := fun cells => cells.modify a.index updateBinding) rowSame
-  dsimp [updateBinding] at cellsSame
-  cases s
-  simp only [State.assign, cellsSame]
-
 theorem CellsAgree.assign {cells : Addr → Prop} {s t : State W} (h : CellsAgree cells s t)
     (a : Addr) (v : Val) : CellsAgree cells (s.assign a v) (t.assign a v) := by
   intro c hc
   by_cases he : c = a
   · subst c; rw [State.cellAt_assign_self, State.cellAt_assign_self, h a hc]
   · rw [State.cellAt_assign_other _ _ _ _ he, State.cellAt_assign_other _ _ _ _ he, h c hc]
-
-private theorem array_modify_comm {γ : Type} (xs : Array γ) {i j : Nat} (f g : γ → γ)
-    (hne : i ≠ j) : (xs.modify i f).modify j g = (xs.modify j g).modify i f := by
-  apply Array.ext_getElem?
-  intro k
-  by_cases hi : i = k <;> by_cases hj : j = k <;> simp_all [Array.getElem?_modify]
-
-private theorem array_modify_same {γ : Type} (xs : Array γ) (i : Nat) (f g : γ → γ) :
-    (xs.modify i f).modify i g = xs.modify i (fun x => g (f x)) := by
-  apply Array.ext_getElem?
-  intro k
-  by_cases hi : i = k <;> simp [Array.getElem?_modify, hi, Option.map_map, Function.comp_def]
-
-/-- Disjoint assignments commute even at missing addresses, without identifying states by lookup observations. -/
-theorem State.assign_comm (s : State W) (a b : Addr) (v w : Val) (hne : a ≠ b) :
-    (s.assign a v).assign b w = (s.assign b w).assign a v := by
-  simp only [State.assign]
-  congr 1
-  by_cases hr : a.region = b.region
-  · have hi : a.index ≠ b.index := by
-      intro he
-      exact
-        hne
-          (by
-            cases a; cases b; simp_all)
-    simp only [hr, array_modify_same]
-    congr 1
-    funext bs
-    exact array_modify_comm bs _ _ hi
-  · exact array_modify_comm s.cells _ _ hr
 
 abbrev CellPatch :=
   List (Addr × Val)
