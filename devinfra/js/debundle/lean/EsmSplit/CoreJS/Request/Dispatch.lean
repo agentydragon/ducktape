@@ -1,9 +1,10 @@
 module
 
-public import EsmSplit.CoreJS.ExpressionFrame
-public import EsmSplit.CoreJS.InvocationFrame
+public import EsmSplit.CoreJS.AsyncPrefixFrame
 public import EsmSplit.CoreJS.IteratorFrame
+public import EsmSplit.CoreJS.OperatorFrame
 public import EsmSplit.CoreJS.Request.Allocation
+public import EsmSplit.CoreJS.Request.Call
 
 @[expose] public section
 

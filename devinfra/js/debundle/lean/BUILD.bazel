@@ -1987,8 +1987,10 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean:corejs_async_prefix_frame",
+        "//devinfra/js/debundle/lean:corejs_iterator_frame",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_region_frame",
+        "//devinfra/js/debundle/lean:corejs_request_dispatch",
         "//devinfra/js/debundle/lean:corejs_request_property",
     ],
 )
@@ -2818,6 +2820,23 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_request_call",
+    srcs = ["EsmSplit/CoreJS/Request/Call.lean"],
+    module_system = True,
+    deps = [":corejs_request_frame"],
+)
+
+lean_library(
+    name = "corejs_operator_frame",
+    srcs = ["EsmSplit/CoreJS/OperatorFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_request_call",
+        ":corejs_request_property",
+    ],
+)
+
+lean_library(
     name = "corejs_invocation_frame",
     srcs = ["EsmSplit/CoreJS/InvocationFrame.lean"],
     module_system = True,
@@ -2826,6 +2845,7 @@ lean_library(
         ":corejs_binding_frame",
         ":corejs_host_frame",
         ":corejs_key_lookup",
+        ":corejs_request_call",
         ":corejs_request_eval_frame",
         ":corejs_request_property",
     ],
@@ -2868,7 +2888,7 @@ lean_proof_test(
 lean_proof_test(
     name = "corejs_primitive_conversion_axioms_test",
     modules = [
-        "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.OperatorFrame",
         "EsmSplit.CoreJS.EvalFuel",
     ],
     required_theorems = [
@@ -2878,7 +2898,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_eval_fuel",
-        ":corejs_expression_frame",
+        ":corejs_operator_frame",
     ],
 )
 
@@ -2886,7 +2906,10 @@ lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
-    deps = [":corejs_invocation_frame"],
+    deps = [
+        ":corejs_invocation_frame",
+        ":corejs_operator_frame",
+    ],
 )
 
 lean_library(
@@ -2894,8 +2917,9 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/IteratorFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_invocation_frame",
         ":corejs_iterator",
+        ":corejs_request_call",
+        ":corejs_request_property",
     ],
 )
 
@@ -2914,10 +2938,11 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
     module_system = True,
     deps = [
-        ":corejs_expression_frame",
-        ":corejs_invocation_frame",
+        ":corejs_async_prefix_frame",
         ":corejs_iterator_frame",
+        ":corejs_operator_frame",
         ":corejs_request_allocation",
+        ":corejs_request_call",
     ],
 )
 
@@ -6055,6 +6080,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ObjectFrame",
         "EsmSplit.CoreJS.OpaqueClosureFrame",
         "EsmSplit.CoreJS.OpaqueFrame",
+        "EsmSplit.CoreJS.OperatorFrame",
         "EsmSplit.CoreJS.OwnDataRead",
         "EsmSplit.CoreJS.QuietAhead",
         "EsmSplit.CoreJS.HeapAccess",
@@ -6065,6 +6091,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.RecordOrigin",
         "EsmSplit.CoreJS.RegionFrame",
         "EsmSplit.CoreJS.Request.Allocation",
+        "EsmSplit.CoreJS.Request.Call",
         "EsmSplit.CoreJS.Request.Dispatch",
         "EsmSplit.CoreJS.Request.EvalFrame",
         "EsmSplit.CoreJS.Request.Frame",
@@ -6350,6 +6377,7 @@ lean_proof_test(
         ":corejs_object_frame",
         ":corejs_opaque_closure_frame",
         ":corejs_opaque_frame",
+        ":corejs_operator_frame",
         ":corejs_own_data_read",
         ":corejs_quiet_ahead",
         ":corejs_reachability",
@@ -6358,6 +6386,7 @@ lean_proof_test(
         ":corejs_record_origin",
         ":corejs_region_frame",
         ":corejs_request_allocation",
+        ":corejs_request_call",
         ":corejs_request_dispatch",
         ":corejs_request_eval_frame",
         ":corejs_request_frame",
