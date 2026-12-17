@@ -778,52 +778,54 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
       let some live := lib.lookup "live" | throw (IO.userError "missing live binding")
       let some twin := lib.lookup "twin" | throw (IO.userError "missing twin")
       let output := next.layout.installed
-      match found : graph.before.modules.find? (·.name == entry) with
-      | none => throw (IO.userError "missing original entry")
-      | some m =>
-        match resolved : EntryExports.resolve m.name probe.linked with
-        | .error why => throw (IO.userError why)
-        | .ok cells =>
-          let .isTrue alias := (inferInstance : Decidable (("seen", live) ∈ cells))
-            | throw (IO.userError "the entry did not re-export the live binding")
-          for raises in [false, true] do
-            let dispatch (n : Nat) : Call World.probe := fun _ _ args => do
-              let [callback] := args | unknown "missing callback"
-              let .num 0 ← readCell live | unknown "the callback already ran"
-              let reply ← Machine.call n callback .undef []
-              if raises then throwVal .null else pure reply
-            let execute (p : Program) := attempt (link p >>= fun ms =>
-              DirectCallSchedule.run dispatch 64 (unitsOf ms)) (initialState World.probe p.regions [])
-            match done : execute graph.installed with
-            | .ok outcome final =>
-              let observed := readCell live final
-              have original : ExportRead graph.installed [] dispatch 64 m.name "seen" live outcome observed :=
-                ⟨⟨probe, cells, resolved, alias⟩, final, done, rfl⟩
-              have _moved := (GraphState.applyKeepGoing_exportReads initialized run ordered
-                (List.mem_of_find?_eq_some found) resolved [] dispatch 64 "seen" live outcome observed).mp original
-              let .ok (.num 1) _ := observed | throw (IO.userError "missing callback write")
-              let .ok exit after := execute output | throw (IO.userError "the moved call stopped")
-              unless (if raises then exit matches .error .null else exit matches .ok ()) do
-                throw (IO.userError "dispatch outcome changed")
-              let .ok (.num 1) _ := readCell live after | throw (IO.userError "lost callback write")
-            | _ => throw (IO.userError "the original call stopped")
-          let wrong := { output with modules := output.modules.map fun md =>
-            if md.name != entry then md else
-              { md with exports := md.exports.map fun (name, loc) => (name, if name == "seen" then "twin" else loc) } }
-          -- Run the actual initializer too. The wrong alias reads 1 even though
-          -- only the live cell was incremented before the return or throw.
-          for (p, addr) in [(graph.installed, live), (output, live), (wrong, twin)] do
-            let some names := exports World.probe p | throw (IO.userError "missing entry exports")
-            unless live != twin && names.lookup "seen" == some addr do throw (IO.userError "wrong alias")
-            let final ← match abrupt, Machine.runProgram World.probe [] 64 p with
-              | false, .ok () s | true, .throw .null s => pure s
-              | _, _ => throw (IO.userError "wrong initializer outcome")
-            let .ok (.num 1) _ := readCell live final | throw (IO.userError "missing machine write")
-            let .ok (.num 1) _ := readCell addr final | throw (IO.userError "expected equal values")
-          let .error why := checkMoveSchedule [] graph.installed wrong true
-            | throw (IO.userError "accepted the unchanged twin in place of the live binding")
-          unless why.reason.startsWith "entry exports do not resolve to the same live cells" do
-            throw (IO.userError why.reason)
+      have _layout := GraphState.applyKeepGoing_checkedLayout initialized run ordered World.probe []
+      match resolved : EntryExports.resolve graph.installed.entry probe.linked with
+      | .error why => throw (IO.userError why)
+      | .ok cells =>
+        let .isTrue alias := (inferInstance : Decidable (("seen", live) ∈ cells))
+          | throw (IO.userError "the entry did not re-export the live binding")
+        have _published := GraphState.applyAll_exportCell (GraphState.applyKeepGoing_accepted run)
+          ordered (linked := probe) resolved alias World.probe
+        let pair ← IO.ofExcept (checkProbePair graph.installed output)
+        -- After live and twin, suspend invoke(bump) at the same 64-tick bound as the full run.
+        let n := 49
+        let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before n 2)
+        let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after n 2)
+        let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
+        have _runs := And.intro left.before shared.before
+        for (program, site) in [(graph.installed, sourceSite), (output, movedSite)] do
+          let some names := exports World.probe program | throw (IO.userError "missing entry exports")
+          unless names.lookup "seen" == some live && names.lookup "result" == some site.result do
+            throw (IO.userError "changed the live or result binding")
+          let .ok (.num 0) _ := readCell live site.atCall | throw (IO.userError "the callback already ran")
+          let fuel := MachineSites.Kind.dispatch .lexical n
+          let .ok reply written := Machine.call fuel site.argument .undef [] site.atCall
+            | throw (IO.userError "the callback did not return")
+          let .ok () returned := site.resume (.ok reply written) | throw (IO.userError "lost callback return")
+          let .throw .null stopped := site.resume (.throw .null written)
+            | throw (IO.userError "lost callback throw")
+          unless returned.cellAt site.result == some ⟨some (.num 1), false⟩ &&
+              stopped.cellAt site.result == some ⟨none, false⟩ do
+            throw (IO.userError "only the returned reply should initialize result")
+          for final in [returned, stopped] do
+            let .ok (.num 1) _ := readCell live final | throw (IO.userError "lost callback write")
+        let wrong := { output with modules := output.modules.map fun md =>
+          if md.name != entry then md else
+            { md with exports := md.exports.map fun (name, loc) => (name, if name == "seen" then "twin" else loc) } }
+        -- Run the actual initializer too. The wrong alias reads 1 even though
+        -- only the live cell was incremented before the return or throw.
+        for (p, addr) in [(graph.installed, live), (output, live), (wrong, twin)] do
+          let some names := exports World.probe p | throw (IO.userError "missing entry exports")
+          unless live != twin && names.lookup "seen" == some addr do throw (IO.userError "wrong alias")
+          let final ← match abrupt, Machine.runProgram World.probe [] 64 p with
+            | false, .ok () s | true, .throw .null s => pure s
+            | _, _ => throw (IO.userError "wrong initializer outcome")
+          let .ok (.num 1) _ := readCell live final | throw (IO.userError "missing machine write")
+          let .ok (.num 1) _ := readCell addr final | throw (IO.userError "expected equal values")
+        let .error why := checkMoveSchedule [] graph.installed wrong true
+          | throw (IO.userError "accepted the unchanged twin in place of the live binding")
+        unless why.reason.startsWith "entry exports do not resolve to the same live cells" do
+          throw (IO.userError why.reason)
     | (_, refusal :: _) => throw (IO.userError (toString refusal))
 
 def test : IO Unit := do
