@@ -59,8 +59,11 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
   let cut ← IO.ofExcept (ExchangeCut.check pair 2)
   let d := state.startupDisplay
-  let _ ← IO.ofExcept (PrefixOutcomes.checkBranch cut (protocol true) d 96 4 true)
-  let evidence := PrefixOutcomes.check cut protocol d 96 4
+  let branch := MachineGuardedRegistration.checkBranch pair (cut.left.map LinkedUnit.id)
+  let _ ← IO.ofExcept (branch (protocol true) d 85 4 true)
+  unless branch (protocol false) d 85 4 true matches .error "unexpected earlier reply" do
+    throw (IO.userError "the proof accepted a grant for the real denial reply")
+  let evidence := PrefixOutcomes.check cut protocol d 85 4
   for p in [state.installed, state.layout.installed] do
     delivery p d
     match Machine.runProgram (protocol false) d 100 p with
@@ -76,7 +79,7 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
   else
     let ⟨both⟩ ← IO.ofExcept evidence
     let _installed := PrefixOutcomes.installed (world := protocol) files.certified both
-    let _reverse ← IO.ofExcept (PrefixOutcomes.check (PrefixOutcomes.reverse cut) protocol d 96 4)
+    let _reverse ← IO.ofExcept (PrefixOutcomes.check (PrefixOutcomes.reverse cut) protocol d 85 4)
     if (PrefixOutcomes.check cut protocol d 0 4).isOk then
       throw (IO.userError "accepted exhaustion")
 

@@ -73,13 +73,12 @@ def shared (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Dis
   let ⟨target⟩ ← compareCuts a b right
   return ⟨a, ⟨a.rest, left, fun _ => rfl⟩, target⟩
 
-/-- Run only the source prefix. Transfer its successful state through
-the checked exchange, then resolve both call sites and check every
-resumption. Equality at a stopped prefix cannot establish a call. -/
-def sharedAfter (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display) (n count : Nat)
+/-- Resolve both actual call sites after one successful machine prefix.
+A stopped prefix cannot supply either cursor. -/
+def cursorsAfter (pair : CheckedProbePair p q) (w : World) (d : Display) (n count : Nat)
     (same : MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
       ((OrderedMachine.active pair.after).take count)) :
-    Except String { c : MachineSites.Cut w n .lexical // Reached p d c ∧ Reached q d c } := do
+    Except String (MachineSites.Cursor p w d n .lexical × MachineSites.Cursor q w d n .lexical) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready | throw "different link states"
   let before := pair.before.forWorld w d
   let after := pair.after.forWorld w d
@@ -92,9 +91,19 @@ def sharedAfter (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d 
       exact ran
     let ⟨a, left⟩ ← afterPrefix before n count s ran
     let ⟨b, right⟩ ← afterPrefix after n count s target
-    let ⟨hit⟩ ← compareCuts a b right
-    return ⟨a, ⟨a.rest, left, fun _ => rfl⟩, hit⟩
+    return (⟨a, left⟩, ⟨b, right⟩)
   | _ => throw "incomplete machine prefix"
+
+/-- Run only the source prefix. Transfer its successful state through
+the checked exchange, then resolve both call sites and check every
+resumption. Equality at a stopped prefix cannot establish a call. -/
+def sharedAfter (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display) (n count : Nat)
+    (same : MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
+      ((OrderedMachine.active pair.after).take count)) :
+    Except String { c : MachineSites.Cut w n .lexical // Reached p d c ∧ Reached q d c } := do
+  let (a, b) ← cursorsAfter pair w d n count same
+  let ⟨hit⟩ ← compareCuts a.cut b.cut b.reached
+  return ⟨a.cut, ⟨a.cut.rest, a.reached, fun _ => rfl⟩, hit⟩
 
 /-- After resolving the operands, dispatch spends one tick before the
 host sees the handed state. The remaining budget depends on the callee form. -/
