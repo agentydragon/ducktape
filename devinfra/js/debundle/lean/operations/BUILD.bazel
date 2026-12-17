@@ -5711,13 +5711,54 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_presented_call",
+    testonly = True,
+    srcs = ["Operations/PresentedCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callable_promotion",
+        ":operations_display_writer",
+        ":operations_source_presentation",
+    ],
+)
+
+lean_proof_test(
+    name = "presented_call_axioms_test",
+    modules = ["Operations.PresentedCall"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.StartupPresentation.Evidence.reflect_at",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_at",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_exact",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_fallback",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_intrinsic",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_of_staged",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_unique",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_wrongOrigin",
+    ],
+    deps = [":operations_presented_call"],
+)
+
+assert_no_deps(
+    name = "presented_call_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
+        "//devinfra/js/debundle/lean/operations:operations_startup_presentation$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_presented_call",
+        "//devinfra/js/debundle/lean/operations:source_presentation_test_runner",
+    ],
+)
+
+lean_library(
     name = "operations_startup_presentation",
     testonly = True,
     srcs = ["Operations/StartupPresentation.lean"],
     module_system = True,
     deps = [
+        ":operations_presented_call",
         ":operations_source_evidence_replay",
-        ":operations_source_presentation",
     ],
 )
 
@@ -5726,9 +5767,7 @@ lean_proof_test(
     modules = ["Operations.StartupPresentation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupPresentation.Checked.normal",
-        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_at",
-        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_exact",
-        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_wrongOrigin",
+        "EsmSplit.Approaches.Operations.StartupPresentation.dispatch_machine",
         "EsmSplit.Approaches.Operations.StartupPresentation.invoke_unique",
         "EsmSplit.Approaches.Operations.StartupPresentation.run_stock",
     ],
@@ -5823,6 +5862,7 @@ lean_proof_test(
     modules = ["Operations.SourcePresentation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourcePresentation.View.installed",
+        "EsmSplit.Approaches.Operations.SourcePresentation.authentic_iff",
         "EsmSplit.Approaches.Operations.SourcePresentation.dispatch_exact",
     ],
     deps = [":operations_source_presentation"],
@@ -5833,6 +5873,7 @@ executable_test(
     src = "Operations/SourcePresentationTest.lean",
     module_system = True,
     deps = [
+        ":operations_presented_call",
         ":operations_source_presentation",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
