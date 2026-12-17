@@ -1858,10 +1858,7 @@ lean_library(
     name = "corejs_string_initializer",
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
     module_system = True,
-    deps = [
-        ":corejs_eval_literal_value",
-        ":corejs_scope",
-    ],
+    deps = [":corejs_eval_literal_value"],
 )
 
 lean_library(
