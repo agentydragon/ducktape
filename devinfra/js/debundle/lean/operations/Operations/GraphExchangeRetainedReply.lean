@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackBinding
 public import Operations.GraphRetainedReply
 
 @[expose] public section
@@ -7,21 +8,6 @@ public import Operations.GraphRetainedReply
 namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.HoistedFunctionLink
-
-/-- The deterministic `toW` result, with its retained-slot invariant carried
-alongside the executable slot and state for fixture use. -/
-def handoffWitness {w : World} {s : State w} {a : Addr} {o : Obj}
-    (atObj : s.objAt a = some o) :
-    Σ k : Nat, Σ handed : State w,
-      PLift (toW (.obj a) s = .ok (.handle k) handed ∧ CallbackHandle.Holds handed k a o) := by
-  simp only [toW]
-  split
-  · rename_i k found
-    exact ⟨k, s, ⟨rfl, found, atObj⟩⟩
-  · rename_i fresh
-    refine ⟨s.world.handed.size, _, ⟨rfl, ?_⟩⟩
-    refine ⟨?_, atObj⟩
-    simp [Array.findIdx?_push, fresh, Option.or]
 
 /-- Replies to two reached calls with suffixes that agree on each statement
 have equal evaluator outcomes, even when their captured environments are not

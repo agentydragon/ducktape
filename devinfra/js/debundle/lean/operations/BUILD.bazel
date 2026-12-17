@@ -5345,18 +5345,40 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_callback_binding",
+    srcs = ["Operations/CallbackBinding.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_callback_handle",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+    ],
+)
+
+lean_proof_test(
+    name = "callback_binding_axioms_test",
+    modules = ["Operations.CallbackBinding"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
+        "EsmSplit.Approaches.Operations.handoffWitness",
+    ],
+    deps = [":operations_callback_binding"],
+)
+
+lean_library(
     name = "operations_callback_delivery",
     testonly = True,
     srcs = ["Operations/CallbackDelivery.lean"],
     module_system = True,
-    deps = [":operations_reply_tree"],
+    deps = [
+        ":operations_callback_binding",
+        ":operations_reply_tree",
+    ],
 )
 
 lean_proof_test(
     name = "callback_delivery_axioms_test",
     modules = ["Operations.CallbackDelivery"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
         "EsmSplit.Approaches.Operations.CallbackDelivery.handoff",
         "EsmSplit.Approaches.Operations.CallbackDelivery.deliver",
         "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.prepend",
@@ -5396,8 +5418,18 @@ lean_library(
     srcs = ["Operations/CallbackSimulation.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_delivery",
+        ":operations_callback_binding",
+        ":operations_machine_direct_call",
         "//devinfra/js/debundle/lean:corejs_interaction",
+    ],
+)
+
+assert_no_deps(
+    name = "callback_simulation_no_host_dispatch_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:callback_queue_test",
+        "//devinfra/js/debundle/lean/operations:operations_callback_simulation",
     ],
 )
 
@@ -5405,7 +5437,9 @@ lean_proof_test(
     name = "callback_simulation_axioms_test",
     modules = ["Operations.CallbackSimulation"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackSimulation.Reached.before",
         "EsmSplit.Approaches.Operations.CallbackSimulation.Reached.runProgram",
+        "EsmSplit.Approaches.Operations.CallbackSimulation.root",
         "EsmSplit.Approaches.Operations.CallbackSimulation.advance_close",
         "EsmSplit.Approaches.Operations.CallbackSimulation.resume_close",
         "EsmSplit.Approaches.Operations.CallbackSimulation.certify",
@@ -5422,7 +5456,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callback_simulation",
-        ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_job_simulation",
     ],
 )
@@ -5449,7 +5482,6 @@ executable_test(
     deps = [
         ":operations_callback_queue",
         ":operations_graph_realization",
-        ":operations_registration_cut",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -5777,7 +5809,10 @@ lean_library(
     name = "operations_graph_exchange_retained_reply",
     srcs = ["Operations/GraphExchangeRetainedReply.lean"],
     module_system = True,
-    deps = [":operations_graph_retained_reply"],
+    deps = [
+        ":operations_callback_binding",
+        ":operations_graph_retained_reply",
+    ],
 )
 
 lean_proof_test(
