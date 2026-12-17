@@ -8,7 +8,8 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
-private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := do
+private def check (src dst : List (Nat × Stmt)) (expected : Bool)
+    (fallback := false) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program src) (program dst))
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
@@ -17,14 +18,15 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := 
   let ⟨_, boundary⟩ := (← IO.ofExcept (MachineFamily.checkedSuffix work none)).down
   let result := DenseDecision.joint? ps work script boundary
   unless result.isSome == expected do throw (IO.userError "wrong dense decision")
-  if let some (machine, ⟨checked⟩) := result then
-    have _checkpoint := machine.before
-    have _all := checked.holds
+  if expected || fallback then
     let some ⟨ready⟩ := work.initial | throw (IO.userError "missing common state")
     unless (checkDenseExchange? ps pair.before pair.after ready script).isSome do
       throw (IO.userError "admitted an exchange rejected by projection")
     unless (MachineFamily.checkPair work ps).isOk do
       throw (IO.userError "missing machine checkpoint")
+  if let some (machine, ⟨checked⟩) := result then
+    have _checkpoint := machine.before
+    have _all := checked.holds
     if (DenseDecision.joint? [] work script boundary).isSome ||
         (DenseDecision.joint? ps work (some [0]) boundary).isSome then
       throw (IO.userError "accepted without native iteration or at the wrong position")
@@ -46,4 +48,8 @@ public def main : IO Unit := do
   check [table, twin, marker, copy] [table, twin, changed, marker] false
   let inert := (3, Stmt.varDecl "unused")
   check [inert, table, marker, copy] [inert, table, copy, marker] false
-  check [table, marker, copy, twin] [table, copy, marker, twin] false
+  check [table, marker, copy, twin] [table, copy, marker, twin] false (fallback := true)
+  let combined := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "twin")]))
+  let prefixed := (2, Stmt.decl .const "copy" (.arr [.str "date:", .spreadArg (.var "table")]))
+  for row in [combined, prefixed] do
+    check [table, twin, marker, row] [table, twin, row, marker] false (fallback := true)
