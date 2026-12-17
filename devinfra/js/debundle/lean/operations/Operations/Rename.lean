@@ -303,6 +303,13 @@ def opaqueMeans (modules : List CoreJS.Module) (x : String) : Bool :=
     | (_, .opaque _ decls funs free _) => (CoreJS.opaqueNames decls funs free).contains x
     | _ => false
 
+/-- Even a return to the original spelling can displace a later claimant.
+A new chain link may take a resolved spelling only after its owner moved
+away. Do not close a cycle through an intermediate name. -/
+def RenameFacts.collision (facts : RenameFacts) (r : Renames) (x dest : String) : Bool :=
+  let reserved := facts.resolved.contains dest && (!r.any (·.1 == dest) || r.any (·.1 == x))
+  r.any (·.2 == dest) || (dest != x && (reserved || facts.capture x dest))
+
 /-- The identity a rename gives the new spelling `to`, after the checks.
 `holds unit` says whether the named module currently holds the source unit.
 `opaqueCode x` says whether opaque code of the original module can mean `x` (`opaqueMeans`). -/
@@ -333,15 +340,16 @@ def RenameOperation.check (op : RenameOperation) (facts : RenameFacts) (renames 
     refuse .shorthandProperty s!"`{op.binding}` appears in a shorthand property, whose key would change"
   if facts.unknown.contains x || facts.unknown.contains op.to then
     refuse .unknownSyntax s!"`{op.binding}` or `{op.to}` appears in syntax the printer cannot rename"
-  -- Returning to the original spelling needs no new check: the input prints it.
-  if op.to != x && (facts.resolved.contains op.to || renames.any (·.2 == op.to) || facts.capture x op.to) then
+  if facts.collision renames x op.to then
     refuse .collision s!"`{op.to}` already names a binding or global in `{op.module}`"
   return x
 
-/-- A temporary spelling is distinct from every original module or global
-name, avoids nested names at every recorded use, and has a unique owner. -/
+/-- A displayed spelling can coincide with a resolved name only if the
+original owner has moved away. It avoids nested names at every use and
+has a unique owner. -/
 def Renames.Separated (r : Renames) (facts : RenameFacts) : Prop :=
-  (∀ p ∈ r, facts.resolved.contains p.2 = false ∧ facts.capture p.1 p.2 = false) ∧
+  (∀ p ∈ r, (facts.resolved.contains p.2 → ∃ q ∈ r, q.1 = p.2) ∧
+    facts.capture p.1 p.2 = false) ∧
   ∀ p ∈ r, ∀ q ∈ r, p.2 = q.2 → p.1 = q.1
 
 theorem Renames.separated_empty (facts : RenameFacts) : Separated [] facts := by
@@ -367,7 +375,10 @@ theorem Renames.Separated.restore_display {r : Renames} {facts : RenameFacts}
     have absent : r.find? (·.2 == x) = none := by
       apply List.find?_eq_none.mpr
       intro p mem
-      have := separated.1 p mem
+      intro heq
+      have same : p.2 = x := by simpa using heq
+      obtain ⟨q, hq, eq⟩ := (separated.1 p mem).1 (same ▸ resolved)
+      have := List.lookup_eq_none_iff.mp entry q hq
       grind
     simp [absent]
   | some shown =>
@@ -396,20 +407,16 @@ theorem RenameOperation.check_separated {op : RenameOperation} {facts : RenameFa
     {r : Renames} {holds : Nat → Bool} {opaqueCode : String → Bool} {x : String}
     (before : r.Separated facts) (accepted : op.check facts r holds opaqueCode = .ok x) :
     (r.set x op.to).Separated facts := by
-  have fresh : op.to = x ∨
-      (facts.resolved.contains op.to = false ∧ facts.capture x op.to = false ∧ ∀ p ∈ r, p.2 ≠ op.to) := by
+  have fresh : (∀ p ∈ r, p.2 ≠ op.to) ∧ (op.to = x ∨
+      ((facts.resolved.contains op.to → ∃ q ∈ r, q.1 = op.to) ∧ facts.capture x op.to = false)) := by
     cases found : r.identity? op.binding with
     | none => simp only [RenameOperation.check, found] at accepted; contradiction
     | some original =>
       have refusal (reason : RenameRefusal) :
           (throw reason : Except RenameRefusal Unit) = .error reason := rfl
       simp only [RenameOperation.check, found, refusal, bind, Except.bind, pure, Except.pure] at accepted
-      have passed : (op.to != x &&
-          (facts.resolved.contains op.to || r.any (·.2 == op.to) || facts.capture x op.to)) = false := by
-        repeat' first | contradiction | split at accepted
-        cases accepted
-        simp_all only [Bool.not_eq_true]
-      simp at passed
+      have passed : facts.collision r x op.to = false := by grind
+      simp [RenameFacts.collision] at passed
       grind
   unfold Renames.Separated at *
   unfold Renames.set
