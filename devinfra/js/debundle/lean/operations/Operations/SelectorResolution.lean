@@ -174,10 +174,31 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
     let additions := (extra.getD (m.canonicalPath.getD m.path) []).reverse.toArray
     { m with spec := { m.spec with members := m.spec.members ++ additions } })
 
+/-- Resolve public names against the original chunk's decoded ESM interface.
+The local spelling goes through the ordinary pin and coverage checks. -/
+private def exportPins (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (Array SelectorCandidates.ModuleSpec) := do
+  unless input.modules.any (·.spec.members.any (·.binding.byExport)) do return input.modules
+  let some (_, source, _) := files.files.find? (·.1.name == file) |
+    throw { reason := s!"missing source chunk {file}" }
+  let mut bindings : Std.HashMap String String := {}
+  for (pub, binding) in source.exports do
+    if bindings.contains pub then throw { reason := s!"{file}: duplicate public export {repr pub}" }
+    bindings := bindings.insert pub binding
+  input.modules.mapM fun m => do
+    let members ← m.spec.members.mapM fun member => do
+      unless member.binding.byExport do return member
+      let pub := member.binding.name
+      let some binding := bindings[pub]? |
+        throw { reason := s!"{input.chunk}::{m.path}: missing public export {repr pub}" }
+      return { name := some (member.name.getD pub), binding := { name := binding } }
+    return { m with spec := { m.spec with members } }
+
 /-- Reuse the exact binding selector for each discovered helper before
 catchall routing. Adding pins must not retarget any authored match. -/
 def resolveWithHelpers (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Array SelectorCandidates.ModuleSpec × Placement × Receipt) := do
+  let input := { input with modules := ← exportPins files file input }
   let (placement, receipt) ← resolveChunkWithDiagnostics input
   let some modules := addHelpers files file input.modules receipt.hits |
     return (input.modules, placement, receipt)

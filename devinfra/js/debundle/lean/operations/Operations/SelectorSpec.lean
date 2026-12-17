@@ -48,6 +48,8 @@ end BindingKind
 structure BindingSelector where
   name : String
   kind : Option BindingKind := none
+  /-- Look up this public name in the input chunk before resolving local pins. -/
+  byExport : Bool := false
   deriving Repr, Inhabited, BEq
 
 structure Member where
@@ -127,6 +129,9 @@ private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
   let exportName ← optionalString value "name"
   let selector ← Yaml.find value "selector"
+  if let some publicName ← optionalString selector "export" then
+    knownKeys selector "members[].selector" ["export"]
+    return { name := exportName, binding := { name := publicName, byExport := true } }
   knownKeys selector "members[].selector" ["binding"]
   let binding ← Yaml.find selector "binding"
   knownKeys binding "members[].selector.binding" ["name", "kind"]
