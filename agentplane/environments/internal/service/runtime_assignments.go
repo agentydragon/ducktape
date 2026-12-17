@@ -39,13 +39,17 @@ func runtimeAssignment(sandbox *sandboxapi.Sandbox) (*environmentpb.RuntimeAssig
 	if assignment.Generation < 0 {
 		return nil, status.Error(codes.Internal, "stored Runtime assignment generation is negative")
 	}
+	port := assignment.Port
+	if port == 0 {
+		port = sandboxapi.EnvironmentRuntimeServicePort
+	}
 	return &environmentpb.RuntimeAssignment{
 		EnvironmentUid:  string(sandbox.UID),
 		EnvironmentName: sandbox.Name,
 		Generation:      uint64(assignment.Generation),
 		IncarnationUid:  assignment.IncarnationUID,
 		Host:            assignment.Host,
-		Port:            sandboxapi.EnvironmentRuntimeServicePort,
+		Port:            uint32(port),
 		ExpectedPeerUri: assignment.ExpectedPeerURI,
 		Admission:       assignment.Admission,
 		AcceptedBootId:  assignment.AcceptedBootID,

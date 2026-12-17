@@ -29,6 +29,8 @@ var sandboxResource = sandboxapi.GroupVersion.WithResource("sandboxes").GroupRes
 type Store struct {
 	db          *sql.DB
 	databaseURL string
+	// typedAssignments is enabled only after Open applied migration 15. Tests that open historical schemas leave it off.
+	typedAssignments bool
 	// changes follows Channel once Listen ran.
 	changes *wakeups.Hub
 }
@@ -43,7 +45,7 @@ func Open(ctx context.Context, databaseURL string, maxConnections int) (*Store, 
 	if err != nil {
 		return nil, fmt.Errorf("Environments PostgreSQL unavailable: %w", err)
 	}
-	return &Store{db: db, databaseURL: databaseURL}, nil
+	return &Store{db: db, databaseURL: databaseURL, typedAssignments: true}, nil
 }
 
 // Listen starts following Channel and TemplateChannel, which the Subscribe methods and Ready need. It returns once the
@@ -119,16 +121,36 @@ func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi
 	var object []byte
 	var version, identityName, identityUID string
 	var templateUID sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text,
-		COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
-		WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &identityName, &identityUID)
+	var assignment runtimeAssignmentColumns
+	var err error
+	if s.typedAssignments {
+		err = scanRuntimeAssignmentColumns(s.db.QueryRowContext(ctx, `SELECT s.object, s.resource_version::text, s.template_uid::text,
+			COALESCE(s.acting_identity_name, ''), COALESCE(s.acting_identity_uid::text, ''),
+			ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri, ra.admission, ra.accepted_boot_id
+			FROM sandbox_record s LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
+			WHERE s.namespace = $1 AND s.name = $2`, name.Namespace, name.Name),
+			&object, &version, &templateUID, &identityName, &identityUID, &assignment)
+	} else {
+		err = s.db.QueryRowContext(ctx, `SELECT object, resource_version::text, template_uid::text,
+			COALESCE(acting_identity_name, ''), COALESCE(acting_identity_uid::text, '') FROM sandbox_record
+			WHERE namespace = $1 AND name = $2`, name.Namespace, name.Name).Scan(&object, &version, &templateUID, &identityName, &identityUID)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, apierrors.NewNotFound(sandboxResource, name.Name)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return decode(object, version, templateUID.String, identityName, identityUID)
+	sandbox, err := decode(object, version, templateUID.String, identityName, identityUID)
+	if err != nil {
+		return nil, err
+	}
+	if s.typedAssignments {
+		if err := compareRuntimeAssignmentRead(ctx, sandbox, assignment); err != nil {
+			return nil, err
+		}
+	}
+	return sandbox, nil
 }
 
 // List returns the namespace's recorded Sandboxes in name order: after the name after, at most limit of them when
@@ -137,8 +159,15 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if namespace == "" {
 		return nil, "", errors.New("recorded Sandboxes are listed per namespace")
 	}
-	query := `SELECT object, resource_version::text, template_uid::text, COALESCE(acting_identity_name, ''),
-		COALESCE(acting_identity_uid::text, '') FROM sandbox_record WHERE namespace = $1 AND name > $2 ORDER BY name`
+	query := `SELECT s.object, s.resource_version::text, s.template_uid::text, COALESCE(s.acting_identity_name, ''),
+		COALESCE(s.acting_identity_uid::text, '') FROM sandbox_record s WHERE s.namespace = $1 AND s.name > $2 ORDER BY s.name`
+	if s.typedAssignments {
+		query = `SELECT s.object, s.resource_version::text, s.template_uid::text, COALESCE(s.acting_identity_name, ''),
+			COALESCE(s.acting_identity_uid::text, ''), ra.generation, ra.incarnation_uid, ra.host, ra.port,
+			ra.expected_peer_uri, ra.admission, ra.accepted_boot_id FROM sandbox_record s
+			LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
+			WHERE s.namespace = $1 AND s.name > $2 ORDER BY s.name`
+	}
 	args := []any{namespace, after}
 	if limit > 0 {
 		// One more than asked tells whether more follow.
@@ -154,12 +183,22 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 		var object []byte
 		var version, identityName, identityUID string
 		var templateUID sql.NullString
-		if err := rows.Scan(&object, &version, &templateUID, &identityName, &identityUID); err != nil {
+		var assignment runtimeAssignmentColumns
+		if s.typedAssignments {
+			if err := scanRuntimeAssignmentColumns(rows, &object, &version, &templateUID, &identityName, &identityUID, &assignment); err != nil {
+				return nil, "", err
+			}
+		} else if err := rows.Scan(&object, &version, &templateUID, &identityName, &identityUID); err != nil {
 			return nil, "", err
 		}
 		sandbox, err := decode(object, version, templateUID.String, identityName, identityUID)
 		if err != nil {
 			return nil, "", err
+		}
+		if s.typedAssignments {
+			if err := compareRuntimeAssignmentRead(ctx, sandbox, assignment); err != nil {
+				return nil, "", err
+			}
 		}
 		items = append(items, *sandbox)
 	}

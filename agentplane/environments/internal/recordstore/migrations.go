@@ -24,7 +24,10 @@ var scripts embed.FS
 // Table and LockID are part of the deployed database; see migrate.Schema.
 var schema = migrate.Schema{
 	Files: scripts, Dir: "migrations", Table: "environments_goose_version", LockID: 0x454E_5653,
-	GoMigrations: []*goose.Migration{goose.NewGoMigration(8, &goose.GoFunc{RunTx: baseline}, nil)},
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(8, &goose.GoFunc{RunTx: baseline}, nil),
+		goose.NewGoMigration(15, &goose.GoFunc{RunTx: migrateRuntimeAssignments}, nil),
+	},
 }
 
 // Up applies the Environments database's pending migrations. It is the up function migrate.Run takes.
