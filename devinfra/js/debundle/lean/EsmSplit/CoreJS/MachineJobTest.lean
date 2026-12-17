@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.JobPrefix
+import EsmSplit.CoreJS.JobSimulation
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -95,7 +95,8 @@ def main : IO Unit := do
   let queued := { before with jobs := #[second, throwing] }
   match ran : runJobPrefix 256 [second, head, wrong] queued with
   | .throw (.num 11) failed =>
-    have _drain := drainJobs_of_runJobPrefix_throw ran 1
+    have matched := (JobSimulation.matches_throw_iff [waiting, .obj derived] ran).mpr rfl
+    have _drains := JobSimulation.transfer_throw matched ran
     let .obj settled := waiting | throw (IO.userError "expected the waiting promise")
     let [.reaction .fulfill (some a) none (.num 5), .reaction .fulfill (some b) none (.num 5)] :=
         failed.jobs.toList | throw (IO.userError "lost the handler or resolver enqueue")
@@ -117,9 +118,12 @@ def main : IO Unit := do
   let .throw (.error .type _) stopped := drainJobs 256 4 { before with jobs := #[bad, second] }
     | throw (IO.userError "the invalid reject call did not escape")
   unless stopped.jobs == mid.jobs do throw (IO.userError "ran past a resolver throw")
-  let .throw (.error .type _) failed := stepExpectedJob 256 bad { before with jobs := #[bad, second] }
-    | throw (IO.userError "the checked step masked a resolver throw")
-  unless failed.jobs == stopped.jobs do throw (IO.userError "changed the queue at the resolver throw")
+  match ran : runJobPrefix 256 [bad] { before with jobs := #[bad, second] } with
+  | .throw (.error .type _) failed =>
+    have _excluded := (not_congr (JobSimulation.matches_throw_iff [waiting, .obj derived] ran)).mpr
+      (by simp [Val.engineError])
+    unless failed.jobs == stopped.jobs do throw (IO.userError "changed the queue at the resolver throw")
+  | _ => throw (IO.userError "the checked step masked a resolver throw")
   let detached := Job.reaction .fulfill none (some handler) (.num 5)
   let .unknown _ thrown := stepJob 256 { before with jobs := #[detached, second] }
     | throw (IO.userError "a handler throw without a capability counted as success")

@@ -102,25 +102,58 @@ theorem advance (h : Matches roots fuel (.ready (job :: rest) s) (.ready (job ::
     exact ⟨result.returned, b, by rw [same, settled], initial, returned, post, tail⟩
   all_goals cases layer
 
+/-- Erase the intermediate acknowledgements. The resulting prefix outcomes
+still satisfy the terminal observation rule, including the extra root for
+a thrown value. A checker refusal cannot supply a terminal observation. -/
+theorem terminal {jobs : List Job}
+    (h : Matches roots fuel (.ready jobs s) (.ready jobs t)) :
+    Layer (contract roots) (fun (_ _ : Cursor W) => True)
+      (.finish (runJobPrefix fuel jobs s)) (.finish (runJobPrefix fuel jobs t)) := by
+  induction jobs generalizing s t with
+  | nil => exact h 0
+  | cons job rest ih =>
+    simp only [runJobPrefix]
+    cases left : stepExpectedJob fuel job s
+    case ok r a =>
+      obtain ⟨_, _, right, _, _, _, tail⟩ := advance h left
+      rw [right]
+      exact ih tail
+    all_goals
+      obtain ⟨_, _, invoke⟩ := boundary h (by rw [next]) (by rw [next])
+      have layer := invoke 0
+      rw [At, next, left, next] at layer
+      cases right : stepExpectedJob fuel job t <;> rw [right] at layer
+      case ok => cases layer
+      all_goals exact layer
+
 /-- Transfer any successful prefix to the other machine. In particular,
 the two post-states agree on pending work, captures and reported errors. -/
 theorem transfer {jobs : List Job}
     (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
     (left : runJobPrefix fuel jobs s = .ok () a) :
     ∃ b, runJobPrefix fuel jobs t = .ok () b ∧ Visible roots a b := by
-  induction jobs generalizing s t with
-  | nil =>
-    cases left
-    have layer := h 0
-    rw [At, next, next] at layer
-    cases layer with
-    | ok seen => exact ⟨t, rfl, seen⟩
-  | cons job rest ih =>
-    rw [runJobPrefix] at left
-    obtain ⟨r, mid, checked, more⟩ := Res.bindM_ok left
-    obtain ⟨_, _, right, _, _, _, tail⟩ := advance h checked
-    obtain ⟨b, ran, visible⟩ := ih tail more
-    exact ⟨b, by simp only [runJobPrefix, right, Res.bindM]; exact ran, visible⟩
+  have layer := terminal h
+  rw [left] at layer
+  generalize runJobPrefix fuel jobs t = result at layer ⊢
+  cases layer with
+  | ok seen => exact ⟨_, rfl, seen⟩
+
+/-- If an exception escapes a matched prefix, both production drains
+throw the same user value and preserve its reachable heap, the public
+roots and pending work. The two final states can differ elsewhere. -/
+theorem transfer_throw {jobs : List Job} {v : Val}
+    (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
+    (left : runJobPrefix fuel jobs s = .throw v a) :
+    v.engineError = false ∧ ∃ b, Visible (v :: roots) a b ∧
+      ∀ extra, drainJobs fuel (extra + jobs.length) s = .throw v a ∧
+        drainJobs fuel (extra + jobs.length) t = .throw v b := by
+  have layer := terminal h
+  rw [left] at layer
+  generalize right : runJobPrefix fuel jobs t = result at layer
+  cases layer with
+  | raised user seen =>
+    exact ⟨user, _, seen, fun extra =>
+      ⟨drainJobs_of_runJobPrefix_throw left extra, drainJobs_of_runJobPrefix_throw right extra⟩⟩
 
 theorem exhausted {jobs : List Job}
     (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
@@ -164,6 +197,28 @@ theorem of_success {jobs : List Job} (roots : List Val)
     rw [runJobPrefix] at ok
     obtain ⟨_, _, checked, more⟩ := Res.bindM_ok ok
     exact cons checked checked (.refl _ _) (.refl _ _) (.refl _ _) (ih more)
+
+/-- A throwing prefix matches itself precisely for user exceptions.
+The dispatch that threw has no return or settlement acknowledgement. -/
+theorem matches_throw_iff {jobs : List Job} {v : Val} (roots : List Val)
+    (threw : runJobPrefix fuel jobs s = .throw v a) :
+    Matches roots fuel (.ready jobs s) (.ready jobs s) ↔ v.engineError = false := by
+  refine ⟨fun h => (transfer_throw h threw).1, fun user => ?_⟩
+  induction jobs generalizing s with
+  | nil => cases threw
+  | cons job rest ih =>
+    simp only [runJobPrefix] at threw
+    cases checked : stepExpectedJob fuel job s <;> rw [checked] at threw
+    case ok => exact cons checked checked (.refl _ _) (.refl _ _) (.refl _ _) (ih threw)
+    case throw =>
+      cases threw
+      apply Equivalent.of_layer
+      rw [next]
+      refine .ask (.refl _ _) ⟨(), trivial⟩ fun _ _ => ⟨_, _, rfl, rfl, ?_⟩
+      apply Equivalent.of_layer
+      rw [next, checked]
+      exact .raised user (.refl _ _)
+    all_goals cases threw
 
 theorem swapped {other : Job} {later : List Job} (different : job ≠ other)
     (left : s.jobs.toList = job :: other :: later) (right : t.jobs.toList = other :: job :: later) :
