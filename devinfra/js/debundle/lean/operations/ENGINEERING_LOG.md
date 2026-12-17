@@ -303,6 +303,24 @@ at dispatch two and preserves both enqueues with extra budget. In
 runs the waiting handler and the next reaches a blocked append. The
 successful first step alone cannot certify a completed checkpoint.
 
+## 2026-12-17: reflecting a live export after startup
+
+[SharedPresentation.Client.reflection](Operations/SharedPresentation.lean)
+uses [Evidence.reflect](Operations/PresentedCall.lean) to read a live
+cell, get the name and call the intrinsic on that same function. Its
+ordinary calls use the machine. [StartupPresentation](Operations/StartupPresentation.lean)
+retains the recursive startup comparison. At positive fuel both dispatchers
+agree on the intrinsic, including a refusal. Zero fuel and ordinary callees
+go to the supplied dispatcher with their original budget.
+
+[SourcePresentation](Operations/SourcePresentation.lean) also compares
+the entire staged probe state. A successful final presentation therefore
+agrees with the independently checked live read at that site. The
+[control](Operations/SourcePresentationTest.lean) changes only a sibling.
+The live read still returns the verified text and replay refuses the
+different state. Replacing the intrinsic or the receiver's code instead
+stops both reads before the state comparison.
+
 ## 2026-12-17: the first machine tick
 
 [OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves

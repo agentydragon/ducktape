@@ -133,14 +133,6 @@ def inspect (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) :
   return ⟨s, ending, reached, idle, cell, ⟨cells, resolved, lookup_mem found⟩, addr, ⟨mutable, live⟩,
     ⟨obj, present, plain, by rw [field, same]⟩, site, method, shown⟩
 
-/-- Like reading `fn.name` and applying the intrinsic to the same value.
-An own toString override does not participate in this explicit call. -/
-@[expose] def Checked.reflect (c : Checked p tree unit) (n : Nat) (cell : Addr) : M W (Val × Val) := do
-  let fn ← readCell cell
-  let name ← getProp (Machine.call n) fn (.str "name")
-  let text ← StartupPresentation.dispatch (some c.source) (n + 1) (.obj functionToString) fn []
-  return (name, text)
-
 /-- The physically decoded program has the same ending and live export.
 The two reads on that cell recover the physical declaration's identifier
 and exact UTF-16 slice, with the latter independently predicted from input. -/
@@ -156,7 +148,7 @@ theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W 
       ∀ program ∈ [p.initial.installed, candidate],
         c.start W fuel program = finish r.state r.ending ∧
         (∃ cells, exports W program = some cells ∧ (name, r.cell) ∈ cells) ∧
-        ∀ n, c.reflect n r.cell r.state = .ok (.str label, .str text) r.state := by
+        ∀ n, c.source.reflect n r.cell r.state = .ok (.str label, .str text) r.state := by
   obtain ⟨candidate, decoded, same, runs⟩ := c.preserves
   obtain ⟨a, b, source, target, perm⟩ := same W
   obtain ⟨cells, resolved, member⟩ := r.exported
@@ -173,11 +165,7 @@ theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W 
   refine ⟨both.1, both.2, fun n => ?_⟩
   obtain ⟨mutable, binding⟩ := r.live
   obtain ⟨o, present, plain, field⟩ := r.descriptor
-  have read : readCell r.cell r.state = .ok (.obj r.addr) r.state := by
-    simp only [readCell, M.bind_apply, getState, binding]; rfl
-  simp only [Checked.reflect, M.bind_apply, read, DisplayWriter.readNameWith present plain field (Machine.call n),
-    StartupPresentation.dispatch_at c.source r.shown r.method r.site n [], r.shown]
-  rfl
+  exact c.source.reflect_at binding present plain field ⟨r.shown, r.method, r.site⟩ n
 
 end EsmSplit.Approaches.Operations.SharedPresentation
 

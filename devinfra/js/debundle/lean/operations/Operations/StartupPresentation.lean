@@ -1,7 +1,7 @@
 module
 
+public import Operations.PresentedCall
 public import Operations.SourceEvidenceReplay
-public import Operations.SourcePresentation
 
 public section
 
@@ -9,96 +9,19 @@ namespace EsmSplit.Approaches.Operations.StartupPresentation
 
 open CoreJS ModuleFiles CallableReceiver
 
-/-- One lexical site, chosen before execution. The stage can veto but
-cannot supply the spelling. There is no table of previous call results. -/
-structure Evidence (p : Plan) (tree : Readback) (key : SourcePresentation.Key) where
-  realized : GraphRealization.Realized p.input p.initial p.final p.ops tree
-  text : String
-  derived : SourcePresentation.expected? p .final key = some text
-  bounded : CallablePromotion.Bounded [(key, text)]
-  input : CallableSource.Location
-  output : CallableSource.Location
-  located : CallableSource.locations? p.input p.initial p.final tree key.1 = some (input, output)
-  raw : CallableSource.raw? output key.1 key.2 = some text
-
-def prepare (p : Plan) (tree : Readback) (key : SourcePresentation.Key) :
-    Except String (Evidence p tree key) := do
-  let ⟨checked⟩ ← GraphRealization.check p.input p.initial p.final tree
-  match derived : SourcePresentation.expected? p .final key with
-  | none => throw "missing input presentation"
-  | some text =>
-    let ⟨bounded⟩ ← CallablePromotion.bounds [(key, text)]
-    match located : CallableSource.locations? p.input p.initial p.final tree key.1 with
-    | none => throw "missing physical source"
-    | some (src, dst) =>
-      if exactText : CallableSource.raw? dst key.1 key.2 = some text then
-        return ⟨checked.strict p.initialized p.moved, text, derived, bounded, src, dst, located, exactText⟩
-      else throw "physical presentation mismatch"
-
 variable {W : World} {p : Plan} {tree : Readback} {key : SourcePresentation.Key}
 
-/-- Intercept only the actual intrinsic at a returned call. All other
-callees, including own toString overrides, keep the stock recursive route. -/
-def dispatch (v : Option (Evidence p tree key)) (n : Nat) : Call W :=
-  fun callee this args s =>
-    let ordinary := RecursiveSource.call (W := W) (p := p) (tree := tree) none n
-    match v with
-    | some evidence =>
-      if n > 0 ∧ callee = .obj functionToString then
-        match this with
-        | .obj addr =>
-          if s.display = p.final.startupDisplay ∧ SourcePresentation.authentic s = true ∧
-              keyAt? s addr = some key then .ok (.str evidence.text) s
-          else .unknown (.model "unverified startup receiver") s
-        | _ => .unknown (.model "non-object startup receiver") s
-      else ordinary callee this args s
-    | none => ordinary callee this args s
-
-/-- At the intrinsic, the current closure selects the site. No argument
-or external string can redirect a live read to a different declaration. -/
-theorem dispatch_at (v : Evidence p tree key) {s : State W} {addr : Addr}
-    (shown : s.display = p.final.startupDisplay) (method : SourcePresentation.authentic s = true)
-    (site : keyAt? s addr = some key) (n : Nat) (args : List Val) :
-    dispatch (some v) (n + 1) (.obj functionToString) (.obj addr) args s = .ok (.str v.text) s := by
-  simp [dispatch, shown, method, site]
-
-theorem dispatch_wrongOrigin (v : Evidence p tree key) {s : State W} {addr : Addr}
-    (wrong : keyAt? s addr ≠ some key) (n : Nat) (args : List Val) :
-    dispatch (some v) (n + 1) (.obj functionToString) (.obj addr) args s =
-      .unknown (.model "unverified startup receiver") s := by
-  simp [dispatch, wrong]
-
-theorem dispatch_exact (v : Evidence p tree key) {n this args} {s : State W} {value t}
-    (ok : dispatch (some v) (n + 1) (.obj functionToString) this args s = .ok value t) :
-    t = s ∧ s.display = p.final.startupDisplay ∧
-    (∃ method, s.objAt functionToString = some method ∧ method.proxy = none ∧
-      method.code = some (.host IntrinsicName.functionPrototypeToString)) ∧
-    (∃ addr o f env fields, this = .obj addr ∧ s.objAt addr = some o ∧ o.proxy = none ∧
-      o.code = some (.closure f env fields) ∧ f.kind = .normal ∧ f.sourceSite = some key) ∧
-    value = .str v.text ∧ SourcePresentation.expected? p .final key = some v.text ∧
-    ∃ src dst, CallableSource.locations? p.input p.initial p.final tree key.1 =
-      some (src, dst) ∧ CallableSource.raw? dst key.1 key.2 = some v.text := by
-  simp only [dispatch, Nat.succ_pos, and_self, ↓reduceIte] at ok
-  cases this <;> try contradiction
-  case obj addr =>
-    simp only at ok
-    split at ok
-    · rename_i valid
-      obtain ⟨shown, auth, site⟩ := valid
-      obtain ⟨o, f, env, fields, live⟩ := keyAt_closure site
-      simp only [Res.ok.injEq] at ok
-      refine ⟨ok.2.symm, shown, ?_, ⟨addr, o, f, env, fields, rfl, live⟩, ok.1.symm, v.derived, _, _, v.located, v.raw⟩
-      unfold SourcePresentation.authentic at auth
-      split at auth
-      · rename_i method found
-        split at auth
-        · rename_i id plain code
-          exact ⟨method, found, plain, by rw [code, eq_of_beq auth]⟩
-        · contradiction
-      · contradiction
-    · contradiction
-
 open LiveClosureSource
+
+/-- Recursive evaluation is confined to the startup comparison. At an
+intrinsic call the machine and recursive adapters have identical outcomes. -/
+def dispatch (v : Option (Evidence p tree key)) : Nat → Call W :=
+  dispatchWith (RecursiveSource.call (p := p) (tree := tree) none) v
+
+theorem dispatch_machine (v : Evidence p tree key) (n : Nat) :
+    dispatch (W := W) (some v) (n + 1) (.obj functionToString) =
+      dispatchWith Machine.call (some v) (n + 1) (.obj functionToString) :=
+  dispatch_intrinsic v _ n
 
 /-- Intercept the returned call one helper below a const initializer.
 Use the same closure entry and fuel accounting as recursive source replay. -/
@@ -110,10 +33,13 @@ def invoke (v : Option (Evidence p tree key)) : Nat → Call W
 of the same plan and site induce exactly the same call semantics. -/
 theorem invoke_unique {other : Readback} (v : Evidence p tree key) (u : Evidence p other key) :
     invoke (W := W) (some v) = invoke (some u) := by
-  have text := Option.some.inj (v.derived.symm.trans u.derived)
   have same : dispatch (W := W) (some v) = dispatch (some u) := by
-    funext n callee this args s
-    simp only [dispatch, text, RecursiveSource.call_stock]
+    unfold dispatch
+    rw [show RecursiveSource.call (W := W) (p := p) (tree := tree) none = callFn from
+          funext RecursiveSource.call_stock,
+        show RecursiveSource.call (W := W) (p := p) (tree := other) none = callFn from
+          funext RecursiveSource.call_stock]
+    exact dispatch_unique v u callFn
   funext n
   cases n <;> simp only [invoke, same]
 
@@ -123,7 +49,7 @@ theorem run_stock (W : World) (d : Display) (n : Nat) (program : Program) :
   have disabled (m : Nat) :
       dispatch (W := W) (p := p) (tree := tree) (key := key) none m = callFn m := by
     funext callee this args s
-    simp only [dispatch, RecursiveSource.call_stock]
+    simp only [dispatch, dispatchWith, RecursiveSource.call_stock]
   have same : invoke (W := W) (p := p) (tree := tree) (key := key) none = callFn := by
     funext m
     cases m with

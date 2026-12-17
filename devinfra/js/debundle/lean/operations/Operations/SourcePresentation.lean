@@ -103,12 +103,34 @@ def authentic {W : World} (s : State W) : Bool :=
     | _, _ => false
   | none => false
 
+/-- The address alone does not identify the intrinsic once arguments
+have run. Check the current object and exclude proxies. -/
+theorem authentic_iff {W : World} {s : State W} :
+    authentic s = true ↔ ∃ method, s.objAt functionToString = some method ∧ method.proxy = none ∧
+      method.code = some (.host IntrinsicName.functionPrototypeToString) := by
+  constructor
+  · intro auth
+    unfold authentic at auth
+    split at auth
+    · rename_i method found
+      split at auth
+      · rename_i id plain code
+        exact ⟨method, found, plain, by rw [code, eq_of_beq auth]⟩
+      · contradiction
+    · contradiction
+  · rintro ⟨method, found, plain, code⟩
+    simp [authentic, found, plain, code]
+
+/-- Both presentations check the same live heap. The post-startup
+view also pins the receiver address and compares the full probe state. -/
+abbrev Ready {W : World} (s : State W) (display : Display) (addr : Addr) (key : Key) : Prop :=
+  s.display = display ∧ authentic s = true ∧ keyAt? s addr = some key
+
 /-- A single opt-in invocation on the authenticated post-startup heap.
 Ordinary calls (including overrides) and zero fuel use the startup machine. -/
 def dispatch (view : View r mode name) (n : Nat) : Call World.probe := fun callee this args s =>
   if n > 0 ∧ callee = .obj functionToString then
-    if this = .obj view.addr ∧ s.display = plan.final.startupDisplay ∧
-        authentic s = true ∧ keyAt? s view.addr = some view.key then
+    if this = .obj view.addr ∧ Ready s plan.final.startupDisplay view.addr view.key then
       match StateMatch.probe s r.staged.state with
       | some _ => .ok (.str view.text) s
       | none => .unknown (.model "different presentation state") s
@@ -132,15 +154,7 @@ theorem dispatch_exact (v : View r mode name) {n this args s value t}
     | none => simp [eq] at ok
     | some same =>
       simp only [eq, Res.ok.injEq] at ok
-      refine ⟨ok.2.symm, same.down, shown, receiver, site, ?_, ok.1.symm, v.derived, v.physical⟩
-      unfold authentic at auth
-      split at auth
-      · rename_i method found
-        split at auth
-        · rename_i id plain code
-          exact ⟨method, found, plain, by rw [code, eq_of_beq auth]⟩
-        · contradiction
-      · contradiction
+      exact ⟨ok.2.symm, same.down, shown, receiver, site, authentic_iff.mp auth, ok.1.symm, v.derived, v.physical⟩
   · contradiction
 
 end EsmSplit.Approaches.Operations.SourcePresentation

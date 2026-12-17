@@ -41,10 +41,14 @@ private def exercise {p tree} (c : SharedPresentation.Checked p tree 1) (raises 
       throw (IO.userError "missing error message")
     unless value.toString? == some "fetchValue" do throw (IO.userError "stale error spelling")
   | _, _ => throw (IO.userError "unexpected reflective branch")
-  let .ok (.str label, .str text) _ := c.reflect 20 r.cell r.state |
+  let .ok (.str label, .str text) _ := c.source.reflect 20 r.cell r.state |
     throw (IO.userError "live export reflection stopped")
   unless label.toString? == some "fetchValue" && text.toString? == some expected do
     throw (IO.userError s!"unexpected spelling: {repr label.toString?}, {repr text.toString?}")
+  let .ok () stale := modifyObj functionToString (fun o => { o with code := none }) r.state
+    | throw (IO.userError "failed to change intrinsic after startup")
+  let .unknown (.model "unverified startup receiver") _ := c.source.reflect 20 r.cell stale
+    | throw (IO.userError "replayed source after the intrinsic changed")
   let .error "wrong callable origin" := inspect c w 200 "other" |
     throw (IO.userError "accepted another function with the same return value")
   let .error "startup did not complete or throw" := inspect c w 0 "reader" |
