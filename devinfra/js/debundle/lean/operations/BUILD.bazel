@@ -3727,6 +3727,7 @@ lean_library(
     deps = [
         ":operations_machine_initializer",
         "//devinfra/js/debundle/lean:corejs_cells_agree",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
@@ -3758,6 +3759,7 @@ lean_proof_test(
     name = "operations_machine_projection_axioms_test",
     modules = ["Operations.MachineProjection"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Contract.after_write",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.declaration",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.intrinsic",

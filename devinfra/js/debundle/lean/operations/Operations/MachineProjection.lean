@@ -6,6 +6,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
+import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -101,6 +102,16 @@ def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : C
   let constructorRead (binding identity : String) :=
     (HostPromise.observedBinding? ps binding identity).map fun read => PLift.up (read.down w hw)
   ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
+
+/-- Specializing the filtered contract to the original admitted world
+cannot restore a constructor whose binding the source overwrites. -/
+theorem Contract.after_write {ps : List HostPromise} (hw : HostPromise.Worlds ps w)
+    {written : List HostRef} {binding : String} (hit : HostRef.binding binding ∈ written)
+    (identity : String) :
+    (Contract.admitted ((HostPromise.withoutReads written ps).2 w hw)).constructorRead
+      binding identity = none := by
+  simp only [Contract.admitted, HostPromise.observedBinding_after_write ps binding identity hit,
+    Option.map_none]
 
 /-- Revalidate at each current prefix. Adjacent cell-only effects preserve
 the heap, but must also leave every read binding unchanged. -/
