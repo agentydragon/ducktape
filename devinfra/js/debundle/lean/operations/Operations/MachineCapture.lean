@@ -94,6 +94,39 @@ def useConditional (kind : DeclKind) (e marker : Expr) : Bool :=
 
 def compared? := comparedWith? useConditional
 
+/-- The common lexical prefix can exhaust the fuel. On success, the
+comparison must check the destination in its actual post-state. -/
+inductive Prefixed (ps : List HostPromise) (s : State World.probe) :
+    List LinkedUnit → List LinkedUnit → Prop where
+  | intro {pre other us vs : List LinkedUnit}
+      (ordered : MachineExchange.Ordered pre other)
+      (budget : MachinePrefix.LexicalBudget s pre)
+      (tail : Comparison ps budget.next us vs) :
+      Prefixed ps s (pre ++ us) (other ++ vs)
+
+theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
+    ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s) := by
+  cases rows with
+  | intro ordered budget tail =>
+    intro w hw d n
+    rw [MachineExchange.append, MachineExchange.append, ← ordered.runs w n, M.bind_apply,
+      M.bind_apply, budget.run]
+    split
+    · rfl
+    · exact tail.machine w hw d n
+
+def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
+    Option (PLift (Prefixed ps s us vs)) := do
+  let cut := us.length - 2
+  guard (cut > 0)
+  guard ((us.drop cut).any fun u => u.stmt matches .decl _ _ (.binary .div ..))
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered (us.take cut) (vs.take cut)).toOption
+  let budget ← MachinePrefix.lexicalBudget? s (us.take cut)
+  let ⟨tail⟩ ← comparedWith? (fun _ e _ => e matches .binary .div ..) ps budget.next
+    (us.drop cut) (vs.drop cut)
+  return ⟨by simpa only [List.take_append_drop] using Prefixed.intro ordered budget tail⟩
+
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,

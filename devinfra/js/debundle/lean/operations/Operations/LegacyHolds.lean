@@ -38,6 +38,15 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | regexp rows => exact rows.runs
   | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
+  | prefixedCapture rows =>
+    cases rows with
+    | intro ordered budget tail =>
+      intro w hw d n
+      rw [runUnits_append, runUnits_append, ← runUnits_same n ordered.same, M.bind_apply,
+        M.bind_apply, LexicalExchange.lexicalRun budget.lexical]
+      split
+      · rfl
+      · exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
   | append comparison => exact fun w _ => comparison.runs w
   | lexical left right empty =>
     intro w _ d n
