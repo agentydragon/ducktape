@@ -40,13 +40,14 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
   | prefixedCapture rows =>
     cases rows with
-    | intro ordered budget tail =>
+    | @intro pre _ _ _ ordered budget tail =>
       intro w hw d n
       rw [runUnits_append, runUnits_append, ← runUnits_same n ordered.same, M.bind_apply,
         M.bind_apply, LexicalExchange.lexicalRun budget.lexical]
-      split
-      · rfl
-      · exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
+      by_cases short : n < 2 ∧ pre.isEmpty = false
+      · rw [ite_eq_left short]; rfl
+      · rw [ite_eq_right short]
+        exact PropertyRead.Rows.runs ⟨tail⟩ w hw d n
   | append comparison => exact fun w _ => comparison.runs w
   | lexical left right empty =>
     intro w _ d n
