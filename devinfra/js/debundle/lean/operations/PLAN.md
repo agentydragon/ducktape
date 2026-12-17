@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-placement)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-sharing-placement-evidence)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -207,10 +207,12 @@ The machine [always suspends at await](https://github.com/agentydragon/ducktape/
 [Ordered execution](Operations/OrderedExecution.lean) can start at zero
 when `sameStart` succeeds, or at two without it. Preserve that distinction.
 
-[Ordered placement](https://github.com/agentydragon/ducktape/pull/25444)
-shares the check on active units and captured cells. Keep the full schedule
+[Ordered placement](Operations/OrderedPlacement.lean) now checks the
+active units and captured cells without importing the evaluator. One
+walk produces evidence or the first mismatch. Keep the full schedule
 emptiness check: both filtered schedules may be empty. Equal values in
-different cells still fail the binding check.
+different cells still fail the binding check. Check for machine evidence
+separately when scopes change.
 
 For changed order, [placement](Operations/Schedule.lean) now saves
 [all-bounds machine evidence](Operations/MachineSchedule.lean) when
@@ -222,14 +224,17 @@ still needs the live native iterator contract.
 
 [Staged startup](Operations/MachineStartup.lean) and the production
 startup check now share [transfer](Operations/StartupTransfer.lean).
-The saved schedule can contain a script instead of a machine theorem.
-[An alias exchange after suspension](Operations/OrderedMachineTest.lean)
-needs the reached state to justify that script.
+A saved script carries the linked rows, initial comparison, last
+displacement and deferred suffix check. [After a suspension](Operations/OrderedMachineTest.lean)
+startup still needs the reached state to justify that script.
 
-- Share lexical resolution and the prefix walk. Keep track of which
-  writes the prefix actually made. A cell can be live on entry without a
-  preceding declaration. Preserve the temporal dead zone and crossed
-  write refusals in [the exchange tests](Operations/MoveTest.lean).
+[Lexical exchanges](Operations/LexicalExchange.lean) use the machine
+prefix walk to track prior writes. A cell can be live on entry without
+a preceding declaration. Keep the [self-read control](Operations/EffectBridgeTest.lean)
+and check both sides of the exchange for interfering writes.
+
+- Share the remaining prefix composition for suspended exchanges. Keep
+  the constant-call budget and distinguish which side failed.
 - Cover the remaining exact exchanges on the machine. Exercise the
   host crossing and abrupt completion paths. Check which proof the
   placement result retained, since a successful startup can use either.
@@ -247,11 +252,14 @@ observational equivalence. Do not promote it to an exact placement.
 
 **Remaining callback clients.** `NestedCallback`, `ReentryPaths`,
 `CallbackSimulation` and [display writers](Operations/DisplayWriter.lean)
-now use machine calls. Follow [HostDispatchClient](../EsmSplit/CoreJS/HostDispatchClient.lean)
-through retained replies and interleaved callbacks. Replace the old
-call budget and conversation suffix together: a callback may suspend or
-throw before control returns to the caller. Preserve the source display
-and receiver in [startup](Operations/StartupPresentation.lean) and
+now use machine calls. [Interleaved calls](Operations/InterleavedPrograms.lean)
+also carry the result through resumption. Follow the remaining `callFn`
+premises in [ExchangeCut](Operations/ExchangeCut.lean) and
+[retained replies](Operations/GraphExchangeRetainedReply.lean). Replace
+the old call budget and conversation suffix together: a callback may
+suspend or throw before control returns to the caller. Preserve the
+source display and receiver in [startup](Operations/StartupPresentation.lean)
+and
 [live source reads](Operations/LiveClosureSource.lean).
 
 **Factor by language operation.** Track known limits and duplicated
