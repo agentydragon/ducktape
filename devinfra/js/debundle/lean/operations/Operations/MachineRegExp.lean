@@ -72,7 +72,8 @@ private def allocation? (ps : List HostPromise) (s : State World.probe) (id : Na
         have run (n : Nat) : CoreJS.inRegion id (Machine.execStmt (n+cost+1) env (.decl .var x e))
             (linkState w d s) = if n = 0 then .fuel
               else .ok .normal (linkState w d {t.assign dest.val (.obj a) with region := 0}) := by
-          have one := boundary (t := linkState w d t) (old := old) (e := e)
+          have one := boundary (s := {linkState w d s with region := id+1})
+            (t := linkState w d t) (old := old) (e := e)
             dest.property (by exact live) (.obj a) cost n (fun k => step hw linked k n)
           simp only [CoreJS.inRegion, modifyState, M.bind_apply, one]
           cases n <;> rfl
@@ -92,7 +93,7 @@ constructor. A literal never looks up the global binding. -/
 private def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
   | (id, .decl .var x (.regexp data), env) =>
-    allocation? ps s id env x (.regexp data) data 2 (fun _ made => literal made env)
+    allocation? ps s id env x (.regexp data) data 2 (fun _ {_ _ _} made => literal made env)
   | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
@@ -100,7 +101,7 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
       | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
         allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
-          (fun hw made => constructed (read _ (hw _ mem)) h made env)
+          (fun hw {_ _ _} made => constructed (read _ (hw _ mem)) h made env)
       | _ => none
   | _ => none
 
@@ -116,7 +117,8 @@ private def singleton? (ps : List HostPromise) (s : State World.probe) (u : Link
   if let some first := row? ps s u then
     return ⟨first.threshold, first.next, by
       intro fuel w hw d
-      rw [MachinePrefix.runCons u [] (first.run fuel w hw d)]⟩
+      rw [MachinePrefix.runCons u [] (first.run fuel w hw d)]
+      rfl⟩
   let ordinary ← MachinePrefix.prefixBudget? s [u] false
   return ⟨ordinary.threshold, ordinary.next, fun fuel w _ => ordinary.run fuel w⟩
 
@@ -133,7 +135,6 @@ private def budget? (ps : List HostPromise) (s : State World.probe) :
       rw [← List.singleton_append, MachineExchange.append, M.bind_apply, first.run fuel w hw d]
       by_cases h : fuel < first.threshold
       · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
-        rfl
       rw [ite_eq_right h]
       simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]
       exact rest.run fuel w hw d⟩
