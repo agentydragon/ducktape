@@ -24,16 +24,11 @@ def finishFor (worlds : World → Prop) (work : MachineFamily.Prepared p q)
         runUnits n work.rows.after.units (linkState w d work.pair.before.ready))) := do
   let us := work.rows.before.units
   let vs := work.rows.after.units
-  let ⟨boundary⟩ ← saved.get
-  let evidence ← (MachineFamily.checkedSuffix work (some ⟨boundary⟩)).toOption
-  let checked := evidence.down.left
-  let .isTrue start := (inferInstance : Decidable
-    (OrderedMachine.sameStart work.rows.before.full work.rows.after.full = true)) | none
-  return ⟨⟨⟨boundary.exported, fun w hw d => checked.beforeAllAt boundary.empty
-    (by rwa [work.rows.before.all_eq, work.rows.after.all_eq]) w d
-    (by rw [work.rows.before.active_eq, work.rows.after.active_eq]; exact machine w hw d)⟩, by
+  let boundary ← saved.get
+  let ⟨proof⟩ ← (MachineFamily.checkedLift work (some boundary)).toOption
+  return ⟨⟨proof.lift worlds machine, by
       intro w hw d n
-      have tail := checked.tail.same
+      have tail := proof.schedule.tail.same
       rw [work.rows.before.active_eq, work.rows.after.active_eq] at tail
       change runUnits n us _ = runUnits n vs _
       rw [← List.take_append_drop work.count us, ← List.take_append_drop work.count vs,
