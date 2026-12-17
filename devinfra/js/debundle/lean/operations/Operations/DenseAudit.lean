@@ -4,6 +4,7 @@ public import Operations.DenseDecision
 public import Operations.JointPlacement
 public import EsmSplit.CoreJS.LinkedRun
 public import EsmSplit.CoreJS.OrderedRun
+public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
 
@@ -44,9 +45,10 @@ private theorem Arguments.run (args : Arguments s env es vs n frames need) (w : 
       have record : (linkState w d s).objAt a = some o := found
       change (readVar env x >>= fun v => iteratorValues (m+1) (callFn (m+1)) v >>= fun xs =>
         evalArgs (m+1) env es >>= fun ys => pure (xs ++ ys)) (linkState w d s) = _
-      simp only [M.bind_apply, read, snapshot.iterate record iteration, ih]
+      simp only [M.bind_apply, read, snapshot.iterate record iteration]
       by_cases h : snapshot.texts.length < m+1
       · rw [ite_eq_left h]
+        simp only [ih]
         by_cases enough : n ≤ m+1
         · rw [ite_eq_left enough, ite_eq_left (by omega)]
           rfl
