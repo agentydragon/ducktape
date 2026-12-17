@@ -2,21 +2,33 @@ module
 
 public import Operations.MachineSchedule
 public import Operations.MachineSegments
+public import EsmSplit.CoreJS.VisibleFrameCheck
 
 public section
 
 namespace EsmSplit.Approaches.Operations.PrivateThrow
 open CoreJS CoreJS.LinkedBehavior
 
-/-- These linked rows differ in the value of a lexical binding at a primitive
-throw. Nothing has escaped to the host when the two-row schedule starts. -/
+/-- The frame is indexed by the two exit states and the value they throw.
+In particular its queued roots are those of these states. -/
+def ExitFrame (v : Val) (s t : State w) : Prop :=
+  ∃ A, VisibleFrame A s t ∧ SafeVal A v
+
+def exitFrame? [DecidableEq w.σ] (allowed : HeapNode → Bool) (v : Val) (s t : State w) :
+    Option (PLift (ExitFrame v s t)) := do
+  let ⟨frame⟩ ← (VisibleFrame.check allowed [] [v] s t).toOption
+  return ⟨_, frame.toVisibleFrame, frame.values v (by simp)⟩
+
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit → Prop where
-  | swap {i j : Nat} {msg : JSString} {name : Name} {v : Bool} {reader writer : Env}
+  | swap {i j : Nat} {arg rhs : Expr} {name : Name} {v x : Val} {reader writer : Env}
       {c : Addr} {vs : List LinkedUnit}
+      (thrown : arg.literalValue? = some v) (written : rhs.literalValue? = some x)
       (bound : writer.vars.lookup name = some c) (fresh : s.cellAt c = some ⟨none,false⟩)
-      (privateRoots : s.world.handed = #[])
-      (target : MachineExchange.Ordered [(j,.decl .const name (.bool v),writer),(i,.throw (.str msg),reader)] vs) :
-      Rows s [(i,.throw (.str msg),reader),(j,.decl .const name (.bool v),writer)] vs
+      (frame : ExitFrame v {s with region := i+1} {s.assign c x with region := i+1})
+      (target : MachineExchange.Ordered [(j,.decl .const name rhs,writer),(i,.throw arg,reader)] vs) :
+      Rows s [(i,.throw arg,reader),(j,.decl .const name rhs,writer)] vs
 
 structure Checked (pair : CheckedProbePair p q) : Prop where
   initial : pair.before.ready = pair.after.ready
@@ -24,14 +36,18 @@ structure Checked (pair : CheckedProbePair p q) : Prop where
   rows : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked)
 
 private def rows? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
-  | [(i,.throw (.str msg),reader),(j,.decl .const name (.bool v),writer)], vs => do
+  | [(i,.throw arg,reader),(j,.decl .const name rhs,writer)], vs => do
+    let ⟨v,thrown⟩ ← arg.literalValue?.attach
+    let ⟨x,written⟩ ← rhs.literalValue?.attach
     let ⟨c,bound⟩ ← (writer.vars.lookup name).attach
     if fresh : s.cellAt c = some ⟨none,false⟩ then
-      if roots : s.world.handed = #[] then
-        let ⟨target⟩ ← (MachineExchange.checkOrdered
-          [(j,.decl .const name (.bool v),writer),(i,.throw (.str msg),reader)] vs).toOption
-        return ⟨.swap bound fresh roots target⟩
-      else none
+      let left := {s with region := i+1}
+      let right := {s.assign c x with region := i+1}
+      let ⟨frame⟩ ← exitFrame? (fun n => n.addr.region == globalObject.region) v left right <|>
+        exitFrame? (fun n => n != .cell c) v left right
+      let ⟨target⟩ ← (MachineExchange.checkOrdered
+        [(j,.decl .const name rhs,writer),(i,.throw arg,reader)] vs).toOption
+      return ⟨.swap thrown written bound fresh frame target⟩
     else none
   | _, _ => none
 

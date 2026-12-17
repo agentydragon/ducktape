@@ -10756,6 +10756,7 @@ lean_library(
     deps = [
         ":operations_machine_schedule",
         ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_visible_frame_check",
     ],
 )
 
@@ -10767,6 +10768,7 @@ lean_library(
         ":operations_private_throw",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_captured_run",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
