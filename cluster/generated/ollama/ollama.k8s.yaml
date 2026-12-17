@@ -625,25 +625,6 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: claude-sandbox
       type: Opaque
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: ollama
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -1399,7 +1380,7 @@ spec:
             - mtp
             - --answer-room
             - "0"
-          image: git.allegedly.works/ducktape-ci/basalt:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt:unset
           name: basalt
           ports:
             - containerPort: 8080
@@ -1443,7 +1424,7 @@ spec:
             - mountPath: /dev/shm
               name: shm
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       runtimeClassName: nvidia

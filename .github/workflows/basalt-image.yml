@@ -21,18 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/oci-build-push
-        id: build
         with:
-          image: git.allegedly.works/ducktape-ci/basalt
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: cluster/cdk8s/ollama/basalt-image
-
-      - uses: ./.github/actions/push-to-gitlab
-        with:
-          source: git.allegedly.works/ducktape-ci/basalt@${{ steps.build.outputs.digest }}
-          name: basalt
-          tags: ${{ steps.build.outputs.tags }}
-          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}

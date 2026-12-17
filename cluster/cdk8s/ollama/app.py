@@ -21,7 +21,6 @@ from cluster.cdk8s import namespaces, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -418,7 +417,6 @@ def chart(app: App, *, backend: Backend = WYRM2_BACKEND) -> Chart:
     _rbac(chart)
     _setup_job(chart, scripts)
     _direct_token(chart)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     tabby.add_tabbyapi(chart, enabled=backend == Backend.TABBYAPI)
     basalt.add_basalt(chart, enabled=backend == Backend.BASALT)
     return chart

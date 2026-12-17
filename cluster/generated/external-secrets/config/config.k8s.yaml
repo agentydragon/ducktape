@@ -134,7 +134,6 @@ spec:
         - buildbuddy-executor
         - cpap-sync
         - flux-system
-        - ollama
         - platform-sessions
         - public-coder-agent
         - quest-diagnostics
