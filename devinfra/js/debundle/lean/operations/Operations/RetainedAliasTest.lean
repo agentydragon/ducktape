@@ -1,9 +1,9 @@
 module
 
 import Operations.StartupTransfer
-import Operations.ExchangeCut
+import Operations.MachineExchange
 import Operations.GraphRealization
-import Operations.RegistrationCut
+import Operations.RetainedDelivery
 import Operations.RetainedAlias
 import NativeJs.Input
 
@@ -66,16 +66,37 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
     unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "snapshot changed")
   | _ => throw (IO.userError "lost write or retained delivery")
 
-private inductive Layout (state : GraphState) where
-  | ordered (proof : OrderedLinks state.installed state.layout.installed)
-  | exchanged (proof : ExchangeCut.Checked state.installed state.layout.installed)
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
-private def checkCut (state : GraphState) (layout : Layout state)
+-- The exchanged layout must swap exactly the first two initializers.
+-- In both layouts check the rest through the registration, including begin().
+private def registration {p q : Program} (pair : CheckedProbePair p q) (exchange : Bool) :
+    IO { count : Nat // MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
+      ((OrderedMachine.active pair.after).take count) } := do
+  let before := OrderedMachine.active pair.before
+  let after := OrderedMachine.active pair.after
+  let some count := before.findIdx? (fun u =>
+      u.stmt matches .decl .const _ (.call (.var _) [.var _]))
+    | throw (IO.userError "no retained registration")
+  let some site := before[count]? | throw (IO.userError "missing call site")
+  let swaps := if exchange then [0] else []
+  unless ExchangeScript.scriptFor before after == some swaps do
+    throw (IO.userError "unexpected initializer order")
+  let width := if exchange then 2 else 0
+  if count < width || (before.take width).any (·.id == site.id) then
+    throw (IO.userError "registration inside exchanged prefix")
+  let _ ← IO.ofExcept (MachineExchange.checkOrdered (before.drop width) (after.drop width))
+  let some ⟨same⟩ := MachineExchange.checkStatic? (before.take count) (after.take count) (some swaps)
+    | throw (IO.userError "unproved registration prefix")
+  return ⟨count, same⟩
+
+private def checkCut (state : GraphState) (exchange : Bool)
     {actual : Except String Program} (checked : state.Readback false actual) (propagate : Bool) : IO Unit := do
   let display := state.startupDisplay
-  let reached ← reachRegistration state.installed (w := host propagate) (display := display)
-  unless reached.atCall.world.state == ["begin"] do throw (IO.userError "lost prefix")
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+  let ⟨count, same⟩ ← registration pair exchange
+  let .error "incomplete machine prefix" := MachineDirectCall.sharedAfter pair World.probe display 85 count same
+    | throw (IO.userError "matching stops supplied a registration")
   match found : state.before.modules.find? (·.name == state.entry) with
   | none => throw (IO.userError "missing entry")
   | some original =>
@@ -85,32 +106,41 @@ private def checkCut (state : GraphState) (layout : Layout state)
       let some live := cells.lookup "current" | throw (IO.userError "missing alias")
       let .isTrue binding := (inferInstance : Decidable (("current", live) ∈ cells))
         | throw (IO.userError "incorrect alias")
-      let some count := (OrderedMachine.active pair.before).findIdx? (fun u =>
-          u.stmt matches .decl .const _ (.call (.var _) [.var _]))
-        | throw (IO.userError "no retained registration")
-      let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (host propagate) display 85 count)
-      let ⟨_, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
+      let ⟨cut, left, right⟩ ← IO.ofExcept
+        (MachineDirectCall.sharedAfter pair (host propagate) display 85 count same)
+      let ⟨a, o, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
       unless cut.atCall.world.state == ["begin"] && transfer.slot == 0 do
         throw (IO.userError "wrong machine registration prefix or slot")
-      let _machine := RetainedAlias.ofMachineReplies checked.certified pair
+      have both := RetainedAlias.ofMachineReplies checked.certified pair
         (List.mem_of_find?_eq_some found) resolved binding transfer
-      let .error "missing result cell or incomplete prefix" :=
-          MachineDirectCall.locate (pair.before.forWorld World.probe display) 85 count
-        | throw (IO.userError "expected the machine to stop before registration")
-      match layout with
-      | .ordered ordered =>
-        let _all := RetainedAlias.transfer checked.certified ordered pair
-          (List.mem_of_find?_eq_some found) resolved binding reached.hit reached.callee
-          reached.argument reached.route reached.allocated
-        pure ()
-      | .exchanged proof =>
-        if outside : reached.site.id ∉ proof.left.map LinkedUnit.id then
-          let replies := proof.replies checked.certified outside reached.hit reached.callee
-            reached.argument reached.route reached.allocated
-          let _all := RetainedAlias.ofReplies checked.certified pair
-            (List.mem_of_find?_eq_some found) resolved binding replies
+      let initial := Told.host "register" (.prim .undef) [.handle transfer.slot] false
+      let key : CallbackDelivery.BindingSpec := ⟨a, transfer.slot, "live", live, "current", "current"⟩
+      let delivery ← IO.ofExcept
+        (CallbackDelivery.deliverFor machineRequest key o 88 initial transfer.handed transfer.held)
+      unless (delivery.event matches .threw (.prim (.str "delivery"))) && delivery.value == .bool true do
+        throw (IO.userError "the reentrant throw lost its live write")
+      match answer : talk delivery.event delivery.after with
+      | .ok (.done (.prim (.bool true))) next =>
+        if propagate then throw (IO.userError "unexpected handled reply")
+        have reply : MachineReply transfer.slot 89 initial transfer.handed (.ok (.bool true)) next :=
+          delivery.prepend (.done answer rfl)
+        let .isTrue distinct := (inferInstance : Decidable (live ≠ cut.result))
+          | throw (IO.userError "the live export aliases the registration result")
+        have _preserved := (both.1 _ _ reply).1 distinct
+        match ran : MachineSites.checkpoint 100 (Machine.runUnits 100 cut.rest (cut.after (.bool true) next)) with
+        | .ok () final =>
+          have done := (both.1 _ _ reply).2 (.ok ()) final ran
+          have _later := done.1.sameDelivery done.2
           pure ()
-        else throw (IO.userError "registration inside exchanged prefix")
+        | _ => throw (IO.userError "the handled reply did not finish confirmation")
+      | .ok (.throw (.prim (.str "delivery"))) next =>
+        unless propagate do throw (IO.userError "unexpected propagated reply")
+        have reply : MachineReply transfer.slot 89 initial transfer.handed (.error (.str "delivery")) next :=
+          delivery.prepend (.threw answer rfl)
+        have done := both.2 _ _ reply
+        have _later := done.1.sameDelivery done.2
+        pure ()
+      | _ => throw (IO.userError "unexpected reply to the reentrant throw")
       checkDelivery state.installed display propagate
       checkDelivery state.layout.installed display propagate
 
@@ -136,15 +166,16 @@ private def checkStopped (p : Program) (display : Display) : IO Unit := do
   let .unknown reason _ := Machine.runProgram World.probe display 100 p
     | throw (IO.userError "expected an unanswered earlier effect")
   unless (toString reason).contains "begin" do throw (IO.userError s!"wrong stop: {reason}")
-  let refused ← try
-    let _ ← reachRegistration p (w := World.probe) (display := display)
-    pure false
-  catch err =>
-    pure (err.toString.contains "a unit before register(callback) did not complete")
-  unless refused do throw (IO.userError "expected a pre-registration stop")
+  let link ← IO.ofExcept (checkLink p)
+  let some count := (OrderedMachine.active link).findIdx? (fun u =>
+      u.stmt matches .decl .const _ (.call (.var _) [.var _]))
+    | throw (IO.userError "missing registration after begin")
+  let .error "missing result cell or incomplete prefix" :=
+      MachineDirectCall.locate (link.forWorld World.probe display) 85 count
+    | throw (IO.userError "expected a pre-registration stop")
 
 private def emit (input : GraphInput) (state : GraphState)
-    (layout : Layout state) : IO Unit := do
+    (exchange : Bool) : IO Unit := do
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
     | throw (IO.userError "lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
@@ -179,8 +210,8 @@ private def emit (input : GraphInput) (state : GraphState)
         simp [HostPromise.Worlds]
       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
       have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-      checkCut state layout files false
-      checkCut state layout files true
+      checkCut state exchange files false
+      checkCut state exchange files true
       checkStopped state.installed state.startupDisplay
       checkStopped state.layout.installed state.startupDisplay
       pure (.ok ())
@@ -207,14 +238,12 @@ private def exercise (exchange : Bool) : IO Unit := do
         state.startupDisplay.any (fun (_, name) => name == "deliver") do
       throw (IO.userError s!"expected only setter detachment refused: {refused}")
     if exchange then
-      let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-      let proof ← IO.ofExcept (ExchangeCut.check pair 2)
-      emit input state (.exchanged proof)
+      if state.layout.proof matches .ordered _ then throw (IO.userError "lost exchanged schedule")
     else if ordered : (state.layout.proof matches .ordered _) = true then
-      have baseline := GraphState.applyKeepGoing_baseline run
-      have links := GraphState.applyKeepGoing_orderedLinks run ordered
-      emit input state (.ordered (Eq.mp (congrArg (fun p => OrderedLinks p state.layout.installed) baseline.symm) links))
+      have _links := GraphState.applyKeepGoing_orderedLinks run ordered
+      pure ()
     else throw (IO.userError "lost ordered schedule")
+    emit input state exchange
 
 
 public def main : IO Unit := do

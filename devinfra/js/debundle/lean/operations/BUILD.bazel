@@ -5555,7 +5555,7 @@ lean_library(
     srcs = ["Operations/RetainedAlias.lean"],
     module_system = True,
     deps = [
-        ":operations_graph_retained_reply_readback",
+        ":operations_graph_trace",
         ":operations_machine_retained_reply",
     ],
 )
@@ -5565,8 +5565,7 @@ lean_proof_test(
     modules = ["Operations.RetainedAlias"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.RetainedAlias.ofMachineReplies",
-        "EsmSplit.Approaches.Operations.RetainedAlias.ofReplies",
-        "EsmSplit.Approaches.Operations.RetainedAlias.transfer",
+        "EsmSplit.Approaches.Operations.RetainedAlias.Continues.sameDelivery",
     ],
     deps = [":operations_retained_alias"],
 )
@@ -5712,6 +5711,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph_exchange_retained_reply_test",
         "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
+        "//devinfra/js/debundle/lean/operations:retained_alias_readback_test",
     ],
 )
 
@@ -6255,10 +6255,10 @@ executable_test(
     src = "Operations/RetainedAliasTest.lean",
     module_system = True,
     deps = [
-        ":operations_exchange_cut",
         ":operations_graph_realization",
-        ":operations_registration_cut",
+        ":operations_machine_exchange",
         ":operations_retained_alias",
+        ":operations_retained_delivery",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
