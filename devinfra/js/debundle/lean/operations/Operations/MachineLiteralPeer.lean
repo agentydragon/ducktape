@@ -16,7 +16,7 @@ def Complete (u : LinkedUnit) (cost : Nat) : Prop :=
 
 /-- These are exactly the primitive literal expressions recognized by
 `literalValue?`, including strings and booleans, but no allocating literals. -/
-theorem literal (env : Env) (id : Nat) (hit : e.literalValue? = some v) :
+theorem literal {e : Expr} {v : Val} (env : Env) (id : Nat) (hit : e.literalValue? = some v) :
     Complete (id, .expr e, env) 4 := by
   intro w s n
   cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at hit <;>
