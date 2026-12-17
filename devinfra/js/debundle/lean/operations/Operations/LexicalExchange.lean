@@ -95,10 +95,9 @@ theorem commute (x : Step a) (y : Step b)
     (safe : x.dest ≠ y.dest ∧ y.dest ∉ x.reads ∧ x.dest ∉ y.reads)
     (n : Nat) (s : State w) (left : Live s x.reads) (right : Live s y.reads) :
     runUnits n [a,b] s = runUnits n [b,a] s := by
-  rw [runUnits_cons_apply, runUnits_cons_apply n b]
   match n with
-  | 0 => rw [x.short 0 s (by decide), y.short 0 s (by decide)]
-  | 1 => rw [x.short 1 s (by decide), y.short 1 s (by decide)]
+  | 0 => rw [runUnits_cons_apply, runUnits_cons_apply 0 b, x.short 0 s (by decide), y.short 0 s (by decide)]
+  | 1 => rw [runUnits_cons_apply, runUnits_cons_apply 1 b, x.short 1 s (by decide), y.short 1 s (by decide)]
   | n+2 =>
     obtain ⟨v, hx⟩ := x.finish n s left
     obtain ⟨u, hy⟩ := y.finish n s right
