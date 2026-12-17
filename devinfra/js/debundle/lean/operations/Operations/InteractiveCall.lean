@@ -42,11 +42,6 @@ structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
 abbrev Cut.call (a : Cut p w d n) := a.reached.request
 abbrev Cut.state (a : Cut p w d n) := a.call.state
 
-def locate (p : Program) (w : World) (d : Display) (n count : Nat) :
-    Except String (Cut p w d n) := do
-  let linked := (← checkLink p).forWorld w d
-  return ⟨← MachineCallBoundary.findCall linked n count⟩
-
 def Cut.request (a : Cut p w d n) : Request := ⟨a.call.callee, .undef, a.call.args⟩
 
 def answer (r : Answer) : M w Val :=
@@ -70,14 +65,21 @@ def Ended : Res w Unit → Prop
 
 def SameEnd (a b : Res w Unit) := Ended a ∧ a = b
 
+def checkEnded : (a : Res w Unit) → Except String (PLift (Ended a))
+  | .ok () _ => .ok ⟨True.intro⟩
+  | .throw v _ => do
+    let .isTrue user := (inferInstance : Decidable (v.engineError = false))
+      | throw "opaque diagnostic"
+    return ⟨user⟩
+  | _ => .error "incomplete or different endings"
+
 def checkEnd [DecidableEq w.σ] (a b : Res w Unit) : Except String (PLift (SameEnd a b)) :=
   match a, b with
   | .ok () s, .ok () t => do
     let some ⟨same⟩ := StateMatch.state s t | throw "normal state changed"
     return ⟨True.intro, by rw [same]⟩
   | .throw v s, .throw u t => do
-    let .isTrue user := (inferInstance : Decidable (v.engineError = false))
-      | throw "opaque diagnostic"
+    let ⟨user⟩ ← checkEnded (.throw v s)
     let .isTrue value := (inferInstance : Decidable (v = u)) | throw "exception changed"
     let some ⟨same⟩ := StateMatch.state s t | throw "throw state changed"
     return ⟨user, by rw [value, same]⟩
@@ -95,8 +97,11 @@ def branches [DecidableEq w.σ] (a : Cut p w d n) (b : Cut q w d n) : (rs : List
     let left := a.finish r
     let right := b.finish r
     let ⟨now⟩ ← checkEnd left right
-    let ⟨done⟩ ← checkEnd (MachineSites.checkpoint (n+2) left) (MachineSites.checkpoint (n+2) right)
-    have checked : Matching n left right := ⟨now, done⟩
+    -- The queues and all their inputs are equal. Run the drain once;
+    -- even identical fuel stops and engine diagnostics must be rejected.
+    let ⟨done⟩ ← checkEnded (MachineSites.checkpoint (n+2) left)
+    have checked : Matching n left right :=
+      ⟨now, done, congrArg (MachineSites.checkpoint (n+2)) now.2⟩
     let ⟨later⟩ ← branches a b rs
     return ⟨fun _ h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ checked) (later _)⟩
 
@@ -111,10 +116,10 @@ structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec 
 
 /-- Check the protocol's entire domain. There is no separate list of
 selected paths or recorded choices. -/
-def check (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n i j : Nat)
+def checkLinked (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display) (n i j : Nat)
     (spec : Protocol) : Except String (Certificate p q w d n spec) := do
-  let a ← locate p w d n i
-  let b ← locate q w d n j
+  let a : Cut p w d n := ⟨← MachineCallBoundary.findCall (pair.before.forWorld w d) n i⟩
+  let b : Cut q w d n := ⟨← MachineCallBoundary.findCall (pair.after.forWorld w d) n j⟩
   let .isTrue request := (inferInstance : Decidable (a.request = b.request))
     | throw "request changed"
   let .isTrue host := (inferInstance : Decidable (a.call.callee = .host spec.operation))
@@ -125,6 +130,10 @@ def check (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n i j : 
   | r :: _ =>
     let ⟨complete⟩ ← branches a b spec.answers
     return ⟨a, b, request, host, state, ⟨r, by rw [live]; simp⟩, complete⟩
+
+def check (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n i j : Nat)
+    (spec : Protocol) : Except String (Certificate p q w d n spec) := do
+  checkLinked (← checkProbePair p q) w d n i j spec
 
 theorem Certificate.equivalent (cert : Certificate p q w d n spec) :
     Equivalent spec.contract cert.source.step cert.target.step none none := by
@@ -166,6 +175,34 @@ theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Answer}
     M.bind_apply, Cut.state, Cut.call] at first other good ⊢
   rw [first, other]
   exact good
+
+/-- A concrete handler must preserve the captured state, even on a throw. -/
+def checkReply [DecidableEq w.σ] (actual expected : Res w Val) :
+    Except String (PLift (actual = expected)) :=
+  match actual, expected with
+  | .ok v s, .ok u t => do
+    let .isTrue value := (inferInstance : Decidable (v = u)) | throw "reply value changed"
+    let some ⟨same⟩ := StateMatch.state s t | throw "reply changed state"
+    return ⟨by rw [value, same]⟩
+  | .throw v s, .throw u t => do
+    let .isTrue value := (inferInstance : Decidable (v = u)) | throw "reply exception changed"
+    let some ⟨same⟩ := StateMatch.state s t | throw "reply changed state"
+    return ⟨by rw [value, same]⟩
+  | _, _ => .error "handler did not give the expected reply"
+
+def Certificate.checkRealization [DecidableEq w.σ] (cert : Certificate p q w d n spec)
+    (r : Answer) (allowed : r ∈ spec.answers) :
+    Except String (PLift (SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q))) := do
+  let dispatch := fun k => Machine.call (k+3) cert.source.call.callee .undef cert.source.call.args cert.source.state
+  let expected := answer r cert.source.state
+  let ⟨first⟩ ← checkReply (dispatch cert.source.call.spare) expected
+  let ⟨other⟩ ← checkReply (dispatch cert.target.call.spare) expected
+  return ⟨cert.realize allowed (by
+    intro k hk
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl
+    · exact first
+    · exact other)⟩
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n spec)

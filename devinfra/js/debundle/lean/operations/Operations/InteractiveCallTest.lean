@@ -18,7 +18,9 @@ private abbrev host : World where
     | _, _ => none
   talk := fun
     | .host "choose" (.prim .undef) [.prim (.num n)] false, s =>
-      if n == 2 then (.done (.prim (.bool true)), s) else (.unknown "wrong argument", s)
+      if n == 2 then (.done (.prim (.bool true)), s)
+      else if n == 0 then (.throw (.prim (.str "offline")), s)
+      else (.unknown "wrong argument", s)
     | _, s => (.unknown "unexpected interaction", s)
 
 private def yes : Answer := .ok (.bool true)
@@ -55,11 +57,10 @@ private def comparePrograms : IO Unit := do
   machineCall right
   unless right.request.spare < left.request.spare do
     throw (IO.userError "computed argument did not consume machine fuel")
-  for spare in [left.request.spare, right.request.spare] do
-    let .ok (.bool true) t := Machine.call (spare+3) left.request.callee .undef left.request.args left.request.state
-      | throw (IO.userError "allowed source reply unavailable at one dispatch budget")
-    unless (StateMatch.state left.request.state t).isSome do
-      throw (IO.userError "source reply changed the captured state")
+  let ⟨_realized⟩ ← IO.ofExcept (accepted.checkRealization yes (by simp [both]))
+  -- Both replies are allowed by the protocol, but the concrete host only approves.
+  unless accepted.checkRealization (.ok (.bool false)) (by simp [both]) matches .error "reply value changed" do
+    throw (IO.userError "realized a denial from an approving host")
   let _forward := accepted.equivalent
   let _reverse := accepted.equivalent.symm
   let .ok () _ := Machine.runProgram host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")
@@ -88,11 +89,21 @@ private def comparePrograms : IO Unit := do
   if (check a.installed a.installed host [] 0 1 1 both).isOk then
     throw (IO.userError "budget exhaustion counted as equivalence")
 
+private def thrownReply : IO Unit := do
+  let (_, a) ← graph "0" "value = 2;"
+  let (_, b) ← graph "1 - 1" "value = 2;"
+  let cert ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
+  let ⟨_realized⟩ ← IO.ofExcept (cert.checkRealization (.error (.str "offline")) (by simp [both]))
+  let .throw (.str "offline") s := Machine.runProgram host [] 100 a.installed
+    | throw (IO.userError "ordinary startup missed the host throw")
+  unless checkReply (.throw (.str "offline") {s with region := s.region + 1})
+      (.throw (.str "offline") s) matches .error "reply changed state" do
+    throw (IO.userError "accepted the right throw with the wrong state")
+
 private def readback : IO Unit := do
   let (input, initial) ← graph "1 + 1" "value = 2;"
   let move := Operation.move ⟨"entry.mjs", "choice.mjs", [0], .exact []⟩
   let state ← IO.ofExcept ((applyAll (·.apply · []) initial [move]).mapError toString)
-  let cert ← IO.ofExcept (check state.installed state.layout.installed host state.startupDisplay 98 1 1 both)
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
     | throw (IO.userError "lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
@@ -100,7 +111,9 @@ private def readback : IO Unit := do
   have allowed : HostPromise.Worlds state.promises host := by
     rw [empty]
     simp [HostPromise.Worlds]
-  let (_, ⟨startup⟩) ← IO.ofExcept (state.checkSavedStartup allowed strength)
+  let (pair, ⟨startup⟩) ← IO.ofExcept (state.checkSavedStartup allowed strength)
+  let cert ← IO.ofExcept (checkLinked pair host state.startupDisplay 98 1 1 both)
+  let ⟨_realized⟩ ← IO.ofExcept (cert.checkRealization yes (by simp [both]))
   let checked := state.checked
   let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
@@ -131,4 +144,5 @@ private def readback : IO Unit := do
 
 public def main : IO Unit := do
   comparePrograms
+  thrownReply
   readback
