@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -10,13 +10,15 @@ variable {W : World}
 
 /-- Neither native descriptor call has to hand a symbol key to the world. -/
 theorem define_symbol_dispatch (n : Nat) (self target desc : Val) (key : WellKnownSymbol) :
-    callFn (W := W) (n + 1) (.host Object.definePropertyHandle) self [target, .symbol (.wellKnown key), desc] =
-      prim (callFn n) .defineProperty [target, .symbol (.wellKnown key), desc] := by
+    Machine.call (W := W) (n + 1) (.host Object.definePropertyHandle) self
+        [target, .symbol (.wellKnown key), desc] =
+      prim (Machine.call n) .defineProperty [target, .symbol (.wellKnown key), desc] := by
   rfl
 
 theorem read_symbol_dispatch (n : Nat) (self target : Val) (key : WellKnownSymbol) :
-    callFn (W := W) (n + 1) (.host IntrinsicName.objectGetOwnPropertyDescriptor) self [target, .symbol (.wellKnown key)] =
-      prim (callFn n) .getOwnPropertyDescriptor [target, .symbol (.wellKnown key)] := by
+    Machine.call (W := W) (n + 1) (.host IntrinsicName.objectGetOwnPropertyDescriptor) self
+        [target, .symbol (.wellKnown key)] =
+      prim (Machine.call n) .getOwnPropertyDescriptor [target, .symbol (.wellKnown key)] := by
   rfl
 
 /-- Use the state *after* the property read: a getter can run code.

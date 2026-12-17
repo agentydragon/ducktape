@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -24,7 +24,7 @@ private def own (s : State realm) (a : Addr) (name : String) : Option Property :
   (s.objAt a).bind fun o => o.props.lookup (.str name)
 
 private def direct (name : String) (args : List Val) : M realm Val :=
-  callFn 20 (.host name) .undef args
+  Machine.call 20 (.host name) .undef args
 
 private def checkSingle : IO Unit := do
   let .ok (target, desc) s := setup initial | throw <| IO.userError "setup"
