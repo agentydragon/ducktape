@@ -3,6 +3,7 @@ module
 import EsmSplit.CoreJS.OrderPreservingSplit
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.OrderPreservingSplit
@@ -35,7 +36,7 @@ private def checkValue (p : Program) : IO Unit := do
   unless address = ⟨3, 0⟩ do
     throw (IO.userError "result resolves to the wrong live cell")
   let .ok () state :=
-    runProgram World.probe [] 16 p | throw (IO.userError "expected normal initialization")
+    Machine.runProgram World.probe [] 16 p | throw (IO.userError "expected normal initialization")
   let .ok (.num value) _ :=
     readCell address state | throw (IO.userError "expected the function's numeric result")
   unless value == 42 do
@@ -202,20 +203,15 @@ def test : IO Unit := do
   let throwing := source (.var "missing")
   let throwingBuilt ← IO.ofExcept (build (.var "missing") throwing spec)
   let .throw (.error .reference message) state :=
-    runProgram World.probe [] 16
+    Machine.runProgram World.probe [] 16
       throwing | throw (IO.userError "expected the original unbound read to throw")
   let .throw (.error .reference message') state' :=
-    runProgram World.probe [] 16
+    Machine.runProgram World.probe [] 16
       throwingBuilt.val | throw (IO.userError "expected the split unbound read to throw")
-  letI : DecidableEq World.probe.σ := by
-      change DecidableEq Unit; infer_instance
-    unless message == message' && (StateMatch.state state state').isSome do
-      throw (IO.userError "the split changed the abrupt result or state")
-  match runProgram World.probe [] 0 original, runProgram World.probe [] 0 built.val with
-  | .fuel, .fuel =>
-    pure ()
-  | _, _ =>
-    throw (IO.userError "the split changed fuel exhaustion")
+  unless message == message' && (StateMatch.probe state state').isSome do
+    throw (IO.userError "the split changed the abrupt result or state")
+  for program in [original, built.val] do
+    let .fuel := Machine.runProgram World.probe [] 0 program | throw (IO.userError "expected fuel exhaustion")
 
 end SparseConstruct
 
