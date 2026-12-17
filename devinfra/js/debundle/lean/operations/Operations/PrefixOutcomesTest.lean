@@ -343,7 +343,7 @@ private def tree (drift : Bool) : IO Unit := do
     for p in [state.installed, state.layout.installed] do
       for path in paths do
         let w := ok.world path
-        match runProgram w d 100 p with
+        match Machine.runProgram w d 100 p with
         | .throw (.str "offline") s =>
           unless path == [failure] && s.world.state == ["open"] &&
               s.cellAt live == some ⟨some (.str "idle"), true⟩ do
@@ -435,7 +435,7 @@ def exercise (drift : Bool) : IO Unit := do
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
     let some live := cells.lookup "live" | throw (IO.userError "missing live export")
     for p in [state.installed, state.layout.installed] do
-      unless runProgram (ok.world pending) d 100 p matches .unknown _ _ do
+      unless Machine.runProgram (ok.world pending) d 100 p matches .unknown _ _ do
         throw (IO.userError "expected a still-open confirmation")
       for path in cases do
         let expected := if path == [failure] then ("idle", ["open"])
@@ -443,7 +443,7 @@ def exercise (drift : Bool) : IO Unit := do
           else if path == approved then ("accepted", ["open", "verify", "accepted"])
           else ("permit", ["open", "verify", "expired"])
         let w := ok.world path
-        let final ← match runProgram w d 100 p with
+        let final ← match Machine.runProgram w d 100 p with
           | .ok () s =>
             unless path == approved do throw (IO.userError "unexpected return")
             pure s
