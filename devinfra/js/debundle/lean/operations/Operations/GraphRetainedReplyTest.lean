@@ -4,12 +4,11 @@ import Operations.StartupTransfer
 import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
-import Operations.MachineSites
+import Operations.MachineReplyPrefix
 import Operations.NormalExport
 import Operations.RegistrationCut
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.Run
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -168,57 +167,6 @@ private def finiteReplyObservationJson : Lean.Json :=
     ("throwArgumentMutation", .bool true),
     ("throwLastResultInitialized", .bool false),
     ("throwReachedLastRequest", .bool false)]
-
-private structure SuccessfulTraceResult (p : Program) (w : World) (units : List LinkedUnit)
-    (state : State w) where
-  rest : List LinkedUnit
-  finalState : State w
-  checkpoints : List (ReplyCheckpoint p [] callFn 96)
-  trace : SuccessfulReplyPrefix p [] callFn 96 units state rest finalState checkpoints
-
-private def traceSuccessfulRequests {p : Program} {w : World} (units : List LinkedUnit)
-    (state : State w) (cursor : AfterPrefix p [] callFn 96 units state) (remaining : Nat) :
-    IO (SuccessfulTraceResult p w units state) :=
-  match remaining with
-  | 0 => pure ⟨units, state, [], .stop cursor⟩
-  | remaining + 1 =>
-    match units with
-    | [] => throw (IO.userError "the schedule ended before all requested replies")
-    | unit :: rest => do
-      match checked : directInitializer? state unit with
-      | some site =>
-        match response : callFn 98 site.callee .undef [site.argument]
-            { state with region := site.id + 1 } with
-        | .ok value next =>
-          match resumed : site.pending.resume value next with
-          | .ok () after => do
-            let nextCursor : AfterPrefix p [] callFn 96 rest after := by
-              apply cursor.resume checked
-              simp only [OpenCall.invoke, TerminalCall.pending, M.bind_apply, response]
-              exact resumed
-            let tail ← traceSuccessfulRequests rest after nextCursor remaining
-            pure ⟨tail.rest, tail.finalState,
-              ⟨unit, rest, state, site, cursor, checked⟩ :: tail.checkpoints,
-              .reply cursor checked response resumed tail.trace⟩
-          | .throw _ _ => throw (IO.userError "a request continuation threw during its resumption")
-          | .unknown _ _ => throw (IO.userError "a request continuation became unknown")
-          | .fuel => throw (IO.userError "a request continuation exhausted evaluator fuel")
-          | .violated _ => throw (IO.userError "a request continuation violated a premise")
-        | .throw _ _ => throw (IO.userError "a request threw before the successful prefix ended")
-        | .unknown _ _ => throw (IO.userError "a request became unknown before the successful prefix ended")
-        | .fuel => throw (IO.userError "a request exhausted evaluator fuel")
-        | .violated _ => throw (IO.userError "a request violated a premise")
-      | none =>
-        match ran : DirectCallSchedule.run callFn 100 [unit] state with
-        | .ok () next => do
-          let tail ← traceSuccessfulRequests rest next (cursor.runUnit ran) (remaining + 1)
-          pure ⟨tail.rest, tail.finalState, tail.checkpoints, .runUnit cursor checked ran tail.trace⟩
-        | .throw _ _ => throw (IO.userError "an ordinary evaluator unit threw in the prefix")
-        | .unknown _ _ => throw (IO.userError "an ordinary evaluator unit became unknown")
-        | .fuel => throw (IO.userError "an ordinary evaluator unit exhausted evaluator fuel")
-        | .violated _ => throw (IO.userError "an ordinary evaluator unit violated a premise")
-termination_by units.length
-decreasing_by all_goals simp_wf
 
 private structure DecodedBatchReadback (state : GraphState) where
   actual : Except String Program
@@ -472,26 +420,38 @@ private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
 
 /-- Follow the two saved callbacks through the actual intervening reads.
 The third request exists only when the middle host call returned. -/
-private def checkMachinePrefix (program : Program) (throwMiddle : Bool) : IO Unit := do
-  let linked := (← IO.ofExcept (checkLink program)).forWorld (finiteReplyWorld throwMiddle) []
-  let some count := (unitsOf linked.linked).findIdx? (fun u =>
+private def checkMachinePrefix {source output : Program}
+    (pair : CheckedProbePair source output) (throwMiddle : Bool) : IO Unit := do
+  let w := finiteReplyWorld throwMiddle
+  let l := pair.before.forWorld w []
+  let r := pair.after.forWorld w []
+  let some count := (unitsOf l.linked).findIdx? (fun u =>
       u.stmt matches .decl .const _ (.call (.var _) [.var _]))
     | throw (IO.userError "missing first saved call")
-  let first ← IO.ofExcept (MachineSites.first linked 85 count .lexical)
-  let middle ← IO.ofExcept (first.next 1 .lexical)
-  unless first.cut.callee == .host "first" && middle.cut.callee == .host "middle" do
+  let first ← IO.ofExcept (MachineReplyPrefix.first l r 85 count)
+  let middle ← IO.ofExcept (first.next 1)
+  unless first.source.cut.callee == .host "first" && middle.source.cut.callee == .host "middle" &&
+      first.source.cut.atCall.region + 1 < middle.source.cut.atCall.region do
     throw (IO.userError "the machine did not reach the saved callbacks in order")
+  have _first := first.runs rfl
   if throwMiddle then
-    match stopped : middle.cut.production with
+    match stopped : middle.source.cut.production with
     | .throw (.str "middle failed") _ =>
-      have _exit := middle.reached.thrown stopped
-      if (middle.next 1 .lexical).isOk then throw (IO.userError "advanced after the middle throw")
+      have _both := middle.runs stopped
+      let .error "prior call did not return" := middle.next 1
+        | throw (IO.userError "expected the middle throw to prevent the third request")
     | _ => throw (IO.userError "missing middle throw")
   else
-    let last ← IO.ofExcept (middle.next 1 .lexical)
-    let ⟨_⟩ ← IO.ofExcept (last.cut.expect (.host "last") (.bool true))
-    have _resume := last.reached.program
-    pure ()
+    let last ← IO.ofExcept (middle.next 1)
+    have _middle := middle.runs rfl
+    let ⟨_⟩ ← IO.ofExcept (last.source.cut.expect (.host "last") (.bool true))
+    unless middle.source.cut.atCall.region + 1 < last.source.cut.atCall.region do
+      throw (IO.userError "the live argument read was not between requests")
+    match final : last.source.cut.production with
+    | .ok (.bool true) _ =>
+      have _both := last.runs final
+      pure ()
+    | _ => throw (IO.userError "the last host reply was not true")
 
 private def checkFiniteReplyPrefix : IO Unit := do
   let graph ← parseGraph finiteReplySource
@@ -500,84 +460,59 @@ private def checkFiniteReplyPrefix : IO Unit := do
   | .error refusal => throw (IO.userError (toString refusal))
   | .ok moved =>
     if ordered : (moved.layout.proof matches .ordered _) = true then
-      let original ← IO.ofExcept graph.originalLink
+      have _links := GraphState.applyAll_orderedLinks accepted ordered
       let normalWorld := finiteReplyWorld false
-      let linked := original.link.forWorld normalWorld []
-      if root : linked.ready.region = 0 then
-        let units := executableUnits linked
-        let cursor : AfterPrefix graph.installed [] callFn 96 units linked.ready := .start linked root
-        let traceResult ← traceSuccessfulRequests units linked.ready cursor 3
-        unless traceResult.checkpoints.length == 3 do
-          throw (IO.userError "the finite prefix did not record all three requests")
-        match checkpointOrder : traceResult.checkpoints with
-        | [firstCheckpoint, middleCheckpoint, lastCheckpoint] =>
-          unless firstCheckpoint.site.callee == .host "first" &&
-              middleCheckpoint.site.callee == .host "middle" &&
-              lastCheckpoint.site.callee == .host "last" do
-            throw (IO.userError "the trace did not preserve the three request sites in order")
-          unless lastCheckpoint.site.argument == .bool true do
-            throw (IO.userError "the last argument did not read the middle callback's live mutation")
-          unless firstCheckpoint.site.id + 1 < middleCheckpoint.site.id &&
-              middleCheckpoint.site.id + 1 < lastCheckpoint.site.id do
-            throw (IO.userError "ordinary evaluator units were not interspersed between the requests")
-          let transferred := GraphState.applyAll_successfulReplyPrefix accepted ordered traceResult.trace
-          let _firstContract := transferred.1 firstCheckpoint (by rw [checkpointOrder]; simp)
-          let _middleContract := transferred.1 middleCheckpoint (by rw [checkpointOrder]; simp)
-          let _lastContract := transferred.1 lastCheckpoint (by rw [checkpointOrder]; simp)
+      let output := moved.layout.installed
+      let pair ← IO.ofExcept (checkProbePair graph.installed output)
+      checkMachinePrefix pair false
+      checkMachinePrefix pair true
+      let .ok () sourceFinal := Machine.runProgram normalWorld [] 100 graph.installed
+        | throw (IO.userError "the original finite-reply graph did not complete")
+      let .ok () movedFinal := Machine.runProgram normalWorld [] 100 output
+        | throw (IO.userError "the moved finite-reply graph did not complete")
+      let expectedLog := finiteReplyNormalHistory
+      unless (sourceFinal.world.state : List String) == expectedLog &&
+          (movedFinal.world.state : List String) == expectedLog do
+        throw (IO.userError "the normal three-request run lost ordered callback effects")
+      let some cells := exports normalWorld output | throw (IO.userError "missing finite-reply exports")
+      let some firstStateCell := cells.lookup "firstState" | throw (IO.userError "missing first callback state")
+      let some argumentCell := cells.lookup "argument" | throw (IO.userError "missing live argument export")
+      let some lastResultCell := cells.lookup "lastResult" | throw (IO.userError "missing last result export")
+      let some finalArgumentCell := cells.lookup "finalArgument" | throw (IO.userError "missing final argument export")
+      unless movedFinal.cellAt firstStateCell == some ⟨some (.bool true), true⟩ &&
+          movedFinal.cellAt argumentCell == some ⟨some (.bool true), true⟩ &&
+          movedFinal.cellAt lastResultCell == some ⟨some (.bool true), false⟩ &&
+          movedFinal.cellAt finalArgumentCell == some ⟨some (.bool true), false⟩ do
+        throw (IO.userError "the normal run lost the middle mutation or last reply")
 
-          let output := moved.layout.installed
-          for program in [graph.installed, output] do
-            checkMachinePrefix program false
-            checkMachinePrefix program true
-          let .ok () sourceFinal := Machine.runProgram normalWorld [] 100 graph.installed
-            | throw (IO.userError "the original finite-reply graph did not complete")
-          let .ok () movedFinal := Machine.runProgram normalWorld [] 100 output
-            | throw (IO.userError "the moved finite-reply graph did not complete")
-          let expectedLog := finiteReplyNormalHistory
-          unless (sourceFinal.world.state : List String) == expectedLog &&
-              (movedFinal.world.state : List String) == expectedLog do
-            throw (IO.userError "the normal three-request run lost ordered callback effects")
-          let some cells := exports normalWorld output | throw (IO.userError "missing finite-reply exports")
-          let some firstStateCell := cells.lookup "firstState" | throw (IO.userError "missing first callback state")
-          let some argumentCell := cells.lookup "argument" | throw (IO.userError "missing live argument export")
-          let some lastResultCell := cells.lookup "lastResult" | throw (IO.userError "missing last result export")
-          let some finalArgumentCell := cells.lookup "finalArgument" | throw (IO.userError "missing final argument export")
-          unless movedFinal.cellAt firstStateCell == some ⟨some (.bool true), true⟩ &&
-              movedFinal.cellAt argumentCell == some ⟨some (.bool true), true⟩ &&
-              movedFinal.cellAt lastResultCell == some ⟨some (.bool true), false⟩ &&
-              movedFinal.cellAt finalArgumentCell == some ⟨some (.bool true), false⟩ do
-            throw (IO.userError "the normal run lost the middle mutation or last reply")
+      let throwingWorld := finiteReplyWorld true
+      match Machine.runProgram throwingWorld [] 100 graph.installed,
+          Machine.runProgram throwingWorld [] 100 output with
+      | .throw (.str "middle failed") sourceThrow, .throw (.str "middle failed") movedThrow =>
+        let expectedThrowLog := finiteReplyThrowHistory
+        unless (sourceThrow.world.state : List String) == expectedThrowLog &&
+            (movedThrow.world.state : List String) == expectedThrowLog do
+          throw (IO.userError "the middle throw changed host history or reached the third request")
+        let some throwCells := exports throwingWorld output
+          | throw (IO.userError "missing finite-reply exports in middle-throw run")
+        let some mutatedArgument := throwCells.lookup "argument"
+          | throw (IO.userError "missing live argument export in middle-throw run")
+        let some unrunLast := throwCells.lookup "lastResult"
+          | throw (IO.userError "missing third request result in middle-throw run")
+        unless movedThrow.cellAt mutatedArgument == some ⟨some (.bool true), true⟩ &&
+            movedThrow.cellAt unrunLast == some ⟨none, false⟩ do
+          throw (IO.userError "the middle throw lost the callback mutation or initialized the third result")
+      | _, _ => throw (IO.userError "the middle callback did not throw before the third request")
 
-          let throwingWorld := finiteReplyWorld true
-          match Machine.runProgram throwingWorld [] 100 graph.installed,
-              Machine.runProgram throwingWorld [] 100 output with
-          | .throw (.str "middle failed") sourceThrow, .throw (.str "middle failed") movedThrow =>
-            let expectedThrowLog := finiteReplyThrowHistory
-            unless (sourceThrow.world.state : List String) == expectedThrowLog &&
-                (movedThrow.world.state : List String) == expectedThrowLog do
-              throw (IO.userError "the middle throw changed host history or reached the third request")
-            let some throwCells := exports throwingWorld output
-              | throw (IO.userError "missing finite-reply exports in middle-throw run")
-            let some mutatedArgument := throwCells.lookup "argument"
-              | throw (IO.userError "missing live argument export in middle-throw run")
-            let some unrunLast := throwCells.lookup "lastResult"
-              | throw (IO.userError "missing third request result in middle-throw run")
-            unless movedThrow.cellAt mutatedArgument == some ⟨some (.bool true), true⟩ &&
-                movedThrow.cellAt unrunLast == some ⟨none, false⟩ do
-              throw (IO.userError "the middle throw lost the callback mutation or initialized the third result")
-          | _, _ => throw (IO.userError "the middle callback did not throw before the third request")
-
-          let mutant := changedThirdArgument output
-          match Machine.runProgram normalWorld [] 100 mutant with
-          | .ok () changed =>
-            unless (changed.world.state : List String).getLast? == some "last:false" do
-              throw (IO.userError "the changed third argument did not alter the observed request")
-          | _ => throw (IO.userError "the changed third argument did not produce a comparable run")
-          match checkMoveSchedule [] graph.installed mutant true with
-          | .error _ => pure ()
-          | .ok _ => throw (IO.userError "the strict checker accepted a changed third request argument")
-        | _ => throw (IO.userError "the finite prefix had the wrong checkpoint count")
-      else throw (IO.userError "the finite-reply source did not link at its root")
+      let mutant := changedThirdArgument output
+      match Machine.runProgram normalWorld [] 100 mutant with
+      | .ok () changed =>
+        unless (changed.world.state : List String).getLast? == some "last:false" do
+          throw (IO.userError "the changed third argument did not alter the observed request")
+      | _ => throw (IO.userError "the changed third argument did not produce a comparable run")
+      match checkMoveSchedule [] graph.installed mutant true with
+      | .error _ => pure ()
+      | .ok _ => throw (IO.userError "the strict checker accepted a changed third request argument")
     else throw (IO.userError "the strict finite-reply moves lost ordered links")
 
 private def publicValue {w : World} (program : Program) (state : State w) (name : String) :
