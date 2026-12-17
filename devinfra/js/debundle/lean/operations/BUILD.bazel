@@ -4658,6 +4658,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.machineTrace_threw",
         "EsmSplit.Approaches.Operations.machineTrace_normal",
         "EsmSplit.Approaches.Operations.machineTrace_program",
+        "EsmSplit.Approaches.Operations.traceStartup_drain_iff",
     ],
     deps = [":operations_reference"],
 )

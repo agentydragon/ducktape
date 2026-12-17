@@ -5,9 +5,37 @@ import EsmSplit.CoreJS.LinkWorld
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation EsmSplit.Approaches.Operations
 
-private def pause : Stmt :=
-  .expr (.call (.func (.mk (.fixed "pause") .asyncFn false [] [
-    .expr (.prim .awaitValue [.null])])) [])
+private def pauseThen (rest : List Stmt) : Stmt :=
+  .expr (.call (.func (.mk (.fixed "pause") .asyncFn false []
+    (.expr (.prim .awaitValue [.null]) :: rest))) [])
+
+private def pause : Stmt := pauseThen []
+
+/-- Both runs stop at the same host lookup with one await left. Only the
+resumed lookup belongs to the drain, after every module unit returned. -/
+private def hookPhase (resumed : Bool) : IO Unit := do
+  let hook := Stmt.expr (.prim (.globalRef "hook") [])
+  let p := Program.single (if resumed then [pauseThen [hook], pause] else [pause, hook])
+  let link ← IO.ofExcept (checkLink p)
+  match hit : Machine.runProgram World.probe [] 128 p with
+  | .unknown (.unansweredHostRef (.binding "hook")) final =>
+    unless final.jobs.size == 1 do throw (IO.userError "expected one pending await at hook")
+    have phase : traceStartup link 128 = .drain (.unknown (.unansweredHostRef (.binding "hook"))) ↔
+        ∃ paused, beforeJobs World.probe [] 128 p = .ok () paused := by
+      simpa [hit] using traceStartup_drain_iff (fuel := 128) link (.unknown (.unansweredHostRef (.binding "hook")))
+    match report : traceStartup link 128 with
+    | .drain (.unknown (.unansweredHostRef (.binding "hook"))) =>
+      unless resumed do throw (IO.userError "attributed a module stop to its pending job")
+      have _completed := phase.mp report
+      pure ()
+    | .stopped _ _ (.unknown (.unansweredHostRef (.binding "hook"))) =>
+      if resumed then throw (IO.userError "attributed a job stop to a module unit")
+      have _incomplete : ¬ ∃ paused, beforeJobs World.probe [] 128 p = .ok () paused := by
+        rw [← phase, report]
+        simp
+      pure ()
+    | _ => throw (IO.userError "lost the hook diagnostic")
+  | _ => throw (IO.userError "expected an unanswered hook")
 
 /-- Both programs immediately throw null with no synchronous output. The
 second leaves one extra activation in the queue. -/
@@ -27,6 +55,8 @@ private def abrupt (twice : Bool) : IO (State World.probe) := do
   | _ => throw (IO.userError "expected a user throw")
 
 public def main : IO Unit := do
+  hookPhase false
+  hookPhase true
   let one ← abrupt false
   let two ← abrupt true
   if same : one.jobs.size = two.jobs.size then
