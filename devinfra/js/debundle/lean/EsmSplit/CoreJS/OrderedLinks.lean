@@ -18,6 +18,13 @@ open LinkedBehavior
 def executableUnits (linked : CheckedLink source w display) : List LinkedUnit :=
   captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
 
+theorem captured (us : List LinkedUnit) : SameUnits (captureUnits us) us := by
+  induction us with
+  | nil => exact .nil
+  | cons u us ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    exact .cons ⟨rfl, rfl, Agree.capture env stmt.free⟩ ih
+
 /-- Evidence about the actual links, including the zero-fuel distinction
 between an empty schedule and a schedule containing only inert declarations.
 The witnesses are proofs, so retaining them does not retain either heap. -/

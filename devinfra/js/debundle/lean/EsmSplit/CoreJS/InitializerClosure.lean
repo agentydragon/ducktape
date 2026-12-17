@@ -16,7 +16,8 @@ theorem agree_of_capture {env closed : Env} {names : List Name}
   have sameHome := congrArg Env.home same
   refine ⟨sameThis, sameHome, fun name mem => ?_⟩
   have vars := congrArg (fun e : Env => e.vars.lookup name) same
-  simpa only [Env.capture, lookup_filterMap, List.mem_eraseDups, mem, ite_true] using vars
+  exact ((Agree.capture env names).vars name mem).symm.trans
+    (vars.trans ((Agree.capture closed names).vars name mem))
 
 /-- The immutable helper binding resolves to this ordinary closure in the
 reached store. Compare captured live binding addresses, not their values. -/

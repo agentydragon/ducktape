@@ -2,7 +2,6 @@ module
 
 import Operations.PrivateRegistrationFixture
 import Operations.MachineDirectCall
-import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.PrivateCall
 import EsmSplit.CoreJS.StateMatch
@@ -86,7 +85,7 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit :
         match empty : l.rest with
         | [] =>
           have last : l.site.withRest (w := World.probe) callFn 96 l.rest = l.site.pending := by
-            simp [empty, TerminalCall.withRest, DirectCallSchedule.run, TerminalCall.pending]
+            rw [empty, withRest_nil]
           have _both := PrivateCall.terminal (site := l.site) (last ▸ l.hit) (last ▸ right) ok
           pure ()
         | _ :: _ => pure ()
