@@ -65,4 +65,21 @@ private def linkedUnit (id : Nat) (stmt : Stmt := sameStmt) (vars : List (Name �
 #guard movedRegionAccessReason 2 (some ⟨17, .wouldBeCrossed⟩) ==
   "unit 17 has access to the moved region of unit 2; unit 2 would move ahead of unit 17"
 
+-- The crossed unit's receiver points into the pivot's region in both cases. If a heap
+-- record also points into the pivot's region, report that exposure first.
+private def unindexedRefusal (parent : Option Addr) : Option (RegionWitness × String) := do
+  let ready := initialState World.probe 3 []
+  let obj : Obj := { proto := none, props := [] }
+  let heap := (ready.heap.set! 3 #[obj]).set! 1 #[{ obj with proto := parent }]
+  let .error why := checkPivot { ready with heap } (Thunk.mk fun _ => none)
+      [] [reachingPivot] (linkedUnit 2) | none
+  return (← why.regionWitness?, why.reason)
+
+#guard unindexedRefusal (some ⟨3, 0⟩) ==
+  some (⟨.movedAllocation 2 [], .linkedState none⟩, "the linked state already exposes the region of unit 2")
+
+#guard unindexedRefusal none ==
+  some (⟨.movedAllocation 2 [], .windowScope ⟨17, .wouldBeCrossed⟩ (.captures (.obj ⟨3, 0⟩) (some (.receiver ⟨3, 0⟩)))⟩,
+    "unit 17 has access to the moved region of unit 2; unit 2 would move ahead of unit 17")
+
 public def main : IO Unit := pure ()

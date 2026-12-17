@@ -292,29 +292,27 @@ private def checkRegion {w : World} (ready : State w)
       | some access => StructuralRefusal.region ⟨subject, .windowScope ⟨u.unit.id, position⟩ access⟩ reason
       | none => StructuralRefusal.coded .movedRegionAccess reason
     | none => StructuralRefusal.coded .movedRegionAccess reason
-  unless (crossed.all (unitEnvOk q)) do
+  let some ⟨crossedOk⟩ := (if h : crossed.all (unitEnvOk q) = true then some (PLift.up h) else none) |
     throw (refuse .wouldBeCrossed (crossed.find? (fun u => !(unitEnvOk q u)))
       (fun id => s!"crossed unit {id} may write {binding}"))
   let preOk (u : PreparedUnit) :=
     unitEnvOk q u || (u.unit.id + 1 == q && (ownsRegion? u.unit).isSome)
-  unless pre.all preOk do
+  let some ⟨prefixOk⟩ := (if h : pre.all preOk = true then some (PLift.up h) else none) |
     throw (refuse .alreadyEvaluated (pre.find? (fun u => !(preOk u)))
       (fun id => s!"unit {id} may let crossed code write {binding}"))
   let some ⟨hq⟩ := (if h : q ≠ 0 then some (PLift.up h) else none) |
     throw (.region ⟨subject, .readOutsideUnits⟩ s!"unit {pivot} reads a binding outside every unit")
   if let some ⟨access⟩ := outsideAccess? ready incoming q then
-    if crossedOk : crossed.all (unitEnvOk q) = true then
-      if prefixOk : pre.all preOk = true then
-        return ⟨hq, access, by
-          intro u hu
-          obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
-          have ok := List.all_eq_true.mp prefixOk v hv
-          simp only [preOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
-          rcases ok with isolated | ⟨owner, owns⟩
-          · exact Or.inl
-              (isolatedUnits_of_check (r := q) (units := [v]) (by simp [isolated]) v.unit (by simp))
-          · exact Or.inr ⟨owner, ((ownsRegion? v.unit).get owns).down⟩,
-          isolatedUnits_of_check crossedOk⟩
+    return ⟨hq, access, by
+      intro u hu
+      obtain ⟨v, hv, rfl⟩ := List.mem_map.mp hu
+      have ok := List.all_eq_true.mp prefixOk v hv
+      simp only [preOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+      rcases ok with isolated | ⟨owner, owns⟩
+      · exact Or.inl
+          (isolatedUnits_of_check (r := q) (units := [v]) (by simp [isolated]) v.unit (by simp))
+      · exact Or.inr ⟨owner, ((ownsRegion? v.unit).get owns).down⟩,
+      isolatedUnits_of_check crossedOk⟩
   throw (.region ⟨subject, .linkedState (linkedRegionExposure? ready q)⟩
     s!"the linked state may let crossed code write {binding}")
 
