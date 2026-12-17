@@ -4747,6 +4747,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_abrupt_region",
+        ":corejs_link_world",
         ":corejs_linked_behavior",
         ":corejs_linked_image",
         ":corejs_opaque_frame",

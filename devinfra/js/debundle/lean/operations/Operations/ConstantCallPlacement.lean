@@ -89,14 +89,8 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
 
 private theorem Row.prepend {s : State World.probe} {u : LinkedUnit} {us vs : List LinkedUnit}
     (r : Row s u) (rest : Runs r.budget.next us vs) : Runs s (u :: us) (u :: vs) := by
-  refine ⟨.prepend r.write rest.exchange, ?_⟩
-  · intro w d n
-    obtain ⟨id, stmt, env⟩ := u
-    have ran := r.budget.run (n+2) w trivial d
-    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran
-    simp only [Machine.runUnits, M.bind_apply, ran]
-    by_cases low : n+2 < r.budget.threshold <;> simp only [low, ↓reduceIte] <;>
-      first | rfl | exact rest.machine w d n
+  exact ⟨.prepend r.write rest.exchange, fun w d n =>
+    MachinePrefix.congrCons u (r.budget.run (n+2) w trivial d) (rest.machine w d n)⟩
 
 /-- Only the last two rows of the displaced prefix may exchange. Pass the
 store actually established by each preceding row to the callee check. -/

@@ -154,7 +154,7 @@ def prepared? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Na
       intro w _ d n
       apply m.runs
       intro t ok _
-      rw [pre.run] at ok
+      rw [pre.run _ _ trivial] at ok
       split at ok <;> cases ok
       have ran := decl.run (n+2) w trivial d
       split at ran

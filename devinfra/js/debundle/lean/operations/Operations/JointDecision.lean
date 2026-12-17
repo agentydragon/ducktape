@@ -95,7 +95,7 @@ def lexical? (work : MachineFamily.Prepared p q)
   let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
   let .isTrue empty := (inferInstance : Decidable (work.left.isEmpty = work.right.isEmpty)) | none
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
-    (fun w _ d n => machine w d (n+2))
+    (fun w _ d n => machine w trivial d (n+2))
   return ⟨saved, .lexical left.lexical (same.symm ▸ right.lexical) empty⟩
 
 end EsmSplit.Approaches.Operations.JointDecision

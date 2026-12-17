@@ -2507,8 +2507,8 @@ lean_library(
     srcs = ["Operations/MachineRegExpDirect.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_capture",
         ":operations_machine_construction",
+        ":operations_machine_exchange",
         ":operations_machine_prefix",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_host_admission",
@@ -10685,7 +10685,11 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LexicalExchange.check?",
         "EsmSplit.Approaches.Operations.LexicalExchange.lexicalRun",
         "EsmSplit.Approaches.Operations.MachineDeclaration.lexicalBudget?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.PrefixBudgetFor.prepend",
         "EsmSplit.Approaches.Operations.MachinePrefix.compareBudgets?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.congrCons",
+        "EsmSplit.Approaches.Operations.MachinePrefix.pair",
+        "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudgetFor?",
         "EsmSplit.Approaches.Operations.MachinePrefix.lexicalBudget?",
     ],
     deps = [":operations_lexical_exchange"],
@@ -10709,7 +10713,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
-        ":operations_machine_capture",
+        ":operations_machine_prefix",
         ":operations_reached_record",
     ],
 )

@@ -67,7 +67,7 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
             apply MachineMixedReads.crossLocal (n+2) pre tail row peers
               (reached := linkState w d prefixBudget.next)
             · intro mid run
-              rw [prefixBudget.run] at run
+              rw [prefixBudget.run _ _ trivial] at run
               split at run <;> cases run
               rfl
             · exact ⟨_, _, live⟩

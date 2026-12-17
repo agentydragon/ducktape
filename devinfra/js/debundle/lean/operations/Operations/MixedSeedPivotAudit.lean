@@ -67,22 +67,11 @@ theorem Rows.holds {pair : CheckedProbePair p q}
     (h : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked))
     (initial : pair.before.ready = pair.after.ready) (ps : List HostPromise) :
     Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
-  have bridge (w : World) (d : Display) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) :
-      (∃ n, Q (runProgram w d n p)) ↔ ∃ n, Q (runProgram w d n q) := by
-    apply observations_iff_of_agree_above 3 Q noFuel
-    intro n enough
-    obtain ⟨k, rfl⟩ : ∃ k, n = k+3 := ⟨n-3, by omega⟩
-    rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
-    change Q (runUnits (k+3) (unitsOf pair.before.linked) (linkState w d pair.before.ready)) ↔
-      Q (runUnits (k+3) (unitsOf pair.after.linked) (linkState w d pair.after.ready))
-    rw [← initial, h.above w d k]
-  refine ⟨⟨?_,?_⟩,?_⟩
-  · intro w _ d final
-    exact bridge w d (fun r => r = .ok () final ∧ Res.ok () final ≠ .fuel) (by simp)
-  · intro w _ d v out world view
-    exact and_congr_right fun _ => bridge w d (fun r => r.ThrowsWith v out world view) (by simp [Res.ThrowsWith])
-  · intro w _ d out world view
-    exact bridge w d (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
+  apply pair.upToStop_of_above initial 3
+  intro w _ d k
+  dsimp only
+  rw [h.above w d k]
+  exact ⟨fun _ => Iff.rfl, fun _ _ _ _ => Iff.rfl, fun _ _ _ => Iff.rfl⟩
 
 end EsmSplit.Approaches.Operations.MixedSeedPivot
 end

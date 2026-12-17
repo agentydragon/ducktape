@@ -198,7 +198,8 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
           return .machine (lift (fun _ => True) (fun w _ d n =>
             congrFun (runs w n) (linkState w d work.pair.before.ready))).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
-            MachineRegExp.compare? ps work.pair.before.ready us vs
+            (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
+              ⟨fun w hw d n => all w hw d (n+2)⟩)
           | throw "unsupported conditional prefix"
         return .conditional (lift (HostPromise.Worlds ps) runs) work (.generated script)
     if let .ok checked := result then return checked

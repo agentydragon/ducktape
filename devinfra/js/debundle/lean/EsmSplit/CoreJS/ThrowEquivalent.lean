@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AbruptRegion
+public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.LinkedImage
@@ -133,6 +134,38 @@ def Strength.Holds : Strength → (World → Prop) → Program → Program → P
   | .allOutcomes, worlds, a, b => ScheduleEquivalent .allOutcomes worlds a b
   | .upToStop, worlds, a, b => Preserves worlds a b ∧ StopEquivalent worlds a b
   | .endings, worlds, a, b => Preserves worlds a b
+
+/-- Lift the three up-to-stop observations from the actual linked schedules.
+The rows may have different private state, and only need agree above their bound. -/
+theorem CheckedProbePair.upToStop_of_above (pair : CheckedProbePair p q)
+    (initial : pair.before.ready = pair.after.ready) (bound : Nat) {worlds : World → Prop}
+    (agree : ∀ w, worlds w → ∀ d k,
+      let run := fun us => runUnits (k+bound) us (linkState w d pair.before.ready)
+      let a := run (unitsOf pair.before.linked)
+      let b := run (unitsOf pair.after.linked)
+      (∀ t, a = .ok () t ↔ b = .ok () t) ∧
+      (∀ v out host view, a.ThrowsWith v out host view ↔ b.ThrowsWith v out host view) ∧
+      (∀ out host view, a.StopsWith out host view ↔ b.StopsWith out host view)) :
+    Strength.upToStop.Holds worlds p q := by
+  have bridge {w} (d : Display) (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel)
+      (rows : ∀ k, let run := fun us => runUnits (k+bound) us (linkState w d pair.before.ready)
+        Q (run (unitsOf pair.before.linked)) ↔ Q (run (unitsOf pair.after.linked))) :
+      (∃ n, Q (runProgram w d n p)) ↔ ∃ n, Q (runProgram w d n q) := by
+    apply observations_iff_of_agree_above bound Q noFuel
+    intro n enough
+    obtain ⟨k, rfl⟩ : ∃ k, n = k+bound := ⟨n-bound, by omega⟩
+    rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
+    simpa only [CheckedLink.forWorld, ← initial] using rows k
+  refine ⟨⟨?_, ?_⟩, ?_⟩
+  · intro w hw d t
+    exact bridge d (fun r => r = .ok () t ∧ Res.ok () t ≠ .fuel) (by simp)
+      fun k => and_congr_left fun _ => (agree w hw d k).1 t
+  · intro w hw d v out host view
+    exact and_congr_right fun _ => bridge d (fun r => r.ThrowsWith v out host view)
+      (by simp [Res.ThrowsWith]) fun k => (agree w hw d k).2.1 v out host view
+  · intro w hw d out host view
+    exact bridge d (fun r => r.StopsWith out host view) (by simp [Res.StopsWith])
+      fun k => (agree w hw d k).2.2 out host view
 
 theorem Strength.Holds.preserves {s : Strength} {worlds : World → Prop} {a b : Program}
     (h : s.Holds worlds a b) : Preserves worlds a b := by
