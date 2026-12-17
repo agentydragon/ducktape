@@ -16,7 +16,7 @@ pinned nixpkgs harnesses. No new inference or execution-placement probe was run 
 The operator chose an Agentplane-owned loop, now the opt-in [central sampler](../sampler/README.md),
 whose README records the placement and coexistence rulings. Central placement of upstream Codex's
 app-server was [rejected](../docs/design.md#central-upstream-codex-app-server-rejected); its
-exec-server evidence below still feeds the [Session runtime model](session_runtime_model.md)
+exec-server evidence below still feeds the [Session and Environment model](session_environment_model.md#partial-remote-support-is-not-a-placement-contract)
 attachment questions. What stays open here: the Claude alternatives [below](#claude).
 
 The operator, 2026-11-16 06:58 UTC: Codex in containers "is not super important", since OpenAI lets
@@ -110,6 +110,58 @@ next command) runs outside it too, and only leaf process and file calls cross in
 
 Moving the harness does not close `CODEX_CODE_MODE_CELLS`: the app-server still has no item for a cell.
 Each nested call becomes a cluster round trip instead of a loopback one.
+
+### Tool access and recovery
+
+These are design goals for the central sampler. See the [sampler contract](../sampler/SPEC.md#runtime-and-effects)
+for current behavior. The Code Mode host runs the orchestration logic and the executor runs
+processes. Choosing whether to replace the pinned host is a separate decision.
+
+Expose environment discovery, creation and access as programmatic capabilities; an illustrative
+shape is `const env = await environments.createEnvironment({...}); text(await env.exec({...}));`.
+Existing targets, including a native harness's inherent environment, should also be discoverable
+and addressable through tools. Lazy acquisition means the agent program requests a connection
+when it needs one, without requiring a reachable executor to start the central loop/JS runtime.
+
+Remote access should behave like ordinary asynchronous network I/O: failure of one environment
+call is catchable and does not inherently stop the agent loop. When following a process fails,
+return output observed so far together with the follower connection failure; do not imply that
+the process exited or that no effects occurred. Preserve unknown mutation outcomes without
+automatically replaying them.
+
+The desired JavaScript interface rejects with an `Error` carrying structured fields such as
+`observed_output`, the observation cursor, remote outcome and `cause`, alongside `message`.
+Agent code should be able to read `error.observed_output.text` directly. The current pinned host
+rejects delegated calls with a primitive string; JSON-encoded failure details are a transport
+constraint, not the target agent interface. When changing the host or delegate adapter, normalize
+that boundary centrally and preserve the original cause/evidence. This does not require replacing
+the host before shipping independently useful recovery fixes.
+
+Define the reconnection protocol before relying on it: what connection/session identity survives,
+how it relates to environment and executor generations, and whether existing processes/handles can
+be rediscovered. A retained process inventory may be useful, but is not yet required; agents can
+also inspect process state with ordinary commands. A new connection alone proves neither process
+loss nor continuity.
+
+Current Code Mode cells have separate lexical globals; `store()`/`load()` retain values only in the
+live host. The future API should make environment references usable across code executions. Decide
+between named references, stored serializable handles and persistent bindings; an environment
+reference need not be a live socket. Do not claim host-memory values survive host loss.
+
+Host-loss behavior must distinguish recoverable idle state from uncertain live work: tell the
+agent which JS state/cells were lost, retain evidence, and provide a fresh runtime or explicit
+recovery as required. The [sampler runtime contract](../sampler/SPEC.md#runtime-and-effects)
+defines its current automatic and operator-driven boundaries. Do not replay uncertain effects or
+mistake a fresh runtime for restoration of arbitrary JavaScript execution state.
+
+### Tool surfaces and execution implementations
+
+Use shared execution semantics behind direct tools, Actions, nested JS calls and provider-native
+programmatic tool calling. Actions should be callable directly from code; a provider with suitable
+programmatic calling need not be given another Agentplane code tool. Compare capabilities such as
+state, cancellation, long waits, notifications and multimodal results before treating runtimes as
+interchangeable. Preserve existing Action authorization and outcomes rather than adding a parallel
+execution owner.
 
 ## AGENTS.md: where the agent operates
 

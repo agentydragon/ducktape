@@ -38,9 +38,6 @@ The operator listed the directions without ranking them.
 - [Thread sync](thread_sync/README.md) — what is still open on the deployed Electric design (pending-command paging, body compaction, measurement), and the seams and candidates for a second implementation
 - [Task DAG](task_dag.md) — remaining work and proposed priorities, including unranked future
   harness-capability candidates, deployed acceptance, UI/history, and native recovery
-- [Session runtime model](session_runtime_model.md) — current environment component boundaries and
-  agreed names/layout; future Session vocabulary for environment-bound
-  native harnesses, central sampling, execution attachments and backend-specific constraints
 - [Authored conversation CLI experiment evidence](../debug/authored_conversation/README.md) — our own loop with
   Qwen through LiteLLM, a shared thread operated through tools, and bounded comparative win
   conditions; the eventual history architecture remains open
