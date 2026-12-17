@@ -920,7 +920,10 @@ lean_library(
     name = "corejs_schedule",
     srcs = ["EsmSplit/CoreJS/Schedule.lean"],
     module_system = True,
-    deps = [":corejs_scope"],
+    deps = [
+        ":corejs_schedule_laws",
+        ":corejs_scope",
+    ],
 )
 
 lean_library(
@@ -3812,6 +3815,41 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_schedule_laws",
+    srcs = ["EsmSplit/CoreJS/ScheduleLaws.lean"],
+    module_system = True,
+    deps = [":corejs_unit_agreement"],
+)
+
+lean_library(
+    name = "corejs_ordered_run",
+    srcs = ["EsmSplit/CoreJS/OrderedRun.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_schedule",
+        ":corejs_schedule_laws",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_ordered_run_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.OrderedRun",
+        "EsmSplit.CoreJS.ScheduleLaws",
+    ],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
+        "CoreJS.ScheduleLaws.filterIdle",
+        "CoreJS.ScheduleLaws.sameRows",
+    ],
+    deps = [
+        ":corejs_ordered_run",
+        ":corejs_schedule_laws",
+    ],
+)
+
+lean_library(
     name = "hoisted_function_link",
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
     module_system = True,
@@ -3820,6 +3858,7 @@ lean_library(
         ":corejs_linked_behavior",
         ":corejs_move",
         ":corejs_ordered_links",
+        ":corejs_ordered_run",
         ":corejs_split",
         ":ordered_region",
         ":split",

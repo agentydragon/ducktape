@@ -1,0 +1,55 @@
+module
+
+public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.ScheduleLaws
+
+public section
+
+namespace CoreJS.HoistedFunctionLink
+
+variable {w : World}
+
+/-- A function declaration's execution step is inert even at a zero fuel
+bound: at zero both sides of any nonempty schedule return `.fuel`; with
+positive fuel the step returns normally and resets the region to zero. -/
+theorem runUnit_inert_succ {u : LinkedUnit} (h : u.stmt.inert = true) (fuel : Nat) :
+    (unitStep (W := w) (fuel + 1) u : M w Flow) =
+      (fun s : State w => .ok .normal { s with region := 0 }) := by
+  obtain ⟨id, stmt, env⟩ := u
+  change runUnit (fuel + 1) env id stmt = _
+  cases stmt with
+  | varDecl _ => rfl
+  | funDecl _ => rfl
+  | «opaque» code decls funs free run =>
+    simp only [Stmt.inert] at h
+    cases decls with
+    | nil =>
+      cases run with
+      | closures fns =>
+        cases fns with
+        | nil => rfl
+        | cons _ _ => simp at h
+      | world => simp at h
+    | cons _ _ => simp at h
+  | _ => simp [Stmt.inert] at h
+
+/-- At a positive evaluator budget, dropping inert rows preserves the result
+of a schedule that starts at the root. -/
+theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State w)
+    (root : s.region = 0) :
+    runUnits (fuel + 1) units s =
+      runUnits (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
+  refine ScheduleLaws.filterIdle (runUnits (fuel+1)) (unitStep (fuel+1)) (fun _ _ => rfl)
+    (fun u => u.stmt.inert) ?_ ?_ units s root
+  · intro u idle t root
+    rw [runUnit_inert_succ idle]
+    cases t
+    simp_all
+  · intro u t flow next _ ran
+    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
+    rfl
+
+end CoreJS.HoistedFunctionLink
+
+end

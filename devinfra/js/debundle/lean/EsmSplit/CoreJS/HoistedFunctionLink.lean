@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.DirectCallSchedule
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Move
 public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrderedRegion
 public import EsmSplit.CoreJS.Split
 public import EsmSplit.Split
@@ -39,30 +40,6 @@ def primitiveConstValue_decidable : (value : Expr) → Decidable (primitiveConst
     .prim .. | .unary .. | .binary .. | .logical .. | .cond .. | .seq .. =>
     isFalse (by simp [primitiveConstValue])
 
-/-- A function declaration's execution step is inert even at a zero fuel
-bound: at zero both sides of any nonempty schedule return `.fuel`; with
-positive fuel the step returns normally and resets the region to zero. -/
-private theorem runUnit_inert_succ {u : LinkedUnit} (h : u.stmt.inert = true) (fuel : Nat) :
-    (unitStep (W := w) (fuel + 1) u : M w Flow) =
-      (fun s : State w => .ok .normal { s with region := 0 }) := by
-  obtain ⟨id, stmt, env⟩ := u
-  change runUnit (fuel + 1) env id stmt = _
-  cases stmt with
-  | varDecl _ => rfl
-  | funDecl _ => rfl
-  | «opaque» code decls funs free run =>
-    simp only [Stmt.inert] at h
-    cases decls with
-    | nil =>
-      cases run with
-      | closures fns =>
-        cases fns with
-        | nil => rfl
-        | cons _ _ => simp at h
-      | world => simp at h
-    | cons _ _ => simp at h
-  | _ => simp [Stmt.inert] at h
-
 private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffix : List LinkedUnit)
     (s : State w) (region : Nat) :
     runUnits fuel (unit :: suffix) { s with region } = runUnits fuel (unit :: suffix) s := by
@@ -77,36 +54,22 @@ theorem directCalls_filter_inert (dispatch : Nat → Call w) (fuel : Nat) (units
     (s : State w) (root : s.region = 0) :
     DirectCallSchedule.run dispatch (fuel + 1) units s =
       DirectCallSchedule.run dispatch (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
-  induction units generalizing s with
-  | nil => rfl
-  | cons u us ih =>
-    rw [DirectCallSchedule.run_cons, M.bind_apply]
-    cases inert : u.stmt.inert with
-    | true =>
-      have idle : DirectCallSchedule.step dispatch (fuel + 1) u.id u.stmt u.env =
-          unitStep (fuel + 1) u := by
-        unfold DirectCallSchedule.step
-        split
-        next => simp_all [Stmt.inert]
-        next => simp_all [Stmt.inert]
-        next => rfl
-      rw [idle, runUnit_inert_succ inert fuel]
-      have reset : { s with region := 0 } = s := by cases s; simp_all
-      simpa [inert, reset] using ih s root
-    | false =>
-      simp only [List.filter_cons, inert, Bool.not_false, ↓reduceIte,
-        DirectCallSchedule.run_cons, M.bind_apply]
-      cases h : DirectCallSchedule.step dispatch (fuel + 1) u.id u.stmt u.env s with
-      | ok flow next =>
-        obtain ⟨_, _, rfl⟩ := inRegion_ok_state h
-        exact ih _ rfl
-      | _ => rfl
-
-theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State w)
-    (root : s.region = 0) :
-    runUnits (fuel + 1) units s =
-      runUnits (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
-  simpa only [DirectCallSchedule.run_callFn] using directCalls_filter_inert callFn fuel units s root
+  refine ScheduleLaws.filterIdle (DirectCallSchedule.run dispatch (fuel+1))
+    (fun u => DirectCallSchedule.step dispatch (fuel+1) u.id u.stmt u.env)
+    (DirectCallSchedule.run_cons dispatch (fuel+1)) (fun u => u.stmt.inert) ?_ ?_ units s root
+  · intro u idle t root
+    have step : DirectCallSchedule.step dispatch (fuel+1) u.id u.stmt u.env = unitStep (fuel+1) u := by
+      unfold DirectCallSchedule.step
+      split
+      next => simp_all [Stmt.inert]
+      next => simp_all [Stmt.inert]
+      next => rfl
+    rw [step, runUnit_inert_succ idle]
+    cases t
+    simp_all
+  · intro u t flow next _ ran
+    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
+    rfl
 
 /-- Lift an execution comparison of the active units to the two full linked
 programs. The emptiness check on the original schedules accounts for zero fuel. -/

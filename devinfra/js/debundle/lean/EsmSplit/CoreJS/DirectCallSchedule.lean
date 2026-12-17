@@ -52,17 +52,11 @@ private theorem step_same (dispatch : Nat → Call W) (fuel id : Nat) (stmt : St
 continuation, for every common dispatch and every initial state. -/
 theorem run_same (dispatch : Nat → Call W) (fuel : Nat) {before after : List LinkedUnit}
     (units : SameUnits before after) : run dispatch fuel before = run dispatch fuel after := by
-  induction units with
-  | nil => rfl
-  | @cons u v _ _ h _ tail =>
-    obtain ⟨id, stmt, env⟩ := u
-    obtain ⟨id', stmt', env'⟩ := v
-    obtain ⟨ids, stmts, agree⟩ := h
-    dsimp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at ids stmts agree
-    subst id'
-    subst stmt'
-    rw [run_cons, run_cons]
-    exact M.bind_congr (step_same dispatch fuel id stmt agree) fun _ => tail
+  refine ScheduleLaws.sameRows (run dispatch fuel)
+    (fun u => step dispatch fuel u.id u.stmt u.env) (run_cons dispatch fuel) units ?_
+  intro pair _ matched
+  obtain ⟨ids, stmts, agree⟩ := matched
+  rw [← ids, ← stmts, step_same dispatch fuel pair.1.id pair.1.stmt agree]
 
 private theorem step_callFn (fuel id : Nat) (stmt : Stmt) (env : Env) :
     step (W := W) callFn fuel id stmt env = runUnit fuel env id stmt := by
