@@ -60,11 +60,13 @@ editing a route.
       retain or retire the role through a reviewed state transition without
       removing the protection from persistent auth. Then review a full plan,
       including the obsolete Nebula certificate-generation state records.
-- [ ] **Add ReplicationSource for gitea-shared-storage** (and any other
-      SeaweedFS-backed PVC holding non-regeneratable state). The named
+- [ ] **Add ReplicationSource for SeaweedFS-backed PVCs** holding
+      non-regeneratable state. The named
       `grocy-{sf,vallejo}` workloads use PVC-to-PVC `rsyncTLS`;
       Home Assistant also has a Restic `ReplicationSource` to SeaweedFS.
-      That does not cover Forgejo's shared storage. The earlier Forgejo loss was
+      GitLab's Toolbox archives and CNPG backups (`gitlab-{backups,db-backups}`)
+      also sit in SeaweedFS S3 in the same cluster, with no independent copy.
+      The earlier Forgejo loss was
       survivable only because nothing had been pushed yet, not because we had a
       backup. Destination choice is non-trivial: copying between PVCs on the same
       SeaweedFS cluster doesn't protect against
@@ -246,7 +248,7 @@ Deployed in Audit mode (`require-gitops` ValidatingPolicy, 3 admission-controlle
 
 - [ ] Switch to `Enforce` after validation
 - [ ] Generic operator exclusion (skip resources with `ownerReferences`)
-- [ ] Image registry allowlist (`ghcr.io`, `docker.io`, `git.allegedly.works`, `quay.io`)
+- [ ] Image registry allowlist (`ghcr.io`, `docker.io`, `registry-gitlab.allegedly.works`, `quay.io`)
 
 ### Flux HelmRelease Drift Detection
 
@@ -330,7 +332,7 @@ Most services lack network policies. Goal: default-deny per namespace.
 
 **Priority 2 -- Application services**:
 
-- [ ] Ollama, Grafana, Alertmanager, Forgejo, Tempo, Langfuse, Headlamp
+- [ ] Ollama, Grafana, Alertmanager, GitLab, Tempo, Langfuse, Headlamp
 
 **Priority 3 -- Remaining**:
 
@@ -344,7 +346,7 @@ Start `warn`, promote to `enforce`.
 ### Scheduling Priorities
 
 Motivated by 2026-03-17 OOM cascade. Deploy PriorityClasses: `system-critical`
-(DNS/ingress/Authentik), `important` (Forgejo/monitoring), `batch`
+(DNS/ingress/Authentik), `important` (GitLab/monitoring), `batch`
 (OpenClaw/props/BuildBuddy). Plus Descheduler, PDBs, ResourceQuota + LimitRange.
 
 **TODO (basic-infra reliability sweep)**: do a deliberate pass over the core
@@ -355,7 +357,7 @@ which exposed cluster-wide BestEffort hygiene gaps:
 
 - **BestEffort is cluster-wide, not SeaweedFS-only.** Every operator-managed
   stateful pod with no resource config is BestEffort — notably **all CNPG DB
-  pods** (props-db, langfuse-db, authentik, forgejo, grafana, matrix, …) and the
+  pods** (props-db, langfuse-db, authentik, grafana, matrix, …) and the
   CNPG operator itself. They survive the descheduler only via CNPG's auto-PDB;
   they're still first OOM/node-pressure victims. Decide on a CNPG `resources`
   convention (see <cnpg_conventions.md>) so DBs leave BestEffort.

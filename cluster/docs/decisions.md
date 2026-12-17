@@ -17,11 +17,11 @@ Public-critical services run on distributed services (SeaweedFS, CNPG
 Postgres) backed by OVH storage; storage-heavy services that tolerate home
 downtime use Proxmox storage.
 
-| Location | Services                                                  | Rationale                                          |
-| -------- | --------------------------------------------------------- | -------------------------------------------------- |
-| OVH      | Authentik, Grafana, Gateway, DNS automation, cert-mgr     | Always-on, critical path                           |
-| Home     | Ollama                                                    | Storage-heavy, tolerates downtime                  |
-| OVH      | SeaweedFS, attic-db, Forgejo, Nix cache, Loki/Mimir/Tempo | Storage and replication vary by service; see below |
+| Location | Services                                                 | Rationale                                          |
+| -------- | -------------------------------------------------------- | -------------------------------------------------- |
+| OVH      | Authentik, Grafana, Gateway, DNS automation, cert-mgr    | Always-on, critical path                           |
+| Home     | Ollama                                                   | Storage-heavy, tolerates downtime                  |
+| OVH      | SeaweedFS, attic-db, GitLab, Nix cache, Loki/Mimir/Tempo | Storage and replication vary by service; see below |
 
 CNPG uses individual clusters per app. Allowed placement, instance counts, and
 Piraeus storage classes are maintained in <cnpg_conventions.md>.
@@ -299,7 +299,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
 - **ARC (GitHub Actions runner)**: decommissioned 2026-04-11; manifests deleted
   2026-08-05 (#3773).
 - **Harbor**: parked 2026-06-02 (#1822); manifests archived under `x/harbor/` (#3967);
-  deleted 2026-08-27 after #4856. Mostly a registry for props, which use the Forgejo
+  deleted 2026-08-27 after #4856. Mostly a registry for props, which then used the Forgejo
   registry; the replacement track is the `oci-cache` lighter-registry item in <plan.md>.
 - **Kagent** (2026-07-21): Retired after noisy MCP results repeatedly exceeded the z.ai
   prompt limit and killed sessions. Kagent had no client-side tool-output budget, and its
@@ -309,7 +309,7 @@ See the facade Deployment in `cluster/cdk8s/tana_mcp.py` for a working example
   The gateway was unused and wedged (no exec traffic, idle orphaned sandboxes), and the
   operator could not be egress-confined (`docs/personal_agents/findings/` F3). OpenClaw
   as an agent runtime is alive: `public-coder-agent` (the reference agent — its own
-  OpenClaw build, `git.allegedly.works/ducktape-ci/public-coder-agent`, plain Deployment,
+  OpenClaw build, `registry-gitlab.allegedly.works/agentydragon/ducktape/public-coder-agent`, plain Deployment,
   `sandbox.mode: "off"`) remains active. The separate `haku-openclaw-spike` was later
   retired; see [Haku OpenClaw spike retirement](#haku-openclaw-spike-retirement).
   The former `openclaw-gateway` and `openclaw-sandbox` namespaces were retired after their
