@@ -5,6 +5,7 @@ public import Operations.DisplayWriter
 public import Operations.HostIsolation
 public import Operations.MachineDirectCall
 public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.KeyLookup
 public import EsmSplit.CoreJS.MachineCallIsolation
@@ -101,9 +102,9 @@ structure Write (k : BindingSpec) (old : Bool) (fuel : Nat) (s t : State w) : Pr
 
 /-- The writer observations start in the two actual abrupt states. -/
 def WriterWindow.Written (c : WriterWindow p q w d n) (k : BindingSpec) (old : Bool)
-    (fuel : Nat) (e : Primitive) (early late : Res w Unit) : Prop :=
+    (fuel : Nat) (e : Val) (early late : Res w Unit) : Prop :=
   Aliases w p k ∧ Aliases w q k ∧
-    ∃ s t u v, early = .throw e.val s ∧ late = .throw e.val t ∧
+    ∃ s t u v, early = .throw e s ∧ late = .throw e t ∧
       Write k old fuel s u ∧ Write k old fuel t v ∧
       u.cellAt c.cell = some ⟨some (.bool c.flag), false⟩ ∧ v.cellAt c.cell = some ⟨none, false⟩ ∧
       VisibleFrame (Outside c.cell) u v
@@ -124,7 +125,7 @@ theorem WriterWindow.writerAfterThrow (c : WriterWindow p q w d n)
     (args : (freeStmts (DisplayWriter.writer key k.lexical (!old) .normal site).body).contains "arguments" = false)
     (nt : (freeStmts (DisplayWriter.writer key k.lexical (!old) .normal site).body).contains newTargetName = false)
     (next : w.σ) (e : Primitive) (fuel : Nat) :
-    c.Written k old (fuel + 16) e
+    c.Written k old (fuel + 16) e.val
       (.throw e.val (update (c.state.assign c.cell (.bool c.flag)) next))
       (.throw e.val (update c.state next)) := by
   obtain ⟨src, dst, apart⟩ := c.aliases names unique same
@@ -255,18 +256,40 @@ theorem WriterWindow.joined (c : WriterWindow p q w d n) {v : Primitive}
   exact ⟨left, right, MachineCheckpoint.production (error := none) left,
     MachineCheckpoint.production (error := none) right⟩
 
-/-- The source has initialized the flag and the installed program has
-not. Both dispatches see the same host state, so one reply suffices. -/
+/-- A host can reenter and throw an object. The raw throw and all nodes visible
+from it or handed handles agree, even if the callback changed the store.
+The FIFO is retained on throw; its reachable graph is a separate observation. -/
+theorem WriterWindow.thrownView (c : WriterWindow p q w d n) {e : Val} {t : State w}
+    (reply : c.late.cut.production = .throw e t) :
+    let s := t.assign c.cell (.bool c.flag)
+    Machine.runProgram w d (n+15) p = .throw e s ∧
+      Machine.runProgram w d (n+15) q = .throw e t ∧
+      t.cellAt c.cell = some ⟨none, false⟩ ∧ View s e = View t e := by
+  have runs := c.realize reply
+  have atCall := reply
+  unfold MachineSites.Cut.production at atCall
+  rw [c.late.operands.1, c.late.operands.2, c.late.state] at atCall
+  obtain ⟨_, safe, kept⟩ := Machine.isolatedCall c.safe.isolated (n+5) (.bool c.flag)
+  change Machine.call (n+5) (.host c.operation) .undef [c.argument] c.state = _ at atCall
+  rw [atCall] at safe kept
+  refine ⟨runs.2, runs.1, kept.trans c.pending, ?_⟩
+  have view := view_put safe.2 safe.1 (r := c.cell.region)
+    (fun node h => by cases node with | obj => exact h | cell => exact h.1)
+    (t.heap[c.cell.region]?.getD #[])
+    ((t.cells[c.cell.region]?.getD #[]).modify c.cell.index fun b => { b with value := some (.bool c.flag) })
+  simpa only [State.put, State.assign, set!_same rfl, modify_eq_set! _ _ _ #[]] using view
+
+/-- Transfer the retained writer's observation after the actual late dispatch.
+It can run callbacks before throwing; neither its argument nor its exception
+has to be primitive. -/
 theorem WriterWindow.machineWriter (c : WriterWindow p q w d n) {old : Bool} {fuel : Nat}
-    (primitive : c.argument = arg.val)
-    (reply : w.talk (.host c.operation (.prim .undef) [.prim arg] false) c.state.world.state =
-      (.throw (.prim e), next))
-    (writes : c.Written k old fuel e
-      (.throw e.val (update (c.state.assign c.cell (.bool c.flag)) next))
-      (.throw e.val (update c.state next))) :
-    c.Written k old fuel e (Machine.runProgram w d (n+15) p) (Machine.runProgram w d (n+15) q) := by
-  rw [c.early.thrown primitive reply, c.late.thrown primitive reply]
-  exact writes
+    {e : Val} {t : State w} (reply : c.late.cut.production = .throw e t)
+    (writes : c.Written k old fuel e (.throw e (t.assign c.cell (.bool c.flag))) (.throw e t)) :
+    c.Written k old fuel e (Machine.runProgram w d (n+15) p) (Machine.runProgram w d (n+15) q) ∧
+      View (t.assign c.cell (.bool c.flag)) e = View t e := by
+  obtain ⟨early, late, _, view⟩ := c.thrownView reply
+  rw [early, late]
+  exact ⟨writes, view⟩
 
 end EsmSplit.Approaches.Operations.HostExchange
 

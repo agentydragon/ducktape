@@ -9391,6 +9391,7 @@ lean_library(
         ":operations_host_isolation",
         ":operations_machine_direct_call",
         ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_abrupt_region",
         "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_key_lookup",
         "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
@@ -9408,6 +9409,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.realize",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.aliases",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.machineWriter",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.thrownView",
         "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
     ],
     deps = [":operations_host_exchange_writer"],
@@ -9932,10 +9934,10 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_private",
+        "//devinfra/js/debundle/lean:corejs_checked_queue",
         "//devinfra/js/debundle/lean:corejs_key_lookup",
         "//devinfra/js/debundle/lean:corejs_private_root",
         "//devinfra/js/debundle/lean:corejs_region_frame",
-        "//devinfra/js/debundle/lean:corejs_visible_frame",
     ],
 )
 
@@ -9945,8 +9947,10 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeFramed",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeQueued",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeWithJobs",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.returned",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.exported",
         "EsmSplit.Approaches.Operations.MachinePrivate.publicCells",
@@ -9993,7 +9997,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_private_observation",
-        "//devinfra/js/debundle/lean:corejs_machine_call_isolation",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -10002,6 +10005,7 @@ assert_no_deps(
     name = "machine_private_no_schedule_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
         "//devinfra/js/debundle/lean:corejs_private_call$",
     ],

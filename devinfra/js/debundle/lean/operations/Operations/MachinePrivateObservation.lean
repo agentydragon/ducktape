@@ -3,7 +3,7 @@ module
 public import Operations.MachinePrivate
 public import EsmSplit.CoreJS.RegionFrame
 public import EsmSplit.CoreJS.PrivateRoot
-public import EsmSplit.CoreJS.VisibleFrame
+public import EsmSplit.CoreJS.CheckedQueue
 import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
@@ -28,21 +28,28 @@ theorem Suffix.preserves {units : List LinkedUnit} {action : Action}
   | copy _ _ apart => exact State.cellAt_assign_other _ _ _ _ apart.symm
   | _ => rfl
 
+/-- Recover the actual action once the returned value has been published. -/
+theorem Matched.returned (matched : Matched hidden a b) {v : Val} {s : State w}
+    (valid : ReturnsTo a.result (.ok v s)) :
+    ∃ action, Suffix hidden a.result a.rest action ∧
+      a.resume (.ok v s) = action.finish v (a.after v s) := by
+  obtain ⟨action, tail, _⟩ := matched.rest
+  obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
+  refine ⟨action, tail, tail.run (s := a.after v s) (v := v) rfl (writable := cell.mutable) ?_ n⟩
+  change (s.assign a.result v).cellAt a.result = _
+  rw [State.cellAt_assign_self, bound]
+  rfl
+
 theorem Matched.preserves (matched : Matched hidden a b) {reply : Res w Val}
     (valid : ReturnsTo a.result reply)
     (kept : reply.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden) :
     (a.resume reply).StateOutcome fun t => t.cellAt hidden = a.atCall.cellAt hidden := by
   cases reply with
   | ok v s =>
-    obtain ⟨action, tail, _⟩ := matched.rest
-    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
-    have source : (a.after v s).cellAt a.result = some ⟨some v, cell.mutable⟩ := by
-      change (s.assign a.result v).cellAt a.result = _
-      rw [State.cellAt_assign_self, bound]
-      rfl
+    obtain ⟨action, tail, ran⟩ := matched.returned (v := v) (s := s) valid
     have frame : (a.after v s).cellAt hidden = a.atCall.cellAt hidden :=
       (State.cellAt_assign_other s a.result v hidden matched.apart.symm).trans kept
-    rw [Cut.resume, tail.run rfl source, ← frame]
+    rw [ran, ← frame]
     exact tail.preserves _ _
   | _ => exact kept
 
@@ -60,6 +67,17 @@ private theorem checkpoint_preserves {P : State w → Prop} {r : Res w Unit}
 
 variable {p q : Program} {d : Display}
 
+/-- The whole-program observation also retains the client's invariant
+and the closed roots on every stateful exit. -/
+def ObservedWithJobs (a : Cut w n .lexical) (hidden : Addr) (flag : Val) (d : Display)
+    (p q : Program) (A : HeapNode → Prop) (P : State w → Prop) : Prop :=
+  let source := Machine.runProgram w d (n+15) p
+  Machine.runProgram w d (n+15) q = replay hidden flag source ∧
+  source.StateOutcome (fun s => (P s ∧ VisibleFrame A s (s.assign hidden flag)) ∧
+    s.cellAt hidden = a.atCall.cellAt hidden) ∧
+  source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
+    (s.assign hidden flag).cellAt cell = s.cellAt cell)
+
 /-- In addition to private replay, retain the closed envelope of handed
 objects, queued callbacks, capabilities, arguments and callback errors.
 The client may restrict the step to reachable states with P. Every
@@ -73,12 +91,7 @@ theorem Matched.observeWithJobs (matched : Matched hidden a b)
     (ready : (a.resume a.production).StateOutcome fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))
     (step : ∀ t, a.resume a.production = .ok () t →
       PrivateFrame.DrainStep (n+15) hidden flag (fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))) :
-    let source := Machine.runProgram w d (n+15) p
-    Machine.runProgram w d (n+15) q = replay hidden flag source ∧
-    source.StateOutcome (fun s => (P s ∧ VisibleFrame A s (s.assign hidden flag)) ∧
-      s.cellAt hidden = a.atCall.cellAt hidden) ∧
-    source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
-      (s.assign hidden flag).cellAt cell = s.cellAt cell) := by
+    ObservedWithJobs a hidden flag d p q A P := by
   have before := matched.preserves valid kept
   obtain ⟨same, after⟩ := checkpoint_of_steps (r := a.resume a.production) step
     (by intro s ran; rw [ran] at ready; exact ready)
@@ -92,6 +105,46 @@ theorem Matched.observeWithJobs (matched : Matched hidden a b)
       rw [← cell, ← ran]
       exact after s ran
     all_goals first | exact ⟨ready, before⟩ | trivial
+
+/-- The only normal suffixes publish or copy the safe return value.
+They restore the root allocation region before the first job. -/
+private theorem Matched.checkpointAccess (matched : Matched hidden a b)
+    {cells : List (Option Addr)} {A : HeapNode → Prop} {reply : Res w Val} {t : State w}
+    (valid : ReturnsTo a.result reply) (graph : reply.Accessible cells A (SafeVal A))
+    (returned : a.resume reply = .ok () t) : Access cells A t ∧ t.region = 0 := by
+  cases reply with
+  | ok v s =>
+    obtain ⟨action, _, ran⟩ := matched.returned (v := v) (s := s) valid
+    obtain ⟨safe, access⟩ := graph
+    have after : Access cells A (a.after v s) := (access.assign a.result v safe).withRegion 0
+    rw [ran] at returned
+    cases action <;> cases returned
+    · exact ⟨after, rfl⟩
+    · exact ⟨after.assign _ v safe, rfl⟩
+  | _ => cases returned
+
+/-- Derive the target checkpoint from one isolated call and the checked
+source queue. No target callback or second heap scan is needed. -/
+theorem Matched.observeQueued (matched : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (state : b.atCall = a.atCall.assign hidden flag)
+    {cells : List (Option Addr)}
+    (isolated : CallIsolation.isolated a.atCall hidden cells a.callee [a.argument])
+    (allocated : (a.atCall.cellAt a.result).isSome)
+    {t : State w} (returned : a.resume a.production = .ok () t)
+    (checked : CheckedQueue (n+15) hidden.region t) :
+    ObservedWithJobs a hidden flag d p q (OutsideRow hidden.region)
+      (CheckedQueue.Ready (n+15) hidden.region) := by
+  obtain ⟨frame, graph⟩ := isolatedCallFrame isolated (Kind.dispatch .lexical n)
+  have valid : ReturnsTo a.result a.production := ReturnsTo.of_preserves frame.preserves allocated
+  obtain ⟨access, root⟩ := matched.checkpointAccess valid graph returned
+  obtain ⟨equal, kept⟩ := matched.production flag state frame
+  have nz : hidden.region ≠ 0 := by
+    simp only [CallIsolation.isolated, Bool.and_eq_true, bne_iff_ne] at isolated
+    exact isolated.1.1.1.1
+  refine matched.observeWithJobs left right flag equal valid kept ?_ (fun _ _ => CheckedQueue.step nz flag)
+  rw [returned]
+  exact ⟨⟨root ▸ Ne.symm nz, checked⟩, checked.roots.visible access (fun h => h.1 rfl) flag⟩
 
 /-- The complete program reply and the private and public binding observations. -/
 def Observed (a : Cut w n .lexical) (hidden : Addr) (flag : Val) (d : Display) (p q : Program) : Prop :=

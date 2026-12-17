@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.VisibleFrame
+public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
@@ -117,19 +117,17 @@ def check [DecidableEq W.σ] (allowed : HeapNode → Bool) (bindings : List Addr
   let ⟨hp⟩ ← requireTrue (bindings.all fun a => allowed (.cell a) && (s.cellAt a).isSome)
     "missing or private public binding"
   let ⟨hv⟩ ← requireTrue (roots.all fun v => v.nodes.all allowed) "request exposes private state"
-  let ⟨hj⟩ ← requireTrue (s.jobs.all fun j => j.nodes.all allowed) "queued job exposes private state"
-  let ⟨he⟩ ← requireTrue (s.microtaskErrors.all fun v => v.nodes.all allowed)
-    "callback error exposes private state"
+  let ⟨pending⟩ ← CheckpointRoots.check allowed s
   let ⟨hac⟩ ← requireTrue (accessOk s [] allowed) "unclosed heap or private host handle"
   let ⟨ho⟩ ← requireTrue (rowsAgree StateMatch.objMatch (fun a => allowed (.obj a)) s.heap t.heap)
     "different visible objects"
   let ⟨hc⟩ ← requireTrue (rowsAgree scalarEq (fun a => allowed (.cell a)) s.cells t.cells)
     "different visible cells"
   return ⟨by
-    simp only [List.all_eq_true, Array.all_eq_true_iff_forall_mem, Bool.and_eq_true] at hg hp hv hj he
+    simp only [List.all_eq_true, Bool.and_eq_true] at hg hp hv
     have access := accessOk_sound hac
-    exact ⟨⟨hostEq world handed, out, jobs, errors, access.handed, hj, he, access.closed,
-      rowsAgree_sound ho, rowsAgree_sound hc⟩, display, hg.1, hg.2, hp, hv⟩⟩
+    exact ⟨⟨hostEq world handed, out, jobs, errors, access.handed, pending.queued, pending.errors,
+      access.closed, rowsAgree_sound ho, rowsAgree_sound hc⟩, display, hg.1, hg.2, hp, hv⟩⟩
 
 /-- Adapter for checking an interaction boundary. -/
 def checkVisible [DecidableEq W.σ] (allowed : HeapNode → Bool) (bindings : List Addr)

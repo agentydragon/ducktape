@@ -62,12 +62,22 @@ def main : IO Unit := do
   if accepts s t [callback] then throw (IO.userError "accepted a private argument")
   let jobs := #[Job.microtask callback]
   if accepts {s with jobs} {t with jobs} then throw (IO.userError "missed a queued closure")
+  -- The private resolver is retained even though the handler is absent.
+  let cap : PromiseCapability := ⟨.undef, .undef, callback⟩
+  let waiting := Job.reaction .reject (some cap) none (.num 7)
+  if (CheckpointRoots.check allowed {s with jobs := #[waiting]}).isOk then
+    throw (IO.userError "missed a private reaction capability")
   let allowClosure : HeapNode → Bool := fun
     | .obj _ => true
     | .cell a => a != hidden
   if (VisibleFrame.checkVisible allowClosure [live] [] {s with jobs} {t with jobs}).isOk then
     throw (IO.userError "missed a private binding captured by a public callback")
   let publicJob := { setup true live with jobs }
+  let ⟨pending⟩ ← IO.ofExcept (CheckpointRoots.check allowClosure publicJob)
+  if closed : accessOk publicJob [some live] allowClosure then
+    have _frame := pending.visible (accessOk_sound closed) (hidden := hidden) (by decide) (.bool false)
+    pure ()
+  else throw (IO.userError "expected the public callback to be closed")
   unless (VisibleFrame.checkVisible allowClosure [live] [] publicJob
       (publicJob.assign hidden (.bool false))).isOk do
     throw (IO.userError "refused a callback reading a public binding")

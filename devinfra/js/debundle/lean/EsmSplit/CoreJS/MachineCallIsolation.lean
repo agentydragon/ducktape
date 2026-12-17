@@ -12,7 +12,7 @@ namespace CoreJS.Machine
 
 abbrev OutsideRow (r : Nat) := Unprotected r (fun _ => False)
 
-private theorem outside_iff (r : Nat) (node : HeapNode) :
+theorem outside_iff (r : Nat) (node : HeapNode) :
     CallIsolation.outside r node = true ↔ OutsideRow r node := by
   cases node <;> simp [CallIsolation.outside, HeapNode.addr, OutsideRow, Unprotected]
 
@@ -26,6 +26,13 @@ theorem machineFrames {W : World} {G r R A} (n : Nat) (away : Away r R A)
       enter_frame k prev away objects cell intrinsic inner roots control safe)
     (fun k _ prev _ roots => resume_frame away objects cell intrinsic k prev roots)
 
+/-- Both the initial call and every later job can allocate outside the
+private row. Region zero must remain available for intrinsics. -/
+theorem outsideRowFrames (W : World) {r : Nat} (nz : r ≠ 0) (n : Nat) :
+    MachineFramed W (fun _ => True) r (fun _ => False) (OutsideRow r) n :=
+  machineFrames n (unprotected_away r _) (fun _ h => h.1)
+    (fun _ h => ⟨h.1, id⟩) (fun _ => Ne.symm nz)
+
 /-- Keep the frame itself: its preservation law also transports allocation of
 a public result cell through a reentrant call. -/
 theorem isolatedCallFrame {W : World} {s : State W} {a : Addr}
@@ -38,9 +45,7 @@ theorem isolatedCallFrame {W : World} {s : State W} {a : Addr}
   obtain ⟨⟨⟨⟨nz, region⟩, access⟩, fn⟩, arguments⟩ := ok
   have closed := accessOk_sound access
   simp only [outside_iff] at closed
-  have framed : MachineFramed W (fun _ => True) a.region (fun _ => False) (OutsideRow a.region) n :=
-    machineFrames n (unprotected_away a.region _) (fun _ h => h.1)
-      (fun _ h => ⟨h.1, id⟩) (fun _ => Ne.symm nz)
+  have framed := outsideRowFrames W nz n
   have f := framed.calls roots closed.supplied callee .undef args fn (by simp [SafeVal, Val.nodes]) arguments
   exact ⟨f.framesAt s closed ⟨region, trivial⟩, f.accessible s closed ⟨region, trivial⟩⟩
 
