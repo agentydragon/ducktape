@@ -18,6 +18,8 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
   | batch {us vs} (checked : ExactProjectedSwap.VarCallBatch ready us vs) : Step ps ready us vs
   | single {pre a b} (checked : ExactProjectedSwap.VarCallPair ready pre a b) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
+  | constant {pre a b} (checked : ExactProjectedSwap.ConstantCallPair ready pre a b) :
+      Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | append {pre a b} (cert : AppendExchange.Certificate ready pre a b) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | capture {a b} (first : MachineCapture.First ps ready a b) : Step ps ready [a,b] [b,a]
@@ -63,7 +65,7 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
       fun ⟨h⟩ => ⟨.exactRuns h⟩) <|> capture? ps ready pre x y <|>
       ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)
-    (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.append rule
+    (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.constant Step.append rule
   match replay a b plan with
   | .ok (_, ⟨trace⟩) => return .raw trace
   | .error reason =>
