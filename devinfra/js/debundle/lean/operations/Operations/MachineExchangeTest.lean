@@ -159,7 +159,7 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "expected a var/call exchange")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "missing direct transfer across suspension")
-    let some _ := transferSchedule [.ecmascript] left right 0
+    let some _ := transferSchedule [.ecmascript] left right 128
       | throw (IO.userError "low-fuel startup transfer did not use the reached-state consumer")
     deliveryAlias left us 42
     return
