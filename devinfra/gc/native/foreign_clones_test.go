@@ -147,7 +147,7 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 	fixtureCloneAt(t, source, "https://github.example/acme/nested-independent", inner)
 	writeFixture(t, filepath.Join(inner, "scratch"), []byte("do not delete through the enclosing clone"))
 
-	run := func(args ...string) (string, string) {
+	run := func(want string, args ...string) (string, string) {
 		t.Helper()
 		plan := newCacheFixture(t)
 		for _, workspace := range []string{nestedWorkspace, dirty, unique, stashed, unrelated, outer, inner, source} {
@@ -159,29 +159,27 @@ func TestForeignCloneCleanupCLI(t *testing.T) {
 		cacheEntry := createCacheEntry(t, plan, 1)
 		linkCacheEntry(t, safeBase.path, "cache", cacheEntry)
 		output := runWorkspaceGC(t, t.Context(), plan.outputRoot, append(args, "--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot)...)
-		if !strings.Contains(output, "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review") {
+		if !strings.Contains(output, "Foreign clones 5/5 inspected · "+want) {
 			t.Fatalf("unexpected clone report: %s", output)
 		}
 		return output, cacheEntry
 	}
 
-	output, _ := run("all", "--delete-foreign-clones")
+	const preserved = "1 eligible · 2 kept · 2 review"
+	output, _ := run(preserved, "all", "--delete-foreign-clones")
 	if !strings.Contains(output, "Use --prune --delete-foreign-clones") {
 		t.Fatalf("expected the preview to explain the opt-in: %s", output)
 	}
 	assertClonePath(t, safe, true)
 
-	output, _ = run("--prune")
+	output, _ = run(preserved, "--prune")
 	if !strings.Contains(output, "Use --prune --delete-foreign-clones") {
 		t.Fatalf("expected ordinary prune to preserve clones: %s", output)
 	}
 	assertClonePath(t, safe, true)
 	assertClonePath(t, linked, true)
 
-	output, cacheEntry := run("all", "--prune", "--delete-foreign-clones")
-	if !strings.Contains(output, "Foreign clones 5/5 inspected · 1 eligible · 2 kept · 2 review · 1 removed · 0 skipped · 0 failed") {
-		t.Fatalf("expected one clone removal: %s", output)
-	}
+	_, cacheEntry := run("0 eligible · 2 kept · 2 review · 1 removed · 0 skipped · 0 failed", "all", "--prune", "--delete-foreign-clones")
 	assertClonePath(t, safe, false)
 	assertClonePath(t, linked, false)
 	for _, path := range []string{source, dirty, unique, stashed, unrelated, outer, inner} {
@@ -760,17 +758,17 @@ func TestForeignCloneResumesInterruptedEraseWithoutBazelBase(t *testing.T) {
 		t.Fatalf("interrupted erase = %v, want pending recovery", err)
 	}
 
-	run := func(flags ...string) {
+	run := func(want string, flags ...string) {
 		t.Helper()
 		output := runWorkspaceGC(t, t.Context(), plan.outputRoot, append([]string{"--repo", source, "--no-prs", "--bazel-output-user-root", plan.outputRoot}, flags...)...)
-		if !strings.Contains(output, "Foreign clones 1/1 inspected · 1 eligible") {
+		if !strings.Contains(output, "Foreign clones 1/1 inspected · "+want) {
 			t.Fatalf("missing recovery in summary: %s", output)
 		}
 	}
-	run("--prune")
+	run("1 eligible · 0 kept · 0 review · 0 removed", "--prune")
 	assertClonePath(t, quarantine, true)
 	assertClonePath(t, receiptPath, true)
-	run("--prune", "--delete-foreign-clones")
+	run("0 eligible · 0 kept · 0 review · 1 removed", "--prune", "--delete-foreign-clones")
 	assertClonePath(t, quarantine, false)
 	assertClonePath(t, receiptPath, false)
 }
