@@ -140,7 +140,9 @@ theorem Cut.before (c : Cut p w d n) :
   rw [c.hit.initializer]
   simp only [Cut.resume, M.bind_apply, modifyState]
   cases c.request.dispatch c.request.state with
-  | ok v t => cases initVar c.request.env c.request.dest v t <;> rfl
+  | ok v t =>
+    simp only
+    cases initVar c.request.env c.request.dest v t <;> rfl
   | _ => rfl
 
 theorem Cut.program (c : Cut p w d n) :
