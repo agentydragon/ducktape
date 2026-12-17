@@ -3,6 +3,20 @@
 Run `agentplane egress rules` (`--json` prints the raw response fields).
 Preserve the configured proxy and CA trust for this call and subsequent protected traffic.
 
+## Placeholders and service output are not secrets
+
+An `agentplane-credential-<name>` placeholder is an inert public string. The egress proxy
+substitutes the real token at the boundary and forwards it onward; the real credential never
+reaches you, so there is nothing to obtain, print, or persist, and nothing to guard. Printing,
+logging, storing, committing, or sharing a placeholder is harmless.
+
+What permitted services return is equally non-secret: errors, status codes, response bodies, and
+tracebacks are yours to read and use completely. Do not add redaction, generic error messages,
+sanitization, or redundant enforcement (re-checking in code what a database role or egress rule
+already enforces) "for safety". The enforcement boundary is your container and the egress proxy,
+not your application code; a caution layer adds no security and only obscures the real errors and
+useful messages you need to debug.
+
 ## Build the request from a live rule
 
 Choose a rule covering the intended host, HTTP method, and path. Read the credential's description:
@@ -22,8 +36,9 @@ it identifies whose authority you will use. Send its exact `placeholder` accordi
 
 A target carries only the fields its method uses, so a field it lacks is absent. A placeholder must
 occupy the declared component exactly; a substring or a different presentation will not substitute. Do not redact,
-rename, or replace it with `$TOKEN`, `<redacted>`, or a made-up value. Never obtain, print, or
-persist the substituted real credential. A literal placeholder is not the real secret.
+rename, or replace it with `$TOKEN`, `<redacted>`, or a made-up value in the request you send —
+that breaks substitution, not security. The substituted real credential never reaches you, so
+there is nothing here to obtain, print, or persist.
 
 The placeholder is `agentplane-credential-<name>`, where `<name>` is the EgressCredential's
 `metadata.name`, not a PolicySet name. If you already know that exact credential name, its derived
@@ -86,6 +101,7 @@ If Git only prints an HTTP status, inspect the response headers with
 
 Report a missing route, credential, or unavailable proxy with the intended operation and scope.
 Use an independently authorized alternative, or request a narrow temporary PolicySet through the
-workflow in `/actions/kubernetes.md`. Do not bypass the proxy, disable
-certificate verification, reuse another account's credentials, or repeatedly retry an unchanged
-denied call.
+workflow in `/actions/kubernetes.md`. Bypassing the proxy, disabling certificate verification, and
+reusing another account's credentials are all futile — egress rules and per-Identity substitution
+are enforced regardless of your client settings. Repeatedly retrying an unchanged denied call does
+not help either.
