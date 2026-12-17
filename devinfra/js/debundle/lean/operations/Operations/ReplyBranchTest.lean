@@ -1,13 +1,13 @@
 module
 
-import Operations.MissedReply
+import Operations.MachineMissedReply
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 
 public section
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink EsmSplit.Approaches.Operations
-open EsmSplit.Approaches.Operations.MissedReply
+open EsmSplit.Approaches.Operations.MachineMissedReply
 
 /-- Both replies follow the same reentrant write. Only the reply controls
 whether the suffix reads the imported binding. -/
@@ -44,7 +44,7 @@ private def split (binding : String) : Program :=
     ⟨"entry", [⟨"provider", [("write", "write"), (binding, "live")]⟩], entry, [("result", "result")]⟩]⟩
 
 private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
-    IO {v : Bool // Reached (host reply) [] 29 p result useLive (.bool v)} := do
+    IO (Σ v : Bool, Observation (host reply) [] 24 p result useLive (.bool v)) := do
   let world := host reply
   let some [("result", cell)] := exports world p | throw (IO.userError "missing result export")
   unless cell == result do throw (IO.userError "changed the exported cell")
@@ -55,33 +55,37 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
   let some snapshot := owner.vars.lookup "snapshot" | throw (IO.userError "missing snapshot")
   match units : unitsOf linked.linked with
   | [a, b, c, d, (id, .decl .const x (.cond (.var test) (.var binding) (.bool false)), env)] =>
-    match Machine.runUnits 32 [a, b, c, d] linked.ready, ran : runUnits 32 [a, b, c, d] linked.ready with
-    | .ok () s, .ok () legacy =>
-      -- The ordered-link refusal still uses the evaluator. Its proof must
-      -- describe the very same state reached after machine reentry.
-      let some ⟨same⟩ := StateMatch.state (w := host reply) legacy s
-        | throw (IO.userError "the refusal proof and machine disagree after registration")
+    match ran : Machine.runUnits 32 [a, b, c, d] linked.ready with
+    | .ok () s =>
       unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
           s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
         throw (IO.userError "expected the same callback write and stale snapshot")
-      match answer : linkedValue s env test, read : linkedValue s env binding with
-      | some raw, some (.bool value) =>
+      match answer : readVar env test s, read : readVar env binding s with
+      | .ok raw t, .ok (.bool value) u =>
+        let some ⟨left⟩ := StateMatch.state (w := host reply) t s
+          | throw (IO.userError "effectful reply read")
+        let some ⟨right⟩ := StateMatch.state (w := host reply) u s
+          | throw (IO.userError "effectful binding read")
         match truth : toBoolean raw world.hostObject with
+        | .error _ => throw (IO.userError "unmodeled reply")
         | .ok branch =>
-          if h : branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩ then
-            let expected := if useLive then value else false
-            let .ok () final := Machine.runProgram world [] 32 p
-              | throw (IO.userError "the machine did not complete the conditional read")
-            unless final.cellAt result == some ⟨some (.bool expected), false⟩ &&
-                final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
-              throw (IO.userError "unexpected result or changed provider cell after the conditional read")
-            return ⟨value, .intro (pre := [a, b, c, d]) (id := id) (env := env) (reply := test)
-              (binding := binding) (target := x) linked units (ran.trans (congrArg (Res.ok ()) same))
-              answer (by rw [truth, h.1]) read h.2.1 h.2.2⟩
-          else throw (IO.userError "wrong reply or target binding")
-        | _ => throw (IO.userError "unmodeled reply")
+          let .isTrue h := (inferInstance : Decidable
+            (branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩))
+            | throw (IO.userError "wrong target binding")
+          match done : (Machine.runUnits 32 [(id, lastRead test binding x, env)] >>=
+              fun _ => Machine.drainJobs 32 32) s with
+          | .ok () final =>
+            let .isTrue cell := (inferInstance : Decidable
+              (final.cellAt result = some ⟨some (if useLive then Val.bool value else .bool false), false⟩))
+              | throw (IO.userError "unexpected conditional read")
+            unless final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
+              throw (IO.userError "changed provider cell after the conditional read")
+            return ⟨value, ⟨linked, [a, b, c, d], id, env, test, binding, x, s, raw, final, units,
+              ran, by rw [answer, left], by rw [truth, h.1], by rw [read, right],
+              h.2.1, h.2.2, done, cell⟩⟩
+          | _ => throw (IO.userError "the machine did not complete the conditional read")
       | _, _ => throw (IO.userError "missing conditional operand")
-    | _, _ => throw (IO.userError "registration did not finish")
+    | _ => throw (IO.userError "registration did not finish")
   | _ => throw (IO.userError "unexpected schedule")
 
 def main : IO Unit := do
@@ -94,14 +98,18 @@ def main : IO Unit := do
     let before ← observe source reply useLive result
     let moved ← observe kept reply useLive result
     let mutant ← observe changed reply useLive result
-    unless before.val && moved.val do throw (IO.userError "the ordered move lost the live read")
-    if different : before.val ≠ mutant.val then
-      have distinct : Val.bool before.val ≠ .bool mutant.val := fun eq => different (Val.bool.inj eq)
-      have _masked := same_iff_masked before.property mutant.property distinct
+    unless before.1 && moved.1 do throw (IO.userError "the ordered move lost the live read")
+    if different : before.1 ≠ mutant.1 then
+      have distinct : Val.bool before.1 ≠ .bool mutant.1 := fun eq => different (Val.bool.inj eq)
+      have _masked := same_iff_masked before.2 mutant.2 distinct
       if chosen : useLive = true then
+        let .isTrue ok := (inferInstance : Decidable
+          (OrderedMachine.compatible (OrderedMachine.active before.2.link)
+            (OrderedMachine.active mutant.2.link) = true))
+          | throw (IO.userError "unsupported machine comparison")
         have _refuted : ¬ OrderedLinks source changed ∧ (checkMoveSchedule [] source changed).isOk = false := by
           subst useLive
-          exact refuses before.property mutant.property distinct
+          exact refuses before.2 mutant.2 distinct ok
         pure ()
     else throw (IO.userError "the mutant must read the stale cell")
   let .error refusal := checkMoveSchedule [] source changed

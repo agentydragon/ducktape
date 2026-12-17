@@ -1953,12 +1953,36 @@ lean_proof_test(
     deps = [":operations_missed_reply"],
 )
 
+lean_library(
+    name = "operations_machine_missed_reply",
+    testonly = True,
+    srcs = ["Operations/MachineMissedReply.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_segments",
+        ":operations_ordered_execution",
+        ":operations_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_missed_reply_axioms_test",
+    modules = ["Operations.MachineMissedReply"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.program",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
+    ],
+    deps = [":operations_machine_missed_reply"],
+)
+
 executable_test(
     name = "operations_reply_branch_test",
     src = "Operations/ReplyBranchTest.lean",
     module_system = True,
     deps = [
-        ":operations_missed_reply",
+        ":operations_machine_missed_reply",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
