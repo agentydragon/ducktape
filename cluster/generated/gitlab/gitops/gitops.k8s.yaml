@@ -872,7 +872,7 @@ spec:
         repository_access_level         = "private"
         builds_access_level             = "private"
         merge_requests_access_level     = "private"
-        container_registry_access_level = "disabled"
+        container_registry_access_level = "private"
         shared_runners_enabled          = false
         group_runners_enabled           = false
         # Pipelines take no caller-supplied variables, so a trigger cannot reshape a job.
@@ -887,15 +887,15 @@ spec:
         }
       }
 
-      # haku-state's .gitlab-ci.yml publishes images to the Forgejo registry from `main` only when
-      # this is "true". Protected, so merge-request and branch pipelines never see it.
+      # haku-state's .gitlab-ci.yml publishes its images from `main` only when this is "true".
+      # Protected, so merge-request and branch pipelines never see it.
       resource "gitlab_project_variable" "haku_state_image_publish" {
         project     = gitlab_project.haku_state.id
         key         = "HAKU_IMAGE_PUBLISH"
         value       = "true"
         protected   = true
         raw         = true
-        description = "Publish images to the Forgejo registry from main."
+        description = "Publish images from main."
       }
 
       # Haku writes content directly to main. Flux also pushes image updates.
@@ -905,6 +905,54 @@ spec:
         allowed_to_push  = [{ access_level = "developer" }]
         allowed_to_merge = [{ access_level = "maintainer" }]
         allow_force_push = false
+      }
+
+      # haku-state's images (ui, anki, jupyter) live in its own project registry. CI pushes them with
+      # its job token; haku-sandbox's Deployments and Flux ImageRepositories pull with this token.
+      resource "gitlab_project_access_token" "haku_state_registry_pull" {
+        project      = gitlab_project.haku_state.id
+        name         = "haku-state-gitlab-registry-pull"
+        access_level = "reporter"
+        scopes       = ["read_registry"]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      data "gitlab_user" "haku_state_registry_pull" {
+        user_id = gitlab_project_access_token.haku_state_registry_pull.user_id
+      }
+
+      resource "kubernetes_secret_v1" "haku_state_registry_pull" {
+        metadata {
+          name      = "haku-state-gitlab-registry-pull"
+          namespace = "gitlab"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = "haku-sandbox"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = "haku-sandbox"
+          }
+        }
+
+        type = "kubernetes.io/dockerconfigjson"
+
+        data = {
+          ".dockerconfigjson" = jsonencode({
+            auths = {
+              (local.registry_host) = {
+                username = data.gitlab_user.haku_state_registry_pull.username
+                password = gitlab_project_access_token.haku_state_registry_pull.token
+                auth = base64encode(join(":", [
+                  data.gitlab_user.haku_state_registry_pull.username,
+                  gitlab_project_access_token.haku_state_registry_pull.token,
+                ]))
+              }
+            }
+          })
+        }
       }
 
       # Reflector delivers each credential to its consumer namespace. Haku's own Git and API
