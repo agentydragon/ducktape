@@ -89,6 +89,9 @@ private def queued : IO Unit := do
   let start := {s with cells := #[#[], #[], #[⟨none,false⟩]], heap := s.heap.set! 2 #[closure]}
   let stop : LinkedUnit := (0, .throw (.num 17), env)
   let init : LinkedUnit := (1, .decl .const "hidden" (.bool true), env)
+  let reported := {start with microtaskErrors := #[.obj hidden]}
+  if (PrivateThrow.rows? reported [stop, init] [init, stop]).isSome then
+    throw (IO.userError "a reported callback error exposed the private closure")
   for (callback, safe) in [(globalObject, true), (hidden, false)] do
     let jobs := #[Job.microtask (.obj callback)]
     let start := {start with jobs}
@@ -103,9 +106,9 @@ private def queued : IO Unit := do
           left.cellAt hidden != right.cellAt hidden do
         throw (IO.userError "expected a synchronous throw with its queued job and private difference")
       let allowed := fun (n : HeapNode) => n.addr.region == globalObject.region
-      unless (PrivateThrow.exitFrame? allowed v left right).isSome == safe do
+      unless (VisibleFrame.check allowed [] [v] left right).isOk == safe do
         throw (IO.userError "incorrect frame for reached queued roots")
-      if !safe && (PrivateThrow.exitFrame? (fun n => n != .cell hidden) v left right).isSome then
+      if !safe && (VisibleFrame.check (fun n => n != .cell hidden) [] [v] left right).isOk then
         throw (IO.userError "ignored the queued closure's edge to the changed cell")
     | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
 
