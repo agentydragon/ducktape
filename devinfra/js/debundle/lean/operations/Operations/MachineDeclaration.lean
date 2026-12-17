@@ -17,21 +17,31 @@ structure BudgetFor (worlds : World → Prop) (s : State World.probe) (u : Linke
 
 abbrev Budget := BudgetFor (fun _ => True)
 
+/-- Keep the realized write as proof data, so an ordinary scalar budget
+does not allocate a second description of the row. -/
+def lexicalBudget? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKind}
+    {x : Name} {e : Expr} (lexical : kind ≠ .var) (r : SharedPrefix.ResolvedWrite env x e) :
+    Option {b : Budget s (id, .decl kind x e, env) //
+      (s.cellAt r.dest).isSome = true ∧
+      ∃ v, SharedPrefix.Source.Value s r.source v ∧ b.next = {s.assign r.dest v with region := 0}} := do
+  let .isTrue present := (inferInstance : Decidable ((s.cellAt r.dest).isSome = true)) | none
+  let ⟨next, value, step⟩ ← SharedPrefix.lexicalValue? s id lexical r
+  return ⟨⟨4, next, by
+    intro fuel w _ d
+    match fuel with
+    | 0 | 1 => rfl
+    | n + 2 =>
+      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
+      exact step w d n⟩, present, value⟩
+
 /-- Both a discarded scalar and a lexical declaration enter the expression,
 produce the value, resume the statement frame and return. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl kind x e, env) => do
     let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
     let resolved ← SharedPrefix.resolve? env x e
-    guard (s.cellAt resolved.dest).isSome
-    let ⟨next, step⟩ ← SharedPrefix.lexicalValue? s id lexical resolved
-    return ⟨4, next, by
-      intro fuel w _ d
-      match fuel with
-      | 0 | 1 => rfl
-      | n + 2 =>
-        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
-        exact step w d n⟩
+    let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
+    return budget
   | (id, .expr (.str _), env) | (id, .expr (.num _), env) =>
     some ⟨4, {s with region := 0}, by
       intro fuel w _ d

@@ -52,6 +52,14 @@ inductive Source (env : Env) : Expr → Type where
   | .literal .. => []
   | .alias _ addr _ => [addr]
 
+/-- The value of a resolved source in the state reached by this row.
+A linked address alone says nothing about its initialization. -/
+@[expose] def Source.Value {w : World} {env : Env} {e : Expr}
+    (s : State w) (source : Source env e) (v : Val) : Prop :=
+  match source with
+  | .literal value _ => value = v
+  | .alias _ addr _ => ∃ mutable, s.cellAt addr = some ⟨some v, mutable⟩
+
 structure ResolvedWrite (env : Env) (x : Name) (e : Expr) where
   dest : Addr
   bound : env.vars.lookup x = some dest
@@ -74,18 +82,19 @@ where
 frame after two ticks. Read the cell in the state reached by earlier rows. -/
 def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKind}
     {x : Name} {e : Expr} (lex : kind ≠ .var) (resolved : ResolvedWrite env x e) :
-    Option {next : State World.probe // ∀ w d k,
-      inRegion id (Machine.execStmt (k+2) env (.decl kind x e)) (linkState w d s) =
+    Option {next : State World.probe //
+      (∃ v, Source.Value s resolved.source v ∧ next = {s.assign resolved.dest v with region := 0}) ∧
+      ∀ w d k, inRegion id (Machine.execStmt (k+2) env (.decl kind x e)) (linkState w d s) =
         if k < 2 then .fuel else .ok .normal (linkState w d next)} :=
   match e, resolved with
   | _, ⟨dest, bound, .literal v lit⟩ =>
-    some ⟨{s.assign dest v with region := 0}, fun w d k =>
+    some ⟨{s.assign dest v with region := 0}, ⟨v, rfl, rfl⟩, fun w d k =>
       lexical (s := linkState w d s) (v := v) (id := id) (kind := kind) lex bound k
         (congrFun (OrderedMachine.literalTwo lit env kind x k) _)⟩
   | .var f, ⟨dest, bound, .alias _ src linked⟩ =>
     match cell : s.cellAt src with
     | some ⟨some v, mutable⟩ =>
-      some ⟨{s.assign dest v with region := 0}, by
+      some ⟨{s.assign dest v with region := 0}, ⟨v, ⟨mutable, cell⟩, rfl⟩, by
         intro w d k
         let localState := {linkState w d s with region := id + 1}
         have live : readVar env f localState = .ok v localState := by
@@ -136,7 +145,7 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
       | _ => none
   | _ => do
     let resolved ← resolve? env x e
-    let ⟨next, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
+    let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
     return ⟨next, fun w d k _ => run w d k⟩
 
 /-- Construct a single post-state that describes the machine run for
