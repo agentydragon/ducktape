@@ -2103,6 +2103,28 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_stable_projection",
+    testonly = False,
+    srcs = ["Operations/StableProjection.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_host_admission",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_program_link",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_reg_exp_operations",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_stable_projection_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_stable_projection"],
+)
+
+lean_library(
     name = "operations_stable_read",
     testonly = False,
     srcs = ["Operations/StableRead.lean"],
@@ -2110,7 +2132,7 @@ lean_library(
     deps = [
         ":operations_lexical_exchange",
         ":operations_machine_capture",
-        "//devinfra/js/debundle/lean:corejs_host_promise",
+        ":operations_stable_projection",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
     ],
@@ -2134,6 +2156,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.projectedRows",
+        "EsmSplit.Approaches.Operations.StableRead.projected_after_write",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
@@ -2230,12 +2254,12 @@ lean_library(
 
 lean_library(
     name = "operations_regexp_audit",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/RegExpAudit.lean"],
     module_system = True,
     deps = [
         ":operations_machine_regexp_direct",
-        ":operations_stable_read",
+        ":operations_stable_projection_audit",
     ],
 )
 
@@ -2267,7 +2291,7 @@ executable_test(
 
 lean_library(
     name = "operations_regexp_factory_audit",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/RegExpFactoryAudit.lean"],
     module_system = True,
     deps = [
@@ -4018,7 +4042,7 @@ lean_library(
 
 lean_library(
     name = "operations_regexp_reader_audit",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/RegExpReaderAudit.lean"],
     module_system = True,
     deps = [

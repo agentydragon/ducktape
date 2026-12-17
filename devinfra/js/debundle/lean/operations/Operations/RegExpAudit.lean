@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineRegExpDirect
-public import Operations.StableRead
+public import Operations.StableProjectionAudit
 
 public section
 
