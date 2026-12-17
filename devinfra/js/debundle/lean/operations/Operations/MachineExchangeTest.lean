@@ -159,8 +159,10 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "expected a var/call exchange")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "missing direct transfer across suspension")
+    -- This checks the low-fuel consumer result; the direct common-prefix
+    -- acceptance is asserted in the alias case below.
     let some _ := transferSchedule [.ecmascript] left right 128
-      | throw (IO.userError "low-fuel startup transfer did not use the reached-state consumer")
+      | throw (IO.userError "low-fuel startup transfer was rejected")
     deliveryAlias left us 42
     return
   if mode == "pair" then
@@ -310,6 +312,15 @@ public def main (args : List String) : IO Unit := do
     let changedSeedMoved := [start, changedSeed, alias, spare]
     if (MachineExchange.checkAfterCommonPrefix? us changedSeedMoved 248 left.ready).isSome then
       throw (IO.userError "common-prefix transfer accepted a changed seed initializer")
+    let (_, _, callEnv) := start
+    let some _ := callEnv.vars.lookup "start" | throw (IO.userError "missing async callee")
+    let some decoy := callEnv.vars.lookup "seed" | throw (IO.userError "missing callee control")
+    let changedCall : LinkedUnit := match start with
+      | (id, stmt, env) =>
+        (id, stmt, {env with vars := ("start", decoy) :: env.vars.filter (·.1 != "start")})
+    let changedUs := [changedCall, seed, spare, alias]
+    if (MachineExchange.checkAfterCommonPrefix? changedUs moved 248 left.ready).isSome then
+      throw (IO.userError "same-scope common-prefix transfer accepted a changed callee binding")
     let sourceFull := unitsOf left.linked
     let targetFull := unitsOf right.linked
     let common := MachineExchange.commonPrefixLength sourceFull targetFull
@@ -330,17 +341,8 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "shared prefix did not save the async promise")
     unless SuspendExchange.waiting reached result promise false do
       throw (IO.userError "shared prefix lost its pending activation")
-    let some call := sourceFull.find? (fun unit =>
-      unit.stmt matches .decl .const "result" (.call (.var "start") []))
-      | throw (IO.userError "missing async result initializer")
-    let (callId, callStmt, callEnv) := call
-    let some _ := callEnv.vars.lookup "start" | throw (IO.userError "missing async callee")
-    let some decoy := callEnv.vars.lookup "seed" | throw (IO.userError "missing callee control")
-    let changedCall : LinkedUnit := (callId, callStmt,
-      {callEnv with vars := ("start", decoy) :: callEnv.vars.filter (·.1 != "start")})
-    let wrongPrefix := sourceFull.map fun unit => if unit.id == callId then changedCall else unit
-    if (MachineExchange.checkAfterCommonPrefix? wrongPrefix targetFull 248 left.ready).isSome then
-      throw (IO.userError "accepted a changed linked callee at the split")
+    if (transferSchedule [.ecmascript] left right 0).isSome then
+      throw (IO.userError "low-fuel consumer transferred an incompatible linked prefix")
     let some _ := MachineExchange.checkSchedule? us vs 248 left.ready
       | throw (IO.userError "reached-state alias proof was unavailable")
     let some _ := MachineExchange.checkSchedule? vs us 248 left.ready
