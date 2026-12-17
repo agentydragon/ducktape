@@ -1,6 +1,7 @@
 """The Dispatcher listener and its Environments/sampler mTLS client credentials."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -169,7 +170,9 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
 
 def test_subscription_rollout_keeps_announcement_separate(scratch_app: App) -> None:
     with pytest.raises(ValueError, match="subscription notice"):
-        replace(staging.ENV, subscription_rollout="providers", subscription_cutover_before="2026-01-01T00:00:00Z")
+        replace(
+            staging.ENV, subscription_rollout="providers", subscription_cutover_before=datetime(2026, 1, 1, tzinfo=UTC)
+        )
     env = replace(staging.ENV, subscription_rollout="providers")
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
     config = one(
