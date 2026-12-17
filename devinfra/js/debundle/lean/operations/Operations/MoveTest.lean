@@ -5,6 +5,7 @@ import Operations.JointPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
+import Operations.MachinePrivateRegistration
 import Operations.MachineDirectCall
 import Operations.MachineOuterRows
 import Operations.HostBranch
@@ -885,6 +886,22 @@ open CoreJS.HoistedFunctionLink
 
 open PrivateRegistrationFixture
 
+/-- Inspect the real argument stack. Equal numeric inputs need not
+consume the same number of steps before the outer dispatch. -/
+private def numericRequest {p : Program} (link : CheckedLink p World.probe []) :
+    IO (Nat × Val × Val × State World.probe) := do
+  let [init, (id, stmt, env), _] := OrderedMachine.active link
+    | throw (IO.userError "missing numeric initializer")
+  let .ok () s := Machine.runUnits 100 [init] link.ready
+    | throw (IO.userError "numeric prefix stopped")
+  let .atCall site fuel t := MachineOuter.inspectStmt 100 env stmt { s with region := id + 1 }
+    | throw (IO.userError "missing outer numeric dispatch")
+  let [arg] := site.args | throw (IO.userError "wrong numeric argument count")
+  let .ok value _ := Machine.call fuel site.callee .undef site.args t
+    | throw (IO.userError "identity call stopped at actual budget")
+  unless value == arg do throw (IO.userError "identity did not return its numeric argument")
+  return (fuel, site.callee, arg, t)
+
 private def testNumericChain : IO Unit := do
   let program := fun flag arg => graphSource <|
     "function id(x) { return x; } const hidden = " ++ flag ++
@@ -895,10 +912,21 @@ private def testNumericChain : IO Unit := do
     let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [0]))
     let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
     let pair ← IO.ofExcept (checkProbePair p input.installed)
+    let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+    let (n, f, x, s) ← numericRequest actual.before
+    let (m, g, y, t) ← numericRequest actual.after
+    unless f == g && x == .num 2 && y == expected && m < n do
+      throw (IO.userError "wrong numeric call, argument or residual budget")
     match PrivatePrefix.check pair.before pair.after .numeric with
     | some e =>
       unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
-      let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+      let some ⟨_⟩ := StateMatch.probe t (s.assign e.cell (.bool true))
+        | throw (IO.userError "numeric dispatch changed more than the private cell")
+      let some roots := PrivateRoot.check actual e.cell | throw (IO.userError "private numeric export")
+      if unique : (roots.bindings.map Prod.fst).Nodup then
+        have _exports := MachinePrivate.exported roots unique (.bool true) (Machine.runProgram World.probe [] 100 p)
+        pure ()
+      else throw (IO.userError "duplicate numeric exports")
       let some checked := PrivateChain.check e actual World.probe []
         | throw (IO.userError "rejected isolated numeric chain")
       have _runs := checked.exports links.orderedLinks 95
@@ -921,6 +949,9 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
   let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let ⟨_, left⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
+  let ⟨_, right⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
+  MachinePrivate.checkRegistration actual left right e.cell expose abrupt suffix
   if let some checked := PrivateChain.check e actual World.probe [] then
     if expose then throw (IO.userError "accepted a capturing callback")
     have _runs := checked.exports links.orderedLinks 96
@@ -949,6 +980,11 @@ private def testPrivateAlias : IO Unit := do
   let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let ⟨a, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
+  let ⟨b, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
+  let _ ← IO.ofExcept (MachinePrivate.checkPair e.cell a b)
+  if (PrivateRoot.check actual e.cell).isSome then
+    throw (IO.userError "machine accepted an exported private alias")
   unless PrivateChain.eligible e World.probe [] [] do throw (IO.userError "expected result-only guard to pass")
   if (PrivateChain.check e actual World.probe []).isSome then
     throw (IO.userError "accepted alias for private cell")
