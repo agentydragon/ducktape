@@ -72,7 +72,6 @@ private theorem finishRun {w : World} {env inner closed : Env} {name : DisplayNa
 private theorem classRun {w : World} {d : Display} {s : State w} {t u : State World.probe}
     {env inner closed : Env} {name : DisplayName} {self : Bool} {ctor : Func}
     {proto c dest : Addr} {x : Name} {ms : List ClassMember}
-    (bound : env.vars.lookup x = some dest)
     (start : startClass env name self ctor ms s = .ok (inner, proto, c, closed) (linkState w d t))
     (members : MachineClassMembers.Budget inner proto c t ms)
     (finish : ∀ k,
@@ -120,7 +119,7 @@ def baseClass? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u
         | n + 2 =>
           have begun := startWorld w d env name self ctor ms {s with region := id+1}
           rw [start, transportResult] at begun
-          have ran := classRun (u := u) dest.property begun members
+          have ran := classRun (u := u) begun members
             (finishRun dest.property (done.1 w d) (done.2 w d)) n
           change Machine.execStmt (n+2) env (.decl .let_ x (.cls name self ctor ms))
             {linkState w d s with region := id+1} = _ at ran

@@ -203,7 +203,7 @@ def jointLexical? (work : MachineFamily.Prepared p q)
 
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
-  | (i, .decl .var x e, env), (j, .decl .const y (.num num), scope) => do
+  | (i, .decl .var x e, env), (_, .decl .const y (.num _), scope) => do
     let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
     let some marker := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none

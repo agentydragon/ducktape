@@ -219,7 +219,7 @@ def allocation? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : E
     return ⟨cost+2, {t.assign dest.val (.obj a) with region := 0}, by
       intro fuel w _ d
       match fuel with
-      | 0 | 1 => rw [if_pos (by omega)] <;> rfl
+      | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
       | n + 2 =>
         have linked : alloc o {linkState w d s with region := id+1} = .ok a (linkState w d t) := by
           simp only [alloc, linkState] at made ⊢

@@ -25,7 +25,7 @@ def _mypy_grpc_stub_impl(ctx):
     # it drives; abstract ones would force a hand-written all-UNIMPLEMENTED base per service.
     # External imports (googleapis' `google/api/annotations.proto`) resolve under their own source root.
     import_roots = ["-I" + root for root in proto_info.transitive_proto_path.to_list() if root != "."]
-    parameters = ["generate_concrete_servicer_stubs"]
+    parameters = ["generate_concrete_servicer_stubs", "quiet"]
     if ctx.attr.async_only:
         parameters.append("only_async")
     ctx.actions.run(
