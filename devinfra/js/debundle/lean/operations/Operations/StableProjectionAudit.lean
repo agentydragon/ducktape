@@ -70,12 +70,12 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
 theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by
   cases checked with
-  | raw original => exact original
+  | raw trace => exact ExactProjectedSwap.TraceFor.runs trace
   | projected saved =>
     obtain ⟨_, _, left, right, middle⟩ := saved
     intro w hw d n
     rw [rowsRun left hw n, rowsRun right hw n]
-    exact middle w hw d n
+    exact ExactProjectedSwap.TraceFor.runs middle w hw d n
 
 end EsmSplit.Approaches.Operations.StableRead
 
