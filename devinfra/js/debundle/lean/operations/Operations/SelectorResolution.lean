@@ -125,31 +125,53 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
   for (node, i) in source.nodes.zipIdx do
     let facts := Lower.analyzeTop node.item
     for name in facts.rawEager ++ facts.rawLazy do
-      readers := readers.insert name (i :: readers.getD name [])
+      -- Nodes arrive in source order, so duplicate reads by this unit
+      -- (including both eager and lazy uses) are contiguous per name.
+      let uses := readers.getD name []
+      if uses.head? != some i then readers := readers.insert name (i :: uses)
     for name in Lower.exportedBindings node.item ++ facts.assignedEager.toList ++ facts.assignedLazy.toList do
       blocked := blocked.insert name
     if facts.hoisted && !taken.contains i then
       if let [name] := facts.defs then
         if index.getD name [] == [i] then candidates := candidates.push (i, name)
-  let enabled := specs.filterMap fun m =>
+  let enabled := Std.HashSet.ofList <| specs.toList.filterMap fun m =>
     if m.spec.privateHelpers then some (m.canonicalPath.getD m.path) else none
-  let mut extra : Std.HashMap String (Array Member) := {}
-  for _ in [:candidates.size] do
-    let mut changed := false
-    for (i, name) in candidates do
-      if owned.contains i || blocked.contains name then continue
-      let uses := (readers.getD name []).filter (· != i)
-      let some first := uses.head? | continue
-      let some owner := owned[first]? | continue
-      unless enabled.contains owner && uses.all (fun j => owned[j]? == some owner) do continue
-      owned := owned.insert i owner
-      let member : Member := { name := none, binding := { name, kind := some .function_declaration } }
-      extra := extra.insert owner ((extra.getD owner #[]).push member)
-      changed := true
-    unless changed do break
+  -- A reader outside the queue keeps its provider pending. Conflicting
+  -- owners disqualify a provider as soon as the second owner arrives.
+  let mut pending : Std.HashMap Nat (Nat × Option String) := {}
+  let mut providers : Std.HashMap Nat (List Nat) := {}
+  for (i, name) in candidates do
+    if blocked.contains name then continue
+    let uses := (readers.getD name []).filter (· != i)
+    pending := pending.insert i (uses.length, none)
+    for reader in uses do
+      providers := providers.insert reader (i :: providers.getD reader [])
+  let mut queue := #[]
+  for i in [:source.nodes.size] do
+    if let some owner := owned[i]? then
+      if enabled.contains owner then queue := queue.push (i, owner)
+  -- Each anchor enters once and each helper can reach zero only once.
+  for cursor in [:source.nodes.size] do
+    let some (reader, owner) := queue[cursor]? | break
+    for i in providers.getD reader [] do
+      let some (count, prior) := pending[i]? | continue
+      if prior.any (· != owner) then
+        pending := pending.erase i
+      else if count == 1 then
+        pending := pending.erase i
+        owned := owned.insert i owner
+        queue := queue.push (i, owner)
+      else
+        pending := pending.insert i (count - 1, some owner)
+  -- Pin order is source order, independent of discovery depth.
+  let mut extra : Std.HashMap String (List Member) := {}
+  for (i, name) in candidates do
+    let some owner := owned[i]? | continue
+    let member : Member := { name := none, binding := { name, kind := some .function_declaration } }
+    extra := extra.insert owner (member :: extra.getD owner [])
   if extra.isEmpty then return none
   return some (specs.map fun m =>
-    let additions := extra.getD (m.canonicalPath.getD m.path) #[]
+    let additions := (extra.getD (m.canonicalPath.getD m.path) []).reverse.toArray
     { m with spec := { m.spec with members := m.spec.members ++ additions } })
 
 /-- Reuse the exact binding selector for each discovered helper before
