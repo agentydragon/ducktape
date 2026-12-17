@@ -129,11 +129,20 @@ func (c config) httpBodyGCInterval() time.Duration {
 	return c.foldInterval()
 }
 
+// eventBlockCodec reads compression, else the deprecated codec string.
+// CLEANUP(added 2026-12-17): read compression alone once codec is reserved.
+func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
+	if file.GetCompression() == historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD {
+		return "zstd"
+	}
+	return file.GetCodec()
+}
+
 func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
 	file := settings.GetEventBlockProfile()
 	profile := eventblock.Profile{
 		TargetBytes: int(file.GetTargetBytes()), TargetEntries: int(file.GetTargetEntries()),
-		Codec: file.GetCodec(), Level: int(file.GetLevel()),
+		Codec: eventBlockCodec(file), Level: int(file.GetLevel()),
 	}
 	byKind := map[historypb.EventKind]int{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: boundaryRecordTargetBytes}
 	for name, size := range settings.GetEventBlockTargetBytesByKind() {

@@ -500,6 +500,9 @@ func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 		{"unset", nil, 64 << 10, 128, 3},
 		{"partial", &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(32 << 10), Level: proto.Int32(2)}, 32 << 10, 128, 2},
 		{"explicit entries", &historyconfig.EventBlockProfile{TargetEntries: proto.Int32(96)}, 64 << 10, 96, 3},
+		// CLEANUP(added 2026-12-17): drop the codec case once the field is reserved.
+		{"legacy codec", &historyconfig.EventBlockProfile{Codec: proto.String("zstd")}, 64 << 10, 128, 3},
+		{"compression", &historyconfig.EventBlockProfile{Compression: historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD.Enum()}, 64 << 10, 128, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := fixtureSettings()

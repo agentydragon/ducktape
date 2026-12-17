@@ -325,6 +325,31 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the codec forms once the field is reserved.
+func TestEventBlockCompressionReadsEitherFormButNotBoth(t *testing.T) {
+	profile := func(fields string) string {
+		return requiredFile + "  event_block_profile: {" + fields + "}\n"
+	}
+	for _, fields := range []string{"codec: zstd", "compression: EVENT_BLOCK_COMPRESSION_ZSTD", "level: 2"} {
+		c, err := loadTestConfig(t, profile(fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := eventBlockCodec(c.settings.GetIngress().GetEventBlockProfile()); got != "zstd" {
+			t.Errorf("%q read codec %q, want zstd", fields, got)
+		}
+	}
+	for fields, rule := range map[string]string{
+		"codec: zstd, compression: EVENT_BLOCK_COMPRESSION_ZSTD": "message.oneof",
+		"compression: 99": "enum.defined_only",
+		"compression: EVENT_BLOCK_COMPRESSION_UNSPECIFIED": "enum.not_in",
+	} {
+		if got := violatedRules(t, profile(fields)); !slices.Equal(got, []string{rule}) {
+			t.Errorf("%q violated rules %v, want [%s]", fields, got, rule)
+		}
+	}
+}
+
 func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+`future_setting: {mode: future}
 kubeconfig: /run/legacy/kubeconfig
