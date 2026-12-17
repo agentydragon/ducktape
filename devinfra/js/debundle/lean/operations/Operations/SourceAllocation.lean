@@ -115,8 +115,8 @@ theorem Live.call {display x key cell v} (live : Live s a env (reader display x 
       .ok { captured env (reader display x key) with this := .undef } s)
     (binding : (captured env (reader display x key)).vars.lookup x = some cell)
     (value : s.cellAt cell = some ⟨some v, true⟩) (n : Nat) :
-    callFn (n + 4) (.obj a) .undef [] s = .ok v s := by
-  rw [← live.transfer n n, live.machine, M.bind_apply, empty]
+    Machine.call (n + 7) (.obj a) .undef [] s = .ok v s := by
+  rw [live.machine, M.bind_apply, empty]
   change readVar (captured env (reader display x key)) x s = _
   simp only [readVar, binding, M.bind_apply, getState, value]
   rfl
@@ -172,7 +172,6 @@ structure Allocation (origin : Origin c) (start : State W) (fn : Addr) (arg : Va
     o.code = some (.closure origin.d.factory closed [])
   entry : enterFunction origin.d.factory closed .undef [arg] .undef start = .ok env entered
   expression : makeFunc env origin.d.child origin.d.child.display entered = .ok (.obj addr) state
-  call : callFn 4 (.obj fn) .undef [arg] start = .ok (.obj addr) state
 
 def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
     Option (Allocation origin start fn arg) := do
@@ -187,29 +186,29 @@ def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
       | .ok localEnv entered =>
         match run : makeFunc localEnv origin.d.child origin.d.child.display entered with
         | .ok (.obj a) state =>
-          return ⟨a, closed, localEnv, entered, state, ⟨obj, found, plain, code⟩, entry, run, by
-            have get : getNonProxyObj fn start = .ok obj start := by
-              simp [getNonProxyObj, found, plain]
-            have dispatch : callFn 4 (.obj fn) .undef [arg] start =
-                runLocalCall (callFn 3) (execStmts 3) origin.d.factory closed .undef [arg] start := by
-              simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-                State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
-              rfl
-            rw [dispatch]
-            change ((enterFunction origin.d.factory closed .undef [arg] >>= fun e =>
-              execStmts 3 e [.ret (.func origin.d.child)] >>= Flow.functionResult) start) = _
-            simp only [M.bind_apply, entry]
-            change (((makeFunc localEnv origin.d.child >>= fun v => pure (Flow.ret v)) >>=
-              fun flow => match flow with
-              | .normal => execStmts 2 localEnv []
-              | other => pure other) >>= Flow.functionResult) entered = _
-            simp only [M.bind_apply, run]
-            rfl⟩
+          return ⟨a, closed, localEnv, entered, state, ⟨obj, found, plain, code⟩, entry, run⟩
         | _ => none
       | _ => none
     else none
 
 variable {origin : Origin c} {start : State W} {fn : Addr} {arg : Val}
+
+/-- A factory returns a function literal, so its body never calls the
+reader. The same entry and allocation witness both dispatch modes. -/
+theorem Allocation.dispatched (r : Allocation origin start fn arg)
+    (source : Option (View p tree)) (n : Nat) :
+    RecursiveSource.call source (n + 4) (.obj fn) .undef [arg] start = .ok (.obj r.addr) r.state := by
+  obtain ⟨o, found, plain, code⟩ := r.factoryCode
+  have entered := r.entry
+  unfold Shape.factory at entered
+  unfold RecursiveSource.call
+  rw [RecursiveSource.call_return callSite source found plain code [arg] n, M.bind_apply, entered]
+  exact r.expression
+
+theorem Allocation.call (r : Allocation origin start fn arg) :
+    callFn 4 (.obj fn) .undef [arg] start = .ok (.obj r.addr) r.state := by
+  rw [← RecursiveSource.call_stock (p := p) (tree := tree)]
+  exact r.dispatched none 0
 
 theorem Allocation.live (r : Allocation origin start fn arg) :
     Live r.state r.addr r.env origin.d.child :=
@@ -245,10 +244,10 @@ def Allocation.observe? {initial : State World.probe}
     (r : Allocation origin initial fn arg) (current : State World.probe) (receiver : Addr)
     (n : Nat) : Option (PLift (
       Live current receiver r.env origin.d.child ∧
-      callFn (n + 4) (.obj receiver) .undef [] current = .ok arg current ∧
-      RecursiveSource.call (some c.view) (n + 1) (.obj functionToString) (.obj receiver) [] current =
+      Machine.call (n + 7) (.obj receiver) .undef [] current = .ok arg current ∧
+      RecursiveSource.call (some c.view) (n + 4) (.obj functionToString) (.obj receiver) [] current =
         .ok (.str origin.text) current)) := do
-  let ⟨_, live, source⟩ ← r.check? current receiver n
+  let ⟨_, live, source⟩ ← r.check? current receiver (n + 3)
   let closed := captured r.env origin.d.child
   match binding : closed.vars.lookup origin.d.param with
   | none => none
