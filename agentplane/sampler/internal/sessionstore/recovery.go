@@ -170,9 +170,12 @@ func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString
 	err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text,
 			EXISTS(SELECT 1 FROM sampler_intent WHERE conversation_id=$1 AND result_json IS NULL AND generation<$2)
 			OR EXISTS(SELECT 1 FROM sampler_cell WHERE conversation_id=$1 AND status='live' AND generation<$2)
-			OR EXISTS(SELECT 1 FROM sampler_intent i JOIN sampler_session s ON s.conversation_id=i.conversation_id
-				WHERE i.conversation_id=$1 AND i.generation<$2 AND i.provider_command_id=s.active_command
-					AND i.provider_failure_class='draining' AND NOT i.provider_has_retry_suppression)
+			OR EXISTS(SELECT 1 FROM sampler_session s
+				JOIN sampler_model_step step ON step.conversation_id=s.conversation_id AND step.command_id=s.active_command
+				JOIN sampler_provider_attempt a ON a.step_id=step.step_id
+				JOIN sampler_intent i ON i.id=a.intent_id
+				WHERE s.conversation_id=$1 AND i.generation<$2
+					AND a.failure_class='draining' AND NOT a.has_retry_suppression)
 			FROM sampler_conversation WHERE id=$1`, owner.ConversationID, owner.Generation).Scan(&previous, &staleWork)
 	return previous, staleWork, err
 }
@@ -829,10 +832,11 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 		// Leave the source context untouched during compaction and any frozen retry.
 		frozen := pendingMatches(conversation.Pending, "", PendingIntentCompaction)
 		if !frozen && session.ActiveCommand != nil {
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_intent i
-				WHERE i.conversation_id=$1 AND i.provider_command_id=$2 AND i.provider_retry_not_before IS NOT NULL
-				AND i.effect_kind='compaction'
-				AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id))`,
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_model_step step
+				JOIN sampler_provider_attempt a ON a.step_id=step.step_id
+				WHERE step.conversation_id=$1 AND step.command_id=$2 AND a.retry_not_before IS NOT NULL
+				AND step.kind='compaction'
+				AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id))`,
 				conversation.ID, *session.ActiveCommand).Scan(&frozen); err != nil {
 				return err
 			}

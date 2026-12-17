@@ -113,3 +113,110 @@ func TestTranscriptUpgradeAndOldWriter(t *testing.T) {
 		t.Fatal("old writer did not index exactly the appended suffixes")
 	}
 }
+
+func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 54)
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES('00000000-0000-4000-8000-000000000001','responses');
+		INSERT INTO sampler_content(id,kind,payload) VALUES('profile','profile','{}');`)
+	const (
+		first    = "00000000-0000-4000-8000-000000000010"
+		second   = "00000000-0000-4000-8000-000000000011"
+		third    = "00000000-0000-4000-8000-000000000012"
+		fourth   = "00000000-0000-4000-8000-000000000013"
+		fifth    = "00000000-0000-4000-8000-000000000014"
+		sixth    = "00000000-0000-4000-8000-000000000015"
+		raw      = "00000000-0000-4000-8000-000000000016"
+		original = `{"kind":"sampling","api":"responses","connection":"retired","provider_model":"original","url":"https://old.example/v1/responses","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
+		changed  = `{"kind":"sampling","api":"responses","connection":"current","provider_model":"replacement","url":"https://new.example/v1/responses","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
+	)
+	// Issue the two writes from the pre-0057 application in the same transaction.
+	writeAttempt := func(id, step string, number, budget int, predecessor *string, wire string, frozen bool) {
+		t.Helper()
+		tx, err := db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.ExecContext(t.Context(), `INSERT INTO sampler_intent (
+			id,conversation_id,generation,effect_kind,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
+			provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
+			VALUES ($1,'00000000-0000-4000-8000-000000000001',1,'sampling',$2::json,$3,$4,$5,clock_timestamp(),$6,'command')`,
+			id, wire, step, number, budget, predecessor); err != nil {
+			t.Fatal(err)
+		}
+		if frozen {
+			if _, err := tx.ExecContext(t.Context(), `INSERT INTO sampler_model_request (id,conversation_id,profile_id,projection_key)
+				VALUES ($1,'00000000-0000-4000-8000-000000000001','profile','projection-v1')`, id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish := func(id, suppression string, budget int) {
+		t.Helper()
+		postgres.Exec(t, db, `UPDATE sampler_intent SET result_json='{"status":"abandoned","failure_reason":"\u0000\ud800"}'::json,
+			provider_result_status='abandoned',provider_has_result_status=TRUE,
+			provider_failure_class='transient',provider_retry_suppression=NULLIF($2,''),
+			provider_retry_not_before=CASE WHEN $2='' THEN clock_timestamp() END,
+			provider_attempt_budget=$3 WHERE id=$1`, id, suppression, budget)
+	}
+	firstID, secondID, thirdID, fourthID, fifthID := first, second, third, fourth, fifth
+	writeAttempt(first, first, 1, 3, nil, original, true)
+	finish(first, "", 3)
+	writeAttempt(second, first, 2, 3, &firstID, original, true)
+	// Host loss clears the old due flags even on a superseded attempt.
+	finish(first, "host_loss", 3)
+	finish(second, "host_loss", 4)
+	writeAttempt(third, first, 3, 4, &secondID, changed, true)
+	finish(third, "", 4)
+	writeAttempt(raw, raw, 1, 1, nil, `{"kind":"sampling"}`, false)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+
+	check := func(id, recipe, wire string) {
+		t.Helper()
+		var gotRecipe, gotWire, legacyWire, projection string
+		if err := db.QueryRowContext(t.Context(), `SELECT a.recipe_id::text,r.request_json,i.request_json,r.projection_key
+			FROM sampler_provider_attempt a JOIN sampler_request_recipe r USING (step_id,recipe_id)
+			JOIN sampler_intent i ON i.id=a.intent_id WHERE a.intent_id=$1`, id).
+			Scan(&gotRecipe, &gotWire, &legacyWire, &projection); err != nil {
+			t.Fatal(err)
+		}
+		if gotRecipe != recipe || gotWire != wire || legacyWire != wire || projection != "projection-v1" {
+			t.Fatalf("attempt %s resolved to recipe %s, normalized wire %q, legacy wire %q, projection %q", id, gotRecipe, gotWire, legacyWire, projection)
+		}
+	}
+	check(first, first, original)
+	check(second, first, original)
+	check(third, third, changed)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt WHERE intent_id=$1 AND recipe_id IS NULL`, raw) != 1 {
+		t.Fatal("lost the raw provider recovery intent")
+	}
+
+	// An old replica retries a migrated frontier, then an old replica prepares a fresh
+	// host-loss request. Its recipe is distinct even if the wire happens to match.
+	writeAttempt(fourth, first, 4, 4, &thirdID, changed, true)
+	check(fourth, third, changed)
+	finish(fourth, "host_loss", 5)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_model_step WHERE step_id=$1 AND budget=5`, first) != 1 {
+		t.Fatal("legacy writer's budget update did not reach the step")
+	}
+	writeAttempt(fifth, first, 5, 5, &fourthID, changed, true)
+	check(fifth, fifth, changed)
+	finish(fifth, "", 6)
+	writeAttempt(sixth, first, 6, 6, &fifthID, changed, true)
+	check(sixth, fifth, changed)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE step_id=$1`, first) != 3 {
+		t.Fatal("expected one recipe per distinct preparation, including host loss")
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET recipe_id=$1,request_position=999 WHERE intent_id=$2`, first, raw); err == nil {
+		t.Fatal("accepted recipe from another step")
+	}
+	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET predecessor_id=$1 WHERE intent_id=$2`, third, sixth); err == nil {
+		t.Fatal("accepted a second successor")
+	}
+}

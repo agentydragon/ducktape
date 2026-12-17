@@ -1065,12 +1065,23 @@ indexed tail and verifies its settled boundary against the adoption when one is 
 Small controls retain Anthropic deferred effort and the execution snapshot baseline. A frozen
 sampling retry compares native records and controls. A frozen compaction retry also pins the
 source-bearing context because its sources can affect retention.
-`sampler_model_request` links each provider request to a frozen profile, ordered request-only
-prefix/suffix references, and a provider-ready history root. A source root and versioned API/dialect/
-encoding projection key permit projecting only newly appended native records. A changed prefix
-never becomes the parent of the stable history chain. Loaded contexts retain append checkpoints;
-normal persistence packs and hashes only new records. Native context arrays are private and retained
+Each `sampler_request_recipe` retains the route, request options, source controls, frozen profile,
+ordered request-only references, and provider-ready history root. A source root and versioned
+API/dialect/encoding projection key permit projecting only newly appended native records. A changed
+prefix never becomes the parent of the stable history chain. Loaded contexts retain append checkpoints.
+Normal persistence packs and hashes only new records. Native context arrays are private and retained
 entries are immutable. Compaction starts a replacement view while retaining shared content.
+
+A `sampler_model_step` owns the command and retry budget. Every `sampler_provider_attempt` retains its
+intent ID, dispatch order, predecessor, lease and retry state. The generic intent keeps effect
+settlement and the journal links used for partial-stream recovery. Attempts on the same step share
+the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
+Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
+
+Migration 0057 populates these relations from existing intents and request rows. During an overlapping
+roll, both binaries write via the legacy tables and database triggers maintain the new relations in the
+same transaction. Older binaries can keep using `sampler_model_request` and the intent columns. Removing
+that compatibility storage requires a later migration after older binaries leave the supported rollback set.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain

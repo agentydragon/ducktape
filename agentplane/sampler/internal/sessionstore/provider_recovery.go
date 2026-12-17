@@ -47,8 +47,8 @@ func (s *Store) ReadProviderFinish(ctx context.Context, owner Owner, intentID st
 		var generation int
 		var hasResultStatus bool
 		var unresolved bool
-		err = tx.QueryRowContext(ctx, `SELECT effect_kind,generation,result_json IS NULL,COALESCE(provider_result_status,''),COALESCE(provider_has_result_status,FALSE)
-			FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND effect_kind IN ('sampling','compaction')`,
+		err = tx.QueryRowContext(ctx, `SELECT step.kind,i.generation,i.result_json IS NULL,COALESCE(a.result_status,''),COALESCE(a.has_result_status,FALSE)
+			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2`,
 			intentID, conversation.ID).Scan(&kind, &generation, &unresolved, &resultStatus, &hasResultStatus)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrMissing
@@ -99,10 +99,10 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		}
 		var previous *ProviderAttempt
 		previous, _, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
-			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind=$3
-				AND i.provider_result_status='abandoned' AND i.provider_retry_suppression='host_loss'
-				AND i.provider_command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
-			FOR UPDATE`, previousIntentID, owner.ConversationID, string(kind), *session.ActiveCommand))
+			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2 AND step.kind=$3
+				AND a.result_status='abandoned' AND a.retry_suppression='host_loss'
+				AND step.command_id=$4 AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
+			FOR UPDATE OF i`, previousIntentID, owner.ConversationID, string(kind), *session.ActiveCommand))
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}

@@ -60,11 +60,11 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 		var kind PendingIntentKind
 		var attemptNo, budget int
 		var providerCommand sql.NullString
-		err = tx.QueryRowContext(ctx, `SELECT effect_kind,provider_result_status,COALESCE(provider_failure_class,''),
-			COALESCE(provider_retry_suppression,''),provider_attempt_no,provider_attempt_budget,provider_command_id
-			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.effect_kind IN ('sampling','compaction')
-				AND i.provider_result_status='abandoned' AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
-			FOR UPDATE`, intentID, owner.ConversationID).Scan(&kind, &status, &failureClass, &suppressed, &attemptNo, &budget, &providerCommand)
+		err = tx.QueryRowContext(ctx, `SELECT step.kind,a.result_status,COALESCE(a.failure_class,''),
+			COALESCE(a.retry_suppression,''),a.attempt_no,step.budget,step.command_id
+			FROM `+providerAttemptRows+` WHERE i.id=$1 AND step.conversation_id=$2
+				AND a.result_status='abandoned' AND NOT EXISTS(SELECT 1 FROM sampler_provider_attempt n WHERE n.predecessor_id=a.intent_id)
+			FOR UPDATE OF i`, intentID, owner.ConversationID).Scan(&kind, &status, &failureClass, &suppressed, &attemptNo, &budget, &providerCommand)
 		if errors.Is(err, sql.ErrNoRows) {
 			return protocol.ErrPrecondition
 		}

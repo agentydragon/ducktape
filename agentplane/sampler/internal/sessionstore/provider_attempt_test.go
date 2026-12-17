@@ -854,6 +854,19 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if newID == intentID || !bytes.Equal(originalWire, retryWire) {
 		t.Fatalf("retry id reused=%v wire exact=%v", newID == intentID, bytes.Equal(originalWire, retryWire))
 	}
+	if got := postgres.Count(t, reopened.DB(), `SELECT count(*) FROM sampler_provider_attempt WHERE step_id=$1 AND recipe_id=$1`, intentID); got != 2 {
+		t.Fatalf("initial and retry attempts share the original recipe: got %d links", got)
+	}
+	for _, id := range []string{intentID, newID} {
+		stored, err := reopened.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.RequestID != id || stored.Method != request.Method || stored.URL != request.URL ||
+			!bytes.Equal(stored.Body, originalWire) {
+			t.Fatalf("inspection of attempt %s returned id=%s method=%s url=%s", id, stored.RequestID, stored.Method, stored.URL)
+		}
+	}
 	var retryTurn sql.NullString
 	var retryDispatch sql.NullInt64
 	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT dispatch_turn_id,dispatch_sequence FROM sampler_intent WHERE id=$1`, newID).
@@ -1317,6 +1330,13 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			}
 			if successorID == initialID || len(freshWire) == 0 || bytes.Equal(initialWire, freshWire) {
 				t.Fatalf("host-loss successor reused predecessor request: id_reused=%v wire_changed=%v", successorID == initialID, !bytes.Equal(initialWire, freshWire))
+			}
+			if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_request_recipe WHERE step_id=$1 AND recipe_id IN ($1,$2)`, initialID, successorID); got != 2 {
+				t.Fatalf("host loss created a distinct recipe on the original step: got %d recipes", got)
+			}
+			retained, err := store.LoadProviderRequest(t.Context(), session.ID, session.OwnerKey, successorID)
+			if err != nil || !bytes.Equal(retained.Body, freshWire) {
+				t.Fatalf("host-loss request inspection differs from dispatch: %v", err)
 			}
 			attempt, err := store.CurrentProviderAttempt(t.Context(), owner, session.ID)
 			if err != nil || attempt == nil || attempt.IntentID != successorID || attempt.PreviousID != initialID ||
