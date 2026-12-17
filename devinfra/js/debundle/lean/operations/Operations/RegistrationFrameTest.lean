@@ -79,8 +79,8 @@ private def localThrow : IO Unit := do
       else throw (IO.userError "missing write before throw")
     | _ => throw (IO.userError "expected local throw")
   let failed := atThrow (w := World.probe) proof.cell (.str "failed")
-  unless failed (runProgram World.probe [] 100 p) == some (some (.bool true)) &&
-      failed (runProgram World.probe [] 100 q) == some none do
+  unless failed (Machine.runProgram World.probe [] 100 p) == some (some (.bool true)) &&
+      failed (Machine.runProgram World.probe [] 100 q) == some none do
     throw (IO.userError "expected different private states")
 
 private def exchange (decl rhs : String) : IO (Program × Program) := do
@@ -95,7 +95,7 @@ private def observe (p : Program) (fail : Bool) : IO Unit := do
   let some live := names.lookup "live" | throw (IO.userError "missing live")
   let some result := names.lookup "result" | throw (IO.userError "missing result")
   let some seen := names.lookup "seen" | throw (IO.userError "missing seen")
-  let final ← match runProgram (host fail) [] 100 p with
+  let final ← match Machine.runProgram (host fail) [] 100 p with
     | .ok () t => do
       unless !fail && t.world.state == ["register", "return"] &&
           NormalExport.value t result == some (.bool true) && NormalExport.value t seen == some (.bool true) do
@@ -111,10 +111,13 @@ private def observe (p : Program) (fail : Bool) : IO Unit := do
     throw (IO.userError "lost the callback write")
   match fromW (.handle 0) final with
   | .ok (.obj address) resolved =>
-    match callFn 100 (.obj address) .undef [.bool false] resolved with
+    match Machine.call 100 (.obj address) .undef [.bool false] resolved with
     | .ok (.bool false) t =>
       unless NormalExport.value t live == some (.bool false) do
         throw (IO.userError "the retained callback did not write live again")
+      unless t.cellAt seen == final.cellAt seen && t.cellAt result == final.cellAt result &&
+          t.world.state == final.world.state && t.world.handed[0]? == some address do
+        throw (IO.userError "retained write changed the snapshot, result, history or handle")
     | _ => throw (IO.userError "retained call failed")
   | _ => throw (IO.userError "callback not retained")
 
@@ -274,12 +277,6 @@ private def composed : IO Unit := do
     let some seen := names.lookup "seen" | throw (IO.userError "missing seen")
     unless names.lookup "alias" == some live && seen != live do
       throw (IO.userError "lost alias or merged distinct export")
-    let .ok () t := runProgram (host false) [] 100 program | throw (IO.userError "expected success")
-    let .ok (.obj fn) u := fromW (.handle 0) t | throw (IO.userError "missing writer")
-    let .ok _ final := callFn 100 (.obj fn) .undef [.bool false] u | throw (IO.userError "failed delivery")
-    unless NormalExport.value final live == some (.bool false) &&
-        NormalExport.value final seen == some (.bool true) do
-      throw (IO.userError "retained write changed the snapshot")
   let (exposed, middle, late) ← crossings "export const first = true;"
   if (checkChain? exposed late 4 [(5, middle)]).isSome then
     throw (IO.userError "accepted a stranded public initializer")
