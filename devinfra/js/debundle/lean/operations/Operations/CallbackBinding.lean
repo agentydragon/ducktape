@@ -48,6 +48,21 @@ def BindingSpec.captures (k : BindingSpec) (o : Obj) : Bool :=
   | some (.closure _ env _) => env.vars.lookup k.lexical == some k.cell
   | _ => false
 
+/-- Check the closure's capture and the slot actually chosen by conversion.
+Both the startup cursor and machine simulation use this same handoff. -/
+def BindingSpec.handoff {w : World} (k : BindingSpec) (s : State w) :
+    Except String (Σ obj : Obj, Σ handed : State w, PLift
+      (k.captures obj ∧ toW (.obj k.callback) s = .ok (.handle k.slot) handed ∧
+        CallbackHandle.Holds handed k.slot k.callback obj)) := do
+  match found : s.objAt k.callback with
+  | none => throw "missing callback"
+  | some obj =>
+    let .isTrue captured := (inferInstance : Decidable (k.captures obj = true))
+      | throw "different captured binding"
+    let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
+    let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
+    return ⟨obj, handed, ⟨captured, same ▸ sent, same ▸ held⟩⟩
+
 end CallbackDelivery
 
 end EsmSplit.Approaches.Operations

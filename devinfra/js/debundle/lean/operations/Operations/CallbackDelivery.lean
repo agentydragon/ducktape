@@ -26,14 +26,8 @@ def handoff (k : BindingSpec) (c : Cursor p q w d n spec) : Except String (Hando
     | throw "different callback argument"
   let .isTrue host := (inferInstance : Decidable (hostFallback c.atCall spec.operation k.callback = true))
     | throw "expected an external call"
-  match found : c.atCall.objAt k.callback with
-  | none => throw "missing callback"
-  | some obj =>
-    let .isTrue captured := (inferInstance : Decidable (k.captures obj = true))
-      | throw "different captured binding"
-    let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
-    let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
-    return ⟨arg, host, obj, captured, handed, same ▸ sent, same ▸ held⟩
+  let ⟨obj, handed, ⟨captured, sent, held⟩⟩ ← k.handoff c.atCall
+  return ⟨arg, host, obj, captured, handed, sent, held⟩
 
 /-- The startup API uses the same delivery checks with the recursive interpreter. -/
 abbrev Delivery := DeliveryFor (w := w) startupRequest

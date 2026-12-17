@@ -238,16 +238,10 @@ def root (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Displ
   let ⟨callee, arg⟩ ← site.expect (.host op) (.obj k.callback)
   let .isTrue route := (inferInstance : Decidable (hostFallback site.atCall op k.callback = true))
     | throw "expected an external call"
-  match found : site.atCall.objAt k.callback with
-  | none => throw "missing callback"
-  | some o =>
-    let .isTrue captured := (inferInstance : Decidable (k.captures o = true))
-      | throw "different captured binding"
-    let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
-    let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
-    return ⟨o, start site op k.slot handed plan,
-      ⟨site, handed, left, callee, arg, route, same ▸ sent, same ▸ held, captured, rfl⟩,
-      ⟨site, handed, right, callee, arg, route, same ▸ sent, same ▸ held, captured, rfl⟩⟩
+  let ⟨o, handed, ⟨captured, sent, held⟩⟩ ← k.handoff site.atCall
+  return ⟨o, start site op k.slot handed plan,
+    ⟨site, handed, left, callee, arg, route, sent, held, captured, rfl⟩,
+    ⟨site, handed, right, callee, arg, route, sent, held, captured, rfl⟩⟩
 
 def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
     (n count depth : Nat) (op : String) (k : BindingSpec) (choices : Choices) (plan : Plan) :

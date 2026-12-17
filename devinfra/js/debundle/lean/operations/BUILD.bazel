@@ -5502,6 +5502,7 @@ lean_proof_test(
     name = "callback_binding_axioms_test",
     modules = ["Operations.CallbackBinding"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackDelivery.BindingSpec.handoff",
         "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
         "EsmSplit.Approaches.Operations.handoffWitness",
     ],
