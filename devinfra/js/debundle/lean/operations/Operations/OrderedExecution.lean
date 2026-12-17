@@ -387,11 +387,10 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
 
 /-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
-def certify {p q : Program} {d : Display} (proof : OrderedLinks p q)
-    (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (left : Rows l := rows l) (right : Rows r := rows r) : Option (PLift (Evidence p q)) :=
-  if ok : compatible left.units right.units = true then
-    some ⟨evidence proof l r (by rwa [left.active_eq, right.active_eq])⟩
+def certify {p q : Program} {pair : CheckedProbePair p q} (proof : OrderedLinks p q)
+    (rows : ScheduleRows pair) : Option (PLift (Evidence p q)) :=
+  if ok : compatible rows.before.units rows.after.units = true then
+    some ⟨evidence proof pair.before pair.after (by rwa [rows.before.active_eq, rows.after.active_eq])⟩
   else none
 
 theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)

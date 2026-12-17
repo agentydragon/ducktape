@@ -1894,7 +1894,7 @@ theorem GraphState.orderedLinks (state : GraphState)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     HoistedFunctionLink.OrderedLinks state.installed state.layout.installed := by
   cases h : state.layout.proof with
-  | ordered links => exact links
+  | ordered saved => exact saved.links
   | behavioral => simp [h] at ordered
 
 /-- The ordered tag on a successful graph operation certifies the original

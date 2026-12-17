@@ -47,7 +47,7 @@ private def tinyBounds : IO Unit := do
   let checked ← IO.ofExcept ((checkMoveSchedule [] p q).mapError (·.reason))
   let l ← IO.ofExcept (checkLink p)
   let r ← IO.ofExcept (checkLink q)
-  let some ⟨ev⟩ := OrderedMachine.certify checked.orderedLinks l r
+  let some ⟨ev⟩ := checked.placement.machine
     | throw (IO.userError "lost the offset proof")
   if OrderedMachine.pureStart (unitsOf l.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
@@ -67,15 +67,12 @@ public def main (args : List String) : IO Unit := do
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
   let op := Operation.move ⟨entry.name, "values.mjs", [0, 1, 2, 3], .exact []⟩
-  let ⟨next, accepted⟩ ← show IO {next // graph.apply op [] = .ok next} from do
-    match h : graph.apply op [] with
-    | .error why => throw (IO.userError why.reason)
-    | .ok next => return ⟨next, h⟩
-  let .isTrue inOrder := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+  let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let .ordered saved := next.layout.proof
     | throw (IO.userError "expected an ordered move")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let checked (p : Program) := (checkLink p).map (·.forWorld world next.startupDisplay)
-  let left ← IO.ofExcept (checked graph.installed)
+  let left ← IO.ofExcept (checked next.installed)
   let output := next.layout.installed
   let right ← IO.ofExcept (checked output)
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")
@@ -86,7 +83,7 @@ public def main (args : List String) : IO Unit := do
   let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
   let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
-  let some ⟨ev⟩ := OrderedMachine.certify (GraphState.apply_orderedLinks accepted inOrder) left right
+  let some ⟨ev⟩ := saved.machine
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
   if h : (OrderedMachine.pureStart (unitsOf left.linked) && OrderedMachine.pureStart (unitsOf right.linked)) = true then
     have exactRuns := fun n => ev.run left right n (.inr h)

@@ -106,11 +106,11 @@ private def effects : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] "entry.mjs" input)
   let op := Operation.move ⟨"entry.mjs", "write.mjs", [1], .exact ["provider.mjs"]⟩
   let next ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
-  let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+  let .ordered saved := next.layout.proof
     | throw (IO.userError "expected an ordered move")
   let left ← IO.ofExcept (checkLink next.installed)
   let right ← IO.ofExcept (checkLink next.layout.installed)
-  let some ⟨evidence⟩ := OrderedMachine.certify (next.orderedLinks ordered) left right
+  let some ⟨evidence⟩ := saved.machine
     | throw (IO.userError "no direct transfer for assignment of a call")
   have _runs := evidence.run left right 120
   let effect := fun (u : LinkedUnit) => u.stmt matches .expr (.assign (.member ..) (.call ..))
