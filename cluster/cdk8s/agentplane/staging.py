@@ -960,7 +960,7 @@ def environment() -> Environment:
         history_commit_byte_limit=4 << 20,
         history_frame_queue_limit=16,
         history_event_block_writes=True,
-        history_http_body_retention="7d",
+        history_http_body_retention="none",
         history_http_body_gc_batch_size=1000,
         history_http_body_gc_interval_s=60,
         notifications_github=GitHubAppProps(app_id=5188971, secret_name="agentplane-github-app"),

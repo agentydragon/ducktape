@@ -127,6 +127,9 @@
 - [ ] [Open one Sampler attempt in Langfuse](plans/task_dag.md#langfuse_attempt_links--open-one-sampler-attempt-in-langfuse)
       from the Session view or CLI.
 
+- [ ] Revisit a [short-lived HTTP recorder](plans/task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
+      if debugging needs the original bytes or SSE framing. Deferred.
+
 - [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.112.1,
       `proxy/litellm_pre_call_utils.py` `get_chain_id_from_headers`). The ingress sets `x-litellm-session-id` only for
       delegated sampler calls and removes every caller's copy; `attribution.strip_headers` removes the headers a
