@@ -1,5 +1,6 @@
 module
 
+public import Operations.DenseDecision
 public import Operations.JointDecision
 public import Operations.MachineCapture
 public import Operations.MachineExchange
@@ -13,8 +14,6 @@ public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
-public import EsmSplit.CoreJS.LinkedRun
-public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
@@ -33,6 +32,14 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
+/-- The script-only exact fallback has equality on the active rows even
+when it cannot certify the machine at every fuel. Keep the link boundary
+with those rows so the audit can restore the inert declarations. -/
+structure ExactRows (worlds : World → Prop) (work : MachineFamily.Prepared p q) : Prop where
+  ready : work.pair.before.ready = work.pair.after.ready
+  boundary : MachineFamily.Boundary work.pair
+  runs : ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units
+
 /-- Evidence for the published level. A checked prefix can be interpreted
 later, in either its original world domain or a narrower deployment. -/
 inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength → Prop where
@@ -40,6 +47,11 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
   | placed {worlds : World → Prop} {work : MachineFamily.Prepared a b}
       (placement : JointDecision.Placement worlds work)
       (admitted : ∀ w, HostPromise.Worlds ps w → worlds w) : BehaviorEvidence ps a b .allOutcomes
+  | active {work : MachineFamily.Prepared a b} (saved : ExactRows (HostPromise.Worlds ps) work) :
+      BehaviorEvidence ps a b .allOutcomes
+  | dense {effective : List HostPromise} (checked : DenseDecision.Checked effective a b)
+      (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
+      BehaviorEvidence ps a b .allOutcomes
   | legacy {level : Strength} (holds : level.Holds (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
 theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
@@ -48,6 +60,8 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
   cases evidence with
   | initial same => exact .initial same
   | placed placement admitted => exact .placed placement (fun w hw => admitted w (admit w hw))
+  | active saved => exact .active ⟨saved.ready, saved.boundary, fun w hw => saved.runs w (admit w hw)⟩
+  | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
   | legacy holds => exact .legacy (holds.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
@@ -147,22 +161,6 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
-  let finishLegacy
-      (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds promises) pair.before.ready first second) :
-      Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-    let ⟨fullEmpty, root, exported⟩ ← boundary.get
-    return .exchanged swap ⟨.allOutcomes, exported, .legacy (by
-      intro w hw display fuel
-      refine pair.run_of_active ready root fullEmpty w display runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-      · intro units s
-        cases units with
-        | nil => rfl
-        | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-      · intro n
-        have ran := runs w hw display (n+1)
-        unfold first second at ran
-        rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran)⟩ none (planFor promises work plan (some ⟨exported, fullEmpty⟩))
   if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
     let machine := saved.checked.unconditional
     return .exchanged swap ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩
@@ -175,8 +173,15 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
       (.machine checked)
+  if let some placed := JointDecision.regexp? promises work plan savedBoundary then
+    let checked := placed.saved.checked
+    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
+      (.conditional checked work plan.get)
   let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-  finishLegacy runs
+  let ⟨empty, _, exported⟩ ← boundary.get
+  let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
+  return .exchanged swap ⟨.allOutcomes, exported, .active (work := work) ⟨ready, linked, runs⟩⟩ none
+    (planFor promises work plan (some ⟨linked⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/
@@ -268,7 +273,7 @@ private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
 Keep the machine proof on the original installed rows at every fuel. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
     (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
-    Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) := do
+    Option (MachineFamily.Checked p q × PLift (BehaviorEvidence promises p q .allOutcomes)) := do
   let pair := work.pair
   let rows := work.rows
   guard (promises.contains .nativeArrayIteration)
@@ -278,15 +283,18 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
       | _ => false))
   let ⟨ready⟩ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
-  let holds ← checkDenseExchange? promises pair.before pair.after ready plan.get (fullSchedules rows)
-  let machine ← (MachineFamily.checkPair work promises (some ⟨exported, empty⟩)).toOption
-  return (machine, holds)
+  let boundary : MachineFamily.Boundary pair := ⟨exported, empty⟩
+  if let some (machine, ⟨checked⟩) := DenseDecision.joint? promises work plan.get boundary then
+    return (machine, ⟨.dense checked (fun _ hw => hw)⟩)
+  let ⟨holds⟩ ← checkDenseExchange? promises pair.before pair.after ready plan.get (fullSchedules rows)
+  let machine ← (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
+  return (machine, ⟨.legacy holds⟩)
 
 def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (plan : Thunk (Option (List Nat))) :
-    Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) :=
+    Option (MachineFamily.Checked p q × PLift (BehaviorEvidence promises p q .allOutcomes)) :=
   checkDenseWork? promises (MachineFamily.prepare pair rows initial) plan
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
@@ -350,8 +358,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
-    if let some (machine, ⟨holds⟩) := checkDenseWork? promises work.get plan then
-      return .exchanged allowed ⟨.allOutcomes, machine.sameExports, .legacy holds⟩ none (.machine machine)
+    if let some (machine, ⟨evidence⟩) := checkDenseWork? promises work.get plan then
+      return .exchanged allowed ⟨.allOutcomes, machine.sameExports, evidence⟩ none (.machine machine)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>

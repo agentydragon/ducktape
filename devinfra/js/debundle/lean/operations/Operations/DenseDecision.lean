@@ -1,0 +1,270 @@
+module
+
+public import Operations.MachineSchedule
+public import EsmSplit.CoreJS.DenseArraySpread
+public import EsmSplit.CoreJS.ExchangeScript
+public import EsmSplit.CoreJS.UnitMatch
+
+public section
+
+namespace EsmSplit.Approaches.Operations.DenseDecision
+
+open CoreJS CoreJS.LinkedBehavior
+
+/-- Argument lists count their empty tail. A spread also needs the final
+iterator step. Keep the reached descriptor record, including its length. -/
+inductive Arguments (s : State World.probe) (env : Env) : List Expr → List Val → Nat → Nat → Nat → Prop where
+  | nil : Arguments s env [] [] 1 0 0
+  | text {es vs n frames need} (x : JSString) (tail : Arguments s env es vs n frames need) :
+      Arguments s env (.str x :: es) (.str x :: vs) (max 1 n + 1) (frames+4) (need-1)
+  | spread {x c a b o} (bound : env.vars.lookup x = some c)
+      (live : s.cellAt c = some ⟨some (.obj a), b⟩) (found : s.objAt a = some o)
+      (snapshot : DenseStringSnapshot o) (native : NativeArrayIteration s) :
+      Arguments s env [.spreadArg (.var x)] (snapshot.texts.map Val.str) (snapshot.texts.length + 2)
+        4 (snapshot.texts.length + 1 - 2)
+
+/-- Each expression records its own depth and exact store. A discarded
+array has the same allocation obligation as a published one. -/
+inductive Value (s : State World.probe) (env : Env) : Expr → Val → State World.probe → Nat → Nat → Prop where
+  | text (x : JSString) : Value s env (.str x) (.str x) s 1 4
+  | number (x : Float) : Value s env (.num x) (.num x) s 1 4
+  | array {es vs n frames need a t} (args : Arguments s env es vs n frames need) (made : alloc (arrayObject vs) s = .ok a t) :
+      Value s env (.arr es) (.obj a) t (n+1) (frames+3+max 3 need)
+
+inductive Step (s : State World.probe) : LinkedUnit → State World.probe → Nat → Nat → Prop where
+  | declare {id env x e v t n cost c} (bound : env.vars.lookup x = some c)
+      (value : Value {s with region := id+1} env e v t n cost) :
+      Step s (id, .decl .const x e, env) {t.assign c v with region := 0} (n+1) cost
+  | discard {id env es v t n cost} (value : Value {s with region := id+1} env (.arr es) v t n cost) :
+      Step s (id, .expr (.arr es), env) {t with region := 0} (n+1) cost
+
+inductive Trace : State World.probe → List LinkedUnit → State World.probe → Nat → Nat → Prop where
+  | nil (s) : Trace s [] s 0 0
+  | cons {s u t n cost us last m price} (first : Step s u t n cost) (rest : Trace t us last m price) :
+      Trace s (u :: us) last (max n m) (max cost price)
+
+section
+variable {s t : State World.probe} {env : Env} {es : List Expr} {vs : List Val}
+  {n frames need cost : Nat} {u : LinkedUnit} {us : List LinkedUnit}
+
+private theorem emptyTail {w : World} (vs : List Val) (k : List Machine.Frame) (m : Nat) :
+    (Machine.run (m+2) (.args env [], .argTail vs :: k) : M w Machine.Ret) =
+      Machine.run m (.ret (.vals vs), k) := by
+  conv => rhs; rw [← List.append_nil vs]
+  rfl
+
+private theorem Arguments.machine (args : Arguments s env es vs n frames need)
+    (w : World) (d : Display) (k : List Machine.Frame) (m : Nat) :
+    Machine.run (m + frames + 1) (.args env es, k) (linkState w d s) =
+      if need ≤ m then Machine.run m (.ret (.vals vs), k) (linkState w d s) else .fuel := by
+  induction args generalizing m k with
+  | nil => rw [ite_eq_left (Nat.zero_le m)]; rfl
+  | @text es vs n frames need x tail ih =>
+    rw [show m + (frames+4) + 1 = m+1 + frames + 1 + 3 by omega,
+      OrderedMachine.literalHead (e := .str x) (v := .str x) rfl, ih]
+    by_cases h : need ≤ m+1
+    · rw [ite_eq_left h, ite_eq_left (by omega)]
+      match vs with
+      | [] | [_] | _ :: _ :: _ => rfl
+    · rw [ite_eq_right h, ite_eq_right (by omega)]
+  | @spread x c a b o bound live found snapshot native =>
+    have read : readVar env x (linkState w d s) = .ok (.obj a) (linkState w d s) := by
+      have cell : (linkState w d s).cellAt c = some ⟨some (.obj a), b⟩ := live
+      simp only [readVar, bound, M.bind_apply, getState, cell]
+      rfl
+    have iteration : NativeArrayIteration (linkState w d s) := by
+      obtain ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩ := native
+      exact ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩
+    have record : (linkState w d s).objAt a = some o := found
+    change Machine.run (m+2+1+1) (.expr env (.var x), .argHead env true [] :: k) (linkState w d s) = _
+    rw [MachineProjection.Reads.named read,
+      MachineDenseSpread.spreadHead env a (snapshot.texts.map Val.str) [] k (m+2)
+        (snapshot.texts.length+1) (snapshot.iterate record iteration _ _)]
+    by_cases h : snapshot.texts.length+1 ≤ m+2
+    · rw [ite_eq_left h, ite_eq_left (by omega), emptyTail]
+    · rw [ite_eq_right h, ite_eq_right (by omega)]
+
+private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display) (fuel : Nat) :
+    CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
+      if fuel < cost then .fuel else .ok .normal (linkState w d t) := by
+  cases row with
+  | @declare id env x e v mid n cost c bound value =>
+    cases value with
+    | text | number =>
+      match fuel with
+      | 0 | 1 => rfl
+      | m+2 =>
+        simp only [show m+2 < 4 ↔ m < 2 by omega, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+        exact SharedPrefix.literalWrite (by decide) bound rfl m
+    | @array es vs n frames need a _ args made =>
+      apply MachineDenseSpread.budgetOfRun
+      intro m w d
+      have allocated := wi_alloc (display := d) w (arrayObject vs) {s with region := id+1}
+      rw [made, transportResult] at allocated
+      have ran := args.machine w d [.arrayDone, .declStmt env .const x] (m+2)
+      change Machine.run (m+2 + frames + 1) (.args env es, _) {linkState w d s with region := id+1} = _ at ran
+      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply]
+      have exec : Machine.execStmt (m + frames + 5) env (.decl .const x (.arr es))
+          {linkState w d s with region := id+1} =
+          if 0 < m ∧ need ≤ m+2 then .ok .normal ((linkState w d mid).assign c (.obj a)) else .fuel := by
+        change (Machine.run (m + frames + 3) (.args env es, [.arrayDone, .declStmt env .const x]) >>=
+          Machine.Ret.flow?) {linkState w d s with region := id+1} = _
+        rw [show m + frames + 3 = m+2 + frames + 1 by omega, M.bind_apply, ran]
+        by_cases h : need ≤ m+2
+        · rw [ite_eq_left h, ← M.bind_apply, MachineDenseSpread.declared bound allocated]
+          cases m <;> simp [h]
+        · rw [ite_eq_right h, ite_eq_right (fun p => h p.2)]
+      rw [exec]
+      by_cases enough : 0 < m ∧ need ≤ m+2 <;> simp only [enough, ↓reduceIte] <;> rfl
+  | @discard id env es v mid n cost value =>
+    cases value with
+    | @array _ vs n frames need a _ args made =>
+      apply MachineDenseSpread.budgetOfRun
+      intro m w d
+      have allocated := wi_alloc (display := d) w (arrayObject vs) {s with region := id+1}
+      rw [made, transportResult] at allocated
+      have ran := args.machine w d [.arrayDone, .exprStmt] (m+2)
+      change Machine.run (m+2 + frames + 1) (.args env es, _) {linkState w d s with region := id+1} = _ at ran
+      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply]
+      have exec : Machine.execStmt (m + frames + 5) env (.expr (.arr es))
+          {linkState w d s with region := id+1} =
+          if 0 < m ∧ need ≤ m+2 then .ok .normal (linkState w d mid) else .fuel := by
+        change (Machine.run (m + frames + 3) (.args env es, [.arrayDone, .exprStmt]) >>=
+          Machine.Ret.flow?) {linkState w d s with region := id+1} = _
+        rw [show m + frames + 3 = m+2 + frames + 1 by omega, M.bind_apply, ran]
+        by_cases h : need ≤ m+2
+        · rw [ite_eq_left h, ← M.bind_apply, MachineDenseSpread.discarded allocated]
+          cases m <;> simp [h]
+        · rw [ite_eq_right h, ite_eq_right (fun p => h p.2)]
+      rw [exec]
+      by_cases enough : 0 < m ∧ need ≤ m+2 <;> simp only [enough, ↓reduceIte] <;> rfl
+
+theorem Trace.machine (rows : Trace s us t n cost) (w : World) (d : Display) (fuel : Nat) :
+    Machine.runUnits fuel us (linkState w d s) =
+      if fuel < cost then .fuel else .ok () (linkState w d t) := by
+  induction rows with
+  | nil => rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl
+  | @cons s u mid n cost us last m price first rest ih =>
+    rw [MachinePrefix.runCons u us (first.machine w d fuel)]
+    by_cases h : fuel < cost
+    · rw [ite_eq_left h, ite_eq_left (show fuel < max cost price by omega)]
+    · rw [ite_eq_right h, ih]
+      simp only [show (fuel < max cost price) ↔ fuel < price by omega]
+
+end
+
+private def texts? (s : State World.probe) (env : Env) :
+    (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
+      PLift (Arguments s env es vs n frames need))
+  | [] => some ⟨[], 1, 0, 0, ⟨.nil⟩⟩
+  | .str x :: es => do
+    let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← texts? s env es
+    return ⟨.str x :: vs, max 1 n + 1, frames+4, need-1, ⟨.text x tail⟩⟩
+  | _ => none
+
+private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) :
+    (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
+      PLift (Arguments s env es vs n frames need))
+  | [.spreadArg (.var x)] => do
+    let some c := (env.vars.lookup x).attach | none
+    guard (tables.contains c.val)
+    match live : s.cellAt c.val with
+    | some ⟨some (.obj a), _⟩ =>
+      let some o := (s.objAt a).attach | none
+      let snapshot ← denseStringSnapshot? o.val
+      let ⟨native⟩ ← nativeArrayIteration? s
+      return ⟨snapshot.texts.map Val.str, snapshot.texts.length + 2, 4, snapshot.texts.length + 1 - 2,
+        ⟨.spread c.property live o.property snapshot native⟩⟩
+    | _ => none
+  | es => texts? s env es
+
+private def value? (s : State World.probe) (env : Env) (tables : List Addr) :
+    (e : Expr) → Option ((v : Val) × (t : State World.probe) × (n : Nat) × (cost : Nat) ×
+      PLift (Value s env e v t n cost))
+  | .str x => some ⟨_, _, _, 4, ⟨.text x⟩⟩
+  | .num x => some ⟨_, _, _, 4, ⟨.number x⟩⟩
+  | .arr es => do
+    let ⟨vs, n, frames, need, ⟨args⟩⟩ ← arguments? s env tables es
+    match made : alloc (arrayObject vs) s with
+    | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, ⟨.array args made⟩⟩
+    | _ => none
+  | _ => none
+
+private def step? (s : State World.probe) (tables : List Addr) :
+    (u : LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) × List Addr ×
+      PLift (Step s u t n cost))
+  | (id, .decl .const x e, env) => do
+    let some c := (env.vars.lookup x).attach | none
+    guard (c.val.region == id+1 && (s.cellAt c.val).isSome)
+    let ⟨v, t, n, cost, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
+    let next := match e with
+      | .arr es => if es.all (· matches .str _) then c.val :: tables else tables
+      | _ => tables
+    return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
+  | (id, .expr (.arr es), env) => do
+    let ⟨_, t, n, cost, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
+    return ⟨{t with region := 0}, n+1, cost, tables, ⟨.discard value⟩⟩
+  | _ => none
+
+private def trace? (s : State World.probe) (tables : List Addr) :
+    (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
+      PLift (Trace s us t n cost))
+  | [] => some ⟨s, 0, 0, ⟨.nil s⟩⟩
+  | u :: us => do
+    guard (u.id+1 < s.heap.size && u.id+1 < s.cells.size)
+    let ⟨mid, n, cost, next, ⟨first⟩⟩ ← step? s tables u
+    let ⟨last, m, price, ⟨rest⟩⟩ ← trace? mid next us
+    return ⟨last, max n m, max cost price, ⟨.cons first rest⟩⟩
+
+private def copy (u : LinkedUnit) : Bool :=
+  u.stmt matches .decl .const _ (.arr [.spreadArg (.var _)])
+
+/-- Both traces start from the actual common link state. Only the audit
+interprets their shared depth as a recursive evaluator bound. -/
+inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
+  | mk (work : MachineFamily.Prepared p q) (offered : HostPromise.nativeArrayIteration ∈ ps)
+      (ready : work.pair.before.ready = work.pair.after.ready) {last n cost}
+      (left : Trace work.pair.before.ready work.rows.before.full last n cost)
+      (right : Trace work.pair.before.ready work.rows.after.full last n cost) : Checked ps p q
+
+/-- A single swap of a native copy across a local declaration or discarded
+literal array. All rows are active, so the script selects the same pair
+before and after flattening. Matching the unprojected units checks the
+captured supplier as well as the declaration destinations. The producer
+must already be a literal table on both sides. -/
+def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
+    (boundary : MachineFamily.Boundary work.pair) :
+    Option (MachineFamily.Checked p q × PLift (Checked ps p q)) := do
+  let some [index] := plan | none
+  let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
+  let ⟨ready⟩ ← work.initial
+  let us := work.rows.before.full
+  let vs := work.rows.after.full
+  let .isTrue count := (inferInstance : Decidable (work.count = us.length ∧ work.count = vs.length)) | none
+  let .isTrue activeLeft := (inferInstance : Decidable (us.all (fun u => !u.stmt.inert) = true)) | none
+  let .isTrue activeRight := (inferInstance : Decidable (vs.all (fun u => !u.stmt.inert) = true)) | none
+  let pos ← ExchangeScript.position? us index
+  guard (copy pos.left != copy pos.right && pos.left.id != pos.right.id)
+  let _ ← sameUnits? (pos.pre ++ pos.right :: pos.left :: pos.tail) vs
+  let ⟨lift⟩ ← (MachineFamily.checkedLift work (some ⟨boundary⟩)).toOption
+  let start := work.pair.before.ready
+  let _ ← nativeArrayIteration? start
+  let ⟨t, n, cost, ⟨left⟩⟩ ← trace? start [] us
+  let ⟨u, m, price, ⟨right⟩⟩ ← trace? start [] vs
+  let .isTrue depth := (inferInstance : Decidable (n = m)) | none
+  let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
+  let ⟨same⟩ ← StateMatch.probe t u
+  have leftFull : work.left = us := by
+    rw [work.left_active, OrderedMachine.active, work.rows.before.all_eq, OrderedMachine.activeRows,
+      List.filter_eq_self.mpr (List.all_eq_true.mp activeLeft), count.1, List.take_length]
+  have rightFull : work.right = vs := by
+    rw [work.right_active, OrderedMachine.active, work.rows.after.all_eq, OrderedMachine.activeRows,
+      List.filter_eq_self.mpr (List.all_eq_true.mp activeRight), count.2, List.take_length]
+  let machine := (lift.lift (fun _ => True) (by
+    intro w _ d fuel
+    rw [leftFull, rightFull, left.machine, right.machine, same, budget])).unconditional
+  return (machine, ⟨.mk work offered ready left (by rw [same, depth, budget]; exact right)⟩)
+
+end EsmSplit.Approaches.Operations.DenseDecision
+
+end

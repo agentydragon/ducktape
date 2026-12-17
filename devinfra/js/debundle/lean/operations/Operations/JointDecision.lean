@@ -1,6 +1,7 @@
 module
 
 public import Operations.ConstantCallPlacement
+public import Operations.MachineRegExpDirect
 public import Operations.MachineCapture
 
 public section
@@ -14,6 +15,9 @@ condition on the capture whose descriptor was resolved in that world. -/
 inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
   | constant (rows : ConstantCallPlacement.Exchange work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
+  | regexp {ps : List HostPromise}
+      (rows : MachineRegExp.DirectSwap ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
   | capture {ps : List HostPromise}
       (rows : MachineCapture.Comparison ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
@@ -26,6 +30,13 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
 structure Placement (worlds : World → Prop) (work : MachineFamily.Prepared p q) where
   saved : JointPlacement.Saved worlds work
   rows : Prefix work worlds
+
+def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (HostPromise.Worlds ps) work) := do
+  let ⟨swap⟩ ← MachineRegExp.directSwap? ps work.pair.before.ready work.left work.right plan
+  let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary swap.machine
+  return ⟨saved, .regexp swap⟩
 
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
