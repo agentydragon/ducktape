@@ -3,6 +3,7 @@ module
 import Operations.MachinePublication
 import Operations.MachineReplyPrefix
 import Operations.OrderedPublication
+import Operations.MachineOuterPublication
 import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
@@ -49,6 +50,12 @@ private def repeatedCalls : IO Unit := do
     | .ok names =>
       let .isTrue unique := (inferInstance : Decidable (names.map Prod.fst).Nodup)
         | throw (IO.userError "ambiguous public names")
+      let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+      let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check (state.orderedLinks ordered) pair)
+      have _same := MachineOuter.client_eq (state := state) ready (before := before) pair.after
+        (List.mem_of_find?_eq_some found) resolved unique Machine.call 64 twice
+      let .ok (.ok [.num 1, .num 2]) _ := MachineOuter.client before m.name Machine.call 64 twice
+        | throw (IO.userError "machine client lost a live binding or object identity")
       have transfer := GraphState.orderedClient ordered (before := before)
         (List.mem_of_find?_eq_some found) resolved unique Machine.call 64 twice
       let run := fun p => runPublicClient p m.name [] Machine.call 64 twice
@@ -143,6 +150,10 @@ private def checkPublication (chain : Bool) : IO Unit := do
       | .ok names =>
         -- Exercise eligibility with the checked raw program as the decode.
         have verified := startup.readback (actual := .ok state.checked.program) rfl
+        let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+        let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check (state.orderedLinks ordered) pair)
+        have machine := (MachineOuter.publication accepted verified ordered ready).2.2 before original
+          (List.mem_of_find?_eq_some found) names resolved
         have observations := (GraphState.orderedPublication accepted verified ordered).2.2 before original
           (List.mem_of_find?_eq_some found) names resolved
         -- Normal startup leaves both cells holding 4. A later throw distinguishes them.
@@ -161,6 +172,16 @@ private def checkPublication (chain : Bool) : IO Unit := do
           throw (IO.userError "accepted the wrong callback route")
         let log := if chain then #["saved", "called"] else #["called"]
         for raises in [false, true] do
+          match ran : attempt (MachineOuter.run (dispatch raises) 64 (unitsOf before.linked)) before.ready with
+          | .ok outcome final =>
+            unless final.out == log do throw (IO.userError "wrong outer dispatch order")
+            checkCells names state.installed final raises
+            have _published : ∃ after : CheckedLink state.layout.installed World.probe [], ∃ exported,
+                names.Perm exported ∧ MachineOuter.Ending after exported (dispatch raises) 64 outcome
+                  final.out final.world (fun a => readCell a final) := by
+              obtain ⟨after, exported, _, perm, same⟩ := machine
+              exact ⟨after, exported, perm, (same _ _ _ _ _ _).mp ⟨final, ran, rfl, rfl, fun _ _ => rfl⟩⟩
+          | _ => throw (IO.userError "ordered machine did not reach an ending")
           match done : run raises state.installed with
           | .ok outcome final =>
             have _transfer : ∃ exported, names.Perm exported ∧

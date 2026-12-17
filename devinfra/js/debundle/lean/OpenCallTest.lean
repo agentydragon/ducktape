@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.OpenCall
+import Operations.MachineOuter
 
 public section
 
@@ -74,8 +75,17 @@ private def checkRegistrationTrace : IO Unit := do
   let linked ← IO.ofExcept (checkLink p)
   let [(_, env)] := linked.linked | throw (IO.userError "expected one module")
   let .fuel := runProgram World.probe [] 4 p | throw (IO.userError "expected exhausted callback fuel")
+  let units := unitsOf linked.linked
+  let .fuel := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 4 units linked.ready
+    | throw (IO.userError "machine did not exhaust callback fuel")
   let .ok () full := runProgram World.probe [] 102 p | throw (IO.userError "registration failed")
   let some (.bool true) := linkedValue full env "live" | throw (IO.userError "callback did not write")
+  let .ok () machine := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 102 units linked.ready
+    | throw (IO.userError "machine registration failed")
+  let some (.bool true) := linkedValue machine env "live"
+    | throw (IO.userError "machine callback did not write")
+  let some (.num 7) := linkedValue machine env "result"
+    | throw (IO.userError "machine registration result was lost")
   if root : linked.ready.region = 0 then
     match split : executableUnits linked with
     | [u] =>

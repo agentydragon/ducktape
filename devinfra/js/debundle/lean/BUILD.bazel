@@ -1058,7 +1058,10 @@ executable_test(
     name = "corejs_expression_call_test",
     src = "ExpressionCallTest.lean",
     module_system = True,
-    deps = [":corejs_expression_call"],
+    deps = [
+        ":corejs_expression_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer",
+    ],
 )
 
 lean_proof_test(
@@ -4763,7 +4766,10 @@ executable_test(
     name = "corejs_open_call_test",
     src = "OpenCallTest.lean",
     module_system = True,
-    deps = [":corejs_open_call"],
+    deps = [
+        ":corejs_open_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer",
+    ],
 )
 
 lean_proof_test(

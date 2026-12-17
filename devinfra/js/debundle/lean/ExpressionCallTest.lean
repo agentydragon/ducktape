@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.ExpressionCall
+import Operations.MachineOuter
 
 public section
 
@@ -27,6 +28,11 @@ private def reenter (abrupt : Bool) (fuel : Nat) : Call World.probe := fun _ rec
   let v ← callFn fuel callback .undef []
   if abrupt then throwVal v else pure v
 
+private def machineReenter (abrupt : Bool) (initialFuel : Nat) : Nat → Call World.probe := fun remaining =>
+  fun f receiver args => do
+    unless remaining < initialFuel do unknown "machine did not pass remaining callback fuel"
+    (reenter abrupt remaining) f receiver args
+
 private def checkCut (p : Program) (abrupt : Bool) : IO Unit := do
   let linked ← IO.ofExcept (checkLink p)
   let dispatch := reenter abrupt
@@ -35,7 +41,11 @@ private def checkCut (p : Program) (abrupt : Bool) : IO Unit := do
   let .ok (.bool false) _ := readCell cell atCall | throw (IO.userError "incorrect prefix state")
   let resumed := (site.pending dispatch 30).invoke (dispatch 30) atCall
   let full := DirectCallSchedule.run dispatch 32 (unitsOf linked.linked) linked.ready
-  for run in [resumed, full] do
+  -- MachineOuter invokes the same reentry adapter with the fuel left after
+  -- the machine evaluates the callee and callback argument.
+  let machine := EsmSplit.Approaches.Operations.MachineOuter.run (machineReenter abrupt 32) 32
+    (unitsOf linked.linked) linked.ready
+  for run in [resumed, full, machine] do
     let .throw value s := run | throw (IO.userError "expected a throw")
     match abrupt, value with
     | true, .num 7 | false, .bool true => pure ()
@@ -65,5 +75,9 @@ def main : IO Unit := do
   if (← callbackAtCut wrong) == callback then throw (IO.userError "missed retargeted callback")
   let .throw (.bool false) _ := runProgram World.probe [] 32 wrong
     | throw (IO.userError "retargeting did not change the observable write")
+  let wrongLinked ← IO.ofExcept (checkLink wrong)
+  let .throw (.bool false) _ := EsmSplit.Approaches.Operations.MachineOuter.run (machineReenter false 32) 32
+      (unitsOf wrongLinked.linked) wrongLinked.ready
+    | throw (IO.userError "machine reentry missed the retargeted callback")
 
 end
