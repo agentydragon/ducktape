@@ -51,21 +51,48 @@ def schedule (pair : CheckedProbePair p q) (count : Nat)
   return ⟨ready, root, by rwa [rows.before.active_eq, rows.after.active_eq],
     by rwa [rows.before.active_eq, rows.after.active_eq]⟩
 
+theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
+    (c : Schedule pair count)
+    (exchanged : ∀ w d, Machine.runUnits (n+2)
+      ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready)) (w : World) (d : Display) :
+    beforeJobs w d (n+2) p = beforeJobs w d (n+2) q := by
+  have initial : (linkState w d pair.before.ready).region = 0 := c.root
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d,
+    ← c.ready]
+  rw [filter_inert n (unitsOf pair.before.linked) _ initial,
+    filter_inert n (unitsOf pair.after.linked) _ initial]
+  let us := active pair.before
+  let vs := active pair.after
+  change Machine.runUnits (n+2) us _ = Machine.runUnits (n+2) vs _
+  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
+    MachineExchange.append, MachineExchange.append, OrderedMachine.runTwo (w := w) c.tail.same c.tail.scopes n,
+    M.bind_apply, M.bind_apply, exchanged w d]
+
 theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)
     (exchanged : EqualPrefix pair.before.ready n
       ((active pair.before).take count) ((active pair.after).take count)) (w : World) (d : Display) :
-    beforeJobs w d (n+8) p = beforeJobs w d (n+8) q := by
-  have initial : (linkState w d pair.before.ready).region = 0 := c.root
-  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d,
-    ← c.ready]
-  rw [filter_inert (n+6) (unitsOf pair.before.linked) _ initial,
-    filter_inert (n+6) (unitsOf pair.after.linked) _ initial]
-  let us := active pair.before
-  let vs := active pair.after
-  change Machine.runUnits (n+8) us _ = Machine.runUnits (n+8) vs _
-  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-    MachineExchange.append, MachineExchange.append, c.tail.runs w n, M.bind_apply, M.bind_apply, exchanged w d]
+    beforeJobs w d (n+8) p = beforeJobs w d (n+8) q :=
+  c.activeBefore (n := n+6) exchanged w d
+
+/-- Below the cost of an inert row, compare the original schedules.
+Only then can an exchange proof on the active prefixes take over. -/
+theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
+    (c : Schedule pair count)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true)
+    (exchanged : ∀ w d n,
+      Machine.runUnits (n+2) ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready))
+    (w : World) (d : Display) (fuel : Nat) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  by_cases small : fuel < 2
+  · simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+      link_from_probe pair.after w d, ← c.ready]
+    exact runUnits_small fuel small empty (fun _ => start) _
+  · obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 2 := ⟨fuel-2, by omega⟩
+    exact c.activeBefore (fun w d => exchanged w d n) w d
 
 end EsmSplit.Approaches.Operations.MachineFamily
 

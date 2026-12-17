@@ -62,7 +62,7 @@ private def exercise {initial existing mode input sources excluded attempts}
   let [values, cell] := run.moves.attach | throw "expected both owners"
   let ⟨_name⟩ ← checkPin files.staged files.full v source pin cell
   if (checkPin files.staged files.full v source pin values).isOk then throw "accepted wrong callback owner"
-  have same := family.before w d 248
+  have same := family.before w d 256
   have _proof := SelectorBindings.checkpoint files l out member names same sourceExit v
   unless published == ids && v.value == .num expected do throw "changed export"
   let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
