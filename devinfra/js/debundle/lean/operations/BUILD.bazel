@@ -8853,6 +8853,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.terminal",
         "EsmSplit.Approaches.Operations.MachineOuter.checkedTerminal",
         "EsmSplit.Approaches.Operations.MachineOuter.inspectLexical",
+        "EsmSplit.Approaches.Operations.MachineOuter.seekArgument",
         "EsmSplit.Approaches.Operations.MachineOuter.terminalSchedules",
     ],
     deps = [":operations_machine_outer_terminal"],
@@ -8904,6 +8905,57 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
     targets = ["//devinfra/js/debundle/lean/operations:machine_outer_terminal_test_runner"],
+)
+
+lean_library(
+    name = "operations_machine_outer_argument",
+    testonly = True,
+    srcs = ["Operations/MachineOuterArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_prefix",
+        ":operations_machine_outer_terminal",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_argument_axioms_test",
+    modules = ["Operations.MachineOuterArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.argumentTDZ",
+        "EsmSplit.Approaches.Operations.MachineOuter.inspectArgumentTDZ",
+    ],
+    deps = [":operations_machine_outer_argument"],
+)
+
+assert_no_deps(
+    name = "machine_outer_argument_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_argument"],
+)
+
+executable_test(
+    name = "machine_outer_argument_test",
+    src = "Operations/MachineOuterArgumentTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_outer_argument",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_outer_argument_no_scheduler_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_argument_test_runner"],
 )
 
 lean_library(
