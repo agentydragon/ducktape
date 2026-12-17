@@ -191,6 +191,22 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 
+## Forgejo leftovers
+
+Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
+
+- [ ] Delete `props/deploy/forgejo/` (retired tofu-controller `Terraform` for the props Forgejo user, not
+      in the props package; its state is moot with Forgejo gone), its mention in <props/README.md>, then
+      the `svalabs/forgejo` mirror pin in `MODULE.bazel`, its last user.
+- [ ] Rename `cluster/cdk8s/forgejo_registry/` (`image_automation.py`, GitLab image tracking only) and its
+      `flux-image-automation-forgejo` chart/Kustomization/output dir to GitLab names. Renaming the
+      Kustomization moves its objects to a new Flux owner: orphan + reapply, or accept a re-create.
+- [ ] Move `cluster/cdk8s/forgejo/budget_namespace.py` (owns the `budget` namespace, parked Fava) out of
+      `cluster/cdk8s/forgejo/` and delete the package.
+- [ ] Rename `nix/home/modules/forgejo-ssh.nix` and the `ssh_keys/*-forgejo.{pub,sops.key}` per-host keys
+      (`~/.ssh/agentydragon_forgejo_id_ed25519`): they now only configure `gitlab.allegedly.works`. Update
+      `.sops.yaml` rules, host imports and the GitLab-side key registrations together.
+
 ## Repository
 
 - [ ] Add an AGPL-3.0 `LICENSE` file at the repo root and standardize AGPL-3.0 license headers across source files (`README.md` declares AGPL 3.0, but there is no `LICENSE` file and headers are inconsistent)
