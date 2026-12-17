@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.DeploymentPlacement
 public import EsmSplit.CoreJS.LinkedPivotCertificate
 

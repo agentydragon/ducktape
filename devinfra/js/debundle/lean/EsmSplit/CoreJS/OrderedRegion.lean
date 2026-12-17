@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.SingleModule
 public import EsmSplit.CoreJS.Split
