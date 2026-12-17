@@ -307,10 +307,31 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
       index := index - 1
   return pre ++ right ++ left
 
+private inductive Captures where
+  | exact
+  | redirected (dest : Addr)
+
+/-- Allow one changed input binding of a single-source copy. Shadow it
+only for comparison so that the destination and every other capture
+still have to agree. Both traces execute the original environments. -/
+private def captures? (rotated target : List LinkedUnit) : Option Captures :=
+  match compareUnits rotated target with
+  | .ok _ => some .exact
+  | .error why => do
+    let .scopeBinding i _ name := why.get | none
+    let row ← rotated[i]?
+    let peer ← target[i]?
+    let .decl .const dst (.arr [.spreadArg (.var src)]) := row.stmt | none
+    guard (src == name && src != dst)
+    let dest ← row.env.vars.lookup dst
+    let replacement ← peer.env.vars.lookup src
+    let env := {row.env with vars := (src, replacement) :: row.env.vars}
+    let _ ← sameUnits? (rotated.set i (row.id, row.stmt, env)) target
+    return .redirected dest
+
 /-- All rows are active, so the script selects the same positions
-before and after flattening. Matching the original units checks the
-captured suppliers as well as the declaration destinations. Each producer
-must already be a reusable dense table on both sides. -/
+before and after flattening. Each spread must read a reached table.
+A redirected copy must itself remain reusable in both equal stores. -/
 def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
     (boundary : MachineFamily.Boundary work.pair) :
     Option (MachineFamily.Checked p q × PLift (Checked ps p q)) := do
@@ -322,7 +343,7 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let vs := work.right
   let tail := work.rows.before.units.drop work.count
   let rotated ← rotation? us tail script
-  let _ ← sameUnits? rotated vs
+  let captures ← captures? rotated vs
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
   let ⟨t, n, cost, before, ⟨left⟩⟩ ← trace? start [] us
@@ -330,6 +351,8 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let .isTrue depth := (inferInstance : Decidable (n = m)) | none
   let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
   let ⟨same⟩ ← StateMatch.probe t u
+  if let .redirected dest := captures then
+    guard (before.contains dest && after.contains dest)
   -- Equal concrete states can retain different projection facts: a
   -- spread that loses its shape clears only the tables preceding it.
   -- Check a nonliteral common tail once, using facts valid on both sides.
