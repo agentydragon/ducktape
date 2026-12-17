@@ -1,8 +1,8 @@
 # Control plane rollout with active Sessions
 
-Execution order for the [deployment split](service_and_storage_boundaries.md#control-plane-provisioners-and-runtime-gateway).
-Start with the [two running binaries](../docs/adr_two_binaries.md). End with three binaries in
-three deployments and one PostgreSQL database for this scope. Keep the Sessions database in
+Execution order for the [deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway).
+Start with the [two running binaries](../docs/adr_two_binaries.md). End with two binaries in
+two deployments and one PostgreSQL database for this scope. Keep the Sessions database in
 place so the queue, command receipts, mailboxes, leases and handoffs never change databases.
 Move the smaller responsibility first: who forwards the next RPC. Move persistent data last.
 
@@ -25,19 +25,24 @@ losing work, leave it on the compatible path until idle. Stop expansion on new u
 stuck delivery, lost output, stale routing or unexpected reconciliation. Record checkpoints,
 owner and rollback evidence for each switch before starting the next.
 
-## 1. Establish contracts behind today's endpoints
+## 1. Isolate Kubernetes behavior inside Environments
 
-Implement authenticated provisioning and gateway observation APIs in Environments first.
-Separate inventory and lifecycle decisions from Kubernetes actions and Runtime connections.
-Version reports by assignment, resource generation and incarnation; reject stale writers.
-Test snapshot plus watch recovery, credential revocation, conflicting reports and retry after
-a lost reply with a fake backend and local Runtime. Prove an old Runtime can remain running.
-Add routing controls and drain metrics before moving traffic. Until cutover the existing
-controller remains authoritative; comparisons must cause no writes or workload actions.
+Start with read-only observations behind the existing endpoints. Compare Pod, VM, VMI,
+launcher and claim ownership, resource readings and teardown evidence against the current
+controller. Exercise watch gaps, replacement under the same name and stale Runtime boots.
+A missing launcher is not proof of a successful checkpoint.
+
+Next separate lifecycle decisions from Kubernetes mutations in Go. Keep one reconciler
+and the existing database. Test lost create and delete replies, Volume reservations across
+suspension, Pod recreation, halted VM restart and Firecracker thaw. Verify with a fake
+backend that an enrolled Runtime can disconnect without triggering compute creation.
+Keep the existing binary authoritative throughout this refactor.
 
 ## 2. Extract the Runtime gateway
 
-Start the gateway alongside Environments. Compare endpoint resolution and authenticated
+First test authenticated routing, revocation, reconnect and stale observations with an
+existing Runtime. Add per-endpoint drain metrics and traffic controls. Then start the
+gateway alongside Environments. Compare endpoint resolution and authenticated
 observations for the same Environment, workload and boot IDs. Initially retain the controller's
 [incarnation binding](../environments/README.md); an ordinary proxy watch cannot establish it.
 Switch new HarnessHost and Executor calls separately, starting with canary targets. Keep existing
@@ -48,25 +53,28 @@ a successor's reports and require a fresh authenticated snapshot before enabling
 Test leader loss and reconnect during Quiesce. Reverting observation requires the same fenced
 handover. Keep the existing dial direction; reverse connections are separate work.
 
-## 3. Extract the Kubernetes provisioner
+## 3. Prepare the combined control plane
 
-Run a read-only comparison of desired actions against existing Pods, VMs, claims, finalizers,
-UID pins and teardown deadlines. Require zero unintended replacements. Transfer reconciliation
-under one shared election and a fenced assignment: drain outstanding Kubernetes writes and
-verify the previous leader cannot mutate resources before enabling its successor. Election
-alone cannot cancel an issued request. Re-read actual resources before acting or switching
-back. Test a lost reply during create and delete. A watch gap must never trigger cleanup.
-Remove Kubernetes credentials from management once all infrastructure duties have moved.
+Embed Environment management and its Kubernetes backend in the Sessions binary. Keep
+both database connections and migration histories independent. Inventory required API
+verbs and scope grants to workload namespaces wherever possible. Before granting writes,
+test admission denials for unauthorized ServiceAccounts, Secret mounts and privileged
+workloads alongside positive tests for approved Pod and virtualization templates.
 
-## 4. Combine management with Dispatcher, keeping both databases
+Run the new reconciler read-only. Compare intended actions against live resources,
+finalizers, UID pins and teardown deadlines. Require zero unintended replacements.
 
-Extend the Sessions binary to serve the management APIs against the existing Environments
-database. Keep both schema migration histories independent. Roll compatible replicas with
-surge capacity and preserve Dispatcher leases. Move management Service traffic and background
-ownership separately; drain watches via tested snapshot and reconnect, keeping compatibility
-listeners for pinned clients. Verify wake, lifecycle reports and authorization with current
-clients. Roll back traffic and ownership to the previous binary against the same data.
-Retire the old deployment only after all streams and workers have moved.
+## 4. Transfer management and reconciliation separately
+
+Roll compatible replicas with surge capacity and preserve Dispatcher leases. Move management
+Service traffic first; drain watches via tested snapshot and reconnect, keeping compatibility
+listeners for pinned clients. Verify wake, lifecycle observations and authorization.
+
+Transfer reconciliation under a shared election. Drain issued writes and fence the old
+writer before enabling its successor; election alone cannot cancel an issued request.
+Re-read actual resources before acting. Roll back ownership with the same procedure,
+independently of traffic rollback, against the same data. Retire the old deployment and
+its grants only after all streams and workers have moved.
 
 ## 5. Move Environment records into the Sessions database
 
