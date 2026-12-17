@@ -4303,7 +4303,7 @@ lean_library(
     deps = [
         ":corejs_interactive_path",
         ":corejs_link_world",
-        ":corejs_schedule",
+        ":corejs_ordered_rows",
     ],
 )
 
@@ -4313,6 +4313,12 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
+    targets = ["//devinfra/js/debundle/lean:corejs_interactive_schedule"],
+)
+
+assert_no_deps(
+    name = "interactive_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
     targets = ["//devinfra/js/debundle/lean:corejs_interactive_schedule"],
 )
 
