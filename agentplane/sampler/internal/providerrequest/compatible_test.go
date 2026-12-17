@@ -47,6 +47,12 @@ func anthropicKeepingNoTurns() *samplerconfig.Model {
 	return model
 }
 
+func anthropicThinkingOnBudget() *samplerconfig.Model {
+	model := anthropicModel()
+	model.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(2048)}
+	return model
+}
+
 func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 	edited := func(base func() *samplerconfig.Model, edit func(*samplerconfig.Model)) *samplerconfig.Model {
 		model := base()
@@ -91,6 +97,19 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		}, false, true},
 		{"other replacement role enum", chatReplacingAsUser, func(m *samplerconfig.Model) {
 			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
+		}, true, false},
+		// CLEANUP(added 2026-12-17): drop these once AnthropicThinking.type is reserved.
+		{"thinking mode form", anthropicModel, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{}}}
+		}, false, true},
+		{"other thinking mode", anthropicModel, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Disabled{Disabled: &samplerconfig.AnthropicDisabledThinking{}}}
+		}, true, false},
+		{"thinking budget mode form", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: proto.Int32(2048)}}}
+		}, false, true},
+		{"other thinking budget in mode form", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: proto.Int32(1024)}}}
 		}, true, false},
 		{"kept turns", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1) }, true, false},
 	} {

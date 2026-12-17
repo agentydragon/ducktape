@@ -916,6 +916,65 @@ func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the legacy form once AnthropicThinking.type is reserved.
+func TestAnthropicThinkingModeRules(t *testing.T) {
+	adaptive := func(binding *samplerconfig.AnthropicBlockBinding) *samplerconfig.AnthropicThinking {
+		return &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{BlockBinding: binding}}}
+	}
+	disabled := func() *samplerconfig.AnthropicThinking {
+		return &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Disabled{Disabled: &samplerconfig.AnthropicDisabledThinking{}}}
+	}
+	enabled := func(budget *int32) *samplerconfig.AnthropicThinking {
+		return &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: budget}}}
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*samplerconfig.AnthropicMessages)
+		rules  []string
+	}{
+		{"adaptive with block binding", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking = adaptive(&samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")})
+		}, nil},
+		{"per-message effort with adaptive", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking, m.PerMessageEffort = adaptive(nil), proto.Bool(true)
+		}, nil},
+		{"disabled", func(m *samplerconfig.AnthropicMessages) { m.Thinking = disabled() }, nil},
+		{"enabled", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(proto.Int32(2048)) }, nil},
+		{"no mode", func(m *samplerconfig.AnthropicMessages) { m.Thinking = &samplerconfig.AnthropicThinking{} }, []string{"anthropic_thinking.mode"}},
+		{"mode beside type", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking = disabled()
+			m.Thinking.Type = proto.String("disabled")
+		}, []string{"anthropic_thinking.mode"}},
+		{"mode beside legacy budget", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking = enabled(proto.Int32(2048))
+			m.Thinking.BudgetTokens = proto.Int32(2048)
+		}, []string{"anthropic_thinking.budget_tokens"}},
+		{"mode beside legacy block binding", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking = adaptive(nil)
+			m.Thinking.BlockBinding = &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")}
+		}, []string{"anthropic_messages.block_binding"}},
+		{"enabled without budget", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(nil) }, []string{"required"}},
+		{"enabled budget at the output limit", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(proto.Int32(4096)) }, []string{"anthropic_messages.thinking_budget"}},
+		{"per-message effort with disabled", func(m *samplerconfig.AnthropicMessages) {
+			m.Thinking, m.PerMessageEffort = disabled(), proto.Bool(true)
+		}, []string{"anthropic_messages.per_message_effort"}},
+	} {
+		_, err := newSettings(func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			tc.mutate(c.Models["claude"].AnthropicMessages)
+		})
+		if tc.rules == nil {
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+			continue
+		}
+		if _, rules := validationError(t, err); !slices.Equal(rules, tc.rules) {
+			t.Errorf("%s: violated rules %v, want %v", tc.name, rules, tc.rules)
+		}
+	}
+}
+
 func TestModelRulesReadTheEnumForms(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

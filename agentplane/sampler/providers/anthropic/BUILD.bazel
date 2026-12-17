@@ -38,6 +38,7 @@ go_test(
     size = "small",
     srcs = [
         "anthropic_test.go",
+        "config_test.go",
         "stored_test.go",
     ],
     embed = [":anthropic"],
