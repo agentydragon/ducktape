@@ -3615,6 +3615,47 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_hidden_region",
+    srcs = ["EsmSplit/CoreJS/MachineHiddenRegion.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_pivot_structure",
+        ":corejs_machine",
+        ":corejs_request_frame",
+        ":corejs_transition",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_hidden_region_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_hidden_region"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_hidden_region_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineHiddenRegion"],
+    required_theorems = [
+        "CoreJS.Machine.runUnits_restore",
+        "CoreJS.Machine.runUnits_restore_ok",
+        "CoreJS.Machine.unit_restore",
+        "CoreJS.Machine.unit_restore_of_frame",
+        "CoreJS.ReachFrame.inRegion_restore",
+    ],
+    deps = [":corejs_machine_hidden_region"],
+)
+
+executable_test(
+    name = "corejs_machine_hidden_region_test",
+    src = "EsmSplit/CoreJS/MachineHiddenRegionTest.lean",
+    module_system = True,
+    deps = [":corejs_machine_hidden_region"],
+)
+
+lean_library(
     name = "corejs_hidden_region",
     srcs = ["EsmSplit/CoreJS/HiddenRegion.lean"],
     module_system = True,
