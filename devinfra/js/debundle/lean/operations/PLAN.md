@@ -103,18 +103,17 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
-separates landed changes from experiments and pending tests. Keep the
+Start from `devel`. The [startup checkpoint](ENGINEERING_LOG.md#2026-12-17-from-layout-to-startup)
+records which checks still require the evaluator. Keep the
 [publication gates](#publication-gates) intact throughout.
 
-1. **Reconcile outstanding work.** Use the [CLI corpus](#cli-corpus-migration)
-   to check each recovered capability. Audit the old integration
-   branch by capability before retiring it. Check reads, writes and
-   saved continuations on both sides of a proposed exchange, including
-   the paths where a call throws or suspends.
-2. **Remove the recursive evaluator and duplicate scheduling.** This is the
+1. **Remove the recursive evaluator and duplicate scheduling.** This is the
    critical path. Follow [one machine and one schedule](#one-machine-and-one-schedule)
    through deletion, including proofs and test runners.
+2. **Check gaps by behavior.** For each suspected regression, pin a small
+   example and a control in the [CLI corpus](#cli-corpus-migration) or a
+   machine test. Check reads, writes and saved continuations on both sides
+   of an exchange, including paths where a call throws or suspends.
 3. **Share ECMAScript laws.** Use the [proof inventory](PROOF_INVENTORY.md)
    to prioritize common operations over new syntax. Retire an item when
    production callers use the shared law and a small test distinguishes
@@ -283,11 +282,12 @@ as well as scalar literals and closed native spreads. Check the alias at
 the reached state. A literal array needs no iterator promise. A spread
 still needs the live native iterator contract.
 
-[Staged startup](Operations/MachineStartup.lean) and the production
-startup check now share [transfer](Operations/StartupTransfer.lean).
-A saved script carries the linked rows, initial comparison, last
-displacement and deferred suffix check. [After a suspension](Operations/OrderedMachineTest.lean)
-startup still needs the reached state to justify that script.
+[Strict startup](Operations/StartupTransfer.lean) now asks
+`CheckedSchedule.checkedFor?` for a proof at every machine budget in
+the admitted worlds. Use it at the source run's actual world, display
+and budget. If unavailable, prove transfer at the requested budget.
+A [saved script after suspension](Operations/OrderedMachineTest.lean)
+needs the reached state, including the pending activation.
 
 [Lexical exchanges](Operations/LexicalExchange.lean) use the machine
 prefix walk to track prior writes. A cell can be live on entry without
