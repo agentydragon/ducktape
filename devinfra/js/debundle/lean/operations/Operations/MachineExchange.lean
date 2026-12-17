@@ -127,12 +127,6 @@ theorem finish (x : Scalar w e) (env : Env) (kind : DeclKind) (name : Name)
 
 end Scalar
 
-private theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
-    (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
-    writeVar env x v s = .ok () (s.assign dest v) := by
-  simp only [writeVar, lookup, M.bind_apply, getState, active]
-  rfl
-
 private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : Env} {dest src : Addr}
     (destLookup : env.vars.lookup x = some dest)
     (sourceLookup : env.vars.lookup source = some src) (n : Nat) (s : State w) (v : Val)
@@ -159,7 +153,7 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
   | var =>
     obtain ⟨old, active⟩ := writable rfl
     have ready : ({s with region := id + 1} : State w).cellAt dest = some ⟨some old, true⟩ := active
-    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive destLookup ready v]
+    simp only [BEq.rfl, ↓reduceIte, M.bind_apply, SharedPrefix.writeLive destLookup ready v]
     rfl
   | let_ | «const» =>
     simp only [initVar, destLookup]
@@ -272,7 +266,8 @@ private theorem put {env : Env} {x : Name} {c : Addr} {old : Val} (linked : env.
       .ok .normal (s.assign c v) := by
   change ((Next.over [.exprStmt] <$> guarded (do writeVar env x v; give (.val v))) >>=
     Machine.run (n+2) >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, writeLive linked live v]
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
+    SharedPrefix.writeLive linked live v]
   rfl
 
 private theorem assign {env : Env} {x : Name} {c : Addr} {old : Val} {rhs : Expr} {v : Val}
@@ -424,7 +419,7 @@ private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
               simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
               have varKind : kind = .var := by cases kind <;> simp_all
               simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
-              rw [writeLive dest active]
+              rw [SharedPrefix.writeLive dest active scalar.value]
               rfl⟩
           | _ => none
       else none
@@ -464,7 +459,8 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
             obtain ⟨old, active⟩ := live rfl
             have writable : u.cellAt dest = some ⟨some old, true⟩ :=
               (agree dest (by simp [reads])).trans active
-            simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable p.value]
+            simp only [BEq.rfl, ↓reduceIte, M.bind_apply,
+              SharedPrefix.writeLive linked writable p.value]
             rfl
           | let_ | «const» =>
             simp only [initVar, linked]
