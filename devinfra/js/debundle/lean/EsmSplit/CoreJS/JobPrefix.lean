@@ -131,14 +131,33 @@ theorem runJobPrefix_throw_iff {v : Val} :
       simp only [List.cons_append, runJobPrefix, checked, Res.bindM]
       exact ih more
 
+/-- The next dispatch throws. It needs one more unit of budget than the
+successful prefix, even if the expected list names further jobs. A shorter
+drain cannot expose the exception or any of the handler's effects. -/
+theorem drainJobs_throw_after_prefix {mid : State W} {v : Val}
+    (ran : runJobPrefix fuel jobs s = .ok () mid) (failed : stepJob fuel mid = .throw v t)
+    (budget : Nat) :
+    drainJobs fuel budget s = if jobs.length < budget then .throw v t else .fuel := by
+  rw [runJobPrefix_drain ran]
+  split
+  next enough =>
+    cases left : budget - jobs.length with
+    | zero =>
+      have pending : mid.jobs ≠ #[] := by intro empty; simp [stepJob, empty] at failed
+      rw [ite_eq_right (by omega)]
+      simp [drainJobs, Array.isEmpty_iff, pending]
+    | succ n =>
+      rw [ite_eq_left (by omega), drainJobs, M.bind_apply, failed]
+  next short => rw [ite_eq_right (by omega)]
+
 /-- A throwing prefix determines the exact throw and residual state of
 the drain, even with extra budget. No later job runs. -/
 theorem drainJobs_of_runJobPrefix_throw {v : Val}
     (threw : runJobPrefix fuel jobs s = .throw v t) (extra : Nat) :
     drainJobs fuel (extra + jobs.length) s = .throw v t := by
   obtain ⟨pre, expected, rest, mid, rfl, ran, failed⟩ := runJobPrefix_throw_iff.mp threw
-  rw [List.length_append, List.length_cons, Nat.add_comm pre.length, ← Nat.add_assoc,
-    (runJobPrefix_sound ran).2, Nat.add_succ, drainJobs, M.bind_apply, failed]
+  rw [drainJobs_throw_after_prefix ran failed, List.length_append, List.length_cons,
+    ite_eq_left (by omega)]
 
 /-- Exhausting the job budget with work left is never an observation. -/
 theorem runJobPrefix_pending (ran : runJobPrefix fuel jobs s = .ok () t)
@@ -146,7 +165,7 @@ theorem runJobPrefix_pending (ran : runJobPrefix fuel jobs s = .ok () t)
     drainJobs fuel jobs.length s = .fuel ∧
     ∀ obs, ¬ ObservesAt .completed (drainJobs fuel jobs.length s) obs := by
   have spent : drainJobs fuel jobs.length s = .fuel := by
-    rw [runJobPrefix_drain ran, if_pos (Nat.le_refl _), Nat.sub_self]
+    rw [runJobPrefix_drain ran, ite_eq_left (Nat.le_refl _), Nat.sub_self]
     simp [drainJobs, Array.isEmpty_iff, pending]
   exact ⟨spent, fun _ seen => seen.not_fuel spent⟩
 

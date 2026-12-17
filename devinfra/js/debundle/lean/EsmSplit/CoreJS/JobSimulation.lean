@@ -122,8 +122,8 @@ theorem afterPrefix {pre : List Job}
     exact ran
 
 /-- Locate an escaping throw at the same dispatch on both machines.
-The real head may differ from the expectation. One more dispatch after
-the successful prefix suffices, regardless of unused expectations. -/
+The real head may differ from the expectation. Both drains exhaust until
+the budget covers the throwing dispatch, regardless of unused expectations. -/
 theorem transfer_throw_at {pre : List Job} {x : State W} {v : Val}
     (h : Matches roots fuel (.ready (pre ++ job :: rest) s) (.ready (pre ++ job :: rest) t))
     (ran : runJobPrefix fuel pre s = .ok () x) (failed : stepJob fuel x = .throw v a) :
@@ -131,8 +131,8 @@ theorem transfer_throw_at {pre : List Job} {x : State W} {v : Val}
       runJobPrefix fuel pre t = .ok () y ∧
       x.jobs.toList = actual :: later ∧ y.jobs.toList = actual :: later ∧
       stepJob fuel y = .throw v b ∧ Visible (v :: roots) a b ∧
-      ∀ extra, drainJobs fuel (extra + (pre.length + 1)) s = .throw v a ∧
-        drainJobs fuel (extra + (pre.length + 1)) t = .throw v b := by
+      ∀ budget, drainJobs fuel budget s = (if pre.length < budget then .throw v a else .fuel) ∧
+        drainJobs fuel budget t = (if pre.length < budget then .throw v b else .fuel) := by
   obtain ⟨y, other, remaining⟩ := afterPrefix h ran
   obtain ⟨_, initial, invoke⟩ := boundary remaining (by rw [next]) (by rw [next])
   have layer := invoke 0
@@ -146,13 +146,9 @@ theorem transfer_throw_at {pre : List Job} {x : State W} {v : Val}
         cases q : x.jobs.toList with
         | nil => simp [stepJob, q] at failed
         | cons head tail => exact ⟨head, tail, rfl⟩
-      refine ⟨user, y, b, actual, later, other, fifo, by rw [← initial.jobs, fifo],
-        right, seen, fun extra => ?_⟩
-      rw [Nat.add_comm pre.length 1, ← Nat.add_assoc, (runJobPrefix_sound ran).2,
-        (runJobPrefix_sound other).2]
-      constructor
-      · rw [drainJobs, M.bind_apply, failed]
-      · rw [drainJobs, M.bind_apply, right]
+      exact ⟨user, y, b, actual, later, other, fifo, by rw [← initial.jobs, fifo],
+        right, seen, fun budget => ⟨drainJobs_throw_after_prefix ran failed budget,
+          drainJobs_throw_after_prefix other right budget⟩⟩
   all_goals cases layer
 
 /-- Erase the intermediate acknowledgements. The resulting prefix outcomes
@@ -204,7 +200,7 @@ theorem checkpoint_iff {jobs : List Job} (budget : Nat)
   split
   next enough =>
     obtain ⟨b, right, seen⟩ := transfer h left
-    rw [runJobPrefix_drain right budget, if_pos enough, drainJobs_of_empty empty,
+    rw [runJobPrefix_drain right budget, ite_eq_left enough, drainJobs_of_empty empty,
       drainJobs_of_empty (seen.jobs.symm.trans empty)]
     constructor
     · intro layer
@@ -234,9 +230,10 @@ theorem transfer_throw {jobs : List Job} {v : Val}
   obtain ⟨pre, expected, rest, mid, rfl, ran, failed⟩ := runJobPrefix_throw_iff.mp left
   obtain ⟨user, _, b, _, _, _, _, _, _, seen, drains⟩ := transfer_throw_at h ran failed
   refine ⟨user, b, seen, fun extra => ?_⟩
-  rw [List.length_append, List.length_cons,
-    show extra + (pre.length + (rest.length + 1)) = extra + rest.length + (pre.length + 1) by omega]
-  exact drains (extra + rest.length)
+  have enough : pre.length < extra + (pre ++ expected :: rest).length := by
+    rw [List.length_append, List.length_cons]
+    omega
+  simpa only [ite_eq_left enough] using drains (extra + (pre ++ expected :: rest).length)
 
 theorem exhausted {jobs : List Job}
     (h : Matches roots fuel (.ready jobs s) (.ready jobs t))

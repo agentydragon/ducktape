@@ -102,10 +102,12 @@ def main : IO Unit := do
         throw (IO.userError "expected the substituted reject function at the second dispatch")
       match dispatch : stepJob 256 atThrow with
       | .throw (.num 11) stopped =>
-        have _atSecond : drainJobs 256 2 queued = .throw (.num 11) stopped := by
+        have _boundary : drainJobs 256 1 queued = .fuel ∧
+            drainJobs 256 2 queued = .throw (.num 11) stopped ∧
+            drainJobs 256 3 queued = .throw (.num 11) stopped := by
           obtain ⟨_, _, _, _, _, _, _, _, _, _, drains⟩ := JobSimulation.transfer_throw_at
             (pre := [second]) (job := head) (rest := [wrong]) matched prefixRun dispatch
-          exact (drains 0).1
+          exact ⟨(drains 1).1, (drains 2).1, (drains 3).1⟩
         unless stopped.jobs == failed.jobs do
           throw (IO.userError "unused expectations changed the residual queue")
       | _ => throw (IO.userError "the actual second job did not throw")
@@ -121,7 +123,10 @@ def main : IO Unit := do
   let .fuel := drainJobs 256 1 queued | throw (IO.userError "ran past the first job")
   let .throw (.num 11) residual := drainJobs 256 2 queued
     | throw (IO.userError "the second dispatch did not throw")
-  unless residual.jobs.size == 2 do throw (IO.userError "drained work after a resolver throw")
+  let .throw (.num 11) extra := drainJobs 256 3 queued
+    | throw (IO.userError "an extra dispatch changed the resolver throw")
+  unless residual.jobs.size == 2 && extra.jobs == residual.jobs do
+    throw (IO.userError "drained work after a resolver throw")
   let .unknown (.model "unexpected reaction or reordered queue") _ :=
       runJobPrefix 256 [head, wrong] before
     | throw (IO.userError "a mismatched successful dispatch was not refused")
