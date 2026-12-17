@@ -171,14 +171,16 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       let .isTrue found := (inferInstance : Decidable (("live", live) ∈ cells))
         | throw (IO.userError "missing public cell")
       let display := state.startupDisplay
-      let verify (same : Machine.runProgram world display 100 state.installed =
-          Machine.runProgram world display 100 state.layout.installed) : IO Unit := do
+      let verify (transfer : ∀ {outcome final},
+          MachineRegistrationWrite state.installed display 100 original.name "live" live (.bool true) outcome final →
+          MachineRegistrationWrite state.layout.installed display 100 original.name "live" live (.bool true) outcome final) :
+          IO Unit := do
         let check (outcome : Except Val Unit) (final : State world)
             (run : Machine.runProgram world display 100 state.installed = (match outcome with
               | .ok () => .ok () final
               | .error err => .throw err final)) : IO Unit := do
           if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
-            have _write := checked.certified.machineRegistrationWrite pair.after member same
+            have _write := transfer (outcome := outcome) (final := final)
               ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
             pure ()
           else throw (IO.userError "missing live write")
@@ -194,14 +196,14 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       | .ordered, .ordered saved =>
         let some ⟨same⟩ := saved.before? pair 100
           | throw (IO.userError "missing ordered machine evidence at registration")
-        verify (MachineCheckpoint.transfer (same world display))
+        verify (checked.certified.checkpointRegistrationWrite pair.after member (same world display))
       | .literal, .behavioral .allOutcomes _ (.machine schedule) =>
-        verify (schedule.run world display 100)
+        verify (checked.certified.machineRegistrationWrite pair.after member (schedule.run world display 100))
       | .reset, .behavioral .allOutcomes _ _ =>
         -- The reset crosses the call, so transfer at this reply's world and budget.
         let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
           (pair.after.forWorld world display) (100 - 8) (some ⟨pair, state.layout.proof⟩))
-        verify (MachineCheckpoint.transfer same)
+        verify (checked.certified.checkpointRegistrationWrite pair.after member same)
       | _, _ => throw (IO.userError "registration did not retain its expected placement proof")
 
 private def corrupt (input : GraphInput) (state : GraphState)
