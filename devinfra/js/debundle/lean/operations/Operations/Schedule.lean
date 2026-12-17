@@ -109,17 +109,15 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
 checked emptiness; a linked pivot still needs that check at zero ticks.
 Neither a missing boundary nor a failed machine proof invalidates the
 evaluator guarantee: keep the prepared script for bounded transfer. -/
-private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
-    (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : Thunk (Option (List Nat)))
-    (saved : Option (PLift (MachineFamily.Boundary pair))) : ExchangePlan ps p q := Id.run do
-  let work := MachineFamily.prepare pair rows initial
+    (saved : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
   if let some boundary := saved then
     if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
       return .machine checked
     let capture := MachineFamily.checkWithFor (HostPromise.Worlds ps) work (saved := some boundary)
       fun us vs => do
-        let some result := MachineCapture.compare? ps pair.before.ready us vs
+        let some result := MachineCapture.compare? ps work.pair.before.ready us vs
           | throw "unsupported intrinsic capture"
         return result
     if let .ok ⟨proof⟩ := capture then
@@ -130,31 +128,27 @@ private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : Checked
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
-private def checkExactMove (promises : List HostPromise) {source candidate : Program} (pair : CheckedProbePair source candidate)
-    (rows : OrderedMachine.ScheduleRows pair)
-    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
-    (plan : Thunk (Option (List Nat)))
-    (allowInitializerSwap : Bool) :
+private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
+    (work : MachineFamily.Prepared source candidate) (plan : Thunk (Option (List Nat)))
+    (ready : work.pair.before.ready = work.pair.after.ready)
+    {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
-  let some ⟨ready⟩ := initial |
-    throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
+  let pair := work.pair
+  let rows := work.rows
   let first := rows.before.units
   let second := rows.after.units
-  if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-    let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
-    return .exchanged swap.1 ⟨.allOutcomes, exported, by
-      intro w hw display fuel
-      simpa only [runProgram, DirectCallSchedule.run_callFn] using
-        HoistedFunctionLink.directCalls_of_active pair ready root fullEmpty w display callFn fuel (fun n => by
-          simp only [DirectCallSchedule.run_callFn]
-          have ran := runs w hw display (n + 1)
-          unfold first second at ran
-          rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-          exact ran)⟩ none (exchangePlan promises pair rows initial plan
-          (some ⟨exported, fullEmpty⟩))
-  else
-    return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
+  let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
+  let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
+  return .exchanged swap ⟨.allOutcomes, exported, by
+    intro w hw display fuel
+    simpa only [runProgram, DirectCallSchedule.run_callFn] using
+      HoistedFunctionLink.directCalls_of_active pair ready root fullEmpty w display callFn fuel (fun n => by
+        simp only [DirectCallSchedule.run_callFn]
+        have ran := runs w hw display (n + 1)
+        unfold first second at ran
+        rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
+        exact ran)⟩ none (planFor promises work plan
+        (some ⟨exported, fullEmpty⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/
@@ -240,22 +234,28 @@ private def captureConflict? (source candidate : List LinkedUnit) : Option Nat :
 
 /-- A native spread can become a literal only at sufficient evaluator fuel.
 Keep the machine proof on the original installed rows at every fuel. -/
-def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
-    (rows : OrderedMachine.ScheduleRows pair)
-    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
-    (plan : Thunk (Option (List Nat))) :
+private def checkDenseWork? (promises : List HostPromise) {p q : Program}
+    (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
     Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) := do
+  let pair := work.pair
+  let rows := work.rows
   guard (promises.contains .nativeArrayIteration)
   guard (rows.before.full.all (fun u => u.stmt matches .decl .const .. | .expr (.arr _)) &&
     rows.before.full.any (fun u => match u.stmt with
       | .decl _ _ e => PrefixProjection.variableSpread e
       | _ => false))
-  let ⟨ready⟩ ← initial
+  let ⟨ready⟩ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
   let holds ← checkDenseExchange? promises pair.before pair.after ready plan.get
-  let machine ← (MachineFamily.checkPair (MachineFamily.prepare pair rows initial)
-    promises (some ⟨exported, empty⟩)).toOption
+  let machine ← (MachineFamily.checkPair work promises (some ⟨exported, empty⟩)).toOption
   return (machine, holds)
+
+def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
+    (rows : OrderedMachine.ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+    (plan : Thunk (Option (List Nat))) :
+    Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) :=
+  checkDenseWork? promises (MachineFamily.prepare pair rows initial) plan
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
@@ -286,7 +286,17 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   -- Do not plan exchanges for ordered moves. The exact proof, any
   -- diagnostic and the machine all use the same active-unit positions.
   let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-  match checkExactMove promises pair rows initial.get plan allowInitializerSwap with
+  -- Exact, dense and pivot attempts share the cut and its checked suffix.
+  -- An ordered placement needs neither.
+  let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
+  let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
+    let some ⟨ready⟩ := initial.get |
+      throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
+    if swap : allowInitializerSwap = true ∧
+        !(rows.before.units.isEqv rows.after.units fun u v => u.id == v.id) then
+      return ← checkExactExchange promises work.get plan ready swap.1
+    return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
+  match attempt with
   | .ok checked => return checked
   | .error refusal => do
     let exact := refusal.reason
@@ -309,7 +319,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (crossed.map fun earlier => s!", including unit {earlier}").getD ""
       throw (located (refusal.units ++ [id]) s!"{exact}; {obligation}" obligation exact
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
-    if let some (machine, ⟨holds⟩) := checkDensePlacement? promises pair rows initial.get plan then
+    if let some (machine, ⟨holds⟩) := checkDenseWork? promises work.get plan then
       return .exchanged allowed ⟨.allOutcomes, machine.sameExports, holds⟩ none (.machine machine)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) with
@@ -331,7 +341,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
         return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
-        (exchangePlan promises pair rows initial.get plan boundary)
+        (planFor promises work.get plan boundary)
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
