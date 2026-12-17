@@ -56,12 +56,19 @@ test("moving a top-level import.meta.env read needs absence in every module", as
 // TODO: Prove that a deferred computed import keeps its referrer and request
 // when only value moves. Then certify lazy.mjs and call load("./lazy.mjs")
 // on the emitted entry to check that it returns its own namespace.
-for (const entry of ["lazy.mjs", "request.mjs"]) {
-  test(`a computed import needs a request model in ${entry}`, () => {
-    const { verdict } = runSpec("admission_context", { entry, expected: 1 });
-    assert.match(verdict.reference?.reason ?? verdict.reason, /ImportExpression|dynamic import|import\(\)|opaque code/);
-  });
-}
+test("a deferred import can request the original module itself", async () => {
+  const { entry, verdict } = runSpec("admission_context", { entry: "lazy.mjs", expected: 1 });
+  const ns = await import(entry);
+  assert.equal(await ns.load("./lazy.mjs"), ns);
+  assert.match(verdict.reason, /reference startup stopped at schedule position 1: opaque code/);
+});
+
+test("an eager computed import starts the request during initialization", async () => {
+  const { entry, verdict } = runSpec("admission_context", { entry: "request.mjs", expected: 1 });
+  const { pending } = await import(entry);
+  assert.equal((await pending).marker, "loaded");
+  assert.match(verdict.reason, /reference startup stopped at schedule position 2: opaque code/);
+});
 
 test("mapping registry entries stores the callback until after the write", async () => {
   const { entry, verdict } = runSpec("admission_callbacks", { ecmascript: true, expected: 1 });

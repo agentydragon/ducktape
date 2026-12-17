@@ -117,21 +117,25 @@ test("Set construction from array spread retains insertion order and deduplicate
   assert.deepEqual([...copied], ["a", "b", "c"]);
 });
 
-// TODO: prove Set iterator acquisition and stepping. spread.mjs must yield
-// a,b,c as above; tail.mjs must trace before,tail,stop,after without "never".
-for (const entry of ["spread.mjs", "tail.mjs"]) {
-  test("Set spread needs the native values iterator in " + entry, () => {
-    const { verdict } = runSpec("initialization_sets", { ecmascript: true, entry, expected: 1 });
-    assert.match(verdict.reference.reason, /Set[.]prototype[.]values/);
+// TODO: move seed, sibling and copied, proving Set iterator acquisition
+// and stepping. The throwing cases also need IteratorClose on abrupt exit.
+for (const [entry, reason, events] of [
+  ["spread.mjs", /Set[.]prototype[.]values/, ["before", "after"]],
+  ["tail.mjs", /Set[.]prototype[.]values/, ["before", "tail", "stop", "after"]],
+  ["adder.mjs", /intrinsic Set[.]prototype[.]add/, ["before", "first", "stop", "after"]],
+]) {
+  test(`Set initialization in ${entry} stops at the unproved intrinsic`, async () => {
+    const { verdict, entry: source } = runSpec("initialization_sets", { ecmascript: true, entry, expected: 1 });
+    assert.match(verdict.reference.reason, reason);
+    const api = await import(source);
+    assert.deepEqual(api.trace, events);
+    if (entry === "spread.mjs") {
+      assert.deepEqual([...api.seed], ["a", "b"]);
+      assert.deepEqual([...api.sibling], ["x"]);
+      assert.deepEqual([...api.copied], ["a", "b", "c"]);
+    }
   });
 }
-
-test("a replaced adder cannot be skipped by the native Set constructor", () => {
-  // TODO: prove adder dispatch and IteratorClose on throw; certify the trace
-  // ["before","first","stop","after"] without attempting a second insertion.
-  const { verdict } = runSpec("initialization_sets", { ecmascript: true, entry: "adder.mjs", expected: 1 });
-  assert.match(verdict.reference.reason, /intrinsic Set[.]prototype[.]add/);
-});
 
 test("a repeated var replaces data with an accessor only after the first read", async () => {
   const { importOutput } = runSpec("initialization_accessor", { ecmascript: true });

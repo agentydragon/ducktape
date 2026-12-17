@@ -1,3 +1,3 @@
 export const value = 1;
 const name = "./extra.mjs";
-import(name);
+export const pending = import(name);
