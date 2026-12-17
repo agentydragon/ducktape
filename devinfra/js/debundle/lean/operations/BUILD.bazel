@@ -6261,17 +6261,6 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "operations_registration_cut",
-    testonly = True,
-    srcs = ["Operations/RegistrationCut.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph_retained_reply",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-    ],
-)
-
 executable_test(
     name = "retained_alias_readback_test",
     src = "Operations/RetainedAliasTest.lean",
