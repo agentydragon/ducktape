@@ -39,8 +39,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
             dispatch=session_dispatcher_pb2.Dispatch(
                 command_id=request.command_id,
                 session_id=request.session_id,
-                sandbox="original",
-                sandbox_uid="original-uid",
+                environment_uid="original-uid",
                 state=session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER,
             )
         )
@@ -79,8 +78,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
             dispatch=session_dispatcher_pb2.Dispatch(
                 command_id="command",
                 session_id="session",
-                sandbox="original",
-                sandbox_uid="original-uid",
+                environment_uid="original-uid",
                 state=session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED,
             )
         )
@@ -139,7 +137,7 @@ async def test_admitted_returns_the_dispatch_once_its_runner_admitted_it(
 ) -> None:
     _, client = dispatcher
     dispatch = session_dispatcher_pb2.Dispatch(
-        command_id="command", session_id="session", sandbox="original", sandbox_uid="original-uid"
+        command_id="command", session_id="session", environment_uid="original-uid"
     )
     admitted_dispatch = await admitted(client, dispatch)
 
