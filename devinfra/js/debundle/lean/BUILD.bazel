@@ -1031,10 +1031,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/DirectCallSchedule.lean"],
     module_system = True,
     deps = [
-        ":corejs_schedule",
         ":corejs_schedule_laws",
         ":corejs_scope",
     ],
+)
+
+assert_no_deps(
+    name = "direct_call_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_direct_call_schedule"],
 )
 
 lean_proof_test(
