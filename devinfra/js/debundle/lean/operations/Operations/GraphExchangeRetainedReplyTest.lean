@@ -2,6 +2,7 @@ module
 
 import Operations.StartupTransfer
 import Operations.MachineRetainedReply
+import Operations.RetainedDelivery
 import Operations.GraphRealization
 import Operations.GraphTrace
 import Operations.NormalExport
@@ -123,46 +124,46 @@ private def checkReplies (throwReply : Bool) (display : Display) (live : Addr)
   let k := transfer.slot
   let handed := transfer.handed
   let initial : Told := .host "register" (.prim .undef) [.handle k] false
-  let entered := { handed with world := { handed.world with state := handed.world.state ++ ["register"] } }
-  have ask : talk initial handed =
-      .ok (.call (.handle k) (.prim .undef) [.prim (.bool true)]) entered := by rfl
-  let call := attempt (machineRequest 96 (.call (.handle k) (.prim .undef) [.prim (.bool true)])) entered
-  match called : call with
-  | .ok result next =>
-    match reported : toldOf result next with
-    | .ok (.value (.prim (.str "renamedReader"))) sent =>
-      match answer : talk (.value (.prim (.str "renamedReader"))) sent with
-      | .ok (.done raw) middle =>
-        if throwReply then throw (IO.userError "the real throwing host reply was not thrown")
-        match decoded : fromW raw middle with
-        | .ok (.bool true) final =>
-          have reply : MachineReply k 97 initial handed (.ok (.bool true)) final :=
-            .call ask called reported (.done answer decoded)
-          let ⟨written, preserved, both⟩ := transfer.normal (.bool true) final reply
-          let .isTrue fresh := (inferInstance : Decidable (final.cellAt c.result = some ⟨none, false⟩))
-            | throw (IO.userError "the callback initialized the registration result")
-          let .isTrue distinct := (inferInstance : Decidable (live ≠ c.result))
-            | throw (IO.userError "the registration result aliases the live cell")
-          have _result := written fresh
-          have _live := preserved live distinct
-          have _same := both.1.trans both.2.symm
-          match MachineSites.checkpoint 108 (Machine.runUnits 108 c.rest (c.after (.bool true) final)) with
-          | .ok () _ => pure ()
-          | _ => throw (IO.userError "the callback suffix did not complete at the theorem's reply fuel")
-        | _ => throw (IO.userError "the real host completion did not decode to true")
-      | .ok (.throw raw) middle =>
-        unless throwReply do throw (IO.userError "the real normal host reply was not done")
-        match decoded : fromW raw middle with
-        | .ok (.str "registration failed") final =>
-          have reply : MachineReply k 97 initial handed (.error (.str "registration failed")) final :=
-            .call ask called reported (.threw answer decoded)
-          have both := transfer.thrown (.str "registration failed") final reply
-          have _same := both.1.trans both.2.symm
-          pure ()
-        | _ => throw (IO.userError "the real host throw did not decode to registration failed")
-      | _ => throw (IO.userError "the host did not finish its reply")
-    | _ => throw (IO.userError "the callback did not report the final renamed function name")
-  | _ => throw (IO.userError "the retained callback invocation did not complete")
+  let binding : CallbackDelivery.BindingSpec := ⟨a, k, "live", live, "live", "live"⟩
+  let delivery ← IO.ofExcept (CallbackDelivery.deliverFor machineRequest binding o 96 initial handed transfer.held)
+  unless (delivery.receiver matches .prim .undef) && (delivery.args matches [.prim (.bool true)]) do
+    throw (IO.userError "the host changed the retained callback arguments")
+  unless delivery.entered.world.state == handed.world.state ++ ["register"] do
+    throw (IO.userError "the host did not record registration before callback delivery")
+  unless delivery.event matches .value (.prim (.str "renamedReader")) do
+    throw (IO.userError "the callback did not report the final renamed function name")
+  unless delivery.value == .bool true do
+    throw (IO.userError "the callback did not write the public live cell before replying")
+  match answer : talk delivery.event delivery.after with
+  | .ok (.done raw) middle =>
+    if throwReply then throw (IO.userError "the real throwing host reply was not thrown")
+    match decoded : fromW raw middle with
+    | .ok (.bool true) final =>
+      have reply : MachineReply k 97 initial handed (.ok (.bool true)) final :=
+        delivery.prepend (.done answer decoded)
+      let ⟨written, preserved, both⟩ := transfer.normal (.bool true) final reply
+      let .isTrue fresh := (inferInstance : Decidable (final.cellAt c.result = some ⟨none, false⟩))
+        | throw (IO.userError "the callback initialized the registration result")
+      let .isTrue distinct := (inferInstance : Decidable (live ≠ c.result))
+        | throw (IO.userError "the registration result aliases the live cell")
+      have _result := written fresh
+      have _live := preserved live distinct
+      have _same := both.1.trans both.2.symm
+      match MachineSites.checkpoint 108 (Machine.runUnits 108 c.rest (c.after (.bool true) final)) with
+      | .ok () _ => pure ()
+      | _ => throw (IO.userError "the callback suffix did not complete at the theorem's reply fuel")
+    | _ => throw (IO.userError "the real host completion did not decode to true")
+  | .ok (.throw raw) middle =>
+    unless throwReply do throw (IO.userError "the real normal host reply was not done")
+    match decoded : fromW raw middle with
+    | .ok (.str "registration failed") final =>
+      have reply : MachineReply k 97 initial handed (.error (.str "registration failed")) final :=
+        delivery.prepend (.threw answer decoded)
+      have both := transfer.thrown (.str "registration failed") final reply
+      have _same := both.1.trans both.2.symm
+      pure ()
+    | _ => throw (IO.userError "the real host throw did not decode to registration failed")
+  | _ => throw (IO.userError "the host did not finish its reply")
 
 private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeWorld throwReply))
     (live snapshot branch : Addr) : IO Unit := do
@@ -178,27 +179,10 @@ private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeW
     | _ => throw (IO.userError "the retained callback handle did not accept its second false call")
   | _ => throw (IO.userError "the retained callback handle did not resolve to the handed object")
 
-private def callbackAddress (v : Val) : Except String {a : Addr // v = .obj a} :=
-  match v with
-  | .obj a => .ok ⟨a, rfl⟩
-  | _ => .error "register did not receive the callback object"
-
-private def callbackObject {w : World} (s : State w) (a : Addr) :
-    Except String {o : Obj // s.objAt a = some o} :=
-  match s.objAt a with
-  | some o => .ok ⟨o, rfl⟩
-  | none => .error "the callback object was not live at registration"
-
 private def checkWorld {source candidate : Program} (pair : CheckedProbePair source candidate)
     (count : Nat) (display : Display) (throwReply : Bool) : IO Unit := do
   let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (exchangeWorld throwReply) display 93 count)
-  let .isTrue callee := (inferInstance : Decidable (cut.callee = .host "register"))
-    | throw (IO.userError "the saved alias did not resolve to register")
-  let ⟨address, arg⟩ ← IO.ofExcept (callbackAddress cut.argument)
-  let .isTrue route := (inferInstance : Decidable (hostFallback cut.atCall "register" address = true))
-    | throw (IO.userError "register did not use the retained host route")
-  let ⟨_object, allocated⟩ ← IO.ofExcept (callbackObject cut.atCall address)
-  let transfer := MachineDirectCall.retained left right callee arg route allocated
+  let ⟨address, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
   let some sourceExports := exports (exchangeWorld throwReply) source
     | throw (IO.userError "source linking omitted its exports")
   let some candidateExports := exports (exchangeWorld throwReply) candidate

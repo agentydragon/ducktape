@@ -5439,13 +5439,17 @@ lean_library(
     testonly = True,
     srcs = ["Operations/RetainedAlias.lean"],
     module_system = True,
-    deps = [":operations_graph_retained_reply_readback"],
+    deps = [
+        ":operations_graph_retained_reply_readback",
+        ":operations_machine_retained_reply",
+    ],
 )
 
 lean_proof_test(
     name = "retained_alias_axioms_test",
     modules = ["Operations.RetainedAlias"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedAlias.ofMachineReplies",
         "EsmSplit.Approaches.Operations.RetainedAlias.ofReplies",
         "EsmSplit.Approaches.Operations.RetainedAlias.transfer",
     ],
@@ -5473,13 +5477,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_retained_delivery",
+    testonly = True,
+    srcs = ["Operations/RetainedDelivery.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callback_binding",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_visible_callback",
+    ],
+)
+
+lean_proof_test(
+    name = "retained_delivery_axioms_test",
+    modules = ["Operations.RetainedDelivery"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallbackDelivery.deliverFor",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.DeliveryFor.prepend",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.DeliveryFor.rethrow",
+    ],
+    deps = [":operations_retained_delivery"],
+)
+
+lean_library(
     name = "operations_callback_delivery",
     testonly = True,
     srcs = ["Operations/CallbackDelivery.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_binding",
         ":operations_reply_tree",
+        ":operations_retained_delivery",
     ],
 )
 
@@ -5535,7 +5562,10 @@ lean_library(
 lean_proof_test(
     name = "machine_retained_reply_axioms_test",
     modules = ["Operations.MachineRetainedReply"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineDirectCall.retained"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDirectCall.retained",
+        "EsmSplit.Approaches.Operations.MachineDirectCall.checkRetained",
+    ],
     deps = [":operations_machine_retained_reply"],
 )
 
@@ -6023,6 +6053,7 @@ executable_test(
         ":operations_graph_trace",
         ":operations_machine_retained_reply",
         ":operations_normal_export",
+        ":operations_retained_delivery",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
@@ -6581,6 +6612,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.FreshSource.Entry.conversion",
         "EsmSplit.Approaches.Operations.FreshSource.Entry.fresh",
+        "EsmSplit.Approaches.Operations.FreshSource.Independent.result",
         "EsmSplit.Approaches.Operations.FreshSource.Ordinary.result",
     ],
     deps = [":operations_fresh_source"],

@@ -57,6 +57,22 @@ def retained {p q : Program} {d : Display} {c : MachineSites.Cut w n .lexical}
     rw [← same, MachineCheckpoint.finish, left.before, call, reply.converse]
     exact ⟨rfl, rfl⟩
 
+/-- Recover the actual callback and its canonical slot at a shared
+registration. A native call that handles the object locally is not a handoff. -/
+def checkRetained {p q : Program} {d : Display} {c : MachineSites.Cut w n .lexical}
+    (left : Reached p d c) (right : Reached q d c) (name : String) :
+    Except String (Σ a o, Retained p q d c name a o) := do
+  let .isTrue callee := (inferInstance : Decidable (c.callee = .host name))
+    | throw "the saved alias did not resolve to the registration host"
+  match arg : c.argument with
+  | .obj a =>
+    let .isTrue route := (inferInstance : Decidable (hostFallback c.atCall name a = true))
+      | throw "registration did not use the retained host route"
+    match allocated : c.atCall.objAt a with
+    | some o => return ⟨a, o, retained left right callee arg route allocated⟩
+    | none => throw "the callback object was not live at registration"
+  | _ => throw "registration did not receive an object"
+
 end EsmSplit.Approaches.Operations.MachineDirectCall
 
 end

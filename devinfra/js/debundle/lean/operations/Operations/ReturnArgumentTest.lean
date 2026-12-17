@@ -46,11 +46,35 @@ private def origin {p tree} (cert : SourceReplayWorld.Certified p tree) (s : Sta
   unless text.contains site.text do throw (IO.userError "missing checked spelling")
   return text ++ "|" ++ events
 
+/-- A synthetic inherited getter returns exactly the same value as a
+missing hook. The live lookup succeeds but must not certify independence. -/
+private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {program k}
+    (e : FreshSource.Entry cert program k) : IO Unit := do
+  let key := PropertyKey.symbol (.wellKnown .toPrimitive)
+  let getter := Func.mk (.fixed "") .normal false [] [] none
+  let obj : Obj := { proto := some functionProto, props := [], code := some (.closure getter e.env []) }
+  let .ok addr s := alloc obj e.state | throw (IO.userError "missing getter")
+  let .ok () changed := modifyObj functionProto (fun o =>
+      { o with props := (key, .accessor (.obj addr) .undef false true) :: o.props }) s
+    | throw (IO.userError "could not install inherited getter")
+  let some _ := SourceStartupOrigin.returns? (FreshSource.lookup e key) changed .undef changed
+    | throw (IO.userError "pure getter changed the lookup result or state")
+  if (FreshSource.stable? e.addr changed key).isSome then
+    throw (IO.userError "certified a getter from its return value")
+
 private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
     (installed : program = p.initial.installed ∨ program = cert.candidate) : IO String := do
   let some e := FreshSource.entry? cert program installed 113 2
     | throw (IO.userError "missing fresh argument")
   let some observed := FreshSource.observe? e | throw (IO.userError "missing ordinary conversion")
+  let some ⟨checked⟩ := FreshSource.independent? observed.property
+    | throw (IO.userError "expected getter-independent lookup")
+  have _same := checked.result
+  let .ok (.str text) after := e.machineConversion
+    | throw (IO.userError "machine conversion stopped")
+  unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
+    throw (IO.userError "different conversion result or state")
+  getterControl e
   let some cell := e.env.vars.lookup e.x | throw (IO.userError "missing parameter")
   let check := FreshSource.binding? p e.allocated e.addr e.env e.x
   if (check (e.state.assign cell (.obj e.fn))).isSome then throw (IO.userError "accepted callee as argument")

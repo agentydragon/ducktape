@@ -160,21 +160,37 @@ structure Ordinary (e : Entry c program k) (text : String) : Prop where
   method : ∃ m, e.state.objAt functionToString = some m ∧ m.proxy = none ∧
     m.code = some (.host IntrinsicName.functionPrototypeToString)
 
-theorem Ordinary.result {e : Entry c program k} {text} (h : Ordinary e text) :
-    rhs (invoke c) (k + 6) e.caller (expression e.name e.f) e.start = .ok (.str text) e.state := by
-  obtain ⟨row, hook, value, string, m, found, plain, code⟩ := h
+/-- Once lookup has selected the standard conversion path, only the
+intrinsic call depends on the dispatcher. -/
+private theorem converted {e : Entry c program k} {text : String} (call : Call World.probe)
+    (hook : getOrdinaryFromWith (fun x => x) call e.addr (.obj e.addr)
+      (.symbol (.wellKnown .toPrimitive)) e.state = .ok .undef e.state)
+    (value : getOrdinaryFromWith (fun x => x) call e.addr (.obj e.addr) (.str "valueOf") e.state =
+      .ok (.host (IntrinsicName.prototypeMethod "Object.prototype" "valueOf")) e.state)
+    (string : getOrdinaryFromWith (fun x => x) call e.addr (.obj e.addr) (.str "toString") e.state =
+      .ok (.obj functionToString) e.state)
+    (h : Ordinary e text)
+    (intrinsic : call (.obj functionToString) (.obj e.addr) [] e.state =
+      dispatch c.view (k + 1) (.obj functionToString) (.obj e.addr) [] e.state) :
+    applyBinary call .add (.obj e.addr) (.str "") e.state = .ok (.str text) e.state := by
+  obtain ⟨row, _, _, _, m, found, plain, code⟩ := h
   obtain ⟨o, live, regular, body⟩ := e.fresh.2
   have read := dispatch_lookup c.view e.shown found plain code live regular body e.normal e.site k []
   rw [row] at read
   have get : getNonProxyObj functionToString e.state = .ok m e.state := by
     simp [getNonProxyObj, found, plain]
-  simp only [lookup, getOrdinaryFromWith, M.bind_apply] at hook value string
-  rw [e.conversion]
+  simp only [getOrdinaryFromWith, M.bind_apply] at hook value string
   simp only [applyBinary, objectAddition, beq_self_eq_true, Bool.true_or, Bool.and_true, ↓reduceIte,
     defaultPrimitive, ordinaryPrimitiveStep, getOrdinaryFromWith, M.bind_apply, hook, value, string,
-    get, code, Option.isSome_some, RecursiveSource.intrinsic, read]
+    get, code, Option.isSome_some, intrinsic, read]
   change Res.ok (Val.str (.text (text ++ ""))) e.state = _
   rw [String.append_empty]
+
+theorem Ordinary.result {e : Entry c program k} {text} (h : Ordinary e text) :
+    rhs (invoke c) (k + 6) e.caller (expression e.name e.f) e.start = .ok (.str text) e.state := by
+  rw [e.conversion]
+  exact converted (RecursiveSource.call (some c.view) (k + 1)) h.hook h.value h.string h
+    (congrFun (RecursiveSource.intrinsic c.view k e.addr []) e.state)
 
 def observe? (e : Entry c program k) : Option { text // Ordinary e text } := do
   let ⟨hook⟩ ← returns? (lookup e (.symbol (.wellKnown .toPrimitive))) e.state .undef e.state
@@ -189,6 +205,49 @@ def observe? (e : Entry c program k) : Option { text // Ordinary e text } := do
       return ⟨text, row, hook, value, string, m, found, plain, code⟩
     else none
   | _, _ => none
+
+/-- The resolved descriptor, including inherited properties, determines
+the read without invoking any getter. Equal observed values alone do not. -/
+def Stable (a : Addr) (s : S) (key : PropertyKey) : Prop :=
+  ∀ left right : Call World.probe,
+    getOrdinaryFromWith (fun x => x) left a (.obj a) key s =
+    getOrdinaryFromWith (fun x => x) right a (.obj a) key s
+
+def stable? (a : Addr) (s : S) (key : PropertyKey) : Option (PLift (Stable a s key)) :=
+  match found : lookupProp a key s with
+  | .ok none _ | .ok (some (.data ..)) _ | .ok (some (.accessor .undef ..)) _ =>
+    some ⟨by
+      intro left right
+      simp only [getOrdinaryFromWith, M.bind_apply, found]⟩
+  | _ => none
+
+structure Independent (e : Entry c program k) (text : String) : Prop where
+  ordinary : Ordinary e text
+  hookStable : Stable e.addr e.state (.symbol (.wellKnown .toPrimitive))
+  valueStable : Stable e.addr e.state (.str "valueOf")
+  stringStable : Stable e.addr e.state (.str "toString")
+
+def independent? {e : Entry c program k} {text} (h : Ordinary e text) :
+    Option (PLift (Independent e text)) := do
+  let ⟨hook⟩ ← stable? e.addr e.state (.symbol (.wellKnown .toPrimitive))
+  let ⟨value⟩ ← stable? e.addr e.state (.str "valueOf")
+  let ⟨string⟩ ← stable? e.addr e.state (.str "toString")
+  return ⟨h, hook, value, string⟩
+
+def Entry.machineConversion (e : Entry c program k) : Res World.probe Val :=
+  applyBinary (dispatch c.view (k + 1)) .add (.obj e.addr) (.str "") e.state
+
+/-- Machine-backed conversion agrees with the returned expression at the
+actual entry state, including the resulting store. -/
+theorem Independent.result {e : Entry c program k} {text} (h : Independent e text) :
+    e.machineConversion =
+      rhs (invoke c) (k + 6) e.caller (expression e.name e.f) e.start := by
+  rw [h.ordinary.result]
+  let old := RecursiveSource.call (W := World.probe) (some c.view) (k + 1)
+  let call := dispatch c.view (k + 1)
+  exact converted call ((h.hookStable call old).trans h.ordinary.hook)
+    ((h.valueStable call old).trans h.ordinary.value)
+    ((h.stringStable call old).trans h.ordinary.string) h.ordinary rfl
 
 end EsmSplit.Approaches.Operations.FreshSource
 

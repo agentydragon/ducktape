@@ -1,7 +1,7 @@
 module
 
-public import Operations.CallbackBinding
 public import Operations.ReplyTree
+public import Operations.RetainedDelivery
 
 @[expose] public section
 
@@ -35,69 +35,22 @@ def handoff (k : BindingSpec) (c : Cursor p q w d n spec) : Except String (Hando
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
     return ⟨arg, host, obj, captured, handed, same ▸ sent, same ▸ held⟩
 
-/-- Keep the actual request, not a predicted callback result. In particular
-the callback may throw after writing the captured cell. -/
-structure Delivery (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w) where
-  receiver : WVal
-  args : List WVal
-  entered : State w
-  asked : talk msg s = .ok (.call (.handle k.slot) receiver args) entered
-  before : CallbackHandle.Holds entered k.slot k.callback o
-  result : Except Val Told
-  next : State w
-  called : attempt (perform (callFn n) (construct n) hostCode []
-    (.call (.handle k.slot) receiver args)) entered = .ok result next
-  event : Told
-  after : State w
-  reported : toldOf result next = .ok event after
-  kept : CallbackHandle.Holds after k.slot k.callback o
-  value : Val
-  written : after.cellAt k.cell = some ⟨some value, true⟩
+/-- The startup API uses the same delivery checks with the recursive interpreter. -/
+abbrev Delivery := DeliveryFor (w := w) startupRequest
+
+abbrev deliver := deliverFor (w := w) startupRequest
 
 theorem Delivery.prepend (e : Delivery k o n msg s) {reply : Except Val Val} {t : State w}
     (tail : RetainedReply k.slot n e.event e.after reply t) :
     RetainedReply k.slot (n + 1) msg s reply t :=
-  .call e.asked e.called e.reported tail
+  DeliveryFor.prepend e tail
 
-def deliver (k : BindingSpec) (o : Obj) (n : Nat) (msg : Told) (s : State w)
-    (held : CallbackHandle.Holds s k.slot k.callback o) :
-    Except String (Delivery k o n msg s) := do
-  match ask : talk msg s with
-  | .ok (.call (.handle slot) receiver args) entered =>
-    let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "wrong reentry slot"
-    have asked : talk msg s = .ok (.call (.handle k.slot) receiver args) entered := same ▸ ask
-    match ran : attempt (perform (callFn n) (construct n) hostCode []
-        (.call (.handle k.slot) receiver args)) entered with
-    | .ok result next =>
-      match reported : toldOf result next with
-      | .ok event after =>
-        let .isTrue slotOk := (inferInstance : Decidable
-          (after.world.handed.findIdx? (· == k.callback) = some k.slot)) | throw "lost callback slot"
-        match found : after.objAt k.callback with
-        | some actual =>
-          let some ⟨eq⟩ := StateMatch.objMatch actual o | throw "changed retained closure"
-          match cell : after.cellAt k.cell with
-          | some ⟨some value, true⟩ =>
-            return ⟨receiver, args, entered, asked, held.after_talk asked, result, next,
-              ran, event, after, reported, ⟨slotOk, eq ▸ found⟩, value, cell⟩
-          | _ => throw "missing mutable capture"
-        | none => throw "lost retained object"
-      | _ => throw "callback report failed"
-    | _ => throw "callback did not return or throw"
-  | _ => throw "missing retained delivery"
-
-/-- Propagating the primitive reported by the callback leaves the captured
-write and canonical handle in the actual state returned by the conversation. -/
 theorem Delivery.rethrow (e : Delivery k o (n + 1) msg s) {v : Primitive} {t : State w}
     (reported : e.event = .threw (.prim v))
     (host : talk (.threw (.prim v)) e.after = .ok (.throw (.prim v)) t) :
     RetainedReply k.slot (n + 2) msg s (.error v.val) t ∧
-      t.cellAt k.cell = some ⟨some e.value, true⟩ ∧ CallbackHandle.Holds t k.slot k.callback o := by
-  rw [← reported] at host
-  refine ⟨e.prepend (.threw host rfl), ?_, e.kept.after_talk host⟩
-  rw [talk_apply] at host
-  rw [← (Res.ok.inj host).2]
-  exact e.written
+      t.cellAt k.cell = some ⟨some e.value, true⟩ ∧ CallbackHandle.Holds t k.slot k.callback o :=
+  DeliveryFor.rethrow e reported host
 
 end EsmSplit.Approaches.Operations.CallbackDelivery
 
