@@ -137,6 +137,9 @@ func ErrorSummary(object json.RawMessage) string {
 
 const errorMessageBytes = 300
 
+// BoundedMessage bounds provider-written text, such as a refusal, for a failure reason.
+func BoundedMessage(text string) string { return boundedText(text, errorMessageBytes) }
+
 // boundedText collapses whitespace and cuts at a UTF-8 boundary within limit bytes.
 func boundedText(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")

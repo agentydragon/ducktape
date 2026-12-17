@@ -56,7 +56,7 @@ func PrepareRequest(store content.ContentWriter, model, effort string, sampling 
 	if err != nil {
 		return "", "", err
 	}
-	systemID, err := content.PutJSON(store, messageKind, message{Role: "system", Content: system})
+	systemID, err := content.PutJSON(store, messageKind, message{Role: RoleSystem, Content: system})
 	return profileID, systemID, err
 }
 
@@ -95,7 +95,7 @@ func PrepareCompactionRequest(store content.ReadWriter, profileID content.Conten
 	if err != nil {
 		return "", "", err
 	}
-	instructionID, err := content.PutJSON(store, messageKind, message{Role: "user", Content: instruction})
+	instructionID, err := content.PutJSON(store, messageKind, message{Role: RoleUser, Content: instruction})
 	return profileID, instructionID, err
 }
 

@@ -24,6 +24,15 @@ const (
 	ItemCompactionTrigger ItemType = "compaction_trigger"
 )
 
+// Role is a Responses message role.
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleDeveloper Role = "developer"
+	RoleAssistant Role = "assistant"
+)
+
 type EventType string
 
 const (
@@ -31,6 +40,9 @@ const (
 	EventOutputItemDone             EventType = "response.output_item.done"
 	EventFunctionCallArgumentsDelta EventType = "response.function_call_arguments.delta"
 	EventCustomToolCallInputDelta   EventType = "response.custom_tool_call_input.delta"
+	EventOutputTextDelta            EventType = "response.output_text.delta"
+	EventReasoningSummaryTextDelta  EventType = "response.reasoning_summary_text.delta"
+	EventReasoningTextDelta         EventType = "response.reasoning_text.delta"
 	EventCompleted                  EventType = "response.completed"
 	EventFailed                     EventType = "response.failed"
 	EventIncomplete                 EventType = "response.incomplete"
@@ -43,7 +55,7 @@ type Item struct {
 	origin           protocol.RecordOrigin  `json:"-"`
 	Type             ItemType               `json:"type"`
 	ID               string                 `json:"id,omitempty"`
-	Role             string                 `json:"role,omitempty"`
+	Role             Role                   `json:"role,omitempty"`
 	CallID           string                 `json:"call_id,omitempty"`
 	Name             string                 `json:"name,omitempty"`
 	Input            string                 `json:"input,omitempty"`
@@ -319,7 +331,7 @@ func (response Response) Audit() *Audit {
 	return &Audit{Response: response.Terminal}
 }
 
-func Message(role, text string) (Item, error) {
+func Message(role Role, text string) (Item, error) {
 	encoded, err := json.Marshal(text)
 	if err != nil {
 		return Item{}, err

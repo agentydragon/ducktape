@@ -49,9 +49,10 @@ type chunk struct {
 		Index        int          `json:"index"`
 		FinishReason FinishReason `json:"finish_reason"`
 		Delta        struct {
-			Role      string          `json:"role"`
+			Role      Role            `json:"role"`
 			Content   string          `json:"content"`
 			Reasoning string          `json:"reasoning_content"`
+			Refusal   string          `json:"refusal"`
 			ToolCalls []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 	} `json:"choices"`
@@ -104,6 +105,7 @@ type stream struct {
 	audit         Audit
 	text          streamedText
 	reasoning     streamedText
+	refusal       strings.Builder
 	calls         []*streamedCall
 	contextTokens *int
 }
@@ -210,18 +212,19 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		}
 		choice := c.Choices[0]
 		d := choice.Delta
-		if s.audit.ID == "" || (d.Role != "" && d.Role != "assistant") {
+		if s.audit.ID == "" || (d.Role != "" && d.Role != RoleAssistant) {
 			return malformed("missing response ID or invalid role")
 		}
 		observations = s.reasoning.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_REASONING, d.Reasoning)
 		observations = s.text.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, d.Content)
+		s.refusal.WriteString(d.Refusal)
 		for _, fragment := range d.ToolCalls {
 			if err := s.appendToolDelta(fragment); err != nil {
 				return err
 			}
 		}
 		s.audit.FinishReason = choice.FinishReason
-		semanticProgress = d.Content != "" || d.Reasoning != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
+		semanticProgress = d.Content != "" || d.Reasoning != "" || d.Refusal != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
 	}
 	s.record(batch, frame{Data: raw}, semanticProgress, observations)
 	return nil
@@ -289,6 +292,10 @@ func mergeStable(dst *string, value string) bool {
 }
 
 func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
+	// A refusal arrives in its own delta field, usually with finish_reason "stop".
+	if refusal := strings.TrimSpace(s.refusal.String()); refusal != "" {
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureRefusal, Message: "Chat Completions refused the request: " + providerio.BoundedMessage(refusal)}
+	}
 	switch s.audit.FinishReason {
 	case FinishToolCalls:
 		if len(s.calls) == 0 {
@@ -309,7 +316,7 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	default:
 		return nil, malformed(fmt.Sprintf("unsupported finish_reason %q", s.audit.FinishReason))
 	}
-	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
+	m := message{Role: RoleAssistant, Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
 	m.ToolCalls = make([]toolCall, len(s.calls))
 	for i, call := range s.calls {
 		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}

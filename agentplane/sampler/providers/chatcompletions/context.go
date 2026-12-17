@@ -20,9 +20,19 @@ type toolCall struct {
 	Function function `json:"function"`
 }
 
+// Role is a Chat Completions message role.
+type Role string
+
+const (
+	RoleSystem    Role = "system"
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+	RoleTool      Role = "tool"
+)
+
 type message struct {
 	Origin protocol.RecordOrigin `json:"-"`
-	Role   string                `json:"role"`
+	Role   Role                  `json:"role"`
 	// The legacy storage format needs this marker during rollout. Older records also use it for environment notices.
 	CompactionGenerated bool       `json:"sampler_compaction_summary,omitempty"`
 	Content             string     `json:"content,omitempty"`
@@ -34,7 +44,7 @@ type message struct {
 // Chat Completions requires content for system, user and tool messages, even when empty.
 func (m message) MarshalJSON() ([]byte, error) {
 	type wire message
-	if m.Role == "assistant" && len(m.ToolCalls) != 0 && m.Content == "" {
+	if m.Role == RoleAssistant && len(m.ToolCalls) != 0 && m.Content == "" {
 		return json.Marshal(wire(m))
 	}
 	return json.Marshal(struct {
@@ -123,18 +133,18 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 }
 
 func (c *Context) AppendUser(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	return c.appendText("user", parts, origin)
+	return c.appendText(RoleUser, parts, origin)
 }
 
 func (c *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	return c.appendText("system", parts, origin)
+	return c.appendText(RoleSystem, parts, origin)
 }
 
 func (c *Context) AddEnvironment(parts []protocol.ContentPart, _ bool, origin protocol.RecordOrigin) error {
 	return c.AppendNotice(parts, origin)
 }
 
-func (c *Context) appendText(role string, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+func (c *Context) appendText(role Role, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
 	text, err := textParts(parts)
 	if err != nil {
 		return err
@@ -176,11 +186,11 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 		// Repeated notifications are context messages. Chat Completions permits one
 		// tool result for each call in the preceding assistant message.
 		c.invalid = c.calls.HasPending()
-		c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: "system", Content: "Asynchronous output from exec call " + call.CallID + ":\n" + text})
+		c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleSystem, Content: "Asynchronous output from exec call " + call.CallID + ":\n" + text})
 		return nil
 	}
 	c.calls.Answer(call.CallID, len(c.messages)+1)
-	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: "tool", ToolID: call.CallID, Content: text})
+	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleTool, ToolID: call.CallID, Content: text})
 	return nil
 }
 
@@ -214,14 +224,14 @@ func (c *Context) TurnComplete() bool {
 		return false
 	}
 	last := c.messages[len(c.messages)-1]
-	return last.Role == "assistant" && len(last.ToolCalls) == 0 && !last.isCompactionHandoff()
+	return last.Role == RoleAssistant && len(last.ToolCalls) == 0 && !last.isCompactionHandoff()
 }
 
 func inspect(calls *protocol.CallIndex, messages []message, offset int) error {
 	for i, m := range messages {
 		switch m.Role {
-		case "system", "user", "assistant":
-			if calls.HasPending() || m.ToolID != "" || m.Role != "assistant" && (len(m.ToolCalls) != 0 || m.Reasoning != "") {
+		case RoleSystem, RoleUser, RoleAssistant:
+			if calls.HasPending() || m.ToolID != "" || m.Role != RoleAssistant && (len(m.ToolCalls) != 0 || m.Reasoning != "") {
 				return protocol.ErrInvalid
 			}
 			for _, tool := range m.ToolCalls {
@@ -234,7 +244,7 @@ func inspect(calls *protocol.CallIndex, messages []message, offset int) error {
 					return &protocol.UnknownEffectError{Reason: "duplicate tool call " + call.CallID}
 				}
 			}
-		case "tool":
+		case RoleTool:
 			if len(m.ToolCalls) != 0 || m.Reasoning != "" || !calls.Answer(m.ToolID, offset+i+1) {
 				return &protocol.UnknownEffectError{Reason: "unmatched Chat Completions tool result " + m.ToolID}
 			}

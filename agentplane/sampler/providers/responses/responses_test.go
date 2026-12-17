@@ -159,6 +159,12 @@ func TestResponsesStreamFailureMessages(t *testing.T) {
 			kind:     protocol.ProviderFailureContentFilter,
 		},
 		{
+			name:     "numeric code keeps the diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":429,"message":"Too many requests."}}}`,
+			want:     "Too many requests. (429)",
+			kind:     protocol.ProviderFailureRejected,
+		},
+		{
 			name:     "missing diagnostic",
 			terminal: `{"type":"response.failed","response":{"status":"failed"}}`,
 			want:     "The Responses API reported a failed response.",
@@ -214,6 +220,33 @@ func TestResponsesMalformedStreams(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
 			t.Fatalf("event %s: error = %#v, want malformed output", data, err)
 		}
+	}
+}
+
+func TestResponsesRepeatedOutputItemDone(t *testing.T) {
+	const call = `{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","arguments":"{}"}`
+	const completed = `{"type":"response.completed","response":{"status":"completed"}}`
+	events := func(items ...string) string {
+		var stream strings.Builder
+		for _, item := range items {
+			stream.WriteString(`data: {"type":"response.output_item.done","item":` + item + "}\n\n")
+		}
+		stream.WriteString("data: " + completed + "\n\n")
+		return stream.String()
+	}
+
+	// The same item in another key order is the same item.
+	reordered := `{"call_id":"call_fixture","type":"function_call","id":"fc_fixture","arguments":"{}","name":"exec"}`
+	result, err := readStream(t.Context(), strings.NewReader(events(call, reordered)), nil, protocol.ProviderHooks{})
+	if err != nil || len(result.Output) != 1 {
+		t.Fatalf("identical repeat: output=%d err=%v, want one item", len(result.Output), err)
+	}
+
+	changed := `{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","arguments":"{\"code\":\"1\"}"}`
+	_, err = readStream(t.Context(), strings.NewReader(events(call, changed)), nil, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("conflicting repeat: error = %#v, want malformed output", err)
 	}
 }
 

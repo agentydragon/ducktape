@@ -522,14 +522,10 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			if err != nil {
 				return err
 			}
-			total := 0
-			for _, key := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"} {
-				var value int
-				if err := json.Unmarshal(usage[key], &value); err == nil {
-					total += value
-				}
+			result.ContextTokens = contextTokens(usage)
+			if result.ContextTokens == nil {
+				slog.WarnContext(ctx, "Anthropic usage has no valid token counts; auto-compaction cannot use this turn")
 			}
-			result.ContextTokens = &total
 			semanticProgress = true
 			return providerio.ErrComplete
 		default:
@@ -555,4 +551,29 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		return nil, err
 	}
 	return result, nil
+}
+
+// contextTokens totals the usage that occupies the context window. It is nil, meaning unknown,
+// when input or output tokens are missing or any count is not a non-negative integer: an
+// undercount would hold off auto-compaction. Absent or null cache counts mean no cache use.
+func contextTokens(usage map[string]json.RawMessage) *int {
+	total := 0
+	for _, field := range []struct {
+		key      string
+		required bool
+	}{{"input_tokens", true}, {"output_tokens", true}, {"cache_creation_input_tokens", false}, {"cache_read_input_tokens", false}} {
+		raw, present := usage[field.key]
+		if !present || string(raw) == "null" {
+			if field.required {
+				return nil
+			}
+			continue
+		}
+		var value int
+		if json.Unmarshal(raw, &value) != nil || value < 0 {
+			return nil
+		}
+		total += value
+	}
+	return &total
 }
