@@ -45,6 +45,60 @@ theorem runJobPrefix_sound (ran : runJobPrefix fuel jobs s = .ok () t) :
       rw [List.length_cons, Nat.add_succ, drainJobs_of_stepJob checked.ran]
       exact drain budget
 
+/-- A checked prefix can throw only at a production dispatch. The job that
+throws need not match the expectation, since comparison follows dispatch.
+In contrast, an unknown result can also come from the check itself. -/
+theorem runJobPrefix_throw_iff {v : Val} :
+    runJobPrefix fuel jobs s = .throw v t ↔
+      ∃ pre expected rest mid, jobs = pre ++ expected :: rest ∧
+        runJobPrefix fuel pre s = .ok () mid ∧ stepJob fuel mid = .throw v t := by
+  constructor
+  · induction jobs generalizing s with
+    | nil => intro threw; cases threw
+    | cons head tail ih =>
+      intro threw
+      simp only [runJobPrefix] at threw
+      cases checked : stepExpectedJob fuel head s <;> rw [checked] at threw
+      case ok r after =>
+        obtain ⟨pre, expected, rest, mid, rfl, ran, failed⟩ := ih threw
+        refine ⟨head :: pre, expected, rest, mid, rfl, ?_, failed⟩
+        simp only [runJobPrefix, checked, Res.bindM]
+        exact ran
+      case throw err after =>
+        cases threw
+        refine ⟨[], head, tail, s, rfl, rfl, ?_⟩
+        simp only [stepExpectedJob] at checked
+        cases step : stepJob fuel s <;> rw [step] at checked
+        case ok result state =>
+          cases result with
+          | none => cases checked
+          | some pair =>
+            obtain ⟨actual, r⟩ := pair
+            simp only [Res.bindM] at checked
+            split at checked <;> cases checked
+        all_goals cases checked
+        rfl
+      all_goals cases threw
+  · rintro ⟨pre, expected, rest, mid, rfl, ran, failed⟩
+    induction pre generalizing s with
+    | nil =>
+      cases ran
+      simp only [List.nil_append, runJobPrefix, stepExpectedJob, failed, Res.bindM]
+    | cons head tail ih =>
+      rw [runJobPrefix] at ran
+      obtain ⟨_, _, checked, more⟩ := Res.bindM_ok ran
+      simp only [List.cons_append, runJobPrefix, checked, Res.bindM]
+      exact ih more
+
+/-- A throwing prefix determines the exact throw and residual state of
+the drain, even with extra budget. No later job runs. -/
+theorem drainJobs_of_runJobPrefix_throw {v : Val}
+    (threw : runJobPrefix fuel jobs s = .throw v t) (extra : Nat) :
+    drainJobs fuel (extra + jobs.length) s = .throw v t := by
+  obtain ⟨pre, expected, rest, mid, rfl, ran, failed⟩ := runJobPrefix_throw_iff.mp threw
+  rw [List.length_append, List.length_cons, Nat.add_comm pre.length, ← Nat.add_assoc,
+    (runJobPrefix_sound ran).2, Nat.add_succ, drainJobs, M.bind_apply, failed]
+
 /-- Exhausting the job budget with work left is never an observation. -/
 theorem runJobPrefix_pending (ran : runJobPrefix fuel jobs s = .ok () t)
     (pending : t.jobs ≠ #[]) :

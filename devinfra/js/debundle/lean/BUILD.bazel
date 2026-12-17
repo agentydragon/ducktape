@@ -605,6 +605,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.JobPrefix"],
     required_theorems = [
         "CoreJS.Machine.runJobPrefix_sound",
+        "CoreJS.Machine.runJobPrefix_throw_iff",
+        "CoreJS.Machine.drainJobs_of_runJobPrefix_throw",
         "CoreJS.Machine.runJobPrefix_pending",
         "CoreJS.Machine.stepJob_callback",
         "CoreJS.Machine.stepJob_thenable",
@@ -652,7 +654,7 @@ executable_test(
     src = "EsmSplit/CoreJS/MachineJobTest.lean",
     module_system = True,
     deps = [
-        ":corejs_machine_job",
+        ":corejs_job_prefix",
         ":corejs_runtime_ecmascript_startup",
     ],
 )
