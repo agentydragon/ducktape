@@ -1,7 +1,6 @@
 module
 
 import Operations.DispatchBudget
-import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.InteractiveSchedule
 
 open CoreJS CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
@@ -15,16 +14,36 @@ private def calls (arg : Expr) := Program.single [
   .decl .const "result" (.call (.var "id") [arg]),
   .decl .const "copy" (.var "result")]
 
-/-- Run the first call normally. At the second, reveal a single bit of the budget. -/
-private def probe (expected fuel : Nat) : Call World.probe := fun f receiver args =>
-  if args == [.num 2] then throwVal (.bool (fuel == expected))
-  else Machine.call fuel f receiver args
+/-- At the reached second call, reveal a single bit of the dispatch budget. -/
+private def probe (expected fuel : Nat) : Call World.probe := fun _ _ _ =>
+  throwVal (.bool (fuel == expected))
+
+/-- Allow both reports at the second call. Production remains mandatory. -/
+private def reports : Event → List Reply
+  | .call _ .undef [.num 2] => [.raised (.bool false), .raised (.bool true)]
+  | _ => []
+
+private def checkPath (n : Nat) (tree : Tree World.probe) (handler : Nat → Call World.probe)
+    (request : MachineCallBoundary.Request World.probe) : IO Unit := do
+  let .ask (.call _ .undef [.num 1]) _ first := tree | throw (IO.userError "missing first call")
+  let some (.ask (.call f .undef args) s resume) := first .production
+    | throw (IO.userError "missing second call")
+  unless f == request.callee && args == request.args && (StateMatch.probe s request.state).isSome do
+    throw (IO.userError "recursive request changed")
+  -- Pin the bound to the one actually passed to the production handler.
+  have _budget : answer (W := World.probe) n (.call f .undef args) .production =
+      callFn (n+1) f .undef args := rfl
+  let .throw (.bool bit) after := handler (n+1) f .undef args s
+    | throw (IO.userError "probe did not report a budget")
+  let some (.finish (.throw (.bool false) t)) := resume (.raised (.bool bit))
+    | throw (IO.userError "unexpected recursive dispatch")
+  unless (StateMatch.probe after t).isSome do throw (IO.userError "throw changed state")
 
 private def exercise (n : Nat) (tight : Bool) : IO Unit := do
   let p := calls (.num 2)
   let q := calls (.binary .add (.var "first") (.num 1))
   -- The recursive path checker requires the production branch at both sites.
-  let cert ← IO.ofExcept (certify p q World.probe [] n [1, 0] [1, 0] (fun _ => []) [] exactState)
+  let cert ← IO.ofExcept (certify p q World.probe [] n [1, 0] [1, 0] reports [] exactState)
   have _ := cert.production
   let a ← IO.ofExcept (findCall cert.source (n+1) 0)
   let b ← IO.ofExcept (findCall cert.target (n+1) 0)
@@ -47,11 +66,8 @@ private def exercise (n : Nat) (tight : Bool) : IO Unit := do
   -- The old schedule supplies n+1 to both calls. A common handler can
   -- distinguish the machine cuts even when both real calls finish.
   let handler := probe (l.spare + 3)
-  let old := DirectCallSchedule.run handler (n+3)
-  for result in [old (unitsOf cert.source.linked) cert.source.ready,
-                 old (unitsOf cert.target.linked) cert.target.ready] do
-    let .throw (.bool false) s := result | throw (IO.userError "unexpected recursive dispatch")
-    unless (StateMatch.probe s l.state).isSome do throw (IO.userError "old prefix changed state")
+  checkPath n (path cert.source n [1, 0]) handler l
+  checkPath n (path cert.target n [1, 0]) handler r
   unless (x.later.invoke handler matches .throw (.bool true) _) &&
       (y.later.invoke handler matches .throw (.bool false) _) do
     throw (IO.userError "dispatch ignored residual fuel")
