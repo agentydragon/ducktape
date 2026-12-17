@@ -4,8 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 
-import { strictRefusal } from "./check_move.mjs";
-import { certify, refuseExchange } from "./exchange_checks.mjs";
+import { certify, refuseFirstOperation, strictRefusal } from "./check_move.mjs";
 
 // Move `const moved = "marker"` ahead of one retained unit that completes
 // normally. `CoreJS.IndepSwap.Indep.swap` proves all-outcomes for such an
@@ -235,6 +234,6 @@ test("one successful import cannot justify a conditional callee replacement", ()
 test("a moved initializer cannot cross a write to a binding it reads", () => {
   const source = "let base = 1;\nbase = 2;\nconst moved = base;\nexport { moved };\n";
   const { entry, ops, out } = split(source, [2]);
-  const verdict = refuseExchange(entry, ops, out);
+  const verdict = refuseFirstOperation([entry, ops, out]);
   assert.match(verdict.reason, /cannot exchange units 1 and 2\b/);
 });

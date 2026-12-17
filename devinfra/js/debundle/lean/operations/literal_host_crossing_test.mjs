@@ -4,8 +4,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
-import { certify } from "./exchange_checks.mjs";
+import { certify, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 
 const tag = 'const tag = "y";';
 const source = [

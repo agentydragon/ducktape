@@ -7,8 +7,20 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certifyMove, previewAfterRefusal, refuseStagedSchedule, stageMove, strictRefusal } from "./check_move.mjs";
-import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
+import {
+  certify,
+  certifyMove,
+  previewAfterRefusal,
+  refuseStagedSchedule,
+  stageMove,
+  strictRefusal,
+} from "./check_move.mjs";
+
+function windowFlags(out) {
+  const file = out + "-window.json";
+  writeFileSync(file, JSON.stringify({ version: 1, profile: "window" }));
+  return ["--deployment", file];
+}
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
 const printHook = "globalThis.hook = (...args) => console.log(...args);";
@@ -586,7 +598,9 @@ test("a saved array iterator reads live values and stays exhausted", () => {
     export { first, second, done, stillDone };`,
     [0]
   );
-  certifyWindow(entry, operation, out, ["--host-promise", "ecmascript"]);
+  const verdict = certify(entry, operation, out, [...windowFlags(out), "--host-promise", "ecmascript"]);
+  assert.equal(verdict.reference.world, "deployment");
+  assert.equal(verdict.certificateStartup.world, "deployment");
   const expected = { output: "", exports: { first: "a", second: "changed", done: true, stillDone: true } };
   assert.deepEqual(observeModule(entry), expected);
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), expected);

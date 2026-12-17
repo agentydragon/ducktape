@@ -4,8 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { strictRefusal } from "./check_move.mjs";
-import { certify } from "./exchange_checks.mjs";
+import { certify, strictRefusal } from "./check_move.mjs";
 
 // Even [] declares the target's imports for later moves. The generic stageMove omits this field.
 function stageExchange(text, { units, importOrder, flags = ["--host-promise", "ecmascript"] }) {

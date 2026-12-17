@@ -134,7 +134,6 @@ js_test(
     name = "all_outcomes_crossing_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -184,7 +183,6 @@ js_test(
     name = "initializer_effects_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/array_spread/advance.json",
         "fixtures/array_spread/advance.mjs",
         "fixtures/array_spread/entry.mjs",
@@ -264,7 +262,6 @@ js_test(
     name = "closure_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/arrow_closure/entry.mjs",
         "fixtures/arrow_closure/operations.json",
         "fixtures/crossed_capture/consumer.mjs",
@@ -357,7 +354,6 @@ js_test(
     name = "ordinary_matrix_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:operations",
         "//devinfra/js/debundle/lean:seeded_random",
     ],
@@ -640,7 +636,6 @@ js_test(
     name = "literal_host_crossing_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         ":host_stop_evidence",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
@@ -814,7 +809,6 @@ js_test(
     name = "graph_exchange_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/graph_exchange/consumer.mjs",
         "fixtures/graph_exchange/operations.json",
         "fixtures/graph_exchange/startup.mjs",
@@ -895,7 +889,6 @@ js_test(
     name = "static_graph_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/js_graph/entry.js",
         "fixtures/js_graph/operations.json",
         "fixtures/js_graph/provider.js",
@@ -934,7 +927,6 @@ js_test(
     name = "retained_entry_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/ambient_call/argument.mjs",
         "fixtures/ambient_call/entry.mjs",
         "fixtures/ambient_call/operation.json",
@@ -966,7 +958,6 @@ js_test(
     name = "computed_initializer_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/computed_initializer/entry.mjs",
         "fixtures/computed_initializer/host.mjs",
         "fixtures/computed_initializer/operation.json",
@@ -1183,7 +1174,6 @@ js_test(
     name = "constructor_identity_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/constructor_identity/entry.mjs",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1613,7 +1603,6 @@ js_test(
     name = "var_binding_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/var_binding/consumer.mjs",
         "fixtures/var_binding/entry.mjs",
         "fixtures/var_binding/operations.json",
@@ -1682,7 +1671,6 @@ js_test(
     name = "retained_requests_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/retained_requests/entry.mjs",
         "fixtures/retained_requests/operations.json",
         "fixtures/retained_requests/shared.mjs",
@@ -1696,7 +1684,6 @@ js_test(
     name = "retained_declaration_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1742,7 +1729,6 @@ js_test(
     name = "retained_statement_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1754,7 +1740,6 @@ js_test(
     name = "retained_var_loop_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "fixtures/retained_var_loop/consumer.mjs",
         "fixtures/retained_var_loop/entry.mjs",
         "fixtures/retained_var_loop/move_loop.json",
@@ -3367,7 +3352,6 @@ js_test(
     name = "machine_exchange_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         ":machine_exchange_runner",
         "//devinfra/js/debundle/lean:operations",
     ],

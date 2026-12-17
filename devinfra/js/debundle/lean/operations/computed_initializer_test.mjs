@@ -4,8 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { stageMove } from "./check_move.mjs";
-import { certify, previewAfterStop, refuseExchange } from "./exchange_checks.mjs";
+import { certify, previewAfterRefusal, refuseFirstOperation, stageMove } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "computed_initializer");
 
@@ -19,7 +18,10 @@ test("move scale and its computed consumer into separate modules", () => {
   const source = path.join(fixture, "entry.mjs");
   const host = path.join(fixture, "host.mjs");
   const out = path.join(process.env.TEST_TMPDIR, "computed-split");
-  const verdict = previewAfterStop(source, path.join(fixture, "operation.json"), out, "report", "all-outcomes");
+  const verdict = previewAfterRefusal([source, path.join(fixture, "operation.json"), out], {
+    stop: "report",
+    level: "all-outcomes",
+  });
   assert.deepEqual(verdict.modules.toSorted(), ["base.mjs", "calc.mjs", "entry.mjs"]);
   const entry = path.join(out, "entry.mjs");
   assert.deepEqual(importsOf(entry), [["./calc.mjs", ["answer"]]]);
@@ -78,13 +80,10 @@ function declarationsInEvaluationOrder(entry) {
 for (const log of ["operations", "successive"]) {
   test(`check numeric and literal exchanges in the ${log} log`, () => {
     const out = path.join(process.env.TEST_TMPDIR, log);
-    previewAfterStop(
-      path.join(exchange, "entry.mjs"),
-      path.join(exchange, log + ".json"),
-      out,
-      "report",
-      "all-outcomes"
-    );
+    previewAfterRefusal([path.join(exchange, "entry.mjs"), path.join(exchange, log + ".json"), out], {
+      stop: "report",
+      level: "all-outcomes",
+    });
     const entry = path.join(out, "entry.mjs");
     assert.deepEqual(declarationsInEvaluationOrder(entry), ["scale", "third", "code", "first", "second", "result"]);
     const consumer = path.join(exchange, "consumer.mjs");
@@ -120,7 +119,7 @@ for (const [name, refusedPair] of [
   test(`refuse the ${name} exchange before publishing files`, () => {
     const out = path.join(process.env.TEST_TMPDIR, name);
     const source = path.join(exchange, name + ".mjs");
-    const verdict = refuseExchange(source, path.join(exchange, name + ".json"), out);
+    const verdict = refuseFirstOperation([source, path.join(exchange, name + ".json"), out]);
     assert.match(verdict.reason, refusedPair);
     // Force the requested order without going through the publisher.
     const text = readFileSync(source, "utf8");
@@ -147,13 +146,10 @@ for (const [name, refusedPair] of [
 
 test("move a literal that cannot throw ahead of an initializer that coerces a host value", () => {
   const out = path.join(process.env.TEST_TMPDIR, "coercion");
-  previewAfterStop(
-    path.join(exchange, "coercion.mjs"),
-    path.join(exchange, "coercion.json"),
-    out,
-    "operand",
-    "up-to-stop"
-  );
+  previewAfterRefusal([path.join(exchange, "coercion.mjs"), path.join(exchange, "coercion.json"), out], {
+    stop: "operand",
+    level: "up-to-stop",
+  });
   const host = path.join(process.env.TEST_TMPDIR, "operand.mjs");
   writeFileSync(host, "globalThis.operand = () => 6;\n");
   const original = observeModule(path.join(exchange, "coercion.mjs"), host);
@@ -164,7 +160,7 @@ test("move a literal that cannot throw ahead of an initializer that coerces a ho
 test("refuse to repair a read that throws in the original temporal dead zone", () => {
   const source = "const n = later * 7; const later = 6; export const result = n;";
   const { entry, operation, out } = stageMove(source, [1]);
-  assert.match(refuseExchange(entry, operation, out).reason, /cannot exchange units 0 and 1/);
+  assert.match(refuseFirstOperation([entry, operation, out]).reason, /cannot exchange units 0 and 1/);
   assert.equal(observeModule(entry).error, "ReferenceError");
   const repaired = out + ".mjs";
   writeFileSync(repaired, "const later = 6; const n = later * 7; export const result = n;");

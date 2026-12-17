@@ -5,8 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { previewAfterRefusal, strictRefusal } from "./check_move.mjs";
-import { certify } from "./exchange_checks.mjs";
+import { certify, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
 function paths(name, input) {
   const fixture = path.join(import.meta.dirname, "fixtures", name);

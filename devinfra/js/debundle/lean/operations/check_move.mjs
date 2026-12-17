@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 export function stageMove(source, units, target = "moved.mjs") {
@@ -37,6 +37,19 @@ export function certifyStartup(args, status = 0) {
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
+  return verdict;
+}
+
+export function certify(source, operations, out, flags = []) {
+  const verdict = certifyStartup([...flags, source, operations, out]);
+  assert.deepEqual(
+    verdict.guarantees,
+    JSON.parse(readFileSync(operations)).map((_, i) => ({
+      operation: i + 1,
+      coverage: "covered",
+      level: "all-outcomes",
+    }))
+  );
   return verdict;
 }
 

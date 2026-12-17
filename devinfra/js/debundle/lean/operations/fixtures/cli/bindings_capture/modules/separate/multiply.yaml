@@ -1,0 +1,2 @@
+members:
+  - selector: { binding: { name: mul, kind: function_declaration } }

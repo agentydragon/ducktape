@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { observeModule } from "../TestSupport/observe_module.mjs";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certify, previewAfterStop } from "./exchange_checks.mjs";
+import { certify, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 
 function namedImports(file) {
   return parseModule(file)
@@ -143,7 +143,10 @@ const crossedCapture = path.join(import.meta.dirname, "fixtures", "crossed_captu
 test("advance a var initializer past a deferred reader and independent startup effects", () => {
   const source = path.join(crossedCapture, "entry.mjs");
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "crossed-capture-")), "out");
-  previewAfterStop(source, path.join(crossedCapture, "operations.json"), out, "console", "up-to-stop");
+  previewAfterRefusal([source, path.join(crossedCapture, "operations.json"), out], {
+    stop: "console",
+    level: "up-to-stop",
+  });
   assert.deepEqual(namedImports(path.join(out, "entry.mjs")), [["./helper.mjs", ["helper"]]]);
   assert.match(readFileSync(path.join(out, "helper.mjs"), "utf8"), /var helper/);
 
@@ -180,7 +183,7 @@ test("advance a var initializer past a deferred reader and its immediate alias",
   writeFileSync(source, crossedAliasProgram('console.log("between");'));
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "helper.mjs", units: [4] }]));
 
-  previewAfterStop(source, operations, out, "console", "up-to-stop");
+  previewAfterRefusal([source, operations, out], { stop: "console", level: "up-to-stop" });
   const original = observeModule(source);
   assert.equal(original.output, "before\nbetween\ntrue 10\n");
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
@@ -216,20 +219,8 @@ test("retain a function with a deferred body and link its moved capture", () => 
 });
 
 function rejectMove(input, units, reason) {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-refusal-"));
-  const source = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operation.json");
-  const out = path.join(root, "out");
-  writeFileSync(source, input);
-  writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units }]));
-  const run = spawnSync(process.env.OPERATIONS, [source, operations, out], { encoding: "utf8" });
-  assert.ifError(run.error);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  const verdict = JSON.parse(run.stdout);
-  assert.equal(verdict.status, "rejected");
-  assert.equal(verdict.certificateStartup, undefined);
-  assert.match(verdict.reason, reason);
-  assert.equal(existsSync(out), false);
+  const { entry, operation, out } = stageMove(input, units);
+  assert.match(strictRefusal([entry, operation, out]).reason, reason);
 }
 
 test("refuse to split a mutable function binding from a closure that writes it", () => {
@@ -261,82 +252,6 @@ test("accept a cyclic move whose entry already exports the function's capture", 
   certify(source, operations, out);
   assert.deepEqual(namedImports(path.join(out, "moved.mjs")), [["./entry.mjs", ["scale"]]]);
   assert.equal(invokeExport(path.join(out, "entry.mjs")), '["result",15]\n');
-});
-
-test("an authored owner can import a retained public capture but cannot expose a private one", () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "owner-cycle-"));
-  const source = path.join(root, "entry.mjs");
-  const config = path.join(root, "config.yaml");
-  const modules = mkdtempSync(path.join(root, "modules-"));
-  writeFileSync(
-    config,
-    `main_chunk_id: main
-inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: inline_in_entry}}
-import_order: {main: [multiply]}
-`
-  );
-  const multiply = path.join(modules, "multiply.yaml");
-  const selector = `members:
-  - name: mul
-    selector:
-      binding: { name: mul, kind: function_declaration }
-`;
-  function split(name, exposed, extraMember = "") {
-    const out = path.join(root, name);
-    writeFileSync(multiply, selector + extraMember);
-    writeFileSync(
-      source,
-      `const scale = 3; function mul(x) { return x * scale; } export { mul as result${exposed ? ", scale" : ""} };`
-    );
-    const before = invokeExport(source);
-    assert.equal(before, '["mul",15]\n');
-    const run = spawnSync(
-      process.env.OPERATIONS,
-      ["--spec-config", config, "--modules-root", modules, "--chunk", "main=entry.mjs", source, out],
-      { encoding: "utf8" }
-    );
-    assert.ifError(run.error);
-    assert.equal(run.signal, null, run.stderr);
-    const verdict = JSON.parse(run.stdout);
-    if (run.status === 1) {
-      assert.equal(verdict.status, "rejected");
-      assert.equal(verdict.certificateStartup, undefined);
-      assert.equal(existsSync(out), false);
-    }
-    return { status: run.status, verdict, out, before };
-  }
-
-  const hidden = split("private", false);
-  assert.equal(hidden.status, 1, JSON.stringify(hidden.verdict));
-  assert.equal(hidden.verdict.refusal.primaryCause, "unclaimed");
-  assert.deepEqual(
-    hidden.verdict.refusal.missingDependencies.map(({ readerModule, module, binding }) => [
-      readerModule,
-      module,
-      binding,
-    ]),
-    [["main/multiply.mjs", "entry.mjs", "scale"]]
-  );
-
-  const { status, verdict, out, before } = split("public", true);
-  assert.equal(status, 0, JSON.stringify(verdict));
-  assert.equal(verdict.status, "accepted");
-  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
-  assert.deepEqual(namedImports(path.join(out, "main/multiply.mjs")), [["../entry.mjs", ["scale"]]]);
-  assert.equal(invokeExport(path.join(out, "entry.mjs")), before);
-
-  const together = split(
-    "together",
-    false,
-    `  - name: scale
-    selector:
-      binding: { name: scale, kind: variable_declarator }
-`
-  );
-  assert.equal(together.status, 0, JSON.stringify(together.verdict));
-  assert.deepEqual(namedImports(path.join(together.out, "main/multiply.mjs")), []);
-  assert.equal(invokeExport(path.join(together.out, "entry.mjs")), together.before);
 });
 
 test("refuse a closure that can observe its original module URL", () => {

@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { stageMove } from "./check_move.mjs";
-import { certify, refuseExchange } from "./exchange_checks.mjs";
+import { certify, refuseFirstOperation, stageMove } from "./check_move.mjs";
 import * as original from "./fixtures/constructor_identity/entry.mjs";
 
 const source = readFileSync(new URL("./fixtures/constructor_identity/entry.mjs", import.meta.url), "utf8");
@@ -42,7 +41,7 @@ test("retained factories use the moved constructors and their installed prototyp
 
 test("the prototype write cannot move before the constructor initializer", async () => {
   const { entry, operation, out } = stageMove(source, [1]);
-  const verdict = refuseExchange(entry, operation, out);
+  const verdict = refuseFirstOperation([entry, operation, out]);
   assert.match(verdict.reason, /cannot exchange units 0 and 1/);
 
   // var Point exists but is still undefined when the assignment runs.
