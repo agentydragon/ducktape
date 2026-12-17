@@ -158,25 +158,8 @@ variable {w : World}
 initializers. Each statement gets the same budget, regardless of prefix length. -/
 theorem prefixRun {us : List LinkedUnit} {s t : State World.probe}
     (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
-    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
-  induction us generalizing s with
-  | nil => cases checked; rfl
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    unfold initializeCells at checked
-    split at checked
-    · exact ih checked
-    · split at checked
-      · rename_i cell found
-        have decl (x : Name) (b : Bool) :
-            (Machine.execStmt (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
-              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
-          SharedPrefix.finish env .let_ x (.bool b) n
-        rw [Machine.runUnits]
-        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
-        exact ih checked
-      · contradiction
-    · contradiction
+    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) :=
+  initializeCells_machine checked w d n
 
 /-- EvaluateCall (#sec-evaluatecall) for the registration expression statement:
 resolve the global, then read the argument in the resulting state. Only a
