@@ -448,6 +448,21 @@ also preserves the getter's effects.
 [ImplicitSource](Operations/ImplicitSource.lean) checks agreement with
 recursive evaluation separately.
 
+## 2026-12-17: converting a fresh function argument
+
+For `const result = wrap(function () { ... })` with `return fn + ""`,
+[MachineFreshSource](Operations/MachineFreshSource.lean) checks the
+linked prefix, argument allocation and wrapper entry. At 21 statement
+ticks, 11 remain for dispatch and three for conversion. More fuel
+increases both budgets by the same amount.
+
+The [test](Operations/MachineFreshSourceTest.lean) reads a binding
+changed by the prefix through the new closure. The stock machine stops
+at the host intrinsic. With authenticated source, the declaration
+receives the original spelling and the next unit copies it.
+[FreshSource](Operations/FreshSource.lean) checks the recursive expression
+separately, using its own prefix and budget.
+
 ## 2026-12-17: local closure dispatch
 
 [Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one

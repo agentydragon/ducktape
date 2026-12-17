@@ -8491,14 +8491,71 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_fresh_source",
+    testonly = True,
+    srcs = ["Operations/MachineFreshSource.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_source_allocation",
+        ":operations_source_method",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_fresh_source_axioms_test",
+    modules = ["Operations.MachineFreshSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.fresh",
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.segment",
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.stock",
+        "EsmSplit.Approaches.Operations.FreshSource.Entry.stockCall",
+        "EsmSplit.Approaches.Operations.FreshSource.Independent.machine",
+        "EsmSplit.Approaches.Operations.FreshSource.Independent.resumed",
+        "EsmSplit.Approaches.Operations.FreshSource.Ordinary.converted",
+        "EsmSplit.Approaches.Operations.FreshSource.independent?",
+        "EsmSplit.Approaches.Operations.FreshSource.machineEntry?",
+    ],
+    deps = [":operations_machine_fresh_source"],
+)
+
+executable_test(
+    name = "machine_fresh_source_test",
+    src = "Operations/MachineFreshSourceTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_fresh_source",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_fresh_source_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_fresh_source$",
+        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_return_argument$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_fresh_source_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_fresh_source",
+    ],
+)
+
+lean_library(
     name = "operations_fresh_source",
     testonly = True,
     srcs = ["Operations/FreshSource.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_fresh_source",
         ":operations_return_argument",
-        ":operations_source_method",
-        ":operations_source_startup_origin",
     ],
 )
 
@@ -8521,6 +8578,7 @@ test_runner(
     deps = [
         ":operations_fresh_source",
         ":operations_machine_coercion",
+        ":operations_machine_fresh_source",
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
