@@ -849,6 +849,38 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
           throw (IO.userError why.reason)
     | (_, refusal :: _) => throw (IO.userError (toString refusal))
 
+/-- A literal var seed followed by its lexical read survives the real graph
+move checker, which saves the all-fuel machine schedule. Changing the seed in
+only one schedule is refused. -/
+private def testVarSeedMachineMove : IO Unit := do
+  let input ← graphSource
+    "var seed = 7; const alias = seed; const marker = 2; export const result = alias;"
+  let moved ← IO.ofExcept (moveIn input (extract "marker.mjs" [2]))
+  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+    | throw (IO.userError "the production move did not save a machine schedule for the var seed")
+  for fuel in [0, 1, 3, 4, 8, 12] do
+    have _same := checkpoint.before World.probe [] fuel
+  for p in [input.installed, moved.layout.installed] do
+    let some [("result", cell)] := exports World.probe p
+      | throw (IO.userError "the var seed move changed its exported result")
+    let .ok () final := Machine.runProgram World.probe [] 64 p
+      | throw (IO.userError "the var seed move did not complete")
+    let .ok (.num 7) _ := readCell cell final
+      | throw (IO.userError "the var seed move changed the alias value")
+
+  let program (seedValue : Nat) (exchange : Bool) : Program := Id.run do
+    let seed := (0, .decl .var "seed" (.num seedValue))
+    let alias := (1, .decl .const "alias" (.var "seed"))
+    let marker := (2, .decl .const "marker" (.num 2))
+    let result := (3, .decl .const "result" (.var "alias"))
+    let rows := if exchange then [seed, marker, alias, result] else [seed, alias, marker, result]
+    return ⟨"entry.mjs", [⟨"entry.mjs", [], rows, [("result", "result")]⟩]⟩
+  let before := program 7 false
+  let changed := program 8 true
+  let pair ← IO.ofExcept (checkProbePair before changed)
+  if (checkLinkedMove [] pair true).isOk then
+    throw (IO.userError "accepted a moved alias after changing the var seed value")
+
 def test : IO Unit := do
   testExportReads false
   testExportReads true
@@ -856,6 +888,7 @@ def test : IO Unit := do
   testMovedOpenCall
   testHostBranch
   testInitializerPlacement
+  testVarSeedMachineMove
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation
