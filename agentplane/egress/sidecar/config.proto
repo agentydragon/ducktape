@@ -85,8 +85,10 @@ message Proxy {
 
 // mTLS to the central proxy, with explicit roots.
 message ProxyTransport {
+  // Deprecated: TLS is the only transport. CLEANUP(added 2026-12-17): producers stop writing mode once no running Sandbox
+  // image requires it, then reserve it.
   string mode = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string.in = "tls"
   ];
   string ca_file = 2 [
@@ -98,8 +100,10 @@ message ProxyTransport {
 
 // The workload SVID presented to the central proxy, the only hop authentication it accepts.
 message ProxyAuth {
+  // Deprecated: the workload SVID is the only hop authentication. CLEANUP(added 2026-12-17): producers stop writing mode
+  // once no running Sandbox image requires it, then reserve it.
   string mode = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string.in = "spiffe"
   ];
   string cert_file = 2 [

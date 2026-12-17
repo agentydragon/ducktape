@@ -218,6 +218,22 @@ read_header_timeout_seconds: 30
 idle_timeout_seconds: 120
 `
 
+// CLEANUP(added 2026-12-17): drop the mode keys from the fixtures once ProxyTransport.mode and ProxyAuth.mode are
+// reserved.
+func TestProxyTransportAndAuthModesAreOptional(t *testing.T) {
+	withoutModes := strings.NewReplacer("mode: tls, ", "", "mode: spiffe, ", "").Replace(requiredSidecarSettings)
+	config, err := loadConfig(configtest.WriteSettings(t, withoutModes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(config); err != nil {
+		t.Fatal(err)
+	}
+	if svid := proxySVID(config.GetProxy()); svid.CAFile != "/ca" || svid.CertFile != "/cert" || svid.KeyFile != "/key" {
+		t.Fatalf("proxy SVID without modes = %#v", svid)
+	}
+}
+
 func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
 	content := `
 future_listener: {address: 127.0.0.1:15432}
@@ -269,8 +285,6 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		"legacy proxy field":                       "proxy_host: p.example\ntoken_file: /token\n",
 		"unknown transport mode":                   strings.Replace(required, "mode: tls", "mode: http", 1),
 		"unknown auth mode":                        strings.Replace(required, "mode: spiffe", "mode: token", 1),
-		"missing transport mode":                   strings.Replace(required, "mode: tls, ", "", 1),
-		"missing auth mode":                        strings.Replace(required, "mode: spiffe, ", "", 1),
 		"missing proxy":                            "platform_routes: {routes: {}}\n",
 		"missing address":                          strings.Replace(required, "address: p.example:8888, ", "", 1),
 		"malformed address":                        strings.Replace(required, "p.example:8888", "p.example/path:8888", 1),

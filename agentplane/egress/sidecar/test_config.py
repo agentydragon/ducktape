@@ -62,6 +62,13 @@ def test_valid_settings_pass() -> None:
     protovalidate.validate(_settings())
 
 
+def test_proxy_transport_and_auth_modes_are_optional() -> None:
+    settings = _settings()
+    settings.proxy.transport.ClearField("mode")
+    settings.proxy.transport.auth.ClearField("mode")
+    protovalidate.validate(settings)
+
+
 @pytest.mark.parametrize(
     "transport",
     [
