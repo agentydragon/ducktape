@@ -1975,6 +1975,7 @@ lean_library(
     deps = [
         ":corejs_opaque_frame",
         ":corejs_request_frame",
+        ":corejs_schedule",
     ],
 )
 
@@ -1987,6 +1988,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean:corejs_async_prefix_frame",
         "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_region_frame",
         "//devinfra/js/debundle/lean:corejs_request_property",
     ],
 )
