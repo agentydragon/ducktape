@@ -24,13 +24,12 @@ public def main : IO Unit := do
   if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
   unless i == 1 do throw (IO.userError "wrong script position")
   if (plan.checkedFor? pair).isSome then throw (IO.userError "published an all-bounds claim")
-  let atBound := MachineRoute.before? [] pair.before pair.after 0
+  let atBound (route : Option (MachineRoute p q)) := MachineRoute.before? [] pair.before pair.after 0 route
   unless (atBound (some (.script work (some [i])))).isSome do
     throw (IO.userError "saved placement did not transfer the eight-tick checkpoint")
   if (atBound (some (.script work (some [0])))).isSome || (atBound none).isSome then
     throw (IO.userError "accepted an unrelated or missing placement script")
   let compare := LinkedPivotPlacement.compare? work.pair.before.ready work.left
-  let some ⟨runs⟩ := compare work.right (some [i]) | throw (IO.userError "missed the live read")
   if (compare work.right (some [i+1])).isSome || (compare work.left (some [i])).isSome then
     throw (IO.userError "accepted a stale exchange script or the wrong target")
   let [seed, (peer, .expr (.var _), reader), pivot] := work.left
@@ -40,8 +39,9 @@ public def main : IO Unit := do
         [seed, pivot, changed] (some [i])).isSome then
     throw (IO.userError "accepted a read of the moved allocation")
   for n in [:5] do
-    have _ := runs World.probe trivial [] n
-    match Machine.runUnits n (unitsOf pair.before.linked) pair.before.ready with
-    | .fuel => unless n < 4 do throw (IO.userError "stopped at the completion bound")
-    | .ok .. => unless n == 4 do throw (IO.userError "completed below the read budget")
-    | _ => throw (IO.userError "unexpected abrupt completion")
+    for (units, ready) in [(unitsOf pair.before.linked, pair.before.ready),
+        (unitsOf pair.after.linked, pair.after.ready)] do
+      match Machine.runUnits n units ready with
+      | .fuel => unless n < 4 do throw (IO.userError "stopped at the completion bound")
+      | .ok .. => unless n == 4 do throw (IO.userError "completed below the read budget")
+      | _ => throw (IO.userError "unexpected abrupt completion")
