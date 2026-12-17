@@ -39,6 +39,38 @@ structure Access (cells : List (Option Addr)) (A : HeapNode → Prop) (s : State
   supplied : ∀ a, some a ∈ cells → A (.cell a)
   closed : ∀ a b, A a → Edge s a b → A b
 
+private def rowNodes (rows : Array (Array α)) (nodes : α → List HeapNode) : List HeapNode :=
+  rows.toList.flatMap fun row => row.toList.flatMap nodes
+
+private theorem mem_rowNodes {rows : Array (Array α)} {nodes : α → List HeapNode} {a : Addr}
+    (found : (rows[a.region]?).bind (·[a.index]?) = some x) (mem : node ∈ nodes x) :
+    node ∈ rowNodes rows nodes := by
+  obtain ⟨row, hr, hi⟩ := Option.bind_eq_some_iff.mp found
+  exact List.mem_flatMap.mpr ⟨row, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hr),
+    List.mem_flatMap.mpr ⟨x, Array.mem_toList_iff.mpr (Array.mem_of_getElem? hi), mem⟩⟩
+
+/-- Even a malformed input contains only finitely many region references. Protecting a region
+outside them all discharges the frame premises without requiring any inaccessible input cell. -/
+theorem existsUnusedRegion (s : State W) (roots : List HeapNode) :
+    ∃ r, r ≠ 0 ∧ s.region ≠ r ∧
+      (∀ n ∈ roots, n.addr.region ≠ r) ∧ Access [] (fun n => n.addr.region ≠ r) s := by
+  let refs := roots ++ s.world.handed.toList.map HeapNode.obj ++
+    rowNodes s.heap Obj.nodes ++ rowNodes s.cells Binding.nodes
+  let regions := s.region :: refs.map (fun n => n.addr.region)
+  let r := regions.max?.getD 0 + 1
+  have outside (i : Nat) (hi : i ∈ regions) : i ≠ r :=
+    Nat.ne_of_lt (Nat.lt_succ_of_le (List.le_max?_getD_of_mem hi))
+  have safe (n : HeapNode) (h : n ∈ refs) : n.addr.region ≠ r :=
+    outside _ (List.mem_cons_of_mem _ (List.mem_map.mpr ⟨n, h, rfl⟩))
+  refine ⟨r, Nat.succ_ne_zero _, outside _ List.mem_cons_self, ?_, ?_⟩
+  · intro n hn; exact safe n (by simp [refs, hn])
+  · refine ⟨?_, by simp, ?_⟩
+    · intro a ha; exact safe (.obj a) (by simp [refs, ha])
+    · intro _ dst _ edge
+      cases edge with
+      | obj found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
+      | cell found mem => exact safe dst (by simp [refs, mem_rowNodes found mem])
+
 /-- Transport a closed envelope when every target edge from an envelope node
 also exists in the source graph. Unrelated rows may change; destination handed
 objects must be roots of the envelope. -/
@@ -50,6 +82,18 @@ theorem Access.transport {cells : List (Option Addr)} {A : HeapNode → Prop} {s
   refine ⟨handed, access.supplied, ?_⟩
   intro src dst hsrc edge
   exact access.closed _ _ hsrc (edges src dst hsrc edge)
+
+/-- Popping a job or reporting an exception leaves heap edges intact.
+Reachability of the new checkpoint roots is a separate obligation. -/
+theorem Access.withCheckpoint {W cells A} {s : State W} (access : Access cells A s)
+    (jobs : Array Job) (errors : Array Val) :
+    Access cells A { s with jobs, microtaskErrors := errors } := by
+  refine access.transport ?_ ?_
+  · exact access.handed
+  intro _ _ _ edge
+  cases edge with
+  | obj found mem => exact .obj found mem
+  | cell found mem => exact .cell found mem
 
 /-- Replacing the supplied binding roots keeps the same graph envelope. -/
 theorem Access.withCells {cells other : List (Option Addr)} {A : HeapNode → Prop} {s : State W}

@@ -14,6 +14,43 @@ structure CheckpointRoots {W : World} (A : HeapNode → Prop) (s : State W) : Pr
 
 variable {W : World} {A : HeapNode → Prop} {s : State W} {hidden : Addr}
 
+/-- Dispatch removes the head before the handler starts. All other
+roots, including earlier reports, are still admitted. -/
+theorem CheckpointRoots.pop {job later} (roots : CheckpointRoots A s)
+    (fifo : s.jobs.toList = job :: later) : CheckpointRoots A { s with jobs := later.toArray } := by
+  refine ⟨fun j mem => roots.queued j (Array.mem_toList_iff.mp ?_), roots.errors⟩
+  rw [fifo]
+  exact List.mem_cons_of_mem _ (by simpa using mem)
+
+private theorem all_of_suffix {α : Type} {P : α → Prop} {xs ys : Array α}
+    (kept : xs.toList <+: ys.toList) (old : ∀ x ∈ xs, P x)
+    (added : ∀ x ∈ ys.extract xs.size ys.size, P x) : ∀ x ∈ ys, P x := by
+  obtain ⟨tail, full⟩ := kept
+  have suffix : (ys.extract xs.size ys.size).toList = tail := by
+    rw [Array.toList_extract, ← Array.length_toList, ← Array.length_toList, ← full]
+    simp
+  intro x mem
+  have both := Array.mem_toList_iff.mpr mem
+  rw [← full] at both
+  rcases List.mem_append.mp both with h | h
+  · exact old x (Array.mem_toList_iff.mp h)
+  · exact added x (Array.mem_toList_iff.mp (suffix.symm ▸ h))
+
+/-- The portion of the checkpoint to inspect after one job has run.
+The input is the state after popping the head of the FIFO. -/
+def CheckpointRoots.additions (before after : State W) : State W :=
+  { after with
+    jobs := after.jobs.extract before.jobs.size after.jobs.size
+    microtaskErrors := after.microtaskErrors.extract before.microtaskErrors.size after.microtaskErrors.size }
+
+/-- Reuse the admission of both prefixes. New handler and settlement
+jobs and newly reported exceptions still need their own root checks. -/
+theorem CheckpointRoots.extend {t : State W} (roots : CheckpointRoots A s)
+    (jobs : s.jobs.toList <+: t.jobs.toList) (errors : s.microtaskErrors.toList <+: t.microtaskErrors.toList)
+    (added : CheckpointRoots A (additions s t)) :
+    CheckpointRoots A t :=
+  ⟨all_of_suffix jobs roots.queued added.queued, all_of_suffix errors roots.errors added.errors⟩
+
 /-- A private assignment leaves the entire visible graph and checkpoint
 unchanged. Only the source needs the reachability proof. -/
 theorem CheckpointRoots.visible {cells : List (Option Addr)} (roots : CheckpointRoots A s)

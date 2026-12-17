@@ -5,21 +5,7 @@ public import EsmSplit.CoreJS.Request.Call
 
 @[expose] public section
 
-namespace CoreJS
-
-/-- Popping a job or reporting an exception leaves heap edges intact.
-Reachability of the new checkpoint roots is a separate obligation. -/
-theorem Access.withCheckpoint {W cells A} {s : State W} (access : Access cells A s)
-    (jobs : Array Job) (errors : Array Val) :
-    Access cells A { s with jobs, microtaskErrors := errors } := by
-  refine access.transport ?_ ?_
-  · exact access.handed
-  intro _ _ _ edge
-  cases edge with
-  | obj found mem => exact .obj found mem
-  | cell found mem => exact .cell found mem
-
-namespace Machine
+namespace CoreJS.Machine
 
 variable {W : World} {G : Nat → Prop} {r fuel : Nat} {R : Addr → Prop}
   {cells : List (Option Addr)} {A : HeapNode → Prop}
@@ -47,7 +33,7 @@ private theorem report_frame (e : Val) :
       (modifyState (W := W) fun s => { s with microtaskErrors := s.microtaskErrors.push e }) := by
   refine ⟨fun _ _ _ _ _ => rfl, fun _ _ _ => ?_, fun _ hs _ => ⟨trivial, ?_⟩⟩
   · exact ⟨rfl, rfl, fun _ _ => rfl, rfl, fun _ h => h, fun _ _ _ => rfl,
-      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩⟩
+      fun _ _ _ _ h => h, fun _ h => h, ⟨rfl, rfl⟩, List.prefix_refl _, ⟨[e], by simp⟩⟩
   · exact hs.withCheckpoint _ _
 
 /-- Dispatch one job whose stored operands are safe. A handler may return
@@ -107,8 +93,6 @@ theorem runJob_frame (calls : CallFramed G r R cells A (call (W := W) fuel))
           apply (calls cap.reject .undef [e] fn undef (by simpa using safe)).bind
           exact fun _ _ => reachFrame_pure r R cells A () trivial
 
-end Machine
-
-end CoreJS
+end CoreJS.Machine
 
 end
