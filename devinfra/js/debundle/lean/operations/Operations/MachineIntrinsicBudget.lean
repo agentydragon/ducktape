@@ -2,7 +2,6 @@ module
 
 public import Operations.MachineDeclaration
 public import Operations.MachineProjection
-public import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.HostAdmission
 
 public section
@@ -10,23 +9,6 @@ public section
 namespace EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineProjection
-
-/-- At nine ticks the declaration enters, reads the property in seven
-transitions and performs the live write. The stop still needs one tick. -/
-private theorem boundary {w : World} {s : State w} {env : Env} {x : Name} {e : Expr}
-    {dest : Addr} {old v : Val} (bound : env.vars.lookup x = some dest)
-    (live : s.cellAt dest = some ⟨some old, true⟩) (read : Reads s env e 7 v) (n : Nat) :
-    Machine.execStmt (n+9) env (.decl .var x e) s =
-      if n = 0 then .fuel else .ok .normal (s.assign dest v) := by
-  have write : writeVar env x v s = .ok () (s.assign dest v) := by
-    simp only [writeVar, bound, M.bind_apply, getState, live]
-    rfl
-  change (Machine.run (n+1+7) (.expr env e, [.declStmt env .var x]) >>= Ret.flow?) s = _
-  rw [M.bind_apply, read, ← M.bind_apply]
-  change ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>=
-    Machine.run n >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
-  cases n <;> rfl
 
 /-- A lexical initializer needs its linked cell; var assignment must also
 find an initialized writable binding in the reached store. -/
@@ -43,27 +25,6 @@ private def access? (s : State World.probe) (dest : Addr) (kind : DeclKind) :
   else
     let .isTrue present := (inferInstance : Decidable ((s.cellAt dest).isSome = true)) | none
     return ⟨.lexical h present⟩
-
-private theorem declBoundary {env : Env} {s : State w} {x : Name} {e : Expr} {k : DeclKind}
-    {id dest v} (bound : env.vars.lookup x = some dest) (access : Access s dest k)
-    (read : Reads {s with region := id+1} env e 7 v) (n : Nat) :
-    CoreJS.inRegion id (Machine.execStmt (n+9) env (.decl k x e)) s =
-      if n = 0 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
-  cases access with
-  | var live =>
-    have step := boundary bound (by exact live) read n
-    simp only [CoreJS.inRegion, modifyState, M.bind_apply, step]
-    cases n <;> rfl
-  | lexical lex _ =>
-    have step : Machine.execStmt (n+9) env (.decl k x e) {s with region := id+1} =
-        (Machine.run (n+1) (.ret (.val v), [.declStmt env k x]) >>= Ret.flow?) {s with region := id+1} := by
-      change (Machine.run (n+1+7) (.expr env e, [.declStmt env k x]) >>= Ret.flow?) _ = _
-      rw [M.bind_apply, read, ← M.bind_apply]
-    have finish : (Machine.run (n+1) (.ret (.val v), [.declStmt env k x]) : M w Ret) =
-        ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>= Machine.run n) := by
-      cases k <;> first | contradiction | rfl
-    simp only [CoreJS.inRegion, modifyState, M.bind_apply, step, finish, initVar, bound]
-    cases n <;> rfl
 
 structure Capture (ps : List HostPromise) (s : State World.probe) (id : Nat)
     (env : Env) (x : Name) (e : Expr) (kind : DeclKind := .var) where
@@ -86,19 +47,11 @@ private def checked {ps : List HostPromise} {s : State World.probe} {id : Nat}
   ⟨dest, v, bound, access, descriptor, step, ⟨10, {s.assign dest v with region := 0}, by
     intro fuel w hw d
     have read := step w hw {linkState w d s with region := id+1}
-    have run (n : Nat) : CoreJS.inRegion id (Machine.execStmt (n+9) env (.decl kind x e)) (linkState w d s) =
-        if n = 0 then .fuel else .ok .normal (linkState w d {s.assign dest v with region := 0}) := by
-      apply declBoundary bound _ read
+    have live : kind = .var → ∃ old, (linkState w d s).cellAt dest = some ⟨some old, true⟩ := by
       cases access with
-      | var live => exact .var live
-      | lexical lex present => exact .lexical lex present
-    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-    by_cases low : fuel < 10
-    · rw [ite_eq_left low]
-      have small := run 0
-      rw [ite_eq_left rfl] at small
-      exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
-    · rw [ite_eq_right low, show fuel = fuel - 9 + 9 by omega, run, ite_eq_right (by omega)]⟩, rfl, rfl⟩
+      | var cell => exact fun _ => ⟨_, cell⟩
+      | lexical lex _ => exact fun h => (lex h).elim
+    exact Reads.declarationBudget read bound live fuel⟩, rfl, rfl⟩
 
 /-- The marker can change the store, but not the linked environment or the
 effective promises. Recheck access to the same destination in that store. -/

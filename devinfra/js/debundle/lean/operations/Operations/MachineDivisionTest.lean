@@ -27,9 +27,10 @@ public def main : IO Unit := do
   let missing := MachineProjection.Contract.admitted (filtered.2 w admitted)
   for us in [[marker, save], [save, marker]] do
     let check := fun n c => MachineExchange.checkSchedule? us us.reverse n ready (some [0]) c
-    unless (check 7 contract).isSome && (check 7 missing).isNone do
+    unless (check 6 contract).isSome && (check 5 contract).isNone && (check 6 missing).isNone do
       throw (IO.userError "exchange ignored the effective Math binding")
-    let .fuel := Machine.runUnits 13 us ready | throw (IO.userError "early completion")
+    for fuel in [0, 1, 13] do
+      let .fuel := Machine.runUnits fuel us ready | throw (IO.userError "early completion")
     let .ok () done := Machine.runUnits 14 us ready | throw (IO.userError "exhausted at boundary")
     let .ok (.num saved) _ := readVar save.env "saved" done | throw (IO.userError "missing result")
     unless saved == value do throw (IO.userError "projection disagrees with machine")

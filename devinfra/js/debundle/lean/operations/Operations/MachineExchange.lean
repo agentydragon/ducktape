@@ -388,7 +388,7 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
   | (id, .decl kind x e, env) => do
     let p ← MachineProjection.project contract s env e
     let ⟨dest, linked⟩ ← (env.vars.lookup x).attach
-    if enough : p.cost ≤ n + 4 then
+    if enough : p.cost + 3 ≤ n + 8 then
       if primitive : (p.value matches .obj _) = false then
         let reads := if kind == .var then dest :: p.cells else p.cells
         let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
@@ -405,21 +405,14 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
             apply agree c
             unfold reads
             split <;> simp [mem]
-          have projected := (p.replay u keep heap).declaration kind x (n + 4 - p.cost)
-          rw [show n + 4 - p.cost + 3 + p.cost + 1 = n + 8 by omega] at projected
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
-          erw [projected]
-          cases kind with
-          | var =>
-            obtain ⟨old, active⟩ := live rfl
-            have writable : u.cellAt dest = some ⟨some old, true⟩ :=
-              (agree dest (by simp [reads])).trans active
-            simp only [BEq.rfl, ↓reduceIte, M.bind_apply,
-              SharedPrefix.writeLive linked writable p.value]
-            rfl
-          | let_ | «const» =>
-            simp only [initVar, linked]
-            rfl⟩
+          have writable : kind = .var → ∃ old, t.cellAt dest = some ⟨some old, true⟩ := by
+            intro var
+            obtain ⟨old, active⟩ := live var
+            exact ⟨old, (agree dest (by simp [reads, var])).trans active⟩
+          have step := MachineProjection.Reads.declarationBudget (s := t) (id := id)
+            (p.replay u keep heap) linked writable (n+8)
+          rw [ite_eq_right (Nat.not_lt.mpr enough)] at step
+          exact step⟩
       else none
     else none
   | _ => none
