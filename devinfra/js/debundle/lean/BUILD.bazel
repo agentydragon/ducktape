@@ -2071,6 +2071,7 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean:corejs_async_prefix_frame",
+        "//devinfra/js/debundle/lean:corejs_invocation_frame",
         "//devinfra/js/debundle/lean:corejs_iterator_frame",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_region_frame",
@@ -2931,10 +2932,10 @@ lean_library(
     deps = [
         ":corejs_async_prefix_frame",
         ":corejs_binding_frame",
+        ":corejs_call_dispatch",
         ":corejs_host_frame",
         ":corejs_key_lookup",
         ":corejs_request_call",
-        ":corejs_request_eval_frame",
         ":corejs_request_property",
     ],
 )
@@ -2995,6 +2996,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_invocation_frame",
         ":corejs_operator_frame",
     ],
@@ -3016,6 +3018,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ObjectFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
     ],
@@ -3130,10 +3133,12 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_expression_frame",
+        ":corejs_invocation_frame",
         ":corejs_iterator_frame",
         ":corejs_object_frame",
         ":corejs_opaque_closure_frame",
         ":corejs_request_dispatch",
+        ":corejs_request_eval_frame",
     ],
 )
 
