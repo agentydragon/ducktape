@@ -127,7 +127,7 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	native := json.RawMessage(`{"role":"user","content":[{"type":"text","text":"fixture compacted context"}]}`)
-	body := &anthropic.Request{Model: "fixture-model", MaxTokens: 1024, System: "fixture system", Messages: []json.RawMessage{native}}
+	body := anthropic.Request{Model: "fixture-model", MaxTokens: 1024, System: "fixture system", Messages: []json.RawMessage{native}}
 	previous, _, err := anthropic.StoreRequest(memory, anthropic.Request{
 		System: "retained system", Tools: []anthropic.Tool{{Name: "retained_tool"}},
 	})
@@ -135,7 +135,7 @@ func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe, err := Prepare(memory, Snapshot{API: protocol.APIStyleAnthropicMessages, PreviousProfileID: previous}, Preparation{
-		Model: &samplerconfig.Model{Api: proto.String("anthropic_messages")}, Compaction: true, AnthropicCompactionRequest: body,
+		Model: &samplerconfig.Model{Api: proto.String("anthropic_messages")}, Compaction: true, PreparedCompaction: AnthropicCompaction(body),
 	})
 	if err != nil {
 		t.Fatal(err)

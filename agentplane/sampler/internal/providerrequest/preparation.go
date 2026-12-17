@@ -20,7 +20,28 @@ type Snapshot struct {
 	Instructions      *string
 	PreviousProfileID content.ContentID
 	PreviousFirstID   content.ContentID
-	PreviousMessageID string
+	Continuation      Continuation
+}
+
+// Continuation is the immutable value a native API reads from the locked native context for its
+// builder (Native.Continuation), or nil when the API needs none.
+type Continuation interface{ continuation() }
+
+type anthropicContinuation struct{ previousMessageID string }
+
+func (anthropicContinuation) continuation() {}
+
+// PreparedCompaction is a compaction request body that a native API builds before the Store takes
+// its locks, or nil when the API builds compaction requests under the lock.
+type PreparedCompaction interface{ preparedCompaction() }
+
+type anthropicCompaction struct{ body anthropic.Request }
+
+func (anthropicCompaction) preparedCompaction() {}
+
+// AnthropicCompaction carries a prepared Anthropic compaction body to the Store.
+func AnthropicCompaction(body anthropic.Request) PreparedCompaction {
+	return anthropicCompaction{body: body}
 }
 
 type ProjectionKey string
@@ -51,19 +72,20 @@ type Recipe struct {
 
 // Preparation is the immutable input needed to prepare a native request after the
 // Store has acquired its transaction locks and checked the current owner, interrupt, and pending
-// intent state. Snapshot carries the locked values used by native assembly.
+// intent state. Snapshot carries the locked values used by native assembly. The Session fields are
+// filled for every API; each native builder reads the ones its request uses.
 type Preparation struct {
-	Model                      *samplerconfig.Model
-	SessionEffort              string
-	SessionConfiguration       []byte
-	Attribution                protocol.SessionAttribution
-	Compaction                 bool
-	AnthropicCompactionRequest *anthropic.Request
+	Model                *samplerconfig.Model
+	SessionEffort        string
+	SessionConfiguration []byte
+	Attribution          protocol.SessionAttribution
+	Compaction           bool
+	PreparedCompaction   PreparedCompaction
 }
 
 // AnthropicParams selects the same effort and tool surface for sampling and compaction.
 // Per-message effort starts from the launch configuration and tracks later changes in messages.
-func (p Preparation) AnthropicParams(instructions *string) (anthropic.RequestParams, error) {
+func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestParams, error) {
 	config := p.Model.GetAnthropicMessages()
 	if config == nil {
 		return anthropic.RequestParams{}, protocol.ErrInvalid
@@ -182,16 +204,21 @@ func (anthropicNative) prepare(store content.ReadWriter, snapshot Snapshot, p Pr
 	var body anthropic.Request
 	var err error
 	if p.Compaction {
-		if p.AnthropicCompactionRequest == nil {
+		prepared, ok := p.PreparedCompaction.(anthropicCompaction)
+		if !ok {
 			return Recipe{}, protocol.ErrInvalid
 		}
-		body = *p.AnthropicCompactionRequest
+		body = prepared.body
 	} else {
-		params, err := p.AnthropicParams(snapshot.Instructions)
+		params, err := AnthropicParams(p, snapshot.Instructions)
 		if err != nil {
 			return Recipe{}, err
 		}
-		body, err = anthropic.BuildRequest(params, p.Model.GetAnthropicMessages(), snapshot.PreviousMessageID)
+		continuation, ok := snapshot.Continuation.(anthropicContinuation)
+		if !ok && snapshot.Continuation != nil {
+			return Recipe{}, protocol.ErrInvalid
+		}
+		body, err = anthropic.BuildRequest(params, p.Model.GetAnthropicMessages(), continuation.previousMessageID)
 		if err != nil {
 			return Recipe{}, err
 		}

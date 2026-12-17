@@ -11,9 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
@@ -21,9 +18,14 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 	if metadata.API != samplersettings.API(preparation.Model) || metadata.API != conversation.API {
 		return ProviderRequest{}, protocol.ErrInvalid
 	}
+	native, err := providerrequest.For(metadata.API)
+	if err != nil {
+		return ProviderRequest{}, err
+	}
 	store := newContentDB(ctx, tx)
+	policy := native.FreezePolicy()
 	var previousKind PendingIntentKind
-	if metadata.API == protocol.APIStyleChatCompletions {
+	if policy.SamplingOnly {
 		previousKind = PendingIntentSampling
 	}
 	previous, err := previousRequest(ctx, tx, conversation.ID, previousKind)
@@ -35,7 +37,7 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 		instructions := *conversation.Instructions
 		snapshot.Instructions = &instructions
 	}
-	if (metadata.API == protocol.APIStyleResponses || metadata.API == protocol.APIStyleChatCompletions) && previous.ProfileID != "" {
+	if policy.FirstPrefix && previous.ProfileID != "" {
 		refs := previous.PrefixIDs
 		if len(refs) == 0 {
 			refs, err = store.LoadContext(previous.ContextID)
@@ -47,12 +49,8 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 			snapshot.PreviousFirstID = refs[0]
 		}
 	}
-	if metadata.API == protocol.APIStyleAnthropicMessages {
-		source, ok := conversation.Context().(*anthropic.Context)
-		if !ok {
-			return ProviderRequest{}, protocol.ErrInvalid
-		}
-		snapshot.PreviousMessageID = anthropic.PreviousMessageID(source)
+	if snapshot.Continuation, err = native.Continuation(conversation.Context()); err != nil {
+		return ProviderRequest{}, err
 	}
 	recipe, err := providerrequest.Prepare(store, snapshot, preparation)
 	if err != nil {
@@ -68,10 +66,6 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 		metadata.ContextID, err = store.StoreContext(metadata.API, history.IDs)
 	case providerrequest.Projection:
 		metadata.ProjectionKey = history.Key
-		var native providerrequest.Native
-		if native, err = providerrequest.For(metadata.API); err != nil {
-			return ProviderRequest{}, err
-		}
 		source := conversation.Context()
 		project := func(start int) ([]json.RawMessage, error) {
 			return native.ProjectRecords(source, preparation.Model, start)
@@ -115,39 +109,19 @@ func providerRequestHeadersWithoutAuthentication(headers map[string]string) map[
 // ProviderRequestIntent builds only durable provider metadata. Authentication and network
 // dispatch remain in the runtime adapter after this request is committed.
 func ProviderRequestIntent(kind PendingIntentKind, connection *samplerconfig.Connection, config *samplerconfig.Model) IntentPayload {
-	path := "/v1/responses"
-	var headers map[string]string
 	api := samplersettings.API(config)
-	switch api {
-	case protocol.APIStyleAnthropicMessages:
-		path = "/v1/messages"
-		headers = anthropic.Headers(config.GetAnthropicMessages())
-	case protocol.APIStyleResponses:
-		headers = responses.Headers(samplersettings.Dialect(config), kind == PendingIntentCompaction)
-	case protocol.APIStyleChatCompletions:
-		path = chatcompletions.Path
-		headers = chatcompletions.Headers()
+	var dispatch providerrequest.Dispatch
+	// An unknown API fails later, when the Store prepares the request.
+	if native, err := providerrequest.For(api); err == nil {
+		dispatch = native.Dispatch(config, kind == PendingIntentCompaction)
 	}
 	request := IntentPayload{Kind: kind, ProviderRequest: &ProviderRequest{
 		API: api, Connection: config.GetConnection(), ProviderModel: config.GetProviderModel(), Method: http.MethodPost,
-		URL: strings.TrimRight(connection.GetBaseUrl(), "/") + path, Headers: headers, ExtraHeaders: config.GetExtraHeaders(),
+		URL: strings.TrimRight(connection.GetBaseUrl(), "/") + dispatch.Path, Headers: dispatch.Headers, ExtraHeaders: config.GetExtraHeaders(),
 	}}
 	if kind == PendingIntentCompaction {
 		request.ProjectionKey = providerrequest.ProjectionFor(config)
-		if compaction := config.GetChatCompaction(); api == protocol.APIStyleChatCompletions && compaction != nil {
-			request.CompactionControl = &CompactionControl{
-				KeepRecentTokens:     int(compaction.GetKeepRecentTokens()),
-				ChatUserMessagesOnly: true,
-				ReplacementRole:      compaction.GetReplacement().GetRole(),
-				ReplacementTemplate:  compaction.GetReplacement().GetTemplate(),
-			}
-		}
-		if messages := config.GetAnthropicMessages(); api == protocol.APIStyleAnthropicMessages && messages.GetCompaction() != nil {
-			request.CompactionControl = &CompactionControl{
-				KeepRecentTurns:  int(messages.GetCompaction().GetKeepRecentTurns()),
-				PerMessageEffort: messages.GetPerMessageEffort(),
-			}
-		}
+		request.CompactionControl = dispatch.CompactionControl
 	}
 	return request
 }
