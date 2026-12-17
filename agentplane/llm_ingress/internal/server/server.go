@@ -486,7 +486,7 @@ func verifiedRequestHeaders(
 	for _, header := range attribution.GetJsonHeaders() {
 		members := make(map[string]string, len(header.GetFields()))
 		for _, field := range header.GetFields() {
-			if value, ok := claims[verifiedClaim(field.GetSource())]; ok {
+			if value, ok := claims[fieldClaim(field)]; ok {
 				members[field.GetKey()] = value
 			}
 		}
@@ -497,7 +497,7 @@ func verifiedRequestHeaders(
 		forwarded.Set(header.GetName(), string(metadata))
 	}
 	for _, field := range attribution.GetHeaders() {
-		if value, ok := claims[verifiedClaim(field.GetSource())]; ok {
+		if value, ok := claims[fieldClaim(field)]; ok {
 			forwarded.Set(field.GetKey(), value)
 		}
 	}
@@ -515,7 +515,7 @@ func agentplaneIdentityBaggage(fields []*llmingressconfig.Field, claims map[veri
 	// Baggage is derived only from the authenticated subject.
 	outgoing := baggage.Baggage{}
 	for _, field := range fields {
-		value, ok := claims[verifiedClaim(field.GetSource())]
+		value, ok := claims[fieldClaim(field)]
 		if !ok {
 			continue
 		}
