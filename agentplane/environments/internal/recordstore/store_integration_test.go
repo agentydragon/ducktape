@@ -206,6 +206,65 @@ func TestBaselinePreservesStagingRecordsAndKeys(t *testing.T) {
 	}
 }
 
+func TestRuntimeAssignmentMigrationBackfillsAssignmentsAndWithdrawals(t *testing.T) {
+	store := &Store{db: postgres.Open(t, integrationDatabase.Clone(t))}
+	db := store.db
+	migratetest.UpTo(t, db, schema, 14)
+
+	active := testSandbox("test-assignment-active", firstUID, "", "1")
+	active.Spec.Bootstrap = "before\x00after"
+	active.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
+		Generation: 11, IncarnationUID: "pod-11", Host: "10.0.0.11", ExpectedPeerURI: "spiffe://runner/11",
+		Admission: sandboxapi.RuntimeServing, AcceptedBootID: "boot-11",
+	}
+	put(t, store, active)
+	withdrawn := testSandbox("test-assignment-withdrawn", secondUID, "", "2")
+	withdrawn.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
+		Generation: 12, Host: "stale-host", Port: 4321, ExpectedPeerURI: "stale-peer",
+		Admission: sandboxapi.RuntimeDraining, AcceptedBootID: "stale-boot",
+	}
+	put(t, store, withdrawn)
+	put(t, store, testSandbox("test-assignment-never", thirdUID, "", "3"))
+
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	store.typedAssignments = true
+
+	var generation int64
+	var incarnation, host, peer, admission, boot sql.NullString
+	var port sql.NullInt64
+	if err := db.QueryRowContext(t.Context(), `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id
+		FROM runtime_assignment WHERE environment_uid = $1`, active.UID).Scan(
+		&generation, &incarnation, &host, &port, &peer, &admission, &boot); err != nil {
+		t.Fatal(err)
+	}
+	if generation != 11 || incarnation.String != "pod-11" || host.String != "10.0.0.11" || port.Int64 != sandboxapi.EnvironmentRuntimeServicePort ||
+		peer.String != "spiffe://runner/11" || admission.String != "SERVING" || boot.String != "boot-11" {
+		t.Fatalf("backfilled active assignment = %d, %v, %v, %v, %v, %v, %v", generation, incarnation, host, port, peer, admission, boot)
+	}
+	if got := postgres.Count(t, db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid = $1`, thirdUID); got != 0 {
+		t.Fatalf("never-assigned Environment acquired %d typed rows", got)
+	}
+	if err := db.QueryRowContext(t.Context(), `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id
+		FROM runtime_assignment WHERE environment_uid = $1`, withdrawn.UID).Scan(
+		&generation, &incarnation, &host, &port, &peer, &admission, &boot); err != nil {
+		t.Fatal(err)
+	}
+	if generation != 12 || incarnation.Valid || host.Valid || port.Valid || peer.Valid || boot.Valid || admission.String != "DRAINING" {
+		t.Fatalf("backfilled withdrawal = %d, %v, %v, %v, %v, %v, %v", generation, incarnation, host, port, peer, admission, boot)
+	}
+
+	if got := get(t, store, active).Status.RuntimeAssignment; got == nil || got.Generation != 11 || got.Port != 0 {
+		t.Fatalf("JSON fallback for legacy active assignment = %+v", got)
+	}
+	items, _, err := store.List(t.Context(), testNamespace, "", 10)
+	if err != nil || len(items) != 3 || items[2].Status.RuntimeAssignment == nil || items[2].Status.RuntimeAssignment.Generation != 12 ||
+		items[2].Status.RuntimeAssignment.Host != "" || items[2].Status.RuntimeAssignment.AcceptedBootID != "" {
+		t.Fatalf("assignment discovery list = %+v, %v", items, err)
+	}
+}
+
 func TestGatewayReportsWakeOtherReplicas(t *testing.T) {
 	writer := openMigrated(t)
 	ctx := t.Context()

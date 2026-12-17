@@ -30,6 +30,8 @@ var (
 	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
 	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
 	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
+	// ErrRuntimeAssignmentChanged: a write would overwrite a newer or conflicting assignment generation.
+	ErrRuntimeAssignmentChanged = errors.New("the recorded Runtime assignment changed since it was read")
 	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
 	ErrNotDeleting = errors.New("the Sandbox's deletion was not requested")
 )
@@ -153,6 +155,9 @@ func (s *Store) write(
 		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
+		}
+		if err := s.syncRuntimeAssignment(ctx, tx, current, next); err != nil {
+			return err
 		}
 		same, err := sameRecord(next, current)
 		if err != nil {

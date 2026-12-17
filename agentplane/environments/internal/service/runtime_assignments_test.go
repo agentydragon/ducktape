@@ -18,7 +18,7 @@ import (
 func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	first := sandboxObject(sandboxUID)
 	first.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
-		Generation: 7, IncarnationUID: "pod-uid", Host: "10.0.0.1", ExpectedPeerURI: "spiffe://runner",
+		Generation: 7, IncarnationUID: "pod-uid", Host: "10.0.0.1", Port: 9191, ExpectedPeerURI: "spiffe://runner",
 		Admission: sandboxapi.RuntimeServing, AcceptedBootID: "boot-1",
 	}
 	second := sandboxObject("00000000-0000-4000-8000-000000000002")
@@ -35,7 +35,7 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	assignment := page.GetItems()[0]
 	if assignment.GetEnvironmentUid() != string(first.UID) || assignment.GetEnvironmentName() != first.Name ||
 		assignment.GetGeneration() != 7 || assignment.GetIncarnationUid() != "pod-uid" || assignment.GetHost() != "10.0.0.1" ||
-		assignment.GetPort() != sandboxapi.EnvironmentRuntimeServicePort || assignment.GetExpectedPeerUri() != "spiffe://runner" ||
+		assignment.GetPort() != 9191 || assignment.GetExpectedPeerUri() != "spiffe://runner" ||
 		assignment.GetAdmission() != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING || assignment.GetAcceptedBootId() != "boot-1" {
 		t.Fatalf("mapped assignment = %v", assignment)
 	}

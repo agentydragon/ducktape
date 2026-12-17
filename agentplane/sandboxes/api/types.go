@@ -161,6 +161,7 @@ type RuntimeAssignment struct {
 	Generation      int64                          `json:"generation"`
 	IncarnationUID  string                         `json:"incarnationUid,omitempty"`
 	Host            string                         `json:"host,omitempty"`
+	Port            int32                          `json:"port,omitempty"`
 	ExpectedPeerURI string                         `json:"expectedPeerUri,omitempty"`
 	Admission       environmentpb.RuntimeAdmission `json:"-"`
 	AcceptedBootID  string                         `json:"acceptedBootId,omitempty"`

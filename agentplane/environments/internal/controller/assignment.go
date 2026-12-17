@@ -21,6 +21,7 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 		peer, err := (workloadid.ID{Namespace: sb.Namespace, Name: sb.Name, CredentialID: candidate.CredentialID}).URI()
 		if err == nil {
 			next.Host = candidate.Address
+			next.Port = sandboxapi.EnvironmentRuntimeServicePort
 			next.IncarnationUID = state.Workload.IncarnationUID
 			next.ExpectedPeerURI = peer
 			next.Admission = sandboxapi.RuntimeObserveOnly
@@ -36,7 +37,16 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 	if previous == nil && next.IncarnationUID == "" {
 		return nil
 	}
-	if previous == nil || next != *previous {
+	previousAssignmentChanged := previous == nil
+	if previous != nil {
+		previousValue := *previous
+		// The listener port was implicit in pre-column JSON assignments.
+		if previousValue.IncarnationUID != "" && previousValue.Port == 0 {
+			previousValue.Port = sandboxapi.EnvironmentRuntimeServicePort
+		}
+		previousAssignmentChanged = next != previousValue
+	}
+	if previousAssignmentChanged {
 		next.Generation++
 	}
 	return &next
