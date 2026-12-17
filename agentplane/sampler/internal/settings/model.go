@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -63,14 +64,33 @@ func API(model *samplerconfig.Model) protocol.APIStyle {
 	return protocol.APIStyle(model.GetApi())
 }
 
-// ExecEncoding is the model route's exec tool encoding.
+// ExecEncoding is the model route's exec tool encoding: exec_tool_encoding, else the deprecated exec_encoding.
 func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
-	return protocol.ExecEncoding(model.GetExecEncoding())
+	switch model.GetExecToolEncoding() {
+	case samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM:
+		return protocol.ExecEncodingFreeform
+	case samplerconfig.ExecEncoding_EXEC_ENCODING_JSON:
+		return protocol.ExecEncodingJSON
+	default:
+		return protocol.ExecEncoding(model.GetExecEncoding())
+	}
 }
 
-// Dialect is the Responses dialect of a responses route, or "" for another API.
+// Dialect is the Responses dialect of a responses route, or "" for another API: api_dialect, else the deprecated
+// dialect.
 func Dialect(model *samplerconfig.Model) responses.Dialect {
-	return responses.Dialect(model.GetResponses().GetDialect())
+	return responsesDialect(model.GetResponses())
+}
+
+func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
+	switch settings.GetApiDialect() {
+	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE:
+		return responses.DialectLite
+	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD:
+		return responses.DialectStandard
+	default:
+		return responses.Dialect(settings.GetDialect())
+	}
 }
 
 func (s Settings) ContextCompatibleRoutes(route string) []string {
@@ -92,9 +112,25 @@ func SameEffect(left, right proto.Message) bool {
 func withoutDefaults(message proto.Message) proto.Message {
 	message = proto.Clone(message)
 	if message != nil {
+		toLegacyForm(message)
 		clearDefaults(message.ProtoReflect())
 	}
 	return message
+}
+
+// toLegacyForm rewrites the enum settings in message into their deprecated string form, so either form compares
+// equal. CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
+func toLegacyForm(message proto.Message) {
+	switch settings := message.(type) {
+	case *samplerconfig.Responses:
+		if settings.GetApiDialect() != samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED {
+			settings.Dialect, settings.ApiDialect = proto.String(string(responsesDialect(settings))), nil
+		}
+	case *samplerconfig.ChatCompaction:
+		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
+			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil
+		}
+	}
 }
 
 func clearDefaults(message protoreflect.Message) {

@@ -42,7 +42,19 @@ func replacementMessage(config *samplerconfig.ChatCompaction, summary string) (m
 	if !strings.Contains(text, summary) {
 		return message{}, errors.New("compaction replacement template must include the summary verbatim")
 	}
-	return message{Role: Role(config.GetReplacement().GetRole()), Content: text, CompactionGenerated: true}, nil
+	return message{Role: ReplacementRole(config.GetReplacement()), Content: text, CompactionGenerated: true}, nil
+}
+
+// ReplacementRole is the compaction replacement message's role: message_role, else the deprecated role.
+func ReplacementRole(replacement *samplerconfig.ChatCompactionReplacement) Role {
+	switch replacement.GetMessageRole() {
+	case samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT:
+		return RoleAssistant
+	case samplerconfig.ChatRole_CHAT_ROLE_USER:
+		return RoleUser
+	default:
+		return Role(replacement.GetRole())
+	}
 }
 
 func renderTemplate(name, source string, data any) (string, error) {

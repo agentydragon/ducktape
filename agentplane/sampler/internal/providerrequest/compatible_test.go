@@ -35,6 +35,12 @@ func chatModel() *samplerconfig.Model {
 	}
 }
 
+func chatReplacingAsUser() *samplerconfig.Model {
+	model := chatModel()
+	model.ChatCompaction.Replacement = &samplerconfig.ChatCompactionReplacement{Role: proto.String("user")}
+	return model
+}
+
 func anthropicKeepingNoTurns() *samplerconfig.Model {
 	model := anthropicModel()
 	model.AnthropicMessages.Compaction.KeepRecentTurns = nil
@@ -67,6 +73,25 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},
 		{"explicit default bool", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.PerMessageEffort = proto.Bool(false) }, false, true},
 		{"explicit default int", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(0) }, false, true},
+		// CLEANUP(added 2026-12-17): drop these once the deprecated string settings are reserved.
+		{"exec encoding enum form", responsesModel, func(m *samplerconfig.Model) {
+			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
+		}, false, true},
+		{"other exec encoding enum", responsesModel, func(m *samplerconfig.Model) {
+			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
+		}, true, false},
+		{"Responses dialect enum form", responsesModel, func(m *samplerconfig.Model) {
+			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
+		}, false, true},
+		{"other Responses dialect enum", responsesModel, func(m *samplerconfig.Model) {
+			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+		}, true, false},
+		{"replacement role enum form", chatReplacingAsUser, func(m *samplerconfig.Model) {
+			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_USER.Enum()
+		}, false, true},
+		{"other replacement role enum", chatReplacingAsUser, func(m *samplerconfig.Model) {
+			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
+		}, true, false},
 		{"kept turns", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1) }, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
