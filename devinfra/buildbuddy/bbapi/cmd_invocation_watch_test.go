@@ -150,6 +150,10 @@ func newInvocationWatchTestClient(
 
 const watchTestID = "invocation-test"
 
+// Observed from GetEventLogChunk on BuildBuddy cloud, 2026-12-17 (invocation
+// 2d4e66ab-4188-4dcd-9f8b-eddb9232c4de), for chunk ID "ffff" after chunks were written.
+const observedIndexLimitMessage = "Log index limit exceeded."
+
 func runInvocationWatch(t *testing.T, c *client, failFast bool) (invocationWatchResult, string, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "result.json")
@@ -158,7 +162,9 @@ func runInvocationWatch(t *testing.T, c *client, failFast bool) (invocationWatch
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	watchErr := watchInvocation(c, watchTestID, &logs, time.Millisecond, failFast, path)
+	ticker := time.NewTicker(time.Millisecond)
+	defer ticker.Stop()
+	watchErr := watchInvocation(c, watchTestID, &logs, ticker.C, failFast, path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read result file: %v", err)
@@ -360,13 +366,13 @@ func TestWatchInvocationRecoversFromUnreadableTailAndStreamsHistoryAndLiveCursor
 			chunkIDs = append(chunkIDs, chunkID)
 			switch chunkID {
 			case "ffff":
-				return nil, grpcstatus.Error(codes.ResourceExhausted, "Log index limit exceeded")
+				return nil, grpcstatus.Error(codes.ResourceExhausted, observedIndexLimitMessage)
 			case "0000":
 				return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte("history\n"), NextChunkId: "0001"}, nil
 			case "0001":
 				liveChunkCalls++
 				if liveChunkCalls == 1 {
-					return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte("live"), Live: true}, nil
+					return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte("live"), NextChunkId: "0001", Live: true}, nil
 				}
 				return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte("live tail\n"), NextChunkId: "0002"}, nil
 			case "0002":
@@ -412,7 +418,7 @@ func TestWatchInvocationContinuesStatusAfterPersistentLogIndexLimit(t *testing.T
 		},
 		getEventLogChunk: func(_ context.Context, request *eventlogpb.GetEventLogChunkRequest) (*eventlogpb.GetEventLogChunkResponse, error) {
 			chunkIDs = append(chunkIDs, request.GetChunkId())
-			return nil, grpcstatus.Error(codes.ResourceExhausted, "Log index limit exceeded")
+			return nil, grpcstatus.Error(codes.ResourceExhausted, observedIndexLimitMessage)
 		},
 		getTarget: func(context.Context, *targetpb.GetTargetRequest) (*targetpb.GetTargetResponse, error) {
 			return &targetpb.GetTargetResponse{}, nil
@@ -471,5 +477,85 @@ func TestWatchInvocationLeavesPendingResultWhenLookupFails(t *testing.T) {
 	}
 	if result.State != "pending" || result.Reason != "watching" || result.InvocationComplete {
 		t.Errorf("result after failed lookup = %+v", result)
+	}
+}
+
+// Live chunk responses follow BuildBuddy cloud as traced on 2026-12-17 (invocation
+// b3e93126-6347-4378-887f-4de5dd23856e): a live chunk names itself as next, and
+// Bazel's progress lines are rewritten in place between reads.
+func liveWatchTestRPC(t *testing.T, buffers []string, tick chan<- time.Time, chunkReads *int) *invocationWatchTestRPC {
+	t.Helper()
+	invocationCalls := 0
+	return &invocationWatchTestRPC{
+		getInvocation: func(context.Context, *invocationpb.GetInvocationRequest) (*invocationpb.GetInvocationResponse, error) {
+			invocationCalls++
+			status := invocationstatuspb.InvocationStatus_PARTIAL_INVOCATION_STATUS
+			if invocationCalls > len(buffers) {
+				status = invocationstatuspb.InvocationStatus_COMPLETE_INVOCATION_STATUS
+			}
+			return invocationWatchTestResponse(status, true, "0000", true), nil
+		},
+		getEventLogChunk: func(_ context.Context, request *eventlogpb.GetEventLogChunkRequest) (*eventlogpb.GetEventLogChunkResponse, error) {
+			if request.GetChunkId() != "0000" {
+				t.Errorf("unexpected chunk ID %q", request.GetChunkId())
+			}
+			index := min(*chunkReads, len(buffers)-1)
+			*chunkReads++
+			if *chunkReads == len(buffers) {
+				return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte(buffers[index])}, nil
+			}
+			// Release exactly one tick per live read; a read that does not wait for it
+			// finds the next tick missing and the test deadlocks instead of passing.
+			tick <- time.Time{}
+			return &eventlogpb.GetEventLogChunkResponse{Buffer: []byte(buffers[index]), NextChunkId: "0000", Live: true}, nil
+		},
+		getTarget: func(context.Context, *targetpb.GetTargetRequest) (*targetpb.GetTargetResponse, error) {
+			return &targetpb.GetTargetResponse{}, nil
+		},
+	}
+}
+
+func TestWatchInvocationPrintsRewrittenLiveLinesOnce(t *testing.T) {
+	buffers := []string{
+		"INFO: Invocation ID: x\n[1 / 3] building\npartial",
+		"INFO: Invocation ID: x\n[2 / 3] building\n",
+		"INFO: Invocation ID: x\n[2 / 3] building\nINFO: Build completed successfully\n",
+	}
+	tick := make(chan time.Time, 1)
+	chunkReads := 0
+	client := &client{baseURL: "https://app.buildbuddy.io", rpc: liveWatchTestRPC(t, buffers, tick, &chunkReads)}
+	var logs bytes.Buffer
+	if err := watchInvocation(client, watchTestID, &logs, tick, false, ""); err != nil {
+		t.Fatalf("watchInvocation error = %v", err)
+	}
+	want := "Watching BuildBuddy invocation invocation-test (https://app.buildbuddy.io/invocation/invocation-test)\n" +
+		"INFO: Invocation ID: x\n[1 / 3] building\n[2 / 3] building\nINFO: Build completed successfully\n"
+	if got := logs.String(); got != want {
+		t.Errorf("streamed logs = %q, want %q", got, want)
+	}
+	if chunkReads != len(buffers) {
+		t.Errorf("chunk reads = %d, want one per tick: %d", chunkReads, len(buffers))
+	}
+}
+
+func TestNewLogBytesResumesAtTheChangedLine(t *testing.T) {
+	for _, test := range []struct {
+		name, written, buffer string
+		live                  bool
+		out, consumed         string
+	}{
+		{"appended line", "a\n", "a\nb\n", true, "b\n", "a\nb\n"},
+		{"live partial line held back", "a\n", "a\nb", true, "", "a\n"},
+		{"final partial line written", "a\n", "a\nb", false, "b", "a\nb"},
+		{"rewritten line reprinted whole", "a\n[1 / 3]\n", "a\n[2 / 3]\n", true, "[2 / 3]\n", "a\n[2 / 3]\n"},
+		{"shrunk screen writes nothing", "a\nb\n", "a\n", true, "", "a\n"},
+		{"new chunk", "", "c\n", false, "c\n", "c\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out, consumed := newLogBytes([]byte(test.written), []byte(test.buffer), test.live)
+			if string(out) != test.out || string(consumed) != test.consumed {
+				t.Errorf("newLogBytes = (%q, %q), want (%q, %q)", out, consumed, test.out, test.consumed)
+			}
+		})
 	}
 }
