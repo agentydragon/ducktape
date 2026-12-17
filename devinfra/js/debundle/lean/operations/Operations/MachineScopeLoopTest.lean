@@ -57,11 +57,12 @@ private def retainedLoop : IO Unit := do
   let move := Operation.move ⟨"entry.mjs", "limit.mjs", [1], .exact []⟩
   let next ← IO.ofExcept ((graph.apply move []).mapError (·.reason))
   let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
-  let [before] := (OrderedMachine.active pair.before).drop 2 | throw (IO.userError "expected loop suffix")
-  let [after] := (OrderedMachine.active pair.after).drop 2 | throw (IO.userError "lost loop suffix")
+  let rows := OrderedMachine.scheduleRows pair
+  let [before] := rows.before.units.drop 2 | throw (IO.userError "expected loop suffix")
+  let [after] := rows.after.units.drop 2 | throw (IO.userError "lost loop suffix")
   unless (before.stmt matches .loop ..) && before.env != after.env do
     throw (IO.userError "expected a changed loop scope")
-  let _ ← IO.ofExcept (MachineFamily.schedule pair 2)
+  let _ ← IO.ofExcept (MachineFamily.schedule pair 2 rows)
   let some _ := transferUnits [] pair.before pair.after 248
     | throw (IO.userError "loop suffix required a shared run")
   let some i := after.env.vars.lookup "i" | throw (IO.userError "missing loop variable")

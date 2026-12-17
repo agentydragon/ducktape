@@ -13,22 +13,22 @@ variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 /-- A reached-state script can mix literal, alias and constant-call exchanges.
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
-def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : CheckedLink q w d)
+def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
     Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
   let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
-  let us := active pair.before
-  let vs := active pair.after
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkSchedule? us vs n initial plan contract
+  let ⟨runs⟩ ← MachineExchange.checkSchedule? rows.before.units rows.after.units n initial plan contract
   have rootBefore : initial.region = 0 := root
   return ⟨by
     rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
     simp only [CheckedLink.forWorld, ← readySame]
     rw [filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
       filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
+    rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
     exact runs⟩
 
 /-- Try a world-independent rule through the last reordered unit first.
@@ -58,14 +58,14 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     let plan := match layout with
       | some ⟨_, .behavioral _ _ plan⟩ => plan
       | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-    if let .ok ⟨checked⟩ := MachineFamily.schedule pair count then
+    if let .ok ⟨checked⟩ := MachineFamily.schedule pair count rows then
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
           (rows.before.units.take count) (rows.after.units.take count) plan then
         return ⟨by
           rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
           have same := checked.before prefixRuns w d
           simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
-    reachedFrom pair l r n plan contract
+    reachedFrom pair rows l r n plan contract
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (layout : Option (CheckedSchedule ps p q)) (contract : MachineProjection.Contract w) :

@@ -36,7 +36,7 @@ structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
   tail : MachineExchange.Ordered ((active pair.before).drop count) ((active pair.after).drop count)
 
 def schedule (pair : CheckedProbePair p q) (count : Nat)
-    (rows : ScheduleRows pair := scheduleRows pair) :
+    (rows : ScheduleRows pair) :
     Except String (PLift (Schedule pair count)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
     | throw "changed link state"
