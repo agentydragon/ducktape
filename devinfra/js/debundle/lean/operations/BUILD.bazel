@@ -8018,7 +8018,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_rows"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_outer_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_rows",
+    ],
 )
 
 lean_proof_test(
@@ -8037,11 +8040,29 @@ lean_proof_test(
     deps = [":operations_machine_outer_ordered"],
 )
 
+lean_library(
+    name = "operations_machine_outer_requests",
+    testonly = True,
+    srcs = ["Operations/MachineOuterRequests.lean"],
+    module_system = True,
+    deps = [":operations_machine_outer_ordered"],
+)
+
+lean_proof_test(
+    name = "machine_outer_requests_axioms_test",
+    modules = ["Operations.MachineOuterRequests"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.mem_requests",
+        "EsmSplit.Approaches.Operations.MachineOuter.requests_ordered",
+    ],
+    deps = [":operations_machine_outer_requests"],
+)
+
 executable_test(
     name = "machine_outer_test",
     src = "Operations/MachineOuterTest.lean",
     module_system = True,
-    deps = [":operations_machine_outer_ordered"],
+    deps = [":operations_machine_outer_requests"],
 )
 
 lean_proof_test(

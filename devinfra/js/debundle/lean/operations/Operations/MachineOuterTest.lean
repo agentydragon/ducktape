@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineOuterOrdered
+import Operations.MachineOuterRequests
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
@@ -37,7 +37,34 @@ private def opened (inner : String) (fuel : Nat) (raises : Bool) : IO (Res world
   let link := (← IO.ofExcept (checkLink (exampleProgram inner))).forWorld world []
   return MachineOuter.schedule (receiver raises) fuel link
 
+open MachineOuter in
+private def checkRequests : IO Unit := do
+  let l := (← IO.ofExcept (checkLink (exampleProgram "inner"))).forWorld world []
+  match seen : requests (receiver false) 64 l with
+  | [(first, s), (second, t)] =>
+    have hit : Hit (receiver false) 64 l second t :=
+      (mem_requests _ _ l).mp (by rw [seen]; exact .tail _ (.head _))
+    have _suffix := hit.factor
+    unless first.site.callee == .host "outer" && first.site.args == [.num 3] &&
+        first.spare == 46 && first.rest.length == 2 && s.world.state == ["choose", "inner"] &&
+        s.out.isEmpty && second.site.callee == .host "record" && second.site.args == [.num 7] &&
+        second.spare == 54 && second.rest.length == 1 && t.out == #["outer"] do
+      throw (IO.userError "changed request order, states, suffixes or budgets")
+  | _ => throw (IO.userError "lost an outer request or recorded a nested call")
+  let [(raised, _)] := requests (receiver true) 64 l
+    | throw (IO.userError "expected only the throwing request")
+  unless raised.site.callee == .host "outer" do throw (IO.userError "wrong throwing request")
+  let early := (← IO.ofExcept (checkLink (exampleProgram "fail"))).forWorld world []
+  unless (requests (receiver false) 64 early).isEmpty do
+    throw (IO.userError "argument throw reached dispatch")
+  for n in [0, 1, 2, 17] do
+    unless (requests (receiver false) n l).isEmpty do throw (IO.userError "premature dispatch")
+  let [(tight, _)] := requests (receiver false) 18 l
+    | throw (IO.userError "lost the request when the handler stopped")
+  unless tight.spare == 0 do throw (IO.userError "borrowed dispatch fuel")
+
 public def main : IO Unit := do
+  checkRequests
   let .ok () normal ← opened "inner" 64 false | throw (IO.userError "did not finish")
   unless normal.world.state == ["choose", "inner"] && normal.out == #["outer", "record"] &&
       normal.region == 0 do throw (IO.userError "wrong order, interception or region")
