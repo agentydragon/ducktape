@@ -547,8 +547,8 @@ before `message_stop` is a transient truncated-stream failure.
 
 Anthropic's stable `system` contains base and standing instructions. Environment and active-handle
 changes append durable user context. Automatic prompt caching uses configured `5m` or `1h` TTL.
-Cache diagnostics reference the last ordinary provider message ID in append-only conversation,
-including after restart and compaction. Native usage preserves cache counters and compaction
+Cache diagnostics reference the immediately previous provider response in the active context,
+including after restart; after a compaction, that is the compaction response. Native usage preserves cache counters and compaction
 iterations. Context estimates include input, cache-creation, cache-read and output tokens.
 
 With `per_message_effort`, the launch `output_config.effort` stays fixed. Applying an effort command

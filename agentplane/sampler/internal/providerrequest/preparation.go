@@ -27,7 +27,7 @@ type Snapshot struct {
 // builder (Native.Continuation), or nil when the API needs none.
 type Continuation interface{ continuation() }
 
-type anthropicContinuation struct{ samplingPreviousID, compactionPreviousID string }
+type anthropicContinuation struct{ previousID string }
 
 func (anthropicContinuation) continuation() {}
 
@@ -214,8 +214,8 @@ func (anthropicNative) prepare(store content.ReadWriter, snapshot Snapshot, p Pr
 		}
 		body = prepared.body
 		// The runtime builds the body before the lock; the previous message ID is read under it.
-		if body.Diagnostics != nil && continuation.compactionPreviousID != "" {
-			previous := continuation.compactionPreviousID
+		if body.Diagnostics != nil && continuation.previousID != "" {
+			previous := continuation.previousID
 			body.Diagnostics = &anthropic.Diagnostics{PreviousMessageID: &previous}
 		}
 	} else {
@@ -223,7 +223,7 @@ func (anthropicNative) prepare(store content.ReadWriter, snapshot Snapshot, p Pr
 		if err != nil {
 			return Recipe{}, err
 		}
-		body, err = anthropic.BuildRequest(params, p.Model.GetAnthropicMessages(), continuation.samplingPreviousID)
+		body, err = anthropic.BuildRequest(params, p.Model.GetAnthropicMessages(), continuation.previousID)
 		if err != nil {
 			return Recipe{}, err
 		}

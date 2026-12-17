@@ -661,8 +661,8 @@ Images use base64 image blocks, and repeated asynchronous outputs become context
 
 The adapter sends a stable system prompt and tool schema. Environment changes are appended durably.
 Effort changes append an empty system control using Anthropic's beta, keeping
-the launch effort fixed at the top level. Cache diagnostics compare against the last ordinary
-provider response ID, including across sampler restarts. Cache counters and full native diagnostics
+the launch effort fixed at the top level. Cache diagnostics compare against the immediately
+previous provider response ID (a compaction response included), across sampler restarts. Cache counters and full native diagnostics
 are retained in the DB; an unavailable diagnostic is not a cache miss.
 
 `compaction` enables manual and sampler-triggered server-side on-demand compaction. It replaces only

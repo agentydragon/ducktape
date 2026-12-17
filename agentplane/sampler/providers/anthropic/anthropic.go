@@ -37,13 +37,16 @@ func endTurn(record json.RawMessage) bool {
 	return roleOf(fields) == RoleAssistant && stopReasonOf(fields) == StopEndTurn
 }
 
+// PreviousMessageID is the ID of the latest provider response in the context, which cache
+// diagnostics compare the next request against. A compaction response counts: it is the previous
+// /v1/messages response of the first request after compaction.
 func PreviousMessageID(context *Context) string {
 	if context == nil {
 		return ""
 	}
 	for i := len(context.messages) - 1; i >= 0; i-- {
 		fields := messageFields(context.messages[i].Native)
-		if roleOf(fields) == RoleAssistant && stopReasonOf(fields) != StopCompaction {
+		if roleOf(fields) == RoleAssistant {
 			return rawString(fields, "id")
 		}
 	}
