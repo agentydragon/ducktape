@@ -37,7 +37,8 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
     have _checkpoint := machine.before
     have _all := checked.holds
     if let some proposed := positions then
-      if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome then
+      if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome ||
+          (DenseDecision.joint? ps work (some proposed.dropLast) boundary).isSome then
         throw (IO.userError "accepted the opposite rotation script")
     if (DenseDecision.joint? [] work script boundary).isSome ||
         (DenseDecision.joint? ps work (some [0]) boundary).isSome then
@@ -110,3 +111,12 @@ public def main : IO Unit := do
   let label := (5, Stmt.decl .const "label" (.arr [.str "date:", .spreadArg (.var "table")]))
   check [five, ten, combined, marker, label] [five, ten, combined, label, marker] false (some false)
   check [table, ten, combined, marker, label] [table, ten, combined, label, marker] true
+  let blank := (4, Stmt.decl .const "empty" (.arr []))
+  let small := (6, Stmt.decl .const "small" (.arr [.spreadArg (.var "empty")]))
+  let keep := (7, Stmt.expr (.arr [.str "retained"]))
+  for (supplier, accepted) in [(table, true), (five, false)] do
+    let fixed := [supplier, ten, blank]
+    let late := fixed ++ [marker, keep, combined, label, small]
+    let early := fixed ++ [combined, label, small, marker, keep]
+    check late early accepted (some accepted) (some [4,3,5,4,6,5])
+    check early late accepted (some accepted) (some [5,4,3,6,5,4])

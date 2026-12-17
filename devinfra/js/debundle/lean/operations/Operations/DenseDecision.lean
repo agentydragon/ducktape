@@ -254,22 +254,31 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
       (left : Trace work.pair.before.ready work.left last n cost)
       (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
-/-- One copy crosses a contiguous group of peers. The prefix ends
-at the last displaced row, so the script must enumerate every crossed
-position once, in travel order. No intermediate store is replayed. -/
+/-- The script moves each row of the second block across the same
+first block. Its first index is the last row of the first block;
+its smallest index is the start. Check each descending run before
+rotating the original rows, including their captured environments. -/
 private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
-  let width := script.length
-  guard (0 < width && width < us.length)
-  let start := us.length - (width + 1)
-  let positions := (List.range width).map (start + ·)
+  let first :: _ := script | none
+  guard (first+1 < us.length)
+  let start := script.foldl min first
+  let width := first+1 - start
   let (pre, group) := us.splitAt start
-  let some first := group.head? | none
-  let later := copy first
-  let some moving := (if later then some first else group.getLast?) | none
-  let peers := if later then group.drop 1 else group.dropLast
-  guard (copy moving && peers.all fun u => u.id != moving.id && !copy u)
-  guard (script == if later then positions else positions.reverse)
-  return pre ++ (if later then peers ++ [moving] else moving :: peers)
+  let (left, right) := group.splitAt width
+  guard (script.length == width * right.length)
+  let some head := left.head? | none
+  let later := copy head
+  guard (left.all (fun u => copy u == later) && right.all (fun u => copy u != later))
+  let mut rest := script
+  let reversed := left.reverse
+  for r in right, offset in [:right.length] do
+    let mut index := first + offset
+    for l in reversed do
+      let pos :: tail := rest | none
+      guard (pos == index && l.id != r.id)
+      rest := tail
+      index := index - 1
+  return pre ++ right ++ left
 
 /-- All rows are active, so the script selects the same positions
 before and after flattening. Matching the original units checks the
