@@ -336,7 +336,7 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	if err := context.CheckSettled(); err != nil {
 		t.Fatalf("tool result did not settle the call: %v", err)
 	}
-	if all := slices.Collect(context.Calls()); !slices.Equal(all, calls) {
+	if all := slices.Collect(context.CallsAfter(0)); !slices.Equal(all, calls) {
 		t.Fatalf("saved calls = %+v, want %+v", all, calls)
 	}
 	later := []protocol.ContentPart{{Type: "input_text", Text: "later"}}

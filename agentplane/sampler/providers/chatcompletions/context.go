@@ -228,8 +228,8 @@ func (c *Context) FindCall(id string) (protocol.ToolInvocation, error) {
 	return c.calls.Find(id)
 }
 
-func (c *Context) Calls() iter.Seq[protocol.ToolInvocation] {
-	return c.calls.Calls()
+func (c *Context) CallsAfter(after int) iter.Seq[protocol.ToolInvocation] {
+	return c.calls.CallsAfter(after)
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {

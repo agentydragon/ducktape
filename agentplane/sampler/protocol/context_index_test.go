@@ -79,3 +79,28 @@ func TestCallIndexSnapshots(t *testing.T) {
 		t.Fatal("fork's answer mutated the original index")
 	}
 }
+
+func TestCallsAfterIncludesNewAnswersAndExcludesArchivedCalls(t *testing.T) {
+	var index CallIndex
+	old := ToolInvocation{CallID: "old", SourceRecord: 3}
+	a := ToolInvocation{CallID: "a", SourceRecord: 11}
+	b := ToolInvocation{CallID: "b", SourceRecord: 11}
+	if !index.SeedAnswered(old) || !index.Add(a) || !index.Add(b) {
+		t.Fatal("could not set up calls")
+	}
+	before := index
+	if !index.Answer("b", 2) {
+		t.Fatal("answer failed")
+	}
+	for _, snapshot := range []CallIndex{before, index} {
+		for _, after := range []int{0, 10} {
+			got := slices.Collect(snapshot.CallsAfter(after))
+			if len(got) != 2 || !slices.Contains(got, a) || !slices.Contains(got, b) {
+				t.Fatalf("calls after %d: %v", after, got)
+			}
+		}
+		if got := slices.Collect(snapshot.CallsAfter(11)); len(got) != 0 {
+			t.Fatalf("returned calls at the boundary: %v", got)
+		}
+	}
+}

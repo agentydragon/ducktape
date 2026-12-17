@@ -240,7 +240,7 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 	if err := c.AppendToolResult(calls[1], []protocol.ContentPart{{Type: "input_image"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if all := slices.Collect(c.Calls()); !slices.Equal(all, calls) {
+	if all := slices.Collect(c.CallsAfter(0)); !slices.Equal(all, calls) {
 		t.Fatalf("saved calls = %+v, want %+v", all, calls)
 	}
 	later := []protocol.ContentPart{{Type: "input_text", Text: "updated output"}}

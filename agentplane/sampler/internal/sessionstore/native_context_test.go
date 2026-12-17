@@ -471,6 +471,9 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "after replacement committed"); err != nil {
 				t.Fatal(err)
 			}
+			if err := store.QueueNotification(ctx, owner, "async-call", "live-cell", "second late output"); err != nil {
+				t.Fatal(err)
+			}
 			if drained, err := store.DrainNotifications(ctx, owner); err != nil || !drained {
 				t.Fatalf("drain after compaction: drained=%v err=%v", drained, err)
 			}
@@ -481,8 +484,8 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if conversation.boundary.Count == 0 || conversation.Transcript.RecordCount() != 1 {
-				t.Fatalf("expected only the late output in the working tail, got %d records", conversation.Transcript.RecordCount())
+			if conversation.boundary.Count == 0 || conversation.Transcript.RecordCount() != 2 {
+				t.Fatalf("expected only the late outputs in the working tail, got %d records", conversation.Transcript.RecordCount())
 			}
 			history := fullTranscript(t, store, conversation)
 			if got, err := history.FindCall("async-call"); err != nil || got != call {
@@ -499,7 +502,7 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, marker := range []string{"before summary started", "while summary ran", "after replacement committed"} {
+				for _, marker := range []string{"before summary started", "while summary ran", "after replacement committed", "second late output"} {
 					if count := bytes.Count(wire, []byte(marker)); count != 1 {
 						t.Fatalf("%q occurred %d times in context %s", marker, count, wire)
 					}
