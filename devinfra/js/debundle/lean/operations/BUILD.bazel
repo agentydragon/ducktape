@@ -9221,9 +9221,9 @@ lean_library(
         ":operations_machine_projection",
         ":operations_machine_sites",
         ":operations_ordered_machine",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
+        "//devinfra/js/debundle/lean:corejs_terminal_call",
         "//devinfra/js/debundle/lean:corejs_writable_global",
     ],
 )
@@ -9258,10 +9258,21 @@ test_runner(
         ":operations_reference",
         ":operations_rename",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
-        "//devinfra/js/debundle/lean:corejs_equal_arguments",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "intrinsic_move_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:intrinsic_move_runner",
+        "//devinfra/js/debundle/lean/operations:operations_intrinsic_move",
     ],
 )
 
