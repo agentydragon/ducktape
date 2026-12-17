@@ -4581,12 +4581,27 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_terminal_call",
+    srcs = ["EsmSplit/CoreJS/TerminalCall.lean"],
+    module_system = True,
+    deps = [":corejs_ordered_links"],
+)
+
+lean_proof_test(
+    name = "corejs_terminal_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.TerminalCall"],
+    required_theorems = ["CoreJS.HoistedFunctionLink.read_linked"],
+    deps = [":corejs_terminal_call"],
+)
+
+lean_library(
     name = "corejs_open_call",
     srcs = ["EsmSplit/CoreJS/OpenCall.lean"],
     module_system = True,
     deps = [
         ":corejs_direct_call_schedule",
         ":corejs_linked_run",
+        ":corejs_terminal_call",
         ":hoisted_function_link",
     ],
 )
