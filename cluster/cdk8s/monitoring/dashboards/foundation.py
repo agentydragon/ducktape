@@ -18,6 +18,27 @@ from grafana_foundation_sdk.models import (  # Builder/model name collision.
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_LABELS, pod_node_join
 
 SELECTED_NODE_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_LABELS, 'node=~"$node"')
+WHOLE_DISK_DEVICE_MATCHER = 'device=~"^(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)$"'
+
+_SYSTEM_DISK_DEVICE_INFO = (
+    "max by (node, device) (label_replace("
+    'cluster:talos_system_disk_device_info{disk=~"^(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)$"}, '
+    '"device", "$1", "disk", "^(.*)$"))'
+)
+_SYSTEM_DISK_NODES = f"max by (node) ({_SYSTEM_DISK_DEVICE_INFO})"
+
+
+def classify_physical_disk_series(expression: str) -> str:
+    """Add system/data roles from Talos /var metadata, leaving unmapped nodes unclassified."""
+    system = f"({expression}) and on (node, device) ({_SYSTEM_DISK_DEVICE_INFO})"
+    data = (
+        f"(({expression}) and on (node) ({_SYSTEM_DISK_NODES})) unless on (node, device) ({_SYSTEM_DISK_DEVICE_INFO})"
+    )
+    unclassified = f"({expression}) unless on (node) ({_SYSTEM_DISK_NODES})"
+    return " or ".join(
+        f'label_replace(({series}), "disk_role", "{role}", "device", ".*")'
+        for role, series in (("system", system), ("data", data), ("unclassified", unclassified))
+    )
 
 
 def mimir() -> common.DataSourceRef:

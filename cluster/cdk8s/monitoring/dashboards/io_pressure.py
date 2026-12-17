@@ -5,6 +5,8 @@ from grafana_foundation_sdk.models import bargauge, common, dashboard, table, te
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     SELECTED_NODE_EXPORTER_JOIN,
     STORAGE_TIER_MATCHER,
+    WHOLE_DISK_DEVICE_MATCHER,
+    classify_physical_disk_series,
     field_override,
     last_value,
     mimir,
@@ -16,8 +18,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
 )
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN
 
-_PHYSICAL_DISKS = 'device!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"'
-_DISK_MEDIA = 'label_replace(label_replace(max by (namespace, pod, device, rotational) (node_disk_info), "media", "hdd", "rotational", "1"), "media", "ssd", "rotational", "0")'
+_DISK_MEDIA = f'label_replace(label_replace(max by (namespace, pod, device, rotational) (node_disk_info{{{WHOLE_DISK_DEVICE_MATCHER}}}), "media", "hdd", "rotational", "1"), "media", "ssd", "rotational", "0")'
 
 
 def _io_fields(unit: str = "short", max_val: float | None = None) -> dashboard.FieldConfigSource:
@@ -43,15 +44,16 @@ def _io_options(placement: common.LegendPlacement = common.LegendPlacement.BOTTO
 
 
 def _disk_rate(metric: str) -> str:
-    return f"rate({metric}{{{_PHYSICAL_DISKS}}}[5m])"
+    return f"rate({metric}{{{WHOLE_DISK_DEVICE_MATCHER}}}[5m])"
 
 
 def _disk_series(value: str) -> str:
-    return (
+    series = (
         f"max by (node, media, device) ((({value})"
         f" * on (namespace, pod, device) group_left (media) {_DISK_MEDIA})"
         f" * {SELECTED_NODE_EXPORTER_JOIN})"
     )
+    return classify_physical_disk_series(series)
 
 
 _DISK_UTILIZATION = _disk_series(_disk_rate("node_disk_io_time_seconds_total"))
@@ -63,6 +65,9 @@ _WRITE_LATENCY = _disk_series(
 )
 _DISK_IOPS = _disk_series(
     f"{_disk_rate('node_disk_reads_completed_total')} + {_disk_rate('node_disk_writes_completed_total')}"
+)
+_DISK_FLUSH_LATENCY = _disk_series(
+    f"{_disk_rate('node_disk_flush_requests_time_seconds_total')} / {_disk_rate('node_disk_flush_requests_total')}"
 )
 
 
@@ -82,7 +87,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="How to read this dashboard",
                 grid_pos=dashboard.GridPos(h=6, w=24),
                 options=text.Options(
-                    content='IO pressure is Linux PSI: the share of wall time in which tasks were stalled waiting for block IO. **Some** means at least one task was stalled; **full** means every non-idle task was stalled at once, so the workload made no progress; **full** is never above **some**. The **IO stall** picker switches the node and pod graphs between the two; the pod table shows both. Node PSI comes from node-exporter (`node_pressure_io_*`); pod PSI comes from cAdvisor\'s pod-level cgroup (`container_pressure_io_*{container=""}`). Pod values are not additive: two pods stalled at the same instant each show 100%.\n\nThe **Storage tier** selector scopes the node list to Kubernetes nodes labeled `storage.allegedly.works/tier`; **Both** selects `ssd` and `hdd`. Nodes without a tier label, including Wyrm2 and its local OpenEBS volumes, are omitted. The disk rows repeat once per selected node. Disk panels come from node-exporter `node_disk_*`, mapped to the Kubernetes node via its exporter pod. Their `hdd`/`ssd` label is the per-device rotational flag from `node_disk_info`, which can differ from the node storage tier. Virtual disks (`vd*`) usually report rotational regardless of what backs them. Device-mapper, DRBD, loop, and optical devices are left out of physical-device panels. The separate DRBD logical throughput panel overlaps backing-device I/O and must not be added to physical throughput. Latency is the mean service time per completed request over 5 minutes, empty when nothing completed; utilization is the fraction of time the device had IO in flight, which saturates at 100% on a spinning disk but not reliably on SSDs with deep queues.'
+                    content='IO pressure is Linux PSI: the share of wall time in which tasks were stalled waiting for block IO. **Some** means at least one task was stalled; **full** means every non-idle task was stalled at once, so the workload made no progress; **full** is never above **some**. The **IO stall** picker switches the node and pod graphs between the two; the pod table shows both. Node PSI comes from node-exporter (`node_pressure_io_*`); pod PSI comes from cAdvisor\'s pod-level cgroup (`container_pressure_io_*{container=""}`). Pod values are not additive: two pods stalled at the same instant each show 100%.\n\nThe **Storage tier** selector scopes the node list to Kubernetes nodes labeled `storage.allegedly.works/tier`; **Both** selects `ssd` and `hdd`. Nodes without a tier label, including Wyrm2 and its local OpenEBS volumes, are omitted. The disk rows repeat once per selected node. Disk panels come from node-exporter `node_disk_*`, mapped to the Kubernetes node via its exporter pod. They show each whole block device once: partitions and stacked device-mapper, DRBD, loop, and optical devices are excluded. `system` is the whole device backing Talos `/var`; `data` is another whole disk on a node with a known system disk; `unclassified` means the system-disk mapping is missing for that node. The `hdd`/`ssd` label is the per-device rotational flag from `node_disk_info`, which can differ from the node storage tier; virtual disks (`vd*`) often report rotational regardless of what backs them. The separate DRBD logical throughput panel overlaps backing-device I/O and must not be added to whole-disk throughput. Read, write, and flush latency are mean service times per completed request over 5 minutes, empty when nothing completed; utilization is the fraction of time the device had IO in flight, which saturates at 100% on a spinning disk but not reliably on SSDs with deep queues.'
                 ),
             ),
             dashboard.RowPanel(title="Node IO pressure", grid_pos=dashboard.GridPos(h=1, w=24, y=6), id_val=2),
@@ -170,10 +175,11 @@ def build_dashboard() -> dashboard.Dashboard:
                         ("B", _READ_LATENCY),
                         ("C", _WRITE_LATENCY),
                         ("D", _DISK_IOPS),
+                        ("E", _DISK_FLUSH_LATENCY),
                     )
                 ],
                 title="Disks now",
-                description="Current 5-minute values per disk. Latency is empty for a disk with no completed requests in the window.",
+                description="Current 5-minute values per whole block device, including its system/data role. Latency is empty for a disk with no completed requests in the window.",
                 datasource=mimir(),
                 grid_pos=dashboard.GridPos(h=10, w=24, y=35),
                 transformations=[
@@ -182,12 +188,13 @@ def build_dashboard() -> dashboard.Dashboard:
                         id_val="organize",
                         options={
                             "excludeByName": {"Time": True},
-                            "indexByName": {"node": 0, "device": 1, "media": 2},
+                            "indexByName": {"node": 0, "device": 1, "disk_role": 2, "media": 3},
                             "renameByName": {
                                 "Value #A": "Utilization",
                                 "Value #B": "Read latency",
                                 "Value #C": "Write latency",
                                 "Value #D": "IOPS",
+                                "Value #E": "Flush latency",
                             },
                         },
                     ),
@@ -200,16 +207,17 @@ def build_dashboard() -> dashboard.Dashboard:
                         field_override("Read latency", {"unit": "s"}),
                         field_override("Write latency", {"unit": "s"}),
                         field_override("IOPS", {"unit": "iops"}),
+                        field_override("Flush latency", {"unit": "s"}),
                     ],
                 ),
             ),
             dashboard.RowPanel(
-                title="Disks on $node", grid_pos=dashboard.GridPos(h=1, w=24, y=45), id_val=9, repeat="node"
+                title="Whole disks on $node", grid_pos=dashboard.GridPos(h=1, w=24, y=45), id_val=9, repeat="node"
             ),
             dashboard.Panel(
                 type_val="bargauge",
                 id_val=10,
-                targets=[mimir_query(_DISK_UTILIZATION, legend="{{device}} {{media}}").instant().build()],
+                targets=[mimir_query(_DISK_UTILIZATION, legend="{{device}} {{disk_role}} {{media}}").instant().build()],
                 title="Utilization now",
                 description="Fraction of the last 5 minutes each disk had IO in flight.",
                 datasource=mimir(),
@@ -217,7 +225,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 options=bargauge.Options(reduce_options=last_value(), orientation=common.VizOrientation.HORIZONTAL),
                 field_config=dashboard.FieldConfigSource(
                     defaults=dashboard.FieldConfig(
-                        display_name="${__field.labels.device} ${__field.labels.media}",
+                        display_name="${__field.labels.device} ${__field.labels.disk_role} ${__field.labels.media}",
                         unit="percentunit",
                         min_val=0,
                         max_val=1,
@@ -234,7 +242,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=11,
-                targets=[mimir_query(_DISK_UTILIZATION, legend="{{device}} ({{media}})").build()],
+                targets=[mimir_query(_DISK_UTILIZATION, legend="{{device}} {{disk_role}} ({{media}})").build()],
                 title="Disk utilization",
                 description="Fraction of time the device had IO in flight (node_disk_io_time_seconds_total).",
                 datasource=mimir(),
@@ -245,7 +253,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=12,
-                targets=[mimir_query(_READ_LATENCY, legend="{{device}} ({{media}})").build()],
+                targets=[mimir_query(_READ_LATENCY, legend="{{device}} {{disk_role}} ({{media}})").build()],
                 title="Disk read latency",
                 description="Mean time per completed read over 5 minutes.",
                 datasource=mimir(),
@@ -256,7 +264,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=13,
-                targets=[mimir_query(_WRITE_LATENCY, legend="{{device}} ({{media}})").build()],
+                targets=[mimir_query(_WRITE_LATENCY, legend="{{device}} {{disk_role}} ({{media}})").build()],
                 title="Disk write latency",
                 description="Mean time per completed write over 5 minutes.",
                 datasource=mimir(),
@@ -267,7 +275,7 @@ def build_dashboard() -> dashboard.Dashboard:
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=14,
-                targets=[mimir_query(_DISK_IOPS, legend="{{device}} ({{media}})").build()],
+                targets=[mimir_query(_DISK_IOPS, legend="{{device}} {{disk_role}} ({{media}})").build()],
                 title="Disk IOPS",
                 description="Completed reads plus writes per second.",
                 datasource=mimir(),
@@ -283,7 +291,7 @@ def build_dashboard() -> dashboard.Dashboard:
                         _disk_series(
                             f"{_disk_rate('node_disk_read_bytes_total')} + {_disk_rate('node_disk_written_bytes_total')}"
                         ),
-                        legend="{{device}} ({{media}})",
+                        legend="{{device}} {{disk_role}} ({{media}})",
                     ).build()
                 ],
                 title="Disk throughput",
@@ -299,7 +307,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 targets=[
                     mimir_query(
                         _disk_series(_disk_rate("node_disk_io_time_weighted_seconds_total")),
-                        legend="{{device}} ({{media}})",
+                        legend="{{device}} {{disk_role}} ({{media}})",
                     ).build()
                 ],
                 title="Disk queue depth",
@@ -309,7 +317,19 @@ def build_dashboard() -> dashboard.Dashboard:
                 options=_io_options(),
                 field_config=_io_fields(),
             ),
-            dashboard.RowPanel(title="DRBD logical I/O", grid_pos=dashboard.GridPos(h=1, w=24, y=73), id_val=17),
+            dashboard.RowPanel(title="Disk flush latency", grid_pos=dashboard.GridPos(h=1, w=24, y=73), id_val=19),
+            dashboard.Panel(
+                type_val="timeseries",
+                id_val=20,
+                targets=[mimir_query(_DISK_FLUSH_LATENCY, legend="{{device}} {{disk_role}} ({{media}})").build()],
+                title="Disk flush latency",
+                description="Mean time per completed flush request over 5 minutes, per whole block device. Empty when no flush request completed.",
+                datasource=mimir(),
+                grid_pos=dashboard.GridPos(h=8, w=24, y=74),
+                options=_io_options(common.LegendPlacement.RIGHT),
+                field_config=_io_fields(unit="s"),
+            ),
+            dashboard.RowPanel(title="DRBD logical I/O", grid_pos=dashboard.GridPos(h=1, w=24, y=83), id_val=17),
             dashboard.Panel(
                 type_val="timeseries",
                 id_val=18,
@@ -322,7 +342,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 title="Logical throughput by node and device",
                 description="Read plus written bytes per second by DRBD device. This is logical block-device I/O and overlaps the backing physical devices; do not add it to physical throughput.",
                 datasource=mimir(),
-                grid_pos=dashboard.GridPos(w=24, y=74),
+                grid_pos=dashboard.GridPos(w=24, y=84),
                 options=_io_options(),
                 field_config=_io_fields(unit="Bps"),
             ),
