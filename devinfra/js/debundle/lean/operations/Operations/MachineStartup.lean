@@ -1,5 +1,6 @@
 module
 
+public import Operations.StartupTransfer
 public import Operations.SuspendExchange
 public import EsmSplit.CoreJS.HostAdmission
 
@@ -64,14 +65,19 @@ theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay
     Machine.runProgram w next.startupDisplay fuel next.layout.installed = .ok () src.final :=
   ⟨src.admitted, src.normal, by rw [← s.sameFinal]; exact s.target.normal⟩
 
-/-- The final display and promises are fixed by the accepted log. For
-exchanged layouts, count bounds the reordered prefix on both links. -/
+theorem Staged.beforeDrain {input next tree} {src : Evidence ps p w next.startupDisplay fuel}
+    (s : Staged input next tree src) :
+    startup src.linked fuel = startup s.target.linked fuel := by
+  rw [src.units, s.target.units, s.sameUnits]
+
+/-- Use the accepted log's saved schedule at its final display, in the
+world admitted by the source run. -/
 def stage {entry input} {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
     (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
-    (tree : EsmSplit.ModuleFiles.Readback) (count : Nat)
+    (tree : EsmSplit.ModuleFiles.Readback)
     {n : Nat} (src : Evidence ps state.installed w next.startupDisplay (n+8)) :
     Except String (Staged input next tree src) := do
   let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput (GraphRealization.decode input next tree)
@@ -81,25 +87,19 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
   have installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed := by
     rw [decoded]
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
+  have promises := (GraphState.applyKeepGoing_context log).2.trans (GraphState.init_promises initialized)
+  have baseline := GraphState.applyKeepGoing_baseline log
   have holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed := by
-    have promises := (GraphState.applyKeepGoing_context log).2.trans (GraphState.init_promises initialized)
-    rw [← GraphState.applyKeepGoing_baseline log, ← promises, ← strength]
+    rw [← baseline, ← promises, ← strength]
     exact next.layout.holds
-  if ordered : (next.layout.proof matches .ordered _) = true then
-    let target := (← checkLink next.layout.installed).forWorld w next.startupDisplay
-    let .isTrue ok := (inferInstance : Decidable
-        (OrderedMachine.compatible (OrderedMachine.active src.linked) (OrderedMachine.active target) = true))
-      | throw "unsupported ordered machine scope"
-    have same := OrderedMachine.beforeDrain (GraphState.applyKeepGoing_orderedLinks log ordered)
-      src.linked target ok n
-    return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
-  else
-    let c ← SuspendExchange.check state.installed next.layout.installed count n
-    let target := c.pair.after.forWorld w next.startupDisplay
-    have same : startup src.linked (n+8) = startup target (n+8) := by
-      rw [OrderedMachine.unique src.linked (c.pair.before.forWorld w next.startupDisplay)]
-      exact c.beforeDrain w next.startupDisplay
-    return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
+  let original ← state.originalLink
+  let saved ← next.layout.link
+  let schedule : CheckedSchedule ps state.installed next.layout.installed :=
+    ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
+  let target := saved.forWorld w next.startupDisplay
+  let some ⟨same⟩ := transferUnits ps src.linked target n (some schedule) (.admitted src.admitted)
+    | throw "unsupported machine schedule"
+  return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
 
 end EsmSplit.Approaches.Operations.MachineStartup
 
