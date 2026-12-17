@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.OpaqueFrame
+public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.Scope
 
 @[expose] public section

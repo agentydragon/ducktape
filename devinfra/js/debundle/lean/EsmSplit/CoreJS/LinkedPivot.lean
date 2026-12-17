@@ -2,10 +2,42 @@ module
 
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Request.EvalFrame
+public import EsmSplit.CoreJS.Schedule
 
 @[expose] public section
 
-namespace CoreJS.LinkedBehavior
+namespace CoreJS
+
+variable {W : World}
+
+/-- Move a local unit across a block with one closed heap envelope. Each crossed
+unit may receive different binding cells, all of which must lie inside the envelope. -/
+theorem runUnits_reachFrame_pivot (n i : Nat) (env : Env) (st : Stmt) (R : Addr → Prop)
+    (A : HeapNode → Prop) (pre crossed suffix : List LinkedUnit) (s s' : State W)
+    (localUnit : Local (i + 1) R (execStmt n env st : M W Flow))
+    (hprefix : ∀ t, runUnits n pre s = .ok () t → Access [] A t)
+    (framed :
+      ∀ u ∈ crossed,
+        i ≠ u.1 ∧ G (u.1 + 1) ∧
+          ∃ cells,
+            (∀ a, some a ∈ cells → A (.cell a)) ∧
+              ReachFrame G (i + 1) R cells A (fun _ => True) (execStmt n u.2.2 u.2.1 : M W Flow)) :
+    runUnits n (pre ++ [(i, st, env)] ++ crossed ++ suffix) s = .ok () s' ↔
+      runUnits n (pre ++ crossed ++ [(i, st, env)] ++ suffix) s = .ok () s' := by
+  apply runUnits_pivot n pre crossed suffix (i, st, env) (Access [] A) s s' hprefix
+  · intro u hu t t' f ht run
+    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
+    have next :=
+      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) (ht.withCells roots) run
+    exact next.withCells (by simp)
+  · intro u hu
+    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
+    obtain ⟨forward, backward⟩ := hf.local_commuteOn hij hg localUnit
+    exact
+      ⟨fun t ht => forward t (ht.withCells roots), fun t ht =>
+        backward t (ht.withCells roots)⟩
+
+namespace LinkedBehavior
 
 /-- Each unit runs in a region `G` admits and frames the pivot's region. -/
 def FramedUnits (w : World) (G : Nat → Prop) (fuel pivotId : Nat) (R : Addr → Prop)
@@ -19,19 +51,12 @@ def FramedUnits (w : World) (G : Nat → Prop) (fuel pivotId : Nat) (R : Addr �
 private theorem Access.afterUnits {w : World} {n i R A units} {s t : State w}
     (frames : FramedUnits w G n i R A units) (ready : Access [] A s)
     (run : runUnits n units s = .ok () t) : Access [] A t := by
-  induction units generalizing s with
-  | nil =>
-    cases run; exact ready
-  | cons u us ih =>
-    obtain ⟨id, st, env⟩ := u
-    obtain ⟨flow, mid, step, tail⟩ := bind_ok run
-    obtain ⟨different, hg, cells, roots, hf⟩ := frames _ List.mem_cons_self
-    have access :=
-      hf.runUnit_access ⟨fun h => different (Nat.succ.inj h), hg⟩ (s := s)
-        (ready.withCells roots) step
-    exact
-      ih (fun x hx => frames x (List.mem_cons_of_mem _ hx)) (access.withCells (by simp))
-        tail
+  refine runUnits_preserve (P := Access [] A) n units ?_ ready run
+  intro u hu s t f hs step
+  obtain ⟨different, hg, cells, roots, hf⟩ := frames u hu
+  have access := hf.runUnit_access ⟨fun h => different (Nat.succ.inj h), hg⟩
+    (s := s) (hs.withCells roots) step
+  exact access.withCells (by simp)
 
 /-- An earlier move preserves successful final states from the given linked state. -/
 theorem runUnits_pivot_normal {W : World} {s : State W} {pre crossed suffix : List LinkedUnit}
@@ -53,6 +78,8 @@ theorem runUnits_pivot_normal {W : World} {s : State W} {pre crossed suffix : Li
   obtain ⟨different, hg, frames⟩ := crossedFrames unit hu
   exact ⟨Ne.symm different, hg, frames⟩
 
-end CoreJS.LinkedBehavior
+end LinkedBehavior
+
+end CoreJS
 
 end

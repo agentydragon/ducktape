@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.StateImage
 
 @[expose] public section
 
@@ -489,11 +490,6 @@ theorem local_initClosures {env : Env} (code : Nat) (cells : List (Option Addr))
 end local_
 
 /-! ## Two units commute -/
-
-/-- `B` can run before `A`: whenever `A` then `B` ends well, `B` then `A` ends well in the same state, each with the
-same value. -/
-def Commute {α β : Type} (A : M W α) (B : M W β) : Prop :=
-  ∀ s u s' a b, A s = .ok a u → B u = .ok b s' → ∃ u', B s = .ok b u' ∧ A u' = .ok a s'
 
 theorem bind_of_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W} {a : α}
     (h : m s = .ok a s') : (m >>= f) s = f a s' := by

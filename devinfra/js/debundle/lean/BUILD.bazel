@@ -958,12 +958,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_state_image",
+    srcs = ["EsmSplit/CoreJS/StateImage.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_schedule",
     srcs = ["EsmSplit/CoreJS/Schedule.lean"],
     module_system = True,
     deps = [
         ":corejs_schedule_laws",
         ":corejs_scope",
+        ":corejs_state_image",
     ],
 )
 
@@ -1542,7 +1550,10 @@ lean_library(
     name = "corejs_region_local",
     srcs = ["EsmSplit/CoreJS/RegionLocal.lean"],
     module_system = True,
-    deps = [":corejs_program_link"],
+    deps = [
+        ":corejs_program_link",
+        ":corejs_state_image",
+    ],
 )
 
 lean_proof_test(
@@ -1581,7 +1592,43 @@ lean_library(
     deps = [
         ":corejs_eval_frame",
         ":corejs_region_local",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_move_local_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_allocating_initializer",
+        "//devinfra/js/debundle/lean:corejs_callee_read_prefix",
+        "//devinfra/js/debundle/lean:corejs_freeze_initializer",
+        "//devinfra/js/debundle/lean:corejs_fresh_enum",
+        "//devinfra/js/debundle/lean:corejs_invocation_frame",
+        "//devinfra/js/debundle/lean:corejs_literal_array",
+        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_opaque_frame",
+        "//devinfra/js/debundle/lean:corejs_request_eval_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_local_exchange_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.MoveLocal",
+        "EsmSplit.CoreJS.Schedule",
+        "EsmSplit.CoreJS.StateImage",
+    ],
+    required_theorems = [
+        "CoreJS.allocOnly_local",
+        "CoreJS.img_comm",
+        "CoreJS.img_comm_on",
+        "CoreJS.local_units_commute",
+        "CoreJS.runUnits_pivot",
+    ],
+    deps = [
+        ":corejs_move_local",
         ":corejs_schedule",
+        ":corejs_state_image",
     ],
 )
 
@@ -1975,7 +2022,6 @@ lean_library(
     deps = [
         ":corejs_opaque_frame",
         ":corejs_request_frame",
-        ":corejs_schedule",
     ],
 )
 
@@ -2559,6 +2605,7 @@ lean_library(
     deps = [
         ":corejs_linked_behavior",
         ":corejs_request_eval_frame",
+        ":corejs_schedule",
     ],
 )
 
@@ -2670,6 +2717,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_scope_kernel",
         ":corejs_stable_intrinsic",
     ],
 )
@@ -2683,6 +2731,7 @@ lean_library(
         ":corejs_eval_fuel",
         ":corejs_fresh_property_write",
         ":corejs_linked_cells",
+        ":corejs_scope_kernel",
     ],
 )
 
@@ -2749,6 +2798,7 @@ lean_library(
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_ready_completion",
+        ":corejs_scope_kernel",
     ],
 )
 
@@ -3061,6 +3111,7 @@ lean_library(
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_opaque_frame",
+        ":corejs_schedule",
         ":corejs_scope",
     ],
 )
@@ -3285,6 +3336,7 @@ lean_library(
     deps = [
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_schedule",
     ],
 )
 

@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Request.Frame
-public import EsmSplit.CoreJS.Schedule
 
 @[expose] public section
 
@@ -33,33 +32,6 @@ theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} 
     FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 } :=
     hf.framesAt _ (hs.withRegion _) hj
   exact ⟨local_frame_units_commuteOn hl frame, frame_local_units_commuteOn hl frame⟩
-
-/-- Move a local unit across a block with one closed heap envelope. Each crossed
-unit may receive different binding cells, all of which must lie inside the envelope. -/
-theorem runUnits_reachFrame_pivot (n i : Nat) (env : Env) (st : Stmt) (R : Addr → Prop)
-    (A : HeapNode → Prop) (pre crossed suffix : List LinkedUnit) (s s' : State W)
-    (localUnit : Local (i + 1) R (execStmt n env st : M W Flow))
-    (hprefix : ∀ t, runUnits n pre s = .ok () t → Access [] A t)
-    (framed :
-      ∀ u ∈ crossed,
-        i ≠ u.1 ∧ G (u.1 + 1) ∧
-          ∃ cells,
-            (∀ a, some a ∈ cells → A (.cell a)) ∧
-              ReachFrame G (i + 1) R cells A (fun _ => True) (execStmt n u.2.2 u.2.1 : M W Flow)) :
-    runUnits n (pre ++ [(i, st, env)] ++ crossed ++ suffix) s = .ok () s' ↔
-      runUnits n (pre ++ crossed ++ [(i, st, env)] ++ suffix) s = .ok () s' := by
-  apply runUnits_pivot n pre crossed suffix (i, st, env) (Access [] A) s s' hprefix
-  · intro u hu t t' f ht run
-    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
-    have next :=
-      hf.runUnit_access ⟨show u.1 + 1 ≠ i + 1 by omega, hg⟩ (s := t) (ht.withCells roots) run
-    exact next.withCells (by simp)
-  · intro u hu
-    obtain ⟨hij, hg, cells, roots, hf⟩ := framed u hu
-    obtain ⟨forward, backward⟩ := hf.local_commuteOn hij hg localUnit
-    exact
-      ⟨fun t ht => forward t (ht.withCells roots), fun t ht =>
-        backward t (ht.withCells roots)⟩
 
 private theorem reachFrame_talk (r R cells A) (told : Told) :
     ReachFrame G r R cells A (fun req => ∃ state, (W.talk told state).1 = req)
