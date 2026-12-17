@@ -2138,8 +2138,14 @@ lean_library(
     deps = [
         ":operations_joint_placement_machine",
         "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
     ],
+)
+
+assert_no_deps(
+    name = "joint_placement_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_joint_placement"],
 )
 
 lean_library(

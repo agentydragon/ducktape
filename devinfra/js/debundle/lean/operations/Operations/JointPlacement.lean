@@ -2,7 +2,7 @@ module
 
 public import Operations.JointPlacementMachine
 public import EsmSplit.CoreJS.CapturedRun
-public import EsmSplit.CoreJS.Schedule
+import EsmSplit.CoreJS.OrderedRows
 
 public section
 
@@ -26,9 +26,10 @@ theorem Saved.extendRuns {worlds : World → Prop} {work : MachineFamily.Prepare
   have ran := eval w hw d n
   rw [work.left_active, work.right_active, work.rows.before.active_eq, work.rows.after.active_eq] at ran
   rw [work.rows.before.active_eq, work.rows.after.active_eq] at tail
+  have append := OrderedRows.append (w := w) (runUnits n) (execStmt n) (fun _ _ => rfl) rfl
   change runUnits n us _ = runUnits n vs _
   rw [← List.take_append_drop work.count us, ← List.take_append_drop work.count vs,
-    runUnits_append, runUnits_append, runUnits_same n tail, M.bind_apply, M.bind_apply, ran]
+    append, append, runUnits_same n tail, M.bind_apply, M.bind_apply, ran]
 
 end EsmSplit.Approaches.Operations.JointPlacement
 
