@@ -156,7 +156,7 @@ private def pair? (ps : List HostPromise) (s : State World.probe) (a b : LinkedU
 
 /-- Keep the locality and region bounds of the projected independence
 rule. The machine additionally checks each allocation and live write. -/
-private def owned (s : State World.probe) : LinkedUnit → Bool
+def owned (s : State World.probe) : LinkedUnit → Bool
   | (id, .decl .var x _, env) =>
     id+1 < s.heap.size && id+1 < s.cells.size &&
       (env.vars.lookup x).any (fun dest => dest.region == id+1)
