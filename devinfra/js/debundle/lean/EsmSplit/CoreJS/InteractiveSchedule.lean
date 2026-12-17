@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.InteractivePath
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.OrderedRows
 
 @[expose] public section
 
@@ -140,7 +140,9 @@ theorem build_runs {n plan us} {s : State W} {result}
         simp only [selected] at h
         have pieces : us = us.take skip ++ u :: tail := by
           conv => lhs; rw [← List.take_append_drop skip us, shape]
-        conv => lhs; rw [pieces, runUnits_append]
+        have prefix := OrderedRows.append (runUnits (W := W) (n + 3)) (execStmt (n + 3))
+          (fun _ _ => rfl) rfl (us.take skip) (u :: tail)
+        conv => lhs; rw [pieces, prefix]
         have splitUnit : runUnits (W := W) (n + 3) (u :: tail) =
             (runUnit (n + 3) u.env u.id u.stmt >>= fun _ => runUnits (n + 3) tail) := by
           obtain ⟨_, _, _⟩ := u; rfl
