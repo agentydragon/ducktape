@@ -184,6 +184,32 @@ private def unchanged : IO Unit := do
     unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
       throw (IO.userError "wrong export check for an unchanged layout")
 
+-- The reader closes over a cell, even when the store has not run yet.
+private def closure : IO Unit := do
+  let read := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "value")])
+  let p := Program.single [.decl .var "value" .null, .decl .var "reader" read]
+  let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }
+  for (source, candidate) in [(p, q), (q, p)] do
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+      | throw (IO.userError "missing unconditional closure exchange")
+    let layout : CheckedSchedule [] source candidate := ⟨pair, checked.proof⟩
+    unless layout.checkedFor?.isSome do throw (IO.userError "missing closure family")
+  let link ← IO.ofExcept (checkLink p)
+  let [store, reader] := unitsOf link.linked | throw (IO.userError "unexpected closure rows")
+  let some dest := reader.env.vars.lookup "reader" | throw (IO.userError "missing reader cell")
+  let wrong : LinkedUnit :=
+    (reader.id, reader.stmt, { reader.env with vars := ("value", dest) :: reader.env.vars })
+  if (MachinePrefix.compare? link.ready [store, reader] [wrong, store]).isSome then
+    throw (IO.userError "accepted closure capturing the wrong live cell")
+
+  let uninitialized := Program.single [.decl .let_ "reader" .undef]
+  let tdz ← IO.ofExcept (checkLink uninitialized)
+  let [row] := unitsOf tdz.linked | throw (IO.userError "unexpected lexical declaration")
+  if (MachineDeclaration.varFunction? tdz.ready (row.id, reader.stmt, row.env)).isSome then
+    throw (IO.userError "wrote a closure into an uninitialized cell")
+
 private def ordered : IO Unit := do
   let p := Program.single [.decl .const "x" (.num 1)]
   let pair ← IO.ofExcept (checkProbePair p p)
@@ -195,6 +221,7 @@ private def ordered : IO Unit := do
   if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
 
 public def main : IO Unit := do
+  closure
   ordered
   unchanged
   promised

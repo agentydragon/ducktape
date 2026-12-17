@@ -127,6 +127,14 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
     · exact wi_pure _ _
   exact init.bind fun _ => wi_pure _ _
 
+/-- Creating a function in an initializer captures the same cells and
+allocates the same self binding and prototype in every initial world. -/
+theorem makeFunc_from_probe {s t : State World.probe} {env : Env} {f : Func} {v : Val}
+    (made : makeFunc env f s = .ok v t) (w : World) (d : Display) :
+    makeFunc env f (linkState w d s) = .ok v (linkState w d t) := by
+  rw [wi_makeFunc (display := d) w env f s, made]
+  rfl
+
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
     (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
     WorldIndependent w display (makeOpaque code part cells name length constructor proto)

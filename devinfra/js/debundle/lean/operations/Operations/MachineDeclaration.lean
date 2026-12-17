@@ -49,6 +49,43 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
       | 0 | 1 | 2 | 3 | _ + 4 => rfl⟩
   | _ => none
 
+open CoreJS.Machine
+
+/-- Function creation produces its value in the expression tick. Keep
+the full allocated state for the subsequent write to the live binding. -/
+private theorem functionTwo {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
+    (made : makeFunc env f s = .ok v t) (x : Name) (n : Nat) :
+    Machine.execStmt (n+2) env (.decl .var x (.func f)) s =
+      (Machine.run n (.ret (.val v), [.declStmt env .var x]) >>= Ret.flow?) t := by
+  change ((Next.over [.declStmt env .var x] <$> guarded (do
+    give (.val (← makeFunc env f)))) >>= Machine.run n >>= Ret.flow?) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
+  rfl
+
+/-- Capture the environment without reading the values of the free
+variables. Check the actual destination after creating the function. -/
+def varFunction? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
+  | (id, .decl .var x (.func f), env) => do
+    let some dest := (env.vars.lookup x).attach | none
+    match made : makeFunc env f {s with region := id+1} with
+    | .ok v t =>
+      match cell : t.cellAt dest.val with
+      | some ⟨some old, true⟩ =>
+        return ⟨4, {t.assign dest.val v with region := 0}, by
+          intro fuel w _ d
+          match fuel with
+          | 0 | 1 => rfl
+          | n + 2 =>
+            have live : (linkState w d t).cellAt dest.val = some ⟨some old, true⟩ := by
+              simpa [linkState, State.cellAt] using cell
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+              show n + 2 < 4 ↔ n < 2 by omega]
+            exact SharedPrefix.varWrite (s := linkState w d s) (id := id)
+              dest.property live n (functionTwo (makeFunc_from_probe made w d) x n)⟩
+      | _ => none
+    | _ => none
+  | _ => none
+
 /-- A literal `var` initializer updates its existing mutable binding. Unlike
 the exchange rule, this budget is for every fuel bound so it can compose with
 the ordinary paired schedule checker. -/
@@ -75,8 +112,6 @@ def varLiteral? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s 
           exact SharedPrefix.varLiteral dest.property live value.property n⟩
     | _ => none
   | _ => none
-
-open CoreJS.Machine
 
 /-- ObjectLiteral Evaluation allocates before evaluating the properties.
 Even an empty list returns through objectDone before the binding frame. -/
