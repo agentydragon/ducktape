@@ -48,14 +48,17 @@ private def check (source : String) (expected : Bool) (inspectArrays := false) :
           single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
         throw (IO.userError "new Array('2') must store one string")
 
-private def checkPlacement : IO Unit := do
-  let parsed ← IO.ofExcept (NativeJs.resolveSource
-    "var aux = new RegExp('x'); var item = /tag/; export {aux, item};")
+private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
   let request : MoveOperation :=
-    { source := entry.name, target := "item.mjs", units := [1], importOrder := .exact [] }
+    { source := entry.name, target := "item.mjs", units := [index], importOrder := .exact [] }
+  let some threshold := cost | do
+    if (graph.apply (.move request) []).isOk then
+      throw (IO.userError s!"accepted an observable early write: {source}")
+    return
   let moved ← IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
   let original ← IO.ofExcept moved.originalLink
   let saved ← IO.ofExcept moved.layout.link
@@ -65,18 +68,17 @@ private def checkPlacement : IO Unit := do
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
     (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) moved.promises)
-  for fuel in [:15] do
+  for fuel in [:threshold+1] do
     have _same := proof.before world admitted [] fuel
     match beforeJobs world [] fuel moved.layout.installed with
-    | .fuel => unless fuel < 14 do throw (IO.userError "RegExp exhausted at threshold")
-    | .ok () _ => unless fuel == 14 do throw (IO.userError "RegExp completed early")
+    | .fuel => unless fuel < threshold do throw (IO.userError "RegExp exhausted at threshold")
+    | .ok () _ => unless fuel == threshold do throw (IO.userError "RegExp completed early")
     | _ => throw (IO.userError "unexpected RegExp outcome")
   let us := unitsOf original.link.linked
   if (MachineRegExp.compare? [] original.link.ready us us.reverse).isSome then
     throw (IO.userError "accepted a global constructor without a host promise")
 
 public def main : IO Unit := do
-  checkPlacement
   let reader := "var box = {read: () => item}; "
   let factory := "function build(s) { return new RegExp(s); } "
   let direct := "var aux = new RegExp('x'); "
@@ -85,6 +87,13 @@ public def main : IO Unit := do
   let holes := "var aux = new Array(2); "
   let single := "var item = new Array('2'); export {aux, item};"
   let regexp := "var item = new RegExp('tag'); export {aux, item};"
+  checkPlacement "var aux = new RegExp('x'); var item = /tag/; export {aux, item};" 1 (some 14)
+  checkPlacement (reader ++ direct ++ marker) 2 (some 14)
+  checkPlacement (factory ++ reader ++ "var aux = build(box.read()); " ++ marker) 3 none
+  checkPlacement ("function build(s) { box.seen = box.read(); return new RegExp(s); } " ++
+    reader ++ invoke ++ marker) 3 none
+  checkPlacement (factory ++ reader ++ "build = () => box.read(); " ++ invoke ++ marker) 4 none
+  checkPlacement ("function RegExp() { throw box; } " ++ factory ++ reader ++ invoke ++ marker) 4 none
   check (holes ++ single) true (inspectArrays := true)
   check (holes ++ regexp) true
   check (direct ++ single) true
@@ -96,7 +105,9 @@ public def main : IO Unit := do
   check (direct ++ regexp) true
   check (reader ++ direct ++ marker) true
   for value in ["/tag/", "7", "{tag: 1}"] do
-    check (factory ++ reader ++ invoke ++ "var item = " ++ value ++ "; export {box, aux, item};") true
+    let source := factory ++ reader ++ invoke ++ "var item = " ++ value ++ "; export {box, aux, item};"
+    check source true
+    checkPlacement source 3 (some 27)
   check (reader ++ "var aux = new RegExp(box.read()); " ++ marker) false
   check (factory ++ reader ++ "build = () => box.read(); " ++ invoke ++ marker) false
   check ("function RegExp() { throw box; } " ++ factory ++ reader ++ invoke ++ marker) false

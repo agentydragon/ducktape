@@ -136,6 +136,53 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
   | _ => rfl
 
 
+/-- Entering the initializer, resolving the callee, evaluating its argument
+and dispatching the call take ten ticks. -/
+private theorem dispatchFactory {s : State w} {a : Addr} {env : Env} {f : Name}
+    (live : readVar env f s = .ok (.obj a) s) (x : Name) (n : Nat) :
+    Machine.execStmt (n+10) env (.decl .var x (.call (.var f) [.str text])) s =
+      ((Next.over [.declStmt env .var x] <$> guarded (do
+        give (.val (← Machine.call n (.obj a) .undef [.str text])))) >>=
+        Machine.run n >>= Ret.flow?) s := by
+  let k := [Frame.declStmt env .var x]
+  change (Machine.run (n+9) (.expr env (.call (.var f) [.str text]), k) >>= Ret.flow?) s = _
+  rw [M.bind_apply, ((Reads.named live).beforeArguments [.str text] k (n+6)).1]
+  rfl
+
+/-- With one tick missing, construction still allocates, but the nested
+return cannot leave the body. Check both allocations before claiming fuel. -/
+theorem callDeclFuel {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
+    {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}
+    (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
+    (noArgs : "arguments" ∉ freeStmts [.ret (RegExpFactory.body p)])
+    (noTarget : newTargetName ∉ freeStmts [.ret (RegExpFactory.body p)])
+    (obj : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed []))
+    {env : Env} {f : Name} (live : readVar env f s = .ok (.obj a) s) (x : Name)
+    {cell addr : Addr} {t u : State w}
+    (made : newCell ⟨some (.str text), true⟩ s = .ok cell t)
+    (allocated : alloc (regexpObject data) t = .ok addr u) :
+    Machine.execStmt 26 env (.decl .var x (.call (.var f) [.str text])) s = .fuel := by
+  let inner := { closed with this := Val.undef, vars := (p, cell) :: closed.vars }
+  have arg : readVar inner p t = .ok (.str text) t := by
+    simp [inner, readVar, getState, M.bind_apply, newCell_value made]
+    rfl
+  have short : Machine.call 16 (.obj a) .undef [.str text] s = .fuel := by
+    rw [Machine.call_local obj plain code rfl rfl 15 .undef [.str text]]
+    change (enterFunction (RegExpFactory.factory label self p site) closed .undef [.str text] >>= fun env =>
+      Machine.run 15 (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
+        Flow.functionResult) s = _
+    rw [RegExpFactory.enter _ _ _ _ _ _ noArgs noTarget, M.bind_apply, made]
+    let k := [Frame.retStmt, Frame.stmtsRest inner []]
+    change (Machine.run 13 (.expr inner (RegExpFactory.body p), k) >>= Ret.flow? >>=
+      Flow.functionResult) t = _
+    simp only [RegExpFactory.body, M.bind_apply, evaluateNew read (by decide) (parameter arg 2)
+      (regexpConstruct valid 1) k, map_eq_pure_bind, guarded, attempt, allocated]
+    rfl
+  rw [dispatchFactory live x 16]
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, short]
+  rfl
+
 theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}
     (read : Native w) (valid : regexpConstructorData [.str text] = .ok data)
@@ -146,14 +193,7 @@ theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     {env : Env} {f : Name} (live : readVar env f s = .ok (.obj a) s) (x : Name) (n : Nat) :
     Machine.execStmt (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
       store env x (allocate text data) s := by
-  let k := [Frame.declStmt env .var x]
-  change (Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) >>= Ret.flow?) s = _
-  have start : Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) s =
-      Machine.run (n+23) (.args env [.str text], .callArgs (.obj a) .undef :: k) s :=
-    ((Reads.named live).beforeArguments [.str text] k (n+23)).1
-  rw [M.bind_apply, start, ← M.bind_apply]
-  change ((Next.over k <$> guarded (do give (.val (← Machine.call (n+17) (.obj a) .undef [.str text])))) >>=
-    Machine.run (n+17) >>= Ret.flow?) s = _
+  rw [dispatchFactory live x (n+17)]
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
     invoke read valid noArgs noTarget obj plain code, store, allocate]
   cases newCell ⟨some (.str text), true⟩ s with

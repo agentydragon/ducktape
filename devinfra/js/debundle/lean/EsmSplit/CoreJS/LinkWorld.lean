@@ -62,7 +62,7 @@ private theorem wi_region {w : World} {α : Type} {m : M World.probe α} {n : M 
   intro a
   exact WorldIndependent.bind (fun _ => rfl) fun _ => wi_pure _ a
 
-private theorem wi_newCell (w : World) (b : Binding) :
+theorem wi_newCell (w : World) (b : Binding) :
     WorldIndependent w display (newCell b) (newCell b) := by
   intro s
   simp only [newCell, linkState]
