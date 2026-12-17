@@ -4301,6 +4301,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/InteractiveSchedule.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_interactive_path",
         ":corejs_link_world",
         ":corejs_ordered_rows",
