@@ -2016,7 +2016,7 @@ The cost of a step varies and fuel is local to each unit and activation,
 so the run also has a wall-clock budget,
 `--reference-budget-ms N` (0 to 4294967295 inclusive, default 20000).
 A run that exceeds it reports
-`end: budget`, and every move's coverage is `unknown`. Near the budget the
+`end: budget`, and coverage for any moved units is `unknown`. Near the budget the
 verdict depends on timing; below it, it does not.
 
 The reference world ([`Reference.lean`](Operations/Reference.lean))
@@ -2040,10 +2040,20 @@ faithful world's first stop. The reported prefix is therefore a lower bound on
 the prefix covered by worlds that agree with the reference execution through
 that stop. An `after-stop` unit may be covered in a world that runs further.
 
-Each `guarantees` entry gets a `coverage`: `covered` when the run returns normally,
-`before-stop` when every moved unit completes before it, `after-stop` when none
-does, `unknown` when the run exceeded its budget, else `straddles-stop`. A move `after-stop` has no modeled behavior in this
-world after the stop, whatever its level. A completed run supplies the stock startup witness only when its world also establishes the selected premises. The [reference stop test](reference_stop_test.mjs) shows each cause.
+Each `guarantees` entry reports `coverage` for the selected units.
+An empty selection gets `not-applicable`. A missing unit or an expired
+wall-clock budget gives `unknown` for a nonempty selection.
+
+With all selected units located, `covered` means that every module unit
+completed. A later job can still stop the run. For example, the
+[reference stop test](reference_stop_test.mjs) reaches an unanswered
+lookup in a promise reaction and reports `covered` while refusing
+publication. A startup witness requires a normal drain and an admitted world.
+
+If module evaluation stops, the entry reports `before-stop` when every
+selected unit completed, `after-stop` when none did, and `straddles-stop`
+otherwise. A move marked `after-stop` has no modeled behavior in this
+world after the stop, whatever its level.
 
 ### Fresh global properties in the reference run
 
