@@ -349,38 +349,33 @@ func (s *Reader) LoadContext(id string) ([]content.ContentID, error) {
 // caller supplies boundaryCount so the recursive read can stop without walking
 // the immutable prefix. An empty boundary and zero count load the full context.
 func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]content.ContentID, error) {
-	if boundary == "" && boundaryCount != 0 {
-		return nil, errors.New("empty provider context boundary has a count")
+	if boundaryCount < 0 || (boundary == "") != (boundaryCount == 0) || (id == "" && boundary != "") {
+		return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
 	}
 	if id == "" {
-		if boundary != "" {
-			return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
-		}
 		return nil, nil
-	}
-	if boundary != "" && boundaryCount <= 0 {
-		return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
 	}
 	if s.timing != nil {
 		defer accumulateDuration(&s.timing.ContextRefs, time.Now())
 	}
 	rows, err := s.tx.QueryContext(s.ctx, `WITH RECURSIVE prefix AS (
-	    SELECT c.id,c.api,c.parent_id,c.content_id,c.item_count,COALESCE(p.item_count,0) AS parent_count
-		FROM sampler_context c LEFT JOIN sampler_context p ON p.id=c.parent_id AND p.api=c.api WHERE c.id=$1
-	    UNION ALL
-		SELECT c.id,c.api,c.parent_id,c.content_id,c.item_count,COALESCE(parent.item_count,0)
+		SELECT id,api,parent_id,content_id,item_count FROM sampler_context WHERE id=$1
+		UNION ALL
+		SELECT c.id,c.api,c.parent_id,c.content_id,c.item_count
 		FROM sampler_context c JOIN prefix p ON c.id=p.parent_id AND c.item_count=p.item_count-1 AND c.api=p.api
-		LEFT JOIN sampler_context parent ON parent.id=c.parent_id AND parent.api=c.api
 		WHERE p.id<>$2 AND p.item_count>$3
-	) SELECT id,api,COALESCE(parent_id,''),content_id,item_count,parent_count FROM prefix ORDER BY item_count`, id, boundary, boundaryCount)
+	) SELECT id,api,COALESCE(parent_id,''),content_id,item_count,
+		CASE WHEN id=$2 THEN COALESCE((
+			SELECT parent.item_count FROM sampler_context parent
+			WHERE parent.id=prefix.parent_id AND parent.api=prefix.api
+		),0) ELSE 0 END
+	FROM prefix ORDER BY item_count`, id, boundary, boundaryCount)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var ids []content.ContentID
 	previous := ""
-	seenBoundary := boundary == ""
-	last := ""
 	for rows.Next() {
 		var key string
 		var item contextItem
@@ -391,13 +386,11 @@ func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]con
 		if contextItemID(item) != key {
 			return nil, fmt.Errorf("invalid provider context %s", key)
 		}
-		if boundary != "" && !seenBoundary {
+		if boundary != "" && previous == "" {
 			if key != boundary || count != boundaryCount || count != parentCount+1 || (item.Parent != "" && parentCount == 0) {
 				return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
 			}
-			seenBoundary = true
 			previous = key
-			last = key
 			continue
 		}
 		expectedCount := boundaryCount + len(ids) + 1
@@ -405,17 +398,13 @@ func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]con
 			return nil, fmt.Errorf("invalid provider context %s", key)
 		}
 		previous = key
-		last = key
 		ids = append(ids, item.Content)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if last != id {
+	if previous != id {
 		return nil, fmt.Errorf("missing provider context %s", id)
-	}
-	if !seenBoundary {
-		return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
 	}
 	return ids, nil
 }
