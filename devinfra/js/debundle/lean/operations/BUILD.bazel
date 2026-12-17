@@ -6525,6 +6525,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.InteractiveCall.Two.Certificate.equivalent",
         "EsmSplit.Approaches.Operations.InteractiveCall.Two.Certificate.installed",
+        "EsmSplit.Approaches.Operations.InteractiveCall.Two.Certificate.realize",
     ],
     deps = [":operations_interactive_pair"],
 )
