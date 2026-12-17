@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package agentplane.environments.provisioning.v1;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/provisioning/v1;provisioningpb";
+
+// Read-only comparison during extraction of the first (Kubernetes) backend.
+// The authenticated service determines scope. No stream grants authority to
+// mutate infrastructure, bind an incarnation, or act on behalf of a workload.
+service ProvisioningService {
+  rpc WatchInventory(WatchInventoryRequest) returns (stream WatchInventoryResponse);
+}
+
+message WatchInventoryRequest {}
+
+// Each snapshot consists of zero or more items followed by one complete marker.
+// Replace the prior view only at that marker. A reconnect starts a fresh snapshot;
+// discard any partial one. Changes can coalesce. Absence never orders teardown.
+message WatchInventoryResponse {
+  oneof frame {
+    InventoryItem item = 1;
+    SnapshotComplete complete = 2;
+  }
+}
+
+message SnapshotComplete {}
+
+message InventoryItem {
+  string environment_uid = 1;
+  string name = 2;
+  // Opaque row version for comparison, including status-only updates.
+  string resource_version = 3;
+  // Empty for a legacy unresolved template. Never resolve it by name.
+  string template_uid = 4;
+  string harness_store_uid = 5;
+  string workspace_volume_uid = 6;
+  // Requested state only. Idle policy can suspend a requested-running host.
+  bool running_requested = 7;
+  int64 wake_generation = 8;
+  bool deletion_requested = 9;
+}
