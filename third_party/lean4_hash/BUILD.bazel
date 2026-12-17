@@ -1,1 +1,4 @@
-exports_files(["upstream.BUILD.bazel"])
+exports_files([
+    "lean_436.patch",
+    "upstream.BUILD.bazel",
+])

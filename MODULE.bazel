@@ -26,6 +26,9 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 http_archive(
     name = "lean4_hash",
     build_file = "//third_party/lean4_hash:upstream.BUILD.bazel",
+    # Drop when lean4-hash uses the Lean 4.36 conditional lemma names.
+    patch_args = ["-p1"],
+    patches = ["//third_party/lean4_hash:lean_436.patch"],
     sha256 = "081748c219b2915029ecc41e7f695597a9f0da396343a3edb4857cf54f1a0eb6",
     strip_prefix = "lean4-hash-ab7eda433f0390fde7aa240189761540c9744c79",
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],

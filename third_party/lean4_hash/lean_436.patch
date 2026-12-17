@@ -1,0 +1,54 @@
+diff --git a/Hash/Sha256/Spec.lean b/Hash/Sha256/Spec.lean
+--- a/Hash/Sha256/Spec.lean
++++ b/Hash/Sha256/Spec.lean
+@@ -155,3 +155,3 @@
+         refine bitsOfNat_congr _ fun j hj => ?_
+-        rw [Nat.testBit_two_pow_mul_add _ hlt, if_pos hj]
++        rw [Nat.testBit_two_pow_mul_add _ hlt, ite_eq_left hj]
+       simp only [List.length_cons, bitsOfNat, hval, h1, h2, ih]
+@@ -263,3 +263,3 @@
+     simp only [List.length_append, h]; omega
+-  rw [bytesOfBits, dif_neg hnot, List.take_left' h, List.drop_left' h]
++  rw [bytesOfBits, dite_eq_right hnot, List.take_left' h, List.drop_left' h]
+
+@@ -339,3 +339,3 @@
+ theorem parse_nil_of_lt (P : List Bool) (h : P.length < 512) : parse P = [] := by
+-  rw [parse, dif_pos h]
++  rw [parse, dite_eq_left h]
+
+@@ -343,3 +343,3 @@
+     parse P = blockOfBits (P.take 512) :: parse (P.drop 512) := by
+-  rw [parse, dif_neg h]
++  rw [parse, dite_eq_right h]
+
+diff --git a/Hash/Sha256/Impl.lean b/Hash/Sha256/Impl.lean
+--- a/Hash/Sha256/Impl.lean
++++ b/Hash/Sha256/Impl.lean
+@@ -84,3 +84,3 @@
+ theorem blocks_nil_of_lt (P : List UInt8) (h : P.length < 64) : blocks P = [] := by
+-  rw [blocks, dif_pos h]
++  rw [blocks, dite_eq_left h]
+
+@@ -88,3 +88,3 @@
+     blocks P = P.take 64 :: blocks (P.drop 64) := by
+-  rw [blocks, dif_neg h]
++  rw [blocks, dite_eq_right h]
+
+diff --git a/Hash/Sha256/Fast.lean b/Hash/Sha256/Fast.lean
+--- a/Hash/Sha256/Fast.lean
++++ b/Hash/Sha256/Fast.lean
+@@ -172,4 +172,4 @@
+   by_cases h16 : i < 16
+-  · rw [dif_pos h16, dif_pos h16, Vector.getElem_map]
+-  · rw [dif_neg h16, dif_neg h16]
++  · rw [dite_eq_left h16, dite_eq_left h16, Vector.getElem_map]
++  · rw [dite_eq_right h16, dite_eq_right h16]
+     rfl
+@@ -262,5 +262,5 @@
+   by_cases h : i < bs.size
+-  · rw [dif_pos h, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
++  · rw [dite_eq_left h, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
+     rfl
+-  · rw [dif_neg h, List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
++  · rw [dite_eq_right h, List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]
+     rfl
