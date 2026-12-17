@@ -18,6 +18,27 @@ def runJobPrefix (fuel : Nat) : List Job → M W Unit
   | job :: rest => fun before =>
     (stepExpectedJob fuel job before).bindM fun _ => runJobPrefix fuel rest
 
+/-- A throw escapes before the head and FIFO checks. The expected job
+need not be the one that actually ran. -/
+theorem stepExpectedJob_throw_iff {job : Job} {v : Val} :
+    stepExpectedJob fuel job s = .throw v t ↔ stepJob fuel s = .throw v t := by
+  constructor
+  · intro checked
+    simp only [stepExpectedJob] at checked
+    cases step : stepJob fuel s <;> rw [step] at checked
+    case ok result state =>
+      cases result with
+      | none => cases checked
+      | some pair =>
+        obtain ⟨actual, r⟩ := pair
+        simp only [Res.bindM] at checked
+        split at checked <;> cases checked
+    all_goals cases checked
+    rfl
+  · intro failed
+    rw [stepExpectedJob, failed]
+    rfl
+
 variable {jobs : List Job}
 
 /-- Concatenating the two suffixes at each step accounts for every consumed
@@ -66,18 +87,7 @@ theorem runJobPrefix_throw_iff {v : Val} :
         exact ran
       case throw err after =>
         cases threw
-        refine ⟨[], head, tail, s, rfl, rfl, ?_⟩
-        simp only [stepExpectedJob] at checked
-        cases step : stepJob fuel s <;> rw [step] at checked
-        case ok result state =>
-          cases result with
-          | none => cases checked
-          | some pair =>
-            obtain ⟨actual, r⟩ := pair
-            simp only [Res.bindM] at checked
-            split at checked <;> cases checked
-        all_goals cases checked
-        rfl
+        exact ⟨[], head, tail, s, rfl, rfl, stepExpectedJob_throw_iff.mp checked⟩
       all_goals cases threw
   · rintro ⟨pre, expected, rest, mid, rfl, ran, failed⟩
     induction pre generalizing s with

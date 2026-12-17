@@ -96,7 +96,20 @@ def main : IO Unit := do
   match ran : runJobPrefix 256 [second, head, wrong] queued with
   | .throw (.num 11) failed =>
     have matched := (JobSimulation.matches_throw_iff [waiting, .obj derived] ran).mpr rfl
-    have _drains := JobSimulation.transfer_throw matched ran
+    match prefixRun : runJobPrefix 256 [second] queued with
+    | .ok () atThrow =>
+      unless atThrow.jobs == #[throwing] && throwing != head do
+        throw (IO.userError "expected the substituted reject function at the second dispatch")
+      match dispatch : stepJob 256 atThrow with
+      | .throw (.num 11) stopped =>
+        have _atSecond : drainJobs 256 2 queued = .throw (.num 11) stopped := by
+          obtain ⟨_, _, _, _, _, _, _, _, _, _, drains⟩ := JobSimulation.transfer_throw_at
+            (pre := [second]) (job := head) (rest := [wrong]) matched prefixRun dispatch
+          exact (drains 0).1
+        unless stopped.jobs == failed.jobs do
+          throw (IO.userError "unused expectations changed the residual queue")
+      | _ => throw (IO.userError "the actual second job did not throw")
+    | _ => throw (IO.userError "the first reaction did not settle")
     let .obj settled := waiting | throw (IO.userError "expected the waiting promise")
     let [.reaction .fulfill (some a) none (.num 5), .reaction .fulfill (some b) none (.num 5)] :=
         failed.jobs.toList | throw (IO.userError "lost the handler or resolver enqueue")
