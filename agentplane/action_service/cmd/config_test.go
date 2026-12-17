@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -72,6 +73,24 @@ func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	}
 	if profile, found := c.actionGroups.Profile("broker"); !found || profile.ID != "broker" {
 		t.Fatalf("profile = %+v, found = %v", profile, found)
+	}
+}
+
+func TestExecutionProfileModeReadsEitherForm(t *testing.T) {
+	const settings = requiredFile + `execution_profiles:
+  test-string: {mode: caller_identity, description: Use caller authority.}
+  test-enum: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use service authority.}
+`
+	c, err := loadTestConfig(t, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]executionprofile.Mode{
+		"test-string": executionprofile.CallerIdentity, "test-enum": executionprofile.ActionService,
+	} {
+		if profile, _ := c.actionGroups.Profile(id); profile.Mode != want {
+			t.Errorf("profile %s mode = %q, want %q", id, profile.Mode, want)
+		}
 	}
 }
 

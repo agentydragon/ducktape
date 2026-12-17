@@ -6,6 +6,7 @@ edition = "2023";
 // Not agentplane.action_service: the API (api/contracts/action_service.proto) holds that package and shares message names.
 package agentplane.action_service.config;
 
+import "agentplane/action_service/api/contracts/action_service.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
@@ -438,15 +439,18 @@ message ToolAnnotations {
 
 // A service-configured authority context that Agents may select on profile-aware Actions.
 message ExecutionProfile {
-  string mode = 1 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string = {
-      in: [
-        "caller_identity",
-        "action_service"
-      ]
-    }
-  ];
+  option (buf.validate.message).oneof = {
+    fields: ["mode", "execution_mode"]
+    required: true
+  };
+
+  // Deprecated: use execution_mode. CLEANUP(added 2026-12-17): once producers write execution_mode, reserve this field.
+  string mode = 1 [(buf.validate.field).string = {
+    in: [
+      "caller_identity",
+      "action_service"
+    ]
+  }];
   string description = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string = {
@@ -454,6 +458,11 @@ message ExecutionProfile {
       max_len: 2000
     }
   ];
+  // Named apart from mode, which keeps the string form until producers move.
+  agentplane.action_service.ExecutionProfileMode execution_mode = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
 }
 
 // An MCP server an operator can link an account to. URL rules live in the service's Go validation.
