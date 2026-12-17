@@ -447,6 +447,15 @@ lean_proof_test(
     deps = [":operations_machine_registration_readback"],
 )
 
+assert_no_deps(
+    name = "machine_registration_readback_no_legacy_test",
+    forbidden = ["//devinfra/js/debundle/lean/operations:operations_legacy_holds$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_registration_readback_axioms_test",
+        "//devinfra/js/debundle/lean/operations:operations_machine_registration_readback",
+    ],
+)
+
 lean_library(
     name = "operations_registration_readback",
     testonly = True,
