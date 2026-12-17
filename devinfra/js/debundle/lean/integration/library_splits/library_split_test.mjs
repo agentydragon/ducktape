@@ -110,6 +110,24 @@ function validateTimes(api) {
   };
 }
 
+function validateObjectUnknownKeys(api) {
+  const schema = api.z.object({ name: api.z.string() });
+  const input = { name: "Ada", extra: true };
+  const strict = schema.strict().safeParse(input);
+  assert.equal(strict.success, false);
+  return {
+    stripped: schema.parse(input),
+    strict: {
+      success: strict.success,
+      issues: strict.error.issues.map(({ code, path: issuePath, keys }) => ({
+        code,
+        path: [...issuePath],
+        keys: [...keys],
+      })),
+    },
+  };
+}
+
 const input = path.resolve(process.argv[2]);
 const library = path.basename(input, ".min.mjs");
 const spec = path.join(import.meta.dirname, library);
@@ -229,6 +247,16 @@ if (library === "zod") {
     [["name"], ["occurredAt"], ["startedAt"]]
   );
   assert.deepEqual(structuredClone(validateTimes(graph.api)), validation);
+
+  const objectUnknownKeys = structuredClone(validateObjectUnknownKeys(original.api));
+  assert.deepEqual(objectUnknownKeys, {
+    stripped: { name: "Ada" },
+    strict: {
+      success: false,
+      issues: [{ code: "unrecognized_keys", path: [], keys: ["extra"] }],
+    },
+  });
+  assert.deepEqual(structuredClone(validateObjectUnknownKeys(graph.api)), objectUnknownKeys);
 }
 // Also exercise ordinary Node ESM, separately from the isolated host promises.
 assert.deepEqual(await smoke(library, entry), baseline);
