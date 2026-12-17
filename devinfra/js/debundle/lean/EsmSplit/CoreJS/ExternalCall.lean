@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
 
@@ -66,24 +66,23 @@ theorem dispatch (route : eligible s name this args) (call : Call w)
     beq_eq_false_iff_ne.mpr own, Bool.false_eq_true, ↓reduceIte, collection, M.bind_apply, getState,
     generator, answers]
 
-/-- Hand off the receiver before the arguments: repeated objects must
-reuse the handle allocated on their first appearance. -/
-theorem eval (route : eligible s name this args) (n : Nat) :
-    callFn (n + 1) (.host name) this args s =
+/-- The suspending machine spends one tick before entering the conversation.
+No assumption about the world's reply or the remaining fuel is required. -/
+theorem machine (route : eligible s name this args) (n : Nat) :
+    Machine.call (n + 1) (.host name) this args s =
     (do let receiver ← toW this
         let inputs ← args.mapM toW
-        converse n hostCode [] (.host name receiver inputs false)) s := by
+        Machine.converse n hostCode [] (.host name receiver inputs false)) s := by
   obtain ⟨set, get, reflected, one, read, define⟩ := ordinary_of_eligible route
-  simp [callFn]
-  apply dispatch route (callFn n) (converse n)
+  simp [Machine.call]
+  apply dispatch route (Machine.call n) (Machine.converse n)
   rfl
 
-theorem eval_object {a : Addr} (route : eligible s name .undef [.obj a]) (n : Nat) :
-    callFn (n + 1) (.host name) .undef [.obj a] s =
-      (toW (.obj a) >>= fun arg => converse n hostCode [] (.host name (.prim .undef) [arg] false)) s := by
-  rw [eval route]
-  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+theorem machine_num {x : Float} (route : eligible s name .undef [.num x]) (n : Nat) :
+    Machine.call (n + 1) (.host name) .undef [.num x] s =
+      Machine.converse n hostCode [] (.host name (.prim .undef) [.prim (.num x)] false) s := by
+  rw [machine route]
+  rfl
 
 theorem worldArgs_object (name : String) (a : Addr) : worldArgs name .undef [.obj a] = none := by
   unfold worldArgs
@@ -92,5 +91,14 @@ theorem worldArgs_object (name : String) (a : Addr) : worldArgs name .undef [.ob
   | some method => cases method <;> rfl
 
 end CoreJS.ExternalCall
+
+namespace CoreJS.HoistedFunctionLink
+
+/-- A direct call with one object argument reaches the host conversation
+after ruling out the intrinsic handlers. -/
+def hostFallback {w : World} (s : State w) (name : String) (a : Addr) : Bool :=
+  ExternalCall.eligible s name .undef [.obj a]
+
+end CoreJS.HoistedFunctionLink
 
 end

@@ -1,6 +1,7 @@
 module
 
-import EsmSplit.CoreJS.MachineExternalCall
+import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.ExternalCall
 
 public section
 

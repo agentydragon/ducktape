@@ -1,18 +1,39 @@
 module
 
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ExternalCall
 public import EsmSplit.CoreJS.OpenCall
 
 @[expose] public section
 
+namespace CoreJS.ExternalCall
+
+variable {w : World} {s : State w} {name : String} {this : Val} {args : List Val}
+
+/-- Hand off the receiver before the arguments: repeated objects must
+reuse the handle allocated on their first appearance. -/
+theorem eval (route : eligible s name this args) (n : Nat) :
+    callFn (n + 1) (.host name) this args s =
+    (do let receiver ← toW this
+        let inputs ← args.mapM toW
+        converse n hostCode [] (.host name receiver inputs false)) s := by
+  obtain ⟨set, get, reflected, one, read, define⟩ := ordinary_of_eligible route
+  simp [callFn]
+  apply dispatch route (callFn n) (converse n)
+  rfl
+
+theorem eval_object {a : Addr} (route : eligible s name .undef [.obj a]) (n : Nat) :
+    callFn (n + 1) (.host name) .undef [.obj a] s =
+      (toW (.obj a) >>= fun arg => converse n hostCode [] (.host name (.prim .undef) [arg] false)) s := by
+  rw [eval route]
+  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+
+end CoreJS.ExternalCall
+
 namespace CoreJS.HoistedFunctionLink
 
 variable {w : World} {c : OpenCall w} {s : State w} {name : String} {a : Addr}
-
-/-- For a direct initializer with one object argument, rule out the special
-cases in `callFn` and `hostInvoke` before handing the object to the world. -/
-def hostFallback (s : State w) (name : String) (a : Addr) : Bool :=
-  ExternalCall.eligible s name .undef [.obj a]
 
 /-- The production call spends one tick on dispatch. The initializer resumes
 only on a normal reply, with all effects of the conversation intact. -/

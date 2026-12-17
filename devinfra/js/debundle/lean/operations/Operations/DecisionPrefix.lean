@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.MachineExternalCall
+public import EsmSplit.CoreJS.ExternalCall
 public import Operations.AwaitDelivery
 public import Operations.DecisionWorld
 public import Operations.MachineSites
