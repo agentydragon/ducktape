@@ -178,6 +178,10 @@ func New(
 	}
 	options := append(allMethods.ServerOptions(0), grpc.Creds(credentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
+	if proxy != nil {
+		calls := proxyMetrics()
+		options = append(options, grpc.ChainUnaryInterceptor(calls.unary), grpc.ChainStreamInterceptor(calls.stream))
+	}
 	server := grpc.NewServer(options...)
 	environmentpb.RegisterEnvironmentServiceServer(server, service)
 	if proxy != nil {
