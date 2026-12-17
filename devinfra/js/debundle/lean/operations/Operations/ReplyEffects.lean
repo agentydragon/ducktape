@@ -45,7 +45,7 @@ def Effect.reverse (e : Effect p q h d n spec r) : Effect q p h d n spec r :=
 def dispatch (req : Request p q w d n spec) (r : Reply) :
     Except String (Σ after : State w, PLift (Handles req r after)) := do
   match actual : Machine.call (MachineSites.Kind.lexical.dispatch n)
-       (.host spec.operation) spec.receiver spec.arguments req.atCall with
+      (.host spec.operation) spec.receiver spec.arguments req.atCall with
   | .ok v after =>
     if same : r = .returned v then
       return ⟨after, ⟨by subst r; exact actual⟩⟩
@@ -58,15 +58,16 @@ def dispatch (req : Request p q w d n spec) (r : Reply) :
   | _ => throw "dispatch stopped"
 
 def checkEffect (cut : ExchangeCut.Checked p q) (h : Handlers) (d : Display) (n count : Nat)
-    (spec : Protocol) (r : Reply) : Except String (Effect p q h d n spec r) := do
-  letI := h.decEq r
-  let req ← locate cut (h.world r) d n count spec
-  let ⟨after, ⟨ran⟩⟩ ← dispatch req r
-  let .isTrue event := (inferInstance : Decidable
-    (h.events r after.world.state = h.events r req.atCall.world.state ++ [h.expected r]))
-    | throw "missing dispatch event"
-  let ⟨observed⟩ ← checkReplies req after [r]
-  return ⟨req, after, ran, event, observed r (by simp)⟩
+    (spec : Protocol) (r : Reply) : Except String (Effect p q h d n spec r) :=
+  letI : DecidableEq (h.world r).σ := h.decEq r
+  do
+    let req ← locate cut (h.world r) d n count spec
+    let ⟨after, ⟨ran⟩⟩ ← dispatch req r
+    let .isTrue event := (inferInstance : Decidable
+      (h.events r after.world.state = h.events r req.atCall.world.state ++ [h.expected r]))
+      | throw "missing dispatch event"
+    let ⟨observed⟩ ← checkReplies req after [r]
+    return ⟨req, after, ran, event, observed r (by simp)⟩
 
 def checkEach (cut : ExchangeCut.Checked p q) (h : Handlers) (d : Display) (n count : Nat)
     (spec : Protocol) : (cases : List Reply) →
