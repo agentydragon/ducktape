@@ -38,6 +38,7 @@ public def main : IO Unit := do
     unless steps == some [0] && (ExactProjectedSwap.checkSchedule ready work.left work.right steps).isOk do
       throw (IO.userError "not an original raw record exchange")
     let published ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .exchanged _ (.recordScalar _) _ _ := published | throw (IO.userError "record witness bypassed")
     let .behavioral .allOutcomes _ (.machine _) := published.proof
       | throw (IO.userError "changed the unconditional record route")
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))

@@ -2083,6 +2083,7 @@ lean_library(
         ":operations_machine_regexp_dispatch",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
+        ":operations_record_scalar",
     ],
 )
 
@@ -2577,6 +2578,7 @@ lean_library(
         ":operations_joint_placement",
         ":operations_property_read_audit",
         ":operations_record_rotation_audit",
+        ":operations_record_scalar_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
         ":operations_seed_read_pivot_audit",
