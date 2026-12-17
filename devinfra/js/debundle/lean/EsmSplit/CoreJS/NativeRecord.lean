@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 
 @[expose] public section
 
@@ -38,8 +38,8 @@ theorem initial_heap (url : String) (id : Nat) (vars : List (Name × Addr)) (rea
         props :=
           [("length", .data (.num (Float.ofNat 1)) false false true),
             ("name", .data (.str "resolve") false false true)] }
-    evalExpr 10 ⟨vars, .undef, none⟩ (initial url id) s =
-      .ok (.obj a) { s with heap := #[realm, #[record, fn]] } := by
+    Machine.run 20 (.expr ⟨vars, .undef, none⟩ (initial url id), []) s =
+      .ok (.val (.obj a)) { s with heap := #[realm, #[record, fn]] } := by
   rfl
 
 end CoreJS.NativeRecord
