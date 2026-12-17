@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"sort"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -12,9 +13,10 @@ import (
 // Context retains only native Responses records. Request-only items and adapter markers are not
 // replayed from this context.
 type Context struct {
-	items []Item
-	tail  protocol.RecordTail[Item]
-	calls protocol.CallIndex
+	items        []Item
+	recordOffset int
+	tail         protocol.RecordTail[Item]
+	calls        protocol.CallIndex
 }
 
 func (*Context) API() protocol.APIStyle { return protocol.APIStyleResponses }
@@ -59,6 +61,14 @@ func (state Context) MarshalJSON() ([]byte, error) {
 }
 
 func (state *Context) RecordCount() int { return len(state.items) }
+
+func (state *Context) SetRecordOffset(offset int) error {
+	if state.RecordCount() != 0 || offset < 0 {
+		return protocol.ErrInvalid
+	}
+	state.recordOffset = offset
+	return nil
+}
 
 func (state *Context) Clone() protocol.Context {
 	clone := *state
@@ -113,7 +123,7 @@ func (state *Context) AppendContextRecords(records []protocol.ContextRecord) err
 		appended = append(appended, item)
 	}
 	calls := state.calls
-	if err := indexItems(&calls, appended, len(state.items)); err != nil {
+	if err := indexItems(&calls, appended, len(state.items), state.recordOffset); err != nil {
 		return err
 	}
 	state.items = state.tail.Append(state.items, appended...)
@@ -135,12 +145,12 @@ func (state *Context) AddEnvironment(parts []protocol.ContentPart, afterCompacti
 	}
 	// Codex rust-v0.162.1 core/src/compact.rs places canonical context before
 	// the opaque item when the replacement contains no retained user message.
-	prefix := &Context{}
+	prefix := &Context{recordOffset: state.recordOffset}
 	if err := prefix.AppendUser(parts, origin); err != nil {
 		return err
 	}
 	// Prepending changes source ordinals. Rebuild the index for the new context.
-	if err := indexItems(&prefix.calls, state.items, len(prefix.items)); err != nil {
+	if err := indexItems(&prefix.calls, state.items, len(prefix.items), prefix.recordOffset); err != nil {
 		return err
 	}
 	prefix.items = prefix.tail.Append(prefix.items, state.items...)
@@ -186,11 +196,48 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 	if !call.MatchesRecord(known) {
 		return fmt.Errorf("tool invocation provenance changed for %q: %w", call.CallID, protocol.ErrInvalid)
 	}
-	outputType := ItemFunctionOutput
-	if call.Encoding == protocol.ExecEncodingFreeform {
-		outputType = ItemCustomToolOutput
+	return state.appendOutput(call, parts, origin)
+}
+
+// SeedAnsweredCall admits repeated outputs whose already-answered call precedes
+// the retained transcript. The caller verifies that provenance in storage.
+func (state *Context) SeedAnsweredCall(call protocol.ToolInvocation) error {
+	if !call.HasValidArchivedReference() {
+		return protocol.ErrInvalid
 	}
-	item := Item{Type: outputType, CallID: call.CallID, Output: append([]protocol.ContentPart{}, parts...)}
+	reference := protocol.ToolInvocation{CallID: call.CallID, Encoding: call.Encoding, SourceRecord: call.SourceRecord}
+	if !state.calls.SeedAnswered(reference) {
+		return &protocol.UnknownEffectError{Reason: "duplicate tool call " + call.CallID}
+	}
+	return nil
+}
+
+func (state *Context) AppendArchivedOutput(call protocol.ToolInvocation, parts []protocol.ContentPart) error {
+	candidate := *state
+	known, answeredAt, exists := candidate.calls.Lookup(call.CallID)
+	if !exists {
+		if err := candidate.SeedAnsweredCall(call); err != nil {
+			return err
+		}
+	} else if answeredAt >= 0 || known.Encoding != call.Encoding || known.SourceRecord != call.SourceRecord {
+		return protocol.ErrInvalid
+	}
+	if err := candidate.appendOutput(call, parts, protocol.RecordOrigin{}); err != nil {
+		return err
+	}
+	*state = candidate
+	return nil
+}
+
+func toolOutputType(encoding protocol.ExecEncoding) ItemType {
+	if encoding == protocol.ExecEncodingFreeform {
+		return ItemCustomToolOutput
+	}
+	return ItemFunctionOutput
+}
+
+func (state *Context) appendOutput(call protocol.ToolInvocation, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	item := Item{Type: toolOutputType(call.Encoding), CallID: call.CallID, Output: append([]protocol.ContentPart{}, parts...)}
 	encoded, err := json.Marshal(item)
 	if err != nil {
 		return err
@@ -202,6 +249,10 @@ func (state *Context) AppendToolResult(call protocol.ToolInvocation, parts []pro
 // notifications to append further output records for the same call.
 func (state *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
 	return state.calls.Find(callID)
+}
+
+func (state *Context) Calls() iter.Seq[protocol.ToolInvocation] {
+	return state.calls.Calls()
 }
 
 func (state *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
@@ -247,11 +298,11 @@ func validateItem(item Item) error {
 
 // Repeated outputs are allowed for asynchronous notifications. Keep the
 // position of the first output so suffix projection can distinguish the two.
-func indexItems(calls *protocol.CallIndex, items []Item, offset int) error {
+func indexItems(calls *protocol.CallIndex, items []Item, start, offset int) error {
 	for i, item := range items {
-		record := offset + i + 1
+		record := start + i + 1
 		if call, ok := item.ToolCall(); ok {
-			call.SourceRecord = record
+			call.SourceRecord = offset + record
 			if !calls.Add(call) {
 				return &protocol.UnknownEffectError{Reason: "duplicate tool call " + call.CallID}
 			}
@@ -264,11 +315,7 @@ func indexItems(calls *protocol.CallIndex, items []Item, offset int) error {
 		if !exists {
 			return &protocol.UnknownEffectError{Reason: "orphan tool output " + item.CallID}
 		}
-		want := ItemFunctionOutput
-		if call.Encoding == protocol.ExecEncodingFreeform {
-			want = ItemCustomToolOutput
-		}
-		if item.Type != want {
+		if item.Type != toolOutputType(call.Encoding) {
 			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("tool output %s does not match %s call %s", item.Type, call.Encoding, item.CallID)}
 		}
 		calls.Answer(item.CallID, record)

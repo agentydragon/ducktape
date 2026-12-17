@@ -688,7 +688,7 @@ func (r *Driver) finishCompletedInputTurn(ctx context.Context, owner sessionstor
 		warnExpiryDecline(sessionID, commandID, "conversation_stopped", "conversation_stopped", true)
 		return false, nil
 	}
-	if !conversation.Transcript.TurnComplete() {
+	if !conversation.TurnComplete() {
 		warnExpiryDecline(sessionID, commandID, "transcript_not_turn_complete", "transcript_turn_complete", false)
 		return false, nil
 	}

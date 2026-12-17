@@ -266,12 +266,13 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	store.now = clock
 	compacted := snapshotFixtureRead(t, store, owner)
 	const running = `Active execution handles: {"cells":[{"cell_id":"fixture-cell","status":"live"}],"processes":[{"session_id":42,"status":"running","tty":true,"exit_code":null}]}`
-	historical := snapshots(compacted.Transcript)
+	history := fullTranscript(t, store, compacted)
+	historical := snapshots(history)
 	if len(historical) != 1 || historical[0].text != running ||
 		compacted.transcriptContextID != before.transcriptContextID {
 		t.Fatal("compaction mutated the transcript or its original native snapshot")
 	}
-	originalID, snapshot := readSnapshot(compacted.Transcript, true, historical[0].index)
+	originalID, snapshot := readSnapshot(history, true, historical[0].index)
 	if len(snapshot.Cells) != 1 || snapshot.Cells[0] != (modelCell{CellID: "fixture-cell", Status: executionstate.CellLive}) ||
 		len(snapshot.Processes) != 1 || snapshot.Processes[0] != (modelProcess{SessionID: 42, Status: executionstate.ProcessRunning, TTY: true}) {
 		t.Fatalf("stored object changed the structured handles: %+v", snapshot)

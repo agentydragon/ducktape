@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -54,10 +55,11 @@ func (m message) MarshalJSON() ([]byte, error) {
 }
 
 type Context struct {
-	messages []message
-	tail     protocol.RecordTail[message]
-	calls    protocol.CallIndex
-	invalid  bool
+	messages     []message
+	recordOffset int
+	tail         protocol.RecordTail[message]
+	calls        protocol.CallIndex
+	invalid      bool
 }
 
 var _ protocol.Context = (*Context)(nil)
@@ -67,6 +69,14 @@ func (*Context) ChangeEffort(string) error { return nil }
 
 func (c *Context) MarshalJSON() ([]byte, error) { return json.Marshal(c.messages) }
 func (c *Context) RecordCount() int             { return len(c.messages) }
+func (c *Context) SetRecordOffset(offset int) error {
+	if c.RecordCount() != 0 || offset < 0 {
+		return protocol.ErrInvalid
+	}
+	c.recordOffset = offset
+	return nil
+}
+
 func (c *Context) Clone() protocol.Context {
 	clone := *c
 	return &clone
@@ -124,7 +134,7 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 		return protocol.ErrInvalid
 	}
 	calls := c.calls
-	if err := inspect(&calls, candidate, len(c.messages)); err != nil {
+	if err := inspect(&calls, candidate, len(c.messages), c.recordOffset); err != nil {
 		return err
 	}
 	c.calls = calls
@@ -178,20 +188,37 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	if !call.MatchesRecord(known) {
 		return protocol.ErrInvalid
 	}
-	text, err := textParts(parts)
-	if err != nil {
-		text = "Tool returned content that this text-only Chat Completions route cannot display."
-	}
 	if answeredAt != 0 {
-		// Repeated notifications are context messages. Chat Completions permits one
-		// tool result for each call in the preceding assistant message.
-		c.invalid = c.calls.HasPending()
-		c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleSystem, Content: "Asynchronous output from exec call " + call.CallID + ":\n" + text})
-		return nil
+		return c.appendAsyncOutput(call.CallID, parts, origin)
 	}
 	c.calls.Answer(call.CallID, len(c.messages)+1)
-	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleTool, ToolID: call.CallID, Content: text})
+	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleTool, ToolID: call.CallID, Content: toolResultText(parts)})
 	return nil
+}
+
+func (c *Context) AppendArchivedOutput(call protocol.ToolInvocation, parts []protocol.ContentPart) error {
+	if c.invalid || call.Encoding != protocol.ExecEncodingJSON || !call.HasValidArchivedReference() {
+		return protocol.ErrInvalid
+	}
+	if _, _, exists := c.calls.Lookup(call.CallID); exists {
+		return protocol.ErrInvalid
+	}
+	return c.appendAsyncOutput(call.CallID, parts, protocol.RecordOrigin{})
+}
+
+func (c *Context) appendAsyncOutput(id string, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	// Chat Completions permits one tool result per call in the preceding assistant message.
+	c.invalid = c.calls.HasPending()
+	c.messages = c.tail.Append(c.messages, message{Origin: origin, Role: RoleSystem, Content: "Asynchronous output from exec call " + id + ":\n" + toolResultText(parts)})
+	return nil
+}
+
+func toolResultText(parts []protocol.ContentPart) string {
+	text, err := textParts(parts)
+	if err != nil {
+		return "Tool returned content that this text-only Chat Completions route cannot display."
+	}
+	return text
 }
 
 func (c *Context) FindCall(id string) (protocol.ToolInvocation, error) {
@@ -199,6 +226,10 @@ func (c *Context) FindCall(id string) (protocol.ToolInvocation, error) {
 		return protocol.ToolInvocation{}, protocol.ErrInvalid
 	}
 	return c.calls.Find(id)
+}
+
+func (c *Context) Calls() iter.Seq[protocol.ToolInvocation] {
+	return c.calls.Calls()
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
@@ -227,7 +258,7 @@ func (c *Context) TurnComplete() bool {
 	return last.Role == RoleAssistant && len(last.ToolCalls) == 0 && !last.isCompactionHandoff()
 }
 
-func inspect(calls *protocol.CallIndex, messages []message, offset int) error {
+func inspect(calls *protocol.CallIndex, messages []message, start, offset int) error {
 	for i, m := range messages {
 		switch m.Role {
 		case RoleSystem, RoleUser, RoleAssistant:
@@ -235,7 +266,7 @@ func inspect(calls *protocol.CallIndex, messages []message, offset int) error {
 				return protocol.ErrInvalid
 			}
 			for _, tool := range m.ToolCalls {
-				call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: tool.ID, Name: tool.Function.Name, Input: tool.Function.Arguments, SourceRecord: offset + i + 1}
+				call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: tool.ID, Name: tool.Function.Name, Input: tool.Function.Arguments, SourceRecord: offset + start + i + 1}
 				args := bytes.TrimSpace([]byte(call.Input))
 				if !call.HasValidShape() || tool.Type != "function" || !bytes.HasPrefix(args, []byte("{")) || !json.Valid(args) {
 					return fmt.Errorf("invalid Chat Completions tool call %q: %w", tool.ID, protocol.ErrInvalid)
@@ -245,7 +276,7 @@ func inspect(calls *protocol.CallIndex, messages []message, offset int) error {
 				}
 			}
 		case RoleTool:
-			if len(m.ToolCalls) != 0 || m.Reasoning != "" || !calls.Answer(m.ToolID, offset+i+1) {
+			if len(m.ToolCalls) != 0 || m.Reasoning != "" || !calls.Answer(m.ToolID, start+i+1) {
 				return &protocol.UnknownEffectError{Reason: "unmatched Chat Completions tool result " + m.ToolID}
 			}
 		default:

@@ -25,8 +25,15 @@ func (call ToolInvocation) MatchesRecord(record ToolInvocation) bool {
 }
 
 func (call ToolInvocation) HasValidShape() bool {
-	return (call.Encoding == ExecEncodingJSON || call.Encoding == ExecEncodingFreeform) &&
-		strings.TrimSpace(call.CallID) != "" && strings.TrimSpace(call.Name) != ""
+	return call.hasValidIDAndEncoding() && strings.TrimSpace(call.Name) != ""
+}
+
+func (call ToolInvocation) HasValidArchivedReference() bool {
+	return call.hasValidIDAndEncoding() && call.SourceRecord > 0
+}
+
+func (call ToolInvocation) hasValidIDAndEncoding() bool {
+	return (call.Encoding == ExecEncodingJSON || call.Encoding == ExecEncodingFreeform) && strings.TrimSpace(call.CallID) != ""
 }
 
 func (call ToolInvocation) IsConfiguredToolName(encoding ExecEncoding) bool {

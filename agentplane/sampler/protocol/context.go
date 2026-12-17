@@ -1,6 +1,9 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"iter"
+)
 
 type APIStyle string
 
@@ -37,6 +40,9 @@ type Context interface {
 	Records() ([]json.RawMessage, error)
 	RecordsFrom(int) ([]json.RawMessage, error)
 	RecordCount() int
+	// SetRecordOffset sets the number of preceding transcript records for an empty context.
+	// The offset affects ToolInvocation.SourceRecord. Record access remains local.
+	SetRecordOffset(int) error
 	OriginAt(int) RecordOrigin
 	Clone() Context
 	AppendRecords([]json.RawMessage) error
@@ -47,8 +53,13 @@ type Context interface {
 	// afterCompaction is true only for a newly validated replacement.
 	AddEnvironment(parts []ContentPart, afterCompaction bool, origin RecordOrigin) error
 	AppendToolResult(ToolInvocation, []ContentPart, RecordOrigin) error
+	// AppendArchivedOutput records an asynchronous result for a call that the caller
+	// verified was answered before the retained records. Only its ID, encoding and position are required.
+	AppendArchivedOutput(ToolInvocation, []ContentPart) error
 	ChangeEffort(string) error
 	PendingCalls() ([]ToolInvocation, error)
+	// Calls iterates the model tool calls in the retained records, including answered calls.
+	Calls() iter.Seq[ToolInvocation]
 	FindCall(string) (ToolInvocation, error)
 	CheckSettled() error
 	TurnComplete() bool

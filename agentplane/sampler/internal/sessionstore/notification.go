@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
@@ -147,7 +148,7 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 			map[string]any{"cell_id": notification.cellID, "call_id": notification.callID, "output": output}); err != nil {
 			return false, err
 		}
-		if err := appendNotification(conversation, notification.callID, notification.cellID, text); err != nil {
+		if err := appendNotification(ctx, tx, conversation, notification.callID, notification.cellID, text); err != nil {
 			return false, err
 		}
 	}
@@ -155,7 +156,7 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 }
 
 // appendNotification handles asynchronous output after all model calls are settled.
-func appendNotification(conversation *Conversation, callID, cellID, text string) error {
+func appendNotification(ctx context.Context, tx *sql.Tx, conversation *Conversation, callID, cellID, text string) error {
 	output := []protocol.ContentPart{{Type: "input_text", Text: text}}
 	if callID == "" {
 		// A sampler-generated executor notice can arrive while a provider request owns
@@ -163,6 +164,34 @@ func appendNotification(conversation *Conversation, callID, cellID, text string)
 		return conversation.apply(func(state protocol.Context) error { return state.AppendNotice(output, protocol.RecordOrigin{}) })
 	}
 	call, err := conversation.Transcript.FindCall(callID)
+	if errors.Is(err, protocol.ErrMissing) && conversation.boundary.Head != "" {
+		// The model call yielded before compaction. It is already answered.
+		// A late notification cannot resurrect it as a pending tool call.
+		call, err = archivedCall(ctx, tx, conversation.ID, callID)
+		if err != nil {
+			return err
+		}
+		if call.SourceRecord > conversation.boundary.Count || conversation.ActiveContext == nil {
+			return protocol.ErrInvalid
+		}
+		if err := conversation.Transcript.AppendArchivedOutput(call, output); err != nil {
+			return err
+		}
+		if conversation.API == protocol.APIStyleResponses && !slices.Contains(conversation.boundary.LateCalls, callID) {
+			conversation.boundary.LateCalls = append(slices.Clip(conversation.boundary.LateCalls), callID)
+		}
+		local, err := conversation.ActiveContext.FindCall(callID)
+		if errors.Is(err, protocol.ErrMissing) {
+			return appendCompactedNotice(conversation.ActiveContext, callID, cellID, text)
+		}
+		if err != nil {
+			return err
+		}
+		if local.Encoding != call.Encoding {
+			return protocol.ErrInvalid
+		}
+		return conversation.ActiveContext.AppendToolResult(local, output, protocol.RecordOrigin{})
+	}
 	if err != nil {
 		return err
 	}
@@ -173,12 +202,16 @@ func appendNotification(conversation *Conversation, callID, cellID, text string)
 			if err := conversation.Transcript.AppendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
 				return err
 			}
-			return active.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: fmt.Sprintf(
-				"Asynchronous output from exec call %s (cell %s):\n%s", callID, cellID, text,
-			)}}, protocol.RecordOrigin{})
+			return appendCompactedNotice(active, callID, cellID, text)
 		} else if err != nil {
 			return err
 		}
 	}
 	return conversation.appendToolResult(call, output, protocol.RecordOrigin{})
+}
+
+func appendCompactedNotice(active protocol.Context, callID, cellID, text string) error {
+	return active.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: fmt.Sprintf(
+		"Asynchronous output from exec call %s (cell %s):\n%s", callID, cellID, text,
+	)}}, protocol.RecordOrigin{})
 }

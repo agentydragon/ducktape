@@ -247,7 +247,8 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 			}
 			activeOrigin := prepared.Context().OriginAt(tc.envIndex)
 			transcriptIndex := original.Transcript.RecordCount()
-			transcriptOrigin := prepared.Transcript.OriginAt(transcriptIndex)
+			history := fullTranscript(t, store, prepared)
+			transcriptOrigin := history.OriginAt(transcriptIndex)
 			if activeOrigin.Kind != protocol.RecordOriginEnvironment || activeOrigin.ObjectID == "" ||
 				activeOrigin.ObjectID == initialOrigin.ObjectID || activeOrigin.Projection != "" ||
 				transcriptOrigin.ObjectID != activeOrigin.ObjectID ||
@@ -274,7 +275,7 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 					t.Fatalf("compaction modified native record %d: got %s, want %s", i, got[index], original)
 				}
 			}
-			if prepared.Transcript.RecordCount() != original.Transcript.RecordCount()+2 {
+			if history.RecordCount() != original.Transcript.RecordCount()+2 {
 				t.Fatalf("transcript should gain one environment diff and one executor-loss notice")
 			}
 			// Ordinary replay keeps the replacement; only a real environment change

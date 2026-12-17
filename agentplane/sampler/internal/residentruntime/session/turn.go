@@ -194,7 +194,7 @@ func (r *Driver) advance(ctx context.Context, owner sessionstore.Owner, live *li
 		// queue; this records a step's notify() outputs before its steering input (SPEC.md deviation).
 		// ReadAdvance checks both queues after locking the session. Later arrivals
 		// join the next step. Keep the final drain before closing a completed turn.
-		complete := conversation.Transcript.TurnComplete()
+		complete := conversation.TurnComplete()
 		if state.NotificationsQueued || complete {
 			drained, err := r.store.DrainNotifications(ctx, owner)
 			if err != nil {

@@ -558,8 +558,17 @@ its context and lease fences.
 Conversations record their API explicitly. Responses stores native Responses items; Anthropic
 stores native Messages API messages. Typed protocol contexts own rendering, tool pairing, effort,
 and compaction. Generic tool invocations carry native source-record links and are execution
-projections, not additional conversation history. Both APIs share the durable effect journal and
+projections, not additional conversation history. All three APIs share the durable effect journal and
 History export.
+
+Compaction checkpoints the original transcript head, record count and turn state in the same
+transaction as the replacement. Normal restores load the model-visible context and walk the
+original transcript only back to that checkpoint. The suffix keeps original record positions
+even when the replacement changes the number of messages. A per-conversation index of answered
+tool calls lets the sampler reject reused IDs and attribute late executor output without replaying
+the archive. If the replacement omitted the call, the model sees a notice. Explicit history reads
+can still follow the entire chain. Existing compacted sessions acquire a checkpoint on their first
+settled write after upgrade, so the initial restore can still read the full transcript.
 
 Anthropic preserves complete native messages, signed thinking/redacted thinking and signed
 compaction blocks. Eager argument deltas are logged as they arrive; no tool is executed until

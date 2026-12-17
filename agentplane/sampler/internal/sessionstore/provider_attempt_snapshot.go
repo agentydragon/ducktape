@@ -196,7 +196,7 @@ func (s *Store) publishToolSettlement(ctx context.Context, tx *sql.Tx, owner Own
 
 func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, owner Owner, conversation *Conversation, session *Session) (bool, error) {
 	if conversation.Stopped || session.Blocked || session.ID != tool.SessionID || session.ActiveCommand == nil || *session.ActiveCommand != tool.CommandID || session.ActiveTurn == nil ||
-		conversation.API != tool.Request.API || conversation.Transcript.TurnComplete() || conversation.Transcript.CheckSettled() != nil {
+		conversation.API != tool.Request.API || conversation.TurnComplete() || conversation.Transcript.CheckSettled() != nil {
 		return false, nil
 	}
 	// Let the normal path decide whether this adapter can compact.
@@ -326,6 +326,7 @@ func (conversation *Conversation) reuseNativeContexts(source *Conversation) bool
 	// Each transaction owns its working copies so rollback leaves the cached contexts reusable.
 	conversation.storedContexts = make(map[protocol.Context]contextCheckpoint, len(source.storedContexts))
 	conversation.executionSnapshots = make(map[protocol.Context]*modelExecutionSnapshot, len(source.executionSnapshots))
+	conversation.boundary = source.boundary
 	conversation.Transcript = conversation.cloneCheckpointedContext(source, source.Transcript)
 	conversation.ActiveContext = conversation.cloneCheckpointedContext(source, source.ActiveContext)
 	return true

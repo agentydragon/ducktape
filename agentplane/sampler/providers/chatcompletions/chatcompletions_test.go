@@ -207,6 +207,9 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 		t.Fatalf("context tokens: %v", result.ContextTokens)
 	}
 	c := &Context{}
+	if err := c.SetRecordOffset(40); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.AppendRecords([]json.RawMessage{result.Record}); err != nil {
 		t.Fatal(err)
 	}
@@ -224,6 +227,9 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 		t.Fatalf("tool arguments=%v, want one per call", arguments)
 	}
 	for i, call := range calls {
+		if call.SourceRecord != 41 {
+			t.Fatalf("call %q source record = %d, want 41", call.CallID, call.SourceRecord)
+		}
 		if arguments[i].GetItemId() != call.CallID || arguments[i].GetArgumentsJson() != call.Input {
 			t.Fatalf("displayed arguments %v disagree with replayed call %+v", arguments[i], call)
 		}
@@ -234,7 +240,11 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 	if err := c.AppendToolResult(calls[1], []protocol.ContentPart{{Type: "input_image"}}, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "updated output"}}, protocol.RecordOrigin{}); err != nil {
+	if all := slices.Collect(c.Calls()); !slices.Equal(all, calls) {
+		t.Fatalf("saved calls = %+v, want %+v", all, calls)
+	}
+	later := []protocol.ContentPart{{Type: "input_text", Text: "updated output"}}
+	if err := c.AppendToolResult(calls[0], later, protocol.RecordOrigin{}); err != nil {
 		t.Fatal(err)
 	}
 	records, err := c.Records()
@@ -246,6 +256,18 @@ func TestStreamingToolCallsAndReplay(t *testing.T) {
 		!strings.Contains(string(records[2]), "cannot display") ||
 		!strings.Contains(string(records[3]), `"role":"system"`) {
 		t.Fatalf("unexpected native messages: %s", records)
+	}
+	suffix := &Context{}
+	if err := suffix.SetRecordOffset(43); err != nil {
+		t.Fatal(err)
+	}
+	archived := protocol.ToolInvocation{CallID: "a", Encoding: protocol.ExecEncodingJSON, SourceRecord: 41}
+	if err := suffix.AppendArchivedOutput(archived, later); err != nil {
+		t.Fatal(err)
+	}
+	archivedRecords, err := suffix.RecordsFrom(0)
+	if err != nil || len(archivedRecords) != 1 || !bytes.Equal(archivedRecords[0], records[3]) {
+		t.Fatalf("archived output = %s, want %s, err=%v", archivedRecords, records[3], err)
 	}
 	reloaded := &Context{}
 	if err := reloaded.AppendRecords(records); err != nil {

@@ -2,6 +2,8 @@ package sessionstore
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -354,6 +356,26 @@ func TestNativeContextCloneBranches(t *testing.T) {
 	}
 }
 
+// Read the immutable archive explicitly, independent of the execution window.
+func fullTranscript(t *testing.T, store *Store, conversation *Conversation) protocol.Context {
+	t.Helper()
+	native, err := newNativeContext(conversation.API)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.transaction(t.Context(), "fixture.archive", func(ctx context.Context, tx *sql.Tx) error {
+		records, err := loadContextRecords(newContentDB(ctx, tx), conversation.API, conversation.transcriptContextID, transcriptBoundary{})
+		if err != nil {
+			return err
+		}
+		return native.AppendContextRecords(records)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return native
+}
+
 func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testing.T) {
 	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
 		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
@@ -445,13 +467,17 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := conversation.Transcript.FindCall("async-call"); err != nil || got != call {
+			if conversation.boundary.Count == 0 || conversation.Transcript.RecordCount() != 1 {
+				t.Fatalf("expected only the late output in the working tail, got %d records", conversation.Transcript.RecordCount())
+			}
+			history := fullTranscript(t, store, conversation)
+			if got, err := history.FindCall("async-call"); err != nil || got != call {
 				t.Fatalf("originating transcript call changed: call=%+v err=%v", got, err)
 			}
 			if _, err := conversation.Context().FindCall("async-call"); !errors.Is(err, protocol.ErrMissing) {
 				t.Fatalf("compacted context should have a notice without a tool call: %v", err)
 			}
-			for _, native := range []protocol.Context{conversation.Transcript, conversation.Context()} {
+			for _, native := range []protocol.Context{history, conversation.Context()} {
 				if err := native.CheckSettled(); err != nil {
 					t.Fatal(err)
 				}
@@ -464,6 +490,31 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 						t.Fatalf("%q occurred %d times in context %s", marker, count, wire)
 					}
 				}
+			}
+			// The call is no longer in either working context. Reusing its ID
+			// must still fail before an executor can be dispatched.
+			retry, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Finish(ctx, owner, retry, map[string]any{}, []json.RawMessage{modelCall}, nil); !errors.As(err, new(*protocol.UnknownEffectError)) {
+				t.Fatalf("reused archived call ID: %v", err)
+			}
+			nextCall := bytes.ReplaceAll(modelCall, []byte("async-call"), []byte("next-call"))
+			if err := store.Finish(ctx, owner, retry, map[string]any{}, []json.RawMessage{nextCall}, nil); err != nil {
+				t.Fatal(err)
+			}
+			reloaded := snapshotFixtureRead(t, store, owner)
+			next, err := reloaded.Transcript.FindCall("next-call")
+			if err != nil || next.SourceRecord != history.RecordCount()+1 {
+				t.Fatalf("new call position %+v, want %d: %v", next, history.RecordCount()+1, err)
+			}
+			cell, _, err = store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &next}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishTool(ctx, owner, cell, next, toolResult); err != nil {
+				t.Fatal(err)
 			}
 			if err := store.QueueNotification(ctx, owner, "unknown-call", "live-cell", "untrusted origin"); err != nil {
 				t.Fatal(err)
@@ -487,5 +538,71 @@ func TestReopeningSessionCannotChangeItsNativeAPI(t *testing.T) {
 	}
 	if _, err := openStoreSession(t, store, request, session.OwnerKey, protocol.APIStyleResponses); err != nil {
 		t.Fatalf("reopening the original protocol: %v", err)
+	}
+}
+
+func TestCompactionBoundsColdReadsAndKeepsTurnState(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.AppendInput(ctx, owner, "archive only"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PrepareSamplingContext(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	// A completed turn must stay completed even when the summary ends with
+	// a different role. No active record refers to the original answer.
+	id, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(ctx, owner, id, map[string]any{}, []json.RawMessage{json.RawMessage(snapshotFixtureReply)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotFixtureRead(t, store, owner)
+	if !before.TurnComplete() {
+		t.Fatal("fixture must end in a completed turn")
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	// Poison an archived payload. A recursive walk through the original
+	// transcript would now fail even if the result were discarded later.
+	postgres.Exec(t, store.DB(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+		SELECT content_id FROM sampler_context WHERE id=$1)`, before.transcriptContextID, []byte("unreadable"))
+	cold := snapshotFixtureRead(t, store, owner)
+	if cold.boundary.Count != before.Transcript.RecordCount() || cold.Transcript.RecordCount() != 0 || !cold.TurnComplete() {
+		t.Fatalf("cold read after compaction: boundary=%+v tail=%d complete=%v", cold.boundary, cold.Transcript.RecordCount(), cold.TurnComplete())
+	}
+	if err := store.AppendInput(ctx, owner, "next turn"); err != nil {
+		t.Fatal(err)
+	}
+	next := snapshotFixtureRead(t, store, owner)
+	if next.TurnComplete() || next.Transcript.RecordCount() != 1 {
+		t.Fatal("new input did not start a fresh working tail")
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	second := snapshotFixtureRead(t, store, owner)
+	if second.boundary.Count != cold.boundary.Count+1 || second.Transcript.RecordCount() != 0 || second.TurnComplete() {
+		t.Fatalf("second compaction lost the original ordinal or turn state: %+v", second.boundary)
+	}
+}
+
+func TestCompactedLegacyCheckpointGainsBoundaryOnSettledWrite(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.AppendInput(ctx, owner, "before upgrade"); err != nil {
+		t.Fatal(err)
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID)
+	legacy := snapshotFixtureRead(t, store, owner)
+	if legacy.boundary.Head != "" || legacy.Transcript.RecordCount() == 0 {
+		t.Fatal("unmarked checkpoint did not restore its retained history")
+	}
+	if err := store.AppendInput(ctx, owner, "after upgrade"); err != nil {
+		t.Fatal(err)
+	}
+	next := snapshotFixtureRead(t, store, owner)
+	if next.boundary.Count != legacy.Transcript.RecordCount()+1 || next.Transcript.RecordCount() != 0 {
+		t.Fatal("settled write did not establish the boundary")
 	}
 }

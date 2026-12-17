@@ -197,7 +197,7 @@ func (state *Context) ProjectRecords(start int, dialect Dialect, encoding protoc
 	for _, item := range state.items[start:] {
 		if item.IsToolOutput() {
 			_, first, _ := state.calls.Lookup(item.CallID)
-			answered[item.CallID] = first > 0 && first <= start
+			answered[item.CallID] = first != 0 && first <= start
 		}
 	}
 	input, err := buildInputFrom(state.items[start:], dialect, encoding, answered)
