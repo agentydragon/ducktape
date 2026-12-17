@@ -18,12 +18,13 @@ from grafana_foundation_sdk.models import (  # Builder/model name collision.
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_LABELS, pod_node_join
 
 SELECTED_NODE_EXPORTER_JOIN = pod_node_join(NODE_EXPORTER_LABELS, 'node=~"$node"')
-WHOLE_DISK_DEVICE_MATCHER = 'device=~"^(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)$"'
+_WHOLE_DISK_PATTERN = "nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+"
+WHOLE_DISK_DEVICE_MATCHER = f'device=~"{_WHOLE_DISK_PATTERN}"'
 
 _SYSTEM_DISK_DEVICE_INFO = (
     "max by (node, device) (label_replace("
-    'cluster:talos_system_disk_device_info{disk=~"^(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)$"}, '
-    '"device", "$1", "disk", "^(.*)$"))'
+    f'cluster:talos_system_disk_device_info{{disk=~"{_WHOLE_DISK_PATTERN}"}}, '
+    '"device", "$1", "disk", "(.*)"))'
 )
 _SYSTEM_DISK_NODES = f"max by (node) ({_SYSTEM_DISK_DEVICE_INFO})"
 
