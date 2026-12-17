@@ -270,12 +270,9 @@ def check? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Wor
       | .ok data =>
         let ⟨before⟩ ← checkCall ready pre env f text data valid
         let ⟨after⟩ ← checkCall ready (pre ++ [b]) env f text data valid
-        ps.attach.findSome? fun
-          | ⟨.observations _ obs, mem⟩ => do
-            let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-            return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
-              (read w (hw _ mem)) d n (settles w n d)⟩
-          | _ => none
+        let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+        return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
+          (read w hw) d n (settles w n d)⟩
     else none
   | _, _, _, _ => none
 

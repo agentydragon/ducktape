@@ -5,7 +5,35 @@ import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+/-- The reader has already published a live object. Redirecting both copies
+of the constructor row to its cell preserves the permutation and the costs,
+but the exchange would now write outside the constructor's region. -/
+private def checkAfterReader : IO Unit := do
+  let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "item")])
+  let p := Program.single [
+    .decl .var "box" (.obj [.init (.str "read") reader]),
+    .decl .var "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"]),
+    .decl .var "item" (.regexp ⟨"tag", ""⟩)]
+  let .ok linked s := link p (initialState World.probe p.regions [])
+    | throw (IO.userError "missing reader link")
+  let [box,ctor,lit] := unitsOf linked | throw (IO.userError "missing reader rows")
+  let .ok () reached := Machine.runUnits 12 [box] s | throw (IO.userError "reader failed")
+  let some dest := box.env.vars.lookup "box" | throw (IO.userError "no reader cell")
+  let some ⟨some (.obj _), true⟩ := reached.cellAt dest | throw (IO.userError "reader not published")
+  let ps := [HostPromise.ecmascript]
+  let plan := Thunk.mk fun _ => some [0]
+  let swap := fun promises u => MachineRegExp.directSwap? promises reached [u,lit] [lit,u] plan
+  unless (swap ps ctor).isSome do throw (IO.userError "lost constructor after the reader")
+  let redirected : LinkedUnit := (ctor.id, ctor.stmt,
+    {ctor.env with vars := ("aux", dest) :: ctor.env.vars.filter (·.1 != "aux")})
+  unless (MachineRegExp.direct? ps reached redirected).isSome do
+    throw (IO.userError "redirected row did not target a writable binding")
+  if (swap ps redirected).isSome then throw (IO.userError "accepted a write to the reader cell")
+  let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
+  if (swap filtered ctor).isSome then throw (IO.userError "reused a removed constructor observation")
+
 public def main : IO Unit := do
+  checkAfterReader
   let p := Program.single [
     .decl .var "aux" (.new (.prim (.globalRef "RegExp") []) [.str "x"]),
     .decl .var "item" (.regexp ⟨"tag", ""⟩),

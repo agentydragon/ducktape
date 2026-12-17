@@ -62,26 +62,36 @@ theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit na
           inRegion_result, execStmt, M.bind_apply, value, wrote]
         rfl
 
-/-- The first short row exhausts the pair, even if the other order
-finishes the literal before reaching the constructor. -/
+/-- Each linked row receives the original fuel. Its successor starts
+in the reached state only if the first row finished normally. -/
+theorem runPair {a b : LinkedUnit} {r m u : State w} {fuel first second : Nat}
+    (left : unitStep fuel a r =
+      if fuel < first then .fuel else .ok .normal m)
+    (right : unitStep fuel b m =
+      if fuel < second then .fuel else .ok .normal u) :
+    runUnits fuel [a,b] r =
+      if fuel < max first second then .fuel else .ok () u := by
+  rw [runUnits_cons_apply, left]
+  by_cases short : fuel < first
+  · rw [ite_eq_left short, ite_eq_left (by omega)]
+  rw [ite_eq_right short]
+  change runUnits fuel [b] m = _
+  rw [runUnits_cons_apply, right]
+  by_cases low : fuel < second
+  · rw [ite_eq_left low, ite_eq_left (by omega)]
+  · rw [ite_eq_right low, ite_eq_right (by omega)]
+    rfl
+
+/-- One constructor and one literal require four ticks in either order. -/
 theorem Writes.run {us : List LinkedUnit} (steps : Writes ps s us t)
     (hw : HostPromise.Worlds ps w) (d : Display) (fuel : Nat) :
     runUnits fuel us (linkState w d s) =
       if fuel < 4 then .fuel else .ok () (linkState w d t) := by
   cases steps with
   | @pair a b mid t first second left right different =>
-    rw [runUnits_cons_apply, left.run hw]
-    by_cases short : fuel < (if first then 4 else 2)
-    · rw [ite_eq_left short, ite_eq_left (by split at short <;> omega)]
-    rw [ite_eq_right short]
-    change runUnits fuel [b] (linkState w d mid) = _
-    rw [runUnits_cons_apply, right.run hw]
-    have cost : fuel < (if second then 4 else 2) ↔ fuel < 4 := by
-      cases first <;> cases second <;> simp_all <;> omega
-    by_cases low : fuel < 4
-    · rw [ite_eq_left (cost.mpr low), ite_eq_left low]
-    · rw [ite_eq_right (mt cost.mp low), ite_eq_right low]
-      rfl
+    have cost : max (if first then 4 else 2) (if second then 4 else 2) = 4 := by
+      cases first <;> cases second <;> simp_all
+    rw [runPair (left.run hw d fuel) (right.run hw d fuel), cost]
 
 /-- Compare the saved intermediate writes without replaying the projection checker. -/
 theorem DirectSwap.runs {us vs : List LinkedUnit} (swap : DirectSwap ps s us vs) :

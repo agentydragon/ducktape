@@ -10,6 +10,20 @@ private def promised : IO Unit := do
     intro p hp
     obtain rfl := List.mem_singleton.mp hp
     exact HostPremises.ecmascript.satisfied_specialize World.probe
+  let read := (MachineProjection.Contract.admitted admitted).constructorRead
+  unless (read "RegExp" IntrinsicName.regExp).isSome do
+    throw (IO.userError "missing observed constructor")
+  if (read "Array" IntrinsicName.regExp).isSome then
+    throw (IO.userError "accepted a different constructor identity")
+  let named := HostPromise.unreplacedBinding "RegExp" IntrinsicName.regExp
+  let observed := fun ps => HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+  if (observed [named]).isSome then
+    throw (IO.userError "promoted a named promise to a constructor observation")
+  unless (observed [named, .typeofUndefined "require", .ecmascript]).isSome do
+    throw (IO.userError "missed a constructor in a later observation table")
+  let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] [.ecmascript]
+  if (observed filtered).isSome then
+    throw (IO.userError "recovered a filtered constructor from the startup promise")
   let p := Program.single [.decl .const "marker" (.num 1),
     .decl .var "saved" (.get (.prim (.globalRef "Object") []) (.str "defineProperty"))]
   let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }

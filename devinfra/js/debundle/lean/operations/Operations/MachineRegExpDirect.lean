@@ -113,9 +113,15 @@ private def allocation? (ps : List HostPromise) (s : State World.probe) (id : Na
     | _ => none
   | _ => none
 
+private abbrev NativeRead (ps : List HostPromise) :=
+  Thunk (Option (PLift (∀ w, HostPromise.Worlds ps w → Native w)))
+
+private def nativeRead (ps : List HostPromise) : NativeRead ps :=
+  Thunk.mk fun _ => HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+
 /-- Require a read guaranteed by the effective promises for the global
 constructor. A literal never looks up the global binding. -/
-def direct? (ps : List HostPromise) (s : State World.probe) :
+private def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
     (u : LinkedUnit) → Option (Direct ps s u)
   | (id, .decl .var x (.regexp data), env) =>
     allocation? ps s id env x (.regexp data) data 2 (.literal data) (by
@@ -124,15 +130,17 @@ def direct? (ps : List HostPromise) (s : State World.probe) :
   | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
-    | .ok data => ps.attach.findSome? fun
-      | ⟨.observations _ obs, mem⟩ => do
-        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
-          (.native (fun w hw => read w (hw _ mem)) h) (by
-            intro w hw r t a made k n
-            exact constructed (read w (hw _ mem)) h made env k n)
-      | _ => none
+    | .ok data => do
+      let ⟨read⟩ ← native.get
+      allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
+        (.native read h) (by
+          intro w hw r t a made k n
+          exact constructed (read w hw) h made env k n)
   | _ => none
+
+def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+    Option (Direct ps s u) :=
+  directWith? ps (nativeRead ps) s u
 
 /-- One native constructor and one literal, in either order. -/
 inductive Writes (ps : List HostPromise) (s : State World.probe) :
@@ -146,10 +154,11 @@ structure DirectSwap (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
-private def pair? (ps : List HostPromise) (s : State World.probe) (a b : LinkedUnit) :
+private def pair? (ps : List HostPromise) (native : NativeRead ps)
+    (s : State World.probe) (a b : LinkedUnit) :
     Option {budget : MachineCapture.PairBudget ps s a b // Writes ps s [a,b] budget.next} := do
-  let first ← direct? ps s a
-  let second ← direct? ps first.budget.next b
+  let first ← directWith? ps native s a
+  let second ← directWith? ps native first.budget.next b
   if different : first.native ≠ second.native then
     return ⟨MachineCapture.pair first.budget second.budget, .pair first.write second.write different⟩
   else none
@@ -168,10 +177,13 @@ def directSwap? (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Thunk (Option (List Nat)) → Option (PLift (DirectSwap ps s us vs))
   | [a,b], [c,d], plan => do
     guard (a.id != b.id && owned s a && owned s b)
-    let ⟨left, before⟩ ← pair? ps s a b
+    -- Only the effective host read is shared. Both orders must still
+    -- verify the descriptor, allocation and destination at each reached state.
+    let native := nativeRead ps
+    let ⟨left, before⟩ ← pair? ps native s a b
     guard (plan.get == some [0])
     let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
-    let ⟨right, after⟩ ← pair? ps s c d
+    let ⟨right, after⟩ ← pair? ps native s c d
     let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
     let ⟨same⟩ ← StateMatch.probe left.next right.next
     return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, by

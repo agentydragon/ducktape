@@ -60,20 +60,8 @@ theorem FactorySwap.runs {us vs : List LinkedUnit} (swap : FactorySwap ps s us v
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) s us vs := by
   obtain ⟨a,b,c,e,l,r,t,rfl,rfl,first,second,moved,last⟩ := swap.rows
   intro w hw d n
-  have left := second.run hw d n
-  have right := moved.run hw d n
-  simp only [Bool.false_eq_true, ↓reduceIte] at left right
-  rw [runUnits_cons_apply _ a [b], runUnits_cons_apply _ c [e], first.run hw, right]
-  by_cases low : n < 2
-  · rw [ite_eq_left low, ite_eq_left (show n < 8 by omega)]
-  rw [ite_eq_right low]
-  change _ = runUnits n [e] (linkState w d r)
-  rw [runUnits_cons_apply, last.run hw]
-  by_cases short : n < 8
-  · simp only [short, ↓reduceIte]
-  rw [ite_eq_right short, ite_eq_right short]
-  change runUnits n [b] (linkState w d l) = _
-  rw [runUnits_cons_apply, left, ite_eq_right low]
+  rw [runPair (first.run hw d n) (second.run hw d n),
+    runPair (moved.run hw d n) (last.run hw d n), Nat.max_comm]
 
 theorem ReaderSwap.factoryRuns {us vs : List LinkedUnit} (swap : FactoryReader ps s us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) s us vs :=
