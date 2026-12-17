@@ -210,7 +210,7 @@ theorem Pair.output (v : Pair state spec second) (d : Display) (n : Nat) :
   exact source
 
 variable {ps : List HostPromise} {entry : String} {input : GraphInput} {initial : GraphState}
-    {existing : List String} {move : MoveOperation} {rename : RenameOperation} {actual : Except String Program}
+    {existing : List String} {requests : List Operation} {actual : Except String Program}
 
 def Pair.Comparison (v : Pair state spec second) (source output : Program) : Prop :=
   let c := v.e.checked
@@ -227,10 +227,9 @@ def Pair.Comparison (v : Pair state spec second) (source output : Program) : Pro
 publish; the propagated run is a comparison on those same files. -/
 theorem integrated
     (initialized : GraphState.init ps entry input = .ok initial)
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial requests = .ok state)
     (v : Pair state spec second) (read : state.Readback false actual) :
-    PlacementIntent.Verified initial.before input.widths
-      ([Operation.move move, .rename rename].flatMap Operation.moveOps) actual ∧
+    PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
     ∃ candidate, reinstall actual state.templates = .ok candidate ∧
       v.Comparison initial.installed candidate := by
   let c := v.e.checked
@@ -242,22 +241,11 @@ theorem integrated
   intro n
   exact ⟨v.observe [] n, v.output _ n⟩
 
-def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
-    (requests : List Operation) (existing : List String) (keepGoing : Bool)
-    (v : Pair state spec second) (actual : Except String Program) : Prop :=
-  keepGoing = false → ∀ move rename, requests = [.move move, .rename rename] →
-    ∃ initial, GraphState.init ps entry input = .ok initial ∧
-      applyAll (·.apply · existing) initial requests = .ok state ∧
-      PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
-      ∃ candidate, reinstall actual state.templates = .ok candidate ∧
-        v.Comparison initial.installed candidate
-
-theorem published {requests keepGoing}
+theorem published {keepGoing}
     (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
     (v : Pair state spec second) (read : state.Readback false actual) :
-    PublishedLog ps entry input requests existing keepGoing v actual := by
-  intro strict move rename shape
-  subst requests
+    OrderedDelivery.PublishedLog ps entry input requests existing keepGoing state actual v.Comparison := by
+  intro strict
   obtain ⟨initial, initialized, accepted⟩ := log strict
   exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
 

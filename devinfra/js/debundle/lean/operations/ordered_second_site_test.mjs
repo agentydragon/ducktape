@@ -114,6 +114,22 @@ assert.match(readFileSync(path.join(normal.out, "cells.mjs"), "utf8"), /changed 
 await observe(normal.entry, false);
 await observe(path.join(normal.out, "entry.mjs"), false);
 
+// An atomic batch contributes its moves to the same placement proof.
+// Even the correct IDs cannot make a batch a single pinned move.
+const batch = [{ op: "batch", moves: [move] }, rename];
+const atomic = run("atomic-batch", caught, { requests: batch });
+await observe(path.join(atomic.out, "entry.mjs"), false);
+const refusedBatch = run(
+  "pinned-batch",
+  { ...caught, accepted: [1, 2] },
+  {
+    requests: batch,
+    flags: ["--keep-going"],
+    reason: /accepted callback log must be one move followed by one rename/,
+  }
+);
+assert.equal(refusedBatch.verdict.reference, undefined);
+
 const rejected = run("propagated", propagated, { reason: /uncaught engine error/ });
 assert.deepEqual(rejected.verdict.callbackRegistration, propagated);
 assert.equal(rejected.verdict.reference.cause, "engine-error");

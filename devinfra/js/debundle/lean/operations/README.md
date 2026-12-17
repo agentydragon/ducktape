@@ -144,7 +144,12 @@ host promises, error realm, browser import map assumption or deployment.
 It is unavailable for AST-only checks and authored placements. Without the
 option the default world stops at the unresolved `subscribe` binding.
 
-The default is an atomic log. To use `--keep-going`, pin the complete list of
+The default is an atomic log. For both registration protocols, the
+[publication proof](Operations/OrderedDelivery.lean) uses the whole accepted
+log, including each move inside a batch. The resulting graph must still
+pass the ordered writer and rename checks.
+
+To use `--keep-going`, pin the complete list of
 one-based accepted positions in the registration JSON, for example
 `"accepted": [1, 3]` for a move, a refused operation and a rename. The checker
 runs **all** requests and compares the actual positions before startup. The
