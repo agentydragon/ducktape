@@ -17,7 +17,7 @@ Insufficient fuel or any other shape stays with the existing return rule. -/
 def site (source : Option (View p tree)) : RecursiveSource.ReturnSite W :=
   fun next fuel env expr =>
     match fuel, expr with
-    | n, .binary op l r => ImplicitSource.binary source n env op l r
+    | n, .binary op l r => ImplicitSource.checked source n env op l r
     | n + 3, .call f (first :: .binary op l r :: rest) =>
       let c : Site := ⟨f, [first], op, l, r, rest⟩
       c.invokeWith next source env n
@@ -28,7 +28,7 @@ theorem site_stock :
   funext next fuel env expr
   unfold site
   split
-  · rw [ImplicitSource.stock]
+  · rw [ImplicitSource.checked_eq, ImplicitSource.stock]
     rfl
   · rw [invokeWith_stock]
     rfl
@@ -47,7 +47,7 @@ theorem call_binary (view : View p tree) {s : State W} {addr o name params op l 
       (enterFunction (.mk name .normal false params [.ret (.binary op l r)] key) closed .undef args >>=
         fun env => ImplicitSource.binary (some view) n env op l r) s := by
   rw [call, RecursiveSource.call_return (site (some view)) view found plain code args n]
-  rfl
+  simp only [site, ImplicitSource.checked_eq]
 
 /-- Once entry binds the argument, `return fn + ""` runs the conversion
 from that state with exactly that receiver. In particular the ordinary path
@@ -62,7 +62,7 @@ theorem wrapper (view : View p tree) {s t : State W} {addr o name x key closed a
     call (some view) (n + 5) (.obj addr) .undef [arg] s =
       applyBinary (RecursiveSource.call (some view) (n + 1)) .add arg (.str "") t := by
   rw [call_binary view found plain code [arg] (n + 1), M.bind_apply, entered]
-  simp only [ImplicitSource.binary, evalExpr, M.bind_apply, bound]
+  simp only [ImplicitSource.binary, ImplicitSource.operands, evalExpr, M.bind_apply, bound]
   rfl
 
 theorem call_stock (n : Nat) :

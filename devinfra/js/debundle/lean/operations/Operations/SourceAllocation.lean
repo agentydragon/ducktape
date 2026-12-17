@@ -22,11 +22,11 @@ def Live (s : State W) (a : Addr) (env : Env) (f : Func) : Prop :=
 
 /-- Follow the two allocations and prototype setup of an ordinary expression
 without a lexical self binding. The second allocation cannot replace the first. -/
-theorem allocated {s t : State W} {a : Addr} {env : Env} {f : Func} {n : Nat}
+theorem allocated {s t : State W} {a : Addr} {env : Env} {f : Func}
     (normal : f.kind = .normal) (anonymous : f.self = false)
-    (ran : evalExpr (n + 1) env (.func f) s = .ok (.obj a) t) :
+    (ran : makeFunc env f f.display s = .ok (.obj a) t) :
     s.objAt a = none ∧ Live t a env f := by
-  simp only [evalExpr, makeFunc, selfScope, anonymous, Bool.false_eq_true, ↓reduceIte,
+  simp only [makeFunc, selfScope, anonymous, Bool.false_eq_true, ↓reduceIte,
     pure_bind, normal, beq_self_eq_true, FuncKind.hasOwnPrototype, initSelf] at ran
   obtain ⟨addr, u, first, rest⟩ := bind_ok ran
   obtain ⟨_, v, setup, result⟩ := bind_ok rest
@@ -171,7 +171,7 @@ structure Allocation (origin : Origin c) (start : State W) (fn : Addr) (arg : Va
   factoryCode : ∃ o, start.objAt fn = some o ∧ o.proxy = none ∧
     o.code = some (.closure origin.d.factory closed [])
   entry : enterFunction origin.d.factory closed .undef [arg] .undef start = .ok env entered
-  expression : evalExpr 1 env (.func origin.d.child) entered = .ok (.obj addr) state
+  expression : makeFunc env origin.d.child origin.d.child.display entered = .ok (.obj addr) state
   call : callFn 4 (.obj fn) .undef [arg] start = .ok (.obj addr) state
 
 def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
@@ -185,7 +185,7 @@ def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
         (some (.closure origin.d.factory closed []))
       match entry : enterFunction origin.d.factory closed .undef [arg] .undef start with
       | .ok localEnv entered =>
-        match run : evalExpr 1 localEnv (.func origin.d.child) entered with
+        match run : makeFunc localEnv origin.d.child origin.d.child.display entered with
         | .ok (.obj a) state =>
           return ⟨a, closed, localEnv, entered, state, ⟨obj, found, plain, code⟩, entry, run, by
             have get : getNonProxyObj fn start = .ok obj start := by
@@ -199,7 +199,7 @@ def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
             change ((enterFunction origin.d.factory closed .undef [arg] >>= fun e =>
               execStmts 3 e [.ret (.func origin.d.child)] >>= Flow.functionResult) start) = _
             simp only [M.bind_apply, entry]
-            change (((evalExpr 1 localEnv (.func origin.d.child) >>= fun v => pure (Flow.ret v)) >>=
+            change (((makeFunc localEnv origin.d.child >>= fun v => pure (Flow.ret v)) >>=
               fun flow => match flow with
               | .normal => execStmts 2 localEnv []
               | other => pure other) >>= Flow.functionResult) entered = _
@@ -213,7 +213,7 @@ variable {origin : Origin c} {start : State W} {fn : Addr} {arg : Val}
 
 theorem Allocation.live (r : Allocation origin start fn arg) :
     Live r.state r.addr r.env origin.d.child :=
-  (allocated (f := origin.d.child) (n := 0) rfl rfl r.expression).2
+  (allocated (f := origin.d.child) rfl rfl r.expression).2
 
 /-- Revalidate the address and object, not just membership of its key.
 The state may include subsequent allocations. -/
