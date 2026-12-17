@@ -4348,6 +4348,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_literal_peer",
+        ":operations_machine_prefix",
+        ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
 )
@@ -4359,6 +4361,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineLiteralScript.Block.run",
         "EsmSplit.Approaches.Operations.MachineLiteralScript.Block.cross",
         "EsmSplit.Approaches.Operations.MachineLiteralScript.check?",
+        "EsmSplit.Approaches.Operations.MachineLiteralScript.prepared?",
     ],
     deps = [":operations_machine_literal_script"],
 )
