@@ -81,12 +81,14 @@ type Client struct {
 	clientID     string
 	clientSecret string
 	renewBefore  time.Duration
-	tokenURL     string
-	tokenURLMu   sync.Mutex
-	httpClient   *http.Client
-	login        *tokenVerifier
-	target       *tokenVerifier
-	now          func() time.Time
+	// exchangeEndpoint is the token exchange URL; empty means direct mode.
+	exchangeEndpoint string
+	tokenURL         string
+	tokenURLMu       sync.Mutex
+	httpClient       *http.Client
+	login            *tokenVerifier
+	target           *tokenVerifier
+	now              func() time.Time
 }
 
 // New validates federation settings and prepares lazy verifiers. Issuer, audience and JWKS values are independently
@@ -122,9 +124,10 @@ func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOID
 	}
 	return &Client{
 		settings: settings, loginIssuer: loginOIDC.Issuer, clientID: loginOIDC.ClientID,
-		clientSecret: loginOIDC.ClientSecret,
-		renewBefore:  time.Duration(loginOIDC.TokenRenewBeforeSeconds) * time.Second,
-		httpClient:   httpClient, login: login, target: targetVerifier, now: time.Now,
+		clientSecret:     loginOIDC.ClientSecret,
+		renewBefore:      time.Duration(loginOIDC.TokenRenewBeforeSeconds) * time.Second,
+		exchangeEndpoint: exchangeEndpoint(settings),
+		httpClient:       httpClient, login: login, target: targetVerifier, now: time.Now,
 	}, nil
 }
 
@@ -153,7 +156,7 @@ func (c *Client) Exchange(ctx context.Context, row SessionLoginRow) (string, err
 	}
 
 	accessToken := loginToken
-	if c.settings.GetMode() == modeExchange {
+	if c.exchangeEndpoint != "" {
 		accessToken, err = c.exchangeToken(ctx, loginToken)
 		if err != nil {
 			return "", err
@@ -295,7 +298,7 @@ func (c *Client) exchangeToken(ctx context.Context, loginToken string) (string, 
 		"client_assertion":      {loginToken},
 		"scope":                 {c.settings.GetScope()},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.settings.GetTokenEndpoint(), strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.exchangeEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return "", federationError("operator_federation_exchange_failed", http.StatusBadGateway)
 	}
@@ -381,6 +384,22 @@ func tokenExpiry(token tokenResponse, now time.Time) (time.Time, error) {
 	return now.Add(time.Duration(expiresIn) * time.Second), nil
 }
 
+// exchangeEndpoint returns the token exchange URL, or "" in direct mode. It prefers the exchange/direct oneof over
+// the deprecated mode string.
+// CLEANUP(added 2026-12-17): drop the mode fallback once mode and token_endpoint are reserved.
+func exchangeEndpoint(settings *appconfig.ActionFederation) string {
+	switch {
+	case settings.GetExchange() != nil:
+		return settings.GetExchange().GetTokenEndpoint()
+	case settings.GetDirect() != nil:
+		return ""
+	case settings.GetMode() == modeExchange:
+		return settings.GetTokenEndpoint()
+	default:
+		return ""
+	}
+}
+
 // validateConfig holds what config.proto can't state: URL shapes and the login OIDC inputs.
 func validateConfig(settings *appconfig.ActionFederation, login auth.OIDCConfig) error {
 	if !validServiceURL(settings.GetServiceUrl()) {
@@ -392,7 +411,7 @@ func validateConfig(settings *appconfig.ActionFederation, login auth.OIDCConfig)
 	if !validIssuerOrJWKSURL(settings.GetLoginJwksUri()) {
 		return errors.New("action_federation.login_jwks_uri must be an HTTPS URL, or HTTP on loopback")
 	}
-	if settings.GetMode() == modeExchange && !validTokenEndpoint(settings.GetTokenEndpoint()) {
+	if endpoint := exchangeEndpoint(settings); endpoint != "" && !validTokenEndpoint(endpoint) {
 		return errors.New("action_federation.token_endpoint must be an HTTPS URL, or HTTP on loopback, without credentials, query, or fragment")
 	}
 	maxDurationSeconds := int64(^uint64(0)>>1) / int64(time.Second)

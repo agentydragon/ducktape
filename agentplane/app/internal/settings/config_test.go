@@ -305,6 +305,23 @@ func TestActionFederationTokenEndpointFollowsTheMode(t *testing.T) {
 	}
 }
 
+func TestActionFederationExchangeEndpointIsAnHTTPSOrLoopbackURL(t *testing.T) {
+	for endpoint, ok := range map[string]bool{
+		"https://login.example.test/token": true,
+		"http://127.0.0.1:8080/token":      true,
+		"http://login.example.test/token":  false,
+	} {
+		settings := requiredSettings()
+		federation := section(settings, "action_federation")
+		delete(federation, "mode")
+		federation["exchange"] = map[string]any{"token_endpoint": endpoint}
+		writeSettings(t, settings)
+		if _, err := Load(); (err == nil) != ok {
+			t.Errorf("%s: Load() error = %v, want accepted %t", endpoint, err, ok)
+		}
+	}
+}
+
 func TestValidateHTTPURLRejectsUnsafeForms(t *testing.T) {
 	for _, endpoint := range []string{
 		"https://user:pass@example.test",
