@@ -43,11 +43,15 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
 /-- Check the schedule before draining jobs, including the reached
 state of conditional reads. A missing rule refuses the transfer. -/
 def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
+    (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
+    (probe : Option (CheckedProbePair p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
   if let some ⟨_, .behavioral _ _ (.conditional proof _ _)⟩ := layout then
     return ⟨proof.before w hw d (n+8)⟩
-  let some same := scheduleBefore? ps l r n layout (.admitted hw)
+  let result := match layout, probe with
+    | none, some pair => MachineRoute.before? ps l r n (some (.linked pair)) (.admitted hw)
+    | _, _ => scheduleBefore? ps l r n layout (.admitted hw)
+  let some same := result
     | throw "unsupported machine schedule"
   return same
 
@@ -55,9 +59,10 @@ def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : 
 derive full run equality with `MachineCheckpoint.transfer`. -/
 def checkMachineTransfer (hw : HostPromise.Worlds ps w)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (layout : Option (CheckedSchedule ps p q) := none) :
+    (layout : Option (CheckedSchedule ps p q) := none)
+    (probe : Option (CheckedProbePair p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
-  (checkBeforeJobs hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
+  (checkBeforeJobs hw l r n layout probe).mapError ("cannot transfer startup: " ++ ·)
 
 /-- Keep the reference world's identity while transferring the checked
 schedule. The CLI packages this witness existentially for readback. -/
@@ -110,9 +115,10 @@ def GraphState.checkSavedStartup (state : GraphState)
 def checkWorldStartup (p q : Program) (d : Display)
     (hw : HostPromise.Worlds ps w) :
     Except String (PLift (MatchedStartup ps p q d)) := do
-  let l := (← checkLink p).forWorld w d
-  let r := (← checkLink q).forWorld w d
-  let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8)
+  let pair : CheckedProbePair p q := ⟨← checkLink p, ← checkLink q⟩
+  let l := pair.before.forWorld w d
+  let r := pair.after.forWorld w d
+  let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8) (probe := some pair)
   let ⟨completed⟩ ← checkLinkedStartup hw l
   return ⟨⟨w, referenceFuel, completed.transfer same⟩⟩
 

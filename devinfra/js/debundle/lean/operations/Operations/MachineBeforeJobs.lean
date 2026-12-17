@@ -57,6 +57,7 @@ def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
 job drain. An unchanged layout carries program equality directly. A caller
 without a layout must still check the given links and schedule. -/
 inductive MachineRoute (p q : Program) where
+  | linked (pair : CheckedProbePair p q)
   | ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
   | certified (proof : MachineFamily.Checked p q)
   | script (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
@@ -80,6 +81,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     return ⟨checked.before w d (n+8)⟩
   let work ← match route with
     | some (.script work _) => some work
+    | some (.linked pair) => some (MachineFamily.prepare pair (scheduleRows pair))
     | some _ => none
     | none => do
       let pair ← (checkProbePair p q).toOption
