@@ -68,6 +68,45 @@ private def successful (fail : Bool) : IO Unit := do
   let .error "incomplete prefix" := checkInstalled split candidate (host fail) 0 2
     | throw (IO.userError "accepted an exhausted prefix")
 
+-- A job queued before the exchange reads the terminal result. On a
+-- throw it must stay pending, with the result still uninitialized.
+open DisplayMove (verify) in
+private def queued (fail : Bool) : IO Unit := do
+  let bindings := "export let seen = false; async function observe() { await 0; seen = result; } " ++
+    "const waiting = observe(); "
+  let (split, candidate) ← exampleGraph "const flag = true;" "return ready;" bindings
+  let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
+  let d := split.startupDisplay
+  let c ← IO.ofExcept (checkWriter split.installed output (host fail) d 85 4)
+  let some seen := c.entries.lookup "seen" | throw (IO.userError "missing job observation")
+  let ⟨⟨op, phase, arg⟩⟩ ← IO.ofExcept (verify (c.operation = "choose" ∧
+    c.state.world.state = ["registered"] ∧ c.argument = .bool true) "wrong terminal request")
+  unless c.state.jobs.size == 1 do throw (IO.userError "expected one suspended observer")
+  if h : fail = false then
+    have reply : (host fail).talk (.host c.operation (.prim .undef) [.prim (.bool true)] false)
+        c.state.world.state = (.done (.prim (.num 42)), ["registered", "return"]) := by
+      rw [op, phase]
+      simp [host, h]
+    have _both := c.joined (arg := .bool true) arg reply
+    pure ()
+  let mut paused : Option (State (host fail)) := none
+  for p in [split.installed, output] do
+    match beforeJobs (host fail) d 100 p, Machine.runProgram (host fail) d 100 p with
+    | .ok () s, .ok () t =>
+      unless !fail && s.jobs == c.state.jobs && t.jobs.isEmpty &&
+          s.cellAt seen == some ⟨some (.bool false), true⟩ && t.cellAt seen == some ⟨some (.num 42), true⟩ &&
+          s.cellAt c.result == some ⟨some (.num 42), false⟩ &&
+          s.cellAt c.cell == some ⟨some (.bool true), false⟩ do
+        throw (IO.userError "observer ran before the writes or missed the return")
+      if let some first := paused then
+        unless (StateMatch.state first s).isSome do throw (IO.userError "different checkpoints")
+      paused := some s
+    | .throw (.str "offline") s, .throw (.str "offline") t =>
+      unless fail && (StateMatch.state s t).isSome && s.jobs == c.state.jobs &&
+          s.cellAt seen == some ⟨some (.bool false), true⟩ && s.cellAt c.result == some ⟨none, false⟩ do
+        throw (IO.userError "host throw ran the observer or initialized the result")
+    | _, _ => throw (IO.userError "unexpected observer outcome")
+
 private def refused (decl callback : String) : IO Unit := do
   let (split, candidate) ← exampleGraph decl ("return " ++ callback ++ ";")
   let .error "exposed initializer" := checkInstalled split candidate (host true) 96 2
@@ -151,5 +190,7 @@ public def main : IO Unit := do
   writerAfterThrow true
   successful false
   successful true
+  queued false
+  queued true
   refused "export const flag = true;" "ready"
   refused "const flag = true;" "flag"
