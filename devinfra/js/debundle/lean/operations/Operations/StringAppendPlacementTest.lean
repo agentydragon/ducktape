@@ -1,0 +1,71 @@
+module
+
+import Operations.StringAppendAudit
+import Operations.Schedule
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def exports := [("read", "read"), ("helper", "helper"), ("trace", "trace"), ("twin", "twin")]
+
+private def graph (rows : List (Nat × Stmt)) : Program := ⟨"entry", [⟨"entry", [], rows, exports⟩]⟩
+
+private def split (moved retained : List (Nat × Stmt)) : Program :=
+  let names := [("read", "read"), ("helper", "helper")]
+  ⟨"entry", [⟨"entry", [⟨"helpers", names⟩], retained, exports⟩, ⟨"helpers", [], moved, names⟩]⟩
+
+public def main : IO Unit := do
+  let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
+  let constant := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.num 7)])
+  let capture : Nat × Stmt := (0, .decl .const "read" reader)
+  let seed : Nat × Stmt := (1, .decl .let_ "trace" (.str "start"))
+  let append : Nat × Stmt := (2, .expr (.assignOp (.var "trace") .add (.str " end")))
+  let helper : Nat × Stmt := (3, .decl .const "helper" constant)
+  let twin : Nat × Stmt := (4, .decl .const "twin" constant)
+  let p := graph [capture, seed, append, helper, twin]
+  let q := split [capture, helper] [seed, append, twin]
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
+  -- This placement already received an unconditional machine plan at the
+  -- production decision. Preserve that guarantee when selecting the new producer.
+  let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
+    | throw (IO.userError "the projected capture lost its original machine plan")
+  let some ⟨comparison⟩ := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
+    | throw (IO.userError "expected the checked append placement")
+  let s := linkState World.probe [] pair.before.ready
+  for n in [:9] do
+    have _m := comparison.machine World.probe [] n
+    have _a := comparison.runs World.probe [] n
+    for units in [work.left, work.right] do
+      match Machine.runUnits n units s with
+      | .fuel => unless n < 8 do throw (IO.userError "machine exhausted at its threshold")
+      | .ok () _ => unless n == 8 do throw (IO.userError "machine finished early")
+      | _ => throw (IO.userError "unexpected machine result")
+      match runUnits n units s with
+      | .fuel => unless n < 3 do throw (IO.userError "audit exhausted at its threshold")
+      | .ok () _ => unless n ≥ 3 do throw (IO.userError "audit finished early")
+      | _ => throw (IO.userError "unexpected audit result")
+  let changed := split [capture, helper] [seed, append, (twin.1, .decl .const "twin" (.num 7))]
+  let changedPair ← IO.ofExcept (checkProbePair p changed)
+  let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
+  if changedWork.suffix.get.isOk then throw (IO.userError "accepted changed shared suffix")
+  let check := MachineStringAppendPlacement.check? pair.before.ready work.left work.right
+  if (check (Thunk.mk fun _ => some [0])).isSome then throw (IO.userError "accepted stale script")
+  let [read, init, write, fn] := work.left | throw (IO.userError "missing displaced rows")
+  let some cell := fn.env.vars.lookup "helper" | throw (IO.userError "missing control binding")
+  let relink (vars : List (Name × Addr)) : LinkedUnit :=
+    (write.id, write.stmt, {write.env with vars})
+  let hit := fun altered => (MachineStringAppendPlacement.check? pair.before.ready
+    [read, init, altered, fn] [read, fn, init, altered] plan).isSome
+  if hit (relink (("trace", cell) :: write.env.vars)) then throw (IO.userError "accepted redirected append")
+  if hit (relink []) then throw (IO.userError "accepted missing append binding")
+  -- A saved script can also start from an already-initialized binding.
+  -- Replacing that value invalidates the witness even if the address and
+  -- both linked orders are unchanged.
+  let .ok () reached := Machine.runUnits 8 [read, init] pair.before.ready
+    | throw (IO.userError "setup did not initialize the string")
+  let some addr := write.env.vars.lookup "trace" | throw (IO.userError "missing live binding")
+  let replay := fun state => (MachineStringAppendPlacement.check? state [write, fn] [fn, write]
+    (Thunk.mk fun _ => some [0])).isSome
+  unless replay reached do throw (IO.userError "refused already-initialized text")
+  if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")

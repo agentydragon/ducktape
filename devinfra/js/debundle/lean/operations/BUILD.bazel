@@ -2044,6 +2044,7 @@ lean_library(
         ":operations_constant_call_placement",
         ":operations_machine_capture",
         ":operations_machine_regexp",
+        ":operations_machine_string_append_placement",
     ],
 )
 
@@ -2051,6 +2052,7 @@ lean_proof_test(
     name = "joint_decision_axioms_test",
     modules = ["Operations.JointDecision"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.JointDecision.append?",
         "EsmSplit.Approaches.Operations.JointDecision.capture?",
         "EsmSplit.Approaches.Operations.JointDecision.lexical?",
         "EsmSplit.Approaches.Operations.JointDecision.regexp?",
@@ -2480,6 +2482,7 @@ lean_library(
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
         ":operations_stable_projection_audit",
+        ":operations_string_append_audit",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )
@@ -3710,6 +3713,55 @@ lean_library(
     srcs = ["Operations/MachineStringAppend.lean"],
     module_system = True,
     deps = [":operations_machine_initializer"],
+)
+
+lean_library(
+    name = "operations_machine_string_append_placement",
+    testonly = False,
+    srcs = ["Operations/MachineStringAppendPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_exchange_script",
+    ],
+)
+
+lean_library(
+    name = "operations_string_append_audit",
+    testonly = False,
+    srcs = ["Operations/StringAppendAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_lexical_exchange",
+        ":operations_machine_string_append_placement",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_string_append_placement_axioms_test",
+    modules = [
+        "Operations.MachineStringAppendPlacement",
+        "Operations.StringAppendAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
+    ],
+    deps = [
+        ":operations_machine_string_append_placement",
+        ":operations_string_append_audit",
+    ],
+)
+
+executable_test(
+    name = "operations_string_append_placement_test",
+    src = "Operations/StringAppendPlacementTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        ":operations_string_append_audit",
+    ],
 )
 
 executable_test(
