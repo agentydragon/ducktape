@@ -194,6 +194,13 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
       (.machine checked)
+  -- These rotations previously needed the projected script; a zero-fuel
+  -- machine checkpoint must not become available just because a read was certified.
+  if plan.get == some [1,2,3] || plan.get == some [3,2,1] then
+    if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
+      let placed : JointDecision.Placement (HostPromise.Worlds promises) work := ⟨saved, .record comparison⟩
+      return .exchanged swap ⟨.allOutcomes, saved.boundary.exported, .placed placed (fun _ hw => hw)⟩ none
+        (.script work plan.get)
   let replay ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩

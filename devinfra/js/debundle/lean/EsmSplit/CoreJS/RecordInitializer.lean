@@ -25,7 +25,7 @@ private theorem readKey {w : World} {text : JSString} {name : String}
   funext s
   exact toKey_literal decoded s
 
-private theorem evalCons {w : World} {text : JSString} {name : String}
+theorem evalCons {w : World} {text : JSString} {name : String}
     (decoded : text.toString? = some name) (env : Env) (fuel : Nat) (a : Addr)
     (value : Expr) (props : List PropDef) :
     evalProps (W := w) (fuel + 2) env a (.init (.str text) value :: props) =

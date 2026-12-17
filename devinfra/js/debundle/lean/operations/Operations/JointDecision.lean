@@ -3,6 +3,7 @@ module
 public import Operations.ConstantCallPlacement
 public import Operations.MachineRegExp
 public import Operations.MachineStringAppendPlacement
+public import Operations.RecordRotation
 public import Operations.MachineCapture
 
 public section
@@ -18,6 +19,9 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
       Prefix work (fun _ => True)
   | factory {ps : List HostPromise}
       (rows : MachineRegExp.FactorySwap ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
+  | record {ps : List HostPromise}
+      (rows : RecordRotation.Comparison ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
   | directReader {ps : List HostPromise}
       (rows : MachineRegExp.DirectReader ps work.pair.before.ready work.left work.right) :
