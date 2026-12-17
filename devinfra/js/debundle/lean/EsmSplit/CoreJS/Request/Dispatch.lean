@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.IteratorFrame
 public import EsmSplit.CoreJS.OperatorFrame
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Request.Call
+public import EsmSplit.CoreJS.Runtime.AsyncOps
 
 @[expose] public section
 

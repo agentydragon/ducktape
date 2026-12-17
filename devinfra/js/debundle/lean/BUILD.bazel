@@ -2946,6 +2946,7 @@ lean_library(
         ":corejs_operator_frame",
         ":corejs_request_allocation",
         ":corejs_request_call",
+        ":corejs_runtime_async_ops",
     ],
 )
 
