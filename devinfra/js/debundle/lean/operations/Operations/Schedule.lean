@@ -35,7 +35,7 @@ inductive ExchangePlan (promises : List HostPromise) (source candidate : Program
   | conditional (proof : MachineFamily.CheckedFor (HostPromise.Worlds promises) source candidate)
       (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
   | script (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
-  | initial
+  | initial (same : source = candidate)
 
 /-- A capture conflict strips some promises before checking the exchange.
 Transport only the resulting evidence, without rechecking the original list. -/
@@ -47,7 +47,7 @@ def ExchangePlan.mono {ps qs : List HostPromise} {p q : Program}
   | .conditional proof work steps =>
     .conditional ⟨proof.sameExports, fun w hw => proof.before w (weaken w hw)⟩ work steps
   | .script work steps => .script work steps
-  | .initial => .initial
+  | .initial same => .initial same
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)

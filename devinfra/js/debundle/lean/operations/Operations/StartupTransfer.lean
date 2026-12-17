@@ -19,7 +19,7 @@ def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRout
   | .behavioral _ _ (.machine checked) => .certified checked
   | .behavioral _ _ (.conditional _ work plan) => .script work plan
   | .behavioral _ _ (.script work plan) => .script work plan
-  | .behavioral _ _ .initial => .initial layout.pair
+  | .behavioral _ _ (.initial same) => .initial same
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
