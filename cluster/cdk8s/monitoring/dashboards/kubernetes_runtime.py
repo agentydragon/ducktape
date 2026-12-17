@@ -145,7 +145,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 _slow_operations(by_operation=False),
                 "Estimated calls longer than 119.209 seconds in the preceding hour. Uses the histogram's +Inf minus le=119.20928955078125 buckets.",
                 x=18,
-                unit="ops",
+                unit="short",
             ),
             dashboard.RowPanel(title="CRI operation detail", grid_pos=dashboard.GridPos(h=1, w=24, y=9), id_val=6),
             _timeseries(
@@ -182,7 +182,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 ((slow_by_operation, "{{operation_type}}"),),
                 x=12,
                 y=18,
-                unit="ops",
+                unit="short",
             ),
             dashboard.RowPanel(
                 title="Runtime cgroup I/O and memory context", grid_pos=dashboard.GridPos(h=1, w=24, y=26), id_val=11
@@ -277,7 +277,7 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _timeseries(
                 18,
-                "Node runtime memory by kind",
+                "Runtime cgroup memory categories",
                 "Unstacked cgroup memory gauges for `podruntime/runtime`. The anonymous, file, and file-mapped categories are separate lines; file-mapped memory overlaps the file category and should not be added to it.",
                 (
                     (f"cgroup_memory_anon_bytes{{{_RUNTIME_CGROUP}}}", "Anonymous · {{node}}"),
