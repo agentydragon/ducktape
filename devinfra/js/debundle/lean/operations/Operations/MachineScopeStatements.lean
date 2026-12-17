@@ -69,11 +69,12 @@ theorem ScopedStmts.cons (head : ScopedStmt s) (tail : ScopedStmts ss) : ScopedS
 
 /-- A scope operation produces the same next computation on success,
 or the same abrupt completion before the new scope is entered. -/
-theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env → Next) (n : Nat)
+theorem enterAt (m m' : M w Env) (next next' : Env → Next) (n : Nat)
+    (raised : ∀ v, (Machine.run n (.raise v, k) : M w Ret) = Machine.run n (.raise v, l))
     (same : (m >>= fun env => pure (Machine.run n (Next.over k (next env)) : M w Ret)) =
-      (m' >>= fun env => pure (Machine.run n (Next.over l (next env)) : M w Ret))) :
+      (m' >>= fun env => pure (Machine.run n (Next.over l (next' env)) : M w Ret))) :
     (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run n) =
-      (Next.over l <$> guarded (do pure (next (← m'))) >>= Machine.run n) := by
+      (Next.over l <$> guarded (do pure (next' (← m'))) >>= Machine.run n) := by
   funext state
   have eq := congrFun same state
   rw [M.bind_apply, M.bind_apply] at eq
@@ -84,8 +85,15 @@ theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env
     exact congrFun runEq _
   case throw.throw =>
     cases eq
-    exact congrFun (ret.raised n _) _
+    exact congrFun (raised _) _
   all_goals cases eq <;> rfl
+
+theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env → Next) (n : Nat)
+    (same : (m >>= fun env => pure (Machine.run n (Next.over k (next env)) : M w Ret)) =
+      (m' >>= fun env => pure (Machine.run n (Next.over l (next env)) : M w Ret))) :
+    (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run n) =
+      (Next.over l <$> guarded (do pure (next (← m'))) >>= Machine.run n) :=
+  enterAt m m' next next n (ret.raised n) same
 
 theorem ScopedStmt.throwStmt (operand : Scoped a) : ScopedStmt (.throw a) := by
   intro w e e' agree k l ret n

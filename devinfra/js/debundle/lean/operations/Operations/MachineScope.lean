@@ -31,12 +31,12 @@ def ScopedAt (a : Expr) : Prop :=
       Machine.run m (.raise v, l)) →
     (Machine.run n (.expr e a, k) : M w Ret) = Machine.run n (.expr e' a, l)
 
--- The same prefix argument works for both kinds of completion. A
--- statement can deliver any Flow (including a labelled jump), whereas
--- an expression can deliver only a value. Both can raise an exception.
+-- Expressions, statements and bindings return different result kinds.
+-- All three can raise an exception.
 inductive ResultKind : {α : Type} → (α → Ret) → Prop where
   | value : ResultKind Ret.val
   | flow : ResultKind Ret.flow
+  | unit : ResultKind (fun _ : Unit => Ret.unit)
 
 variable {α : Type} {pack : α → Ret}
 
@@ -76,7 +76,7 @@ private theorem pause_under {c : Config} (hc : c.finished? = (none : Option (M w
 
 private theorem Stable.probes {c : Config} {s : State w} {n : Nat}
     (same : Stable pack c s n) (kind : ResultKind pack) :
-    Machine.run n (c.under [.unitNormal]) s = Machine.run n (c.under [.argTail []]) s :=
+    Machine.run n (c.under [.membersCons none]) s = Machine.run n (c.under [.argTail []]) s :=
   same (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
 
 private theorem paused_mismatch (v : Val) (fs : List Frame) (f : Frame) (n : Nat) :
@@ -105,33 +105,36 @@ private theorem Stable.result {s : State w} {n : Nat} {r : Ret}
   | val v =>
     cases kind with
     | value => exact congrFun (result _ (Nat.le_refl _) v) s
-    | flow =>
-      have h := same (i := [.exprStmt]) (j := [.unitNormal])
+    | flow | unit =>
+      have h := same (i := [.exprStmt]) (j := [.argTail []])
         (fun m _ => by cases m <;> rfl) (fun m _ => by cases m <;> rfl)
       cases n <;> cases h
   | flow f =>
     cases kind with
     | flow => exact congrFun (result _ (Nat.le_refl _) f) s
-    | value =>
-      have h := same (i := [.breakScope]) (j := [.unitNormal])
+    | value | unit =>
+      have h := same (i := [.breakScope]) (j := [.argTail []])
         (fun m _ => by cases m <;> rfl) (fun m _ => by cases m <;> rfl)
       cases f <;> cases n <;> cases h
   | unit =>
-    have h := same.probes kind
-    cases n <;> cases h
+    cases kind with
+    | unit => exact congrFun (result _ (Nat.le_refl _) ()) s
+    | value | flow =>
+      have h := same (i := [.unitNormal]) (j := [.argTail []])
+        (fun m _ => by cases m <;> rfl) (fun m _ => by cases m <;> rfl)
+      cases n <;> cases h
   | vals vs =>
     have h := same.probes kind
     match vs with
     | [] | [_] | _ :: _ :: _ => cases n <;> cases h
   | keys _ =>
-    have h := same (i := [.membersCons none]) (j := [.unitNormal])
-      (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
+    have h := same.probes kind
     cases n <;> cases h
   | ref _ =>
     -- An assignment with RHS `await undefined` suspends before using
     -- the reference; a shorter run exhausts fuel before that pause.
     have h := same (i := [.assignTarget ⟨[], .undef, none⟩ (.prim .awaitValue [.undef])])
-      (j := [.unitNormal]) (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
+      (j := [.argTail []]) (fun m _ => by cases kind <;> cases m <;> rfl) (fun m _ => by cases m <;> rfl)
     match n with
     | 0 | 1 | 2 | 3 | 4 | 5 | 6 | _+7 => cases h
   | paused v fs =>
