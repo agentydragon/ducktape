@@ -167,6 +167,14 @@ private def checkGroupedDirections (graph : GraphState) : IO Unit := do
     throw (IO.userError "unexpected executable schedule")
   let reordered := [front, live, flag, moved, first, middle, last, seen, back]
   check outer.ready schedule reordered 1
+  -- After the three-position group, two effectful calls are adjacent.
+  -- The refusal must name that reached pair before the invalid final index.
+  for (left, right, script) in [(schedule, reordered, [5,4,3,4,99]), (reordered, schedule, [3,4,5,3,99])] do
+    let .error why := ExactProjectedSwap.checkScheduleSteps outer.ready left right (some script)
+      | throw (IO.userError "accepted a reordered pair of host calls")
+    unless why.units == [first.id, middle.id] &&
+        why.reason == s!"move changes executable source order: cannot exchange units {first.id} and {middle.id}" do
+      throw (IO.userError s!"lost the first refusal after a grouped exchange: {why.reason}")
   -- Move across the two initializers as well, retaining the suffix.
   let earlier := pivot :: units.filter (·.id != pivot.id)
   check linked.ready units earlier 3
