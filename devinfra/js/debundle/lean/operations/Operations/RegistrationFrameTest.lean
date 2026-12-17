@@ -77,6 +77,10 @@ private def localThrow : IO Unit := do
       | .error why => throw (IO.userError why)
       | .ok rows =>
         for name in ["live", "alias"] do
+          let .isTrue source := (inferInstance : Decidable ((name, live) ∈ cells))
+            | throw (IO.userError "missing source writer alias")
+          have _src : MachineRegistrationWrite p [] 100 p.entry name live (.bool true) (.error machine.err) machine.early :=
+            ⟨⟨pair.before, cells, resolved, source⟩, machine.programs.1, write⟩
           let .isTrue found := (inferInstance : Decidable ((name, live) ∈ rows))
             | throw (IO.userError "lost the public writer alias")
           have _dst : MachineRegistrationWrite q [] 100 q.entry name live (.bool true) (.error machine.err) machine.late :=
@@ -85,18 +89,6 @@ private def localThrow : IO Unit := do
       if (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit)) [] 86 call.1 live).isOk then
         throw (IO.userError "treated a public write as the private flag difference")
     else throw (IO.userError "throwing writer did not update live")
-    match run : runProgram World.probe [] 100 p with
-    | .throw (.str "failed") s =>
-      if read : s.cellAt live = some ⟨some (.bool true), true⟩ then
-        for name in ["live", "alias"] do
-          let .isTrue found := (inferInstance : Decidable ((name, live) ∈ cells))
-            | throw (IO.userError "missing alias")
-          have src : RegistrationWrite p [] (98+2) p.entry name live (.bool true)
-              (.error (.str "failed")) s := ⟨⟨pair.before, cells, resolved, found⟩, run, read⟩
-          have _dst := proof.transfer.entryWrite pair.after src
-          pure ()
-      else throw (IO.userError "missing write before throw")
-    | _ => throw (IO.userError "expected local throw")
   let failed := atThrow (w := World.probe) proof.cell (.str "failed")
   unless failed (Machine.runProgram World.probe [] 100 p) == some (some (.bool true)) &&
       failed (Machine.runProgram World.probe [] 100 q) == some none do
@@ -443,12 +435,10 @@ public def main : IO Unit := do
     observe program false
     observe program true
   let failed := atThrow (w := host true) proof.cell (.str "failed")
-  if early : failed (runProgram (host true) [] 100 p) = some (some (.bool proof.flag)) then
-    if late : failed (runProgram (host true) [] 100 q) = some none then
-      let _refuted := proof.notAllOutcomes (admitted (host true)) early late
-      pure ()
-    else throw (IO.userError "the delayed cell was not in TDZ at throw")
-  else throw (IO.userError "the early cell did not hold the literal at throw")
+  unless failed (Machine.runProgram (host true) [] 100 p) == some (some (.bool proof.flag)) do
+    throw (IO.userError "the early cell did not hold the literal at throw")
+  unless failed (Machine.runProgram (host true) [] 100 q) == some none do
+    throw (IO.userError "the delayed cell was not in TDZ at throw")
 
   -- The callback now reads the private flag before writing live. The
   -- alternate schedule hits TDZ; the host catches it and returns false.

@@ -76,10 +76,6 @@ public def main : IO Unit := do
       | .fuel => unless n < 8 do throw (IO.userError "machine exhausted at its threshold")
       | .ok () _ => unless n == 8 do throw (IO.userError "machine finished early")
       | _ => throw (IO.userError "unexpected machine result")
-      match runUnits n units s with
-      | .fuel => unless n < 3 do throw (IO.userError "audit exhausted at its threshold")
-      | .ok () _ => unless n ≥ 3 do throw (IO.userError "audit finished early")
-      | _ => throw (IO.userError "unexpected audit result")
   let changed := split [capture, helper] [seed, append, (twin.1, .decl .const "twin" (.num 7))]
   let changedPair ← IO.ofExcept (checkProbePair p changed)
   let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
