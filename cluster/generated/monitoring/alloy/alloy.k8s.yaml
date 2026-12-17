@@ -379,7 +379,7 @@ data:
     prometheus.relabel "talos_runtime" {
       rule {
         source_labels = ["__name__"]
-        regex         = "up|cgroup_memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|pressure_(waiting|stalled)_seconds_total|workingset_refault_file|(anon|file|file_mapped)_bytes)|cgroup_io_(pressure_(waiting|stalled)_seconds|(read|write)_(bytes|operations))_total"
+        regex         = "up|cgroup_((io|memory)_pressure_(waiting|stalled)_seconds_total|io_(read|write)_(bytes|operations)_total|memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|workingset_refault_file|(anon|file(_mapped)?)_bytes))"
         action        = "keep"
       }
       forward_to = [prometheus.remote_write.mimir.receiver]
@@ -567,7 +567,7 @@ data:
       forward_to = [prometheus.remote_write.mimir.receiver]
       rule {
         source_labels = ["__name__"]
-        regex         = "probe_success|probe_duration_seconds|probe_dns_query_succeeded|up"
+        regex         = "probe_(success|duration_seconds|dns_query_succeeded)|up"
         action        = "keep"
       }
     }
