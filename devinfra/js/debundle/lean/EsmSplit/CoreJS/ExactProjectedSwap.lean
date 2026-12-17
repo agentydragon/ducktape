@@ -505,14 +505,28 @@ private def checkVarUndefinedCallGroup (ready : State World.probe)
     else none
   | _ => none
 
+/-- A single call uses the same checked frame as a batch. Record which
+side holds the pivot so the audit can orient the exchange. -/
+inductive VarCallPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
+  | forward (frame : VarCallFrame ready pre [b] a)
+  | backward (frame : VarCallFrame ready pre [a] b)
+
+theorem VarCallPair.runs {ready pre a b} (pair : VarCallPair ready pre a b) :
+    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
+  cases pair with
+  | forward frame => simpa [List.append_assoc] using frame.runs []
+  | backward frame =>
+    have reverse : EqualRuns ready (pre ++ [b,a]) (pre ++ [a,b]) := by
+      simpa [List.append_assoc] using frame.runs []
+    exact fun w d n => (reverse w d n).symm
+
 /-- Reject unrelated pairs before preparing the prefix for the isolation check. -/
 private def varUndefinedCallSwap? (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
+    Option (PLift (VarCallFrame ready pre [b] a)) := do
   let .decl .var _ .undef := a.stmt | none
   let .decl _ _ (.call ..) := b.stmt | none
-  let ⟨frame⟩ ← checkVarUndefinedCallGroup ready pre [b] a
-  return ⟨by simpa [List.append_assoc] using frame.runs []⟩
+  checkVarUndefinedCallGroup ready pre [b] a
 
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
     (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
@@ -1418,12 +1432,12 @@ theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready 
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
 
-/-- Keep the recognized append at its original priority. A trace consumer
-can store that certificate; other successful rules supply their usual audit. -/
+/-- Keep append and single-call certificates at their original priorities. -/
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
-    (append : AppendExchange.Certificate ready pre a b → α) : Option α :=
+    (append : AppendExchange.Certificate ready pre a b → α)
+    (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
@@ -1435,10 +1449,10 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b) <|>
     ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => append cert) <|>
-    use (CaughtAllocation.check? ready pre a b <|>
-    varUndefinedCallSwap? ready pre a b <|>
-    ((varUndefinedCallSwap? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-    checkAliasPair ready pre a b <|>
+    use (CaughtAllocation.check? ready pre a b) <|>
+    ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
+    ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
+    use (checkAliasPair ready pre a b <|>
     checkAliasSwap ready pre a b <|>
     ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkKeyedWrite ready pre a b <|>
@@ -1533,6 +1547,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
     (group : ∀ {us vs}, VarCallBatch ready us vs → Step us vs)
+    (single : ∀ {pre a b}, VarCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
@@ -1544,7 +1559,8 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
   replay (Step := Step)
     (groupedVarCallBatch? ready group)
     (fun pre a b => extra pre a b <|>
-      checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩) (fun cert => ⟨append cert⟩))
+      checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
+        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
@@ -1553,7 +1569,8 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
-    (fun batch w _ => batch.runs w) (fun cert w _ => certReplay cert w) (extra ready) before after plan
+    (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w)
+    (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/

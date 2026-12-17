@@ -4225,6 +4225,7 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.checkTraceFor",
         "CoreJS.ExactProjectedSwap.TraceFor.runs",
         "CoreJS.ExactProjectedSwap.VarCallBatch.runs",
+        "CoreJS.ExactProjectedSwap.VarCallPair.runs",
         "CoreJS.ExactProjectedSwap.groupedVarCallBatch?",
         "CoreJS.ExactProjectedSwap.discardArray",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",

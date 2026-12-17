@@ -166,6 +166,8 @@ private def checkGroupedDirections (graph : GraphState) : IO Unit := do
   let [front, live, flag, first, middle, last, moved, seen, back] := schedule |
     throw (IO.userError "unexpected executable schedule")
   let reordered := [front, live, flag, moved, first, middle, last, seen, back]
+  -- A script may stop after one call even when two more calls precede it.
+  check outer.ready schedule [front, live, flag, first, middle, moved, last, seen, back] 1
   check outer.ready schedule reordered 1
   -- After the three-position group, two effectful calls are adjacent.
   -- The refusal must name that reached pair before the invalid final index.
