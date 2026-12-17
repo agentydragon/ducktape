@@ -3787,14 +3787,40 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_startup_evidence",
+    testonly = True,
+    srcs = ["Operations/MachineStartupEvidence.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
+)
+
+# The admitted source run needs no layout or exchange proof.
+assert_no_deps(
+    name = "operations_machine_startup_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean/operations:operations_schedule$",
+        "//devinfra/js/debundle/lean/operations:operations_suspend_exchange$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:host_admission_test",
+        "//devinfra/js/debundle/lean/operations:operations_machine_startup_evidence",
+    ],
+)
+
+lean_library(
     name = "operations_machine_startup",
     testonly = True,
     srcs = ["Operations/MachineStartup.lean"],
     module_system = True,
     deps = [
+        ":operations_graph_realization",
+        ":operations_machine_startup_evidence",
         ":operations_startup_transfer",
-        ":operations_suspend_exchange",
-        "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
 )
 
@@ -3803,21 +3829,30 @@ executable_test(
     src = "Operations/HostAdmissionTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_startup",
+        ":operations_machine_startup_evidence",
         ":operations_reference",
     ],
 )
 
 lean_proof_test(
     name = "operations_machine_startup_axioms_test",
-    modules = ["Operations.MachineStartup"],
+    modules = [
+        "Operations.MachineStartup",
+        "Operations.MachineStartupEvidence",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStartup.Evidence.beforeJobs_eq",
         "EsmSplit.Approaches.Operations.MachineStartup.Evidence.normal",
+        "EsmSplit.Approaches.Operations.MachineStartup.produce",
+        "EsmSplit.Approaches.Operations.MachineStartup.carry",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.beforeDrain",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.both",
         "EsmSplit.Approaches.Operations.MachineStartup.stage",
     ],
-    deps = [":operations_machine_startup"],
+    deps = [
+        ":operations_machine_startup",
+        ":operations_machine_startup_evidence",
+    ],
 )
 
 lean_library(
