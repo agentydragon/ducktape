@@ -134,19 +134,19 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
     (hit : capture? ps s id env x e kind = some capture) (next : State World.probe) :
     capture.after? next = capture? ps next id env x e kind := by
   unfold capture? at hit ⊢
+  revert hit
   cases (env.vars.lookup x).attach with
-  | none => contradiction
+  | none => simp
   | some dest =>
-    cases h : access? s dest.val kind with
-    | none => simp [bind, h] at hit
+    cases access? s dest.val kind with
+    | none => simp
     | some access =>
-      cases sel : select? ps e with
-      | none => simp [bind, h, sel] at hit
+      cases select? ps e with
+      | none => simp
       | some choice =>
-        simp only [bind, Option.bind_some, h, sel, pure, Option.some.injEq] at hit
-        subst capture
-        cases hn : access? next dest.val kind <;>
-          simp [Capture.after?, checked, bind, hn, sel]
+        intro hit
+        cases hit
+        rfl
 
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
