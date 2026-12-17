@@ -881,6 +881,8 @@ private def testDirectCallContinuation : IO Unit := do
     let .ok (.bool true) _ := readCell cell abrupt | throw (IO.userError "throw lost the live write")
     let .ok (.bool true) _ := readCell cell resumed | throw (IO.userError "resumption lost the live write")
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 section
 
 open CoreJS.HoistedFunctionLink
@@ -927,8 +929,7 @@ private def testNumericChain : IO Unit := do
         | throw (IO.userError "numeric dispatch changed more than the private cell")
       let before ← IO.ofExcept (MachinePrivate.ending (n := 85) l e.cell)
       let after ← IO.ofExcept (MachinePrivate.ending (n := 85) r e.cell)
-      letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
-      let ⟨_paired⟩ ← IO.ofExcept (MachinePrivate.compare before after e.cell (.bool true))
+      let _paired ← IO.ofExcept (MachinePrivate.compare before after e.cell (.bool true))
       let some roots := PrivateRoot.check actual e.cell | throw (IO.userError "private numeric export")
       if unique : (roots.bindings.map Prod.fst).Nodup then
         have _exports := MachinePrivate.exported roots unique (.bool true) (Machine.runProgram World.probe [] 100 p)
@@ -1049,8 +1050,6 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit :
     | _, _ => throw (IO.userError "unexpected registration outcome")
 
 end
-
-private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
 private def testMovedOpenCall : IO Unit := do
   let text := "function make(x) { return x; } const arg = 7; export const result = make(arg); throw result;"
