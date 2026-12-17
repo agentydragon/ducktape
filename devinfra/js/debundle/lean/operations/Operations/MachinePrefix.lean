@@ -39,7 +39,7 @@ structure LexicalBudget (s : State World.probe) (us : List LinkedUnit) (initial 
   known : List Addr
   lexical : Lexical s initial us next known
 
-private def empty (s : State World.probe) : PrefixBudget s [] :=
+@[expose] def PrefixBudget.empty (s : State World.probe) : PrefixBudget s [] :=
   ⟨0, s, by intro fuel w d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
 
 /-- Each row starts with the same fuel. A short head stops the whole
@@ -52,7 +52,7 @@ theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
   rw [Machine.runUnits, M.bind_apply, first]
   by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
 
-private def prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
+@[expose] def PrefixBudget.prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
     (first : MachineDeclaration.Budget s u) (rest : PrefixBudget first.next us) :
     PrefixBudget s (u :: us) :=
   ⟨max first.threshold rest.threshold, rest.next, by
@@ -94,8 +94,8 @@ private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Typ
 
 private def fold? (nativeSpread : Bool) (s : State World.probe) :
     (us : List LinkedUnit) → (mode : Mode) → Option (Result s us mode)
-  | [], .ordinary => some (empty s)
-  | [], .lexical known => some (show LexicalBudget s [] known from ⟨empty s, known, .nil s known⟩)
+  | [], .ordinary => some (PrefixBudget.empty s)
+  | [], .lexical known => some (show LexicalBudget s [] known from ⟨PrefixBudget.empty s, known, .nil s known⟩)
   | [], .exchange _ => some ⟨s, by
       intro w d k _
       simp [Machine.runUnits] <;> rfl⟩
@@ -109,7 +109,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
       <|> MachineDeclaration.function? s u
     let rest ← fold? nativeSpread first.next us .ordinary
-    return prepend first rest
+    return PrefixBudget.prepend first rest
   | (id, .decl kind x e, env) :: us, .lexical known => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let r ← SharedPrefix.resolve? env x e
@@ -117,7 +117,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
     let ⟨first, present, value⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     let rest : LexicalBudget first.next us (r.dest :: known) ←
       fold? nativeSpread first.next us (.lexical (r.dest :: known))
-    return ⟨prepend first rest.toPrefixBudget, rest.known, by
+    return ⟨PrefixBudget.prepend first rest.toPrefixBudget, rest.known, by
       obtain ⟨v, hit, eq⟩ := value
       refine Lexical.cons r lex present reads hit ?_
       rw [← eq]

@@ -130,25 +130,34 @@ def varFunction? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s
     | _ => none
   | _ => none
 
-/-- A lexical initializer publishes the function in the declaration's
-uninitialized cell. Captured cells may themselves still be uninitialized. -/
+/-- A lexical closure's budget and the allocation and write that fix its
+post-state. The audit can use the allocation without evaluating it again. -/
+def lexicalFunction? (s : State World.probe) (id : Nat) {kind : DeclKind} (lexical : kind ≠ .var)
+    (env : Env) (x : Name) (f : Func) :
+    Option {b : Budget s (id, .decl kind x (.func f), env) //
+      ∃ dest v t, env.vars.lookup x = some dest ∧
+        makeFunc env f f.display {s with region := id+1} = .ok v t ∧
+        b.next = {t.assign dest v with region := 0}} := do
+  let some dest := (env.vars.lookup x).attach | none
+  let some ⟨none, _⟩ := s.cellAt dest.val | none
+  match made : makeFunc env f f.display {s with region := id+1} with
+  | .ok v t =>
+    return ⟨⟨4, {t.assign dest.val v with region := 0}, by
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 => rfl
+      | n + 2 =>
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+          show n + 2 < 4 ↔ n < 2 by omega]
+        exact SharedPrefix.lexicalWrite (s := linkState w d s) (id := id)
+          lexical dest.property n (functionTwo (makeFunc_from_probe made w d) kind x n)⟩,
+      dest.val, v, t, dest.property, made, rfl⟩
+  | _ => none
+
 def function? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl kind x (.func f), env) => do
+  | (id, .decl kind x (.func f), env) =>
     if lexical : kind ≠ .var then
-      let some dest := (env.vars.lookup x).attach | none
-      let some ⟨none, _⟩ := s.cellAt dest.val | none
-      match made : makeFunc env f f.display {s with region := id+1} with
-      | .ok v t =>
-        return ⟨4, {t.assign dest.val v with region := 0}, by
-          intro fuel w _ d
-          match fuel with
-          | 0 | 1 => rfl
-          | n + 2 =>
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
-              show n + 2 < 4 ↔ n < 2 by omega]
-            exact SharedPrefix.lexicalWrite (s := linkState w d s) (id := id)
-              lexical dest.property n (functionTwo (makeFunc_from_probe made w d) kind x n)⟩
-      | _ => none
+      (lexicalFunction? s id lexical env x f).map Subtype.val
     else
       varFunction? s (id, .decl kind x (.func f), env)
   | _ => none
