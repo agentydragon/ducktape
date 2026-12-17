@@ -24,6 +24,34 @@ another job behind the existing tail. Returning the object after a
 different await reads its getter during resolution. Throwing that same
 object preserves its identity without reading the getter.
 
+## 2026-12-17: cells retained at a stop
+
+[JobObservation.savedByAwait](../EsmSplit/CoreJS/JobObservation.lean)
+checks every queued reaction for a direct reference from a saved frame.
+A hit proves retention without executing a job. A miss leaves indirect
+paths open. In the [saved callee test](Operations/PendingCalleeTest.lean),
+the frame names the function and only that function reaches the cell.
+
+[TraceObservation](Operations/TraceObservation.lean) uses this evidence
+at either checkpoint. The binding includes its initialization state
+and mutability. After a module writes 9, an unanswered hook leaves both
+jobs pending. Moving the hook into the first job leaves just the reader.
+[Both traces](Operations/TraceObservationTest.lean) retain the write.
+Without the hook, the reader logs 9 and the queue empties.
+
+In the [host crossing](Operations/HostStopCrossingTest.lean), moving
+`live = 1` across the hook changes the saved binding. Output, host state,
+synchronous roots and FIFO still agree. The [mismatch proof](Operations/HostStopCrossing.lean)
+rules out a shared stop at any budgets and refutes `upToStop` in one
+admitted world. The spread control has no queued work and its private
+allocation leaves the stop snapshot unchanged.
+
+The [exit tests](../SuspendingExitTest.lean) also put a reader behind
+another job. A throwing `then` getter queues a rejection whose catch reads
+the changed binding. Removing the reader from the queue leaves the
+handler in the heap but removes the direct capture. These checks give
+no permission to publish a stopped run.
+
 ## 2026-12-17: the first await reaction
 
 [AwaitReaction.stepJob_complete_iff](../EsmSplit/CoreJS/AwaitReaction.lean)

@@ -46,31 +46,6 @@ private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
     throw (IO.userError "unexpected output or handed object before hook")
   | _ => throw (IO.userError "expected the unanswered hook binding")
 
-private def retained {w : World} {p : Program} {s : State w} {why : UnknownReason} {fuel : Nat}
-    (run : checkpointRun .completed w [] fuel p = .unknown why s) (cell : Addr) (v : Val) :
-    IO (PLift (∀ n obs, Observes (Machine.runProgram w [] n p) .stop obs →
-      obs.retained (.cell cell) = some (.inr ⟨some v, true⟩))) := do
-  match queue : s.jobs.toList with
-  | [.reaction .fulfill none (some (.obj handler)) arg] =>
-    match found : s.objAt handler with
-    | some obj =>
-      match saved : obj.code with
-      | some (.awaitContinuation frames _ false) =>
-        if capture : HeapNode.cell cell ∈ frames.flatMap Frame.nodes then
-          if live : s.cellAt cell = some ⟨some v, true⟩ then
-            return ⟨by
-              have kept : Retained s (.cell cell) :=
-                .ofAwaitFrame (kind := .fulfill) (capability := none) (arg := arg)
-                  (Array.mem_toList_iff.mp (by rw [queue]; simp)) found saved capture
-              intro n obs seen
-              have read := (checkpointRun_retained (actual := .stop) (v := .undef) run ⟨rfl, rfl⟩
-                kept .stop obs.jobs (obs.retained (.cell cell))).mp ⟨n, obs, seen, rfl, rfl⟩
-              simpa [content, live] using read.2.2⟩
-        throw (IO.userError "wrong saved binding")
-      | _ => throw (IO.userError "expected a saved await continuation")
-    | _ => throw (IO.userError "missing reaction handler")
-  | _ => throw (IO.userError "expected one queued fulfillment")
-
 private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w)
     (a b : Program) : IO Unit := do
   for p in [a, b] do
@@ -108,16 +83,24 @@ private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIterati
   let ⟨v, afterRun, second⟩ ← atHook w after
   let .isTrue queue := (inferInstance : Decidable (u.jobs = v.jobs))
     | throw (IO.userError "different queues at hook")
-  let ⟨old⟩ ← retained beforeRun live .undef
-  let ⟨new⟩ ← retained afterRun live (.num 1)
   have _sameRoots : u.out = v.out ∧ u.world = v.world ∧ u.jobs = v.jobs ∧ View u .undef = View v .undef :=
     ⟨first.1.trans second.1.symm, first.2.1.trans second.2.1.symm, queue, first.2.2.trans second.2.2.symm⟩
-  -- Even at different budgets the programs cannot share a stop observation.
-  have _different : ¬ ∃ n m obs, Observes (Machine.runProgram w [] n before) .stop obs ∧
-      Observes (Machine.runProgram w [] m after) .stop obs := by
-    rintro ⟨n, m, obs, one, two⟩
-    have mismatch := (old n obs one).symm.trans (new m obs two)
-    simp at mismatch
+  for state in [u, v] do
+    let [.reaction .fulfill none (some (.obj handler)) (.num 0)] := state.jobs.toList
+      | throw (IO.userError "expected one queued fulfillment")
+    let some (.awaitContinuation _ _ false) := (state.objAt handler).bind Obj.code
+      | throw (IO.userError "missing fulfillment continuation")
+    pure ()
+  let .isTrue leftCapture := (inferInstance : Decidable (savedByAwait u (.cell live) = true))
+    | throw (IO.userError "original handler lost live")
+  let .isTrue rightCapture := (inferInstance : Decidable (savedByAwait v (.cell live) = true))
+    | throw (IO.userError "moved handler lost live")
+  let .isTrue old := (inferInstance : Decidable (u.cellAt live = some ⟨some .undef, true⟩))
+    | throw (IO.userError "original ran the write before the hook")
+  let .isTrue new := (inferInstance : Decidable (v.cellAt live = some ⟨some (.num 1), true⟩))
+    | throw (IO.userError "moved write missing at hook")
+  have ⟨_noSharedStop, _notUpToStop⟩ := HostStopCrossing.savedCellMismatch hw beforeRun afterRun
+    leftCapture rightCapture old new (by simp)
   pure ()
 
 public def main (args : List String) : IO Unit := do

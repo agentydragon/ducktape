@@ -353,6 +353,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_normal_export",
+        ":operations_trace_observation",
         "//devinfra/js/debundle/lean:corejs_host_promise",
     ],
 )
@@ -363,6 +364,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostStopCrossing.notAllOutcomes",
         "EsmSplit.Approaches.Operations.HostStopCrossing.refute?",
+        "EsmSplit.Approaches.Operations.HostStopCrossing.savedCellMismatch",
     ],
     deps = [":operations_host_stop_crossing"],
 )
@@ -5193,6 +5195,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.checkpointRun_observesAt",
         "EsmSplit.Approaches.Operations.checkpointRun_retained",
+        "EsmSplit.Approaches.Operations.checkpointRun_savedCell",
         "EsmSplit.Approaches.Operations.machineTrace_checkpoint",
         "EsmSplit.Approaches.Operations.machineTrace_observesAt",
         "EsmSplit.Approaches.Operations.machineTrace_normalAt",

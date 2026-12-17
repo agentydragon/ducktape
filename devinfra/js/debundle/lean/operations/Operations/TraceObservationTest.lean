@@ -54,7 +54,52 @@ private def abrupt (twice : Bool) : IO (State World.probe) := do
     return s
   | _ => throw (IO.userError "expected a user throw")
 
+/-- The second job reads a cell written after both jobs were enqueued.
+A hook in the first job consumes that job and stops the drain. A hook
+in the module leaves both jobs pending. -/
+private def savedAtHook : IO Unit := do
+  let hook := Stmt.expr (.prim (.globalRef "hook") [])
+  let start := Stmt.decl .let_ "live" (.num 1)
+  let write := Stmt.expr (.assign (.var "live") (.num 9))
+  let reader := pauseThen [.expr (.prim .log [.var "live"])]
+  let before := Program.single [start, pause, reader, write, hook]
+  let during := Program.single [start, pauseThen [hook], reader, write]
+  let check (p : Program) (point : Checkpoint) (count : Nat) : IO Unit := do
+    let link ← IO.ofExcept (checkLink p)
+    let some (_, env) := link.linked.head? | throw (IO.userError "missing module environment")
+    let some cell := env.vars.lookup "live" | throw (IO.userError "missing live")
+    match hit : (machineTrace 128 0 (unitsOf link.linked) link.ready).checkpoint point 128 with
+    | .unknown (.unansweredHostRef (.binding "hook")) s =>
+      unless s.out.isEmpty && s.jobs.size == count do
+        throw (IO.userError "the stop consumed the wrong prefix")
+      if savedByAwait { s with jobs := s.jobs.pop } (.cell cell) then
+        throw (IO.userError "the reader must be the last job")
+      let .isTrue capture := (inferInstance : Decidable (savedByAwait s (.cell cell) = true))
+        | throw (IO.userError "the pending reader lost its cell")
+      let .isTrue written := (inferInstance : Decidable (s.cellAt cell = some ⟨some (.num 9), true⟩))
+        | throw (IO.userError "the stop lost the later write")
+      have run := (machineTrace_checkpoint link point (fuel := 128)).symm.trans hit
+      have read := checkpointRun_savedCell (actual := .stop) (v := .undef)
+        run ⟨rfl, rfl⟩ capture written .stop s.jobs
+      have _seen := (read (some (.inr ⟨some (.num 9), true⟩))).mpr ⟨rfl, rfl, rfl⟩
+      -- Matching the payload and queue cannot hide a different binding kind.
+      have _immutable : ¬ ∃ n obs, Observes (checkpointRun point World.probe [] n p) .stop obs ∧
+          obs.jobs = s.jobs ∧ obs.retained (.cell cell) = some (.inr ⟨some (.num 9), false⟩) := by
+        intro seen
+        have eq := ((read _).mp seen).2.2
+        contradiction
+      pure ()
+    | _ => throw (IO.userError "expected a stop with a queued reader")
+  check before .beforeDrain 2
+  check before .completed 2
+  check during .completed 1
+  let .ok () done := Machine.runProgram World.probe [] 128 (.single [start, pause, reader, write])
+    | throw (IO.userError "the control did not drain")
+  unless done.out == #["9"] && done.jobs.isEmpty do
+    throw (IO.userError "the control did not read the updated cell")
+
 public def main : IO Unit := do
+  savedAtHook
   hookPhase false
   hookPhase true
   let one ← abrupt false

@@ -862,7 +862,10 @@ executable_test(
     name = "suspending_exit_test",
     src = "SuspendingExitTest.lean",
     module_system = True,
-    deps = [":corejs_suspending_equivalence"],
+    deps = [
+        ":corejs_job_observation",
+        ":corejs_suspending_equivalence",
+    ],
 )
 
 lean_library(
@@ -3467,6 +3470,9 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.not_violated",
         "CoreJS.LinkedBehavior.JobObservation.ObservesAt.jobs",
         "CoreJS.LinkedBehavior.JobObservation.Retained.ofAwaitFrame",
+        "CoreJS.LinkedBehavior.JobObservation.savedByAwait_iff",
+        "CoreJS.LinkedBehavior.JobObservation.Retained.ofSaved",
+        "CoreJS.LinkedBehavior.JobObservation.Retained.read",
         "CoreJS.LinkedBehavior.JobObservation.Retained.envelope",
         "CoreJS.LinkedBehavior.JobObservation.snapshot_pendingCell",
         "CoreJS.LinkedBehavior.JobObservation.stop_empty",
