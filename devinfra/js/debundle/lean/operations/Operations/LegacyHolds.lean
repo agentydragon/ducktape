@@ -1,5 +1,6 @@
 module
 
+public import Operations.ConstantCallAudit
 public import Operations.JointPlacement
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRunComparison
@@ -31,6 +32,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
     ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units := by
   apply placed.saved.extendRuns
   cases placed.rows with
+  | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact comparedRuns comparison
   | lexical left right empty =>
     intro w _ d n

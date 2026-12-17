@@ -1982,7 +1982,7 @@ lean_library(
 
 lean_library(
     name = "operations_joint_placement",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/JointPlacement.lean"],
     module_system = True,
     deps = [
@@ -1997,7 +1997,7 @@ lean_library(
     srcs = ["Operations/JointDecision.lean"],
     module_system = True,
     deps = [
-        ":operations_joint_placement_machine",
+        ":operations_constant_call_placement",
         ":operations_machine_capture",
     ],
 )
@@ -2084,8 +2084,16 @@ lean_library(
     testonly = False,
     srcs = ["Operations/ConstantCallPlacement.lean"],
     module_system = True,
+    deps = [":operations_joint_placement_machine"],
+)
+
+lean_library(
+    name = "operations_constant_call_audit",
+    testonly = True,
+    srcs = ["Operations/ConstantCallAudit.lean"],
+    module_system = True,
     deps = [
-        ":operations_joint_placement",
+        ":operations_constant_call_placement",
         ":operations_lexical_exchange",
         "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
@@ -2126,7 +2134,6 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
-        ":operations_constant_call_placement",
         ":operations_joint_decision",
         ":operations_machine_capture",
         ":operations_machine_exchange",
@@ -2262,6 +2269,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_inert_exchange$",
         "//devinfra/js/debundle/lean:corejs_move$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean/operations:operations_joint_placement$",
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean:corejs_split$",
@@ -2279,6 +2287,7 @@ lean_library(
     srcs = ["Operations/LegacyHolds.lean"],
     module_system = True,
     deps = [
+        ":operations_constant_call_audit",
         ":operations_graph",
         ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
@@ -3639,6 +3648,7 @@ assert_no_deps(
     name = "operations_machine_schedule_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
+        "//devinfra/js/debundle/lean/operations:operations_constant_call_placement",
         "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
         "//devinfra/js/debundle/lean/operations:operations_joint_decision",
         "//devinfra/js/debundle/lean/operations:operations_joint_placement_machine",

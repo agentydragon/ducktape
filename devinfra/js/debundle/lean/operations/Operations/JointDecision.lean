@@ -1,6 +1,6 @@
 module
 
-public import Operations.JointPlacementMachine
+public import Operations.ConstantCallPlacement
 public import Operations.MachineCapture
 
 public section
@@ -12,6 +12,8 @@ open CoreJS CoreJS.LinkedBehavior
 /-- What the checker learned about the original prefixes. Keep the world
 condition on the capture whose descriptor was resolved in that world. -/
 inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
+  | constant (rows : ConstantCallPlacement.Exchange work.pair.before.ready work.left work.right) :
+      Prefix work (fun _ => True)
   | capture {ps : List HostPromise}
       (rows : MachineCapture.Comparison ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)

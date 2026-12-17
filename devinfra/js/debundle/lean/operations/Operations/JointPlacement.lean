@@ -29,20 +29,6 @@ theorem Saved.extendRuns {worlds : World → Prop} {work : MachineFamily.Prepare
   rw [← List.take_append_drop work.count us, ← List.take_append_drop work.count vs,
     runUnits_append, runUnits_append, runUnits_same n tail, M.bind_apply, M.bind_apply, ran]
 
-/-- Extend a checked exchange to the full linked rows in both interpreters.
-The original first machine step is checked even when the active prefix agrees. -/
-def finishFor (worlds : World → Prop) (work : MachineFamily.Prepared p q)
-    (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair))))
-    (eval : ∀ w, worlds w → ∀ d n, runUnits n work.left
-      (linkState w d work.pair.before.ready) = runUnits n work.right
-      (linkState w d work.pair.before.ready))
-    (machine : MachineFamily.PrefixRuns worlds work.pair.before.ready work.left work.right) :
-    Option (PLift (MachineFamily.CheckedFor worlds p q ∧ ∀ w, worlds w → ∀ d n,
-      runUnits n work.rows.before.units (linkState w d work.pair.before.ready) =
-        runUnits n work.rows.after.units (linkState w d work.pair.before.ready))) := do
-  let cert ← finishMachineFor worlds work saved machine
-  return ⟨⟨cert.checked, cert.extendRuns eval⟩⟩
-
 end EsmSplit.Approaches.Operations.JointPlacement
 
 end
