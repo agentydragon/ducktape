@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package agentplane.environments.runtimeproxy.gateway;
+
+import "agentplane/env/runtime/control/environment_runtime.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy/gateway;gatewaypb";
+
+// Design contract. Each Runtime gateway replica implements this service. The
+// control plane supplies desired routes to each replica and reads observations.
+// HarnessHost, Executor and EnvironmentRuntime remain the forwarding APIs.
+service RuntimeGatewayService {
+  rpc SetRoute(SetRouteRequest) returns (SetRouteResponse);
+  rpc RemoveRoute(RemoveRouteRequest) returns (RemoveRouteResponse);
+  rpc WatchRuntime(WatchRuntimeRequest) returns (stream WatchRuntimeResponse);
+}
+
+message Route {
+  string environment_uid = 1;
+  // Monotone within an Environment. A retired generation cannot be reused.
+  uint64 generation = 2;
+  // Pod UID (virt-launcher for KubeVirt) or enrolled machine incarnation.
+  string incarnation_uid = 3;
+  // Expected authenticated peer, independently of how the socket is opened.
+  string runtime_spiffe_id = 4;
+  oneof connection {
+    // Constrain to the registered backend network. Never dial a caller URL.
+    string endpoint = 5;
+    string enrollment_uid = 6;
+  }
+}
+
+message SetRouteRequest {
+  Route route = 1;
+}
+message SetRouteResponse {}
+
+message RouteRef {
+  string environment_uid = 1;
+  uint64 generation = 2;
+}
+
+message RemoveRouteRequest {
+  RouteRef route = 1;
+}
+message RemoveRouteResponse {}
+
+message WatchRuntimeRequest {
+  RouteRef route = 1;
+}
+
+message WatchRuntimeResponse {
+  RouteRef route = 1;
+  // Initial snapshot then changes. Only a verified observation can establish
+  // readiness or a Quiesce barrier. A disconnect says nothing about shutdown.
+  oneof state {
+    agentplane.env.runtime.control.WatchStateResponse connected = 2;
+    Disconnected disconnected = 3;
+  }
+}
+message Disconnected {}

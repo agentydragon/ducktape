@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package agentplane.environments.provisioning.observations;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/provisioning/observations;observationpb";
+
+import "google/protobuf/timestamp.proto";
+
+// A point-in-time, read-only observation of the workload running an Environment.
+message WorkloadObservation {
+  string environment_uid = 1;
+  // The Pod UID used to attribute cAdvisor series; for VMs this is the launcher Pod UID.
+  string pod_uid = 2;
+  string virtual_machine_uid = 3;
+  string virtual_machine_instance_uid = 4;
+  bool running = 5;
+  bool terminated = 6;
+  bool terminating = 7;
+  string termination_reason = 8;
+  // Current Environment Runtime endpoint, empty until Kubernetes assigns a Pod IP.
+  string endpoint = 9;
+  google.protobuf.Timestamp observed_at = 10;
+  // Pod start time; use together with pod_uid to reject samples from an older run.
+  google.protobuf.Timestamp run_started_at = 11;
+  repeated ContainerObservation containers = 12;
+  google.protobuf.Timestamp terminated_at = 13;
+}
+
+message ContainerObservation {
+  string name = 1;
+  optional int64 memory_limit_bytes = 2;
+  bool running = 3;
+  bool terminated = 4;
+  int32 restart_count = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp finished_at = 7;
+  string termination_reason = 8;
+  int32 exit_code = 9;
+}

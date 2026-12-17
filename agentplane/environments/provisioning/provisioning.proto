@@ -1,0 +1,145 @@
+syntax = "proto3";
+
+package agentplane.environments.provisioning;
+
+import "agentplane/environments/provisioning/observations/observations.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/provisioning;provisioningpb";
+
+// Kubernetes-specific contract. The control plane is the client. Operations
+// affect backend resources only; the control plane owns registration, admission,
+// reservations, and the decision that compute can safely stop.
+// Watches start with current observations and coalesce changes. Reopen after
+// disconnect; a failed read or broken stream never proves removal.
+service ProvisioningService {
+  rpc CreateEnvironment(CreateEnvironmentRequest) returns (CreateEnvironmentResponse);
+  rpc GetEnvironment(GetEnvironmentRequest) returns (GetEnvironmentResponse);
+  rpc WatchEnvironments(WatchEnvironmentsRequest) returns (stream WatchEnvironmentsResponse);
+  rpc SuspendEnvironment(SuspendEnvironmentRequest) returns (SuspendEnvironmentResponse);
+  rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse);
+  rpc DeleteEnvironment(DeleteEnvironmentRequest) returns (DeleteEnvironmentResponse);
+
+  rpc CreateVolume(CreateVolumeRequest) returns (CreateVolumeResponse);
+  rpc GetVolume(GetVolumeRequest) returns (GetVolumeResponse);
+  rpc WatchVolumes(WatchVolumesRequest) returns (stream WatchVolumesResponse);
+  rpc DeleteVolume(DeleteVolumeRequest) returns (DeleteVolumeResponse);
+}
+
+// Identifies the Kubernetes resource to observe even after template retirement.
+message EnvironmentTarget {
+  string environment_uid = 1;
+  string name = 2;
+  // Control-plane correlation token. Echoing it does not attest freshness.
+  string revision = 3;
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    KIND_POD = 1;
+    KIND_KUBEVIRT = 2;
+    KIND_FIRECRACKER = 3;
+  }
+  Kind kind = 4;
+}
+
+message ClaimBinding {
+  string volume_uid = 1;
+  string claim_uid = 2;
+}
+
+// Required whenever a new Runtime starts. Namespace and object names for
+// credentials and storage are determined by the provisioner.
+message KubernetesLaunch {
+  string template_uid = 1;
+  string template_name = 2;
+  // Exact approved SandboxTemplateSpec JSON, including the backend and images.
+  bytes template_spec_json = 3;
+  string runtime_credential_id = 4;
+  ClaimBinding harness_store = 5;
+  ClaimBinding workspace = 6;
+  string bootstrap = 7;
+  bool scope_runtime_state = 8;
+}
+
+message Environment {
+  EnvironmentTarget target = 1;
+  agentplane.environments.provisioning.observations.WorkloadObservation kubernetes = 2;
+  // Presence of a Firecracker launcher Pod does not imply a running guest.
+  string firecracker_phase = 3;
+}
+
+message CreateEnvironmentRequest {
+  EnvironmentTarget target = 1;
+  KubernetesLaunch launch = 2;
+}
+message CreateEnvironmentResponse {}
+message GetEnvironmentRequest { EnvironmentTarget target = 1; }
+message GetEnvironmentResponse { Environment environment = 1; }
+message WatchEnvironmentsRequest { repeated EnvironmentTarget targets = 1; }
+message WatchEnvironmentsResponse { Environment environment = 1; }
+
+// Expected resource UID is the Pod or VirtualMachine UID, not a VMI or logical
+// Environment UID. A successful mutation acknowledges submission, not readiness.
+message SuspendEnvironmentRequest {
+  EnvironmentTarget target = 1;
+  string expected_resource_uid = 2;
+}
+message SuspendEnvironmentResponse {}
+message ResumeEnvironmentRequest {
+  EnvironmentTarget target = 1;
+  // Empty only for a regular Pod which must be created again.
+  string expected_resource_uid = 2;
+  // Omit for Firecracker: thaw the exact retained guest.
+  KubernetesLaunch launch = 3;
+}
+message ResumeEnvironmentResponse {}
+message DeleteEnvironmentRequest {
+  EnvironmentTarget target = 1;
+  string expected_resource_uid = 2;
+}
+message DeleteEnvironmentResponse {}
+
+message CreateVolumeRequest { DesiredVolume volume = 1; }
+message CreateVolumeResponse { Volume volume = 1; }
+message GetVolumeRequest { string volume_uid = 1; }
+message GetVolumeResponse { Volume volume = 1; }
+message WatchVolumesRequest { repeated string volume_uids = 1; }
+message WatchVolumesResponse { Volume volume = 1; }
+message DeleteVolumeRequest {
+  string volume_uid = 1;
+  string expected_claim_uid = 2;
+}
+message DeleteVolumeResponse {}
+
+message DesiredVolume {
+  string volume_uid = 1;
+  string purpose = 2;
+  string storage_class = 3;
+  int64 capacity_bytes = 4;
+  string layout = 5;
+  string filesystem = 6;
+  // Stable allocation identity across lost CreateVolume responses.
+  string provision_id = 7;
+}
+
+message Volume {
+  string volume_uid = 1;
+  string claim_namespace = 2;
+  string claim_name = 3;
+  oneof observation {
+    ObservedPVC present = 4;
+    PVCNotFound missing = 5;
+  }
+}
+message PVCNotFound {}
+message ObservedPVC {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    PHASE_PENDING = 1;
+    PHASE_BOUND = 2;
+    PHASE_LOST = 3;
+  }
+  string uid = 1;
+  Phase phase = 2;
+  bool terminating = 3;
+  int64 created_unix_nano = 4;
+  int64 capacity_bytes = 5;
+}
