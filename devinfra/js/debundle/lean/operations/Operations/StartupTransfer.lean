@@ -90,6 +90,21 @@ def checkStartup
   let ⟨startup⟩ ← checkStartupAt completed layout exactLevel
   return ⟨⟨w, referenceFuel, startup⟩⟩
 
+/-- Use the accepted links and placement at the graph's final display.
+Return the same links for observations on the retained callbacks. -/
+def GraphState.checkSavedStartup (state : GraphState)
+    (hw : HostPromise.Worlds state.promises w) (strength : state.layout.strength = .allOutcomes) :
+    Except String (CheckedProbePair state.installed state.layout.installed ×
+      PLift (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay)) := do
+  let original ← state.originalLink
+  let pair : CheckedProbePair state.installed state.layout.installed := ⟨original.link, ← state.layout.link⟩
+  match run : Machine.runProgram w state.startupDisplay referenceFuel state.installed with
+  | .ok () final =>
+    have completed : StartupCompletes state.promises state.installed state.startupDisplay w referenceFuel :=
+      ⟨hw, final, run⟩
+    return (pair, ← checkStartup completed ⟨pair, state.layout.proof⟩ strength)
+  | _ => throw "machine startup did not complete normally"
+
 /-- Check a supplied admitted world, including the jobs it schedules. -/
 def checkWorldStartup (p q : Program) (d : Display)
     (hw : HostPromise.Worlds ps w) :
