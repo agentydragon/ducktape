@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
@@ -36,6 +37,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"k8s.io/client-go/rest"
@@ -66,11 +69,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
 	}
-	var logLevels map[string]string
+	var settings *egressconfig.Settings
 	if c != nil {
-		logLevels = c.settings.GetLogLevels()
+		settings = c.settings
 	}
-	level, err := logLevel(logLevels["root"])
+	level, err := logLevel(settings)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
@@ -89,9 +92,12 @@ func main() {
 	}
 }
 
-// logLevel maps a Python-style level name; the empty name is the default, INFO.
-func logLevel(name string) (slog.Level, error) {
-	switch name {
+// logLevel reads log_level, else the deprecated log_levels root name; absent is INFO.
+func logLevel(settings *egressconfig.Settings) (slog.Level, error) {
+	if level := settings.GetLogLevel(); level != loglevelpb.LogLevel_LOG_LEVEL_UNSPECIFIED {
+		return protosettings.SlogLevel(level), nil
+	}
+	switch settings.GetLogLevels()["root"] {
 	case "", "INFO":
 		return slog.LevelInfo, nil
 	case "DEBUG":
