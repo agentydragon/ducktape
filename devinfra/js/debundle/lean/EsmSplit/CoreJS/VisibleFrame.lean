@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.HeapAccess
 public import EsmSplit.CoreJS.Interaction
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 

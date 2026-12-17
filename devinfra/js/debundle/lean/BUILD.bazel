@@ -1645,12 +1645,34 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_reachability",
-    srcs = ["EsmSplit/CoreJS/Reachability.lean"],
+    name = "corejs_heap_access",
+    srcs = ["EsmSplit/CoreJS/HeapAccess.lean"],
     module_system = True,
     deps = [
         ":corejs_binding_update",
         ":corejs_heap_graph",
+        ":corejs_host_observation",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_heap_access_axioms_test",
+    modules = ["EsmSplit.CoreJS.HeapAccess"],
+    required_theorems = [
+        "CoreJS.accessOk_iff",
+        "CoreJS.Access.assign",
+        "CoreJS.Access.world",
+        "CoreJS.LinkedBehavior.Exposed.envelope",
+    ],
+    deps = [":corejs_heap_access"],
+)
+
+lean_library(
+    name = "corejs_reachability",
+    srcs = ["EsmSplit/CoreJS/Reachability.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_access",
         ":corejs_opaque_frame",
     ],
 )
@@ -2641,6 +2663,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.CellAssignment",
         "EsmSplit.CoreJS.HostFrame",
         "EsmSplit.CoreJS.InvocationFrame",
+        "EsmSplit.CoreJS.HeapAccess",
         "EsmSplit.CoreJS.Reachability",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Collections.Operations",
     ],
@@ -2660,6 +2683,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_cell_assignment",
+        ":corejs_heap_access",
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_reachability",
@@ -2822,7 +2846,7 @@ lean_library(
     name = "corejs_call_isolation",
     srcs = ["EsmSplit/CoreJS/CallIsolation.lean"],
     module_system = True,
-    deps = [":corejs_reachability"],
+    deps = [":corejs_heap_access"],
 )
 
 lean_library(
@@ -3314,8 +3338,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/VisibleFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_heap_access",
         ":corejs_interaction",
-        ":corejs_throw_equivalent",
     ],
 )
 
@@ -5738,6 +5762,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.OpaqueFrame",
         "EsmSplit.CoreJS.OwnDataRead",
         "EsmSplit.CoreJS.QuietAhead",
+        "EsmSplit.CoreJS.HeapAccess",
         "EsmSplit.CoreJS.Reachability",
         "ReachabilityExamples",
         "EsmSplit.CoreJS.ReadyCompletion",
@@ -6010,6 +6035,7 @@ lean_proof_test(
         ":corejs_expression_frame",
         ":corejs_frame",
         ":corejs_fuel",
+        ":corejs_heap_access",
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_kept_pivot",
