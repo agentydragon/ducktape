@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineStringAppend
 public import Operations.SharedPrefix
 
 public section
@@ -70,6 +71,10 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
     let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
     return budget
   | (id, .expr (.assign (.var x) rhs), env) => assignment? s id env x rhs
+  | u@(_, .expr (.assignOp ..), _) => do
+    let write ← MachineStringAppend.write? s u
+    return ⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
+      write.run (linkState w d s) rfl fuel⟩
   | (id, .expr e, env) => do
     let source ← SharedPrefix.resolveSource? env e
     let ⟨v, hv⟩ ← source.value? s
