@@ -708,12 +708,12 @@ data:
     fi
 
     cutoff=$(q "SELECT toYYYYMM(addMonths(toStartOfMonth(now('UTC')), -$RETENTION_MONTHS))")
-    drops=$(q "SELECT table, partition_id, formatReadableSize(sum(bytes_on_disk)) $parts
+    drops=$(q "SELECT table, partition_id, sum(rows) $parts
     	AND toUInt32(partition_id) < $cutoff GROUP BY table, partition_id ORDER BY table, partition_id FORMAT TSV")
     echo "dry_run=$DRY_RUN retention_months=$RETENTION_MONTHS: dropping partitions before $cutoff"
     [ -n "$drops" ] || exit 0
-    while IFS=$'\t' read -r table partition size; do
-      echo "langfuse.$table partition $partition ($size on this replica)"
+    while IFS=$'\t' read -r table partition rows; do
+      echo "langfuse.$table partition $partition ($rows rows)"
       # One shard: a replicated table drops the partition on every replica. Its months outgrow
       # the server's 50 GB `max_partition_size_to_drop` guard, which this deliberate drop lifts.
       [ "$DRY_RUN" = true ] \
