@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
@@ -23,6 +24,11 @@ import (
 type providerAttribution struct {
 	SessionID string
 	Identity  *identitypb.Identity
+	// StepID, AttemptID and AttemptNo name the provider call: the request shared by its retries, this
+	// attempt's intent, and its number in the step. Only the LLM ingress receives them.
+	StepID    string
+	AttemptID string
+	AttemptNo int
 }
 
 // providerAuthorization is the Authorization value and the attribution headers of one provider
@@ -41,7 +47,8 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 	if connection.GetAuth().GetType() != samplersettings.AuthTypeAgentplaneIngress {
 		return "Bearer " + credential, map[string]string{"x-agentplane-session-id": attribution.SessionID}, nil
 	}
-	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" {
+	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" ||
+		attribution.StepID == "" || attribution.AttemptID == "" || attribution.AttemptNo <= 0 {
 		return "", nil, protocol.ErrInvalid
 	}
 	encoded, err := auth.EncodeDelegationHeader(&delegationpb.Delegation{
@@ -51,10 +58,15 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 	if err != nil {
 		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
 	}
-	if serviceSVID {
-		return "", map[string]string{auth.DelegationMetadataKey: encoded}, nil
+	headers := map[string]string{
+		auth.DelegationMetadataKey: encoded,
+		"x-agentplane-step-id":     attribution.StepID, "x-agentplane-attempt-id": attribution.AttemptID,
+		"x-agentplane-attempt-no": strconv.Itoa(attribution.AttemptNo),
 	}
-	return auth.DelegatedScheme + " " + credential, map[string]string{auth.DelegationMetadataKey: encoded}, nil
+	if serviceSVID {
+		return "", headers, nil
+	}
+	return auth.DelegatedScheme + " " + credential, headers, nil
 }
 
 type sampleResult struct {

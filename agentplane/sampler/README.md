@@ -526,6 +526,9 @@ Gateway and History callers have no bearer option.
   ([attribution](../llm_ingress/README.md#trusted-central-session-attribution)). Ingress validates a
   canonical UUID and generates trusted metadata. Langfuse links filter by public Session ID; Sandbox
   identity describes execution.
+  Each provider call also sends `x-agentplane-step-id` (`provider_step_id`, shared by the retries of
+  one request), `x-agentplane-attempt-id` (its `sampler_intent` ID) and `x-agentplane-attempt-no`, so a
+  Langfuse generation can be matched to its journal row. Only `agentplane_ingress` connections get them.
   Responses `agentplane_ingress` connections use either the projected workload token in
   `credential_file` or `tls` configured with the LLM ingress server URI, trust bundle, and central
   sampler client SVID. The sampler samples a Session executing as an Identity as a delegating actor

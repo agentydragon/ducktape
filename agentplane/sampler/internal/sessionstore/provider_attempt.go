@@ -441,6 +441,16 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 	return attempt, err
 }
 
+// ProviderCall names the provider call an attempt makes: the step it belongs to, shared by every retry
+// of one request, and its number within the step. The attempt is the intent itself.
+func (s *Store) ProviderCall(ctx context.Context, intentID string) (stepID string, attemptNo int, err error) {
+	err = s.transaction(ctx, "sampler.provider_call", func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT provider_step_id::text,provider_attempt_no FROM sampler_intent
+			WHERE id=$1 AND effect_kind IN ('sampling','compaction')`, intentID).Scan(&stepID, &attemptNo)
+	})
+	return stepID, attemptNo, err
+}
+
 // ProviderRecoveryFrontier returns the terminal explicit provider-abandon frontier belonging to
 // the still-accepted original command, including whether another attempt is allowed and its
 // DB-clock readiness. RetrySuppressed describes an interrupted or host-lost frontier; the latter

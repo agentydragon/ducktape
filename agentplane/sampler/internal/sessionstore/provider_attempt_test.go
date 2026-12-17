@@ -634,6 +634,15 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 	if err != nil || next == nil || next.IntentID != newIntent || next.Number != 2 || next.StepID != providerIntent {
 		t.Fatalf("recovered provider attempt=%+v err=%v", next, err)
 	}
+	for _, call := range []struct {
+		intentID string
+		attempt  int
+	}{{providerIntent, 1}, {newIntent, 2}} {
+		stepID, attemptNo, err := store.ProviderCall(t.Context(), call.intentID)
+		if err != nil || stepID != providerIntent || attemptNo != call.attempt {
+			t.Fatalf("ProviderCall(%s) = step %s attempt %d err %v, want step %s attempt %d", call.intentID, stepID, attemptNo, err, providerIntent, call.attempt)
+		}
+	}
 
 	nativeSession := openSessionForStore(t, store, "")
 	nativeOwner := claim(t, store, nativeSession)
