@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
@@ -183,6 +184,34 @@ if (library === "zod") {
   assert.equal(verdict.referenceStringCompilation, true);
   assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
   assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
+
+  // Keep the registration units in their current owners and order, then check
+  // the nearby layout that evaluates util before core/index. Unit 9 can throw
+  // before the earlier root registration at unit 3, so the reversed layout
+  // must stay unpublished.
+  const ownerTarget = (unit) => verdict.moves.find(({ units }) => units.includes(unit))?.target;
+  assert.deepEqual([3, 7, 8, 9].map(ownerTarget), [
+    "main/index.mjs",
+    "main/v4/core/index.mjs",
+    "main/v4/core/util.mjs",
+    "main/v4/core/util.mjs",
+  ]);
+
+  const reversedSpec = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order");
+  cpSync(spec, reversedSpec, { recursive: true, dereference: true });
+  const configPath = path.join(reversedSpec, "config.yaml");
+  const config = readFileSync(configPath, "utf8");
+  const orderedOwners = "      v4/core/index,\n      v4/core/util,";
+  assert.ok(config.includes(orderedOwners), "expected the current core registration owner order");
+  writeFileSync(configPath, config.replace(orderedOwners, "      v4/core/util,\n      v4/core/index,"));
+  const reversedOutput = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order-output");
+  const reversed = runSplit(flags, reversedSpec, input, reversedOutput);
+  assert.equal(reversed.status, "rejected");
+  assert.match(
+    reversed.reason,
+    /operation 1: move changes executable source order: cannot exchange units 7 and 8; unit 9 may throw ahead of units it follows in the source, including unit 3/
+  );
+  assert.equal(existsSync(reversedOutput), false);
 
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
