@@ -42,7 +42,7 @@ private def empty (s : State World.probe) : PrefixBudget s [] :=
 
 /-- Each row starts with the same fuel. A short head stops the whole
 prefix; otherwise the tail starts in the head's actual post-state. -/
-private theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
+theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
     (us : List LinkedUnit) {short : Prop} [Decidable short]
     (first : CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) s =
       if short then .fuel else .ok .normal mid) :

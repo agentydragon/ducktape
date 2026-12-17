@@ -17,6 +17,7 @@ def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRout
   match layout.proof with
   | .ordered saved => .ordered layout.pair saved
   | .behavioral _ _ (.machine checked) => .certified checked
+  | .behavioral _ _ (.conditional _ work plan) => .script work plan
   | .behavioral _ _ (.script work plan) => .script work plan
   | .behavioral _ _ .initial => .initial layout.pair
 
@@ -39,6 +40,8 @@ state of conditional reads. A missing rule refuses the transfer. -/
 def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (layout : Option (CheckedSchedule ps p q) := none) :
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  if let some ⟨_, .behavioral _ _ (.conditional proof _ _)⟩ := layout then
+    return ⟨proof.before w hw d (n+8)⟩
   let some same := scheduleBefore? ps l r n layout (.admitted hw)
     | throw "unsupported machine schedule"
   return same

@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCapture
 public import Operations.MachineSchedule
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
@@ -35,15 +36,29 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 
 /-- A checked exchange can transport the whole checkpoint at every fuel.
 Otherwise keep the script for a separate check at the startup bound. -/
-inductive ExchangePlan (source candidate : Program) where
+inductive ExchangePlan (promises : List HostPromise) (source candidate : Program) where
   | machine (checked : MachineFamily.Checked source candidate)
+  | conditional (proof : MachineFamily.CheckedFor (HostPromise.Worlds promises) source candidate)
+      (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
   | script (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
   | initial
+
+/-- A capture conflict strips some promises before checking the exchange.
+Transport only the resulting evidence, without rechecking the original list. -/
+def ExchangePlan.mono {ps qs : List HostPromise} {p q : Program}
+    (plan : ExchangePlan ps p q) (weaken : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
+    ExchangePlan qs p q :=
+  match plan with
+  | .machine proof => .machine proof
+  | .conditional proof work steps =>
+    .conditional ⟨proof.sameExports, fun w hw => proof.before w (weaken w hw)⟩ work steps
+  | .script work steps => .script work steps
+  | .initial => .initial
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
   | behavioral (strength : Strength) (holds : strength.Holds (HostPromise.Worlds promises) source candidate)
-      (plan : ExchangePlan source candidate)
+      (plan : ExchangePlan promises source candidate)
 
 /-- Both probe links and the decision about their order survive layout
 checking. Only standalone transfers start without a layout. -/
@@ -69,7 +84,7 @@ inductive Checked (promises : List HostPromise) (source candidate : Program) (al
   | ordered (saved : OrderedPlacement source candidate)
   | exchanged (allowed : allowInitializerSwap = true) (result : ScheduleResult promises source candidate)
       (allOutcomesFailure : Option (Thunk AllOutcomesFailure))
-      (plan : ExchangePlan source candidate)
+      (plan : ExchangePlan promises source candidate)
 
 def Checked.proof : Checked ps a b allow → MoveProof ps a b
   | .ordered saved => .ordered saved
@@ -103,11 +118,18 @@ evaluator guarantee: keep the prepared script for bounded transfer. -/
 private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (script : Thunk (Option (List Nat)))
-    (saved : Option (PLift (MachineFamily.Boundary pair))) : ExchangePlan p q := Id.run do
+    (saved : Option (PLift (MachineFamily.Boundary pair))) : ExchangePlan ps p q := Id.run do
   let work := MachineFamily.prepare pair rows initial
   if let some boundary := saved then
     if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
       return .machine checked
+    let capture := MachineFamily.checkWithFor (HostPromise.Worlds ps) work (saved := some boundary)
+      fun us vs => do
+        let some result := MachineCapture.compare? ps pair.before.ready us vs
+          | throw "unsupported intrinsic capture"
+        return result
+    if let .ok ⟨proof⟩ := capture then
+      return .conditional proof work script.get
   return .script work script.get
 
 /-- Check that both actual links start with the same captured hoisted
@@ -328,7 +350,8 @@ def checkMoveNaming (promises : List HostPromise) {source candidate : Program}
   | .ordered saved => return .ordered saved
   | .exchanged allowed result failure plan =>
     return .exchanged allowed ⟨result.strength, result.exports,
-      result.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩ failure plan
+      result.holds.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1)⟩ failure
+        (plan.mono (fun _ hw p hp => hw p (List.mem_filter.mp hp).1))
 
 def checkLinkedMove (promises : List HostPromise) {source candidate : Program}
     (pair : CheckedProbePair source candidate) (allowInitializerSwap := false) :
