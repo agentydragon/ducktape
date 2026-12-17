@@ -54,10 +54,10 @@ open CoreJS.Machine
 /-- Function creation produces its value in the expression tick. Keep
 the full allocated state for the subsequent write to the live binding. -/
 private theorem functionTwo {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
-    (made : makeFunc env f f.display s = .ok v t) (x : Name) (n : Nat) :
-    Machine.execStmt (n+2) env (.decl .var x (.func f)) s =
-      (Machine.run n (.ret (.val v), [.declStmt env .var x]) >>= Ret.flow?) t := by
-  change ((Next.over [.declStmt env .var x] <$> guarded (do
+    (made : makeFunc env f f.display s = .ok v t) (kind : DeclKind) (x : Name) (n : Nat) :
+    Machine.execStmt (n+2) env (.decl kind x (.func f)) s =
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t := by
+  change ((Next.over [.declStmt env kind x] <$> guarded (do
     give (.val (← makeFunc env f)))) >>= Machine.run n >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
@@ -81,9 +81,32 @@ def varFunction? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s
             simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
               show n + 2 < 4 ↔ n < 2 by omega]
             exact SharedPrefix.varWrite (s := linkState w d s) (id := id)
-              dest.property live n (functionTwo (makeFunc_from_probe made w d) x n)⟩
+              dest.property live n (functionTwo (makeFunc_from_probe made w d) .var x n)⟩
       | _ => none
     | _ => none
+  | _ => none
+
+/-- A lexical initializer publishes the function in the declaration's
+uninitialized cell. Captured cells may themselves still be uninitialized. -/
+def function? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
+  | (id, .decl kind x (.func f), env) => do
+    if lexical : kind ≠ .var then
+      let some dest := (env.vars.lookup x).attach | none
+      let some ⟨none, _⟩ := s.cellAt dest.val | none
+      match made : makeFunc env f f.display {s with region := id+1} with
+      | .ok v t =>
+        return ⟨4, {t.assign dest.val v with region := 0}, by
+          intro fuel w _ d
+          match fuel with
+          | 0 | 1 => rfl
+          | n + 2 =>
+            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+              show n + 2 < 4 ↔ n < 2 by omega]
+            exact SharedPrefix.lexicalWrite (s := linkState w d s) (id := id)
+              lexical dest.property n (functionTwo (makeFunc_from_probe made w d) kind x n)⟩
+      | _ => none
+    else
+      varFunction? s (id, .decl kind x (.func f), env)
   | _ => none
 
 /-- A literal `var` initializer updates its existing mutable binding. Unlike

@@ -11,15 +11,14 @@ namespace EsmSplit.Approaches.Operations.SharedPrefix
 
 open CoreJS CoreJS.Machine CoreJS.LinkedBehavior
 
-/-- Entering the declaration and producing its value cost two ticks.
-A lexical write to a known cell needs two more, including the return. -/
-theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
+/-- Finish the lexical declaration in the state left by its initializer. -/
+theorem lexicalWrite {s t : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
     {e : Expr} {v : Val} {dest : Addr} (lex : kind ≠ .var)
     (bound : env.vars.lookup x = some dest) (n : Nat)
     (value : Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} =
-      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) {s with region := id+1}) :
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) t) :
     inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
-      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+      if n < 2 then .fuel else .ok .normal {t.assign dest v with region := 0} := by
   simp only [CoreJS.inRegion, modifyState, M.bind_apply] at value ⊢
   rw [value]
   match n with
@@ -33,6 +32,17 @@ theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name
     rw [step]
     simp only [initVar, bound]
     cases k <;> rfl
+
+/-- Entering the declaration and producing its value cost two ticks.
+A lexical write to a known cell needs two more, including the return. -/
+theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
+    {e : Expr} {v : Val} {dest : Addr} (lex : kind ≠ .var)
+    (bound : env.vars.lookup x = some dest) (n : Nat)
+    (value : Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} =
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) {s with region := id+1}) :
+    inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
+      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+  lexicalWrite (t := {s with region := id+1}) lex bound n value
 
 /-- A primitive literal reads no cells, so the declaration law holds
 even in an arbitrary state reached after suspension. -/
