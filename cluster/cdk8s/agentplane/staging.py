@@ -741,6 +741,13 @@ def _anthropic_auto_compact_tokens(route: Route) -> int:
     return limits.max_input_tokens * 9 // 10
 
 
+def _chat_compaction_max_tokens(route: Route) -> int:
+    # Reasoning shares this budget with the summary, so a route's full output ceiling applies.
+    # TabbyAPI Flash-Next routes declare no limits; keep their original 8,192-token cap.
+    limits = route.model.limits
+    return limits.max_output_tokens if isinstance(limits, TokenLimits) else 8_192
+
+
 def environment() -> Environment:
     """Build staging with Identity grants for both app and orchestration presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
@@ -875,7 +882,7 @@ def environment() -> Environment:
                     reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
                     chat_compaction=sampler_config.ChatCompaction(
-                        max_tokens=8_192,
+                        max_tokens=_chat_compaction_max_tokens(route),
                         keep_recent_tokens=16_000,
                         summary_prompt_template=(
                             "Write a handoff for the assistant continuing this conversation. "

@@ -52,6 +52,7 @@ from model_catalog.catalog import (
     BASALT_QWEN4,
     OPENAI_API_ROUTES,
     QWEN4_35B_A3B,
+    QWEN4_OUTPUT_TOKENS,
     TABBYAPI_QWEN_STOCK,
     Provider,
     TokenLimits,
@@ -400,7 +401,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert route.model.limits == QWEN4_35B_A3B.model.limits
     assert (route.timeout, route.stream_timeout) == (900, 900)
     assert model.HasField("chat_compaction")
-    assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (8_192, 16_000)
+    assert (model.chat_compaction.max_tokens, model.chat_compaction.keep_recent_tokens) == (QWEN4_OUTPUT_TOKENS, 16_000)
     assert "medium" not in model.reasoning_efforts
     haku = next(preset for preset in staging.ENV.app.config.thread_presets.values() if preset.title == "Haku")
     expected = (BASALT_QWEN4.id, "high") if WYRM2_BACKEND is Backend.BASALT else (TABBYAPI_QWEN_STOCK.id, "medium")
