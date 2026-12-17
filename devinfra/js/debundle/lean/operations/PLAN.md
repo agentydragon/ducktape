@@ -207,28 +207,42 @@ The machine [always suspends at await](https://github.com/agentydragon/ducktape/
 [Ordered execution](Operations/OrderedExecution.lean) can start at zero
 when `sameStart` succeeds, or at two without it. Preserve that distinction.
 
-- For a pair without saved evidence and zero exchanges, share the ordered
-  decision with placement. Keep the full schedule emptiness check even
-  when both filtered schedules are empty. Preserve the refusal when a
-  read resolves to the wrong cell despite identical unit IDs.
-- For changed order, cover dense spreads under the live iterator contract.
-  Check the ordinary initializer suite before removing the old pivot
-  fallback. Treat an unproved conversion or iterator lookup as a refusal.
-- Require machine evidence at every bound in the placement result itself.
-  Keep a separate normal startup witness and queue drain before publication.
-  Move the remaining preview pivot proofs onto the same machine.
+[Ordered placement](https://github.com/agentydragon/ducktape/pull/25444)
+shares the check on active units and captured cells. Keep the full schedule
+emptiness check: both filtered schedules may be empty. Equal values in
+different cells still fail the binding check.
+
+For changed order, [placement](Operations/Schedule.lean) now saves
+[all-bounds machine evidence](Operations/MachineSchedule.lean) when
+`MachineFamily.checkPair` succeeds for an `allOutcomes` exchange. This
+covers selected scalar declarations and dense spreads. Startup consumes
+that evidence directly. Other layouts can still carry an exchange script.
+
+- Cover the remaining exact exchanges on the machine. Start with an
+  alias of an initialized lexical binding and an empty object. Check
+  that moving the read before initialization still fails. Check iterator
+  lookup at the reached prefix and keep the ordinary initializer and
+  host crossing controls. Track which cases still take the script path.
+- Replace the evaluator premise of `MoveProof.holds` and
+  `GraphState.preservesBaseline` together. Migrate the direct consumers
+  of evaluator equality in registration readback, startup and suspension.
+  Require machine evidence at every bound for exact placement. Preserve
+  the separate normal startup witness and queue drain before publication.
+- Move the weaker preview pivots onto the same machine. Keep their
+  limitations visible to callers.
 
 A throw may expose different private state after a reorder: compare
 the thrown value, retained roots and pending jobs before claiming an
 observational equivalence. Do not promote it to an exact placement.
 
-**Remaining callback clients.** [External calls](https://github.com/agentydragon/ducktape/pull/25390)
-already have a machine dispatch law. Use it for the saved registration in
-`NestedCallback`, the handoff to `ReentryPaths` and the open call behind
-`CallbackSimulation` and retained replies. Replace the old call budget
-and conversation suffix together: a callback may suspend or throw before
-control returns to the caller. Only then delete the two evaluator dispatch
-lemmas in [HostDispatch](../EsmSplit/CoreJS/HostDispatch.lean).
+**Remaining callback clients.** `NestedCallback`, `ReentryPaths`,
+`CallbackSimulation` and [display writers](Operations/DisplayWriter.lean)
+now use machine calls. Follow [HostDispatchClient](../EsmSplit/CoreJS/HostDispatchClient.lean)
+through retained replies and interleaved callbacks. Replace the old
+call budget and conversation suffix together: a callback may suspend or
+throw before control returns to the caller. Preserve the source display
+and receiver in [startup](Operations/StartupPresentation.lean) and
+[live source reads](Operations/LiveClosureSource.lean).
 
 **Factor by language operation.** Track known limits and duplicated
 derivations in the [shared proof inventory](PROOF_INVENTORY.md).
@@ -287,8 +301,8 @@ world, a particular display or a bound. The latter cannot discharge
 universal placement obligations.
 
 **Deletion test.** The [CLI dependency check](BUILD.bazel) excludes
-`corejs_host_dispatch`. Extend the check to `corejs_eval` across the full
-CLI dependency tree. At the integration checkpoint the direct CoreJS
+`corejs_host_dispatch` and `corejs_eval_retained_callback`. Extend the
+check to `corejs_eval` across the full CLI dependency tree. At the integration checkpoint the direct CoreJS
 importers were `Frame`, `Fuel`, `LiteralValue` and `HostDispatch`. Trace
 their indirect users too, including proofs, debug targets and test
 runners. Delete the evaluator, its rules and build targets. Run the

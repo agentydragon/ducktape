@@ -5,6 +5,36 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: placement and callback handoff
+
+[Exact exchanges](https://github.com/agentydragon/ducktape/pull/25460)
+now carry a machine proof when the prefix check succeeds for scalar
+initializers or a closed spread with native iteration. The first two
+budgets matter: filtering out inactive statements can hide the difference
+between an empty schedule and an exhausted one. The ordered case also
+checks captured cells. The [placement controls](Operations/MoveTest.lean)
+reject a different cell with the same value.
+
+[Startup transfer](Operations/StartupTransfer.lean) can use the saved proof
+before jobs. The published baseline still uses the recursive evaluator.
+Follow `exchangePlan` in [Schedule](Operations/Schedule.lean) to distinguish
+a saved proof from a script. A passing startup test alone cannot tell
+which path ran.
+
+[Display writers](https://github.com/agentydragon/ducktape/pull/25461)
+now share machine dispatch. The dependency guard covers the CLI, display,
+selector and shared presentation targets. It excludes the evaluator's
+retained callback adapter; startup presentation still uses `callFn`.
+
+[Nine checks](https://app.buildbuddy.io/invocation/007eca60-6507-4a6c-9f65-53c6d7127223)
+passed together at `775c7356a6`, including initializer effects, registration
+readback, display moves and the installed reader.
+
+[Structural splitting](https://github.com/agentydragon/ducktape/pull/25464)
+now imports just syntax and the plan. A build check excludes Eval and
+EvalFuel from plan placement and output construction. The older import
+path below still matters for the split proofs.
+
 ## 2026-12-16: machine checkpoint
 
 At `5a24bd8ef5`, [scheduling](https://github.com/agentydragon/ducktape/pull/25424)
