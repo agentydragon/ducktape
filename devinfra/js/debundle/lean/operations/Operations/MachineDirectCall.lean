@@ -73,7 +73,6 @@ theorem dispatch {op : String} {a : Addr} {slot : Nat} {t : State w}
   simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
     List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
   erw [M.bind_apply, sent]
-  rfl
 
 end EsmSplit.Approaches.Operations.MachineDirectCall
 
