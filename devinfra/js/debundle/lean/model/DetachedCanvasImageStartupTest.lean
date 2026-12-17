@@ -1,8 +1,8 @@
 module
 
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.Web.DetachedCanvasImage
-import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -28,13 +28,13 @@ private def canvasWorld : World where
 
 private def startupWorld := (HostPromise.premisesFor [HostPromise.windowStartup]).specialize canvasWorld
 
-private def createElement (call : Call startupWorld) (document : Val) (tag : String) :
-    M startupWorld Val := do
+private def call : Call startupWorld := Machine.call 100
+
+private def createElement (document : Val) (tag : String) : M startupWorld Val := do
   let method ← getProp call document (.str "createElement")
   call method document [.str tag]
 
-private def canvasContext (call : Call startupWorld) (canvas : Val) (kind : String) :
-    M startupWorld Val := do
+private def canvasContext (canvas : Val) (kind : String) : M startupWorld Val := do
   let method ← getProp call canvas (.str "getContext")
   call method canvas [.str kind]
 
@@ -42,28 +42,25 @@ private def firstSource := "data:image/svg+xml,first"
 private def secondSource := "data:image/svg+xml,second"
 
 private def startup : M startupWorld (List Val) := do
-  let call := callFn 100
   let document := .host "document"
-  let canvas ← createElement call document "canvas"
-  let context ← canvasContext call canvas "2d"
+  let canvas ← createElement document "canvas"
+  let context ← canvasContext canvas "2d"
   let filter ← hasProp (.str "filter") context
-  let first ← createElement call document "img"
+  let first ← createElement document "img"
   setProp call first (.str "src") (.str firstSource)
-  let second ← createElement call document "img"
+  let second ← createElement document "img"
   setProp call second (.str "src") (.str secondSource)
   return [canvas, context, filter, first, second]
 
 private def unsupportedTag : M startupWorld Val :=
-  createElement (callFn 100) (.host "document") "video"
+  createElement (.host "document") "video"
 
 private def unsupportedContext : M startupWorld Val := do
-  let call := callFn 100
-  let canvas ← createElement call (.host "document") "canvas"
-  canvasContext call canvas "webgl"
+  let canvas ← createElement (.host "document") "canvas"
+  canvasContext canvas "webgl"
 
 private def wrongContextReceiver : M startupWorld Val := do
-  let call := callFn 100
-  let canvas ← createElement call (.host "document") "canvas"
+  let canvas ← createElement (.host "document") "canvas"
   let method ← getProp call canvas (.str "getContext")
   call method (.host "document") [.str "2d"]
 
@@ -71,19 +68,17 @@ private def unmodeledContextFilter : M startupWorld Val :=
   hasProp (.str "filter") (.host "dom.context2d.99")
 
 private def unmodeledContextProperty : M startupWorld Val := do
-  let call := callFn 100
-  let canvas ← createElement call (.host "document") "canvas"
-  let context ← canvasContext call canvas "2d"
+  let canvas ← createElement (.host "document") "canvas"
+  let context ← canvasContext canvas "2d"
   hasProp (.str "globalAlpha") context
 
 private def unsupportedImageSource : M startupWorld Val := do
-  let call := callFn 100
-  let image ← createElement call (.host "document") "img"
+  let image ← createElement (.host "document") "img"
   setProp call image (.str "src") (.str "blob:unmodeled")
   pure .undef
 
 private def unmodeledImageWrite : M startupWorld Val := do
-  setProp (callFn 100) (.host "dom.img.99") (.str "src") (.str firstSource)
+  setProp call (.host "dom.img.99") (.str "src") (.str firstSource)
   pure .undef
 
 private def expectUnknownWithState (label : String) (operation : M startupWorld Val)
