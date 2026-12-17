@@ -5,7 +5,7 @@
 # service user (full read/write on its own repo; scan runs commit+push items,
 # intake, steering, and log as this user), plus a read-only grant for the
 # `claude` agent account. A Kubernetes Secret carries the git credentials,
-# consumed by in-cluster scan runs. Mirrors tf/gitops/augur-evidence. The repo
+# consumed by in-cluster scan runs. The repo
 # starts empty (auto_init only) — no seed.
 #
 # Every Kubernetes Secret here lands in the `forgejo` namespace. Each consumer
