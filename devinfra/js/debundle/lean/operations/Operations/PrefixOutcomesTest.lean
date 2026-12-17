@@ -169,16 +169,16 @@ private def alternatives (mutated : Bool) (state : GraphState)
     {actual : Except String Program} (files : state.Readback false actual) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
   let cut ← IO.ofExcept (ExchangeCut.check pair 2)
-  let request ← IO.ofExcept (locate cut approval state.startupDisplay 96 5 spec)
+  let request ← IO.ofExcept (locate cut approval state.startupDisplay 85 5 spec)
   for wrong in [{ spec with operation := "keep" }, { spec with receiver := .null },
       { spec with arguments := [.str "other"] }] do
-    if (locate cut approval state.startupDisplay 96 5 wrong).isOk then
+    if (locate cut approval state.startupDisplay 85 5 wrong).isOk then
       throw (IO.userError "accepted another request")
   let some exports := exports approval state.installed | throw (IO.userError "link failed")
   let some touched := exports.lookup "touched" | throw (IO.userError "missing guard cell")
   let some live := exports.lookup "current" | throw (IO.userError "missing live alias")
   let some seen := exports.lookup "seen" | throw (IO.userError "missing snapshot")
-  let outcome := finish request.call request.atCall
+  let outcome := finish request.site request.atCall
   let .ok () normal := outcome grant | throw (IO.userError "approval stopped")
   unless normal.world.state == ["keep", "reply"] &&
       normal.cellAt touched == some ⟨some (.bool false), true⟩ do
@@ -231,6 +231,7 @@ private abbrev eventWorld (reply : Reply) (drop stop : Bool) : World where
 
 private def handlers (drop : Option Reply := none) (stop := false) : Handlers where
   world := fun r => eventWorld r (drop == some r) stop
+  decEq := fun _ => inferInstanceAs (DecidableEq (List String))
   events := fun _ => id
   expected := fun _ => "choice"
 
@@ -238,7 +239,7 @@ private def effects (state : GraphState) {actual : Except String Program}
     (files : state.Readback false actual) (mutated : Bool) : IO Unit := do
   let cut ← IO.ofExcept (ExchangeCut.check (← IO.ofExcept (checkProbePair state.installed state.layout.installed)) 2)
   let d := state.startupDisplay
-  let inspect := fun h => checkEffects cut h d 96 5 spec spec.allowed
+  let inspect := fun h => checkEffects cut h d 85 5 spec spec.allowed
   if mutated then
     unless inspect (handlers none) matches .error "unanswered reply branch" do
       throw (IO.userError "stopped continuation passed")
@@ -250,7 +251,7 @@ private def effects (state : GraphState) {actual : Except String Program}
       throw (IO.userError "same reply without the effect passed")
   unless inspect (handlers none true) matches .error "dispatch stopped" do
     throw (IO.userError "stopped dispatch passed")
-  unless checkEffects cut (handlers none) d 96 5 spec [grant, decline] matches .error "incomplete protocol" do
+  unless checkEffects cut (handlers none) d 85 5 spec [grant, decline] matches .error "incomplete protocol" do
     throw (IO.userError "omitted throwing case passed")
   if (checkEffects cut (handlers none) d 0 5 spec spec.allowed).isOk then
     throw (IO.userError "fuel exhaustion passed")
@@ -330,12 +331,12 @@ private def tree (drift : Bool) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
     let cut ← IO.ofExcept (ExchangeCut.check pair 2)
     let d := state.startupDisplay
-    let inspect := fun h => TreePrefix.check cut h d 96 5 plan paths
+    let inspect := fun h => TreePrefix.check cut h d 85 5 plan paths
     if drift then
       let bad := driver .drift
       -- Each independent run passes. Only the shared check sees drift.
       for route in plan.routes do
-        let _ ← IO.ofExcept (TreePrefix.runRoute cut bad d 96 5 route)
+        let _ ← IO.ofExcept (TreePrefix.runRoute cut bad d 85 5 route)
       unless inspect bad matches .error "different checkpoints" do
         throw (IO.userError "unrelated prefix states passed")
       return
@@ -360,17 +361,17 @@ private def tree (drift : Bool) : IO Unit := do
               s.cellAt live == some ⟨some (.str "accepted"), true⟩ do
             throw (IO.userError "second return did not resume the suffix")
         | _ => throw (IO.userError "unobserved leaf")
-    unless TreePrefix.check cut ok d 96 5 plan [[failure], approved] matches .error "incomplete tree" do
+    unless TreePrefix.check cut ok d 85 5 plan [[failure], approved] matches .error "incomplete tree" do
       throw (IO.userError "dropped second choice passed")
-    unless TreePrefix.check cut ok d 96 5 plan [[failure], approved, approved] matches .error "incomplete tree" do
+    unless TreePrefix.check cut ok d 85 5 plan [[failure], approved, approved] matches .error "incomplete tree" do
       throw (IO.userError "duplicate approval replaced an allowed throw")
     let wrong := TreePrefix.Tree.more opening fun _ => .last (confirmation (.str "other"))
-    unless TreePrefix.check cut ok d 96 5 wrong paths matches .error "request mismatch" do
+    unless TreePrefix.check cut ok d 85 5 wrong paths matches .error "request mismatch" do
       throw (IO.userError "wrong second argument passed")
     for fault in [Fault.event, Fault.stop] do
       let bad := driver fault
       for route in plan.routes.take 2 do
-        let _ ← IO.ofExcept (TreePrefix.runRoute cut bad d 96 5 route)
+        let _ ← IO.ofExcept (TreePrefix.runRoute cut bad d 85 5 route)
       let expected := if fault == .event then "wrong dispatch effect" else "dispatch stopped"
       let .error reason := inspect bad | throw (IO.userError "approval hid the other reply")
       unless reason == expected do throw (IO.userError reason)
@@ -421,18 +422,18 @@ def exercise (drift : Bool) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
     let cut ← IO.ofExcept (ExchangeCut.check pair 2)
     let d := state.startupDisplay
-    let inspect := fun h => TreePrefix.check cut h d 96 6 full cases
+    let inspect := fun h => TreePrefix.check cut h d 85 6 full cases
     let ⟨covered⟩ ← IO.ofExcept (inspect ok)
     let _both := covered.installed files.certified
     if drift then
       let bad := host .drift
       for route in full.routes do
-        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+        let _ ← IO.ofExcept (runRoute cut bad d 85 6 route)
       unless inspect bad matches .error "different checkpoints" do
         throw (IO.userError "third request accepted inconsistent history")
       return
     let pending := [token, permit]
-    let ⟨suspended⟩ ← IO.ofExcept (TreePrefix.check cut ok d 96 6 frontier
+    let ⟨suspended⟩ ← IO.ofExcept (TreePrefix.check cut ok d 85 6 frontier
       [[failure], [token, denied], pending])
     let _bothOpen := suspended.installed files.certified
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
@@ -456,12 +457,12 @@ def exercise (drift : Bool) : IO Unit := do
           | _ => throw (IO.userError "unobserved path")
         unless final.world.state == expected.2 && final.cellAt live == some ⟨some (.str expected.1), true⟩ do
           throw (IO.userError "lost observable prefix or live cell")
-    unless TreePrefix.check cut ok d 96 6 full (cases.take 3) matches .error "incomplete tree" do
+    unless TreePrefix.check cut ok d 85 6 full (cases.take 3) matches .error "incomplete tree" do
       throw (IO.userError "dropped third choice passed")
     for fault in [Fault.event, Fault.stop] do
       let bad := host fault
       for route in full.routes.take 3 do
-        let _ ← IO.ofExcept (runRoute cut bad d 96 6 route)
+        let _ ← IO.ofExcept (runRoute cut bad d 85 6 route)
       let expected := if fault == .event then "wrong dispatch effect" else "dispatch stopped"
       let .error reason := inspect bad | throw (IO.userError "approval hid a bad late reply")
       unless reason == expected do throw (IO.userError reason)
