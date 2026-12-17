@@ -349,25 +349,9 @@ abbrev Independent (x : LocalEffect a n s) (y : LocalEffect b n s) : Prop :=
 theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
     (safe : Independent x y) :
     Machine.runUnits (n+8) [a, b] s = Machine.runUnits (n+8) [b, a] s := by
-  have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
-      CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
-    intro addr member
-    exact State.cellAt_assign_other s cell value addr (fun h => free (h ▸ member))
-  have one := x.step s (.refl _ _) rfl
-  have two := y.step s (.refl _ _) rfl
-  have twoAfter := y.step _ (kept _ _ x.value safe.2.2) rfl
-  have oneAfter := x.step _ (kept _ _ y.value safe.2.1) rfl
-  obtain ⟨i, stmtA, envA⟩ := a
-  obtain ⟨j, stmtB, envB⟩ := b
-  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at one two twoAfter oneAfter
-  have states :
-      {({s.assign x.cell x.value with region := 0}).assign y.cell y.value with region := 0} =
-        {({s.assign y.cell y.value with region := 0}).assign x.cell x.value with region := 0} := by
-    simpa only [State.assign] using
-      congrArg (fun t : State w => {t with region := 0})
-        (s.assign_comm x.cell y.cell x.value y.value safe.1)
-  simp only [Machine.runUnits, M.bind_apply, one, two, twoAfter, oneAfter]
-  rw [states]
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  exact commuteBindingWrites safe x.step y.step
 
 def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩

@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.RegionLocal
 
@@ -80,6 +81,30 @@ theorem State.assign_put {r : Nat} (s : State W) (a : Addr) (v : Val) (ha : a.re
     rw [modify_eq_set! _ _ _ #[], modify_eq_set! _ _ _ #[], hh, set!_comm _ (Ne.symm ha)]
   simp only [State.assign, State.put]
   rw [he]
+
+/-- Two certified single-cell writes can run in either order at the same
+reached state. Each step sees its input bindings and the same heap; both
+leave the allocation region at zero. -/
+theorem commuteBindingWrites {s : State W} {left right : M W Flow}
+    {a b : Addr} {v u : Val} {xs ys : List Addr}
+    (safe : a ≠ b ∧ b ∉ xs ∧ a ∉ ys)
+    (first : ∀ t, CellsAgree (· ∈ xs) t s → t.heap = s.heap →
+      left t = .ok .normal {t.assign a v with region := 0})
+    (second : ∀ t, CellsAgree (· ∈ ys) t s → t.heap = s.heap →
+      right t = .ok .normal {t.assign b u with region := 0}) :
+    (left >>= fun _ => right >>= fun _ => pure ()) s =
+      (right >>= fun _ => left >>= fun _ => pure ()) s := by
+  have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
+      CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
+    intro addr member
+    exact State.cellAt_assign_other s cell value addr (fun h => free (h ▸ member))
+  have states :
+      {({s.assign a v with region := 0}).assign b u with region := 0} =
+        {({s.assign b u with region := 0}).assign a v with region := 0} := by
+    simpa only [State.assign] using
+      congrArg (fun t : State W => {t with region := 0}) (s.assign_comm a b v u safe.1)
+  simp only [M.bind_apply, first s (.refl _ _) rfl, second s (.refl _ _) rfl,
+    second _ (kept _ _ v safe.2.2) rfl, first _ (kept _ _ u safe.2.1) rfl, states]
 
 end CoreJS
 

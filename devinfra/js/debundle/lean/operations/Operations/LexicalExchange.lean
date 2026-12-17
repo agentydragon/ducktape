@@ -3,6 +3,7 @@ module
 public import Operations.EffectBridge
 public import Operations.MachinePrefix
 public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.ExactProjectedSwap
 
 public section
@@ -101,17 +102,9 @@ theorem commute (x : Step a) (y : Step b)
   | n+2 =>
     obtain ⟨v, hx⟩ := x.finish n s left
     obtain ⟨u, hy⟩ := y.finish n s right
-    have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
-        CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s := by
-      intro addr member
-      exact State.cellAt_assign_other s cell value addr (fun h => free (h ▸ member))
-    have states :
-        {({s.assign x.dest v with region := 0}).assign y.dest u with region := 0} =
-          {({s.assign y.dest u with region := 0}).assign x.dest v with region := 0} := by
-      simpa only [State.assign] using
-        congrArg (fun t : State w => {t with region := 0}) (s.assign_comm x.dest y.dest v u safe.1)
-    simp only [hx s (.refl _ _), hy s (.refl _ _), runUnits_cons_apply,
-      hy _ (kept _ _ v safe.2.2), hx _ (kept _ _ u safe.2.1), states]
+    obtain ⟨_, _, _⟩ := a
+    obtain ⟨_, _, _⟩ := b
+    exact commuteBindingWrites safe (fun t agree _ => hx t agree) (fun t agree _ => hy t agree)
 
 /-- Only successful evaluator runs need a postcondition. The machine
 certificate supplies every write, independently of the fuel cutoff. -/

@@ -1612,6 +1612,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_cell_assignment",
+        ":corejs_cells_agree",
         ":corejs_frame",
         ":corejs_region_local",
     ],
@@ -1625,6 +1626,7 @@ lean_proof_test(
         "CoreJS.State.assign_put",
         "CoreJS.State.assign_same",
         "CoreJS.State.cellAt_assign_other",
+        "CoreJS.commuteBindingWrites",
     ],
     deps = [":corejs_binding_update"],
 )
