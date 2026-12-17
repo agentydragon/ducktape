@@ -626,6 +626,7 @@ lean_proof_test(
         "CoreJS.Machine.runJobPrefix_short",
         "CoreJS.Machine.runJobPrefix_drain",
         "CoreJS.Machine.runJobPrefix_throw_iff",
+        "CoreJS.Machine.drainJobs_throw_after_prefix",
         "CoreJS.Machine.drainJobs_of_runJobPrefix_throw",
         "CoreJS.Machine.runJobPrefix_pending",
         "CoreJS.Machine.runJobPrefix_append",
