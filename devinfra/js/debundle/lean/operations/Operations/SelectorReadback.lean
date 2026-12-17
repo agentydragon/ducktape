@@ -36,7 +36,7 @@ def execute (initial : GraphState) (existing : List String) (sequential : Bool) 
       exact GraphState.applyAll_accepted ran⟩, levels)
 
 /-- Keep an already ordered batch. Otherwise prefer a checked source-order
-proposal when all imports are inferred. Explicit sequential steps keep their
+proposal without changing authored request lists. Explicit sequential steps keep their
 own boundaries and the original refusal remains available for recovery. -/
 def executePreferred (initial : GraphState) (existing : List String) (sequential : Bool)
     (chunks : List ChunkPlacement) (steps : List Step) :

@@ -1,2 +1,3 @@
 members:
   - selector: { binding: { name: posted, kind: variable_declarator } }
+imports: [{ module: state }]
