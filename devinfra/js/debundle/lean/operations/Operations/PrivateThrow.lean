@@ -32,9 +32,9 @@ structure Checked (pair : CheckedProbePair p q) : Prop where
 reached states must supply their actual queued roots and callback errors. -/
 def rows? (s : State w) (us vs : List LinkedUnit)
     (roots? : (allowed : HeapNode → Bool) → Option (PLift (CheckpointRoots (fun n => allowed n) s)) :=
-      fun allowed => (CheckpointRoots.check allowed s).toOption) : Option (PLift (Rows s us vs)) := do
+      fun allowed => (CheckpointRoots.check allowed s).toOption) : Option (PLift (Rows s us vs)) :=
   match us with
-  | [(i,.throw arg,reader),(j,.decl .const name rhs,writer)] =>
+  | [(i,.throw arg,reader),(j,.decl .const name rhs,writer)] => do
     let ⟨v,thrown⟩ ← arg.literalValue?.attach
     let ⟨x,written⟩ ← rhs.literalValue?.attach
     let ⟨c,bound⟩ ← (writer.vars.lookup name).attach
