@@ -46,7 +46,7 @@ theorem WorldIndependent.bind {w : World} {α β : Type} {m : M World.probe α} 
   | ok a t => exact hf a t
   | _ => rfl
 
-private theorem wi_lift {α : Type} (w : World) (a : Except Abort α) :
+theorem wi_lift {α : Type} (w : World) (a : Except Abort α) :
     WorldIndependent w display (lift a) (lift a) := by
   intro s
   cases a with
@@ -112,8 +112,8 @@ theorem wi_initSelf (w : World) (env : Env) (self : Bool) (name : Name) (v : Val
   · exact wi_initVar _ _ _ _
   · exact wi_pure _ _
 
-private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
-    WorldIndependent w display (makeFunc env f) (makeFunc env f) := by
+theorem wi_makeFunc (w : World) (env : Env) (f : Func) (name : DisplayName := f.display) :
+    WorldIndependent w display (makeFunc env f name) (makeFunc env f name) := by
   unfold makeFunc
   apply (wi_selfScope w env f.self f.name).bind
   intro closed
@@ -132,9 +132,9 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
 /-- Creating a function in an initializer captures the same cells and
 allocates the same self binding and prototype in every initial world. -/
 theorem makeFunc_from_probe {s t : State World.probe} {env : Env} {f : Func} {v : Val}
-    (made : makeFunc env f f.display s = .ok v t) (w : World) (d : Display) :
-    makeFunc env f f.display (linkState w d s) = .ok v (linkState w d t) := by
-  rw [wi_makeFunc (display := d) w env f s, made]
+    {name : DisplayName} (made : makeFunc env f name s = .ok v t) (w : World) (d : Display) :
+    makeFunc env f name (linkState w d s) = .ok v (linkState w d t) := by
+  rw [wi_makeFunc (display := d) w env f name s, made]
   rfl
 
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))

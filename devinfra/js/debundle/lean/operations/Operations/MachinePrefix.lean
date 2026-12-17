@@ -2,7 +2,7 @@ module
 
 public import Operations.MachineDeclaration
 public import Operations.MachineDenseSpread
-public import Operations.MachineEmptyClass
+public import Operations.MachineBaseClass
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.StateMatch
 
@@ -104,7 +104,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       | _ => false
     let first ← MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
       MachineDeclaration.emptyObject? s u <|>
-      MachineDeclaration.emptyClass? s u <|>
+      MachineDeclaration.baseClass? s u <|>
       (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
       <|> MachineDeclaration.function? s u
     let rest ← fold? nativeSpread first.next us .ordinary

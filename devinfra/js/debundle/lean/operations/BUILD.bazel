@@ -3484,6 +3484,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
         "//devinfra/js/debundle/lean/operations:operations_machine_capture",
+        "//devinfra/js/debundle/lean/operations:operations_machine_class_static",
         "//devinfra/js/debundle/lean/operations:operations_machine_construction",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange_plan",
@@ -3713,11 +3714,71 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_machine_empty_class",
+    name = "operations_machine_class_static",
     testonly = False,
-    srcs = ["Operations/MachineEmptyClass.lean"],
+    srcs = ["Operations/MachineClassStatic.lean"],
     module_system = True,
-    deps = [":operations_machine_declaration"],
+    deps = [
+        ":operations_machine_class_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_class_static_axioms_test",
+    modules = ["Operations.MachineClassStatic"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineClassStatic.check?"],
+    deps = [":operations_machine_class_static"],
+)
+
+executable_test(
+    name = "operations_machine_class_static_test",
+    src = "Operations/MachineClassStaticTest.lean",
+    module_system = True,
+    deps = [":operations_machine_class_static"],
+)
+
+lean_library(
+    name = "operations_machine_class_world",
+    testonly = False,
+    srcs = ["Operations/MachineClassWorld.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_class_world_axioms_test",
+    modules = ["Operations.MachineClassWorld"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.createData_from_probe",
+        "CoreJS.LinkedBehavior.defineMethod_from_probe",
+        "CoreJS.LinkedBehavior.defineOwn_from_probe",
+    ],
+    deps = [":operations_machine_class_world"],
+)
+
+lean_library(
+    name = "operations_machine_class_members",
+    testonly = False,
+    srcs = ["Operations/MachineClassMembers.lean"],
+    module_system = True,
+    deps = [":operations_machine_class_world"],
+)
+
+lean_library(
+    name = "operations_machine_base_class",
+    testonly = False,
+    srcs = ["Operations/MachineBaseClass.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_class_members",
+        ":operations_machine_class_static",
+        ":operations_machine_declaration",
+    ],
 )
 
 lean_library(
@@ -3726,9 +3787,9 @@ lean_library(
     srcs = ["Operations/MachinePrefix.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_base_class",
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
-        ":operations_machine_empty_class",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
@@ -3904,7 +3965,8 @@ lean_proof_test(
         "Operations.ExchangeTransfer",
         "Operations.MachineBeforeJobs",
         "Operations.MachineDeclaration",
-        "Operations.MachineEmptyClass",
+        "Operations.MachineBaseClass",
+        "Operations.MachineClassMembers",
         "Operations.MachineExchangePlan",
         "Operations.MachinePrefix",
         "Operations.OrderedPlacement",
@@ -3914,7 +3976,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
         "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
         "EsmSplit.Approaches.Operations.ExchangePlan.mono",
-        "EsmSplit.Approaches.Operations.MachineDeclaration.emptyClass?",
+        "EsmSplit.Approaches.Operations.MachineClassMembers.check?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.baseClass?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.emptyObject?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",

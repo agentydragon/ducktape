@@ -291,35 +291,53 @@ private def testHostBranch : IO Unit := do
 private def placementEntry (rows : List (Nat × CoreJS.Stmt)) : Program :=
   ⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩
 
-private def testEmptyClassPlacement : IO Unit := do
-  let graph ← graphSource "class retained {} const moved = 'marker'; export { moved };"
+private def checkClassPlacement (members : String) (cost : Nat) : IO Unit := do
+  let graph ← graphSource ("class retained {" ++ members ++ "} const moved = 'marker'; export { moved };")
   let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
   let original ← IO.ofExcept moved.originalLink
   let saved ← IO.ofExcept moved.layout.link
   let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
     ⟨⟨original.link, saved⟩, moved.layout.proof⟩
-  let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost empty class proof")
+  let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost class proof")
   let .isTrue empty := (inferInstance : Decidable (moved.promises.isEmpty = true))
-    | throw (IO.userError "empty class required a host promise")
+    | throw (IO.userError "class required a host promise")
   have admitted : HostPromise.Worlds moved.promises World.probe := by
     simp [HostPromise.Worlds, List.isEmpty_iff.mp empty]
-  for fuel in [0, 1, 2, 3, 4, 5, 6] do
+  for fuel in [:cost+1] do
     have _same := proof.before World.probe admitted [] fuel
     match beforeJobs World.probe [] fuel moved.layout.installed with
-    | .fuel => unless fuel < 6 do throw (IO.userError "class exhausted at six ticks")
-    | .ok () _ => unless fuel == 6 do throw (IO.userError "class completed early")
+    | .fuel => unless fuel < cost do throw (IO.userError "class exhausted at its threshold")
+    | .ok () _ => unless fuel == cost do throw (IO.userError "class completed early")
     | _ => throw (IO.userError "unexpected class outcome")
   let [cls, _] := unitsOf original.link.linked | throw (IO.userError "missing class")
+  if !members.isEmpty then
+    let some binding := cls.env.vars.lookup "retained" | throw (IO.userError "missing class binding")
+    let .ok () final := beforeJobs World.probe [] cost moved.installed | throw (IO.userError "class stopped")
+    let some (.obj c) := (final.cellAt binding).bind Binding.value | throw (IO.userError "missing constructor")
+    let some ctor := final.objAt c | throw (IO.userError "missing constructor object")
+    let some (.data (.num n) true true true) := ctor.props.lookup "limit" | throw (IO.userError "missing field")
+    unless n == 3 do throw (IO.userError "wrong static initializer value")
+    let some (.data (.obj addr) ..) := ctor.props.lookup "prototype" | throw (IO.userError "missing prototype")
+    let some proto := final.objAt addr | throw (IO.userError "missing prototype object")
+    let some (.accessor (.obj _) .undef false true) := proto.props.lookup "size"
+      | throw (IO.userError "wrong getter descriptor")
+    let some (.data (.obj _) true false true) := proto.props.lookup "run"
+      | throw (IO.userError "wrong method descriptor")
   let ready := original.link.ready
   let missing := {ready with heap := ready.heap.extract 0 (cls.id+1)}
-  if (MachineDeclaration.emptyClass? missing cls).isSome then
+  if (MachineDeclaration.baseClass? missing cls).isSome then
     throw (IO.userError "accepted a missing class allocation region")
 
-  let changed ← graphSource "class retained { static value = moved; } const moved = 'marker'; export { moved };"
+private def testClassPlacement : IO Unit := do
+  checkClassPlacement "" 6
+  let methods := " get size() { return 1; } run() { return 'run'; }"
+  checkClassPlacement ("static limit = 3;" ++ methods) 18
+  let changed ← graphSource ("class retained { static limit = moved;" ++ methods ++
+    " } const moved = 'marker'; export { moved };")
   let linked ← IO.ofExcept changed.originalLink
   let [effect, _] := unitsOf linked.link.linked | throw (IO.userError "missing static initializer")
-  if (MachineDeclaration.emptyClass? linked.link.ready effect).isSome then
-    throw (IO.userError "treated a static read as an empty class")
+  if (MachineDeclaration.baseClass? linked.link.ready effect).isSome then
+    throw (IO.userError "accepted a static read as a literal")
   if (moveIn changed (extract "moved.mjs" [1])).isOk then
     throw (IO.userError "moved a write ahead of a static read in the TDZ")
 
@@ -976,7 +994,7 @@ def test : IO Unit := do
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
-  testEmptyClassPlacement
+  testClassPlacement
   testInitializerPlacement
   testVarSeedMachineMove
   testDiscardedArrayPrefix
