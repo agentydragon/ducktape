@@ -8,10 +8,11 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def movePair (readFirst lexical : Bool) (read markerDecl : String) (prefixed := false) : IO GraphState := do
+private def movePair (readFirst lexical : Bool) (read markerDecl : String)
+    (prefixed := false) (seed := "const seed = 42; ") : IO GraphState := do
   let captureDecl := (if lexical then "const" else "var") ++ " saved = " ++ read ++ "; "
   let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
-  let source := if prefixed then "const seed = 42; " ++ decls ++ "export {seed,marker,saved};"
+  let source := if prefixed then seed ++ decls ++ "export {seed,marker,saved};"
     else decls ++ "export {marker,saved};"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
@@ -75,6 +76,21 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
       throw (IO.userError s!"wrong installed proof strength for {read} after {repr writes}")
 
 public def main : IO Unit := do
+  -- A D3-style derived constant reads the reached cell, not the initial
+  -- hoisted undefined. Crossing the producer instead must fail.
+  for (seed, read) in [("var seed = Math.PI; ", "2 * seed"),
+      ("const seed = 6; ", "(seed + Math.PI) * 5")] do
+    let layout ← installed (← movePair false false read "var marker = 9; " true seed)
+    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+      throw (IO.userError s!"missing reached-cell transfer for {read}")
+    let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
+    let [_, peer, (i, stmt, env)] := work.left
+      | throw (IO.userError "expected prefixed declarations")
+    let (_, .decl _ marker _, scope) := peer | throw (IO.userError "missing peer")
+    let some dest := scope.vars.lookup marker | throw (IO.userError "missing marker")
+    let redirected : LinkedUnit := (i, stmt, {env with vars := ("seed", dest) :: env.vars})
+    if (MachineCapture.first? [.ecmascript] layout.pair.before.ready true peer redirected).isSome then
+      throw (IO.userError "accepted crossed binding via alias")
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   let math := StableIntrinsic.standardMathPI.binding.identity.handle
   for readFirst in [false, true] do

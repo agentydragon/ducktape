@@ -12,17 +12,17 @@ open CoreJS MachineProjection
 structure Capture (ps : List HostPromise) (s : State World.probe)
     (env : Env) (x : Name) (e : Expr) (kind : DeclKind := .var) where
   dest : Addr
-  source : Intrinsic (HostPromise.intrinsics ps) e
+  source : Intrinsic (HostPromise.intrinsics ps) s env e
   bound : env.vars.lookup x = some dest
   access : Access (s.cellAt dest) kind
   primitive : ∀ a, source.value ≠ .obj a
 
-/-- Closed primitive expressions use direct descriptor reads only from the
+/-- Primitive expressions use direct descriptor reads only from the
 effective promise list. No call is authorized by recognizing a property. -/
 def capture? (ps : List HostPromise) (s : State World.probe) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s env x e kind) := do
   let ⟨dest, bound, access⟩ ← destination? s env x kind
-  let source ← intrinsic? (HostPromise.intrinsics ps) e
+  let source ← intrinsic? (HostPromise.intrinsics ps) s env e
   if primitive : (source.value matches .obj _) = false then
     return ⟨dest, source, bound, access, by
       intro a h
@@ -30,10 +30,10 @@ def capture? (ps : List HostPromise) (s : State World.probe) (env : Env)
       contradiction⟩
   else none
 
-private theorem memberDescriptor {entries : List StableIntrinsic} {base key : Expr}
-    (source : Intrinsic entries (.get base key)) :
+private theorem memberDescriptor {s : State World.probe} {env : Env} {entries : List StableIntrinsic} {base key : Expr}
+    (source : Intrinsic entries s env (.get base key)) :
     ∃ d ∈ entries, Expr.get base key = d.readExpr := by
-  obtain ⟨_, _, _, derivation, _⟩ := source
+  obtain ⟨_, _, _, _, derivation⟩ := source
   cases derivation with
   | literal hit => cases hit
   | direct mem _ => exact ⟨_, mem, rfl⟩

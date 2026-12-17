@@ -30,13 +30,13 @@ theorem callResult {s : State w} {a : Addr} {o : Obj} {name : DisplayName} {site
     match n with
     | 0 | 1 | 2 | _ + 3 => rfl
 
-private def put (s : State w) (a : Addr) (v : Val) : State w :=
+@[expose] def put (s : State w) (a : Addr) (v : Val) : State w :=
   { s.assign a v with region := 0 }
 
-private def Writes (P : State w → Prop) (n : Nat) (u : LinkedUnit) (dst : Addr) (v : Val) (cost : Nat) : Prop :=
+@[expose] def Writes (P : State w → Prop) (n : Nat) (u : LinkedUnit) (dst : Addr) (v : Val) (cost : Nat) : Prop :=
   ∀ s, P s → unitStep n u s = if n < cost then .fuel else .ok .normal (put s dst v)
 
-private theorem callWrites {id : Nat} {env : Env} {x f : Name} {dst src a : Addr}
+theorem callWrites {id : Nat} {env : Env} {x f : Name} {dst src a : Addr}
     {writable : Bool} {o : Obj} {name : DisplayName} {site : Option (Nat × Nat)}
     {self : Bool} {value : Float} {closed : Env}
     (linked : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)

@@ -2,6 +2,7 @@ module
 
 public import Operations.ConstantCallPlacement
 public import Operations.LexicalExchange
+public import Operations.StableProjectionAudit
 public import EsmSplit.CoreJS.ConstantCallSwap
 
 public section
@@ -39,9 +40,19 @@ private theorem Write.step {s u next} (write : Write s u next) :
 theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
   induction exchange with
-  | call c target peer literal sep =>
+  | @call s i j env other f x y rhs kind dst c target peer sep =>
     intro w d n
-    exact (ConstantCallSwap.independent c.linked target peer literal c.plain c.code sep n).swap [] _ ⟨c.cell, c.found⟩
+    have call := ConstantCallSwap.callWrites (w := w) (id := i) (a := c.fn)
+      (writable := c.writable) c.linked target c.plain c.code n
+    refine StableRead.swapWith peer (w := w) (by simp [HostPromise.Worlds]) j d n
+      (v := .num c.value) (P := fun t => t.cellAt c.src = s.cellAt c.src ∧ t.objAt c.fn = some c.obj)
+      sep.2.2.1 sep.2.2.2 ?_ ⟨rfl, c.found⟩
+      ⟨(linkState w d s).cellAt_assign_other _ _ _ sep.2.1, c.found⟩
+    by_cases low : n < 6
+    · left; intro t h
+      exact (call t ⟨h.1.trans c.cell, h.2⟩).trans (ite_eq_left low)
+    · right; intro t h
+      exact (call t ⟨h.1.trans c.cell, h.2⟩).trans (ite_eq_right low)
   | reverse step ih => exact fun w d n => (ih w d n).symm
   | @prepend s u next us vs write rest ih =>
     obtain ⟨cost, step⟩ := write.step

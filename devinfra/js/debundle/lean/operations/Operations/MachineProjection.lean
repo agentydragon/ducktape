@@ -304,41 +304,72 @@ private def fold {P : Expr → Type} (alg : Algebra P) : (e : Expr) → Option (
 
 /-- Retain the original operands and all-world operator equations for the
 audit; machine costs do not describe the evaluator's fuel. -/
-inductive Derivation (entries : List StableIntrinsic) : Expr → Val → Prop where
-  | literal {e v} (hit : Expr.literalValue? e = some v) : Derivation entries e v
+inductive Derivation (entries : List StableIntrinsic) (ready : State u) (env : Env) :
+    Expr → Val → List Addr → Nat → Prop where
+  | literal {e v} (hit : Expr.literalValue? e = some v) : Derivation entries ready env e v [] 1
+  | named {name src v mutable} (linked : env.vars.lookup name = some src)
+      (live : ready.cellAt src = some ⟨some v, mutable⟩) :
+      Derivation entries ready env (.var name) v [src] 1
   | direct {d : StableIntrinsic} (mem : d ∈ entries) (read : d.DirectRead) :
-      Derivation entries d.readExpr d.property.value.val
-  | binary {a b x y op v} (left : Derivation entries a x) (right : Derivation entries b y)
+      Derivation entries ready env d.readExpr d.property.value.val [] 7
+  | binary {a b x y op v l r i j} (left : Derivation entries ready env a x l i)
+      (right : Derivation entries ready env b y r j)
       (ok : ∀ w, StableIntrinsic.Worlds entries w → ∀ call : Call w, applyBinary call op x y = pure v) :
-      Derivation entries (.binary op a b) v
-  | conditional {test yes no : Expr} {x : Val} {chosen : Bool} {v : Val} (condition : Derivation entries test x)
+      Derivation entries ready env (.binary op a b) v (l ++ r) (i+j+3)
+  | conditional {test yes no : Expr} {x : Val} {chosen : Bool} {v l r i j}
+      (condition : Derivation entries ready env test x l i)
       (truth : ∀ w, StableIntrinsic.Worlds entries w → toBoolean x w.hostObject = .ok chosen)
-      (branch : Derivation entries (if chosen then yes else no) v) :
-      Derivation entries (.cond test yes no) v
+      (branch : Derivation entries ready env (if chosen then yes else no) v r j) :
+      Derivation entries ready env (.cond test yes no) v (l ++ r) (i+j+2)
 
-structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
+/-- A reached binding must retain its full record, including initialization. -/
+abbrev Preserves (ready : State u) (cells : List Addr) (t : State w) :=
+  ∀ a ∈ cells, t.cellAt a = ready.cellAt a
+
+theorem Derivation.read {entries e cells cost} {ready : State u} (h : Derivation entries ready env e v cells cost)
+    (hw : StableIntrinsic.Worlds entries w) (same : Preserves ready cells s) :
+    Reads s env e cost v := by
+  induction h with
+  | literal hit => exact Reads.literal hit
+  | @named name src _ _ linked live =>
+    exact Reads.named (by
+      simp only [readVar, linked, M.bind_apply, getState, (same src (by simp)).trans live]
+      rfl)
+  | direct mem direct => exact Reads.intrinsic (hw _ mem) direct
+  | binary _ _ ok left right =>
+    exact Reads.binary (left fun a ha => same a (List.mem_append_left _ ha))
+      (right fun a ha => same a (List.mem_append_right _ ha))
+      fun n => congrFun (ok w hw (Machine.call n)) s
+  | conditional _ truth _ test branch =>
+    exact Reads.conditional (test fun a ha => same a (List.mem_append_left _ ha)) (truth w hw)
+      (branch fun a ha => same a (List.mem_append_right _ ha))
+
+structure Intrinsic (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) where
   value : Val
   cost : Nat
   usesHost : Bool
-  derivation : Derivation entries e value
-  read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
+  cells : List Addr
+  derivation : Derivation entries ready env e value cells cost
 
-private def closedLeaf (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) := do
-  if let some ⟨v, lit⟩ := e.literalValue?.attach then
-    return ⟨v, 1, false, .literal lit, fun _ _ _ _ => Reads.literal lit⟩
-  let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
-  return ⟨d.property.value.val, 7, true, by rw [same]; exact .direct mem direct, by
-    intro w hw s env
-    rw [same]
-    exact Reads.intrinsic (hw d mem) direct⟩
+private def reachedLeaf (entries : List StableIntrinsic) (ready : State u) (env : Env) :
+    (e : Expr) → Option (Intrinsic entries ready env e)
+  | .var name => do
+    let ⟨src, linked⟩ ← (env.vars.lookup name).attach
+    match live : ready.cellAt src with
+    | some ⟨some v, _⟩ => return ⟨v, 1, false, [src], .named linked live⟩
+    | _ => none
+  | e => do
+    if let some ⟨v, lit⟩ := e.literalValue?.attach then return ⟨v, 1, false, [], .literal lit⟩
+    let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
+    return ⟨d.property.value.val, 7, true, [], by rw [same]; exact .direct mem direct⟩
 
 private theorem uniformTruth {v : Val} {chosen : Bool} (hit : toBoolean v = .ok chosen) (w : World) :
     toBoolean v w.hostObject = .ok chosen := by
   cases v <;> first | exact hit | cases hit
 
-private def closedBinary {entries : List StableIntrinsic} (op : BinOp)
-    (left : Intrinsic entries a) (right : Intrinsic entries b) :
-    Option (Intrinsic entries (.binary op a b)) := do
+private def reachedBinary {entries : List StableIntrinsic} {ready : State u} (op : BinOp)
+    (left : Intrinsic entries ready env a) (right : Intrinsic entries ready env b) :
+    Option (Intrinsic entries ready env (.binary op a b)) := do
   if direct : objectAddition op left.value right.value = false then
     match hit : binop op left.value right.value with
     | .ok (.num result) =>
@@ -347,39 +378,34 @@ private def closedBinary {entries : List StableIntrinsic} (op : BinOp)
         simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
         rfl
       return ⟨.num result, left.cost + right.cost + 3,
-        left.usesHost || right.usesHost, .binary left.derivation right.derivation (fun w _ => ok w), fun w hw s env =>
-          Reads.binary (left.read w hw s env) (right.read w hw s env)
-            fun n => congrFun (ok w (Machine.call n)) s⟩
+        left.usesHost || right.usesHost, left.cells ++ right.cells,
+        .binary left.derivation right.derivation (fun w _ => ok w)⟩
     | _ => none
   else none
 
 /-- Record host use only for leaves visited by the fold. A closed literal
 can be the independent peer of a descriptor-dependent expression. -/
-def intrinsic? (entries : List StableIntrinsic) (e : Expr) : Option (Intrinsic entries e) :=
-  fold (P := Intrinsic entries) {
-    leaf := closedLeaf entries
+def intrinsic? (entries : List StableIntrinsic) (ready : State u) (env : Env) (e : Expr) :
+    Option (Intrinsic entries ready env e) :=
+  fold (P := Intrinsic entries ready env) {
+    leaf := reachedLeaf entries ready env
     string := fun _ => none
-    binary := closedBinary
+    binary := reachedBinary
     select := fun test _yes _no => do
       match hit : toBoolean test.value with
       | .ok chosen =>
         return ⟨chosen, fun branch => ⟨branch.value, test.cost + branch.cost + 2,
-          test.usesHost || branch.usesHost, .conditional test.derivation (fun w _ => uniformTruth hit w) branch.derivation,
-          fun w hw s env => Reads.conditional (test.read w hw s env) (uniformTruth hit w)
-            (branch.read w hw s env)⟩⟩
+          test.usesHost || branch.usesHost, test.cells ++ branch.cells,
+          .conditional test.derivation (fun w _ => uniformTruth hit w) branch.derivation⟩⟩
       | .error _ => none
   } e
 
-private def projectLeaf (contract : Contract w) (s : State w) (env : Env) :
-    (e : Expr) → Option (Projection s env e)
-  | .var name => projectPath s env (.var name)
-  | .get (.prim (.globalRef name) []) (.str key) => do
-    let result ← closedLeaf contract.entries (.get (.prim (.globalRef name) []) (.str key))
-    return ⟨[], result.value, result.cost, fun t _ _ => result.read w contract.holds t env⟩
-  | .get base key => projectPath s env (.get base key)
-  | e => do
-    let ⟨v, hit⟩ ← e.literalValue?.attach
-    return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
+private def projectLeaf (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
+    Option (Projection s env e) := do
+  if let some result := reachedLeaf contract.entries s env e then
+    return ⟨result.cells, result.value, result.cost, fun _ same _ =>
+      result.derivation.read contract.holds same⟩
+  projectPath s env e
 
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e) :=
   fold (P := Projection s env) {

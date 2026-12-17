@@ -1,7 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
-public import Operations.MachineExchange
+public import Operations.MachineCapture
 public import EsmSplit.CoreJS.BindingUpdate
 
 public section
@@ -22,12 +22,12 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
 /-- The callee and marker are kept with the actual copied prefix and row order.
 These facts describe the exchange without choosing an interpreter's fuel bound. -/
 inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
-  | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {rhs : Expr} {v : Val} {dst mark : Addr}
+  | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {rhs : Expr} {kind : DeclKind} {dst : Addr}
       (callee : SharedPrefix.ConstantCallee s env f) (target : env.vars.lookup x = some dst)
-      (peer : other.vars.lookup y = some mark) (literal : rhs.literalValue? = some v)
-      (sep : callee.src ≠ dst ∧ callee.src ≠ mark ∧ dst ≠ mark) :
-      Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other)]
-        [(j, .decl .const y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
+      (peer : MachineIntrinsicBudget.Capture [] s other y rhs kind)
+      (sep : callee.src ≠ dst ∧ callee.src ≠ peer.dest ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
+      Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other)]
+        [(j, .decl kind y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
   | prepend {s u next us vs} (write : Write s u next) (rest : Exchange next us vs) :
       Exchange s (u :: us) (u :: vs)
@@ -39,23 +39,21 @@ structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop wher
     Machine.runUnits (n+2) vs (linkState w d ready)
 
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
-  | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other) => do
+  | (i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other) => do
     let c ← SharedPrefix.constantCallee? ready env f
     let ⟨dst, target⟩ ← (env.vars.lookup x).attach
-    let ⟨mark, peer⟩ ← (other.vars.lookup y).attach
-    let ⟨v, lit⟩ ← rhs.literalValue?.attach
-    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ c.src ≠ mark ∧ dst ≠ mark)) | none
-    return ⟨⟨.call c target peer lit sep, by
+    let peer ← MachineIntrinsicBudget.capture? [] ready other y rhs kind
+    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ c.src ≠ peer.dest ∧
+      dst ≠ peer.dest ∧ dst ∉ peer.source.cells)) | none
+    return ⟨⟨.call c target peer sep, by
       intro w d n
-      let p : MachineProjection.Projection (linkState w d ready) other rhs :=
-        ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
       apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) rfl c.found)
-        (MachineExchange.Framed.declaration p peer (by simp) (fun a h => (MachineExchange.literalPrimitive lit a h).elim))
-      refine ⟨sep.2.2, ?_, ?_⟩
-      · change mark ∉ [c.src]
+        (MachineCapture.frame j peer (w := w) (by simp [HostPromise.Worlds]) d)
+      refine ⟨sep.2.2.1, ?_, ?_⟩
+      · change peer.dest ∉ [c.src]
         simpa using sep.2.1.symm
-      · change dst ∉ ([] : List Addr)
-        simp⟩⟩
+      · change dst ∉ (if kind == .var then peer.dest :: peer.source.cells else peer.source.cells)
+        split <;> simp [sep.2.2.1, sep.2.2.2]⟩⟩
   | _, _ => none
 
 private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
