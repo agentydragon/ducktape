@@ -8,6 +8,7 @@ package agentplane.app.config;
 import "agentplane/app/public_config.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
 import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -15,6 +16,7 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/app/appconfig";
 
 message Settings {
+  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
   option (buf.validate.message).cel = {
     id: "settings.native_harnesses"
     message: "models.harnesses must configure both native harnesses: HARNESS_CLAUDE and HARNESS_CODEX"
@@ -246,15 +248,24 @@ message Settings {
     gte: {seconds: 1}
     lte: {seconds: 60}
   }];
-  // Logger name to level, `root` for the root logger; loggers not named stay at `INFO`.
-  map<string, string> log_levels = 32 [(buf.validate.field).map.values.string = {
-    in: [
-      "DEBUG",
-      "INFO",
-      "WARNING",
-      "ERROR"
-    ]
+  // Absent means INFO.
+  agentplane.proto.LogLevel log_level = 48 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
+  // Deprecated: use log_level. Only the `root` entry is read; other loggers stay at `INFO`.
+  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
+  map<string, string> log_levels = 32 [
+    deprecated = true,
+    (buf.validate.field).map.values.string = {
+      in: [
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR"
+      ]
+    }
+  ];
   // HTTP TCP bind address or inherited listening socket fd:N.
   string listen_address = 33 [
     default = "127.0.0.1:8080",
