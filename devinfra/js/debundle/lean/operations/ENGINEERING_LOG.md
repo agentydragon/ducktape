@@ -5,6 +5,38 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: private call budgets
+
+[The numeric private chain](https://app.buildbuddy.io/invocation/c8f0da2f-49a2-4d61-92be-fe271eebdf48)
+passes both prefix and chain checks with the unchanged layout. Compare
+`id(2)` with `id(1+1)` under the private binding change. At 17 ticks the
+machine reaches the same arguments with 7 and 3 ticks left. The first
+call returns and the suffix throws 2. The second call exhausts its budget.
+Both programs exhaust at 0–16, disagree at 17–20 and throw with matching
+replayed states at 21. The probe ran through 32. Fuel monotonicity
+extends completed results to higher bounds.
+
+The recursive contract cannot simply be restated at the same machine
+budget. Replaying a hidden write at a fixed call budget does not prove
+agreement between calls at different budgets. Compare both prefixes,
+including a request reached on only one side, then the dispatched
+results and the continuations with their own remaining ticks.
+
+## 2026-12-17: Marked release control
+
+With the checked-in spec, ECMAScript host promise, renames enabled and
+the default 20-second reference budget, Marked 18.4.0 certified normal
+startup and all outcomes. [Ownership](https://app.buildbuddy.io/invocation/a0012d27-a3d4-4664-bb49-a447b48afb2b)
+was 125 of 152 units across ten specific owners, 27 in the entry and
+none in a catchall. The consumer passed. Version 16.4.2 published
+nothing: the first required class pattern expects a checkbox method
+absent in that release. The 70 misses count selectors, not units.
+
+[Three CLI runs per release](https://app.buildbuddy.io/invocation/f87d2296-9b24-4141-b7ad-d777f0b7a88f)
+on the same runner gave median wall times of 305 and 126 ms and median
+peak RSS of 81,028 and 72,988 KiB respectively, excluding build and
+consumer. The second timing ends at selector refusal.
+
 ## 2026-12-17: reversing independent declarations
 
 In a [512-row linked reversal](https://app.buildbuddy.io/invocation/17f78fe3-742e-4198-9d40-a3cb719cc52d),
@@ -27,6 +59,14 @@ and compared every export.
 all ten still passed. For 128 pairs the checker built one 256-binding
 source index, reused it 255 times and made 256 destination and 128 alias
 lookups. It built no indexes for the two-binding target modules.
+
+[Profiling layout before the machine check](https://app.buildbuddy.io/invocation/4697d059-7433-430a-ba83-0dad7346ba31)
+found 1,048,512 priority name visits for 128 reversed groups versus
+16,383 in order. The provisional insertion sort scans the priority
+list on each comparison. Inferred dependencies still read this order.
+Compare indexing the first occurrence of each name against deferring
+the sort for fully declared batches only. Check the first missing
+provider, same-provider specifiers, bare requests and emitted bytes.
 
 ## 2026-12-17: reusing a vacated name
 
