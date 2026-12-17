@@ -165,6 +165,8 @@ flowchart LR
   A1[A1 Workload baseline] --> F3[F3 Replace scalar pair dispatch]
   A1 --> A3[A3 Extend real ownership]
   A1 --> A4[A4 Infer private helpers]
+  A1 --> A5[A5 Resolve public export names]
+  A5 --> V
   A4 --> V
   A2[A2 CLI controls and holdouts] --> F3
   F1[F1 Framed declaration theorem] --> F3
@@ -177,11 +179,13 @@ flowchart LR
   L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
   L2[L2 Location order theorem] --> L3
   F3 --> L3
+  L5[L5 Stream exchange positions] --> L3
   A3 --> L4[L4 Split catchall intervals]
   L1 --> L4
   L4 --> V
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
   R7[R7 Frame isolated calls] --> R2
+  R8[R8 Reconcile registration budgets] --> R2
   R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
   R6 --> R4
@@ -222,11 +226,16 @@ real bundles or by specialized machinery they retire.
       catchall, raising specific ownership from 418 to 425 of 1,070.
       [Traversal helpers](https://github.com/agentydragon/ducktape/pull/26074)
       raised it to 433 across 17 recovered upstream implementations.
-- [ ] **A4** Replace selectors for private functions that disappear in
+- [x] **A4** [Replace selectors](https://github.com/agentydragon/ducktape/pull/26085)
+      for private functions that disappear in
       other releases with ownership inferred from their readers. Resolve
       all mandatory anchors first. Never claim shared, exported or mutated
       functions. Check aliases, conflicting owners and long chains. Use
       Marked 18.4.0 as the control and 16.4.2 to measure selector misses.
+- [ ] **A5** [Resolve public names](https://github.com/agentydragon/ducktape/pull/26092)
+      from the input ESM export table before local ownership checks. Replace
+      redundant structural selectors in D3 Array. Compare every emitted file
+      and readable alias. Refuse a missing export even when a local has its name.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -252,10 +261,11 @@ other callers of each law.
       from F2's successful derivation. The evaluator has its own fuel
       measure; prove exhaustion or the same value at every bound. Retire
       this bridge with R4.
-- [ ] **F6** Replace the `.const` peer match in [captureFirst?](Operations/MachineCapture.lean)
+- [x] **F6** [Replace the literal peer match](https://github.com/agentydragon/ducktape/pull/26075)
+      in [MachineCapture.first?](Operations/MachineCapture.lean)
       with a framed independent write in both the machine and evaluator
       proofs. Changing only `const marker = 9` to `var marker = 9`
-      still blocks `Math.PI - 1`. Check destination access, aliases,
+      used to block `Math.PI - 1`. Check destination access, aliases,
       reads and host conflicts. Vary both declaration kinds and operand
       order. Delete the obsolete post-marker lookup and budget copies.
 
@@ -277,6 +287,12 @@ other callers of each law.
       on request. Preserve each named owner and check exact startup order.
       Derive the required intervals independently at readback. Reject
       missing, duplicate or colliding parts. Verify the full Zod split.
+- [ ] **L5** [YAML and Zod](https://app.buildbuddy.io/invocation/02527d8e-63db-4017-a52a-983577dcf519)
+      generate 11,782 positions between them before rejecting the first
+      exchange in each. Replace eager expansion with validated insertion
+      widths. Produce positions on demand, including grouped lookahead.
+      Preserve ID multiplicities, explicit scripts, projected retries
+      and the first refusal. Measure positions forced before fallback.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
@@ -323,6 +339,12 @@ other callers of each law.
       accessible. Cover constructors and reentry. Use `Preserves.live`
       for allocated result cells. Require a separate invariant for jobs:
       [accessible roots](../EsmSplit/CoreJS/HeapAccess.lean) exclude the queue.
+- [ ] **R8** Resolve the [two-tick counterexample](ENGINEERING_LOG.md#2026-12-17-registration-at-two-ticks)
+      before deleting the universal [registration proof](Operations/RegistrationFrame.lean).
+      Compare both orders at the original bound, including failures before
+      dispatch. Prove the transfer on the actual acceptance domain or
+      retain the existing proof. Never promote a single startup witness
+      to a claim over all worlds and budgets.
 
 **H · Prove interaction after publication.**
 
