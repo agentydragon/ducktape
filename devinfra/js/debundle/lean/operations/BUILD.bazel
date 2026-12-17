@@ -2045,6 +2045,7 @@ lean_library(
         ":operations_machine_capture",
         ":operations_machine_regexp",
         ":operations_machine_string_append_placement",
+        ":operations_record_rotation",
     ],
 )
 
@@ -2484,6 +2485,7 @@ lean_library(
         ":operations_graph",
         ":operations_joint_placement",
         ":operations_property_read_audit",
+        ":operations_record_rotation_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
         ":operations_stable_projection_audit",
@@ -3914,6 +3916,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_reader",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_property_read",
+        "//devinfra/js/debundle/lean/operations:operations_record_rotation",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
     ],
 )
@@ -4345,6 +4348,69 @@ lean_library(
         ":operations_machine_class_static",
         ":operations_machine_declaration",
     ],
+)
+
+executable_test(
+    name = "record_rotation_test",
+    src = "Operations/RecordRotationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_record_rotation_audit",
+        ":operations_schedule",
+        ":operations_startup_transfer",
+    ],
+)
+
+lean_library(
+    name = "operations_record_rotation_audit",
+    testonly = True,
+    srcs = ["Operations/RecordRotationAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_record_rotation",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_record_initializer",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
+    ],
+)
+
+lean_proof_test(
+    name = "record_rotation_audit_axioms_test",
+    modules = ["Operations.RecordRotationAudit"],
+    required_theorems = ["EsmSplit.Approaches.Operations.RecordRotation.Comparison.runs"],
+    deps = [":operations_record_rotation_audit"],
+)
+
+lean_library(
+    name = "operations_record_rotation",
+    srcs = ["Operations/RecordRotation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_joint_placement_machine",
+        ":operations_reached_record",
+    ],
+)
+
+lean_proof_test(
+    name = "record_rotation_axioms_test",
+    modules = ["Operations.RecordRotation"],
+    required_theorems = ["EsmSplit.Approaches.Operations.RecordRotation.Rows.machine"],
+    deps = [":operations_record_rotation"],
+)
+
+lean_library(
+    name = "operations_reached_record",
+    srcs = ["Operations/ReachedRecord.lean"],
+    module_system = True,
+    deps = [":operations_machine_object"],
+)
+
+lean_proof_test(
+    name = "reached_record_axioms_test",
+    modules = ["Operations.ReachedRecord"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ReachedRecord.Built.machine"],
+    deps = [":operations_reached_record"],
 )
 
 lean_library(

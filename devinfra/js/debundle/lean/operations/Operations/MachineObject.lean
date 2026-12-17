@@ -63,7 +63,7 @@ private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option
       have hit := v.property
       contradiction, fun _ _ => MachineProjection.Reads.literal v.property⟩
 
-private theorem initStep {mid : State w} (hit : text.toString? = some key)
+theorem initStep {mid : State w} (hit : text.toString? = some key)
     (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
     (made : createData a (.str key) v mid = .ok () t) (ps : List PropDef) (k : List Frame) (n : Nat) :
     Machine.run n (.props env a (.init (.str text) rhs :: ps), k) s =
@@ -157,7 +157,7 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     | _ => none
   | _ => none
 
-private theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
+theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
     (made : alloc { proto := some objectProto, props := [] } s = .ok a t) (n : Nat) :
     Machine.execStmt (n+2) env (.decl kind x (.obj ps)) s =
       (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>= Ret.flow?) t := by
