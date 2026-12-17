@@ -3563,8 +3563,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/InitializerClosure.lean"],
     module_system = True,
     deps = [
-        ":corejs_scope",
         ":corejs_syntax_match",
+        ":corejs_unit_agreement",
     ],
 )
 

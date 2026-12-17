@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.UnitAgreement
 public import EsmSplit.CoreJS.SyntaxMatch
 
 @[expose] public section
