@@ -29,6 +29,19 @@ private def checkDelivery {p : Program} {w : World} {d : Display}
 private def tinyBounds : IO Unit := do
   let pause : Nat × Stmt := (0, .expr (.prim (.await .discard) [.var "x"]))
   let idle : Nat × Stmt := (1, .varDecl "x")
+  -- A first tick only enters the expression or body. It cannot yet
+  -- perform the call, read the absent name or run the finally clause.
+  let heads : List Stmt := [.expr (.call (.var "absent") []), .block [.throw (.num 1)],
+    .tryFinally (.throw (.num 1)) (.block []), .loop [] (.var "absent") .undef (.block []) false,
+    .forOf .var (.object []) .null (.block []), .opaque 0 [] [] [] (.closures [])]
+  for head in heads do
+    let program := Program.single [head]
+    let link ← IO.ofExcept (checkLink program)
+    unless OrderedMachine.pureStart (unitsOf link.linked) do
+      throw (IO.userError "missed a pure first transition")
+    for fuel in [0, 1] do
+      let .fuel := Machine.runProgram World.probe [] fuel program
+        | throw (IO.userError "statement performed work below two ticks")
   let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
   let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
   let checked ← IO.ofExcept ((checkMoveSchedule [] p q).mapError (·.reason))

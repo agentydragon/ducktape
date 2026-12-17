@@ -16,10 +16,9 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
 variable {w : World}
 
-private theorem inert_step {u : LinkedUnit} (idle : u.stmt.inert = true) (n : Nat) :
-    (inRegion u.id (Machine.execStmt (n + 2) u.env u.stmt) : M w Flow) =
-      fun s => .ok .normal {s with region := 0} := by
-  obtain ⟨id, stmt, env⟩ := u
+private theorem inert_step {stmt : Stmt} (idle : stmt.inert = true) (env : Env) (n : Nat) :
+    (Machine.execStmt (n+1) env stmt : M w Flow) =
+      Machine.run n (.ret (.flow .normal), []) >>= Machine.Ret.flow? := by
   cases stmt with
   | varDecl _ | funDecl _ => rfl
   | «opaque» code decls funs free action =>
@@ -44,8 +43,10 @@ theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.re
     obtain ⟨id, stmt, env⟩ := u
     cases idle : stmt.inert with
     | true =>
-      have step := inert_step (w := w) (u := (id, stmt, env)) idle n
-      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
+      have step : (inRegion id (Machine.execStmt (n+2) env stmt) : M w Flow) =
+          fun t => .ok .normal {t with region := 0} := by
+        rw [inert_step idle env (n+1)]
+        rfl
       have reset : {s with region := 0} = s := by cases s; simp_all
       simp only [Machine.runUnits, step, List.filter_cons, idle,
         Bool.not_true, Bool.false_eq_true, ↓reduceIte]
@@ -285,24 +286,72 @@ theorem unique {p : Program} {d : Display} (l r : CheckedLink p w d) : l = r := 
   obtain ⟨rfl, rfl⟩ := Res.ok.inj (hl.symm.trans hr)
   rfl
 
+/-- [BlockDeclarationInstantiation](https://tc39.es/ecma262/#sec-blockdeclarationinstantiation)
+has no work without lexical bindings. A function declaration would
+itself contribute a lexical name. -/
+private theorem enter_empty {ss : List Stmt} (empty : (lexDecls ss).isEmpty = true) (env : Env) :
+    (enterBlock env ss : M w Env) = pure env := by
+  have none : lexDecls ss = [] := List.isEmpty_iff.mp empty
+  have functions : funDecls ss = [] := by
+    cases found : funDecls ss with
+    | nil => rfl
+    | cons f fs =>
+      have mem : f ∈ funDecls ss := by simp [found]
+      have name := funDecl_name_lex (funDecl_of_mem mem)
+      simp [lexNames, none] at name
+  unfold enterBlock
+  rw [none, functions]
+  cases env
+  rfl
+
 /-- At one tick a statement may already have inspected the world. Require
 a pure first transition before claiming equality below the inert-row bound.
-Inspect the original schedules: a filtered-out function still costs a tick. -/
+Inspect the original schedules: a filtered-out function still costs a tick.
+Entering a body or saving a handler does not run it. Block entry may
+allocate cells. A world action with the module receiver (undefined)
+exhausts its zero-tick conversation before contacting the host. Converting
+other receivers can stop earlier (e.g. symbols), and a direct
+[Await](https://tc39.es/ecma262/#sec-await) statement can instead pause. -/
 def pureStart : List LinkedUnit → Bool
   | [] => true
-  | (_, stmt, _) :: _ => match stmt with
-    | .decl .. | .varDecl .. | .funDecl .. | .throw .. | .bind .. => true
-    | _ => false
+  | (_, stmt, env) :: _ => match stmt with
+    | .expr e => MachineScope.enters e
+    | .block ss | .loop ss .. => (lexDecls ss).isEmpty
+    | .forOf kind pattern .. => (lexDecls [.bind kind pattern .undef]).isEmpty
+    | .opaque _ _ _ _ .world => decide (env.this = .undef)
+    | .opaque .. => stmt.inert
+    | _ => true
 
-private theorem tiny {us : List LinkedUnit} (safe : pureStart us = true)
-    (n : Nat) (small : n < 2) (s : State w) :
+theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
+    (safe : n = 1 → pureStart us = true) (s : State w) :
     Machine.runUnits n us s = if us.isEmpty then .ok () s else .fuel := by
   match us with
   | [] => rfl
-  | (_, stmt, _) :: _ =>
+  | (_, stmt, env) :: _ =>
     match n with
     | 0 => rfl
-    | 1 => cases stmt <;> first | rfl | contradiction
+    | 1 =>
+      specialize safe rfl
+      cases stmt
+      case expr e =>
+        rw [Machine.runUnits, Machine.execStmt, MachineScope.enterExpr e safe]
+        rfl
+      case «opaque» code decls funs free act =>
+        cases act with
+        | world =>
+          obtain ⟨vars, this, home⟩ := env
+          have receiver : this = .undef := of_decide_eq_true safe
+          subst this
+          rfl
+        | closures fns =>
+          rw [Machine.runUnits, inert_step (stmt := .opaque code decls funs free (.closures fns)) safe env 0]
+          rfl
+      all_goals try rfl
+      all_goals
+        simp only [pureStart] at safe
+        simp only [Machine.runUnits, Machine.execStmt, Machine.run, Config.stop?, Config.finished?,
+          Config.pause?, Machine.step, Machine.enter, enter_empty safe]
+        rfl
     | _ + 2 => omega
 
 /-- The machine agrees before the drain, including any captured continuations.
@@ -332,7 +381,7 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
   by_cases small : n < 2
   · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp (bound.resolve_left (by omega))
     simp only [CheckedLink.forWorld] at a b ⊢
-    rw [tiny a n small, tiny b n small, empty, ready]
+    rw [runUnits_lowFuel n small (fun _ => a), runUnits_lowFuel n small (fun _ => b), empty, ready]
   · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
     exact units world display k
 
