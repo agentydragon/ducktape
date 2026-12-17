@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -139,21 +140,23 @@ class Notifications(Construct):
                 tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=NOTIFICATIONS_URI),
             ),
             github=config_pb2.GitHub(
-                app_id=github.app_id,
-                async_receipts=True,
-                wake_mode="targeted",
-                api_url=str(AnyHttpUrl("https://api.github.com")),
-                request_timeout_s=5,
-                api_version="2022-11-28",
-                freshness_seconds=600,
-                pr_repair_interval_seconds=600,
-                pr_api_requests_per_hour=3600,
-                pr_api_request_burst=32,
-                max_body_bytes=1024 * 1024,
-                webhook_concurrency=8,
-                webhook_queue_size=16,
-                webhook_queue_wait_ms=500,
-                webhook_timeout_ms=10000,
+                app=config_pb2.GitHubApp(
+                    app_id=github.app_id,
+                    async_receipts=True,
+                    wake_policy=config_pb2.WAKE_MODE_TARGETED,
+                    api_url=str(AnyHttpUrl("https://api.github.com")),
+                    request_timeout=Duration(seconds=5),
+                    api_version="2022-11-28",
+                    freshness=Duration(seconds=600),
+                    pr_repair_interval=Duration(seconds=600),
+                    pr_api_requests_per_hour=3600,
+                    pr_api_request_burst=32,
+                    max_body_bytes=1024 * 1024,
+                    webhook_concurrency=8,
+                    webhook_queue_size=16,
+                    webhook_queue_wait=Duration(nanos=500_000_000),
+                    webhook_timeout=Duration(seconds=10),
+                )
             )
             if github is not None
             else None,

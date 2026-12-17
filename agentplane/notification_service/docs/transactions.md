@@ -92,10 +92,10 @@ without a deadline goes idle with `next_attempt` set to SQL NULL.
 `github.app.wake_policy` chooses which live subscriptions a publication schedules. Workers always
 apply installation grants, event and action filters, creation boundaries and checkpoints.
 
-- `app` schedules all active followers of the App. This is the fallback for older settings.
+- `WAKE_MODE_APP` schedules all active followers of the App. This is the fallback for older settings.
   Startup also makes existing followers due in transactions of at most 100 rows, preserving
   error backoff. This lets a rollback recover a missed wake even if the source stays quiet.
-- `shadow` keeps broad scheduling and records whether any change since the last complete drain
+- `WAKE_MODE_SHADOW` keeps broad scheduling and records whether any change since the last complete drain
   would have selected each subscription. An already-due, unclaimed row needs a write only to
   start a comparison window or to record its first candidate. A committed worker page increments
   `agentplane_notifications_github_shadow_pages_total` with boolean `candidate` and `matched`
@@ -103,13 +103,13 @@ apply installation grants, event and action filters, creation boundaries and che
   Investigate these pages before cutover. Independent repairs, startup and in-flight pages can
   also provide work. Multiple changes can coalesce, so this comparison is per drain window and
   cannot prove coverage for each individual webhook.
-- `targeted` schedules named subjects and followers of CI revisions qualified by the subscribed
+- `WAKE_MODE_TARGETED` schedules named subjects and followers of CI revisions qualified by the subscribed
   repository and SHA. A newly learned association wakes its own followers even when they filter out the
   triggering event. A base change also includes open PRs on that base and PRs with an unknown
   or invalidated snapshot, including a racing refresh. Installation changes retain broad coverage.
   Webhooks and polled observations use the same adapter.
 
-In `targeted` mode, compare the current schedule with a narrower CI event prediction using
+In targeted mode, compare the current schedule with a narrower CI event prediction using
 `agentplane_notifications_github_event_shadow_pages_total{candidate,matched}`. A targeted
 wake opens a comparison window. A later match can promote the prediction on an already-due
 row without changing its generation or deadline or notifying workers. The window closes on
@@ -131,7 +131,7 @@ sends a work notification only if it changed a row.
 Roll out periodic PR repair and verify that idle PRs have deadlines before enabling targeted
 scheduling. Compare shadow pages, actual matches, database lock times and overdue work across
 representative CI bursts and branch moves. Require no unexplained nonempty pages without a
-candidate. To roll back, set `wake_mode` to `app` and restart the replicas for catch-up.
+candidate. To roll back, set `github.app.wake_policy` to `WAKE_MODE_APP` and restart the replicas for catch-up.
 
 ## Transaction and matching measurements
 

@@ -15052,21 +15052,22 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/notifications
     github:
-      async_receipts: true
-      wake_mode: targeted
-      api_url: https://api.github.com/
-      request_timeout_s: 5
-      api_version: "2022-11-28"
-      app_id: 5188971
-      freshness_seconds: 600
-      pr_repair_interval_seconds: 600
-      pr_api_requests_per_hour: 3600
-      pr_api_request_burst: 32
-      max_body_bytes: 1048576
-      webhook_concurrency: 8
-      webhook_queue_size: 16
-      webhook_queue_wait_ms: 500
-      webhook_timeout_ms: 10000
+      app:
+        app_id: 5188971
+        async_receipts: true
+        wake_policy: WAKE_MODE_TARGETED
+        api_url: https://api.github.com/
+        request_timeout: 5s
+        api_version: "2022-11-28"
+        freshness: 600s
+        pr_repair_interval: 600s
+        pr_api_requests_per_hour: 3600
+        pr_api_request_burst: 32
+        max_body_bytes: 1048576
+        webhook_concurrency: 8
+        webhook_queue_size: 16
+        webhook_queue_wait: 0.500s
+        webhook_timeout: 10s
 immutable: false
 ---
 apiVersion: cilium.io/v2

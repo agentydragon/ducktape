@@ -381,8 +381,8 @@ A new commit returns `duplicate: false`.
 ### Durable receipt queue
 
 Roll out migration 40 and the receipt worker to **every replica** before enabling
-`github.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
-and `github.wake_mode` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+`github.app.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
+and `github.app.wake_policy` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
 latency with `github.apply_receipt`. The queue metrics share the prefix
@@ -412,7 +412,7 @@ LEFT JOIN github_delivery d ON d.position = q.oldest_position;
 If the oldest position stops advancing, look for `GitHub receipt processing failed`.
 A persistent failure blocks later receipts. Fix the cause and let the worker retry.
 Redelivering a pending ID only confirms the duplicate. To roll back, first disable
-`async_receipts` on every replica and verify the queue drains before reverting to a
+`github.app.async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
 
 ### Dispatcher subscription cutover

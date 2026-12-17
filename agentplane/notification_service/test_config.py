@@ -3,6 +3,7 @@
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 
 from agentplane.identity.auth import listener_pb2
@@ -75,7 +76,16 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
             id="retention messages",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(app_id=1, freshness_seconds=900, pr_repair_interval_seconds=900)),
+            _settings(
+                github=config_pb2.GitHub(
+                    app=config_pb2.GitHubApp(
+                        app_id=1,
+                        wake_policy=config_pb2.WAKE_MODE_TARGETED,
+                        freshness=Duration(seconds=900),
+                        pr_repair_interval=Duration(seconds=900),
+                    )
+                )
+            ),
             id="repair at freshness",
         ),
     ],
@@ -108,7 +118,9 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="another dispatcher server",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(wake_mode="shadow")), "github.app_id", id="App setting without app_id"
+            _settings(github=config_pb2.GitHub(app=config_pb2.GitHubApp(wake_policy=config_pb2.WAKE_MODE_SHADOW))),
+            "required",
+            id="App setting without app_id",
         ),
         pytest.param(
             _settings(github=config_pb2.GitHub(fact_retention_hours=71)),
@@ -138,13 +150,17 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="indefinite body message, finite facts",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(app_id=1, pr_repair_interval_seconds=599)),
-            "github.pr_repair_interval",
+            _settings(
+                github=config_pb2.GitHub(app=config_pb2.GitHubApp(app_id=1, pr_repair_interval=Duration(seconds=599)))
+            ),
+            "github_app.pr_repair_interval",
             id="repair before the default freshness",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(app_id=1, webhook_queue_wait_ms=10000)),
-            "github.webhook_deadlines",
+            _settings(
+                github=config_pb2.GitHub(app=config_pb2.GitHubApp(app_id=1, webhook_queue_wait=Duration(seconds=10)))
+            ),
+            "github_app.webhook_deadlines",
             id="queue wait at the default timeout",
         ),
         pytest.param(
