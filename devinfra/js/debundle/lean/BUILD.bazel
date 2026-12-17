@@ -3494,10 +3494,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_argument_envelope",
+    srcs = ["EsmSplit/CoreJS/ArgumentEnvelope.lean"],
+    module_system = True,
+    deps = [":corejs_heap_node"],
+)
+
+lean_library(
     name = "corejs_argument_read",
     srcs = ["EsmSplit/CoreJS/ArgumentRead.lean"],
     module_system = True,
-    deps = [":corejs_request_frame"],
+    deps = [
+        ":corejs_argument_envelope",
+        ":corejs_request_frame",
+    ],
 )
 
 lean_library(
@@ -4449,10 +4459,35 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_class_alias_call_shape",
+    srcs = ["EsmSplit/CoreJS/ClassAliasCallShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_argument_envelope",
+        ":corejs_heap_graph",
+        ":corejs_program_link",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_class_alias_call_shape_no_frame_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_read_argument_frame$",
+        "//devinfra/js/debundle/lean:corejs_request_frame$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_class_alias_call_shape",
+        "//devinfra/js/debundle/lean:corejs_class_alias_owner_shape",
+    ],
+)
+
+lean_library(
     name = "corejs_class_alias_owner_shape",
     srcs = ["EsmSplit/CoreJS/ClassAliasOwnerShape.lean"],
     module_system = True,
     deps = [
+        ":corejs_argument_envelope",
         ":corejs_class_method_shape",
         ":corejs_heap_graph",
         ":corejs_program_link",
@@ -4473,6 +4508,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
     module_system = True,
     deps = [
+        ":corejs_class_alias_call_shape",
         ":corejs_class_alias_owner_shape",
         ":corejs_class_binding_access",
         ":corejs_linked_pivot_init",

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ClassAliasCallShape
 public import EsmSplit.CoreJS.ClassAliasOwnerShape
 public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.LinkedPivotInit
@@ -115,7 +116,7 @@ private theorem direct {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (fn x : Nam
       (ArgumentEnvelope.intrinsic src nz) ht.1 runs n
 
 private theorem owner {r src u} (nz : r ≠ 0)
-    (row : ClassAliasOwner r src (readArgumentAllowed r src) u) : Keep r src u := by
+    (row : ClassAliasOwner r src u) : Keep r src u := by
   cases row with
   | @mk id env x name self ctor members addr hr hm safe =>
     intro w n s t f hs run
@@ -146,30 +147,25 @@ private theorem owner {r src u} (nz : r ≠ 0)
           by change (vstate.assign src v).cellAt src = _; rw [State.cellAt_assign_self, hw]; rfl,
           rfl, vsafe⟩
 
+private theorem crossCall {r src} {u : LinkedUnit} (nz : r ≠ 0) (foreign : src.region ≠ r)
+    (runs : Runs (· ≠ src.region) r (u.id + 1)) (call : ClassAliasCall r src u) : Cross r src u := by
+  cases call with
+  | mk fnCell allowed receiver tailSafe => exact direct nz _ _ _ _ runs foreign fnCell allowed receiver tailSafe
+
 private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Cross r src u.unit)) := do
   if runs : u.unit.id + 1 ≠ r ∧ u.unit.id + 1 ≠ src.region then
     if safe : u.nodes.get.all (readArgumentAllowed r src) = true then
       return ⟨ordinary nz u runs safe⟩
     else
-      match shape : u.unit with
-      | (id, .expr (.call (.var fn) (.var x :: tail)), env) =>
-        match fnCell : env.vars.lookup fn with
-        | some a =>
-          if h : ArgumentEnvelope r src (.cell a) ∧ env.vars.lookup x = some src ∧
-            (env.capture (freeExprs tail)).nodes.all (readArgumentAllowed r src) = true then
-            return ⟨by
-              rw [shape] at runs ⊢
-              exact direct nz env fn x tail runs foreign fnCell h.1 h.2.1 h.2.2⟩
-          else none
-        | none => none
-      | _ => none
+      let ⟨call⟩ ← classAliasCall? r src u.unit
+      return ⟨crossCall nz foreign runs call⟩
   else none
 
 private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Keep r src u.unit)) := do
   if let some ⟨cx⟩ := cross? r src nz foreign u then return ⟨cx.keep⟩
-  let ⟨row⟩ ← classAliasOwner? r src (readArgumentAllowed r src) u.unit
+  let ⟨row⟩ ← classAliasOwner? r src u.unit
   return ⟨owner nz row⟩
 
 private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
