@@ -17,11 +17,11 @@ images:
     newTag: devel-20261217092756-e9e369a # {"$imagepolicy": "flux-system:agentplane-app:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions
     newTag: devel-20261217104527-64fbca6 # {"$imagepolicy": "flux-system:agentplane-sessions:tag"}
-  - name: git.allegedly.works/ducktape-ci/environment-tools
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
     newTag: devel-20261216030734-4ec8f71 # {"$imagepolicy": "flux-system:environment-tools:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
     newTag: devel-20261217082640-8777f21 # {"$imagepolicy": "flux-system:agentplane-sandbox:tag"}
-  - name: git.allegedly.works/ducktape-ci/agentplane-sandbox-build
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
     newTag: devel-20261217083257-8777f21 # {"$imagepolicy": "flux-system:agentplane-sandbox-build:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
     newTag: devel-20261217100758-44dc581 # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}

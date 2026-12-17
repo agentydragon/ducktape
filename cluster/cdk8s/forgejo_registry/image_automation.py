@@ -35,8 +35,6 @@ IMAGES = (
     # keep-sorted start
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
-    "agentplane-sandbox-build",
-    "environment-tools",
     # keep-sorted end
 )
 
@@ -62,6 +60,7 @@ GITLAB_IMAGES = (
     "agentplane-policy-controller",
     "agentplane-runner-disk",
     "agentplane-sandbox",
+    "agentplane-sandbox-build",
     "agentplane-sessions",
     "ai-session-archive-importer",
     "ai-session-archive-web",
@@ -78,6 +77,7 @@ GITLAB_IMAGES = (
     "cpap-sync",
     "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",
+    "environment-tools",
     "forgejo-token-rotation",
     "github-graphql-rate-exporter",
     "google-mcp",

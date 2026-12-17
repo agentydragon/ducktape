@@ -125,7 +125,7 @@ BACKEND_SERVICE_IMAGES = {
 APP_IMAGES = {
     "//agentplane/app:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset",
 }
-ENVIRONMENT_TOOLS_REFERENCE = "git.allegedly.works/ducktape-ci/environment-tools:unset"
+ENVIRONMENT_TOOLS_REFERENCE = "registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset"
 HARNESSES_IMAGES = {
     "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }

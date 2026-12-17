@@ -189,7 +189,7 @@ POD_TEMPLATE = "environment-tools"
 NATIVE_TEST_CLIENT = NATIVE_CLIENT_NAME
 _NATIVE_TEST_CLIENT_LABELS = {"app.kubernetes.io/name": NATIVE_TEST_CLIENT}
 # Runner environments use this image; the idle identity Pod reuses PostgreSQL instead.
-ENVIRONMENT_TOOLS_IMAGE = "git.allegedly.works/ducktape-ci/environment-tools"
+ENVIRONMENT_TOOLS_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools"
 # The native identity Pod reuses the already imported fixture PostgreSQL image; OCI inspection of
 # its pinned linux/amd64 manifest confirms /bin -> usr/bin and executable usr/bin/sleep.
 NATIVE_TEST_CLIENT_IMAGE = fixture_database.IMAGE

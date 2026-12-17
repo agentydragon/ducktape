@@ -34,7 +34,7 @@ CONTAINER = "sandbox"
 # The image's HOME and WorkingDir, writable by its uid 1000 (agentplane/env/images/sandbox.nix).
 HOME = "/home/runner"
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sandbox"
-_BUILD_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-sandbox-build"
+_BUILD_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sandbox-build"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _LABELS = {"app.kubernetes.io/name": NAME}
 # The workload CA alone, on the sidecar: it verifies the proxy's and the platform routes' server SVIDs.
