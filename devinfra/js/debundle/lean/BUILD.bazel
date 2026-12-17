@@ -585,6 +585,8 @@ lean_proof_test(
         "CoreJS.M.bind_snapshot_ok",
         "CoreJS.Res.bindM_ok",
         "CoreJS.Machine.drainJobs_cons",
+        "CoreJS.Machine.drainJobs_of_empty",
+        "CoreJS.Machine.finishCheckpoint_ok_iff",
         "CoreJS.Machine.drainJobs_of_stepJob",
     ],
     deps = [":corejs_machine_job"],

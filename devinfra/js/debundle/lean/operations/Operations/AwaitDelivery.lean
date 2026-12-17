@@ -135,8 +135,8 @@ def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : Stat
       let .isTrue empty := (inferInstance : Decidable (t.jobs = #[])) | throw "remaining jobs"
       let .isTrue clean := (inferInstance : Decidable (t.microtaskErrors = #[])) | throw "unhandled error"
       have drain : Machine.drainJobs (n + 1) (n + 1) s = .ok () t := by
-        rw [Machine.drainJobs_of_stepJob step]
-        cases n <;> simp [Machine.drainJobs, Machine.stepJob, Machine.finishCheckpoint, empty, clean, M.bind_apply]
+        rw [Machine.drainJobs_of_stepJob step, Machine.drainJobs_of_empty empty]
+        exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
       return ⟨t, by
         rw [bound]
         exact ⟨answer, pre, paused, pending, queue, invoke queue step, drain, post, report, settled, empty⟩⟩
