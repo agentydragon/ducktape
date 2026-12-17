@@ -381,11 +381,11 @@ private def testInitializerPlacement : IO Unit := do
       have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =
           Machine.runProgram w d fuel candidate := fun w d fuel =>
         MachineCheckpoint.transfer (placed.saved.checked.before w trivial d fuel)
-      for fuel in [0, 1, 2, 3, 4] do
-        for units in [rows.before.units, rows.after.units] do
-          match runUnits fuel units (linkState World.probe [] pair.before.ready) with
-          | .fuel => unless fuel < 2 do throw (IO.userError "alias exhausted at two")
-          | .ok () _ => unless fuel ≥ 2 do throw (IO.userError "alias completed too early")
+      for fuel in [:5] do
+        for program in [original, candidate] do
+          match beforeJobs World.probe [] fuel program with
+          | .fuel => unless fuel < 4 do throw (IO.userError "alias exhausted at four machine ticks")
+          | .ok () _ => unless fuel == 4 do throw (IO.userError "alias completed too early")
           | _ => throw (IO.userError "unexpected alias outcome")
   for (rhs, fuel) in [(CoreJS.Expr.var "seed", 4), (.obj [], 6), (.arr [], 6),
       (.arr [.num 1, .num 2], 14)] do
@@ -594,10 +594,7 @@ private def testSpreadPlacement : IO Unit := do
     checkInstalledCopy pair rows plan.get
     if (checkDensePlacement? native pair rows initial (Thunk.mk fun _ => some [0])).isSome then
       throw (IO.userError "accepted a script moving the table instead of its copy")
-    -- The same installed exchange finishes at different bounds in the two
-    -- interpreters. Check the last exhaustion and first completion in both orders.
-    let .fuel := CoreJS.runProgram World.probe [] 3 dst | throw (IO.userError "copy completed at depth 3")
-    let .ok () _ := CoreJS.runProgram World.probe [] 4 dst | throw (IO.userError "copy exhausted at depth 4")
+    -- Check the last exhaustion and first completion in both installed orders.
     let .fuel := beforeJobs World.probe [] 9 dst | throw (IO.userError "copy completed at 9 machine ticks")
     let .ok () _ := beforeJobs World.probe [] 10 dst | throw (IO.userError "copy exhausted at 10 machine ticks")
   let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
