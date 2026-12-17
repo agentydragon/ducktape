@@ -43,10 +43,18 @@ private theorem First.eval {s r m} (h : First s r m) (w : World) (d : Display) (
 
 theorem Witness.runs {s us vs} (h : Witness s us vs) (w : World) (d : Display) (n : Nat) :
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
-  cases h with
+  induction h with
   | swap seen ordered =>
     rw [← runUnits_same n ordered.same]
     exact seen.elim (fun f => f.eval w d n) (fun f => (f.eval w d n).symm)
+  | @afterLiteral s u us rest vs dest v head _ ordered ih =>
+    rw [← runUnits_same n ordered.same]
+    obtain ⟨id,stmt,env⟩ := u
+    change ((runUnit n env id stmt >>= fun _ => runUnits n us) _) =
+      ((runUnit n env id stmt >>= fun _ => runUnits n rest) _)
+    simp only [M.bind_apply, head.eval s w d n]
+    by_cases low : n < 2 <;> simp only [low, ↓reduceIte]
+    exact ih
 
 end EsmSplit.Approaches.Operations.RecordScalar
 end

@@ -25,3 +25,32 @@ public def main : IO Unit := do
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
     let .behavioral .allOutcomes _ (.machine _) := checked.proof
       | throw (IO.userError "nonempty-prefix record exchange lost its unconditional machine route")
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
+    let some (saved,⟨seen⟩) := RecordScalar.check? work plan boundary | throw (IO.userError "missing [1] witness")
+    have _ := seen.runs World.probe []
+    have _ := saved.checked.before World.probe trivial []
+    if (RecordScalar.check? work (some [0]) boundary).isSome ||
+        (RecordScalar.check? work plan (Thunk.mk fun _ => none)).isSome then throw (IO.userError "lost plan/boundary gate")
+    for us in [work.left,work.right] do
+      let [head,_,_] := us | throw (IO.userError "wrong prefix length")
+      let some cell := head.env.vars.lookup "first" | throw (IO.userError "missing prefix destination")
+      let .fuel := Machine.runUnits 3 [head] pair.before.ready | throw (IO.userError "prefix finished too early")
+      let .ok () mid := Machine.runUnits 4 [head] pair.before.ready | throw (IO.userError "prefix failed")
+      let .fuel := runUnits 1 [head] pair.before.ready | throw (IO.userError "early evaluator prefix")
+      let .ok () other := runUnits 2 [head] pair.before.ready | throw (IO.userError "evaluator prefix failed")
+      let .fuel := Machine.runUnits 11 us pair.before.ready | throw (IO.userError "early full run")
+      let .ok () last := Machine.runUnits 12 us pair.before.ready | throw (IO.userError "full run failed")
+      for state in [mid,other,last] do
+        unless (state.cellAt cell).bind Binding.value == some (.num 7) do throw (IO.userError "lost prefix write")
+  let refused (p q : Program) := do
+    let pair ← IO.ofExcept (checkProbePair p q)
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
+    if (RecordScalar.check? work (some [1]) boundary).isSome then throw (IO.userError "accepted mismatched prefix")
+  refused (source prior) (target (0,.decl .const "first" (.num 8)))
+  let late : Nat × Stmt := (0,.decl .const "first" (.var "marker"))
+  refused (source late) (target late)
