@@ -7553,6 +7553,7 @@ lean_library(
     deps = [
         ":operations_machine_source_factory",
         ":operations_machine_source_method",
+        ":operations_machine_source_prefix",
         ":operations_machine_source_read",
     ],
 )
@@ -7655,6 +7656,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceReadFrame.machinePreserves?",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.carriedWith?",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.machineCarried?",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.protectedRows?",
     ],
     deps = [":operations_machine_source_read"],
 )

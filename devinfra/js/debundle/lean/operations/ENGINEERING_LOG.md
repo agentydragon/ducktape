@@ -426,12 +426,14 @@ the combined check. The proof covers a single-parameter factory that
 returns a zero-argument reader of that parameter.
 
 [MachineSourceStartup](Operations/MachineSourceStartup.lean) follows
-the saved reader through intervening declarations to a later
-`reader.toString()`. At 17 statement steps, lookup gets 11 and the
-verified call gets nine. The [test](Operations/MachineSourceStartupTest.lean)
-copies the resulting text and can throw that copy. An intervening write
-through an alias invalidates the preservation proof even when the
-reader still returns the same source.
+the saved reader through intervening declarations and helper calls
+to a later `reader.toString()`. The prefix check returns the reached state
+and the preservation proof in one pass. At 17 statement steps, lookup
+gets 11 and the verified call gets nine. The [test](Operations/MachineSourceStartupTest.lean)
+copies the resulting text and can throw that copy. Passing an alias
+through an identity function keeps the reader. Writing through that alias
+directly or inside a helper fails the check even when the reader still
+returns the same source.
 
 ## 2026-12-17: the first machine tick
 

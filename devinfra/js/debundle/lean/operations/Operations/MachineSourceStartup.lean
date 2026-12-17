@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineSourceFactory
 public import Operations.MachineSourceMethod
+public import Operations.MachineSourcePrefix
 public import Operations.MachineSourceRead
 
 @[expose] public section
@@ -41,18 +42,16 @@ def startup? (h : Hoist origin program) (n makeId readId : Nat) : Option (Startu
   | (id, .decl .const result rhs, env) :: rest =>
     guard (id == readId)
     let ⟨expr⟩ ← SyntaxMatch.exprEq rhs (SourceMethod.expression make.name)
-    match reached : Machine.runUnits (n + 17) (make.rest.take i) {make.saved with region := 0} with
-    | .ok () before =>
-      let ⟨reader⟩ ← machineCarried? make.allocation make.env make.name make.saved make.initialized
-        (n + 9) (make.rest.take i) before reached id env (n + 5)
-      let inside := {before with region := id + 1}
-      let ⟨method⟩ ← SourceMethod.intrinsic? inside make.allocation.addr
-      match stored : initVar env result (.str origin.text) inside with
-      | .ok () after =>
-        return ⟨make, make.rest.take i, id, env, result, rest, before,
-          by rw [expr] at cut; rw [← cut, List.take_append_drop],
-          reached, reader, method _, after, stored⟩
-      | _ => none
+    let ⟨rows, carry⟩ ← protectedRows? make.allocation make.env make.name make.saved make.initialized env (n + 5)
+    let ⟨before, reached, kept⟩ ← SourceCallFrame.machinePrefix? rows (n + 2)
+      {make.saved with region := 0} (make.rest.take i)
+    let inside := {before with region := id + 1}
+    let ⟨method⟩ ← SourceMethod.intrinsic? inside make.allocation.addr
+    match stored : initVar env result (.str origin.text) inside with
+    | .ok () after =>
+      return ⟨make, make.rest.take i, id, env, result, rest, before,
+        by rw [expr] at cut; rw [← cut, List.take_append_drop],
+        reached, carry inside ⟨kept.cell, kept.obj, kept.display⟩, method _, after, stored⟩
     | _ => none
   | _ => none
 
