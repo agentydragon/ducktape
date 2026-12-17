@@ -6,6 +6,7 @@ public import Operations.DenseAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
 public import Operations.RegExpAudit
+public import Operations.StableProjectionAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRunComparison
 
@@ -55,7 +56,9 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
   cases evidence with
   | initial same => subst same; exact Strength.Holds.refl _ _ _
   | legacy holds => exact holds
-  | active saved => exact saved.holds
+  | @replayed effective work ready boundary replay admitted =>
+    let saved : ExactRows (HostPromise.Worlds effective) work := ⟨ready, boundary, replay.runs⟩
+    exact saved.holds.mono admitted
   | dense checked admitted => exact checked.holds.mono admitted
   | @placed worlds work placed admitted =>
     let saved : ExactRows worlds work := ⟨placed.saved.prefixLift.schedule.ready, placed.saved.boundary, placed.runs⟩

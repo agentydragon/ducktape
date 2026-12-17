@@ -82,7 +82,8 @@ private def checkLexicalScript : IO Unit := do
     -- right reads the live copy instead of the left binding it crosses.
     let result := StableRead.check [] ready us [seed, copy, right, left, marker] (some [3, 2])
     if input == "copy" then
-      require result.isOk "both aliases read the live copy"
+      let .ok (.raw _) := result | throw <| IO.userError "alias exchange lost the raw replay"
+      pure ()
     else
       let .error refusal := result | throw <| IO.userError "read crossed its initializer"
       require (refusal.units == [2, 4]) "expected the second exchange to fail"

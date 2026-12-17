@@ -2105,17 +2105,32 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_stable_projection_audit",
+    testonly = True,
+    srcs = ["Operations/StableProjectionAudit.lean"],
+    module_system = True,
+    deps = [":operations_stable_read"],
+)
+
 lean_proof_test(
     name = "stable_read_axioms_test",
-    modules = ["Operations.StableRead"],
+    modules = [
+        "Operations.StableRead",
+        "Operations.StableProjectionAudit",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.StableRead.Replay.runs",
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
     ],
-    deps = [":operations_stable_read"],
+    deps = [
+        ":operations_stable_projection_audit",
+        ":operations_stable_read",
+    ],
 )
 
 lean_library(
@@ -2464,6 +2479,7 @@ lean_library(
         ":operations_property_read_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
+        ":operations_stable_projection_audit",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )

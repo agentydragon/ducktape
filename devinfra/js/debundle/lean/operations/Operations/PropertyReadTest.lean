@@ -13,7 +13,34 @@ private def program (flip : Bool) (peer : Stmt) (read := capture) (kind := DeclK
   let b : Nat × Stmt := (1, .decl kind "saved" read)
   ⟨"entry", [⟨"entry", [], if flip then [b,a] else [a,b], [("out","saved")]⟩]⟩
 
+private def prefixed (flip : Bool) : Program :=
+  let seed : Nat × Stmt := (0, .decl .const "seed" (.num 7))
+  let marker : Nat × Stmt := (1, .decl .const "marker" (.bool true))
+  let saved : Nat × Stmt := (2, .decl .var "saved" capture)
+  ⟨"entry", [⟨"entry", [], seed :: (if flip then [saved, marker] else [marker, saved]), [("out", "saved")]⟩]⟩
+
+private def checkProjectedPrefix : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair (prefixed false) (prefixed true))
+  let rows := OrderedMachine.scheduleRows pair
+  let ready := pair.before.ready
+  let a := rows.before.units
+  let b := rows.after.units
+  let plan := some [1]
+  let .error original := StableRead.check [] ready a b plan | throw (IO.userError "unexpected raw exchange")
+  let .ok (.projected _) := StableRead.check [.ecmascript] ready a b plan
+    | throw (IO.userError "descriptor after active prefix needs projected exchange")
+  -- The projected exchange can cross the pair, but cannot produce the original order.
+  let .error refusal := StableRead.check [.ecmascript] ready a a plan
+    | throw (IO.userError "accepted wrong target")
+  unless original.units == [1, 2] && original.units == refusal.units && original.reason == refusal.reason do
+    throw (IO.userError "projected retry masked the raw exchange refusal")
+  let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+  let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
+  let .behavioral .allOutcomes _ (.script ..) := layout.proof
+    | throw (IO.userError "prefixed descriptor lost its script route")
+
 public def main : IO Unit := do
+  checkProjectedPrefix
   let w := HostPremises.ecmascript.specialize World.probe
   have admitted : HostPromise.Worlds [.ecmascript] w := by
     intro p hp
