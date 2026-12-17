@@ -765,6 +765,49 @@ async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture
     await expect(view.page.locator(".ui-mermaid .cm-content").first).to_contain_text("flowchart LR")
 
 
+_WIDE_MERMAID = "flowchart LR\n" + "\n".join(
+    f"    S{i}[Stage {i} of the release pipeline] --> S{i + 1}[Stage {i + 1} of the release pipeline]" for i in range(3)
+)
+_TALL_MERMAID = "flowchart TB\n" + "\n".join(f"    T{i}[Step {i}] --> T{i + 1}[Step {i + 1}]" for i in range(9))
+
+
+@DESKTOP_AND_MOBILE
+async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=f"**Pipeline**\n\n```mermaid\n{_WIDE_MERMAID}\n```\n\n**Steps**\n\n```mermaid\n{_TALL_MERMAID}\n```\n",
+    )
+    await expect(view.page.locator(".ui-mermaid img")).to_have_count(2)
+    await view.page.wait_for_function(
+        "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
+    )
+    # Both overflow their natural size: the wide one the message, the tall one the viewport height.
+    await expect(view.page.locator(".ui-mermaid-open")).to_have_count(2)
+    sizes = await view.page.locator(".ui-mermaid-image").evaluate_all(
+        """frames => frames.map(frame => {
+          const img = frame.querySelector('img');
+          return {
+            shown: img.getBoundingClientRect().width,
+            natural: Number(img.style.getPropertyValue('--mermaid-width')),
+            scrolls: frame.scrollWidth > frame.clientWidth,
+          };
+        })"""
+    )
+    for size in sizes:
+        assert size["natural"] * 0.6 - 1 <= size["shown"] < size["natural"], size
+        if size["scrolls"]:
+            assert size["shown"] == pytest.approx(size["natural"] * 0.6, abs=1), size
+    await view.capture(name="inline", target=view.page.get_by_test_id("history-row-frame"))
+    await view.page.locator(".ui-mermaid-open").first.click()
+    dialog = view.page.get_by_role("dialog")
+    full = dialog.locator("img.ui-mermaid-full")
+    await expect(full).to_be_visible()
+    assert await full.evaluate("img => img.getBoundingClientRect().width") == pytest.approx(sizes[0]["natural"], abs=1)
+    await view.capture(name="full_size")
+
+
 async def test_session_mermaid_untrusted_link(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     await app.mount_message(
         width=routed_width(viewport),

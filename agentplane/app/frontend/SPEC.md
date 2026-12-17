@@ -4,7 +4,8 @@
 
 Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
 Mermaid code fences render as diagrams with their source available; invalid diagrams retain their
-source. Incomplete fences remain readable while the response streams.
+source. Diagrams shrink to the message width and viewport height, never below 60% of natural size
+(the message scrolls past that); a reduced diagram opens at full size on click. Incomplete fences remain readable while the response streams.
 
 ## Notification diagnostics
 

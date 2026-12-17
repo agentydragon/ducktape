@@ -162,10 +162,33 @@
   overflow-x: auto;
 }
 
+/* Natural size, shrunk to the message width and to 80% of the viewport height, but never below
+   60% so labels stay readable; past that the frame scrolls. --mermaid-{width,height} are px. */
 .ui-mermaid-image img {
   display: block;
   max-width: none;
   height: auto;
+  width: max(
+    calc(var(--mermaid-width) * 0.6px),
+    min(calc(var(--mermaid-width) * 1px), 100%, calc(80vh * var(--mermaid-width) / var(--mermaid-height)))
+  );
+}
+
+.ui-mermaid-open {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.ui-mermaid-full-frame {
+  overflow-x: auto;
+}
+
+.ui-mermaid-full {
+  display: block;
+  max-width: none;
 }
 
 .ui-mermaid summary {
