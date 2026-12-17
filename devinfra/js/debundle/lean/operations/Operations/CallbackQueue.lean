@@ -144,39 +144,30 @@ inductive Safe (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Cho
       (all : ∀ r ∈ choices ev, ∀ b, f r = some b → Safe k e o n choices b) :
       Safe k e o n choices a
 
+/-- The checks consume the exact states and continuations from the host
+interaction. Only a normal return runs the FIFO. -/
 def branches [DecidableEq w.σ] (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) :
-    Nat → (a : Turn w n) → Except String (PLift (Safe k e o n choices a))
-  | 0, _ => .error "exhausted response budget"
-  | depth + 1, a => do
-    match hit : step k o n a with
-    | .finish (.ok () s) =>
-      let ⟨queued⟩ ← pending k e s
-      let ⟨_, done⟩ ← drain (n + 15) k e.writes s
-      return ⟨.normal hit queued done⟩
-    | .finish (.throw _ s) =>
-      let ⟨queued⟩ ← pending k e s
-      return ⟨.raised hit queued⟩
-    | .finish _ => throw "unobserved exit"
-    | .ask ev _ s f =>
-      let ⟨chosen⟩ ← select k (w.talk ev.message s.world.state).1 (choices ev)
-      let .isTrue fixed := (inferInstance : Decidable
-        ((w.talk ev.message s.world.state).2 = s.world.state)) | throw "host state changed"
-      have answer : ∃ r ∈ choices ev, talk ev.message s = .ok (r.request k) s := by
-        obtain ⟨r, mem, eq⟩ := chosen
-        exact ⟨r, mem, by rw [talk_apply, eq, fixed]⟩
-      let ⟨reported⟩ ← (show Except String (PLift (required e ev → PendingWork k e s)) from do
-        if yes : required e ev then
-          let ⟨ok⟩ ← pending k e s
-          return ⟨fun _ => ok⟩
-        else return ⟨fun h => False.elim (yes h)⟩)
-      let ⟨all⟩ ← every (P := fun r => ∀ b, f r = some b → Safe k e o n choices b) (fun r => do
-        match next : f r with
-        | none => throw "missing continuation"
-        | some b =>
-          let ⟨safe⟩ ← branches k e o n choices depth b
-          return ⟨by intro y h; rw [next] at h; cases h; exact safe⟩) (choices ev)
-      return ⟨.ask hit answer reported all⟩
-
+    Checks k choices o n (Safe (w := w) k e o n choices) where
+  normal := fun {_ s} hit => do
+    let ⟨queued⟩ ← pending k e s
+    let ⟨_, done⟩ ← drain (n + 15) k e.writes s
+    return ⟨.normal hit queued done⟩
+  raised := fun {_ _ s} hit => do
+    let ⟨queued⟩ ← pending k e s
+    return ⟨.raised hit queued⟩
+  ask := fun {_ ev _ s _} hit => do
+    let decision := w.talk ev.message s.world.state
+    let ⟨chosen⟩ ← select k decision.1 (choices ev)
+    let .isTrue fixed := (inferInstance : Decidable (decision.2 = s.world.state)) | throw "host state changed"
+    have answer : ∃ r ∈ choices ev, talk ev.message s = .ok (r.request k) s := by
+      obtain ⟨r, mem, eq⟩ := chosen
+      exact ⟨r, mem, by rw [talk_apply, eq, fixed]⟩
+    let ⟨reported⟩ ← (show Except String (PLift (required e ev → PendingWork k e s)) from do
+      if yes : required e ev then
+        let ⟨ok⟩ ← pending k e s
+        return ⟨fun _ => ok⟩
+      else return ⟨fun h => False.elim (yes h)⟩)
+    return ⟨.ask hit answer reported⟩
 
 variable {p q : Program} {d : Display}
 
@@ -261,8 +252,7 @@ def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Disp
     (n count depth : Nat) (op : String) (k : BindingSpec) (e : Expect) (choices : Choices)
     (plan : Plan) : Except String (PLift (Checked p q w d n op k e choices plan)) := do
   let ⟨o, x, source, target⟩ ← CallbackSimulation.root pair w d n count op k plan
-  let ⟨proof⟩ ← certify k choices o n depth x
-  let ⟨safe⟩ ← branches k e o n choices depth x
+  let ⟨proof, safe⟩ ← certifyWith (branches k e o n choices) depth x
   return ⟨by
     obtain ⟨final, done⟩ := safe.ending proof
     exact ⟨o, x, source, target, proof, safe, final, done, source.before, target.before,
