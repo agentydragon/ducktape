@@ -1,7 +1,7 @@
 # KubeVirt VM Image Artifacts
 
 Current KubeVirt VM images are published as OCI `containerDisk` images in the
-Forgejo registry. KubeVirt pulls the image and uses its qcow2 disk as the VM's ephemeral
+GitLab registry. KubeVirt pulls the image and uses its qcow2 disk as the VM's ephemeral
 root. The [shared Nix recipe](../../nix/lib/kubevirt-container-disk.nix)
 packages the disk for the CPAP gateway, Agentplane and the BuildBuddy KVM worker.
 

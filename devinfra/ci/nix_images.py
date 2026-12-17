@@ -233,10 +233,7 @@ def already_published(local: tuple[str | None, str], repository: str) -> bool:
 
 
 def publish(image: Image, sha: str) -> None:
-    """Push the verified image as a pinned tag and `latest`, unless `latest` already holds it.
-
-    After a push, writes the pinned tag to $GITHUB_OUTPUT `tag` for the workflow's GitLab copy.
-    """
+    """Push the verified image as a pinned tag and `latest`, unless `latest` already holds it."""
     out = out_paths([image.attr])[image.attr]
     if not in_cache(marker_path(image.attr, out)):
         raise RuntimeError(f"{image.attr}: {out} was not verified (its build or smoke test failed)")
@@ -253,8 +250,6 @@ def publish(image: Image, sha: str) -> None:
     subprocess.run(["skopeo", "copy", "--insecure-policy", pinned, f"docker://{image.repository}:latest"], check=True)
     with summary.open("a") as f:
         f.write(f"pushed `{pinned.removeprefix('docker://')}` ({out})\n")
-    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as f:
-        f.write(f"tag={tag}\n")
 
 
 def _write_output(name: str, value: object) -> None:

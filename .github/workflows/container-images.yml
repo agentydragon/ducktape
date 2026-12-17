@@ -1,5 +1,5 @@
 # Build and push standalone container images in parallel, then pin digests atomically.
-# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry and is copied to GitLab.
+# FreeCAD targets GHCR; RTL-TCP targets the private GitLab registry.
 #
 # Images:
 #   freecad-test  — FreeCAD test runner (skills/freecad/Dockerfile.test)

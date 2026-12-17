@@ -67,17 +67,6 @@ jobs:
 
       - uses: imjasonh/setup-crane@v0.7
 
-      - name: Authenticate to Forgejo registry
-        env:
-          FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          crane auth login git.allegedly.works \
-            -u "$FORGEJO_IMAGES_USERNAME" \
-            -p "$FORGEJO_IMAGES_PASSWORD"
-
       - uses: ./.github/actions/gitlab-registry-login
         with:
           username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
@@ -115,8 +104,6 @@ jobs:
       rbe_container_image: ${{ inputs.rbe_container_image }}
     secrets:
       BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-      FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-      FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
       GITLAB_IMAGES_USERNAME: ${{ secrets.GITLAB_IMAGES_USERNAME }}
       GITLAB_IMAGES_PASSWORD: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 

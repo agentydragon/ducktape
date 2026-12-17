@@ -1,6 +1,6 @@
 # Container images
 
-Use the private Forgejo registry for new in-cluster images. A Forgejo outage can prevent a pod on a new node
+Use the private GitLab registry for new in-cluster images. A GitLab outage can prevent a pod on a new node
 from pulling its image. Use GHCR when the workload must survive that outage or the image needs anonymous
 distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/5003#issuecomment-5447713281)
 
@@ -10,7 +10,7 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
 
 - **Bazel.** Declare the `oci_image` and `oci_load`, set the `org.opencontainers.image.source` label, and add
   the published name to the image roster. Set `target` to the OCI image label, `test` to the applicable test
-  gate, and `registries` to `["forgejo"]`. Omitting `registries` selects GHCR. Each listed registry is
+  gate, and `registries` to `["gitlab"]`. Omitting `registries` selects GHCR. Each listed registry is
   planned and pushed separately, so adding one publishes the current build there. On devel the planner and push job
   compare the image digest with the registry's `latest` tag. A changed digest gets a pinned
   `devel-<timestamp>-<sha7>` tag. [Build example](../../third_party/activitywatch/BUILD.bazel) ·
@@ -23,18 +23,15 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
   [Nix image roster](../../devinfra/ci/nix_images.json) ·
   [Nix image workflow](../../.github/workflows/nix-images.yml)
 - **Bespoke workflows.** Use a dedicated GitHub Actions workflow when neither build path fits. Authenticate to
-  the destination registry before pushing. For GHCR, grant `packages: write`. Forgejo uses the Actions secrets
-  described below. While images move to GitLab, a workflow that pushes to Forgejo copies the pushed image to
-  GitLab with the shared action, keeping its digest and tags; the copy workflow backfills images pushed before.
-  [GitLab copy action](../../.github/actions/push-to-gitlab/action.yml) ·
-  [Backfill workflow](../../.github/workflows/copy-images-to-gitlab.yml)
+  the destination registry before pushing. For GHCR, grant `packages: write`. For GitLab, use the shared login
+  action with the `GITLAB_IMAGES_*` Actions secrets. [GitLab login action](../../.github/actions/gitlab-registry-login/action.yml)
   The Props agent publisher has a separate registry proxy and digest/tag scheme. Its workflow
   job is parked and records the prerequisites for revival.
   [Props publisher job](../../.github/workflows/push-images.yml)
 
 **Track the pinned tag in Flux** when the cluster deploys the image.
 
-1. For a GitLab image, add its policy name to `GITLAB_IMAGES`; for a `ducktape-ci` Forgejo image, to `IMAGES`.
+1. For a GitLab image, add its policy name to `GITLAB_IMAGES`.
    The roster generates its `ImageRepository`, newest-tag `ImagePolicy`, and webhook Receiver entry. Use the
    existing repository-name override when the policy and registry names differ. For GHCR, define the repository and policy
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
@@ -56,10 +53,8 @@ verify an anonymous pull of the pinned tag.
 
 ## Forgejo-hosted images
 
-The tenant is `git.allegedly.works/ducktape-ci`. OpenTofu provisions the user and package webhook from the
-cluster-owned credential. The GitHub secrets sync supplies `FORGEJO_IMAGES_USERNAME` and
-`FORGEJO_IMAGES_PASSWORD` to publishing workflows. [Tenant module](../../tf/gitops/forgejo-images) ·
-[GitHub secrets sync](../../tf/gitops/github-secrets-sync/README.md)
+The `git.allegedly.works/ducktape-ci` tenant holds no images, and CI no longer publishes there. OpenTofu still
+provisions its user and package webhook. [Tenant module](../../tf/gitops/forgejo-images)
 
 The registry chart creates a copy of `forgejo-images-creds` in `flux-system` for authenticated image scans. In
 a workload namespace, use the pull-credentials helper to create the Docker config Secret through ESO and
