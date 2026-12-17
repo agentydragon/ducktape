@@ -3781,6 +3781,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_linked_pivot_placement",
+        ":operations_machine_before_jobs",
         ":operations_schedule",
     ],
 )

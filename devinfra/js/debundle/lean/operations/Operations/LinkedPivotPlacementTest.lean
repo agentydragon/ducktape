@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineBeforeJobs
 import Operations.Schedule
 import Operations.LinkedPivotPlacement
 
@@ -19,6 +20,9 @@ public def main : IO Unit := do
     | throw (IO.userError "expected an exchange")
   unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
   let .script work (some [i]) := plan | throw (IO.userError "expected one linked-pivot exchange")
+  let oldPrefix := SuspendExchange.checkPrefix work.pair.before.ready 0 work.left work.right (some [i])
+  if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
+  IO.println s!"old bounded route: {(MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [i])))).isSome}"
   let compare := LinkedPivotPlacement.compare? work.pair.before.ready work.left
   let some ⟨runs⟩ := compare work.right (some [i]) | throw (IO.userError "missed the live read")
   if (compare work.right (some [i+1])).isSome || (compare work.left (some [i])).isSome then
