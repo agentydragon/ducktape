@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineCallee
+public import Operations.MachineProjection
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.FreshCell
@@ -26,7 +26,7 @@ theorem callee (read : w.StableRead (.binding binding) (.identity identity))
     (Machine.run (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
       Machine.run n (.args env es, .newArgs (.host identity) :: k) := by
   funext s
-  exact ((Reads.stableBinding (s := s) (env := env) read plain).beforeArguments es k n).2
+  exact (Evaluates.beforeArguments (Reads.stableBinding (s := s) (env := env) read plain) es k n).2
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation)
 at the reached state. The argument proof supplies the values and remaining
@@ -146,7 +146,7 @@ private theorem dispatchFactory {s : State w} {a : Addr} {env : Env} {f : Name}
         Machine.run n >>= Ret.flow?) s := by
   let k := [Frame.declStmt env .var x]
   change (Machine.run (n+9) (.expr env (.call (.var f) [.str text]), k) >>= Ret.flow?) s = _
-  rw [M.bind_apply, ((Reads.named live).beforeArguments [.str text] k (n+6)).1]
+  rw [M.bind_apply, (Evaluates.beforeArguments (Reads.named live) [.str text] k (n+6)).1]
   rfl
 
 /-- With one tick missing, construction still allocates, but the nested

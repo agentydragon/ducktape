@@ -19,14 +19,14 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   the respective object or host lookup. In `{ typeof Array; let Array }`
   the lexical cell exists but is uninitialized: throw ReferenceError.
   Contrast `typeof trulyMissing`.
-- **B2. Overwriting a builtin.** `HostProfile.writableGlobal` and
-  `FromESTree.reference` distinguish writable globals such as Array from
-  ambient bindings such as Object. Reuse the saved-value reasoning in
-  `WritableGlobal.newBeforeArguments` across calls and construction.
-  In a fresh realm, after `const old = Array`, the expression
-  `new Array((Array = function () {}, 1))` uses the old constructor.
-  A later lookup sees its replacement. Preserve the identity of the
-  callee obtained before evaluating the arguments.
+- **B2. Overwriting a builtin.** [The machine proofs](ENGINEERING_LOG.md#2026-12-17-writable-globals-on-the-machine)
+  now share `Evaluates.beforeArguments` across calls and construction.
+  `WritableGlobal.read` also supplies the reached binding to
+  `IntrinsicMove.globalStep`. Preserve the callee during argument
+  evaluation and look up the live binding again afterwards. Check both
+  normal and throwing replacements in `writable_global_test.mjs`.
+  `HostProfile.writableGlobal` and `FromESTree.reference` still distinguish
+  writable globals such as Array from ambient bindings such as Object.
 - **B3. Aliased capture (regression guard).** `Schedule.capturesDefiner`
   recognizes direct capture of `Object.defineProperty`.
   `OrderedGlobalRead.propertyDeclaration` also handles aliases. Check

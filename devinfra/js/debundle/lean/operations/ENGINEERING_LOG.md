@@ -65,6 +65,33 @@ reports the broken seal. The machine also checks a return from finally
 at nine and ten ticks. Return statements remain outside the top-level
 scope check.
 
+## 2026-12-17: writable globals on the machine
+
+[Machine.Evaluates](../EsmSplit/CoreJS/MachineExpression.lean) counts
+the transitions from an expression to its value above any saved frames.
+It carries the resulting store. [Projection](Operations/MachineProjection.lean)
+requires that store to equal the input. A [fresh literal](../EsmSplit/CoreJS/FreshObject.lean)
+instead leaves an allocation that the following property read must see.
+
+[Construction](Operations/MachineConstruction.lean) and
+[writable globals](../EsmSplit/CoreJS/WritableGlobal.lean) share
+`Evaluates.beforeArguments`. Once the callee is known, the machine saves
+it in the call or construction frame. Reading a saved cell costs one
+tick and reading the live global costs seven. When the two values agree,
+the same argument computation follows at equal remaining fuel.
+[IntrinsicMove.globalStep](Operations/IntrinsicMove.lean) uses the live
+read at the reached store, including replacements.
+
+The [split test](../model/writable_global_test.mjs) replaces Array in
+the first argument and throws a marker. Both call and construction skip
+the second argument, retain the marker and use the replacement on the
+next invocation. The [machine test](Operations/FreshObjectTest.lean)
+writes Object twice in one assignment. A successful RHS publishes the
+new allocation at 27 ticks and exhausts at 26. A throw leaves the inner
+write visible. Preparing the Object prototype link remains specific to
+a fresh linker snapshot. Bare Object still requires an ambient observation
+in the CLI.
+
 ## 2026-12-17: resuming an await
 
 [AwaitReaction.stepJob_iff](../EsmSplit/CoreJS/AwaitReaction.lean) relates
