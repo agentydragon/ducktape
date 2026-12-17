@@ -134,10 +134,8 @@ from cluster.cdk8s.forgejo import (
     app as forgejo_app,
     budget_namespace as forgejo_budget_namespace,
     cache as forgejo_cache,
-    crossplane_roots as forgejo_crossplane_roots,
     db as forgejo_db,
     flux_kustomizations as forgejo_flux_kustomizations,
-    gitops_modules as forgejo_gitops_modules,
     namespace as forgejo_namespace,
 )
 from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation
@@ -762,7 +760,6 @@ def generate_manifests(root: Path) -> None:
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     gatus_sso.KUBERNETES_IDENTITY,
-                    forgejo_crossplane_roots.HAKU_STATE_IDENTITY,
                     "opentofu-thrive-scrape",
                     alloy_otlp_bearer_token.KUBERNETES_IDENTITY,
                     github_branch_protection.KUBERNETES_IDENTITY,
@@ -1180,19 +1177,6 @@ def generate_manifests(root: Path) -> None:
         timeout="10m",
     )
     github_tf_artifact = artifact(github_tf.NAME, github_tf.OUTPUT_DIR)
-    forgejo_gitops_artifact = artifact(forgejo_gitops_modules.NAME, forgejo_gitops_modules.OUTPUT_DIR)
-    forgejo_haku_state_artifact = artifact(
-        forgejo_crossplane_roots.HAKU_STATE_NAME, forgejo_crossplane_roots.output_dir("haku-state")
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_crossplane_roots.HAKU_STATE_NAME,
-        write_directory(root, forgejo_haku_state_artifact, forgejo_crossplane_roots.haku_state_chart),
-        forgejo_gitops_artifact,
-        timeout="10m",
-        description="Manage the haku-state Forgejo root with its existing OpenTofu state.",
-        depends_on=[crossplane_opentofu_provider_kustomization, tofu_state_db_kustomization],
-    )
     monitoring_stack_app = App()
     monitoring_stack_chart = monitoring_stack.chart(monitoring_stack_app)
     monitoring_stack_artifact = artifact("monitoring-stack", monitoring_stack.OUTPUT_DIR)
@@ -2422,7 +2406,6 @@ def generate_manifests(root: Path) -> None:
             flux_webhook_artifact,
             cdviz_database_artifact,
             cdviz_app_artifact,
-            forgejo_gitops_artifact,
             budget_namespace_artifact,
             gaffer_private_source_artifact,
             gatus_artifact,

@@ -555,11 +555,6 @@ spec:
       name: cdviz
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/forgejo/gitops/**"
-          to: "@artifact/cluster/generated/forgejo/gitops/"
-      name: forgejo-gitops
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/forgejo/budget-namespace/**"
           to: "@artifact/cluster/generated/forgejo/budget-namespace/"
       name: budget-namespace

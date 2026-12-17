@@ -83,15 +83,6 @@ py_library(
 )
 
 py_library(
-    name = "gitops_modules",
-    srcs = ["gitops_modules.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        "//cluster/cdk8s:manifest_roots",
-    ],
-)
-
-py_library(
     name = "namespace",
     srcs = ["namespace.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
@@ -114,19 +105,5 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
-    ],
-)
-
-py_library(
-    name = "crossplane_roots",
-    srcs = ["crossplane_roots.py"],
-    data = [
-        "//tf/gitops/haku-state:inline_source",
-    ],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:opentofu",
-        "@pypi//cdk8s",
     ],
 )

@@ -408,8 +408,7 @@ resource "gitlab_group_membership" "haku_agentydragon" {
   access_level = "owner"
 }
 
-# Seed from Forgejo without an unrelated initial commit. Keep MRs off until the
-# validate, image, linkcheck and lint gates in tf/gitops/haku-state pass on GitLab.
+# Seeded from Forgejo without an unrelated initial commit.
 # CI runs only on the project's own runner (cluster/cdk8s/haku_gitlab_ci).
 resource "gitlab_project" "haku_state" {
   # checkov:skip=CKV_GLB_1:Required approvals are Premium. Haku's own merge requests auto-merge on a green pipeline.
@@ -569,8 +568,7 @@ resource "kubernetes_secret_v1" "haku_state_webhook" {
   }
 }
 
-# Push events only. The Forgejo package webhook (tf/gitops/haku-state) still
-# reports Haku's image publishes, since the registry stays on Forgejo.
+# Push events only.
 resource "gitlab_project_hook" "haku_state" {
   project                   = gitlab_project.haku_state.id
   url                       = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.haku_state_webhook.result, "haku-state-gitlab", "flux-system"]))}"
