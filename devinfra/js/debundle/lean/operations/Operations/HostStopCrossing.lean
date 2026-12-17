@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import Operations.NormalExport
+public import Operations.TraceObservation
 
 public section
 
@@ -45,6 +46,38 @@ def refute? {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w)
     if after : stoppedBinding initial binding cell (Machine.runProgram w [] fuel b) = some true then
       return ⟨notAllOutcomes hw before after⟩
   none
+
+open CoreJS.LinkedBehavior.JobObservation
+
+/-- A pending await makes this cell part of the stop observation, even
+when the host has not received an object. The two runs may use different
+budgets. No drain is assumed after either stop. -/
+theorem savedCellMismatch {ps : List HostPromise} {w : World} {a b : Program}
+    {d : Display} {n m : Nat} {s t : State w} {why why' : UnknownReason} {cell : Addr}
+    {old new : CoreJS.Binding} (hw : HostPromise.Worlds ps w)
+    (before : checkpointRun .completed w d n a = .unknown why s)
+    (after : checkpointRun .completed w d m b = .unknown why' t)
+    (left : savedByAwait s (.cell cell) = true) (right : savedByAwait t (.cell cell) = true)
+    (first : s.cellAt cell = some old) (second : t.cellAt cell = some new) (changed : old ≠ new) :
+    (¬ ∃ i j obs, Observes (Machine.runProgram w d i a) .stop obs ∧
+      Observes (Machine.runProgram w d j b) .stop obs) ∧
+    ¬ Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds ps) a b := by
+  have apart : ¬ ∃ i j obs, Observes (Machine.runProgram w d i a) .stop obs ∧
+      Observes (Machine.runProgram w d j b) .stop obs := by
+    rintro ⟨i, j, obs, one, two⟩
+    have x := (checkpointRun_savedCell (actual := .stop) (v := .undef) before ⟨rfl, rfl⟩
+      left first .stop obs.jobs (obs.retained (.cell cell))).mp ⟨i, obs, one, rfl, rfl⟩
+    have y := (checkpointRun_savedCell (actual := .stop) (v := .undef) after ⟨rfl, rfl⟩
+      right second .stop obs.jobs (obs.retained (.cell cell))).mp ⟨j, obs, two, rfl, rfl⟩
+    exact changed (Sum.inr.inj (Option.some.inj (x.2.2.symm.trans y.2.2)))
+  refine ⟨apart, fun same => ?_⟩
+  have hit : Observes (Machine.runProgram w d n a) .stop (snapshot s .undef) := by
+    change Observes (checkpointRun .completed w d n a) _ _
+    rw [before]
+    exact ⟨rfl, rfl⟩
+  have transferred := (same.2 .stop w hw d _).mp (Machine.Suspending.reaches_iff_run.mpr ⟨n, hit⟩)
+  obtain ⟨j, other⟩ := Machine.Suspending.reaches_iff_run.mp transferred
+  exact apart ⟨n, j, _, hit, other⟩
 
 end EsmSplit.Approaches.Operations.HostStopCrossing
 

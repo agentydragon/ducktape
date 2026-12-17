@@ -69,9 +69,7 @@ theorem checkpointRun_retained {point : Checkpoint} {r : Res w Unit} {actual : E
     (∃ n obs, Observes (checkpointRun point w d n p) exit obs ∧
       obs.jobs = jobs ∧ obs.retained node = expected) ↔
     exit = actual ∧ jobs = s.jobs ∧ expected = content s node := by
-  have read : (snapshot s v).retained node = content s node := by
-    change retainedView s node = _
-    rw [retainedView, ite_eq_left kept]
+  have read := kept.read v
   constructor
   · rintro ⟨n, obs, other, queue, value⟩
     have recorded : ObservesAt point r (.abrupt actual (snapshot s v)) := seen
@@ -86,6 +84,20 @@ theorem checkpointRun_retained {point : Checkpoint} {r : Res w Unit} {actual : E
     refine ⟨fuel, snapshot s v, ?_, rfl, read⟩
     rw [run]
     exact seen
+
+/-- A direct capture in any queued await frame fixes the observed binding
+at either checkpoint. Keep the address, mutability and initialization
+state, including a write made after enqueueing. -/
+theorem checkpointRun_savedCell {point : Checkpoint} {r : Res w Unit} {actual : Exit}
+    {s : State w} {v : Val} {cell : Addr} {binding : CoreJS.Binding}
+    (run : checkpointRun point w d fuel p = r) (seen : Observes r actual (snapshot s v))
+    (capture : savedByAwait s (.cell cell) = true) (live : s.cellAt cell = some binding)
+    (exit : Exit) (jobs : Array Job) (expected : Option (Obj ⊕ CoreJS.Binding)) :
+    (∃ n obs, Observes (checkpointRun point w d n p) exit obs ∧
+      obs.jobs = jobs ∧ obs.retained (.cell cell) = expected) ↔
+    exit = actual ∧ jobs = s.jobs ∧ expected = some (.inr binding) := by
+  simpa only [content, live, Option.map_some] using
+    checkpointRun_retained run seen (.ofSaved capture) exit jobs expected
 
 /-- At either checkpoint, one non-exhausted trace decides all normal,
 throw and stop observations at that checkpoint across budgets. -/
@@ -129,12 +141,12 @@ theorem machineTrace_pendingCell (link : CheckedLink p w d) {s : State w} {why :
     (∃ n obs, Observes (Machine.runProgram w d n p) exit obs ∧
       obs.jobs = jobs ∧ obs.retained (.cell cell) = some (.inr expected)) ↔
     exit = .stop ∧ jobs = s.jobs ∧ expected = binding := by
-  have kept : Retained s (.cell cell) :=
-    .ofAwaitFrame queued found saved (List.mem_flatMap.mpr ⟨frame, paused, capture⟩)
+  have direct : savedByAwait s (.cell cell) = true := savedByAwait_iff.mpr
+    ⟨_, _, _, _, _, _, _, _, queued, found, saved, List.mem_flatMap.mpr ⟨frame, paused, capture⟩⟩
   rw [machineTrace_program link] at stopped
-  simpa only [checkpointRun, content, live, Option.map_some, Option.some.injEq, Sum.inr.injEq] using
-    checkpointRun_retained (point := .completed) (actual := .stop) (v := .undef) stopped
-      ⟨rfl, rfl⟩ kept exit jobs (some (.inr expected))
+  simpa only [checkpointRun, Option.some.injEq, Sum.inr.injEq] using
+    checkpointRun_savedCell (point := .completed) (actual := .stop) (v := .undef) stopped
+      ⟨rfl, rfl⟩ direct live exit jobs (some (.inr expected))
 
 end EsmSplit.Approaches.Operations
 

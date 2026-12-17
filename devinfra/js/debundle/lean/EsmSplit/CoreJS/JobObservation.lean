@@ -28,6 +28,62 @@ theorem Retained.ofAwaitFrame {s : State W} {kind capability handler arg obj fra
   have root : Retained s (.obj handler) := .root queued (by simp [Job.nodes, Val.nodes])
   exact root.edge (.obj found (by simp [Obj.nodes, saved, Code.nodes, member]))
 
+/-- Inspect the frames of a queued await handler without dispatching it.
+The queue can retain handlers that execution will never reach. -/
+def awaitNodes (s : State W) : Job → List HeapNode
+  | .reaction _ _ (some (.obj handler)) _ =>
+    match (s.objAt handler).bind Obj.code with
+    | some (.awaitContinuation frames _ _) => frames.flatMap Frame.nodes
+    | _ => []
+  | _ => []
+
+/-- Direct references from saved frames, anywhere in the FIFO. This does
+not search through a saved callee or receiver for further references. -/
+def savedByAwait (s : State W) (node : HeapNode) : Bool :=
+  s.jobs.toList.any fun job => (awaitNodes s job).contains node
+
+/-- Both fulfillment and rejection retain their saved frames. The queue
+entry and handler must come from the same state as the observation. -/
+theorem savedByAwait_iff {s : State W} {node : HeapNode} :
+    savedByAwait s node = true ↔
+      ∃ kind capability handler arg obj frames promise rejected,
+        Job.reaction kind capability (some (.obj handler)) arg ∈ s.jobs ∧
+        s.objAt handler = some obj ∧
+        obj.code = some (.awaitContinuation frames promise rejected) ∧
+        node ∈ frames.flatMap Frame.nodes := by
+  simp only [savedByAwait, List.any_eq_true, List.contains_iff_mem, Array.mem_toList_iff]
+  constructor
+  · rintro ⟨job, queued, member⟩
+    cases job with
+    | reaction kind capability handler arg =>
+      cases handler with
+      | some val =>
+        cases val with
+        | obj handler =>
+          simp only [awaitNodes] at member
+          split at member
+          · rename_i frames promise rejected code
+            obtain ⟨obj, found, saved⟩ := Option.bind_eq_some_iff.mp code
+            exact ⟨kind, capability, handler, arg, obj, frames, promise, rejected, queued, found, saved, member⟩
+          · simp at member
+        | _ => simp [awaitNodes] at member
+      | none => simp [awaitNodes] at member
+    | _ => simp [awaitNodes] at member
+  · rintro ⟨kind, capability, handler, arg, obj, frames, promise, rejected, queued, found, saved, member⟩
+    exact ⟨_, queued, by simpa only [awaitNodes, found, Option.bind_some, saved] using member⟩
+
+theorem Retained.ofSaved {s : State W} {node : HeapNode} (hit : savedByAwait s node = true) :
+    Retained s node := by
+  obtain ⟨_, _, _, _, _, _, _, _, queued, found, saved, member⟩ := savedByAwait_iff.mp hit
+  exact .ofAwaitFrame queued found saved member
+
+/-- Reading a retained node observes its contents at the exit, even when
+the job was enqueued before the last write. -/
+theorem Retained.read {s : State W} {node : HeapNode} (kept : Retained s node) (v : Val) :
+    (snapshot s v).retained node = content s node := by
+  change retainedView s node = _
+  rw [retainedView, ite_eq_left kept]
+
 /-- To exclude a node from the retained heap it suffices to exclude it from
 a closed set containing every queued job's roots. -/
 theorem Retained.envelope {s : State W} {node} {A : HeapNode → Prop} (kept : Retained s node)
@@ -46,8 +102,7 @@ theorem snapshot_pendingCell {s : State W} {kind capability handler arg obj fram
     (snapshot s v).retained (.cell cell) = some (.inr binding) := by
   have kept : Retained s (.cell cell) :=
     .ofAwaitFrame queued found saved (List.mem_flatMap.mpr ⟨frame, paused, capture⟩)
-  change retainedView s _ = _
-  rw [retainedView, ite_eq_left kept]
+  rw [kept.read]
   simp [content, live]
 
 /-- Legacy model stops do not constrain the FIFO. Only embed a legacy

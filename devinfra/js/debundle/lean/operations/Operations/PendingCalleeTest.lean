@@ -11,7 +11,7 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-open CoreJS.LinkedBehavior.JobObservation (Observes Retained snapshot)
+open CoreJS.LinkedBehavior.JobObservation (Observes Retained savedByAwait snapshot)
 open CoreJS.Machine.Suspending (Reaches Equivalent)
 open PublicIdentity (need requireFact)
 
@@ -35,25 +35,22 @@ private structure Pending (replaceFirst : Bool) extends AtThrow where
 private def retention (s : State World.probe) (hidden read seen : Addr) (replaceFirst : Bool) :
     Except String ((HeapNode → Bool) × PLift (Retained s (.cell hidden) ↔ replaceFirst = false)) := do
   let .ok (.obj current) _ := readCell read s | throw "missing replacement"
-  match queue : s.jobs.toList with
+  match s.jobs.toList with
   | [.reaction .fulfill none (some (.obj handler)) (.num 0)] =>
-    let ⟨obj, ⟨found⟩⟩ ← need (s.objAt handler) "missing handler"
-    match paused : obj.code with
+    let some obj := s.objAt handler | throw "missing handler"
+    match obj.code with
     | some (.awaitContinuation frames promise false) =>
       let some saved := frames.findSome? (fun
           | .callArgs (.obj fn) .undef => some fn
           | _ => none)
         | throw "missing saved callee"
       let ⟨fn, ⟨callee⟩⟩ ← need (s.objAt saved) "missing callee object"
-      let roots := frames.flatMap Frame.nodes
-      unless (saved == current) == replaceFirst && !roots.contains (.cell hidden) do
+      unless (saved == current) == replaceFirst && !savedByAwait s (.cell hidden) do
         throw "unexpected saved callee or direct access to the private cell"
-      let ⟨member⟩ ← requireFact (HeapNode.obj saved ∈ roots) "missing edge to the saved callee"
+      let ⟨member⟩ ← requireFact (savedByAwait s (.obj saved) = true) "missing edge to the saved callee"
       let ⟨capture⟩ ← requireFact (HeapNode.cell hidden ∈ fn.nodes ↔ replaceFirst = false)
         "wrong callee capture"
-      have kept : Retained s (.obj saved) :=
-        .ofAwaitFrame (kind := .fulfill) (capability := none) (arg := .num 0)
-          (Array.mem_toList_iff.mp (by rw [queue]; simp)) found paused member
+      have kept : Retained s (.obj saved) := .ofSaved member
 
       -- The public roots and current reader exclude hidden. Adding the pending
       -- job keeps this set closed only if the call saved the replacement.

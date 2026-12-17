@@ -1,9 +1,10 @@
 module
 
+import EsmSplit.CoreJS.JobObservation
 import EsmSplit.CoreJS.SuspendingEquivalence
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine.Suspending
-open CoreJS.LinkedBehavior.JobObservation (Exit Retained snapshot)
+open CoreJS.LinkedBehavior.JobObservation (Exit Retained savedByAwait snapshot)
 
 /-!
 An immediately invoked async function pauses before reading `live`.
@@ -11,34 +12,48 @@ The caller changes the binding, then either finishes or exits abruptly.
 The two writes leave the same handler addresses in the same queue.
 -/
 
-private def program (flag : Bool) (last : Stmt) :=
-  Program.single [
-    .decl .let_ "live" .undef,
-    .expr (.call (.func (.mk (.fixed "read") .asyncFn false [] [
-      .expr (.prim .awaitValue [.null]),
-      .expr (.prim .log [.var "live"])])) []),
-    .expr (.assign (.var "live") (.bool flag)),
-    last]
+private inductive Reader where
+  | single
+  | second
+  | rejected
+
+private def callAsync (body : List Stmt) : Stmt :=
+  .expr (.call (.func (.mk (.fixed "") .asyncFn false [] body)) [])
+
+private def program (reader : Reader) (flag : Bool) (last : Stmt) :=
+  let pause := Stmt.expr (.prim .awaitValue [.null])
+  let log := Stmt.expr (.prim .log [.var "live"])
+  let read := callAsync [pause, log]
+  let other := callAsync [pause]
+  let input := Expr.obj [.getter (.str "then") (.mk (.fixed "get then") .method false [] [.throw (.num 41)])]
+  let recover := callAsync [.tryCatch (.expr (.prim .awaitValue [input])) none log]
+  let calls := match reader with
+    | .single => [read]
+    | .second => [other, read]
+    | .rejected => [other, recover]
+  Program.single ([.decl .let_ "live" .undef] ++ calls ++
+    [.expr (.assign (.var "live") (.bool flag)), last])
 
 -- Statement zero declares the only top-level binding.
 private def live : Addr := ⟨1, 0⟩
 
-private def retained (s : State World.probe) : IO (PLift (Retained s (.cell live))) := do
-  match queue : s.jobs.toList with
-  | [.reaction .fulfill none (some (.obj handler)) .null] =>
-    have root : Retained s (.obj handler) := .root
-      (job := .reaction .fulfill none (some (.obj handler)) .null)
-      (Array.mem_toList_iff.mp (by rw [queue]; simp)) (by simp [Job.nodes, Val.nodes])
-    match found : s.objAt handler with
-    | some obj =>
-      match saved : obj.code with
-      | some (.awaitContinuation frames _ false) =>
-        if captured : HeapNode.cell live ∈ frames.flatMap CoreJS.Frame.nodes then
-          return ⟨root.edge (.obj found (by simp [Obj.nodes, saved, Code.nodes, captured]))⟩
-        throw (IO.userError "the paused frames lost the live binding")
-      | _ => throw (IO.userError "missing await continuation")
-    | none => throw (IO.userError "missing handler")
-  | _ => throw (IO.userError "expected one pending await reaction")
+private def retained (reader : Reader) (s : State World.probe) : IO (PLift (Retained s (.cell live))) := do
+  let (handler, rejected) ← match reader, s.jobs.toList with
+    | .single, [.reaction .fulfill none (some (.obj handler)) .null] => pure (handler, false)
+    | .second, [.reaction .fulfill none (some (.obj _)) .null,
+        .reaction .fulfill none (some (.obj handler)) .null] => pure (handler, false)
+    | .rejected, [.reaction .fulfill none (some (.obj _)) .null,
+        .reaction .reject none (some (.obj handler)) (.num 41)] => pure (handler, true)
+    | _, _ => throw (IO.userError "wrong queue order, reaction kind or argument")
+  let some (.awaitContinuation _ _ flag) := (s.objAt handler).bind Obj.code
+    | throw (IO.userError "missing saved handler")
+  unless flag == rejected do throw (IO.userError "wrong resumption control")
+  -- Removing only the reader leaves its handler in the heap. The remaining
+  -- jobs (if any) must not supply evidence for this binding.
+  if savedByAwait { s with jobs := s.jobs.pop } (.cell live) then
+    throw (IO.userError "unrelated work kept the reader's direct capture")
+  if captured : savedByAwait s (.cell live) then return ⟨.ofSaved captured⟩
+  throw (IO.userError "the paused frames lost the live binding")
 
 private structure Witness (p : Program) (exit : Exit) (flag : Bool) where
   state : State World.probe
@@ -47,12 +62,12 @@ private structure Witness (p : Program) (exit : Exit) (flag : Bool) where
   kept : Retained state (.cell live)
   written : state.cellAt live = some ⟨some (.bool flag), true⟩
 
-private def observe (flag : Bool) (last : Stmt) (exit : Exit) :
-    IO (Witness (program flag last) exit flag) := do
-  let p := program flag last
+private def observe (reader : Reader) (flag : Bool) (last : Stmt) (exit : Exit) :
+    IO (Witness (program reader flag last) exit flag) := do
+  let p := program reader flag last
   let pack (s : State World.probe) (v : Val) (seen : Reaches World.probe [] p exit (snapshot s v)) :
       IO (Witness p exit flag) := do
-    let ⟨kept⟩ ← retained s
+    let ⟨kept⟩ ← retained reader s
     unless s.out.isEmpty && s.world.handed.isEmpty do
       throw (IO.userError "unexpected synchronous effects")
     if written : s.cellAt live = some ⟨some (.bool flag), true⟩ then
@@ -67,10 +82,10 @@ private def observe (flag : Bool) (last : Stmt) (exit : Exit) :
     pack s .undef ⟨_, ⟨128, hit, by simp⟩, expected, rfl⟩
   | _, _, _ => throw (IO.userError "expected an abrupt exit with a queued reaction")
 
-private def distinguish (last : Stmt) (exit : Exit) :
-    IO (PLift (¬ SameExit (fun _ => True) (program false last) (program true last) exit)) := do
-  let left ← observe false last exit
-  let right ← observe true last exit
+private def distinguish (reader : Reader) (last : Stmt) (exit : Exit) :
+    IO (PLift (¬ SameExit (fun _ => True) (program reader false last) (program reader true last) exit)) := do
+  let left ← observe reader false last exit
+  let right ← observe reader true last exit
   unless left.state.jobs == right.state.jobs do
     throw (IO.userError "the FIFO alone distinguishes these programs")
   return ⟨by
@@ -80,18 +95,19 @@ private def distinguish (last : Stmt) (exit : Exit) :
     contradiction⟩
 
 public def main : IO Unit := do
-  let user := Stmt.throw .null
-  let ⟨different⟩ ← distinguish user (.user .null)
-  have _ : ¬ Equivalent .endings (fun _ => True) (program false user) (program true user) :=
-    fun h => different (h.2 .null)
-  for last in [Stmt.expr (.var "missing"), .expr (.prim (.unresolvedImport none "missing") [])] do
-    let ⟨different⟩ ← distinguish last .stop
-    have _ : ¬ Equivalent .upToStop (fun _ => True) (program false last) (program true last) :=
-      fun h => different (h.2 .stop)
-    pure ()
-  for flag in [false, true] do
-    let p := program flag (.expr .undef)
-    let .ok () final := Machine.runProgram World.probe [] 128 p
-      | throw (IO.userError "failed to drain the queued reaction")
-    unless final.jobs.isEmpty && final.out == #[toString flag] do
-      throw (IO.userError "the resumed function did not log the later write")
+  for reader in [Reader.single, .second, .rejected] do
+    let user := Stmt.throw .null
+    let ⟨different⟩ ← distinguish reader user (.user .null)
+    have _ : ¬ Equivalent .endings (fun _ => True) (program reader false user) (program reader true user) :=
+      fun h => different (h.2 .null)
+    for last in [Stmt.expr (.var "missing"), .expr (.prim (.unresolvedImport none "missing") [])] do
+      let ⟨different⟩ ← distinguish reader last .stop
+      have _ : ¬ Equivalent .upToStop (fun _ => True) (program reader false last) (program reader true last) :=
+        fun h => different (h.2 .stop)
+      pure ()
+    for flag in [false, true] do
+      let p := program reader flag (.expr .undef)
+      let .ok () final := Machine.runProgram World.probe [] 128 p
+        | throw (IO.userError "failed to drain the queued reactions")
+      unless final.jobs.isEmpty && final.out == #[toString flag] do
+        throw (IO.userError "the resumed function did not log the later write")

@@ -203,13 +203,10 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   A single step leaves the host's decision to drain later jobs open.
   Keep the successive awaits in `OrderedMachineTest` and pending writes in
   `CallbackQueueTest` as separate checkpoint controls.
-- **Q4. What a stopped prefix exposes.** In
-  `HostStopCrossingTest.checkSpread`, moving an allocation before a host
-  stop can change a private cell without changing a visible root.
-  [Compare the observations](https://github.com/agentydragon/ducktape/pull/25363) with and without a retained
-  closure: `async function read(){await 0;return live}`, followed by
-  `read(); hook(); live=1`. Moving the write across a stopping hook
-  can change the cell a suspended frame retains even when the job
-  queues look identical. Use `JobObservation.snapshot_pendingCell` to
-  check that difference. One admitted world can refute a universal
-  claim but cannot prove it. Keep strict publication closed on stops.
+- **Q4. What a stopped prefix exposes.** [Direct captures](ENGINEERING_LOG.md#2026-12-17-cells-retained-at-a-stop)
+  now share one check across user throws, engine errors and model stops.
+  The queue can retain a live binding through a later fulfillment or
+  rejection. The same job addresses alone cannot establish agreement.
+  A missing direct capture still leaves paths through saved objects.
+  Keep the private allocation and saved callee controls. Strict
+  publication remains closed on stops.
