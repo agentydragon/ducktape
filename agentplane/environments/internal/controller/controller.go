@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -231,36 +232,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 }
 
 func (r *Reconciler) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) (workload, error) {
-	var w workload
-	var err error
-	if w.pod, err = r.pod(ctx, sandbox); err != nil {
-		return w, err
-	}
-	if !r.KubeVirt {
-		return w, nil
-	}
-	if w.vm, err = r.vm(ctx, sandbox); err != nil {
-		return w, err
-	}
-	if w.vmi, err = r.vmi(ctx, sandbox); err != nil {
-		return w, err
-	}
-	if w.launcher, err = r.launcher(ctx, sandbox, w.vmi); err != nil {
-		return w, err
-	}
-	return w, nil
-}
-
-// pod is the Sandbox's Pod, or nil; a same-name Pod without its UID label is not its.
-func (r *Reconciler) pod(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.Pod, error) {
-	var pod corev1.Pod
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &pod); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if !ownedBy(&pod, sandbox) {
-		return nil, nil
-	}
-	return &pod, nil
+	observed, err := kubeobserve.Read(ctx, r.Client, sandbox, r.KubeVirt)
+	return workload{pod: observed.Pod, vm: observed.VM, vmi: observed.VMI, launcher: observed.Launcher}, err
 }
 
 // finalize seals the Sandbox's Sessions, then tears its workload and volumes down, then lets the
@@ -733,7 +706,7 @@ func sandboxLabels(sandbox *sandboxapi.Sandbox) map[string]string {
 
 // ownedBy reports whether obj is the Sandbox's: it carries the Sandbox's UID label.
 func ownedBy(obj metav1.Object, sandbox *sandboxapi.Sandbox) bool {
-	return obj.GetLabels()[reference.SandboxUIDLabel] == string(sandbox.UID)
+	return kubeobserve.OwnedBy(obj, sandbox)
 }
 
 func withSandboxLabels(labels map[string]string, sandbox *sandboxapi.Sandbox) map[string]string {

@@ -1,0 +1,42 @@
+package kubeobserve
+
+import (
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/reference"
+	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kubevirtv1 "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+)
+
+func TestReadDuringVMTeardown(t *testing.T) {
+	sb := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: "test", Name: "worker", UID: "current"}}
+	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, UID: "gone"}}
+	vmi := &kubevirtv1.VirtualMachineInstance{ObjectMeta: metav1.ObjectMeta{
+		Namespace: sb.Namespace, Name: sb.Name, UID: "instance",
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vm, kubevirtv1.GroupVersion.WithKind("VirtualMachine"))},
+	}}
+	launcher := func(name string) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+			Namespace: sb.Namespace, Name: name, Labels: map[string]string{reference.SandboxLabel: sb.Name},
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(vmi, kubevirtv1.GroupVersion.WithKind("VirtualMachineInstance"))},
+		}}
+	}
+	foreign := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: sb.Namespace, Name: sb.Name, Labels: map[string]string{reference.SandboxUIDLabel: "previous"}}}
+	second := launcher("second")
+	kube := fake.NewClientBuilder().WithScheme(testscheme.New(t)).WithObjects(vmi, foreign, launcher("first"), second).Build()
+	w, err := Read(t.Context(), kube, sb, true)
+	if err != nil || w.VM != nil || w.VMI == nil || w.VMI.UID != vmi.UID || w.Pod != nil || w.Launcher != nil {
+		t.Fatalf("ambiguous launchers: %+v, %v", w, err)
+	}
+	if err := kube.Delete(t.Context(), second); err != nil {
+		t.Fatal(err)
+	}
+	w, err = Read(t.Context(), kube, sb, true)
+	if err != nil || w.Launcher == nil || w.Launcher.Name != "first" {
+		t.Fatalf("remaining launcher: %+v, %v", w, err)
+	}
+}
