@@ -268,7 +268,6 @@ func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
 	c := testConfig(backend.URL)
-	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
 	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)}
 	var logs bytes.Buffer

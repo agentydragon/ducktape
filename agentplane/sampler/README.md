@@ -532,7 +532,7 @@ Gateway and History callers have no bearer option.
   Responses `agentplane_ingress` connections use either the projected workload token in
   `credential_file` or `tls` configured with the LLM ingress server URI, trust bundle, and central
   sampler client SVID. The sampler samples a Session executing as an Identity as a delegating actor
-  for it, which the ingress attributes the call to given `central_sampler_identity_callers`. The
+  for it, which the ingress attributes the call to when its `central_sampler_services` lists the sampler. The
   typed Identity and Session envelope is retained in either mode; SVID mode carries no Authorization
   header. `bearer` connections are never delegated to.
 

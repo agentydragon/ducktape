@@ -20,8 +20,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.central_sampler_delegation"
-    message: "central_sampler_services and central_sampler_identity_callers require each other"
-    expression: "(size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
+    message: "central_sampler_identity_callers, when set, must be true exactly when central_sampler_services is non-empty"
+    expression: "!has(this.central_sampler_identity_callers) || (size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
   };
 
   // Namespaces containing accepted live workload credentials.
@@ -36,10 +36,13 @@ message Settings {
   agentplane.net.peertls.PolicyServicePeer policy_service = 2 [(buf.validate.field).required = true];
   // Exact service SPIFFE IDs admitted to GetModelConfig.
   repeated string model_config_service_callers = 3 [(buf.validate.field).repeated.unique = true];
-  // Exact service SPIFFE IDs allowed to delegate Session inference.
+  // Exact service SPIFFE IDs allowed to act as delegating actors for an Identity on Session inference.
+  // Empty means no service may delegate.
   repeated string central_sampler_services = 4 [(buf.validate.field).repeated.unique = true];
-  // Whether trusted central samplers may act as delegating actors for an Identity.
-  bool central_sampler_identity_callers = 5;
+  // Deprecated: redundant with central_sampler_services being non-empty; not read.
+  // CLEANUP(added 2026-12-17): step 2, producers stop writing it once every LLM ingress runs this release;
+  //   step 3, reserve it and drop the settings.central_sampler_delegation rule.
+  bool central_sampler_identity_callers = 5 [deprecated = true];
   // Log full LLM request bodies and streamed response chunks. These logs can contain prompts, reasoning, generated
   // text, and tool arguments.
   bool log_llm_requests = 6;
