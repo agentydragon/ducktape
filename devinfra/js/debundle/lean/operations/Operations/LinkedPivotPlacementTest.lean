@@ -1,0 +1,37 @@
+module
+
+import Operations.Schedule
+import Operations.LinkedPivotPlacement
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def program (body : List (Nat × Stmt)) :=
+  Program.mk "main" [⟨"main", [], body, [("token", "token")]⟩]
+
+public def main : IO Unit := do
+  let init := (0, Stmt.decl .const "seed" (.num 7))
+  let read := (1, Stmt.expr (.var "seed"))
+  let alloc := (2, Stmt.decl .const "token" (.regexp ⟨"a", ""⟩))
+  let p := program [init, read, alloc]
+  let q := program [init, alloc, read]
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
+    | throw (IO.userError "expected an exchange")
+  unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
+  let .script work (some [i]) := plan | throw (IO.userError "expected one linked-pivot exchange")
+  let compare := LinkedPivotPlacement.compare? work.pair.before.ready work.left
+  let some ⟨runs⟩ := compare work.right (some [i]) | throw (IO.userError "missed the live read")
+  if (compare work.right (some [i+1])).isSome || (compare work.left (some [i])).isSome then
+    throw (IO.userError "accepted a stale exchange script or the wrong target")
+  let [seed, (peer, .expr (.var _), reader), pivot] := work.left
+    | throw (IO.userError "unexpected linked prefix")
+  let changed : LinkedUnit := (peer, .expr (.var "token"), reader)
+  if (LinkedPivotPlacement.compare? work.pair.before.ready [seed, changed, pivot]
+        [seed, pivot, changed] (some [i])).isSome then
+    throw (IO.userError "accepted a read of the moved allocation")
+  for n in [:5] do
+    have _ := runs World.probe trivial [] n
+    match Machine.runUnits n (unitsOf pair.before.linked) pair.before.ready with
+    | .fuel => unless n < 4 do throw (IO.userError "stopped at the completion bound")
+    | .ok .. => unless n == 4 do throw (IO.userError "completed below the read budget")
+    | _ => throw (IO.userError "unexpected abrupt completion")
