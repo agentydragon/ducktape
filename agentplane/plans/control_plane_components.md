@@ -174,6 +174,36 @@ timeout observe and match that identity before retry. Fence and drain outstandin
 handover. A database generation alone cannot cancel an accepted Kubernetes write. Keep
 retired assignments until late effects have been reconciled.
 
+## Kubernetes workload types
+
+Kubernetes is one backend. Each installation explicitly enables the workload types
+it accepts for new placements. For example, a cluster supporting all three would use:
+
+```yaml
+kubernetes:
+  enabled_workload_types: [POD, KUBEVIRT_VM, FIRECRACKER]
+```
+
+Default new installations to Pod only. Generate the allowlist and templates from the
+same chart settings, mapping `vm_sandboxes` and `firecracker_sandboxes` to their
+respective types. Preserve existing opt-ins on upgrade. Enforce the allowlist inside
+the backend even for templates submitted directly through the API.
+
+Discovery checks availability; it never enables a type. For example, installing the
+KubeVirt CRDs must not enable VM placement. If an enabled type lacks a prerequisite
+(such as the VM or VMI API), report a readiness error for that type and reject new
+placements with a specific reason. Keep other types available. Advertise capabilities
+per profile so a Firecracker checkpoint guarantee cannot satisfy a Pod request.
+Generic lifecycle code checks continuity, storage and placement requirements without
+branching on Kubernetes workload types.
+
+Retire a type in two steps. First stop new placements while continuing to observe,
+resume, drain and delete existing assignments, including suspended guests. Keep the
+required watches, credentials and permissions until the last assignment and its
+cleanup are gone. Then remove the unused watches and grants. Test a Pod-only cluster
+with and without KubeVirt installed, an enabled but unavailable type, and retirement
+with a suspended guest.
+
 ## Compute and Runtime identity
 
 | Driver      | Identity and authority                                                                                                                                                                      | Suspend and resume                                                                                                                                                                        |
