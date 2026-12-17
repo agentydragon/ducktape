@@ -6,6 +6,7 @@ public import Operations.MachineStringAppendPlacement
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.MachineCapture
+public import Operations.PropertyRead
 
 public section
 
@@ -72,11 +73,9 @@ def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : 
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (HostPromise.Worlds ps) work) := do
-  let ready := work.pair.before.ready
-  if let some ⟨comparison⟩ := MachineCapture.compared? ps ready work.left work.right then
-    let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
-    return ⟨saved, .capture comparison⟩
-  let ⟨prefixed⟩ ← MachineCapture.prefixed? ps ready work.left work.right
+  if let some (saved, ⟨read⟩) := PropertyRead.check? ps work boundary then
+    return ⟨saved, .capture read.comparison⟩
+  let ⟨prefixed⟩ ← MachineCapture.prefixed? ps work.pair.before.ready work.left work.right
   let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary prefixed.machine
   return ⟨saved, .prefixedCapture prefixed⟩
 

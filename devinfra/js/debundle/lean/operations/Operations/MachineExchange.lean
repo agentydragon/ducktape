@@ -39,7 +39,7 @@ theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : Sta
       .ok .normal {s.assign x.cell x.value with region := 0} := by
   rw [x.budget w (n+6), ite_eq_right (by omega)]
 
-private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
+theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
@@ -381,41 +381,112 @@ private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
     | none => none
   | _ => none
 
-/-- A projected value may be stored only when its evaluation fits the
-actual remaining fuel. The var write itself observes the destination. -/
-private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w) :
-    (u : LinkedUnit) → Option (LocalEffect u n s)
+/-- A declaration with a stable cutoff on the whole read frame. In particular,
+a peer write cannot turn exhaustion into success (or vice versa). -/
+structure Framed (u : LinkedUnit) (s : State w) where
+  reads : List Addr
+  cell : Addr
+  value : Val
+  threshold : Nat
+  escape : ∀ a, value = .obj a →
+    ∃ src ∈ reads, (s.cellAt src).bind Binding.value = some (.obj a)
+  step : ∀ fuel (t : State w), CellsAgree (· ∈ reads) t s → t.heap = s.heap →
+    inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
+      if fuel < threshold then .fuel else .ok .normal {t.assign cell value with region := 0}
+
+def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect a n s :=
+  ⟨x.reads, x.cell, x.value, x.escape, fun t agree heap => by
+    rw [x.step _ t agree heap, ite_eq_right (Nat.not_lt.mpr enough)]⟩
+
+/-- Assignment observes the entire destination binding. Lexical initialization
+does not read its previous value. Both execute at the original machine fuel. -/
+@[expose] def Framed.declaration {id dest kind env name e}
+    (p : MachineProjection.Projection s env e) (linked : env.vars.lookup name = some dest)
+    (live : kind = DeclKind.var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)
+    (escape : ∀ a, p.value = .obj a →
+      ∃ src ∈ p.cells, (s.cellAt src).bind Binding.value = some (.obj a)) :
+    Framed (id, .decl kind name e, env) s :=
+  let reads := if kind == .var then dest :: p.cells else p.cells
+  have sub : ∀ c ∈ p.cells, c ∈ reads := by
+    intro c mem
+    unfold reads
+    split <;> simp [mem]
+  ⟨reads, dest, p.value, p.cost + 3, by
+    intro a h
+    obtain ⟨src, mem, value⟩ := escape a h
+    exact ⟨src, sub src mem, value⟩, by
+    intro fuel t agree heap
+    have writable : kind = .var → ∃ old, t.cellAt dest = some ⟨some old, true⟩ := by
+      intro var
+      obtain ⟨old, active⟩ := live var
+      exact ⟨old, (agree dest (by simp [reads, var])).trans active⟩
+    exact MachineProjection.Reads.declarationBudget
+      (p.replay {t with region := id+1} (agree.mono sub) heap) linked writable fuel⟩
+
+abbrev Framed.Independent (x : Framed a s) (y : Framed b s) : Prop :=
+  x.cell ≠ y.cell ∧ y.cell ∉ x.reads ∧ x.cell ∉ y.reads
+
+/-- Every row starts with the same fuel. A single short row exhausts both
+orders, even when it is the second row in just one order. -/
+theorem Framed.commute (x : Framed a s) (y : Framed b s)
+    (safe : x.Independent y) (fuel : Nat) :
+    Machine.runUnits fuel [a,b] s = Machine.runUnits fuel [b,a] s := by
+  obtain ⟨_, _, _⟩ := a
+  obtain ⟨_, _, _⟩ := b
+  have kept (reads : List Addr) (cell : Addr) (value : Val) (free : cell ∉ reads) :
+      CellsAgree (· ∈ reads) {s.assign cell value with region := 0} s :=
+    fun c mem => s.cellAt_assign_other cell value c (fun h => free (h ▸ mem))
+  have states :
+      {({s.assign x.cell x.value with region := 0}).assign y.cell y.value with region := 0} =
+        {({s.assign y.cell y.value with region := 0}).assign x.cell x.value with region := 0} := by
+    simpa only [State.assign] using
+      congrArg (fun t : State w => {t with region := 0}) (s.assign_comm x.cell y.cell x.value y.value safe.1)
+  have left := x.step fuel s (.refl _ _) rfl
+  have right := y.step fuel s (.refl _ _) rfl
+  have last := y.step fuel _ (kept _ _ x.value safe.2.2) rfl
+  have other := x.step fuel _ (kept _ _ y.value safe.2.1) rfl
+  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at left right last other
+  by_cases low : fuel < x.threshold <;> by_cases short : fuel < y.threshold <;>
+    simp only [Machine.runUnits, M.bind_apply, left, right, last, other, low, short, ↓reduceIte, states]
+
+/-- Projections may depend on the world. Instantiate both frames at the
+same reached state, without requiring their values to agree across worlds. -/
+theorem commuteFramedFor {worlds : World → Prop} {ready : State World.probe}
+    (rows : ∀ w, worlds w → ∀ d, ∃ (x : Framed a (linkState w d ready))
+      (y : Framed b (linkState w d ready)), x.Independent y) :
+    ∀ w, worlds w → ∀ d fuel, Machine.runUnits fuel [a,b] (linkState w d ready) =
+      Machine.runUnits fuel [b,a] (linkState w d ready) := by
+  intro w hw d fuel
+  obtain ⟨x, y, safe⟩ := rows w hw d
+  exact x.commute y safe fuel
+
+/-- Produce the complete frame before specializing it to a particular
+startup budget. Check the linked destination in the reached store. -/
+def framed? (contract : MachineProjection.Contract w) (s : State w) :
+    (u : LinkedUnit) → Option (Framed u s)
   | (id, .decl kind x e, env) => do
     let p ← MachineProjection.project contract s env e
     let ⟨dest, linked⟩ ← (env.vars.lookup x).attach
-    if enough : p.cost + 3 ≤ n + 8 then
-      if primitive : (p.value matches .obj _) = false then
-        let reads := if kind == .var then dest :: p.cells else p.cells
-        let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
-          if var : kind = .var then
-            match s.cellAt dest with
-            | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
-            | _ => none
-          else some ⟨fun h => (var h).elim⟩)
-        return ⟨reads, dest, p.value, fun a h => by rw [h] at primitive; contradiction, by
-          intro t agree heap
-          let u := {t with region := id + 1}
-          have keep : CellsAgree (· ∈ p.cells) u s := by
-            intro c mem
-            apply agree c
-            unfold reads
-            split <;> simp [mem]
-          have writable : kind = .var → ∃ old, t.cellAt dest = some ⟨some old, true⟩ := by
-            intro var
-            obtain ⟨old, active⟩ := live var
-            exact ⟨old, (agree dest (by simp [reads, var])).trans active⟩
-          have step := MachineProjection.Reads.declarationBudget (s := t) (id := id)
-            (p.replay u keep heap) linked writable (n+8)
-          rw [ite_eq_right (Nat.not_lt.mpr enough)] at step
-          exact step⟩
-      else none
+    guard (s.cellAt dest).isSome
+    if primitive : (p.value matches .obj _) = false then
+      let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+        if var : kind = .var then
+          match s.cellAt dest with
+          | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+          | _ => none
+        else some ⟨fun h => (var h).elim⟩)
+      return Framed.declaration p linked live (by
+        intro a h
+        rw [h] at primitive
+        contradiction)
     else none
   | _ => none
+
+private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
+    (u : LinkedUnit) : Option (LocalEffect u n s) := do
+  let row ← framed? contract s u
+  if enough : row.threshold ≤ n + 8 then return row.effect enough
+  else none
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
   scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))

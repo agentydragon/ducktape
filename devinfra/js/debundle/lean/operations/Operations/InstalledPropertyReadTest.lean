@@ -52,28 +52,23 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
   unless (first.after? {reached with cells}).isSome == lexical do
     throw (IO.userError "confused lexical initialization with writable assignment")
-  let conditional := numeric && !lexical
   for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
     let current := PropertyRead.check? ps work boundary
     let originalCheck := StableRead.check ps layout.pair.before.ready us vs plan
     let machine := MachineCapture.compare? ps layout.pair.before.ready work.left work.right
     let joint := JointDecision.capture? ps work boundary
-    unless machine.isSome == (conditional && expected) && joint.isSome == (conditional && expected) &&
-        current.isSome == (!conditional && expected) && originalCheck.isOk == expected do
+    unless machine.isSome == expected && joint.isSome == expected &&
+        current.isSome == expected && originalCheck.isOk == expected do
       throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
     if let some (placement, ⟨facts⟩) := current then
       have _audit := placement.extendRuns facts.runs
       pure ()
     -- Refusing the exact exchange may still allow a weaker pivot proof.
     let published ← IO.ofExcept (checkLinkedMove ps layout.pair true)
-    if expected then
-      match published.proof with
-      | .behavioral .allOutcomes _ (.conditional _ _ script) =>
-        unless conditional && script == some [0] do throw (IO.userError "unexpected conditional route")
-      | .behavioral .allOutcomes _ (.script ..) =>
-        if conditional then throw (IO.userError "numeric capture fell back to script")
-      | _ => throw (IO.userError "lost exact capture route")
+    let effective : CheckedSchedule ps _ _ := ⟨layout.pair, published.proof⟩
+    unless effective.checkedFor?.isSome == expected do
+      throw (IO.userError s!"wrong startup authority for {read} after {repr writes}")
     unless (published.proof.strength == .allOutcomes) == expected do
       throw (IO.userError s!"wrong installed proof strength for {read} after {repr writes}")
 
