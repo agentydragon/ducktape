@@ -38,6 +38,9 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | capture {ps : List HostPromise}
       (rows : MachineCapture.Comparison ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
+  | prefixedCapture {ps : List HostPromise}
+      (rows : MachineCapture.Prefixed ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
   | append (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | lexical {next : State World.probe} {leftKnown rightKnown : List Addr}
@@ -69,9 +72,13 @@ def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : 
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (HostPromise.Worlds ps) work) := do
-  let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready work.left work.right
-  let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
-  return ⟨saved, .capture comparison⟩
+  let ready := work.pair.before.ready
+  if let some ⟨comparison⟩ := MachineCapture.compared? ps ready work.left work.right then
+    let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
+    return ⟨saved, .capture comparison⟩
+  let ⟨prefixed⟩ ← MachineCapture.prefixed? ps ready work.left work.right
+  let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary prefixed.machine
+  return ⟨saved, .prefixedCapture prefixed⟩
 
 def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

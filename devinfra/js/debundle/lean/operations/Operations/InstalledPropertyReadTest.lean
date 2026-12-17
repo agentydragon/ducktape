@@ -8,17 +8,19 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def movePair (readFirst numeric lexical : Bool) (read : String) : IO GraphState := do
+private def movePair (readFirst numeric lexical : Bool) (read : String) (prefixed := false) : IO GraphState := do
   let markerDecl := if numeric then "const marker = 1; " else "const marker = true; "
   let captureDecl := (if lexical then "const" else "var") ++ " saved = " ++ read ++ "; "
   let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
-  let source := decls ++ "export {marker,saved};"
+  let source := if prefixed then "const seed = 42; " ++ decls ++ "export {seed,marker,saved};"
+    else decls ++ "export {marker,saved};"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
   let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
+  let units := if prefixed then [0, 2] else [1]
   let request : MoveOperation :=
-    { source := entry.name, target := "saved.mjs", units := [1], importOrder := .exact [] }
+    { source := entry.name, target := "saved.mjs", units, importOrder := .exact [] }
   IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
 
 private def installed (moved : GraphState) :
@@ -82,9 +84,10 @@ public def main : IO Unit := do
     -- A bounded script cannot supply this certificate. Check the actual
     -- installed layout for a division crossing a Boolean declaration.
     for lexical in [false, true] do
-      let moved ← movePair readFirst false lexical "Math.PI / 2"
-      let layout ← installed moved
-      unless layout.checkedFor?.isSome do throw (IO.userError "missing all-fuel division transfer")
+      for prefixed in [false, true] do
+        let moved ← movePair readFirst false lexical "Math.PI / 2" prefixed
+        let layout ← installed moved
+        unless layout.checkedFor?.isSome do throw (IO.userError "missing all-fuel division transfer")
     for numeric in [false, true] do
       for lexical in [false, true] do
         check readFirst numeric lexical "Object.defineProperty" [([], true), ([.property owner "freeze"], true),
