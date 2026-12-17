@@ -3954,7 +3954,9 @@ lean_library(
     srcs = ["Operations/LinkedPivotPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_linked_pivot_read",
+        ":operations_machine_base_class",
+        ":operations_machine_object",
+        ":operations_machine_read_sequence",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
@@ -3968,6 +3970,31 @@ executable_test(
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
+    ],
+)
+
+executable_test(
+    name = "linked_class_pivot_test",
+    src = "Operations/LinkedClassPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_linked_pivot_placement",
+        ":operations_schedule",
+    ],
+)
+
+executable_test(
+    name = "linked_object_pivot_test",
+    src = "Operations/LinkedObjectPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_deployment_startup",
+        ":operations_exchange_transfer",
+        ":operations_graph",
+        ":operations_linked_pivot_placement",
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
 
@@ -3995,6 +4022,32 @@ lean_proof_test(
     modules = ["Operations.MachineReadWindow"],
     required_theorems = ["EsmSplit.Approaches.Operations.MachineReadWindow.cross"],
     deps = [":operations_machine_read_window"],
+)
+
+lean_library(
+    name = "operations_machine_read_sequence",
+    testonly = False,
+    srcs = ["Operations/MachineReadSequence.lean"],
+    module_system = True,
+    deps = [":operations_linked_pivot_read"],
+)
+
+lean_proof_test(
+    name = "machine_read_sequence_axioms_test",
+    modules = ["Operations.MachineReadSequence"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadSequence.single",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
+    ],
+    deps = [":operations_machine_read_sequence"],
+)
+
+executable_test(
+    name = "machine_read_window_fuel_test",
+    src = "Operations/MachineReadWindowFuelTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 lean_library(
@@ -4322,6 +4375,7 @@ lean_library(
         ":operations_machine_class_world",
         ":operations_machine_declaration",
         ":operations_machine_projection",
+        ":operations_machine_region",
     ],
 )
 
