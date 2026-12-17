@@ -5525,6 +5525,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_show_val",
+    srcs = ["EsmSplit/CoreJS/ShowVal.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
     module_system = True,
@@ -5532,6 +5539,7 @@ lean_library(
         ":corejs_from_estree",
         ":corejs_machine",
         ":corejs_runtime_ecmascript_premises",
+        ":corejs_show_val",
         ":estree_units",
     ],
 )

@@ -4239,9 +4239,18 @@ lean_library(
         ":operations_graph_trace",
         ":operations_reference",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_collections",
+        "//devinfra/js/debundle/lean:corejs_show_val",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_main_no_corejs_run_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_run$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_deployment_startup",
+        "//devinfra/js/debundle/lean/operations:operations_main",
     ],
 )
 
