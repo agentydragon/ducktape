@@ -2,7 +2,7 @@ module
 
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.EvalLiteralValue
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.LinkedStep
 
 public section
 
