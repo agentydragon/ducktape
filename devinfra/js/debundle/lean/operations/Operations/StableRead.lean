@@ -1,7 +1,8 @@
 module
 
+public import Operations.JointPlacement
 public import Operations.LexicalExchange
-public import Operations.MachineIntrinsicBudget
+public import Operations.MachineCapture
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.RegExpFactory
 public import EsmSplit.CoreJS.StableIntrinsic
@@ -145,19 +146,47 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
         (s.assign_comm dest marker v (.num num) apart)
     simp only [runUnits_cons_apply, save n s live, mark (n+2), save n _ kept, states]
 
+private theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
+    (first : MachineCapture.First ps ready a b) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
+  cases first with
+  | read capture marker apart =>
+    intro w hw d n
+    obtain ⟨old, live⟩ := capture.live
+    obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
+    rw [same]
+    exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
+      (old := old) live marker apart _ _ _ n
+
+/-- Reuse the resolved descriptor, writable cell and matching candidate
+rows already inspected by the machine. The two runners keep their own budgets. -/
+theorem comparedRuns {ps : List HostPromise} {ready : State World.probe} {us vs : List LinkedUnit}
+    (comparison : MachineCapture.Comparison ps ready us vs) :
+    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
+  obtain ⟨a, b, rfl, seen, tail⟩ := comparison.rows
+  intro w hw d n
+  rw [← runUnits_same n tail]
+  cases seen with
+  | inl first => exact firstRuns first w hw d n
+  | inr back => exact (firstRuns back w hw d n).symm
+
+/-- Certify the actual displaced capture once for both placement and startup. -/
+def jointCapture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
+    (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q ∧
+      ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) work.pair.before.ready
+        work.rows.before.units work.rows.after.units)) := do
+  let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready
+    (work.rows.before.units.take work.count) (work.rows.after.units.take work.count)
+  JointPlacement.finishFor (HostPromise.Worlds ps) work saved (comparedRuns comparison) comparison.machine
+
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
   | (i, .decl .var x e, env), (j, .decl .const y (.num num), scope) => do
     let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
     let some marker := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none
-    return ⟨by
-      intro w hw d n
-      obtain ⟨old, live⟩ := capture.live
-      obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
-      rw [same]
-      exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
-        (old := old) live marker.property apart i j num n⟩
+    return ⟨firstRuns (.read capture marker.property apart)⟩
   | _, _ => none
 
 /-- Discharge this exchange on the original rows without synthesizing

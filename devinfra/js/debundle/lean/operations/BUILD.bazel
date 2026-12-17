@@ -1968,13 +1968,25 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_joint_placement",
+    testonly = False,
+    srcs = ["Operations/JointPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_stable_read",
     testonly = False,
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
+        ":operations_joint_placement",
         ":operations_lexical_exchange",
-        ":operations_machine_intrinsic_budget",
+        ":operations_machine_capture",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
@@ -1987,6 +1999,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.comparedRuns",
+        "EsmSplit.Approaches.Operations.StableRead.jointCapture?",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
@@ -2027,7 +2041,10 @@ lean_library(
 lean_proof_test(
     name = "operations_machine_capture_axioms_test",
     modules = ["Operations.MachineCapture"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineCapture.compare?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCapture.compare?",
+        "EsmSplit.Approaches.Operations.MachineCapture.compared?",
+    ],
     deps = [":operations_machine_capture"],
 )
 
@@ -2037,7 +2054,7 @@ lean_library(
     srcs = ["Operations/ConstantCallPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_schedule",
+        ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
 )
