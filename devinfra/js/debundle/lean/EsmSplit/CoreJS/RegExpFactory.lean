@@ -50,14 +50,13 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (noTarget : newTargetName ∉ freeStmts [.ret (body p)])
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (factory label self p site) closed []))
-    (sized : Sized s) (n : Nat) :
+    {cell : Addr} {t : State w} (made : newCell ⟨some (.str text), true⟩ s = .ok cell t) (n : Nat) :
     callFn (n + 1) (.obj a) .undef [.str text] s =
       if n < 5 then .fuel else allocate text data s := by
   rw [callFn_local obj plain code rfl rfl]
   change (enterFunction (factory label self p site) closed .undef [.str text] >>= fun inner =>
     execStmts n inner [.ret (body p)] >>= Flow.functionResult) s = _
   rw [enter _ _ _ _ _ _ noArgs noTarget]
-  obtain ⟨cell, t, made, _⟩ := total_newCell {value := some (.str text), mutable := true} s sized
   simp only [allocate, M.bind_apply, made]
   match n with
   | 0 | 1 | 2 | 3 | 4 => rfl
@@ -71,6 +70,35 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
       >>= Flow.functionResult) t = _
     simp only [M.bind_apply, ev, ite_eq_right (show ¬ n + 5 < 5 by omega)]
     cases alloc (W := w) (regexpObject data) t <;> rfl
+
+/-- The checked parameter allocation also suffices at a concrete reached
+state. The recursive evaluator spends seven ticks on this expression. -/
+theorem evalCall {s : State w} {fn : Addr} {o : Obj} {label : DisplayName}
+    {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}
+    {text : JSString} {data : RegExpData}
+    (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
+    (valid : regexpConstructorData [.str text] = .ok data)
+    (noArgs : "arguments" ∉ freeStmts [.ret (body p)])
+    (noTarget : newTargetName ∉ freeStmts [.ret (body p)])
+    (obj : s.objAt fn = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (factory label self p site) closed []))
+    {cell : Addr} {t : State w} (made : newCell ⟨some (.str text), true⟩ s = .ok cell t)
+    {env : Env} {f : Name} (readFn : readVar env f s = .ok (.obj fn) s) (fuel : Nat) :
+    evalExpr fuel env (.call (.var f) [.str text]) s =
+      if fuel < 7 then .fuel else allocate text data s := by
+  match fuel with
+  | 0 | 1 => rfl
+  | 2 =>
+    simp only [evalExpr, directExprCall, M.bind_apply, readFn]
+    rfl
+  | k + 3 =>
+    change (readVar env f >>= fun fn =>
+      callFn (k + 2) fn .undef [.str text]) s = _
+    rw [bind_of_ok readFn]
+    have called := invoke (s := s) read valid noArgs noTarget
+      obj plain code made (k + 1)
+    rw [called]
+    split <;> split <;> first | rfl | omega
 
 private structure ResolvedCall (ready : State World.probe) (pre : List LinkedUnit)
     (env : Env) (f : Name) (text : JSString) (data : RegExpData) : Prop where
@@ -105,20 +133,9 @@ private def checkCall (ready : State World.probe) (pre : List LinkedUnit)
                 have readFn : readVar env f active = .ok (.obj fn) active := by
                   have atCell : active.cellAt src = some ⟨some (.obj fn), mutability⟩ := cell.trans binding
                   simp [readVar, linked, M.bind_apply, getState, atCell]; rfl
-                match fuel with
-                | 0 | 1 => rfl
-                | 2 =>
-                  dsimp only [active] at readFn
-                  simp only [evalExpr, directExprCall, M.bind_apply, readFn]
-                  rfl
-                | k + 3 =>
-                  change (readVar env f >>= fun fn =>
-                    callFn (k + 2) fn .undef [.str text]) active = _
-                  rw [bind_of_ok readFn]
-                  have called := invoke (s := active) read valid noArgs noTarget
-                    (obj.trans found) plain code sized (k + 1)
-                  rw [called]
-                  split <;> split <;> first | rfl | omega⟩
+                obtain ⟨_, _, made, _⟩ := total_newCell ⟨some (.str text), true⟩ active sized
+                exact evalCall (s := active) read valid noArgs noTarget (obj.trans found)
+                  plain code made readFn fuel⟩
             else none
           | _, _ => none
         | none => none
