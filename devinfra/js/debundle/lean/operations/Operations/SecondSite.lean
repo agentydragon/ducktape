@@ -226,17 +226,11 @@ theorem integrated
       v.Comparison initial.installed candidate := by
   let c := v.e.checked
   have placed := GraphState.applyAll_placement initialized accepted
-  have distinct : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  refine ⟨placed.readback read.decoded, _, read.installed, c.table, ?_, ?_, ?_, ?_⟩
-  · simpa [Display.render] using c.changed
-  · unfold c at distinct
-    simp [Display.render, List.lookup, beq_eq_false_iff_ne.mpr distinct]
-  · rw [← (GraphState.applyAll_context accepted).1]
-    obtain ⟨src, output, dest, perm⟩ := CallbackStartup.publishedNames v.e (world spec second)
-      [(c.scalar, c.printed)]
-    exact ⟨_, output, src, dest, perm, lookup_mem v.argument, c.exported⟩
-  intro n
+  refine ⟨placed.readback read.decoded, _, read.installed, c.table, c.rendered.1, c.rendered.2, ?_⟩
   rw [← (GraphState.applyAll_context accepted).1]
+  obtain ⟨src, output, _, dest, perm⟩ := c.publishedNames (world spec second) [(c.scalar, c.printed)]
+  refine ⟨⟨_, output, src, dest, perm, lookup_mem v.argument, c.exported⟩, ?_⟩
+  intro n
   exact ⟨v.observe [] n, v.output _ n⟩
 
 def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
