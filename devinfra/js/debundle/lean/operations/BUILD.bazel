@@ -4157,6 +4157,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
+        "EsmSplit.Approaches.Operations.GraphState.checkDeploymentStartup",
+        "EsmSplit.Approaches.Operations.ReferenceRunResult.deploymentSource?",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.observe",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.startup",
         "EsmSplit.Approaches.Operations.GraphState.checkReadback",
@@ -4884,6 +4886,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.traceStartup_drain_iff",
         "EsmSplit.Approaches.Operations.traceStartup_units_iff",
         "EsmSplit.Approaches.Operations.ReferenceRun.covered_iff",
+        "EsmSplit.Approaches.Operations.ReferenceRun.ofWithExecution",
     ],
     deps = [":operations_reference"],
 )
