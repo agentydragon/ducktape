@@ -1,0 +1,116 @@
+rule_files:
+  - network-health-alerts.yaml
+evaluation_interval: 1m
+tests:
+  - name: receive loss tiers apply only to OVH nodes
+    interval: 1m
+    input_series:
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-ovh-warning",node="ovh-ns103711"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103711"}
+        values: 1x60
+      - series: node_ethtool_received_missed_errors{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-ovh-warning"}
+        values: 0+50x60
+      - series: node_ethtool_received_packets_total{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-ovh-warning"}
+        values: 0+100000x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-ovh-severe",node="ovh-ns103656"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103656"}
+        values: 1x60
+      - series: node_ethtool_received_missed_errors{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-ovh-severe"}
+        values: 0+150x60
+      - series: node_ethtool_received_packets_total{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-ovh-severe"}
+        values: 0+100000x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-home",node="optiplex"}
+        values: 1x60
+      - series: kube_node_info{node="optiplex"}
+        values: 1x60
+      - series: node_ethtool_received_missed_errors{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-home"}
+        values: 0+500x60
+      - series: node_ethtool_received_packets_total{device="eno1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-home"}
+        values: 0+100000x60
+    promql_expr_test:
+      - expr: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing"}
+        eval_time: 12m
+        exp_samples:
+          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="severe",node="ovh-ns103656",severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing"}
+        eval_time: 18m
+        exp_samples:
+          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="severe",node="ovh-ns-severe",severity="warning"}
+            value: 1
+          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="warning",node="ovh-ns103656",severity="warning"}
+            value: 1
+          - labels: ALERTS{alertname="OvhNicReceiveLoss",alertstate="firing",device="eno1",level="warning",node="ovh-ns103711",severity="warning"}
+            value: 1
+
+  - name: Nebula transmit warning requires both sustained packet loss and rate
+    interval: 1m
+    input_series:
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-nebula-high",node="ovh-ns103656"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103656"}
+        values: 1x60
+      - series: node_network_transmit_drop_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-high"}
+        values: 0+120x60
+      - series: node_network_transmit_packets_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-high"}
+        values: 0+600000x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-nebula-slow",node="ovh-ns103711"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103711"}
+        values: 1x60
+      - series: node_network_transmit_drop_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-slow"}
+        values: 0+30x60
+      - series: node_network_transmit_packets_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-slow"}
+        values: 0+50000x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-nebula-low-ppm",node="ovh-ns102453"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns102453"}
+        values: 1x60
+      - series: node_network_transmit_drop_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-low-ppm"}
+        values: 0+120x60
+      - series: node_network_transmit_packets_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-low-ppm"}
+        values: 0+2000000x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-nebula-home",node="optiplex"}
+        values: 1x60
+      - series: kube_node_info{node="optiplex"}
+        values: 1x60
+      - series: node_network_transmit_drop_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-home"}
+        values: 0+120x60
+      - series: node_network_transmit_packets_total{device="nebula1",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-nebula-home"}
+        values: 0+600000x60
+    promql_expr_test:
+      - expr: ALERTS{alertname="NebulaTransmitLoss",alertstate="firing"}
+        eval_time: 18m
+        exp_samples:
+          - labels: ALERTS{alertname="NebulaTransmitLoss",alertstate="firing",device="nebula1",node="ovh-ns103656",severity="warning"}
+            value: 1
+
+  - name: softnet alerts only while a CPU keeps dropping packets
+    interval: 1m
+    input_series:
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-softnet-sustained",node="ovh-ns103656"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103656"}
+        values: 1x60
+      - series: node_softnet_dropped_total{cpu="2",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-softnet-sustained"}
+        values: 0+1x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-softnet-burst",node="ovh-ns103711"}
+        values: 1x60
+      - series: kube_node_info{node="ovh-ns103711"}
+        values: 1x60
+      - series: node_softnet_dropped_total{cpu="3",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-softnet-burst"}
+        values: 0 0 1+0x60
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-softnet-home",node="optiplex"}
+        values: 1x60
+      - series: kube_node_info{node="optiplex"}
+        values: 1x60
+      - series: node_softnet_dropped_total{cpu="4",job="node-exporter",namespace="monitoring",pod="prometheus-node-exporter-softnet-home"}
+        values: 0+1x60
+    promql_expr_test:
+      - expr: ALERTS{alertname="LinuxSoftnetDrops",alertstate="firing"}
+        eval_time: 18m
+        exp_samples:
+          - labels: ALERTS{alertname="LinuxSoftnetDrops",alertstate="firing",cpu="2",node="ovh-ns103656",severity="warning"}
+            value: 1

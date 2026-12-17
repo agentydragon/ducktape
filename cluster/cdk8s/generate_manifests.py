@@ -214,6 +214,7 @@ from cluster.cdk8s.monitoring import (
     mimir,
     mktxp as monitoring_mktxp,
     namespace as monitoring_namespace,
+    network_alerts,
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
@@ -571,6 +572,7 @@ def generate_manifests(root: Path) -> None:
             cilium_monitoring.chart,
             lambda app: etcd.chart(app, mesh),
             monitoring_rules.chart,
+            network_alerts.chart,
             seaweedfs_monitoring.chart,
         ),
         depends_on=flux.flux_kustomization_depends_on_many(
