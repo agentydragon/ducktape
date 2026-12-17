@@ -115,14 +115,10 @@ theorem drainJobs_le (le : n ≤ m) {i j : Nat} (budget : i ≤ j) :
   induction i generalizing j with
   | zero =>
     intro s
-    cases j with
-    | zero => exact .inr rfl
-    | succ j =>
-      simp only [drainJobs]
-      split
-      · rename_i empty
-        simp [M.bind_apply, stepJob, Array.isEmpty_iff.mp empty, Res.le]
-      · exact .inl rfl
+    by_cases empty : s.jobs = #[]
+    · rw [drainJobs_of_empty empty, drainJobs_of_empty empty]
+      exact .inr rfl
+    · exact .inl (by simp [drainJobs, Array.isEmpty_iff, empty])
   | succ i ih =>
     cases j with
     | zero => omega
@@ -139,12 +135,8 @@ theorem drainJobs_clean {budget : Nat} {s t : State W}
     (done : drainJobs n budget s = .ok () t) : t.jobs = #[] ∧ t.microtaskErrors = #[] := by
   have finish {a : State W} (empty : a.jobs = #[]) (ok : finishCheckpoint a = .ok () t) :
       t.jobs = #[] ∧ t.microtaskErrors = #[] := by
-    unfold finishCheckpoint at ok
-    split at ok
-    · rename_i clean
-      cases ok
-      exact ⟨empty, Array.isEmpty_iff.mp clean⟩
-    · cases ok
+    obtain ⟨clean, rfl⟩ := finishCheckpoint_ok_iff.mp ok
+    exact ⟨empty, clean⟩
   induction budget generalizing s with
   | zero =>
     simp only [drainJobs] at done

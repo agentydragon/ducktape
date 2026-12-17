@@ -144,6 +144,15 @@ public def main : IO Unit := do
               throw (IO.userError "restored a dropped callback handle")
             unless CallbackQueue.drain 1 k expected.writes paused matches .error "exhausted job budget" do
               throw (IO.userError "accepted exhausted FIFO")
+            -- A previous callback error survives both successful writes.
+            let reported := { paused with microtaskErrors := #[.str "earlier"] }
+            unless CallbackQueue.drain 100 k expected.writes reported matches .error "callback error" do
+              throw (IO.userError "accepted an empty FIFO with an earlier error")
+            let .unknown _ stopped := Machine.drainJobs 100 2 reported
+              | throw (IO.userError "the checkpoint lost the callback error")
+            let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) stopped)
+            unless stopped.jobs.isEmpty && stopped.microtaskErrors == #[.str "earlier"] do
+              throw (IO.userError "the error interrupted dispatch or changed at the checkpoint")
             unless inspect { k with lexical := "twin" } expected replies matches .error "different captured binding" do
               throw (IO.userError "accepted a lost capture")
             let missing : Choices := fun e => if e.operation == "decide" then [] else replies e

@@ -181,6 +181,18 @@ theorem drainJobs_cons {job : Job} {later : List Job} (fifo : s.jobs.toList = jo
   simp only [stepJob, fifo, map_eq_pure_bind, runJob, M.bind_apply]
   cases executeJob fuel job { s with jobs := later.toArray } <;> rfl
 
+/-- An empty FIFO reaches the checkpoint even with no job budget left.
+It can still report an error from an earlier callback. -/
+theorem drainJobs_of_empty (empty : s.jobs = #[]) :
+    drainJobs fuel budget s = finishCheckpoint s := by
+  cases budget <;> simp [drainJobs, stepJob, M.bind_apply, empty]
+
+/-- Finishing inspects the accumulated errors without changing the state. -/
+theorem finishCheckpoint_ok_iff :
+    finishCheckpoint s = .ok () t ↔ s.microtaskErrors = #[] ∧ s = t := by
+  by_cases clean : s.microtaskErrors = #[] <;>
+    simp [finishCheckpoint, Array.isEmpty_iff, clean, unknown]
+
 /-- Resume the production drain from the state observed by a single step.
 Its remaining budget counts jobs, independently of the per-call bound. -/
 theorem drainJobs_of_stepJob {job : Job} {r : ReactionResult W}

@@ -120,8 +120,8 @@ def deliver (pair : Pair) (n : Nat) (old new : Val) (s : State w) :
     let ⟨empty⟩ ← requireFact (step.after.jobs = #[]) "remaining jobs"
     let ⟨clean⟩ ← requireFact (step.after.microtaskErrors = #[]) "unhandled error"
     have drain : Machine.drainJobs (n+1) (n+1) s = .ok () step.after := by
-      rw [Machine.drainJobs_of_stepJob step.ran]
-      cases n <;> simp [Machine.drainJobs, Machine.stepJob, Machine.finishCheckpoint, empty, clean, M.bind_apply]
+      rw [Machine.drainJobs_of_stepJob step.ran, Machine.drainJobs_of_empty empty]
+      exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
     return ⟨step.after, ⟨changed, pre, by
       obtain ⟨later, answer, fifo, _, calls⟩ := Machine.stepJob_calls step.ran
       rw [queue] at fifo

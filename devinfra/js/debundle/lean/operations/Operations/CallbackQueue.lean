@@ -67,9 +67,8 @@ def drain (fuel : Nat) (k : BindingSpec) (vs : List Val) (s : State w) :
   have done : Machine.drainJobs fuel fuel s = .ok () t := by
     have h := (Machine.runJobPrefix_sound ok.ran).2 (fuel - s.jobs.toList.length)
     rw [Nat.sub_add_cancel budget] at h
-    rw [h]
-    cases fuel - s.jobs.toList.length <;>
-      simp [Machine.drainJobs, Machine.stepJob, Machine.finishCheckpoint, M.bind_apply, empty, clean]
+    rw [h, Machine.drainJobs_of_empty empty]
+    exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
   return ⟨t, ok, Machine.JobSimulation.of_success _ ok.ran, empty, done⟩
 
 /-- Plug the checked checkpoint back into the suspending evaluator. -/
