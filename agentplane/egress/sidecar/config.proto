@@ -178,11 +178,31 @@ message RouteTransport {
     message: "a TLS CONNECT route needs server_uri and cannot set token_file"
     expression: "this.mode != 'tls_connect' || (has(this.server_uri) && !has(this.token_file))"
   };
+  option (buf.validate.message).cel = {
+    id: "route_transport.one_form"
+    message: "set exactly one of mode (with token_file or server_uri) and plaintext or tls_connect"
+    expression: "has(this.mode) != (has(this.plaintext) || has(this.tls_connect)) && (has(this.mode) || !has(this.token_file) && !has(this.server_uri))"
+  };
 
-  // `plaintext`: a direct in-cluster gRPC hop, optionally with a route-specific bearer. `tls_connect`: TLS to the
-  // service through the central proxy's CONNECT tunnel, using the sidecar SVID.
+  // A direct in-cluster gRPC hop.
+  message Plaintext {
+    // File holding the route's bearer; absent sends none.
+    string token_file = 1 [(buf.validate.field).string.prefix = "/"];
+  }
+
+  // TLS to the service through the central proxy's CONNECT tunnel, using the sidecar SVID.
+  message TlsConnect {
+    // Exact SPIFFE identity the destination must present.
+    string server_uri = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).string.min_len = 1
+    ];
+  }
+
+  // Deprecated: use plaintext or tls_connect. CLEANUP(added 2026-12-17): reserve mode, token_file and server_uri once
+  // producers write the oneof and no running Sandbox image predates this reader.
   string mode = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "plaintext",
@@ -190,8 +210,19 @@ message RouteTransport {
       ]
     }
   ];
-  // Plaintext only: file holding the route's bearer.
-  string token_file = 2 [(buf.validate.field).string.prefix = "/"];
-  // TLS CONNECT only: exact SPIFFE identity the destination must present.
-  string server_uri = 3 [(buf.validate.field).string.min_len = 1];
+  // Deprecated: use plaintext.token_file. See mode.
+  string token_file = 2 [
+    deprecated = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  // Deprecated: use tls_connect.server_uri. See mode.
+  string server_uri = 3 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Named kind while the deprecated mode field holds the name; the oneof name is not on the wire.
+  oneof kind {
+    Plaintext plaintext = 4;
+    TlsConnect tls_connect = 5;
+  }
 }
