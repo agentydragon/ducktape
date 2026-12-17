@@ -1,6 +1,14 @@
 package environmentruntimeclient
 
-import "fmt"
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+)
 
 const (
 	// EnvironmentUIDMetadataKey names the environment a call through the Environments proxy is for.
@@ -15,4 +23,29 @@ const (
 // `{namespace}`.
 func TargetTemplate() string {
 	return fmt.Sprintf("%s.{namespace}.svc:%d", proxyService, proxyServicePort)
+}
+
+// SelectProxy chooses a transport once per HarnessHost call or Executor session.
+// The optional projected UID adds one live canary to the startup allowlist.
+func SelectProxy(uid string, configured []string, address string, tls *peertls.ClientTLS) (string, *peertls.ClientTLS, error) {
+	return selectProxy(uid, configured, address, tls, "/etc/agentplane-runtime-canary/environment-uid")
+}
+
+func selectProxy(uid string, configured []string, address string, tls *peertls.ClientTLS, path string) (string, *peertls.ClientTLS, error) {
+	if uid == "" {
+		return address, tls, nil
+	}
+	if !slices.Contains(configured, uid) {
+		data, err := os.ReadFile(path)
+		if err != nil || strings.TrimSpace(string(data)) != uid {
+			return address, tls, nil
+		}
+	}
+	if tls == nil {
+		return "", nil, fmt.Errorf("Runtime gateway requires client TLS")
+	}
+	pinned := *tls
+	pinned.ServerURI = peertls.RuntimeProxyURI
+	slog.Info("Selected standalone Runtime gateway")
+	return "runtime-gateway:8082", &pinned, nil
 }

@@ -158,12 +158,18 @@ Deploy the assignment reader and gateway before enabling clients. The gateway re
 the current assignment through GetRuntimeAssignment on every call, using its RuntimeProxy
 SVID. Only the App receives comparisons. The gateway never establishes a binding.
 
-1. Enable `harness_gateway_access` in the chart Environment, then put the selected
-   Environment UID in `harness_gateway_canaries`. Exercise a new command, a watch and
-   a reconnect. Check delivery against the original command ID.
-2. After HarnessHost succeeds, enable `executor_gateway_access`, then add the same UID
-   to `executor_gateway_canaries`. Exercise OpenSession, a process and a file handle.
-3. Rehearse rollback by removing the UID from the respective list. Verify new calls
+Each access switch mounts an optional operator-managed ConfigMap in the client’s
+namespace. Its `environment-uid` key selects one immutable Environment UID in addition
+to the startup lists (`harness_gateway_canaries` and `executor_gateway_canaries`).
+Leave those lists empty during a live rollback test. Wait for kubelet projection on
+each replica after changes; replicas may switch at different times. Missing or
+unreadable files select no additional UID. A failed RPC is never retried on the other route.
+
+1. Enable `harness_gateway_access`, then set the UID in `runtime-gateway-harness-canary`.
+   Exercise a new command, a watch and a reconnect. Check delivery against the original command ID.
+2. After HarnessHost succeeds, enable `executor_gateway_access`, then set the same UID
+   in `runtime-gateway-executor-canary`. Exercise OpenSession, a process and a file handle.
+3. Rehearse rollback by deleting the respective ConfigMap. Verify new calls
    use Environments while existing streams and handles finish on the original transport.
    Keep network access enabled until those transports drain. Never replay a dispatched
    command to test the other route.

@@ -191,6 +191,8 @@ class CentralSampler(Construct):
             go_memory_limit=True,
         )
         settings_file.mount_into(workload.container, env=central_sampler.CONFIG_FILE_ENV)
+        if env.executor_gateway_access:
+            workload.mount_runtime_canary("runtime-gateway-executor-canary")
         workload.container.mount(_LOGS_PATH, Volume.from_empty_dir(self, "logs-volume", "logs"))
         workload_tls.service_certificate(
             self, env, container=workload.container, name=central_sampler.NAME, uri=CENTRAL_SAMPLER_URI

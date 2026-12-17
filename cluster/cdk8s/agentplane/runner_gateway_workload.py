@@ -286,6 +286,8 @@ class RunnerGateway(Construct):
             content=yaml_config(sessions_settings),
             path="/etc/agentplane-sessions/settings/settings.yaml",
         ).mount_into(sessions_workload.container, env=CONFIG_FILE_ENV)
+        if self.env.harness_gateway_access:
+            sessions_workload.mount_runtime_canary("runtime-gateway-harness-canary")
 
     def add_platform_resources(self) -> None:
         """Add the fleet Cilium fences around the shared Gateway listeners."""
