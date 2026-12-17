@@ -427,8 +427,11 @@ suffix in the root region. This equation also covers a failing suffix.
 The [test](Operations/MachineAllocationTest.lean) runs both installations.
 Two calls to one factory return identical text but capture different
 values. Another factory returns different text with the same value.
-Changing only the captured cell keeps the source check valid and fails
-the combined check. The proof covers a single-parameter factory that
+The test repeats all three calls in one region after startup. Changing
+only the captured cell keeps the source check valid and fails the combined
+check. Substituting the other factory's verified key changes the direct
+source lookup and fails the allocation check.
+The proof covers a single-parameter factory that
 returns a zero-argument reader of that parameter.
 
 [MachineSourceStartup](Operations/MachineSourceStartup.lean) follows
