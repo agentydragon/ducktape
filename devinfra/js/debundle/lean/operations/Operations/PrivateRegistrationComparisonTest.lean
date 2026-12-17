@@ -58,7 +58,7 @@ private def sameRest : MatchEq (List LinkedUnit) :=
     let ⟨bindings⟩ ← scalarEq env captured
     return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
 
-private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
+private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit := do
   let p := (← privateProgram "off(read)" expose abrupt suffix).installed
   let input ← privateProgram "on(read)" expose abrupt suffix
   let q := input.installed
