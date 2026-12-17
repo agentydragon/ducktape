@@ -77,6 +77,17 @@ def _samples() -> str:
             emit("cgroup_memory_workingset_refault_file", host_labels, sample_index * (node_index + 8), timestamp)
             emit("cgroup_io_pressure_stalled_seconds_total", host_labels, sample_index * node_index * 0.05, timestamp)
             emit("cgroup_io_pressure_waiting_seconds_total", host_labels, sample_index * node_index * 0.8, timestamp)
+            for reclaimer, scan_step, steal_step in (("kswapd", 6, 4), ("direct", 2, 1), ("khugepaged", 1, 0.5)):
+                emit(f"cgroup_memory_pgscan_{reclaimer}", host_labels, sample_index * node_index * scan_step, timestamp)
+                emit(
+                    f"cgroup_memory_pgsteal_{reclaimer}", host_labels, sample_index * node_index * steal_step, timestamp
+                )
+            emit(
+                "cgroup_memory_pressure_stalled_seconds_total", host_labels, sample_index * node_index * 0.1, timestamp
+            )
+            emit(
+                "cgroup_memory_pressure_waiting_seconds_total", host_labels, sample_index * node_index * 0.6, timestamp
+            )
 
             for metric, base_bytes in (
                 ("cgroup_memory_anon_bytes", 8),
@@ -107,6 +118,7 @@ async def test_kubernetes_runtime_dashboard_visual(tmp_path: Path, test_outputs:
         await expect(page.get_by_text("CRI operation rate by type", exact=True)).to_be_visible()
         await capture_dashboard(view)
         await expect(page.get_by_text("Runtime cgroup I/O and memory context", exact=True)).to_be_visible()
+        await expect(page.get_by_text("Runtime cgroup memory reclaim and pressure", exact=True)).to_be_visible()
         await expect(page.get_by_text("No data", exact=True)).to_have_count(0)
 
         for title, legends in (
@@ -117,6 +129,9 @@ async def test_kubernetes_runtime_dashboard_visual(tmp_path: Path, test_outputs:
             ("Non-loop device reads and writes / second", ("Reads · node-a / 8:0",)),
             ("Loop-device reads and writes / second", ("Reads · node-a / 7:4",)),
             ("Runtime cgroup memory categories", ("Anonymous · node-a", "File mapped · node-b")),
+            ("Pages scanned per second by reclaimer", ("kswapd · node-a", "direct · node-b", "khugepaged · node-a")),
+            ("Pages reclaimed per second by reclaimer", ("kswapd · node-a", "direct · node-b", "khugepaged · node-a")),
+            ("Memory pressure time: waiting and stalled", ("Waiting · node-a", "Stalled · node-b")),
         ):
             panel = page.get_by_role("region", name=title, exact=True)
             for legend in legends:
