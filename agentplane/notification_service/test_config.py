@@ -32,9 +32,9 @@ def _svid(server_uri: str, client_uri: str = NOTIFICATIONS_URI) -> peertls_confi
 def _settings(**overrides: object) -> config_pb2.Settings:
     settings = config_pb2.Settings(
         namespace="test-agentplane",
-        actions=config_pb2.Actions(url="http://actions.test", token_file="/test/tokens/actions"),
+        actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI)),
         session_dispatcher=config_pb2.SessionDispatcher(
-            target="dispatcher.test:8080", token_file="/test/tokens/dispatcher"
+            target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
         ),
         rpc=listener_pb2.Listener(
             listen_address="0.0.0.0:8080",
@@ -60,16 +60,7 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
 @pytest.mark.parametrize(
     "settings",
     [
-        pytest.param(_settings(), id="bearer peers"),
-        pytest.param(
-            _settings(
-                actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI)),
-                session_dispatcher=config_pb2.SessionDispatcher(
-                    target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
-                ),
-            ),
-            id="SVID peers",
-        ),
+        pytest.param(_settings(), id="SVID peers"),
         pytest.param(_settings(database_max_idle=16), id="idle pool at the default open pool"),
         pytest.param(_settings(github=config_pb2.GitHub(fact_retention_hours=72)), id="default bodies within facts"),
         pytest.param(
@@ -89,15 +80,6 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
     ("settings", "rule"),
     [
         pytest.param(_settings(database_max_idle=17), "settings.database_pool", id="idle pool above the default"),
-        pytest.param(
-            _settings(
-                actions=config_pb2.Actions(
-                    url="https://actions.test", tls=_svid(ACTIONS_URI), token_file="/test/tokens/actions"
-                )
-            ),
-            "actions.caller",
-            id="SVID with bearer fallback",
-        ),
         pytest.param(
             _settings(actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI, ACTIONS_URI))),
             "actions.caller",

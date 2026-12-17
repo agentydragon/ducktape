@@ -9,9 +9,10 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -160,14 +161,15 @@ func wake(t *testing.T, service running) {
 // Dispatcher, and only the owner's request is followed.
 func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	mine, theirs := uuid.NewString(), uuid.NewString()
-	actionService := grpcserver.ServeRegistered(t, func(server *grpc.Server) {
+	peers := peertlstesting.NewCA(t)
+	actionService := servePeer(t, peers, peertls.ActionsURI, func(server *grpc.Server) {
 		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
 	})
 	dispatcher := &mailboxDispatcher{}
-	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
+	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
 	service := start(t, func(c *config) {
-		c.settings.Actions.Url = proto.String("http://" + actionService)
-		c.settings.SessionDispatcher.Target = proto.String(dispatcherAddress)
+		c.settings.Actions = actionsPeer(t, peers, actionService)
+		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)
 	})
 
 	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {

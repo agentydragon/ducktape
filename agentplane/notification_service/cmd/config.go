@@ -114,23 +114,18 @@ func (c config) validate() error {
 	return nil
 }
 
-type actionGRPCEndpoint struct {
-	target        string
-	tlsServerName string
-}
-
-// actionsEndpoint is the gRPC target and TLS server name for the Action Service's http(s) origin.
-func actionsEndpoint(raw string) (actionGRPCEndpoint, error) {
+// actionsEndpoint is the gRPC target for the Action Service's http(s) origin; the peer's tls block sets the transport.
+func actionsEndpoint(raw string) (string, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return actionGRPCEndpoint{}, errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
+		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	if (scheme != "http" && scheme != "https") || parsed.Hostname() == "" ||
 		parsed.User != nil || parsed.Opaque != "" || (parsed.Path != "" && parsed.Path != "/") || parsed.RawPath != "" ||
 		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" ||
 		strings.ContainsAny(raw, "?#") || strings.HasSuffix(parsed.Host, ":") {
-		return actionGRPCEndpoint{}, errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
+		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
 	}
 	port := parsed.Port()
 	if port == "" {
@@ -142,13 +137,9 @@ func actionsEndpoint(raw string) (actionGRPCEndpoint, error) {
 	} else {
 		number, err := strconv.Atoi(port)
 		if err != nil || number < 1 || number > 65535 {
-			return actionGRPCEndpoint{}, errors.New("actions.url has an invalid port")
+			return "", errors.New("actions.url has an invalid port")
 		}
 		port = strconv.Itoa(number)
 	}
-	endpoint := actionGRPCEndpoint{target: net.JoinHostPort(parsed.Hostname(), port)}
-	if scheme == "https" {
-		endpoint.tlsServerName = parsed.Hostname()
-	}
-	return endpoint, nil
+	return net.JoinHostPort(parsed.Hostname(), port), nil
 }

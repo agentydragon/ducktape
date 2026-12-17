@@ -27,10 +27,20 @@ const requiredFile = `rpc:
 namespace: test-agentplane
 actions:
   url: http://test-actions.invalid:8080
-  token_file: /test/tokens/actions
+  tls:
+    ca_file: /test/ca.pem
+    server_uri: spiffe://agentplane/actions
+    cert_file: /test/notifications.crt
+    key_file: /test/notifications.key
+    client_uri: spiffe://agentplane/notifications
 session_dispatcher:
   target: test-dispatcher.invalid:8080
-  token_file: /test/tokens/dispatcher
+  tls:
+    ca_file: /test/ca.pem
+    server_uri: spiffe://agentplane/session-dispatcher
+    cert_file: /test/notifications.crt
+    key_file: /test/notifications.key
+    client_uri: spiffe://agentplane/notifications
 policy_service:
   target: test-policy.invalid:8443
   tls:
@@ -56,17 +66,21 @@ source_workers: 6
 database_max_open: 20
 database_max_idle: 0
 actions:
-  url: http://test-actions.invalid:8080
-  token_file: /test/tokens/actions
   tls:
     ca_file: /test/ca.pem
     server_uri: spiffe://agentplane/actions
+    cert_file: /test/notifications.crt
+    key_file: /test/notifications.key
+    client_uri: spiffe://agentplane/notifications
+  url: https://test-actions.invalid:8080/
 session_dispatcher:
-  target: test-dispatcher.invalid:8080
-  token_file: /test/tokens/dispatcher
   tls:
     ca_file: /test/ca.pem
     server_uri: spiffe://agentplane/session-dispatcher
+    cert_file: /test/notifications.crt
+    key_file: /test/notifications.key
+    client_uri: spiffe://agentplane/notifications
+  target: test-dispatcher.invalid:8080
 policy_service:
   target: test-policy.invalid:8443
   tls:
@@ -98,16 +112,6 @@ request_timeout_s: 15
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
 
-// svidPeers replaces requiredFile's bearer peers with ones authenticating as the Notification Service's SVID.
-func svidPeers(file string) string {
-	svid := func(serverURI string) string {
-		return "  tls:\n    ca_file: /test/ca.pem\n    server_uri: " + serverURI +
-			"\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: " + peertls.NotificationsURI + "\n"
-	}
-	file = strings.Replace(file, "  token_file: /test/tokens/actions\n", svid(peertls.ActionsURI), 1)
-	return strings.Replace(file, "  token_file: /test/tokens/dispatcher\n", svid(peertls.SessionDispatcherURI), 1)
-}
-
 func TestPoolAndWorkerLimits(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	s := c.settings
@@ -132,8 +136,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		github.GetWebhookQueueSize() != 16 || github.GetWebhookQueueWaitMs() != 175 || github.GetWebhookTimeoutMs() != 9000 ||
 		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
 		github.GetFactRetentionHours() != 85 || github.GetRawBodyRetentionHours() != 3 ||
-		s.GetActions().GetUrl() != "http://test-actions.invalid:8080" || s.GetActions().GetTokenFile() != "/test/tokens/actions" ||
-		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" || s.GetSessionDispatcher().GetTokenFile() != "/test/tokens/dispatcher" ||
+		s.GetActions().GetUrl() != "https://test-actions.invalid:8080/" || s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
 		s.GetRequestTimeoutS() != 15 || github.GetApiVersion() != "2022-11-28" {
 		t.Errorf("settings were not read: %v", s)
 	}
@@ -144,7 +147,8 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", github)
 	}
-	if s.GetActions().GetTls().GetServerUri() != peertls.ActionsURI || s.GetSessionDispatcher().GetTls() == nil ||
+	if s.GetActions().GetTls().GetServerUri() != peertls.ActionsURI || s.GetActions().GetTls().GetClientUri() != peertls.NotificationsURI ||
+		s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
 		s.GetRpc().GetTls() == nil || len(s.GetRpc().GetAuth()) != 1 {
 		t.Errorf("the peer or listener TLS and authentication settings were not read: %v", s)
 	}
@@ -187,44 +191,38 @@ func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 	}
 }
 
-func TestActionsURLDerivesItsGRPCTargetAndTransport(t *testing.T) {
+func TestActionsURLDerivesItsGRPCTarget(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		url       string
-		target    string
-		tlsServer string
+		name   string
+		url    string
+		target string
 	}{
 		{name: "HTTP with port", url: "http://actions.test:8080", target: "actions.test:8080"},
 		{name: "HTTP normalizes scheme and port", url: "HTTP://actions.test:00080", target: "actions.test:80"},
 		{name: "HTTP default port", url: "http://actions.test/", target: "actions.test:80"},
-		{name: "HTTPS with port", url: "https://actions.test:8443", target: "actions.test:8443", tlsServer: "actions.test"},
-		{name: "HTTPS default port", url: "https://actions.test", target: "actions.test:443", tlsServer: "actions.test"},
+		{name: "HTTPS with port", url: "https://actions.test:8443", target: "actions.test:8443"},
+		{name: "HTTPS default port", url: "https://actions.test", target: "actions.test:443"},
 		{name: "IPv6", url: "http://[::1]:8080", target: "[::1]:8080"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			endpoint, err := actionsEndpoint(tc.url)
+			target, err := actionsEndpoint(tc.url)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if endpoint.target != tc.target || endpoint.tlsServerName != tc.tlsServer {
-				t.Errorf("endpoint = %+v, want target %q and TLS server %q", endpoint, tc.target, tc.tlsServer)
+			if target != tc.target {
+				t.Errorf("target = %q, want %q", target, tc.target)
 			}
 		})
 	}
 }
 
-func TestOutboundPeersAcceptNotificationsSVIDWithoutBearerFallback(t *testing.T) {
-	file := svidPeers(requiredFile)
-	c, err := loadTestConfig(t, file)
-	if err != nil {
-		t.Fatalf("tokenless SVID caller settings were rejected: %v", err)
-	}
-	if c.settings.GetActions().TokenFile != nil || c.settings.GetSessionDispatcher().TokenFile != nil {
-		t.Fatalf("SVID peers carry token files: %v", c.settings)
-	}
+func TestOutboundPeersRequireTheNotificationsSVID(t *testing.T) {
+	file := requiredFile
 	for name, invalid := range map[string]string{
-		"bearer fallback with an SVID": strings.Replace(file, "  url: http://test-actions.invalid:8080\n",
-			"  url: http://test-actions.invalid:8080\n  token_file: /test/tokens/actions\n", 1),
+		"no Actions TLS": strings.Replace(file, "  tls:\n    ca_file: /test/ca.pem\n    server_uri: spiffe://agentplane/actions\n"+
+			"    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI+"\n", "", 1),
+		"no Dispatcher client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI+"\n",
+			"spiffe://agentplane/session-dispatcher\n", 1),
 		"a different client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI,
 			"spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.ActionsURI, 1),
 		"another dispatcher server identity": strings.Replace(file, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: spiffe://agentplane/sandbox-controller", 1),
@@ -253,9 +251,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"Actions URL query":          {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080?", 1)},
 		"Actions URL credentials":    {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-user@actions.invalid:8080", 1)},
 		"Actions URL invalid port":   {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:70000", 1)},
-		"no Actions token file":      {file: strings.Replace(requiredFile, "  token_file: /test/tokens/actions\n", "", 1)},
 		"no Dispatcher target":       {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
-		"no Dispatcher token file":   {file: strings.Replace(requiredFile, "  token_file: /test/tokens/dispatcher\n", "", 1)},
 		"HTTP port out of range":     {file: requiredFile + "http_port: 70000\n"},
 		"quota of none":              {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
 		"Action timeout of none":     {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},

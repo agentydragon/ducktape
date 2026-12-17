@@ -99,13 +99,13 @@ message Settings {
 message Actions {
   option (buf.validate.message).cel = {
     id: "actions.caller"
-    message: "actions needs exactly one caller credential: the Notification Service's SVID or a bearer token file"
-    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/notifications' && !has(this.token_file) : has(this.token_file)"
+    message: "actions.tls.client_uri must be spiffe://agentplane/notifications"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/notifications'"
   };
   option (buf.validate.message).cel = {
     id: "actions.server_uri"
     message: "actions.tls.server_uri must be spiffe://agentplane/actions"
-    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/actions'"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/actions'"
   };
   option (buf.validate.message).cel = {
     id: "actions.request_timeout.one_form"
@@ -113,11 +113,9 @@ message Actions {
     expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
   };
 
-  agentplane.net.peertls.ClientTLS tls = 1;
+  agentplane.net.peertls.ClientTLS tls = 1 [(buf.validate.field).required = true];
   // An http or https origin; URL rules live in the service's Go validation.
   string url = 2 [(buf.validate.field).required = true];
-  // The rotating projected token used when caller SVID TLS is not configured.
-  string token_file = 3 [(buf.validate.field).string.min_len = 1];
   // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 4 [
     default = 5,
@@ -128,18 +126,22 @@ message Actions {
     }
   ];
   google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
+
+  // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
+  reserved 3;
+  reserved token_file;
 }
 
 message SessionDispatcher {
   option (buf.validate.message).cel = {
     id: "session_dispatcher.caller"
-    message: "session_dispatcher needs exactly one caller credential: the Notification Service's SVID or a bearer token file"
-    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/notifications' && !has(this.token_file) : has(this.token_file)"
+    message: "session_dispatcher.tls.client_uri must be spiffe://agentplane/notifications"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/notifications'"
   };
   option (buf.validate.message).cel = {
     id: "session_dispatcher.server_uri"
     message: "session_dispatcher.tls.server_uri must be spiffe://agentplane/session-dispatcher"
-    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
   };
   option (buf.validate.message).cel = {
     id: "session_dispatcher.request_timeout.one_form"
@@ -147,7 +149,7 @@ message SessionDispatcher {
     expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
   };
 
-  agentplane.net.peertls.ClientTLS tls = 1;
+  agentplane.net.peertls.ClientTLS tls = 1 [(buf.validate.field).required = true];
   // Session Dispatcher gRPC host:port for queued runner notices.
   string target = 2 [
     (buf.validate.field).required = true,
@@ -163,8 +165,10 @@ message SessionDispatcher {
     }
   ];
   google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
-  // The rotating projected token used when caller SVID TLS is not configured.
-  string token_file = 4 [(buf.validate.field).string.min_len = 1];
+
+  // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
+  reserved 4;
+  reserved token_file;
 }
 
 // Configure the same quotas on all replicas.
