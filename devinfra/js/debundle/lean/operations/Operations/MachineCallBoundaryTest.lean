@@ -12,7 +12,7 @@ private abbrev host : World where
     | .host "inner" (.prim .undef) [] false, false => (.done (.prim (.num 3)), true)
     | _, s => (.unknown "unexpected dispatch", s)
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let env : Env := ⟨[], .undef, none⟩
   let args := [Expr.call (.host "inner") [], .binary .add (.num 1) (.num 1)]
   let stmt := Stmt.decl .const "answer" (.call (.host "outer") args)
