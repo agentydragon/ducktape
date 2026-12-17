@@ -3867,9 +3867,16 @@ lean_library(
     srcs = ["Operations/StringAppendAudit.lean"],
     module_system = True,
     deps = [
-        ":operations_lexical_exchange",
+        ":operations_lexical_write_audit",
         ":operations_machine_string_append_placement",
+        "//devinfra/js/debundle/lean:corejs_reached_string_eval",
     ],
+)
+
+assert_no_deps(
+    name = "string_append_audit_no_legacy_swap_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_string_append_swap$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_string_append_audit"],
 )
 
 lean_proof_test(
@@ -8969,12 +8976,25 @@ js_test(
 )
 
 lean_library(
+    name = "operations_lexical_write_audit",
+    testonly = False,
+    srcs = ["Operations/LexicalWriteAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_lexical_exchange",
     testonly = False,
     srcs = ["Operations/LexicalExchange.lean"],
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_lexical_write_audit",
         ":operations_machine_prefix",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",

@@ -40,7 +40,7 @@ theorem appendString {env : Env} {x : Name} {c : Addr} {a : String} {s : State w
 budget. The value uses the text read from this exact binding. -/
 inductive Resolved (s : State w) : LinkedUnit → Addr → Val → Prop where
   | append {id : Nat} {env : Env} {x : Name} {c : Addr} {a b : String}
-      (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩) :
+      (reached : ReachedString s env x c a) :
       Resolved s (id, .expr (.assignOp (.var x) .add (.str (.text b))), env) c (.str (.text (a ++ b)))
 
 /-- Both the reached-state exchange and the prefix budget use the same
@@ -60,10 +60,12 @@ def write? (s : State w) : (u : LinkedUnit) → Option (Write s u)
     | some c =>
       match live : s.cellAt c with
       | some ⟨some (.str (.text a)), true⟩ =>
-        return ⟨c, .str (.text (a ++ b)), .append linked live, by
+        let reached : ReachedString s env x c a := ⟨linked, live⟩
+        return ⟨c, .str (.text (a ++ b)), .append reached, by
           intro w' t same fuel
           change CoreJS.inRegion id (Machine.execStmt fuel env _) t = _
-          rw [inRegion_result, appendString (s := {t with region := id+1}) linked (same.trans live)]
+          have hit := reached.atState {t with region := id+1} same
+          rw [inRegion_result, appendString hit.linked hit.live]
           by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩
       | _ => none
     | none => none
