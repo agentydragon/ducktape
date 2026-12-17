@@ -2,6 +2,7 @@ module
 
 public import Operations.ConstantCallPlacement
 public import Operations.MachineRegExpDirect
+public import Operations.MachineStringAppendPlacement
 public import Operations.MachineCapture
 
 public section
@@ -21,6 +22,8 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | capture {ps : List HostPromise}
       (rows : MachineCapture.Comparison ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
+  | append (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right) :
+      Prefix work (fun _ => True)
   | lexical {next : State World.probe} {leftKnown rightKnown : List Addr}
       (left : MachinePrefix.Lexical work.pair.before.ready [] work.left next leftKnown)
       (right : MachinePrefix.Lexical work.pair.before.ready [] work.right next rightKnown)
@@ -44,6 +47,14 @@ def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
   let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready work.left work.right
   let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
   return ⟨saved, .capture comparison⟩
+
+def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (fun _ => True) work) := do
+  let ⟨comparison⟩ ← MachineStringAppendPlacement.check? work.pair.before.ready work.left work.right plan
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
+    (fun w _ d n => comparison.machine w d (n+2))
+  return ⟨saved, .append comparison⟩
 
 def lexical? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

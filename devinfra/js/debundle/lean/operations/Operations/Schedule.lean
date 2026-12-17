@@ -177,6 +177,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
       (.conditional checked work plan.get)
+  if let some placed := JointDecision.append? work plan savedBoundary then
+    let checked := placed.saved.checked.unconditional
+    return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
+      (.machine checked)
   let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
