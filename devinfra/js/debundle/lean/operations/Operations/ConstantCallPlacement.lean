@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import EsmSplit.CoreJS.BindingUpdate
 
 public section
 

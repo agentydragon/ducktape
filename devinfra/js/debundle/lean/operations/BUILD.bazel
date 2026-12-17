@@ -2082,7 +2082,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/ConstantCallPlacement.lean"],
     module_system = True,
-    deps = [":operations_joint_placement_machine"],
+    deps = [
+        ":operations_joint_placement_machine",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+    ],
 )
 
 lean_library(
