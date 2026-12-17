@@ -1468,24 +1468,17 @@ def _add_standing_identity_access(
             metadata=ApiObjectMetadata(name=caller.identity, namespace=env.namespace),
             description=description,
         )
-    # Each standing caller with roles of its own has its own account.
-    accounts = [
-        (
-            caller.identity,
-            f"The {caller.identity} agent's own Kubernetes identity.",
-            [*caller_role_sets(), *([agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] if caller == CLAUDE_AI else [])],
-        )
-        for caller in (CLAUDE_AI, HAKU_AGENT)
-    ]
-    for name, description, names in accounts:
-        KubernetesAccount(
-            chart,
-            f"kubernetes-account-{name}",
-            account=kubernetes_account_ref.account(env.namespace, name),
-            policy_namespace=env.namespace,
-            description=description,
-            role_sets=[role_sets[role_set] for role_set in names],
-        )
+    # claude-ai has its own account. haku-agent acts as the `haku` preset's (`_add_launch_accounts`).
+    KubernetesAccount(
+        chart,
+        f"kubernetes-account-{CLAUDE_AI.identity}",
+        account=kubernetes_account_ref.account(env.namespace, CLAUDE_AI.identity),
+        policy_namespace=env.namespace,
+        description=f"The {CLAUDE_AI.identity} agent's own Kubernetes identity.",
+        role_sets=[
+            role_sets[role_set] for role_set in (*caller_role_sets(), agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
+        ],
+    )
 
 
 def delivery_chart(app: App, env: Environment = ENV) -> Chart:

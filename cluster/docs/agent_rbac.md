@@ -162,14 +162,14 @@ The retained ServiceAccount's direct Kubernetes access includes:
 
 The `coinbase` PolicySet combines GET egress to `api.coinbase.com` with the `get` grant on
 the named Coinbase Secret for ServiceAccount subjects. The standing Identity bindings select
-`coinbase-identity` (pure GET egress) and `k8s-account-claude-ai` or `k8s-account-haku-agent`.
+`coinbase-identity` (pure GET egress) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account).
 Claude's account also carries `claude-ai-static`, the exact direct RoleBinding footprint listed
-above; its `coinbase` and `plaid-diagnostics` PolicySet grants remain separate. Haku's account
-carries those two PolicySet role sets only. Haku and finance-agent presets use their own account
+above; its `coinbase` and `plaid-diagnostics` PolicySet grants remain separate. `haku-agent` acts
+as the Haku preset's account, so it holds that preset's role sets. Haku and finance-agent presets use their own account
 grants, while static Haku identities keep their explicit RoleBinding to the same named Secret.
 These grants do not make
 `claude-ai` an alias for Haku: it has no Haku sandbox write authority or staging operator access,
-and `haku-agent` has no Haku profile grants.
+and `haku-agent` has no direct static Haku profile grants.
 
 The `kubernetes-inspection-reads` PolicySet auto-approves `kubernetes_admin`'s resource-usage reads
 (`nodes_stats_summary`, `nodes_top`, `pods_top`) for the `claude-ai` and `haku-agent` Identity
@@ -246,8 +246,8 @@ of `KubernetesRoleSet`s
 Sandbox Identity launch config selects the shared diagnostics use set and the preset's own
 `k8s-account-<preset>` use set; that preset account's `ServiceAccountGrant` holds the Kubernetes
 roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
-rules. The `claude-ai` and `haku-agent` standing Identities and their `k8s-account-<name>` grants
-also use this model. Their PolicyBindings use pure-egress
+rules. The `claude-ai` standing Identity and its `k8s-account-claude-ai` grant
+also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use pure-egress
 a `coinbase-identity` sibling plus the account use set; the exact
 role sets remain `coinbase` and `plaid-diagnostics`. The single baseline keeps its existing
 `basic-identity` name so retained Identity grants continue to resolve; the older mixed `basic`
@@ -265,9 +265,9 @@ The chart renders a ServiceAccount, Flux-owned grant, credential and one-rule us
 - One per managed preset (`public-coder`, `finance-agent`, `haku`), holding the role sets that
   preset's launch grants plus cluster diagnostics, so each agent has one `kubectl` identity
   (operator, 2026-11-09). A launch binds the preset's use set and the egress halves of its sets.
-- One each for `claude-ai` and `haku-agent`, always rendered. Claude holds its exact prior direct
-  diagnostic footprint in `claude-ai-static`, plus the `coinbase` and `plaid-diagnostics` role
-  sets selected by its binding. Haku holds those two PolicySet role sets only.
+- One for `claude-ai`, always rendered. It holds its exact prior direct diagnostic footprint in
+  `claude-ai-static`, plus the `coinbase` and `plaid-diagnostics` role sets selected by its
+  binding. `haku-agent` has no account of its own; its binding names `k8s-account-haku`.
 
 Sandbox Pods and Action command boxes project no Kubernetes-audience token: an agent reaches the
 API server only through the proxy as an account its use set names, and learns the
@@ -291,7 +291,7 @@ Static identities select individual grants. Both use the [deployment grant defin
 | `haku:access-profile:haku` group                    | Static Haku Console                                                                                   |
 | `haku-sandbox/haku` ServiceAccount                  | Static Haku compute                                                                                   |
 | `agentplane-staging/claude-ai` Identity             | Standing Claude.ai caller with an Action PolicyBinding and a Kubernetes account                       |
-| `agentplane-staging/haku-agent` Identity            | Standing Haku caller with an Action PolicyBinding and a Kubernetes account                            |
+| `agentplane-staging/haku-agent` Identity            | Standing Haku caller with an Action PolicyBinding; acts as the `haku` preset's Kubernetes account     |
 | `agentplane-staging/public-coder-openclaw` Identity | Egress and reviewed Actions for the paused OpenClaw workload                                          |
 | Managed `haku` preset                               | Covers public-coder's Kubernetes reads. Tests compare its permissions with each static Haku identity. |
 | Managed `finance-agent` preset                      | Public-coder diagnostics plus finance-specific reads. The preset has its own Kubernetes account.      |

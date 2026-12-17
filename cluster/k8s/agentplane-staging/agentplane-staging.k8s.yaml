@@ -17299,71 +17299,6 @@ spec:
       k8s-account-claude-ai:
         resolve: Always
 ---
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  annotations:
-    description: The haku-agent agent's own Kubernetes identity.
-  name: haku-agent
-  namespace: agentplane-staging-k8s-accounts
-automountServiceAccountToken: false
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: ServiceAccountGrant
-metadata:
-  name: haku-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    roleSets:
-      - coinbase
-      - plaid-diagnostics
-    serviceAccount:
-      name: haku-agent
-      namespace: agentplane-staging-k8s-accounts
-  referencePolicies:
-    roleSets:
-      coinbase:
-        resolve: Always
-      plaid-diagnostics:
-        resolve: Always
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: EgressCredential
-metadata:
-  name: k8s-account-haku-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    description: "Kubernetes API server: https://kubernetes.default.svc.cluster.local, acting as the agentplane-staging-k8s-accounts/haku-agent ServiceAccount: The haku-agent agent's own Kubernetes identity. Use kubectl --server https://kubernetes.default.svc.cluster.local --token agentplane-credential-k8s-account-haku-agent for Kubernetes commands. Check agentplane egress rules for the live host and placeholder."
-    source:
-      kubernetesServiceAccount:
-        name: haku-agent
-        namespace: agentplane-staging-k8s-accounts
-    targets:
-      - header: Authorization
-        method: schemeToken
-        scheme: Bearer
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: k8s-account-haku-agent
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterInternal: true
-        credentialRef:
-          name: k8s-account-haku-agent
-        hosts:
-          - kubernetes.default.svc.cluster.local
-        type: egress
-  referencePolicies:
-    credentials:
-      k8s-account-haku-agent:
-        resolve: Always
----
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
@@ -19396,7 +19331,7 @@ spec:
       - ssh-reads
       - kubernetes-inspection-reads
       - postscanmail-read
-      - k8s-account-haku-agent
+      - k8s-account-haku
     subject:
       identity:
         name: haku-agent
@@ -19442,7 +19377,7 @@ spec:
         resolve: Always
       inference-experiments:
         resolve: Always
-      k8s-account-haku-agent:
+      k8s-account-haku:
         resolve: Always
       kubernetes-inspection-reads:
         resolve: Always

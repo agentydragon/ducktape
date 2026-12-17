@@ -98,13 +98,15 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
     }
     grants = _of(staging_manifests, "ServiceAccountGrant")
 
-    for name in ("claude-ai", "haku-agent"):
+    # haku-agent acts as the `haku` preset's account and has none of its own.
+    assert "k8s-account-haku-agent" not in credentials
+    for name, account_name in (("claude-ai", "claude-ai"), ("haku-agent", "haku")):
         assert (staging.ENV.namespace, name) in identities
         binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == name)
         assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
         selected = binding["spec"]["forProvider"]["policySets"]
         assert "coinbase-identity" in selected
-        account = kubernetes_account_ref.account(staging.ENV.namespace, name)
+        account = kubernetes_account_ref.account(staging.ENV.namespace, account_name)
         assert account.credential_name in selected
         assert credentials[account.credential_name] == {
             "kubernetesServiceAccount": {"name": account.name, "namespace": account.namespace}
@@ -114,10 +116,9 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             for doc in grants
             if doc["spec"]["forProvider"]["serviceAccount"] == {"name": account.name, "namespace": account.namespace}
         )
-        expected_role_sets = set(expected_role_set_rules)
         if name == "claude-ai":
-            expected_role_sets.add(agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET)
-        assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
+            expected_role_sets = {*expected_role_set_rules, agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET}
+            assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
         assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
 
 
