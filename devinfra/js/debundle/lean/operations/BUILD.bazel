@@ -5612,6 +5612,7 @@ lean_library(
     deps = [
         ":operations_callback_binding",
         ":operations_machine_direct_call",
+        "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_visible_callback",
     ],
 )
