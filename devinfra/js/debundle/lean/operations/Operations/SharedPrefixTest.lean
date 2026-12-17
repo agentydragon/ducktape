@@ -1,7 +1,7 @@
 module
 
 import Operations.MachinePrefix
-import Operations.SuspendExchange
+import Operations.SuspendedPrefix
 
 public section
 

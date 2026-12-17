@@ -5235,8 +5235,14 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_machine_prefix",
-        ":operations_suspend_exchange",
+        ":operations_suspended_prefix",
     ],
+)
+
+assert_no_deps(
+    name = "shared_prefix_runner_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_shared_prefix_test_runner_modules"],
 )
 
 lean_proof_test(
