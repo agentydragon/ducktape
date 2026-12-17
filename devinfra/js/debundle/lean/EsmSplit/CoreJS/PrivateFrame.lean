@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.PrivateReplay
 public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
@@ -15,13 +16,6 @@ abbrev Visible (r : Nat) := Unprotected r (fun _ => False)
 Allocating into the private region is forbidden even for a constant. -/
 def permits (r : Nat) (u : LinkedUnit) : Bool :=
   u.id + 1 != r && (u.env.capture u.stmt.free).nodes.all fun node => node.addr.region != r
-
-def replay (a : Addr) (v : Val) {α : Type} : Res w α → Res w α
-  | .ok x t => .ok x (t.assign a v)
-  | .throw e t => .throw e (t.assign a v)
-  | .unknown why t => .unknown why (t.assign a v)
-  | .fuel => .fuel
-  | .violated why => .violated why
 
 /-- A complete binding observation at every public root agrees, including
 initialization status and mutability. -/

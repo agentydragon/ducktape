@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.PrivateReplay
 
 @[expose] public section
 
@@ -11,14 +12,7 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineSites
 
 variable {w : World} {n : Nat} {hidden result : Addr}
 
-/-- Relate all outcomes without erasing writes before an exception or a
-model stop. The assignment changes only the value of the private cell. -/
-def replay (hidden : Addr) (flag : Val) {α : Type} : Res w α → Res w α
-  | .ok v s => .ok v (s.assign hidden flag)
-  | .throw e s => .throw e (s.assign hidden flag)
-  | .unknown e s => .unknown e (s.assign hidden flag)
-  | .fuel => .fuel
-  | .violated why => .violated why
+export CoreJS.PrivateFrame (replay)
 
 /-- Describe the observable continuation, independent of local spelling.
 A read must use the live result cell, never an alias for the hidden one. -/
@@ -135,6 +129,18 @@ theorem Matched.resume (ok : Matched hidden a b) (flag : Val)
 
 
 variable {p q : Program} {d : Display}
+
+/-- A frame at the reached dispatch is enough to derive both the changed
+reply and preservation of the source binding, including on a throw. -/
+theorem Matched.production (ok : Matched hidden a b) (flag : Val)
+    (state : b.atCall = a.atCall.assign hidden flag)
+    (frame : FramesAt hidden.region (fun _ => False)
+      (Machine.call (Kind.dispatch .lexical n) a.callee .undef [a.argument]) a.atCall) :
+    b.production = replay hidden flag a.production ∧
+    a.production.StateOutcome (fun t => t.cellAt hidden = a.atCall.cellAt hidden) := by
+  unfold Cut.production
+  rw [state, ← ok.callee, ← ok.argument]
+  exact frame.replayAssign hidden flag
 
 /-- Compare real programs at the reached dispatch, without assuming
 either completed the suffix. A throw bypasses the job checkpoint. -/

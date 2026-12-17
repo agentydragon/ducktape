@@ -34,16 +34,6 @@ private theorem framed {roots} (ok : isolated s a roots c) (n : Nat) :
   have frames := evaluatorFrames w root (R := fun _ => False) (fun _ _ h => h) n
   exact ⟨closed, region, frames.call roots _ _ _ callee (by simp [SafeVal, Val.nodes]) args⟩
 
-/-- Replay exactly one value change, retaining every other cell and object
-in the row. Preservation is needed to do this in the *reply* state too. -/
-private theorem put_assign (s t : State w) (a : Addr) (v : Val)
-    (keep : Preserves a.region (fun _ => False) s t) :
-    t.put a.region (s.heap[a.region]?.getD #[])
-      ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v }) =
-      t.assign a v := by
-  simp only [State.put, State.assign, ← keep.heap, ← keep.cells, set!_same rfl]
-  rw [modify_eq_set! _ _ _ #[]]
-
 /-- The common evaluator step for terminal and nonterminal calls. -/
 private theorem replayCall {roots} (ok : isolated s a roots c) (v : Val) (n : Nat) :
     let call := callFn n c.callee .undef c.args
@@ -51,18 +41,8 @@ private theorem replayCall {roots} (ok : isolated s a roots c) (v : Val) (n : Na
     (call s).Accessible roots (Visible a.region) (SafeVal (Visible a.region)) ∧
     (call s).StateOutcome (fun t => t.cellAt a = s.cellAt a) := by
   obtain ⟨access, region, frame⟩ := framed ok n
-  have same := frame.replace s (s.heap[a.region]?.getD #[])
-    ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v })
-    access ⟨region, trivial⟩
-  rw [put_assign s s a v (Preserves.refl _ _ _)] at same
-  have keep := frame.preserves s access ⟨region, trivial⟩
-  have safe := frame.accessible s access ⟨region, trivial⟩
-  dsimp only
-  refine ⟨?_, safe, ?_⟩
-  · rw [same]
-    cases h : callFn n c.callee .undef c.args s <;> rw [h] at keep
-    all_goals first | rfl | exact congrArg _ (put_assign s _ a v keep)
-  · exact keep.mapState fun t preserved => by simp only [State.cellAt, preserved.cells]
+  obtain ⟨same, keep⟩ := (frame.framesAt s access ⟨region, trivial⟩).replayAssign a v
+  exact ⟨same, frame.accessible s access ⟨region, trivial⟩, keep⟩
 
 /-- Match both normal and abrupt replies, retaining all host and reentrant
 effects. Stops are not witnesses of either kind of reply. -/
