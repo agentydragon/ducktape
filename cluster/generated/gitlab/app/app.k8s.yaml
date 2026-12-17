@@ -416,6 +416,10 @@ spec:
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1
       kind: ImageRepository
+      name: basalt
+      namespace: flux-system
+    - apiVersion: image.toolkit.fluxcd.io/v1
+      kind: ImageRepository
       name: claude-session-sync
       namespace: flux-system
     - apiVersion: image.toolkit.fluxcd.io/v1

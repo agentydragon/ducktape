@@ -11,14 +11,14 @@ from prometheus_operator_podmonitor_crds.com.coreos.monitoring import (
 )
 
 from cluster.cdk8s.container_resources import quantities
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.ollama import gpu
 from cluster.cdk8s.ollama.backend import BASALT_PORT, NAMESPACE, Backend
 from cluster.cdk8s.service_ref import Port, ServiceRef
 from model_catalog.catalog import BASALT_QWEN4, QWEN4_CONTEXT_TOKENS
 
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=Backend.BASALT.value, port=Port(name="http", number=BASALT_PORT))
-_IMAGE = "git.allegedly.works/ducktape-ci/basalt:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/basalt:unset"
 _CHECKPOINT = "basalt-qwen4-nvfp4"
 _GPU_IDS = (0, 1)
 
@@ -100,7 +100,7 @@ def add_basalt(scope: Construct, *, enabled: bool) -> None:
                 metadata=k8s.ObjectMeta(labels=labels),
                 spec=k8s.PodSpec(
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     runtime_class_name="nvidia",
                     node_selector={gpu.HOSTNAME_LABEL: gpu.NODE},
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
