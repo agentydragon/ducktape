@@ -543,7 +543,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 
 		return nil
 	}
-	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleAnthropicMessages, dispatch)
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, providerio.SSEOptions{}, dispatch)
 	if err == io.EOF {
 		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Anthropic stream ended before message_stop"}
 	}

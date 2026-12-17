@@ -155,7 +155,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		}
 		return state.consume([]byte(data), batch)
 	}
-	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleChatCompletions, dispatch)
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, providerio.SSEOptions{SingleSpaceData: true}, dispatch)
 	if err == io.EOF {
 		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Chat Completions stream ended before [DONE]"}
 	}

@@ -56,9 +56,18 @@ func (b *Batch) flush(ctx context.Context, sink protocol.EvidenceSink, hooks pro
 	return nil
 }
 
+// SSEOptions are the framing rules a provider's stream follows.
+type SSEOptions struct {
+	// SingleSpaceData removes only the one optional space after "data:", as the SSE standard does,
+	// keeping leading whitespace in the value. Otherwise all leading spaces and tabs are removed.
+	SingleSpaceData bool
+	// TerminalMetrics records terminal-commit metrics when dispatch returns ErrComplete.
+	TerminalMetrics bool
+}
+
 // ReadSSE drains complete buffered events without waiting for a fuller batch.
 // A split event may exceed the read buffer. Only the stream limit bounds it.
-func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, api protocol.APIStyle, dispatch func(string, *Batch) error) error {
+func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, options SSEOptions, dispatch func(string, *Batch) error) error {
 	var batch Batch
 	var stream *streamBody
 	maxEvents, bufferBytes := hooks.BatchLimits()
@@ -101,7 +110,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 		if len(line) > 0 {
 			line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
 			if value, ok := strings.CutPrefix(line, "data:"); ok {
-				if api == protocol.APIStyleChatCompletions {
+				if options.SingleSpaceData {
 					value = strings.TrimPrefix(value, " ")
 				} else {
 					value = strings.TrimLeft(value, " \t")
@@ -111,7 +120,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				eventErr := dispatch(strings.Join(data, "\n"), &batch)
 				data = nil
 				if eventErr != nil {
-					batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
+					batch.terminal = options.TerminalMetrics && errors.Is(eventErr, ErrComplete)
 					// Preserve the valid prefix on parse failure. A failed write takes precedence.
 					if err := batch.flush(ctx, sink, hooks, nil); err != nil {
 						return err

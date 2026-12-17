@@ -143,7 +143,7 @@ func TestReadSSEOmitCaptureDoesNotSendReadyWire(t *testing.T) {
 	}
 	sink := reader.sink.(*evidenceSink)
 	dispatches := 0
-	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1, OmitHTTPBodyCapture: true}, protocol.APIStyleResponses,
+	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1, OmitHTTPBodyCapture: true}, SSEOptions{TerminalMetrics: true},
 		func(data string, batch *Batch) error {
 			dispatches++
 			batch.Add(protocol.EvidenceRecord{
@@ -479,7 +479,7 @@ func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
 		Reader: strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1)),
 		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
 	}
-	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
+	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, SSEOptions{SingleSpaceData: true},
 		func(string, *Batch) error { return nil })
 	var failure *protocol.ProviderFailure
 	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {

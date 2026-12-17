@@ -285,7 +285,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		}
 		return eventErr
 	}
-	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, dispatch)
+	err := providerio.ReadSSE(ctx, reader, evidence, hooks, providerio.SSEOptions{TerminalMetrics: true}, dispatch)
 	if err == io.EOF {
 		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Responses stream ended without response.completed"}
 	}
