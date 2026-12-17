@@ -104,7 +104,37 @@ private def scenario : M World.probe (List String) := do
     (match completion with | .error v => showVal v | .ok _ => "returned"),
     toString (fresh == after), toString (after == next)]
 
+private def checkBlockVar : IO Unit := do
+  let x := Expr.var "x"
+  let program := Program.single [
+    .ite (.binary .strictEq x .undef) (.block []) (.throw (.str "not hoisted")),
+    .expr (.assign (.var "x") (.num 1)),
+    .block [.decl .var "x" (.binary .add x (.num 1))],
+    .throw x]
+  let .throw (.num result) _ := Machine.runProgram World.probe [] 32 program
+    | throw (IO.userError "block var was not visible before and after the block")
+  unless result == 2 do throw (IO.userError "block var did not update the hoisted binding")
+
+private def checkDeclined : IO Unit := do
+  let world : World := {
+    σ := Nat
+    init := 0
+    step := fun _ _ _ n => (.unknown "unexpected call", n)
+    talk := fun _ n => (.unknown "unexpected interaction", n)
+    globalTypeof := fun name n => some (.unknown name, n + 1) }
+  let s := initialState world 1 []
+  let .unknown (.unansweredHostRef (.binding "missing")) direct :=
+      ModelTest.runValue 10 env (.prim (.globalRef "missing") []) s
+    | throw (IO.userError "an unanswered global read lost its reference")
+  unless direct.world.state == 0 do throw (IO.userError "an unanswered read changed host state")
+  let .unknown (.world "missing") declined :=
+      ModelTest.runValue 10 env (.prim (.globalTypeof "missing") []) s
+    | throw (IO.userError "typeof lost the host's reason for declining")
+  unless declined.world.state == 1 do throw (IO.userError "typeof lost the host state transition")
+
 def main : IO Unit := do
+  checkBlockVar
+  checkDeclined
   let s := { initialState World.probe 1 [] with region := 1 }
   let .unknown (.unansweredHostRef (.binding "missing")) _ :=
       (Startup.Bindings.ambient []).read call env "missing" s
