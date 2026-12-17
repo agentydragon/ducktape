@@ -89,9 +89,9 @@ private def proxyAlias : IO Unit := do
   let project := MachineProjection.project .empty reached alias.env
   let some targetField := project (field "target") | throw (IO.userError "missing target field")
   unless targetField.value == .num 1 do throw (IO.userError "wrong target field")
-  let .ok (.obj wrapper) _ := readVar alias.env "wrapper" reached | throw (IO.userError "missing wrapper")
-  let some copy := project (.var "alias") | throw (IO.userError "missing proxy alias")
-  unless copy.value == .obj wrapper do throw (IO.userError "lost proxy identity")
+  let some same := project (.binary .strictEq (.var "alias") (.var "wrapper"))
+    | throw (IO.userError "could not project proxy identity comparison")
+  unless same.value == .bool true do throw (IO.userError "lost proxy identity")
   if (project (field "alias")).isSome then throw (IO.userError "projected through a proxy")
   let .ok (.val value) _ := Machine.run 100 (.expr alias.env (field "alias"), []) reached
     | throw (IO.userError "proxy get did not return")
