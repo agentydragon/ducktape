@@ -2073,6 +2073,8 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean:corejs_async_prefix_frame",
+        "//devinfra/js/debundle/lean:corejs_expression_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_expression_frame",
         "//devinfra/js/debundle/lean:corejs_invocation_frame",
         "//devinfra/js/debundle/lean:corejs_iterator_frame",
         "//devinfra/js/debundle/lean:corejs_reachability",
@@ -3003,13 +3005,46 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_expression_frame",
+    srcs = ["EsmSplit/CoreJS/MachineExpressionFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_expression_frame_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.MachineExpressionFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.resumeAssignLogicalTarget_reachFrame",
+        "CoreJS.Machine.resumeLogicalLeft_reachFrame",
+        "CoreJS.Machine.resumeSuperCallKey_reachFrame",
+        "CoreJS.Machine.resumeSuperGetKey_reachFrame",
+        "CoreJS.Machine.resumeTargetSuperKey_reachFrame",
+        "CoreJS.Machine.stepAssignLogicalTarget_reachFrame",
+        "CoreJS.reachFrame_getSuperProp",
+        "CoreJS.reachFrame_makeSuperRef_of",
+        "CoreJS.reachFrame_shortCircuits",
+    ],
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_machine_expression_frame",
+    ],
+)
+
+lean_library(
     name = "corejs_expression_frame",
     srcs = ["EsmSplit/CoreJS/ExpressionFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_invocation_frame",
         ":corejs_operator_frame",
+        ":corejs_runtime_class_ops",
     ],
 )
 
