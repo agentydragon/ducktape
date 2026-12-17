@@ -27,6 +27,9 @@ structure Agree (N : List Name) (env env' : Env) : Prop where
   home : env.home = env'.home
   vars : ∀ x ∈ N, env.vars.lookup x = env'.vars.lookup x
 
+theorem Agree.refl (N : List Name) (env : Env) : Agree N env env :=
+  ⟨rfl, rfl, fun _ _ => rfl⟩
+
 theorem Agree.mono {N N' : List Name} {env env' : Env} (h : Agree N env env')
     (sub : ∀ x ∈ N', x ∈ N) : Agree N' env env' :=
   ⟨h.this, h.home, fun x hx => h.vars x (sub x hx)⟩

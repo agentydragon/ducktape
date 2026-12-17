@@ -278,9 +278,6 @@ theorem map_bundleUnit_keys {ss : List Stmt} (frames : List (Nat × List (Name �
       map_bundleUnit_keys frames l fun j hj => h j (by simp [hj])]
     simp [numbered, bundleUnit, List.getElem?_eq_getElem hi]
 
-theorem Agree.refl (N : List Name) (env : Env) : Agree N env env :=
-  ⟨rfl, rfl, fun _ _ => rfl⟩
-
 /-- A successful-run equivalence between the orders in the linked bundle scope also holds for the split program. -/
 theorem moves_preserve_run_of_order {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
     {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
