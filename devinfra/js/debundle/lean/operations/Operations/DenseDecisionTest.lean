@@ -104,3 +104,9 @@ public def main : IO Unit := do
     check early late true none (some [1, 2])
   check [table, twin, marker, peer, copy] [table, twin, changed, marker, peer] false
   check [table, marker, peer, copy] [copy, table, marker, peer] false
+  -- A too-wide intermediate copy loses the entire table environment.
+  -- The later read still names the original table, not the copy.
+  let five := (0, Stmt.decl .const "table" (.arr (List.replicate 5 (.str "s"))))
+  let label := (5, Stmt.decl .const "label" (.arr [.str "date:", .spreadArg (.var "table")]))
+  check [five, ten, combined, marker, label] [five, ten, combined, label, marker] false (some false)
+  check [table, ten, combined, marker, label] [table, ten, combined, label, marker] true

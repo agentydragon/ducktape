@@ -205,7 +205,11 @@ private def step? (s : State World.probe) (tables : List Addr) :
     let some c := (env.vars.lookup x).attach | none
     guard (c.val.region == id+1 && (s.cellAt c.val).isSome)
     let ⟨v, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
-    let next := if keep then c.val :: tables else tables.filter (· != c.val)
+    -- If the spread cannot be projected at its original depth, the
+    -- projection forgets every table, including unrelated suppliers.
+    let next := match e with
+      | .arr _ => if keep then c.val :: tables else []
+      | _ => tables.filter (· != c.val)
     return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
     let ⟨_, t, n, cost, _, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
