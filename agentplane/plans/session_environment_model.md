@@ -4,8 +4,7 @@
 > [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md), the
 > [central sampler SPEC](../sampler/SPEC.md) and the [Runtime SPEC](../env/runtime/SPEC.md);
 > this document holds the selected direction and unresolved decisions. Discussion entries are
-> historical: later decisions and corrections supersede earlier suggestions. The shorter
-> [Session/runtime model brief](session_runtime_model.md) remains useful context.
+> historical: later decisions and corrections supersede earlier suggestions.
 
 ## Decision status
 
@@ -290,13 +289,22 @@ flowchart LR
 | Execution session / handle | A backend connection, process ID, file handle or output cursor inside an environment.                                                                                                                   | Scoped to the relevant environment incarnation and executor lifetime. Never a durable Session address.                                                                             |
 | History                    | Retained evidence and conversation projections, with attributed source events.                                                                                                                          | Separate from continuation. Retention and authorization after environment deletion need an explicit policy.                                                                        |
 
-Current grounding: [durable state and running hosts](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/plans/session_runtime_model.md#durable-state-and-running-hosts) · [Execution sessions](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/execution/SPEC.md#sessions-and-effects).
+History projects a conversation from evidence that varies by backend. Neither native app-server
+events nor central sampler traces alone define what participants see. The
+[authored conversation proposal](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools)
+would let agents send and edit messages directly while retaining traces for debugging.
+For process handles and their lifetimes, see [Execution sessions](../env/runtime/execution/SPEC.md#sessions-and-effects).
 
 <a id="cases"></a>
 
 ## One model, different constraints
 
 The relationships are the same vocabulary; the supported operations are not necessarily the same.
+
+Prefer a central loop when it provides the same capabilities. Agentplane can mediate tool calls
+and limit how much workload processes can interfere with the loop's code and state. Check the
+actual tool routes and shared storage before claiming isolation. Keep native adapters where they
+preserve capabilities: a required local host need not preclude additional remote targets.
 
 ### Claude runs where it acts
 
@@ -326,9 +334,28 @@ The relationships are the same vocabulary; the supported operations are not nece
 
 **If E1 suspends or is deleted** `dev` becomes unavailable or gone; `test`, the central Session, and provider conversation remain. The agent can handle the failed operation.
 
-**Important gap** Today's sampler binds one fixed Sandbox UID and requires an initial ready executor. Zero/multiple environments and post-deletion central dispatch are proposed work, not current capability.
+**Important gap** V1 requires one fixed Sandbox UID and an initially ready executor.
+The [sampler](../sampler/SPEC.md) opens the execution stream lazily when an operation needs it. Zero/multiple environments and post-deletion central dispatch are proposed work, not current capability.
 
 Current behavior: [native Sessions](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/env/runtime/docs/session_protocol.md#sessions) · [central sampler contract](https://github.com/agentydragon/ducktape/blob/d1aeff8ca2/agentplane/sampler/SPEC.md).
+
+### Partial remote support is not a placement contract
+
+The dated [OpenClaw execution-model record](../../cluster/docs/operations/2026_02_24_openclaw_execution_model.md)
+provides a concrete example: node mode forwarded shell commands while built-in file tools stayed
+on the gateway; the integration shared a workspace volume to keep them consistent. Docker sandbox
+mode had different routing, so this is evidence about that integration, not every OpenClaw mode
+or release. A shared mount can restore consistency while weakening the intended state boundary.
+
+Assess each backend across shell, filesystem/patch/image tools, instruction discovery, skills and
+MCP, hooks, cwd/path resolution, persistence and recovery. Record unsupported or gateway-local paths
+explicitly. Do not label a backend fully remote merely because it forwards shell commands, or force
+an incomplete adapter to impersonate a capability-complete external harness. Preserve colocated
+CLI operation when that is the supported way to retain its useful behavior.
+
+Likewise, [Codex environment APIs](sampling_outside_sandboxes.md#codex-supports-the-split-upstream)
+show per-thread environments and turn overrides, without establishing arbitrary detach, rebind
+or environment-free operation.
 
 <a id="address"></a>
 
@@ -666,6 +693,37 @@ still do not follow automatically from which code shares a process.
 | History                         | Retained source evidence and derived conversation views, with actor and environment attribution.                                                                                                          | Harness continuation, scheduling, or a claim that its projection is a replayable harness store.        |
 
 The Dispatcher’s live Session record is the working authority for UUID-to-owner placement, generation and desired attachments. The harness owner manages execution and the continuation reference; specify exactly which principal, reservation, native-ID and idempotency facts belong at each boundary. Define the handoff between these authorities explicitly rather than maintaining competing writable owner mappings. Persist only the observations needed for recovery and audit with their owner. In the environment Runtime, use COSI resources for desired and observed reconciliation state where they fit; keep the Session journal's transaction and cursor with its journal unless a separately justified storage design replaces it. A COSI watch is a wakeup, not a durable effect log or external process fence.
+
+### Role boundaries and routing
+
+Callers address Session commands by UUID. Dispatcher resolves the owner. An execution call
+targets an Environment, which can supply tools without hosting any harness. The arrows describe
+responsibilities; the Runtime need not relay every call.
+
+```mermaid
+flowchart LR
+    caller[Session command] --> dispatcher[Session dispatcher]
+    dispatcher -->|central owner| central[Central sampler]
+    dispatcher -->|owner inside an environment| gateway[Environment gateway]
+    gateway --> local[Environment Runtime native harness management]
+    tool[Execution call] --> gateway
+    gateway --> execution[Execution service]
+```
+
+The gateway authenticates and fences routes. The harness backend owns launch, native framing,
+Session mapping and recovery. The execution backend adapts Codex exec-server. A native app-server
+and its executor can run in separate containers. See the [environment layout](../env/README.md),
+[Runtime](../env/runtime/SPEC.md) and [Execution](../env/runtime/execution/SPEC.md) contracts.
+
+For resource planning, expose requests, limits and observed usage, including shared budgets.
+Measure before resizing. Moving direct-executing Claude into a workload container could protect
+the Codex app-server, but Claude would still share the fate of its children. Whether to share
+the Codex executor container remains open.
+
+An execution-only target could be a managed Pod or VM, or eventually an enrolled laptop.
+The [Action box proposal](service_and_storage_boundaries.md#could-an-action-box-be-an-execution-only-environment)
+explores sharing provisioning and execution while preserving the
+[Action box authority contract](../action_service/sandbox/README.md#the-contract).
 
 <a id="storage"></a>
 
@@ -1042,6 +1100,10 @@ one.
 **5 · How much attachment authority is delegated?** Decide the central Session's security scope, who may attach, which capabilities/principal can be selected, and whether revoked policy stops or only prevents new operations. Keep caller identity, broker identity and effective principal distinct.
 
 **6 · What does an agent learn as environments change?** Decide how environment descriptions and skills reach the model, how changes are announced, and which instructions are frozen for native harnesses. A new binding cannot retroactively alter an immutable prompt.
+Describe each target's purpose, paths, cwd, capabilities and resource limits. Distinguish skill
+instructions usable with zero attachments from assets and executables requiring a filesystem.
+See [Code Mode tool access and recovery](sampling_outside_sandboxes.md#tool-access-and-recovery)
+for how agents could address targets across cells and handle disconnections.
 
 <a id="session-address-inventory"></a>
 

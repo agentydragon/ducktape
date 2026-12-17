@@ -705,7 +705,7 @@ serialize independent PRs.
 platform guidance while allowing placement- and environment-specific variants. Compare ownership and
 composition in the Environment Runtime's native harnesses and Central Sampler. Both paths already use
 a shared renderer and template; these do not settle which services distribute or compose guidance, or how deployment-
-specific content and runtime-specific needs reach each Session. Use the [Session/runtime model](session_runtime_model.md)
+specific content and runtime-specific needs reach each Session. Use the [Session and Environment model](session_environment_model.md#one-model-different-constraints)
 to compare concrete native-host and central-Sampler cases with zero, one and multiple attached
 environments, including deployment-specific URLs/configuration, placement and capability-specific
 guidance, and per-environment instructions.
@@ -1285,14 +1285,13 @@ paused and is not a prerequisite; `LOCAL_BAZEL` independently proves the VM-base
 ### `SESSION_RUNTIME_MODEL_DESIGN` — Sessions, harness placement and execution attachments
 
 **Decision, unscheduled; operator requested future design work, 2026-10-28 PDT.**
-The newer [Session/environment model and discussion](session_environment_model.md) records selected
+The [Session/environment model and discussion](session_environment_model.md) records selected
 direction and remaining decisions; current opening and recovery behavior is in the
 [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md), [Runtime SPEC](../env/runtime/SPEC.md) and
 [central sampler SPEC](../sampler/SPEC.md). The earlier descriptions below are context where superseded by that direction.
-The [current component boundaries](session_runtime_model.md#role-boundaries-and-routing) inform this
+The [current component boundaries](session_environment_model.md#role-boundaries-and-routing) inform this
 broader object/API decision without making it a prerequisite for selected execution or delegation work.
-Session/Environment dispatch roles are
-distinct, but their physical merge/split is deferred. [Design brief](session_runtime_model.md).
+
 Represent Sandbox-local native harnesses/state and central Sessions whose optional Sandboxes supply
 execution in one shared domain vocabulary. A native harness's required local environment is a
 capability constraint of that harness, not a universal Session attachment requirement. Keep
@@ -1639,7 +1638,7 @@ Sandbox. A Session with no Environment can use the existing host for
 [code-mode Actions](../sampler/SPEC.md#action-tools). Agent-authored JavaScript from every Identity's Sessions already shares that one
 process per replica, so a Sandbox-free Session adds no new tenant to it.
 
-Reasons to own the host, from the [runtime model](session_runtime_model.md) and
+Reasons to own the host, from the [tool recovery proposal](sampling_outside_sandboxes.md#tool-access-and-recovery) and
 [delegation](session_delegation_workflows.md) plans: typed `delegate/response` errors (the pinned
 host passes primitive strings), serializable environment handles, and explicit cancellation and
 waits. The pinned host already exposes the generated Action catalog. What the pinned host provides today and an
@@ -2570,7 +2569,7 @@ flowchart TD
 
 **Later proposed review; operator, 2026-11-01 UTC: probably rename Agentplane's execution-environment
 domain from Sandbox to Environment once its model and boundaries settle.** This is exploratory; no
-rename is selected. Start from the [Session/runtime model](session_runtime_model.md) and inventory
+rename is selected. Start from the [Session and Environment model](session_environment_model.md) and inventory
 Agentplane-owned domain objects, public API/proto/CLI/UI/config names, Kubernetes resource names and
 CRDs, storage and migrations, generated manifests, documentation and callers. The upstream
 agent-sandbox `Sandbox` CRD remains separately owned. Action execution boxes keep their distinct

@@ -1084,7 +1084,7 @@ An Environment can serve as an executor without ever hosting a harness. For exam
 the [central sampler](../sampler/SPEC.md) runs the Session loop and uses `exec_command`
 to run a command in the Environment's shell, such as Bash. An external MCP agent can
 also use a shell while its conversation runs elsewhere.
-[Session runtime model](session_runtime_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
+[Session role boundaries](session_environment_model.md#role-boundaries-and-routing) · [Execution backends](../env/runtime/execution/README.md#backend-configuration)
 
 Runtime already distinguishes these. Dispatcher delivers Session commands through `HarnessHost`.
 Runtime reports harness process IDs and their hosted Sessions in operator diagnostics. The typed
