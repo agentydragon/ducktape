@@ -59,6 +59,34 @@ theorem checkpointRun_observesAt {r : Res w Unit} {point : Checkpoint}
     exact seen
   · exact fun seen => ⟨fuel, seen⟩
 
+/-- An abrupt observation fixes the FIFO and the contents of any node
+retained by its jobs across budgets. The node can be a saved object or a
+cell reached through it, even when no frame names that cell directly. -/
+theorem checkpointRun_retained {point : Checkpoint} {r : Res w Unit} {actual : Exit}
+    {s : State w} {v : Val} {node : HeapNode}
+    (run : checkpointRun point w d fuel p = r) (seen : Observes r actual (snapshot s v))
+    (kept : Retained s node) (exit : Exit) (jobs : Array Job) (expected : Option (Obj ⊕ CoreJS.Binding)) :
+    (∃ n obs, Observes (checkpointRun point w d n p) exit obs ∧
+      obs.jobs = jobs ∧ obs.retained node = expected) ↔
+    exit = actual ∧ jobs = s.jobs ∧ expected = content s node := by
+  have read : (snapshot s v).retained node = content s node := by
+    change retainedView s node = _
+    rw [retainedView, ite_eq_left kept]
+  constructor
+  · rintro ⟨n, obs, other, queue, value⟩
+    have recorded : ObservesAt point r (.abrupt actual (snapshot s v)) := seen
+    have fixed : Observes r exit obs :=
+      (checkpointRun_observesAt run recorded.not_fuel (.abrupt exit obs)).mp ⟨n, other⟩
+    have same : exit = actual ∧ obs = snapshot s v := by
+      cases r <;> simp only [Observes] at seen fixed
+      all_goals first | contradiction | exact ⟨fixed.1.trans seen.1.symm, fixed.2.symm.trans seen.2⟩
+    rw [same.2] at queue value
+    exact ⟨same.1, queue.symm, value.symm.trans read⟩
+  · rintro ⟨rfl, rfl, rfl⟩
+    refine ⟨fuel, snapshot s v, ?_, rfl, read⟩
+    rw [run]
+    exact seen
+
 /-- At either checkpoint, one non-exhausted trace decides all normal,
 throw and stop observations at that checkpoint across budgets. -/
 theorem machineTrace_observesAt (link : CheckedLink p w d) {r : Res w Unit} {point : Checkpoint}
@@ -101,16 +129,12 @@ theorem machineTrace_pendingCell (link : CheckedLink p w d) {s : State w} {why :
     (∃ n obs, Observes (Machine.runProgram w d n p) exit obs ∧
       obs.jobs = jobs ∧ obs.retained (.cell cell) = some (.inr expected)) ↔
     exit = .stop ∧ jobs = s.jobs ∧ expected = binding := by
-  have read := snapshot_pendingCell queued found saved paused capture live .undef
-  constructor
-  · rintro ⟨n, obs, seen, queue, value⟩
-    obtain ⟨rfl, rfl⟩ := (machineTrace_observes link stopped (by simp) exit obs).mp ⟨n, seen⟩
-    rw [read] at value
-    exact ⟨rfl, queue.symm, (Sum.inr.inj (Option.some.inj value)).symm⟩
-  · rintro ⟨rfl, rfl, rfl⟩
-    refine ⟨fuel, snapshot s .undef, ?_, rfl, read⟩
-    rw [← machineTrace_program link, stopped]
-    exact ⟨rfl, rfl⟩
+  have kept : Retained s (.cell cell) :=
+    .ofAwaitFrame queued found saved (List.mem_flatMap.mpr ⟨frame, paused, capture⟩)
+  rw [machineTrace_program link] at stopped
+  simpa only [checkpointRun, content, live, Option.map_some, Option.some.injEq, Sum.inr.injEq] using
+    checkpointRun_retained (point := .completed) (actual := .stop) (v := .undef) stopped
+      ⟨rfl, rfl⟩ kept exit jobs (some (.inr expected))
 
 end EsmSplit.Approaches.Operations
 
