@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/) recovers fourteen upstream files and
-four additional namespace registrations. Of 1,070 executable units, 425
-have specific owners and 645 remain in the `body` catchall. The public
+[handwritten YAML](modules/main/) recovers seventeen upstream files and
+four additional namespace registrations. Of 1,070 executable units, 433
+have specific owners and 637 remain in the `body` catchall. The public
 entry retains the export list.
 
 ## Ownership on this pin
@@ -26,6 +26,9 @@ entry retains the export list.
 | `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
 | `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
 | `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
+| `v4/core/visit`                                 |     2 |     2 | Schema visitor and recursion marker                                   |
+| `v4/classic/deep-partial`                       |     1 |     1 | Partial object and union traversal                                    |
+| `v4/classic/in-out`                             |     5 |     5 | Input and output functions and three private helpers                  |
 | `v4/classic/coerce`                             |     7 |     6 | Five coercion functions, their namespace object and its registration  |
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
@@ -77,10 +80,10 @@ The namespace object and registration account for the other two units.
 
 ## Startup from the public entry
 
-The [config](config.yaml) orders the nineteen specific owners as in the
-table above, with `body` between `v4/locales/be` and `v4/classic/coerce`.
-This keeps the coercion functions at the end of the bundle. The CLI
-infers the imports. Including the public entry, the layout has 21 modules.
+The [config](config.yaml) places `body` after `v4/locales/index`. The
+visitor module comes next, before `deepPartial`, the input and output helpers
+and the coercion functions. The CLI infers the imports. The 22 specific
+owners, catchall and public entry yield 24 modules.
 
 Registration installs getters without reading their targets. In contrast,
 the parse factories take `$ZodRealError` immediately. The constructors
@@ -89,7 +92,7 @@ must therefore run before those calls. Keep `installing`, `broke` and
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/77eef428-d101-4ca9-960d-f00ef890eb52)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/efa23d00-91ee-4aee-b38b-0bc42cf5e704)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and

@@ -28,5 +28,8 @@ import_order:
       v4/locales/be,
       v4/locales/index,
       body,
+      v4/core/visit,
+      v4/classic/deep-partial,
+      v4/classic/in-out,
       v4/classic/coerce,
     ]
