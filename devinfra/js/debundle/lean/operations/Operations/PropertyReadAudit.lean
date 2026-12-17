@@ -10,7 +10,7 @@ namespace EsmSplit.Approaches.Operations.PropertyRead
 open CoreJS CoreJS.LinkedBehavior
 
 /-- Use the descriptor, live destination and actual candidate order checked by
-the machine. The evaluator has its own four-tick declaration boundary. -/
+the machine. The evaluator uses the original initializer at its own fuel. -/
 theorem Rows.runs {ps ready us vs} (rows : Rows ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
   obtain ⟨a, b, rfl, seen, tail⟩ := rows.comparison.rows

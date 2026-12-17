@@ -267,24 +267,26 @@ structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
   descriptor : ∃ d ∈ entries, d.ValueShape e
   read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
 
-private theorem Reads.divide {bits : UInt64} (k : Float)
-    (left : Reads s env a 7 (.num (Float.ofBits bits))) :
-    Reads s env (.binary .div a (.num k)) 11 (.num (Float.ofBits bits / k)) :=
-  Reads.binary (op := .div) (v := .num (Float.ofBits bits / k)) left
-    (Reads.literal (a := .num k) (v := .num k) rfl) (fun _ => rfl)
+private theorem Reads.divide {k result : Float} (left : Reads s env a 7 x)
+    (direct : objectAddition .div x (.num k) = false)
+    (hit : binop .div x (.num k) = .ok (.num result)) :
+    Reads s env (.binary .div a (.num k)) (7 + 1 + 3) (.num result) := by
+  have right : Reads s env (.num k) 1 (.num k) := Reads.literal rfl
+  refine Reads.binary left right ?_
+  intro n
+  simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, binop_numericResult hit]
+  rfl
 
 def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e)
   | .binary .div left (.num k) => do
     let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? entries (.binary .div left (.num k))
-    match num : d.property.value with
-    | .number bits =>
-      return ⟨.num (Float.ofBits bits / k), 11, ⟨d, mem, shape⟩, by
+    match hit : binop .div d.property.value.val (.num k) with
+    | .ok (.num result) =>
+      return ⟨.num result, 7 + 1 + 3, ⟨d, mem, shape⟩, by
         intro w hw s env
         cases shape with
-        | divide direct _ _ =>
-          have left := Reads.intrinsic (s := s) (env := env) (hw d mem) direct
-          rw [num] at left
-          exact Reads.divide (bits := bits) k left⟩
+        | divide direct number _ =>
+          exact Reads.divide (Reads.intrinsic (hw d mem) direct) (by rw [number]; rfl) hit⟩
     | _ => none
   | e => do
     let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
