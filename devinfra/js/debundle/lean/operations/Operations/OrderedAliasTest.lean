@@ -90,7 +90,10 @@ private def tinyBounds : IO Unit := do
       | throw (IO.userError s!"missing checkpoint at {fuel} ticks")
     have _runs := MachineCheckpoint.transfer (same World.probe [])
   have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
-  let _ ← IO.ofExcept (checkBeforeJobs admitted pair.before pair.after 92 (some ⟨pair, checked.proof⟩))
+  let layout : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
+  if layout.checkedFor?.isSome then
+    throw (IO.userError "certified every fuel despite a different leading pause")
+  let _ ← IO.ofExcept (checkBeforeJobs admitted pair.before pair.after 92 (some layout))
   if (checked.placement.before? pair 1).isSome then
     throw (IO.userError "claimed the same first tick after dropping an inert row")
   for program in [p, q] do
@@ -109,6 +112,9 @@ private def tinyBounds : IO Unit := do
   let b : Program := ⟨"entry", [⟨"entry", [], [pause, tail, idle], []⟩]⟩
   let common ← IO.ofExcept (checkProbePair a b)
   let ordered ← IO.ofExcept (checkLinkedMove [] common)
+  let shared : CheckedSchedule [] a b := ⟨common, ordered.proof⟩
+  unless shared.checkedFor?.isSome do
+    throw (IO.userError "lost the all-fuel certificate for an identical leading pause")
   if OrderedMachine.pureStart (unitsOf common.before.linked) then
     throw (IO.userError "classified the leading await as pure")
   let some ⟨same⟩ := ordered.placement.before? common 1

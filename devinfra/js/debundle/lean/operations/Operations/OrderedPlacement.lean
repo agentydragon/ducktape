@@ -29,13 +29,7 @@ def OrderedPlacement.before? {p q : Program} (saved : OrderedPlacement p q)
   | some ev =>
     if safe : (fuel != 1 || OrderedMachine.sameStart (unitsOf pair.before.linked)
         (unitsOf pair.after.linked)) = true then
-      some ⟨by
-        intro w d
-        have same := ev.down.units (pair.before.forWorld w d) (pair.after.forWorld w d) fuel (by
-          intro one
-          simpa [one, CheckedLink.forWorld] using safe)
-        simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-          link_from_probe pair.after w d, CheckedLink.forWorld] using same⟩
+      some ⟨ev.down.before pair fuel (fun one => by simpa [one] using safe)⟩
     else none
 
 theorem OrderedPlacement.before?_isSome_iff {p q : Program} (saved : OrderedPlacement p q)

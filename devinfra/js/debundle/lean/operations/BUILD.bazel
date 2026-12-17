@@ -3145,6 +3145,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_small",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
+        "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.before",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.schedule",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",

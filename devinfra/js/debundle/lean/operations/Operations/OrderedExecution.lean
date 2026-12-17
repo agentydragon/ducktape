@@ -487,6 +487,17 @@ theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
 
+/-- Only one tick requires matching first actions on the full rows. -/
+theorem Evidence.before {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
+    (fuel : Nat) (start : fuel = 1 →
+      sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
+    ∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  intro world display
+  have same := ev.units (pair.before.forWorld world display) (pair.after.forWorld world display)
+    fuel start
+  simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
+    link_from_probe pair.after world display, CheckedLink.forWorld] using same
+
 /-- The saved ordered proof compares checkpoints from two ticks on.
 On full rows with matching first actions it covers every budget. -/
 theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedProbePair p q)
@@ -494,12 +505,7 @@ theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedPro
       sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) :
     SameScheduleFrom cutoff p q := by
   intro world display n
-  have same := ev.units (pair.before.forWorld world display) (pair.after.forWorld world display)
-    (n + cutoff) (by
-      intro one
-      exact bound.resolve_left (by omega))
-  simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
-    link_from_probe pair.after world display, CheckedLink.forWorld] using same
+  exact ev.before pair (n + cutoff) (fun one => bound.resolve_left (by omega)) world display
 
 /-- Even when the first tick differs, the complete result (including
 any abrupt outcome) is the same in every world and display. -/
