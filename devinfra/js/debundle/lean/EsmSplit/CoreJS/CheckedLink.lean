@@ -84,8 +84,8 @@ theorem CheckedLink.ready_root (l : CheckedLink p w d) : l.ready.region = 0 := b
   unfold checkIdentities at ids
   split at ids <;> cases ids
   obtain ⟨frames, allocated, declared, run⟩ := bind_ok run
-  obtain ⟨_, scoped, scopes, run⟩ := bind_ok run
-  have unchanged : scoped = allocated := by
+  obtain ⟨_, afterScopes, scopes, run⟩ := bind_ok run
+  have unchanged : afterScopes = allocated := by
     cases found : p.scopes frames p.loaded with
     | ok envs =>
       simp only [found, lift, pure, Res.ok.injEq] at scopes
