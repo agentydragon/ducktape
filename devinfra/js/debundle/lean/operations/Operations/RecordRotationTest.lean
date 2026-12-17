@@ -91,6 +91,7 @@ public def main : IO Unit := do
     let started := (checkBeforeJobs admitted l r (referenceFuel-8) (some layout)).isOk
     let .behavioral .allOutcomes _ (.script _ steps) := layout.proof
       | throw (IO.userError s!"wrong record startup route: family={layout.checkedFor?.isSome}, exact={exact}")
+    let steps := steps.materialize
     unless steps == plan && !layout.checkedFor?.isSome && !raw && exact && !missing && !unpromised &&
         low && !stripped && bounded && started do
       throw (IO.userError s!"record route: steps={steps}, raw={raw}, exact={exact}, missing={missing}, unpromised={unpromised}, low={low}, stripped={stripped}, bounded={bounded}, startup={started}")

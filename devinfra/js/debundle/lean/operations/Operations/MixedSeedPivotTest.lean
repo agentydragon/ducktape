@@ -26,6 +26,7 @@ public def main : IO Unit := do
     | throw (IO.userError "missing first exact refusal")
   let .seed _ := verdict | throw (IO.userError "mixed crossing still used the legacy decision")
   let .script work steps := plan | throw (IO.userError "expected a saved script")
+  let steps := steps.materialize
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "fixture no longer needs weak placement")
   unless raw.reason == first.get.reason && steps == some [3,2,1] && verdict.strength == .upToStop &&

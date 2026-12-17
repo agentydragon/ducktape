@@ -9,6 +9,23 @@ public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
+namespace EsmSplit.Approaches.Operations.SuspendExchange
+
+/-- Explicit scripts are checked as supplied. For generated scripts the
+    caller can share its delayed plan with the reached-state fallback. -/
+inductive PrefixPlan where
+  | generated (steps : Thunk (Option (List Nat)))
+  | supplied (steps : Option (List Nat))
+
+instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
+
+/-- Only a consumer checking the actual script needs its positions. -/
+def PrefixPlan.materialize : PrefixPlan → Option (List Nat)
+  | .generated steps => steps.get
+  | .supplied steps => steps
+
+end EsmSplit.Approaches.Operations.SuspendExchange
+
 namespace EsmSplit.Approaches.Operations.MachineFamily
 
 open CoreJS CoreJS.LinkedBehavior OrderedMachine

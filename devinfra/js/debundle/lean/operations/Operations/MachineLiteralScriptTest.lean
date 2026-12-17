@@ -32,7 +32,7 @@ public def main : IO Unit := do
       throw (IO.userError "accepted a missing or stale script")
   unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
   let .script w k := route | throw (IO.userError "expected the existing script route")
-  unless k == plan.get do throw (IO.userError "wrong saved script")
+  unless k.materialize == plan.get do throw (IO.userError "wrong saved script")
   if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
     throw (IO.userError "existing route already proves the eight-tick checkpoint")
   let ⟨lift⟩ ← IO.ofExcept (MachineFamily.checkedLift work none)
@@ -84,11 +84,11 @@ public def main : IO Unit := do
   let reversePair ← IO.ofExcept (checkProbePair q p)
   let .exchanged _ reverseVerdict _ (.script revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
     | throw (IO.userError "expected the existing rightward script")
-  unless reverseVerdict.strength == .upToStop && revSteps == some [1, 2] do
+  unless reverseVerdict.strength == .upToStop && revSteps.materialize == some [1, 2] do
     throw (IO.userError "changed the rightward schedule strength or script")
   if (MachineRoute.before? [] reversePair.before reversePair.after 0 (some (.script revWork revSteps))).isSome then
     throw (IO.userError "existing route already proves the rightward checkpoint")
-  let some ⟨reverseRuns⟩ := MachineLiteralScript.prepared? revWork (Thunk.mk fun _ => revSteps)
+  let some ⟨reverseRuns⟩ := MachineLiteralScript.prepared? revWork (Thunk.mk fun _ => revSteps.materialize)
     | throw (IO.userError "refused the original rightward script")
   let ⟨reverseLift⟩ ← IO.ofExcept (MachineFamily.checkedLift revWork none)
   have _fullReverse := reverseLift.lift (fun _ => True) reverseRuns

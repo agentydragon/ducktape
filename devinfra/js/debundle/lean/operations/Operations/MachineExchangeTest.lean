@@ -298,8 +298,9 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
-    let .behavioral _ _ (.script _ (some _)) := next.layout.proof
+    let .behavioral _ _ (.script _ saved) := next.layout.proof
       | throw (IO.userError "expected the suspended alias to need a reached-state check")
+    unless saved.materialize.isSome do throw (IO.userError "missing saved positions")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then

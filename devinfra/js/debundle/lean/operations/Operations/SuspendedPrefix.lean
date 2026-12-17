@@ -37,14 +37,6 @@ def budgetedSource? (ready : State World.probe) (n : Nat) (us vs : List LinkedUn
   let all ← MachinePrefix.checkBudget? ready n us
   return (all, Thunk.mk fun _ => MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan)
 
-/-- Explicit scripts are checked as supplied. For generated scripts the
-    caller can share its delayed plan with the reached-state fallback. -/
-inductive PrefixPlan where
-  | generated (steps : Thunk (Option (List Nat)))
-  | supplied (steps : Option (List Nat))
-
-instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
-
 /-- A static exchange works as soon as inert rows can be skipped.
 For reached reads, compare the post-states at the probe bound, then
 use each prefix's exhaustion threshold at every requested budget. -/
@@ -58,10 +50,7 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     | .supplied steps => MachineExchange.checkStatic? us vs steps
   if let some ⟨direct⟩ := direct then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let steps := match plan with
-    | .generated lazySteps => lazySteps.get
-    | .supplied steps => steps
-  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs steps | throw "unsupported source prefix"
+  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs plan.materialize | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"

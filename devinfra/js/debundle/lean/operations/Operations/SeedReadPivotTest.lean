@@ -17,6 +17,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict failure (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected a saved exchange")
+  let steps := steps.materialize
   unless verdict.strength == .upToStop && steps == some [1] && failure.isSome do
     throw (IO.userError "changed the exact refusal or published strength")
   let check := SeedReadPivot.check? work

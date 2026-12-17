@@ -39,6 +39,7 @@ private def primitive : IO Unit := do
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script work steps) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
+  let steps := steps.materialize
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
   let .privateThrow _ := result | throw (IO.userError "private throw used the legacy comparison")

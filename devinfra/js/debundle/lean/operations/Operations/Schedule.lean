@@ -200,9 +200,9 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
             MachineRegExp.compare? ps work.pair.before.ready us vs
           | throw "unsupported conditional prefix"
-        return .conditional (lift (HostPromise.Worlds ps) runs) work script.get
+        return .conditional (lift (HostPromise.Worlds ps) runs) work (.generated script)
     if let .ok checked := result then return checked
-  return .script work script.get
+  return .script work (.generated script)
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
@@ -228,7 +228,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some placed := JointDecision.capture? promises work savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
-      (.conditional checked work plan.get)
+      (.conditional checked work (.generated plan))
   if let some placed := JointDecision.lexical? work savedBoundary then
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
@@ -236,7 +236,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some placed := JointDecision.regexp? promises work plan savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
-      (.conditional checked work plan.get)
+      (.conditional checked work (.generated plan))
   if let some placed := JointDecision.append? work plan savedBoundary then
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
@@ -246,11 +246,11 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if plan.get == some [1,2,3] || plan.get == some [3,2,1] then
     if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
-        (.script work plan.get)
+        (.script work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
-      return .exchanged swap (.retained (.found saved rows)) none (.script work plan.get)
+      return .exchanged swap (.retained (.found saved rows)) none (.script work (.generated plan))
   if let some (saved, ⟨rows⟩) := RecordScalar.check? work plan.get savedBoundary then
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
       (planFor promises work plan (some ⟨saved.boundary⟩))
@@ -466,9 +466,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           return { checked, refusals, units := ids.eraseDups.map locate } }
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
-        return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
+        return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get (.generated plan))
       if let some ⟨hit⟩ := PrivateThrow.check? work.get plan.get then
-        return .exchanged allowed (.privateThrow ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
+        return .exchanged allowed (.privateThrow ⟨_, hit⟩) (some firstFailure) (.script work.get (.generated plan))
     match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, certificate⟩ =>
@@ -485,7 +485,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           if let some saved := boundary then
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
-        return .script work.get plan.get
+        return .script work.get (.generated plan)
       return .exchanged allowed (.ordinary ⟨strength, exports, .linked (pair := pair) certificate⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)

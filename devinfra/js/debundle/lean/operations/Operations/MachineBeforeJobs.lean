@@ -79,7 +79,7 @@ inductive MachineRoute (p q : Program) where
   | linked (pair : CheckedProbePair p q)
   | ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
   | certified (proof : MachineFamily.Checked p q)
-  | script (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
+  | script (work : MachineFamily.Prepared p q) (steps : SuspendExchange.PrefixPlan)
   | initial (same : p = q)
 
 /-- Try a world-independent rule through the last reordered unit first.
@@ -115,9 +115,10 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   else
     -- A dense comparison needs no adjacent exchanges. On a bare pair
     -- defer planning until a script rule needs it, and share its result.
-    let plan := Thunk.mk fun _ => match route with
-      | some (.script _ plan) => plan
-      | _ => ExchangeScript.scriptFor rows.before.units rows.after.units
+    let plan := match route with
+      | some (.script _ saved) => saved
+      | _ => SuspendExchange.PrefixPlan.generated (Thunk.mk fun _ =>
+          ExchangeScript.scriptFor rows.before.units rows.after.units)
     if let .ok ⟨checked⟩ := work.suffix.get then
       have finish (runs : MachineFamily.EqualPrefix pair.before.ready n work.left work.right) :=
         checked.before (n := n) (by rw [← work.left_active, ← work.right_active]; exact runs) w d
@@ -125,19 +126,16 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
           MachineDenseSpread.closedSpread rows.after.units then
         if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready work.left work.right then
           return ⟨finish (fun w d => same w d (n+8))⟩
-      let prefixPlan := match route with
-        | some (.script _ steps) => SuspendExchange.PrefixPlan.supplied steps
-        | _ => .generated plan
-      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right prefixPlan then
+      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan then
         return ⟨finish runs⟩
-    if let some ⟨same⟩ := reachedFrom pair rows ready l r n plan contract then
+    if let some ⟨same⟩ := reachedFrom pair rows ready l r n (Thunk.mk fun _ => plan.materialize) contract then
       return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
     -- Only a saved placement script nominates this read crossing. Reuse its
     -- checked suffix, and preserve the public cells at this checkpoint.
     let some (.script _ steps) := route | none
     guard (exportsMatchFrom l r)
     let ⟨checked⟩ ← work.suffix.get.toOption
-    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right steps
+    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right steps.materialize
     return ⟨checked.before (n := n) (by
       rw [← work.left_active, ← work.right_active]
       exact fun w d => runs w trivial d (n+6)) w d⟩
