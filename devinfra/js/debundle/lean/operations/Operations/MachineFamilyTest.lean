@@ -129,7 +129,11 @@ private def checkPlacement : IO Unit := do
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
   let dense ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))
-  let work := prepare dense (OrderedMachine.scheduleRows dense)
+  let rows := OrderedMachine.scheduleRows dense
+  let work := prepare dense rows
+  -- An explicit cut after the shared table misses the exchange.
+  let .error "expected an exchange" := MachineFamily.schedule dense 1 rows
+    | throw (IO.userError "accepted a cut before the displaced units")
   if (checkPair work []).isOk then
     throw (IO.userError "accepted a spread without native iteration")
   discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
