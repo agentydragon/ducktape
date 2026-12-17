@@ -3,6 +3,7 @@ module
 public import Operations.MachinePrivate
 public import EsmSplit.CoreJS.RegionFrame
 public import EsmSplit.CoreJS.PrivateRoot
+public import EsmSplit.CoreJS.VisibleFrame
 import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
@@ -52,11 +53,45 @@ private theorem checkpoint_preserves {P : State w → Prop} {r : Res w Unit}
   | ok v t =>
     have jobs : t.jobs.toList = [] := empty
     change (Machine.drainJobs (n+1) (n+1) t).StateOutcome P
-    simp only [Machine.drainJobs, M.bind_apply, stepJob, jobs, finishCheckpoint]
+    rw [drainJobs_of_empty (show t.jobs = #[] from Array.toList_inj.mp jobs)]
+    unfold finishCheckpoint
     split <;> exact h
   | _ => exact h
 
 variable {p q : Program} {d : Display}
+
+/-- In addition to private replay, retain the closed envelope of handed
+objects, queued callbacks, capabilities, arguments and callback errors.
+The client may restrict the step to reachable states with P. Every
+dispatch must restore both properties, including on a stateful stop. -/
+theorem Matched.observeWithJobs (matched : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (equal : b.production = replay hidden flag a.production)
+    (valid : ReturnsTo a.result a.production)
+    (kept : a.production.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden)
+    {A : HeapNode → Prop} {P : State w → Prop}
+    (ready : (a.resume a.production).StateOutcome fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))
+    (step : ∀ t, a.resume a.production = .ok () t →
+      PrivateFrame.DrainStep (n+15) hidden flag (fun s => P s ∧ VisibleFrame A s (s.assign hidden flag))) :
+    let source := Machine.runProgram w d (n+15) p
+    Machine.runProgram w d (n+15) q = replay hidden flag source ∧
+    source.StateOutcome (fun s => (P s ∧ VisibleFrame A s (s.assign hidden flag)) ∧
+      s.cellAt hidden = a.atCall.cellAt hidden) ∧
+    source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
+      (s.assign hidden flag).cellAt cell = s.cellAt cell) := by
+  have before := matched.preserves valid kept
+  obtain ⟨same, after⟩ := checkpoint_of_steps (r := a.resume a.production) step
+    (by intro s ran; rw [ran] at ready; exact ready)
+  refine ⟨?_, ?_, publicCells _ _ _⟩
+  · rw [left.program, right.program, equal, matched.resume flag valid]
+    exact same
+  · rw [left.program]
+    cases ran : a.resume a.production <;> rw [ran] at ready before
+    case ok _ s =>
+      have cell : s.cellAt hidden = a.atCall.cellAt hidden := before
+      rw [← cell, ← ran]
+      exact after s ran
+    all_goals first | exact ⟨ready, before⟩ | trivial
 
 /-- One source ending determines all the public bindings at once.
 Preserving the hidden binding on the source additionally needs the
