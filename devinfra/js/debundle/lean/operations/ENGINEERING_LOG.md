@@ -112,6 +112,24 @@ the changed binding. Removing the reader from the queue leaves the
 handler in the heap but removes the direct capture. These checks give
 no permission to publish a stopped run.
 
+## 2026-12-17: a literal moved across an unanswered hook
+
+In [LiteralHostCrossing](Operations/LiteralHostCrossing.lean), resolving
+`hook` in `hook("x")` stops the machine on the fifth tick. Advancing
+`const tag = "y"` initializes the cell before that stop. The source
+still has an uninitialized cell. No higher budget makes the schedules
+equal. Both stop observations agree in this world because no object
+escaped and no job retained the cell.
+
+[HostStopCrossing](Operations/HostStopCrossing.lean) checks the particular
+missing binding and the live cell at the same public name in both links.
+The spread, enum and resumed-write cases still require an object. The
+literal case checks the exact string. The [CLI test](literal_host_crossing_test.mjs)
+replays the requested move with both a direct export and an alias. Strict
+startup refuses each. Node sees the same return and throw behavior in
+the alias preview when the hook only logs its argument. Passing a reader
+to the hook can expose the temporal dead zone instead.
+
 ## 2026-12-17: the first await reaction
 
 [AwaitReaction.stepJob_complete_iff](../EsmSplit/CoreJS/AwaitReaction.lean)

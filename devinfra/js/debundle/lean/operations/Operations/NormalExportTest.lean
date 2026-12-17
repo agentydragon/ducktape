@@ -46,5 +46,5 @@ public def main : IO Unit := do
   -- The unanswered read occurs inside the resumed activation.
   let early ← program "await 0; hook; live = {};"
   let late ← program "await 0; live = {}; hook;"
-  let some ⟨_exact⟩ := HostStopCrossing.refute? admitted .undefined "hook" early late "answer" 128
+  let some ⟨_exact⟩ := HostStopCrossing.refute? admitted .undefined .object "hook" early late "answer" 128
     | throw (IO.userError "missed the object assignment across a resumed host stop")

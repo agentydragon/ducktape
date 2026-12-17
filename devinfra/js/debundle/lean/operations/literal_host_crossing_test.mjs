@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { stageMove, strictRefusal } from "./check_move.mjs";
+import { previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify } from "./exchange_checks.mjs";
 
 const tag = 'const tag = "y";';
@@ -19,8 +20,27 @@ test("an unanswered hook stops the literal crossing at different binding states"
   const { entry, operation, out } = stageMove(['hook("x");', tag, "export { tag };"].join("\n"), [1]);
   const verdict = strictRefusal([entry, operation, out]);
   assert.equal(verdict.reference.reason, "unsupported host reference hook");
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "hook" });
   assert.equal(verdict.guarantee, "up-to-stop");
-  assert.ok(verdict.allOutcomesFailure);
+  assert.match(verdict.allOutcomesFailure.reason, /cannot exchange units 0 and 1/);
+  execFileSync(process.env.HOST_STOP_EVIDENCE, ["literal", entry, operation, "tag"]);
+});
+
+test("the public alias resolves to the same cell at the unanswered hook", () => {
+  const { entry, operation, out } = stageMove(['hook("x");', tag, "export { tag as answer };"].join("\n"), [1]);
+  previewAfterRefusal([entry, operation, out], { level: "up-to-stop", stop: "hook" });
+  execFileSync(process.env.HOST_STOP_EVIDENCE, ["literal", entry, operation, "answer"]);
+
+  // These deployments cannot read the tag during the call. The callback
+  // control below hands the host a closure that can read it.
+  const normal = path.join(path.dirname(entry), "return.mjs");
+  const abrupt = path.join(path.dirname(entry), "throw.mjs");
+  writeFileSync(normal, "globalThis.hook = x => console.log(x);");
+  writeFileSync(abrupt, "globalThis.hook = x => { console.log(x); throw new RangeError(); };");
+  for (const file of [entry, path.join(out, "entry.mjs")]) {
+    assert.deepEqual(observeModule(file, normal), { output: "x\n", exports: { answer: "y" } });
+    assert.deepEqual(observeModule(file, abrupt), { output: "x\n", error: "RangeError" });
+  }
 });
 
 test("a normal startup cannot certify advancing a literal across an effectful call", () => {
