@@ -16,11 +16,13 @@ private abbrev host : World where
     | .host "fail" (.prim .undef) [] false, s => (.throw (.prim (.str "failed")), s ++ ["fail"])
     | _, s => (.unknown "unexpected dispatch", s)
 
-private def successiveCalls : IO Unit := do
-  let p := Program.single [
+private def twoCalls (middle : Expr) := Program.single [
     .decl .const "first" (.call (.host "inner") []),
-    .decl .const "middle" (.binary .add (.var "first") (.num 1)),
+    .decl .const "middle" middle,
     .decl .const "second" (.call (.call (.host "choose") []) [.binary .add (.var "middle") (.num 2)])]
+
+private def successiveCalls : IO Unit := do
+  let p := twoCalls (.binary .add (.var "first") (.num 1))
   let link := (← IO.ofExcept (checkLink p)).forWorld host []
   let first ← IO.ofExcept (findCall link 98 0)
   let step ← IO.ofExcept (first.segment.next first.request.dispatch 1)
@@ -40,6 +42,14 @@ private def successiveCalls : IO Unit := do
   if (first.segment.next (throwVal (.str "stop")) 1).isOk ||
       (first.segment.next (fun _ => .fuel) 1).isOk then
     throw (IO.userError "non-returning reply reached the second request")
+  let failing := twoCalls (.call (.host "fail") [])
+  let before ← IO.ofExcept (findCall ((← IO.ofExcept (checkLink failing)).forWorld host []) 98 0)
+  let .throw (.str "failed") t := before.resume before.request.dispatch
+    | throw (IO.userError "expected the intervening initializer to throw")
+  unless t.world.state == ["inner", "fail"] do
+    throw (IO.userError "unexpected effects at the intervening throw")
+  unless before.segment.next before.request.dispatch 1 matches .error "initializer prefix did not complete" do
+    throw (IO.userError "missed the intervening throw")
 
 public def main : IO Unit := do
   successiveCalls
