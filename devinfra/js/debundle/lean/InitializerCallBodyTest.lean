@@ -27,7 +27,7 @@ private def require (holds : Bool) (why : String) : IO Unit :=
   unless holds do throw (IO.userError why)
 
 private def install (s : ProbeState) (id : Nat) (env : Env) (stmt : Stmt) : IO ProbeState :=
-  match runUnit 64 env id stmt s with
+  match inRegion id (Machine.execStmt 64 env stmt) s with
   | .ok .normal t => pure t
   | _ => throw (IO.userError "test setup failed to initialize a declaration")
 
@@ -44,12 +44,11 @@ private def log (text : JSString) : Expr := .prim .log [.str text]
 private def methodInit : Expr :=
   .callMethod (.var "owner") (.str "make") [.seq (log "argument") (.obj [])]
 
-private def check (s : ProbeState) (closed : Env) (body : Expr) : IO ProbeState := do
-  let wrapped ← installWrapper s closed body
-  let H := wrapped.heap[2]!
-  let C := wrapped.cells[2]!
-  require (checkPrivateUnitAt? s 2 H C (source body) candidate).isSome "rejected the linked wrapper"
-  pure wrapped
+private def check (s : ProbeState) (body : Expr) : IO (ProbeState × Res World.probe Flow) := do
+  let wrapped ← installWrapper s inScope body
+  require (checkPrivateUnitAt? s 2 wrapped.heap[2]! wrapped.cells[2]! (source body) candidate).isSome
+    "rejected the linked wrapper"
+  return (wrapped, inRegion candidate.id (Machine.execStmt 68 candidate.env candidate.stmt) wrapped)
 
 private def getData (s : ProbeState) (addr : Addr) (key : String) : Option Val := do
   let obj ← s.objAt addr
@@ -61,8 +60,7 @@ private def normal : IO Unit := do
   let initial ← installOwner [
     .expr (log "factory"),
     .ret (.obj [.init (.str "receiver") .this, .init (.str "argument") (.var "item")])]
-  let wrapped ← check initial inScope methodInit
-  let .ok .normal t := runUnit 68 candidate.env candidate.id candidate.stmt wrapped |
+  let (wrapped, .ok .normal t) ← check initial methodInit |
     throw (IO.userError "expected the wrapped initializer to complete")
   require (t.out == #["argument", "factory"]) "argument and method ran out of order"
   require (t.region == 0 && readResult t == some (.obj ⟨3, 1⟩)) "allocation or result changed regions"
@@ -101,8 +99,7 @@ private def normal : IO Unit := do
 
 private def abrupt : IO Unit := do
   let initial ← installOwner [.expr (log "factory"), .throw (.var "item")]
-  let wrapped ← check initial inScope methodInit
-  let .throw value t := runUnit 68 candidate.env candidate.id candidate.stmt wrapped |
+  let (_, .throw value t) ← check initial methodInit |
     throw (IO.userError "expected the wrapped initializer to throw")
   require (t.out == #["argument", "factory"]) "argument and throwing factory ran out of order"
   require (value == .obj ⟨3, 0⟩ && t.region == 3) "throw lost its identity or region"
@@ -110,8 +107,7 @@ private def abrupt : IO Unit := do
 
 private def hostCall : IO Unit := do
   let body := Expr.call (.host "factory") [.obj []]
-  let wrapped ← check predeclared inScope body
-  let .unknown why t := runUnit 68 candidate.env candidate.id candidate.stmt wrapped |
+  let (_, .unknown why t) ← check predeclared body |
     throw (IO.userError "expected the same unsupported host call")
   require (why.message == "host function factory is called") "wrapper lost the opaque call"
   require (t.world.handed == #[⟨3, 0⟩]) "wrapper changed what the host received"

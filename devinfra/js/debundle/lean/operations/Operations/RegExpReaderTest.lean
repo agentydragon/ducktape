@@ -60,12 +60,8 @@ public def main : IO Unit := do
     throw (IO.userError "accepted a different permutation")
   let ready := linkState w [] s
   for rows in [us,vs] do
-    for n in [:15] do
+    for n in [:16] do
       match Machine.runUnits n rows ready with
       | .fuel => unless n < 14 do throw (IO.userError "reader exhausted at 14 ticks")
-      | .ok () _ => unless n == 14 do throw (IO.userError "reader finished before 14 ticks")
+      | .ok () _ => unless n ≥ 14 do throw (IO.userError "reader finished before 14 ticks")
       | _ => throw (IO.userError "unexpected machine result")
-      match runUnits n rows ready with
-      | .fuel => unless n < 4 do throw (IO.userError "reader exhausted at depth 4")
-      | .ok () _ => unless n ≥ 4 do throw (IO.userError "reader finished before depth 4")
-      | _ => throw (IO.userError "unexpected evaluator result")

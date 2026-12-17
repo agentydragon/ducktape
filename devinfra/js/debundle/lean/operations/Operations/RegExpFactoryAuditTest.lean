@@ -31,18 +31,14 @@ public def main : IO Unit := do
     let some ⟨swap⟩ := MachineRegExp.factorySwap? ps start us vs plan
       | throw (IO.userError "lost factory exchange")
     let ready := linkState w [] start
-    for n in [:28] do
-      have _audit := swap.runs w hw [] n
-      have _machine := swap.machine w hw [] n
+    have _audit := swap.runs w hw []
+    have _machine := swap.machine w hw []
+    for n in [:29] do
       for rows in [us,vs] do
         match Machine.runUnits n rows ready with
         | .fuel => unless n < 27 do throw (IO.userError "machine exhausted at 27")
-        | .ok () _ => unless n == 27 do throw (IO.userError "machine finished early")
+        | .ok () _ => unless n ≥ 27 do throw (IO.userError "machine finished early")
         | _ => throw (IO.userError "unexpected machine result")
-        match runUnits n rows ready with
-        | .fuel => unless n < 8 do throw (IO.userError "evaluator exhausted at 8")
-        | .ok () _ => unless n ≥ 8 do throw (IO.userError "evaluator finished early")
-        | _ => throw (IO.userError "unexpected evaluator result")
   let some src := call.env.vars.lookup "build" | throw (IO.userError "missing factory cell")
   let .ok fn _ := readVar box.env "box" reached | throw (IO.userError "missing reader object")
   unless (RegExpFactory.check? ps s [box] call lit).isSome do
