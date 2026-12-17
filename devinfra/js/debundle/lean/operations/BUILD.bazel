@@ -5283,6 +5283,7 @@ lean_library(
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
+        ":operations_implicit_source",
         ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",
@@ -5300,6 +5301,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.carried?",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.methodRead",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.startup?",
     ],
     deps = [":operations_source_startup_origin"],
