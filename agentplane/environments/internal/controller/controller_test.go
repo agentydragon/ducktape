@@ -867,7 +867,7 @@ func publishSnapshot(t *testing.T, r *Reconciler, runtimeUID string, facts Envir
 		generation = r.States.nextGeneration
 	}
 	r.States.active[key] = &runtimeObservation{
-		sandbox: sandbox.DeepCopy(), pod: pod.DeepCopy(), credentialID: pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey],
+		target: runtimeTarget(sandbox, pod, pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]),
 		cancel: func() {}, generation: generation,
 		snapshot: RuntimeSnapshot{
 			SandboxUID: sandbox.UID, PodUID: runtimeUID, BootID: "test-runner-boot",
