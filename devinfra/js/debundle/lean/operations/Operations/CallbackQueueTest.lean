@@ -2,7 +2,6 @@ module
 
 import Operations.CallbackQueue
 import Operations.GraphRealization
-import Operations.RegistrationCut
 import Operations.StartupTransfer
 import NativeJs.Input
 
@@ -100,7 +99,6 @@ public def main : IO Unit := do
   stage text (host .accept) (units := [1, 2, 3]) fun state _ files => do
     let d := state.startupDisplay
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-    let cut ← IO.ofExcept (ExchangeCut.check pair 3)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>
@@ -110,13 +108,15 @@ public def main : IO Unit := do
         let some cell := cells.lookup "live" | throw (IO.userError "missing live export")
         for decision in [Decision.accept, .deny, .propagate] do
           let w := host decision
-          let reached ← reachRegistration state.installed (w := w) (display := d)
-          let count := (executableUnits pair.before).length - reached.suffix.length - 1
-          let k : BindingSpec := ⟨reached.address, 0, "live", cell, "live", "current"⟩
+          -- Registration and decision are the last two active declarations.
+          let count := (OrderedMachine.active pair.before).length - 2
+          let ⟨site, _⟩ ← IO.ofExcept (MachineDirectCall.locate (pair.before.forWorld w d) 85 count)
+          let .obj address := site.argument | throw (IO.userError "missing callback")
+          let k : BindingSpec := ⟨address, 0, "live", cell, "live", "current"⟩
           let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
           let expected : Expect := ⟨"decide", .num 1, [.num 12, .num 123]⟩
           let inspect := fun binding e protocol =>
-            @CallbackQueue.check _ _ cut w (inferInstanceAs (DecidableEq Unit)) d 96 count 5
+            @CallbackQueue.check _ _ pair w (inferInstanceAs (DecidableEq Unit)) d 85 count 5
               "register" binding e protocol [(0, "decide")]
           let ⟨all⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias

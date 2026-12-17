@@ -1,14 +1,13 @@
 module
 
 public import Operations.CallbackSimulation
-public import Operations.Reference
 public import EsmSplit.CoreJS.JobSimulation
 
 @[expose] public section
 
 namespace EsmSplit.Approaches.Operations.CallbackQueue
 
-open CoreJS CoreJS.HoistedFunctionLink CallbackSimulation CallbackDelivery
+open CoreJS CoreJS.LinkedBehavior CallbackSimulation CallbackDelivery
 
 variable {w : World} {s t : State w} {fuel : Nat} {k : BindingSpec}
 
@@ -76,10 +75,8 @@ def drain (fuel : Nat) (k : BindingSpec) (vs : List Val) (s : State w) :
 /-- Plug the checked checkpoint back into the suspending evaluator. -/
 theorem machine (p : Program) (d : Display) :
     Machine.runProgram w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) := by
-  simp only [Machine.runProgram, beforeJobs, M.bind_apply]
-  cases link p (initialState w p.regions d) <;> rfl
-
+      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) :=
+  MachineCheckpoint.finish w d fuel p
 
 structure Expect where
   later : String
@@ -137,9 +134,9 @@ def required (e : Expect) (ev : Event) : Bool :=
 interaction. In particular, check the queue *before* the host can recover
 from a reentrant throw. -/
 inductive Safe (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) :
-    Turn w → Prop where
+    Turn w n → Prop where
   | normal {a s t} (hit : step k o n a = .finish (.ok () s))
-      (queued : PendingWork k e s) (finished : Drained (n + 4) k e.writes s t) :
+      (queued : PendingWork k e s) (finished : Drained (n + 15) k e.writes s t) :
       Safe k e o n choices a
   | raised {a v s} (hit : step k o n a = .finish (.throw v s))
       (queued : PendingWork k e s) : Safe k e o n choices a
@@ -150,13 +147,13 @@ inductive Safe (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Cho
       Safe k e o n choices a
 
 def branches [DecidableEq w.σ] (k : BindingSpec) (e : Expect) (o : Obj) (n : Nat) (choices : Choices) :
-    Nat → (a : Turn w) → Except String (PLift (Safe k e o n choices a))
+    Nat → (a : Turn w n) → Except String (PLift (Safe k e o n choices a))
   | 0, _ => .error "exhausted response budget"
   | depth + 1, a => do
     match hit : step k o n a with
     | .finish (.ok () s) =>
       let ⟨queued⟩ ← pending k e s
-      let ⟨_, done⟩ ← drain (n + 4) k e.writes s
+      let ⟨_, done⟩ ← drain (n + 15) k e.writes s
       return ⟨.normal hit queued done⟩
     | .finish (.throw _ s) =>
       let ⟨queued⟩ ← pending k e s
@@ -213,16 +210,6 @@ def ends (fuel : Nat) (k : BindingSpec) (e : Expect) (r : Res w Unit) :
     return ⟨.throw v s, by rw [result]; exact .raised user work⟩
   | _ => throw "unobserved closed execution"
 
-def same [DecidableEq w.σ] : (a b : Res w Unit) → Except String (PLift (a = b))
-  | .ok () s, .ok () t => do
-    let some ⟨eq⟩ := StateMatch.state s t | throw "different machine checkpoint"
-    return ⟨eq ▸ rfl⟩
-  | .throw v s, .throw u t => do
-    let .isTrue err := (inferInstance : Decidable (v = u)) | throw "different throw"
-    let some ⟨eq⟩ := StateMatch.state s t | throw "different pending effects"
-    return ⟨err ▸ eq ▸ rfl⟩
-  | _, _ => .error "different machine exit"
-
 structure Execution (w : World) (p q : Program) (d : Display) (fuel : Nat) (k : BindingSpec)
     (e : Expect) (r final : Res w Unit) : Prop where
   ending : Ending fuel k e r final
@@ -233,32 +220,20 @@ structure Execution (w : World) (p q : Program) (d : Display) (fuel : Nat) (k : 
 
 def Checked (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
     (k : BindingSpec) (e : Expect) (choices : Choices) (plan : Plan) : Prop :=
-  ∃ o, ∃ x : Turn w, Reached p d n op k plan o x ∧ Reached q d n op k plan o x ∧
+  ∃ o, ∃ x : Turn w n, Reached p d n op k plan o x ∧ Reached q d n op k plan o x ∧
     Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x ∧
     Safe k e o n choices x ∧
-    ∃ final, Execution w p q d (n + 4) k e (close n x) final
+    ∃ final, Execution w p q d (n + 15) k e (close n x) final
 
-def check (cut : ExchangeCut.Checked p q) (w : World) [DecidableEq w.σ] (d : Display)
+def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
     (n count depth : Nat) (op : String) (k : BindingSpec) (e : Expect) (choices : Choices)
     (plan : Plan) : Except String (PLift (Checked p q w d n op k e choices plan)) := do
-  let spec : ProtocolBranching.Protocol := ⟨op, .undef, [.obj k.callback], []⟩
-  let c ← ReplyTree.root cut w d n count spec
-  let sent ← handoff k c
-  let x := start c sent plan
-  let ⟨proof⟩ ← certify k choices sent.obj n depth x
-  let ⟨safe⟩ ← branches k e sent.obj n choices depth x
-  let r := close n x
-  let ⟨final, done⟩ ← ends (n + 4) k e r
-  let ⟨left⟩ ← same (beforeJobs w d (n + 4) p) r
-  let ⟨right⟩ ← same (beforeJobs w d (n + 4) q) r
-  have arg := (List.cons.inj (c.arguments.trans sent.argument)).1
-  return ⟨sent.obj, x,
-    ⟨c.site, c.rest, c.atCall, sent.handed, c.source, c.operation, arg, sent.fallback, sent.sent,
-      sent.held, sent.captured, rfl⟩,
-    ⟨c.site, c.rest, c.atCall, sent.handed, c.target, c.operation, arg, sent.fallback, sent.sent,
-      sent.held, sent.captured, rfl⟩, proof, safe, final, done, left, right, done.run left, done.run right⟩
-
-open CoreJS.LinkedBehavior
+  let ⟨o, x, source, target⟩ ← CallbackSimulation.root pair w d n count op k plan
+  let ⟨proof⟩ ← certify k choices o n depth x
+  let ⟨safe⟩ ← branches k e o n choices depth x
+  let ⟨final, done⟩ ← ends (n + 15) k e (close n x)
+  return ⟨o, x, source, target, proof, safe, final, done, source.before, target.before,
+    done.run source.before, done.run target.before⟩
 
 theorem Checked.installed {state : GraphState} {actual : Except String Program} {plan : Plan} {op : String}
     {n : Nat} {e : Expect} {choices : Choices}

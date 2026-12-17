@@ -1,13 +1,14 @@
 module
 
-public import Operations.CallbackDelivery
+public import Operations.CallbackBinding
+public import Operations.MachineDirectCall
 public import EsmSplit.CoreJS.Interaction
 
 @[expose] public section
 
 namespace EsmSplit.Approaches.Operations.CallbackSimulation
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink ProtocolBranching CallbackDelivery
+open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink CallbackDelivery
 
 /-- The host chooses a response *after* seeing the current message. The
 callback receiver and arguments are primitive; its address comes only from
@@ -33,63 +34,58 @@ def contract (k : BindingSpec) (choices : Choices) : Interaction.Contract Event 
 units intervene. It supplies no evaluator states, continuations or replies. -/
 abbrev Plan := List (Nat × String)
 
-structure Pending (w : World) where
-  site : TerminalCall
-  rest : List LinkedUnit
+structure Pending (w : World) (n : Nat) where
+  site : MachineSites.Cut w n .lexical
   op : String
   msg : Told
   state : State w
   plan : Plan
   remaining : Nat
 
-inductive Turn (w : World) where
-  | ask (pending : Pending w)
+inductive Turn (w : World) (n : Nat) where
+  | ask (pending : Pending w n)
   | finish (result : Res w Unit)
 
-variable {w : World} {p q : Program} {d : Display} {n : Nat} {spec : Protocol}
+variable {w : World} {p q : Program} {d : Display} {n : Nat}
   {k : BindingSpec} {choices : Choices}
 
-def start (c : ReplyTree.Cursor p q w d n spec) (sent : Handoff k c) (plan : Plan) : Turn w :=
-  .ask ⟨c.site, c.rest, spec.operation, .host spec.operation (.prim .undef) [.handle k.slot] false,
-    sent.handed, plan, n + 1⟩
+def start (site : MachineSites.Cut w n .lexical) (op : String) (slot : Nat)
+    (handed : State w) (plan : Plan) : Turn w n :=
+  .ask ⟨site, op, .host op (.prim .undef) [.handle slot] false, handed, plan, n + 4⟩
 
-/-- Run the actual pending assignment, then the intervening code, and
-resolve the next direct callee and argument in the resulting state. -/
-def advance (k : BindingSpec) (n : Nat) (a : Pending w) (v : Val) : Option (Turn w) := do
+/-- Resume the pending initialization and run intervening units on the machine.
+Every later call resolves both operands in the state reached by that prefix. -/
+def advance (k : BindingSpec) (n : Nat) (a : Pending w n) (v : Val) : Option (Turn w n) := do
   match a.plan with
-  | [] => return .finish ((a.site.withRest callFn n a.rest).resume v a.state)
+  | [] => return .finish (a.site.resume (.ok v a.state))
   | (skip, op) :: further =>
-    let .ok () ready := a.site.pending.resume v a.state | none
-    let .ok () s := DirectCallSchedule.run callFn (n + 4) (a.rest.take skip) ready | none
-    let u :: rest := a.rest.drop skip | none
-    let some site := directInitializer? s u | none
-    let before := { s with region := site.id + 1 }
-    if site.callee = .host op ∧ site.argument = .obj k.callback ∧ hostFallback before op k.callback then
-      let .ok (.handle slot) handed := toW (.obj k.callback) before | none
-      if slot = k.slot then
-        return .ask ⟨site, rest, op, .host op (.prim .undef) [.handle slot] false, handed, further, n + 1⟩
+    let .ok next := MachineSites.locate n skip a.site.rest (a.site.after v a.state) .lexical | none
+    let site := next.cut
+    if site.callee = .host op ∧ site.argument = .obj k.callback ∧ hostFallback site.atCall op k.callback then
+      let .ok (.handle slot) handed := toW (.obj k.callback) site.atCall | none
+      if slot = k.slot then return start site op slot handed further
       else none
     else none
 
-def resume (k : BindingSpec) (n : Nat) (a : Pending w) (r : Response) : Option (Turn w) := do
+def resume (k : BindingSpec) (n : Nat) (a : Pending w n) (r : Response) : Option (Turn w n) := do
   let fuel + 1 := a.remaining | none
   match r with
   | .raise e => return .finish (.throw e.val a.state)
   | .done v => advance k n a v.val
   | .call receiver args =>
     let request := CoreJS.Request.call (.handle k.slot) (.prim receiver) (args.map WVal.prim)
-    let .ok result t := attempt (perform (callFn fuel) (construct fuel) hostCode [] request) a.state | none
+    let .ok result t := attempt (perform (Machine.call fuel) (fun f => Machine.construct fuel f f) hostCode [] request) a.state | none
     let .ok msg s := toldOf result t | none
     return .ask { a with msg, state := s, remaining := fuel }
 
 /-- The closure roots the captured cell even at a throw. The message can
 also name a newly handed result, so expose the whole handed table. -/
 def step (k : BindingSpec) (obj : Obj) (n : Nat) :
-    Turn w → Interaction.Step w (Turn w) Event Response Unit
+    Turn w n → Interaction.Step w (Turn w n) Event Response Unit
   | .finish r => .finish r
   | .ask a =>
     let s := a.state
-    let refused := Interaction.Step.finish (W := w) (Cursor := Turn w) (Event := Event)
+    let refused := Interaction.Step.finish (W := w) (Cursor := Turn w n) (Event := Event)
       (Reply := Response) (α := Unit) (.unknown (.model "lost callback binding") s)
     if s.world.handed.findIdx? (· == k.callback) != some k.slot then refused else
     match s.objAt k.callback, s.cellAt k.cell with
@@ -115,7 +111,7 @@ def every {P : Response → Prop} (check : (r : Response) → Except String (PLi
 admissible branch still needs a non-stopping successor. The recursion
 bound limits the search, not the depth of the resulting proof. -/
 def certify (k : BindingSpec) (choices : Choices) (o : Obj) (n : Nat) :
-    Nat → (x : Turn w) → Except String
+    Nat → (x : Turn w n) → Except String
       (PLift (Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x))
   | 0, _ => .error "uncovered interaction"
   | depth + 1, x => do
@@ -145,68 +141,54 @@ def certify (k : BindingSpec) (choices : Choices) (o : Obj) (n : Nat) :
           obtain ⟨y, found, valid⟩ := all r mem
           exact ⟨y, y, found, found, valid⟩⟩
 
-/-- A handoff at an actual open initializer of this link, including its
-pending assignment and full suffix. -/
+/-- The handoff preserves the canonical slot and the actual captured cell. -/
 def Reached (p : Program) (d : Display) (n : Nat) (op : String) (k : BindingSpec) (plan : Plan)
-    (o : Obj) (x : Turn w) : Prop :=
-  ∃ site : TerminalCall, ∃ rest, ∃ (s handed : State w),
-    Reaches p d callFn (n + 2) site.id (site.withRest callFn n rest) s ∧
-    site.callee = .host op ∧ site.argument = .obj k.callback ∧ hostFallback s op k.callback ∧
-    toW (.obj k.callback) s = .ok (.handle k.slot) handed ∧
+    (o : Obj) (x : Turn w n) : Prop :=
+  ∃ (site : MachineSites.Cut w n .lexical) (handed : State w),
+    MachineDirectCall.Reached p d site ∧
+    site.callee = .host op ∧ site.argument = .obj k.callback ∧ hostFallback site.atCall op k.callback ∧
+    toW (.obj k.callback) site.atCall = .ok (.handle k.slot) handed ∧
     CallbackHandle.Holds handed k.slot k.callback o ∧ k.captures o ∧
-    x = .ask ⟨site, rest, op, .host op (.prim .undef) [.handle k.slot] false, handed, plan, n + 1⟩
+    x = start site op k.slot handed plan
 
-/-- Plug the world back into the open continuation. -/
-def close (n : Nat) : Turn w → Res w Unit
+/-- Plug in the actual host, stopping just before the job drain. -/
+def close (n : Nat) : Turn w n → Res w Unit
   | .finish r => r
-  | .ask a =>
-    (CoreJS.converse a.remaining hostCode [] a.msg >>= (a.site.withRest callFn n a.rest).resume) a.state
+  | .ask a => a.site.resume (Machine.converse a.remaining hostCode [] a.msg a.state)
 
-theorem Reached.runProgram {op : String} {plan : Plan} {o : Obj} {x : Turn w}
+theorem Reached.before {op : String} {plan : Plan} {o : Obj} {x : Turn w n}
     (opened : Reached p d n op k plan o x) :
-    CoreJS.runProgram w d (n + 4) p = close n x := by
-  obtain ⟨site, rest, s, handed, hit, callee, arg, route, sent, _, _, rfl⟩ := opened
-  have args : (site.withRest (w := w) callFn n rest).args = [.obj k.callback] := by
-    exact congrArg (fun v => [v]) arg
-  rw [hit.runProgram, OpenCall.invoke_host callee args route (n + 1)]
-  simp only [M.bind_apply, sent, close]
+    beforeJobs w d (n + 15) p = close n x := by
+  obtain ⟨site, handed, hit, callee, arg, route, sent, _, _, rfl⟩ := opened
+  rw [hit.before, MachineDirectCall.dispatch callee arg route sent]
+  rfl
 
-theorem advance_close {a : Pending w} {v : Val} {x : Turn w}
+theorem Reached.runProgram {op : String} {plan : Plan} {o : Obj} {x : Turn w n}
+    (opened : Reached p d n op k plan o x) :
+    Machine.runProgram w d (n + 15) p = MachineSites.checkpoint (n + 15) (close n x) := by
+  rw [MachineCheckpoint.finish, opened.before]
+  rfl
+
+theorem advance_close {a : Pending w n} {v : Val} {x : Turn w n}
     (advanced : advance k n a v = some x) :
-    (a.site.withRest callFn n a.rest).resume v a.state = close n x := by
+    a.site.resume (.ok v a.state) = close n x := by
   unfold advance at advanced
   split at advanced
   · cases advanced
     rfl
   next skip op further plan =>
     split at advanced <;> try contradiction
-    next ready init =>
+    next found located =>
+      dsimp only at advanced
       split at advanced <;> try contradiction
-      next s ran =>
+      next valid =>
         split at advanced <;> try contradiction
-        next u rest drop =>
+        next slot handed sent =>
           split at advanced <;> try contradiction
-          next site direct =>
-            dsimp only at advanced
-            split at advanced <;> try contradiction
-            next valid =>
-              split at advanced <;> try contradiction
-              next slot handed sent =>
-                split at advanced <;> try contradiction
-                cases advanced
-                obtain ⟨env, name, f, arg, rfl, suspended⟩ := suspend_checked ran direct rest
-                have path := List.take_append_drop skip a.rest
-                rw [drop] at path
-                have args : (site.withRest (w := w) callFn n rest).args = [.obj k.callback] :=
-                  congrArg (fun v => [v]) valid.2.1
-                change (a.site.pending.resume v >>= fun _ =>
-                  DirectCallSchedule.run callFn (n + 4) a.rest) a.state = _
-                rw [M.bind_apply, init]
-                change DirectCallSchedule.run callFn (n + 4) a.rest ready = _
-                rw [← path, suspend_invoke callFn (n + 2), M.bind_apply, suspended]
-                dsimp only
-                rw [OpenCall.invoke_host valid.1 args valid.2.2 (n + 1)]
-                simp only [M.bind_apply, sent, close]
+          cases advanced
+          change Machine.runUnits (n + 15) a.site.rest (a.site.after v a.state) = _
+          rw [found.run, MachineDirectCall.dispatch valid.1 valid.2.1 valid.2.2 sent]
+          rfl
 
 def Response.request (k : BindingSpec) : Response → CoreJS.Request
   | .call r args => .call (.handle k.slot) (.prim r) (args.map WVal.prim)
@@ -215,7 +197,7 @@ def Response.request (k : BindingSpec) : Response → CoreJS.Request
 
 /-- For a matching state-preserving host decision, closing before or
 after one response has exactly the same production behavior. -/
-theorem resume_close {a : Pending w} {r : Response} {x : Turn w}
+theorem resume_close {a : Pending w n} {r : Response} {x : Turn w n}
     (answer : talk a.msg a.state = .ok (r.request k) a.state)
     (next : resume k n a r = some x) :
     close n (.ask a) = close n x := by
@@ -226,12 +208,12 @@ theorem resume_close {a : Pending w} {r : Response} {x : Turn w}
     | done v =>
       simp only [resume, fuel] at next
       rw [← advance_close next]
-      simp only [close, fuel, CoreJS.converse, conversationStep, M.bind_apply, answer, Response.request]
+      simp only [close, fuel, Machine.converse, conversationStep, M.bind_apply, answer, Response.request]
       rfl
     | raise e =>
       simp only [resume, fuel] at next
       cases next
-      simp only [close, fuel, CoreJS.converse, conversationStep, M.bind_apply, answer, Response.request]
+      simp only [close, fuel, Machine.converse, conversationStep, M.bind_apply, answer, Response.request]
       rfl
     | call receiver args =>
       simp only [resume, fuel] at next
@@ -240,28 +222,39 @@ theorem resume_close {a : Pending w} {r : Response} {x : Turn w}
         split at next <;> try contradiction
         next msg s told =>
           cases next
-          unfold construct at performed
-          simp only [close, fuel, CoreJS.converse, conversationStep, M.bind_apply, answer, Response.request,
+          simp only [close, fuel, Machine.converse, conversationStep, M.bind_apply, answer, Response.request,
             performed, told]
 
 def Covered (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
     (k : BindingSpec) (choices : Choices) (plan : Plan) : Prop :=
-  ∃ o, ∃ (x y : Turn w), Reached p d n op k plan o x ∧ Reached q d n op k plan o y ∧
+  ∃ o, ∃ (x y : Turn w n), Reached p d n op k plan o x ∧ Reached q d n op k plan o y ∧
     Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x y
 
-def check (cut : ExchangeCut.Checked p q) (w : World) (d : Display) (n count depth : Nat)
-    (op : String) (k : BindingSpec) (choices : Choices) (plan : Plan) :
+/-- Start the simulation at the same live callback in both linked programs. -/
+def root (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
+    (n count : Nat) (op : String) (k : BindingSpec) (plan : Plan) :
+    Except String (Σ o : Obj, { x : Turn w n // Reached p d n op k plan o x ∧ Reached q d n op k plan o x }) := do
+  let ⟨site, left, right⟩ ← MachineDirectCall.shared pair w d n count
+  let ⟨callee, arg⟩ ← site.expect (.host op) (.obj k.callback)
+  let .isTrue route := (inferInstance : Decidable (hostFallback site.atCall op k.callback = true))
+    | throw "expected an external call"
+  match found : site.atCall.objAt k.callback with
+  | none => throw "missing callback"
+  | some o =>
+    let .isTrue captured := (inferInstance : Decidable (k.captures o = true))
+      | throw "different captured binding"
+    let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
+    let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
+    return ⟨o, start site op k.slot handed plan,
+      ⟨site, handed, left, callee, arg, route, same ▸ sent, same ▸ held, captured, rfl⟩,
+      ⟨site, handed, right, callee, arg, route, same ▸ sent, same ▸ held, captured, rfl⟩⟩
+
+def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
+    (n count depth : Nat) (op : String) (k : BindingSpec) (choices : Choices) (plan : Plan) :
     Except String (PLift (Covered p q w d n op k choices plan)) := do
-  let spec : Protocol := ⟨op, .undef, [.obj k.callback], []⟩
-  let c ← ReplyTree.root cut w d n count spec
-  let sent ← handoff k c
-  let ⟨proof⟩ ← certify k choices sent.obj n depth (start c sent plan)
-  have arg := (List.cons.inj (c.arguments.trans sent.argument)).1
-  return ⟨sent.obj, start c sent plan, start c sent plan,
-    ⟨c.site, c.rest, c.atCall, sent.handed, c.source, c.operation, arg, sent.fallback, sent.sent,
-      sent.held, sent.captured, rfl⟩,
-    ⟨c.site, c.rest, c.atCall, sent.handed, c.target, c.operation, arg, sent.fallback, sent.sent,
-      sent.held, sent.captured, rfl⟩, proof⟩
+  let ⟨o, x, left, right⟩ ← root pair w d n count op k plan
+  let ⟨proof⟩ ← certify k choices o n depth x
+  return ⟨o, x, x, left, right, proof⟩
 
 theorem Covered.installed {state : GraphState} {actual : Except String Program} {plan : Plan} {op : String}
     (all : Covered state.installed state.layout.installed w state.startupDisplay n op k choices plan)

@@ -774,7 +774,7 @@ def exercise : IO Unit := do
         let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
         let plan : Plan := [(1, "confirm"), (0, "audit")]
         let inspect := fun depth binding replies =>
-          CallbackSimulation.check cut world d 96 count depth "register" binding replies plan
+          @CallbackSimulation.check _ _ pair world (inferInstanceAs (DecidableEq (List String))) d 85 count depth "register" binding replies plan
         let ⟨all⟩ ← IO.ofExcept (inspect 8 k choices)
         have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
         let spec : Protocol := ⟨"register", .undef, [.obj reached.address], []⟩
@@ -799,7 +799,7 @@ def exercise : IO Unit := do
           if e.operation == "audit" && e.value == .bool true then [] else choices e
         unless inspect 8 k missing matches .error "missing response" do
           throw (IO.userError "accepted an unanswered third request")
-        unless CallbackSimulation.check cut world d 96 count 8 "register" k choices
+        unless @CallbackSimulation.check _ _ pair world (inferInstanceAs (DecidableEq (List String))) d 85 count 8 "register" k choices
             [(1, "confirm"), (0, "elsewhere")] matches .error "unavailable response" do
           throw (IO.userError "accepted a fabricated third request")
 

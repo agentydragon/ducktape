@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallbackBinding
 public import Operations.ReplyTree
 
 @[expose] public section
@@ -7,28 +8,6 @@ public import Operations.ReplyTree
 namespace EsmSplit.Approaches.Operations.CallbackDelivery
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink ProtocolBranching ReplyTree
-
-/-- The captured lexical name need not be either public spelling. -/
-structure BindingSpec where
-  callback : Addr
-  slot : Nat
-  lexical : String
-  cell : Addr
-  exported : String
-  alias : String
-
-def BindingSpec.aliases (k : BindingSpec) (cells : EntryExports.Bindings) : Prop :=
-  (k.exported, k.cell) ∈ cells ∧ (k.alias, k.cell) ∈ cells
-
-def aliases (k : BindingSpec) (cells : EntryExports.Bindings) : Except String (PLift (k.aliases cells)) := do
-  let .isTrue ok := (inferInstance : Decidable
-    ((k.exported, k.cell) ∈ cells ∧ (k.alias, k.cell) ∈ cells)) | throw "different public cell"
-  return ⟨ok⟩
-
-def BindingSpec.captures (k : BindingSpec) (o : Obj) : Bool :=
-  match o.code with
-  | some (.closure _ env _) => env.vars.lookup k.lexical == some k.cell
-  | _ => false
 
 variable {w : World} {p q : Program} {d : Display} {n : Nat} {k : BindingSpec}
   {spec : Protocol} {s : State w} {msg : Told} {o : Obj}
