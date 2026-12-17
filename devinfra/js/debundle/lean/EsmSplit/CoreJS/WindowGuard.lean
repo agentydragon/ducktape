@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 
 @[expose] public section
 

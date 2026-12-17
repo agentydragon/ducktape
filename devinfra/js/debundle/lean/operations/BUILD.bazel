@@ -4784,7 +4784,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_input_slices",
-        "//devinfra/js/debundle/lean:corejs_fuel",
+        "//devinfra/js/debundle/lean:corejs_eval_fuel",
         "//devinfra/js/debundle/lean:corejs_invocation_frame",
         "//devinfra/js/debundle/lean:corejs_split",
     ],

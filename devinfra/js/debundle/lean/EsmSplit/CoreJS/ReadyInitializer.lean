@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassOrigin
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.EvalFrame
 
 @[expose] public section
 

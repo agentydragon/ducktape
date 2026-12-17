@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkedPivot
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.EvalFrame
 public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Reachability

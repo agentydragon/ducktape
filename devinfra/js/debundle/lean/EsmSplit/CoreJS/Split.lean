@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.Plan

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.PrefixProjection

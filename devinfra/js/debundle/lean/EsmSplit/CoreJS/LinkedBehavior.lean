@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CheckedLink
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
