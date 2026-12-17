@@ -505,14 +505,14 @@ private def terminalExportTest : IO Unit := do
 
 -- A diagnostic cannot supply a certificate for a different world, bound
 -- or display, even with the same original and promise profile.
-example {p ps} (link : CheckedLink p World.probe []) (base other : World)
-    (display otherDisplay : Display) :
+example {p ps} (link : CheckedLink p World.probe []) (base _other : World)
+    (display _otherDisplay : Display) :
     Except String (PLift (StartupCompletes ps p display (ReferenceRun.select link ps base).1 referenceFuel)) := by
   let w := (ReferenceRun.select link ps base).1
   let cert := (ReferenceRun.of link ps base display).certificate
-  fail_if_success have : Except String (PLift (StartupCompletes ps p display other referenceFuel)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p display _other referenceFuel)) := cert
   fail_if_success have : Except String (PLift (StartupCompletes ps p display w 0)) := cert
-  fail_if_success have : Except String (PLift (StartupCompletes ps p otherDisplay w referenceFuel)) := cert
+  fail_if_success have : Except String (PLift (StartupCompletes ps p _otherDisplay w referenceFuel)) := cert
   exact cert
 
 /-- The two independently valid splits compute the same result but put

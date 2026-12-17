@@ -181,7 +181,7 @@ private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeW
 
 private def checkWorld {source candidate : Program} (pair : CheckedProbePair source candidate)
     (count : Nat) (display : Display) (throwReply : Bool) : IO Unit := do
-  let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (exchangeWorld throwReply) display 93 count)
+  let ⟨_, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (exchangeWorld throwReply) display 93 count)
   let ⟨address, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
   let some sourceExports := exports (exchangeWorld throwReply) source
     | throw (IO.userError "source linking omitted its exports")

@@ -48,7 +48,7 @@ variable {rows : List Nat}
 theorem single (call : Nat → Call W) {id stmt env flow}
     (ok : independent rows (id, stmt, env))
     (ran : inRegion id (step call n env stmt) s = .ok flow t) : Kept rows s t := by
-  cases stmt <;> simp only [independent, LinkedUnit.stmt, LinkedUnit.env, LinkedUnit.id,
+  cases stmt <;> simp only [independent, LinkedUnit.env, LinkedUnit.id,
     Bool.and_eq_true, decide_eq_true_eq] at ok <;> try contradiction
   case decl kind x e =>
     obtain ⟨⟨away, only⟩, dest⟩ := ok
