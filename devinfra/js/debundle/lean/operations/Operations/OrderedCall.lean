@@ -110,7 +110,7 @@ def simple : List Expr → Bool
   | [] | [.var _] => true
   | _ => false
 
-private theorem inputs {args : List Expr} (ok : simple args = true)
+theorem inputs {args : List Expr} (ok : simple args = true)
     (same : ∀ x ∈ freeExprs args, e.vars.lookup x = e'.vars.lookup x) :
     args = [] ∨ ∃ x, args = [.var x] ∧ e.vars.lookup x = e'.vars.lookup x := by
   unfold simple at ok

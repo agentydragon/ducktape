@@ -107,15 +107,6 @@ theorem suspend_invoke (dispatch : Nat → Call w) (n : Nat) (pre : List LinkedU
   simp only [step, LinkedUnit.id, LinkedUnit.env, inRegion, directExprCall,
     suspend, OpenCall.invoke, bind_assoc, pure_bind]
 
-theorem captured (us : List LinkedUnit) : SameUnits (captureUnits us) us := by
-  induction us with
-  | nil => exact .nil
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    refine .cons ⟨rfl, rfl, rfl, rfl, fun x hx => ?_⟩ ih
-    show (stmt.free.eraseDups.filterMap fun y => (env.vars.lookup y).map (y, ·)).lookup x = _
-    simp only [lookup_filterMap, List.mem_eraseDups, hx, ite_true]
-
 /-- Select a call on the actual executable schedule. A stopped prefix,
 callee or argument evaluation cannot witness this relation. -/
 def Reaches (p : Program) (display : Display) (dispatch : Nat → Call w) (n id : Nat)
@@ -235,7 +226,7 @@ inductive AfterPrefix (p : Program) (display : Display) (dispatch : Nat → Call
       (reply : site.pending.invoke (dispatch (n + 2)) { s with region := site.id + 1 } = .ok () next) :
       AfterPrefix p display dispatch n rest next
 
-private theorem withRest_nil (site : TerminalCall) (dispatch : Nat → Call w) (n : Nat) :
+theorem withRest_nil (site : TerminalCall) (dispatch : Nat → Call w) (n : Nat) :
     site.withRest dispatch n [] = site.pending := by
   simp [TerminalCall.withRest, run, TerminalCall.pending]
 

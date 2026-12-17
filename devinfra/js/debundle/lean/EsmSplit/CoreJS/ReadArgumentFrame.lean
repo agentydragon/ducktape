@@ -20,10 +20,8 @@ private def finishArgumentCall (n : Nat) (env : Env) (tail : List Expr) (callee 
   pure .normal
 
 private theorem capturedArgs (env : Env) (tail : List Expr) (n : Nat) :
-    evalArgs (W := W) n (env.capture (freeExprs tail)) tail = evalArgs n env tail := by
-  apply (same n).args
-  refine ⟨rfl, rfl, fun x hx => ?_⟩
-  simp only [Env.capture, lookup_filterMap, List.mem_eraseDups, hx, ite_true]
+    evalArgs (W := W) n (env.capture (freeExprs tail)) tail = evalArgs n env tail :=
+  (same n).args _ _ tail (Agree.capture env (freeExprs tail))
 
 private theorem readArgumentCall_eq {s : State W} (env : Env) (fn x : Name) (tail : List Expr)
     {f v : Val} (callee : readVar env fn s = .ok f s) (receiver : readVar env x s = .ok v s) (n : Nat) :
