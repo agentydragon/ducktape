@@ -20,7 +20,7 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := 
     | throw (IO.userError "changed exports")
   let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty))
     | throw (IO.userError "changed emptiness")
-  have boundary : MachineFamily.Boundary work.pair :=
+  have boundary : MachineFamily.Boundary pair :=
     ⟨pair.sameExports exported, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
   let result := DenseDecision.joint? ps work script boundary
   unless result.isSome == expected do throw (IO.userError "wrong dense decision")
