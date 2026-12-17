@@ -119,6 +119,26 @@ def traceStartup {p w d} (link : CheckedLink p w d) (fuel : Nat) : MachineStartu
     | .violated promise => .drain (.violated promise)
     | .throw value _ => .drain (.threw value)
 
+/-- A job-phase diagnostic requires successful module evaluation and
+the reported failure from the production runner at the same bound.
+A synchronous failure can leave work queued with the very same reason. -/
+theorem traceStartup_drain_iff {p w d fuel} (link : CheckedLink p w d) (reason : GraphTraceStop) :
+    traceStartup link fuel = .drain reason ↔
+      (∃ paused, beforeJobs w d fuel p = .ok () paused) ∧
+      match reason with
+      | .unknown why => ∃ final, Machine.runProgram w d fuel p = .unknown why final
+      | .threw v => ∃ final, Machine.runProgram w d fuel p = .throw v final
+      | .fuel => Machine.runProgram w d fuel p = .fuel
+      | .violated promise => Machine.runProgram w d fuel p = .violated promise := by
+  rw [← machineTrace_beforeJobs link, ← machineTrace_program link fuel]
+  unfold traceStartup
+  split
+  · rename_i _ _ _ stop trace
+    cases stop <;> simp [trace, GraphTrace.thenRun]
+  · rename_i count paused trace
+    split <;> rename_i drain <;> cases reason <;>
+      simp [trace, drain, GraphTrace.thenRun, pure]
+
 end EsmSplit.Approaches.Operations
 
 end
