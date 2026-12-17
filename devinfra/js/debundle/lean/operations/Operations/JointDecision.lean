@@ -76,7 +76,7 @@ def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
 def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (fun _ => True) work) := do
-  let ⟨comparison⟩ ← MachineStringAppendPlacement.check? work.pair.before.ready work.left work.right plan
+  let comparison ← MachineStringAppendPlacement.check? work.pair.before.ready work.left work.right plan
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d n => comparison.machine w d (n+2))
   return ⟨saved, .append comparison⟩
