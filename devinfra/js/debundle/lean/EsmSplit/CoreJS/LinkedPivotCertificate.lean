@@ -1106,7 +1106,8 @@ def checkDenseExchange? (promises : List HostPromise) {source candidate : Progra
     Option (PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) source candidate)) := do
   let ⟨a, i, ⟨left⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready (unitsOf before.linked)
   let ⟨b, j, ⟨right⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready (unitsOf after.linked)
-  let ⟨runs⟩ ← (ExactProjectedSwap.checkSchedule before.ready a b plan).toOption
+  let (_, ⟨runs⟩) ← (ExactProjectedSwap.checkScheduleWith ExactProjectedSwap.discardArray
+    before.ready a b plan).toOption
   denseExact? promises before after initial (max i j) (by
     intro w hw display m enough t
     rw [left w hw display m (Nat.le_trans (Nat.le_max_left _ _) enough),

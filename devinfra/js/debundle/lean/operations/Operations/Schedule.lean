@@ -246,7 +246,7 @@ def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : C
     (plan : Thunk (Option (List Nat))) :
     Option (MachineFamily.Checked p q × PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) p q)) := do
   guard (promises.contains .nativeArrayIteration)
-  guard (rows.before.full.all (fun u => u.stmt matches .decl .const ..) &&
+  guard (rows.before.full.all (fun u => u.stmt matches .decl .const .. | .expr (.arr _)) &&
     rows.before.full.any (fun u => match u.stmt with
       | .decl _ _ e => PrefixProjection.variableSpread e
       | _ => false))
