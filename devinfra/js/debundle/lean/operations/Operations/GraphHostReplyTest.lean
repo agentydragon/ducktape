@@ -59,7 +59,7 @@ private def checkReply {p q : Program} (schedule : SameScheduleFrom 2 p q)
     | none => "oracle failure"
     | some true => "normal reply"
     | some false => "false reply"
-  let binding : Binding := ⟨answer.map Val.bool, false⟩
+  let binding : CoreJS.Binding := ⟨answer.map Val.bool, false⟩
   for program in [p, q] do
     let some [("result", cell)] := exports world program
       | throw (IO.userError "missing result export")
