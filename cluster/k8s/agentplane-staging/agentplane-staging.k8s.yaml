@@ -5945,7 +5945,8 @@ data:
           },
           "chat_sampling": {
             "top_p": 0.95,
-            "top_k": 20
+            "top_k": 20,
+            "max_tokens": 32768
           },
           "exec_encoding": "json",
           "reasoning_efforts": [

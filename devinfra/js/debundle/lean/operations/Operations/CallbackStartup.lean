@@ -562,40 +562,6 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
   refine ⟨?_, run _ [] rfl source, run _ d stable output⟩
   simpa [Display.render, d] using v.evidence.checked.changed
 
-/-- The observable prefix ends at the real failing call. Its final state
-differs from the last successful state only by the string parameter. -/
-def Validated.Abrupt (v : Validated state spec) (p : Program) (d : Display) (n : Nat)
-    (prior : List Bool) (reason : JSString) (later : List Primitive) : Prop :=
-  let e := v.evidence
-  let s := e.derived.done v.delivery d
-  let current := prior.foldl (fun _ bit => bit) spec.first
-  Machine.runProgram (world spec) d (startupFuel n) p = .ok () s ∧
-  ∃ before, record (deliveryFuel n) e.checked.cell prior s =
-      .ok (prior.map fun bit => (spec.first, bit)) before ∧
-    ∃ ready : Ready e.snapshot before spec.first current,
-      let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
-      (attempt (issue (deliveryFuel n) (.str reason)) >>= toldOf) before =
-        .ok (.threw (.prim (.str reason))) final ∧
-      deliverValues (deliveryFuel n) (prior.map Primitive.bool ++ .str reason :: later) s =
-        .throw (.str reason) final ∧
-      Ready e.snapshot final spec.first current
-
-theorem Validated.abrupt (v : Validated state spec) (guard : v.evidence.checked.guarded = true)
-    (n : Nat) (prior : List Bool) (reason : JSString) (later : List Primitive) :
-    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
-    v.Abrupt state.installed [] n prior reason later ∧
-    v.Abrupt state.layout.installed d n prior reason later := by
-  intro d
-  have stop (p : Program) (display : Display) (run : v.Run p display n prior) :
-      v.Abrupt p display n prior reason later := by
-    obtain ⟨start, _, before, prefixRun, steps, ready⟩ := run
-    rw [start] at prefixRun
-    obtain ⟨failed, pending, kept⟩ := ready.failure guard reason n
-    exact ⟨start, before, steps.recorded, ready, pending,
-      deliver_stops (prior := prior.map Primitive.bool) prefixRun failed later, kept⟩
-  obtain ⟨_, source, output⟩ := v.sequence n prior
-  exact ⟨stop _ [] source, stop _ d output⟩
-
 /-- Equal measured traces force equal argument lists, even when their
 last writes and all of their return values agree. -/
 theorem Validated.sameArguments (v : Validated state spec) (n : Nat) (left right : List Bool)
@@ -647,6 +613,61 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
   exact ⟨(kept display).1, (survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first).2⟩
 
+/-- Observe a Boolean sequence starting with the current live value.
+The last write of an empty sequence is the value on entry, which can
+differ from the snapshot after a caught exception. -/
+def Validated.Delivered (v : Validated state spec) (n : Nat) (current : Bool)
+    (bits : List Bool) (s final : State (world spec)) : Prop :=
+  let e := v.evidence
+  let c := e.checked
+  deliver (deliveryFuel n) bits s =
+    .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
+  record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
+  fromW (.handle 0) final = .ok (.obj c.fn) final ∧
+  readCell c.fnCell final = .ok (.obj c.fn) final ∧
+  readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) current)) final ∧
+  readCell e.snapshot.delayed final = .ok (.bool spec.first) final
+
+private theorem Validated.delivered (v : Validated state spec) {n : Nat} (current : Bool)
+    {bits : List Bool} {s final : State (world spec)}
+    (run : deliver (deliveryFuel n) bits s =
+      .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final)
+    (steps : Steps v.evidence.snapshot spec.first n bits s final)
+    (ready : Ready v.evidence.snapshot final spec.first (bits.foldl (fun _ bit => bit) current)) :
+    v.Delivered n current bits s final := by
+  refine ⟨run, steps.recorded, ?_, ?_, ?_, ?_⟩
+  · simp [fromW, ready.held]
+  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+
+/-- A guarded string stops the current batch. A host that catches the
+exception may start a separate batch from the exact exceptional store. -/
+def Validated.Abrupt (v : Validated state spec) (n : Nat) (prior : List Bool)
+    (s before : State (world spec)) (reason : JSString) : Prop :=
+  let e := v.evidence
+  let current := prior.foldl (fun _ bit => bit) spec.first
+  ∃ ready : Ready e.snapshot before spec.first current,
+    let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
+    (attempt (issue (deliveryFuel n) (.str reason)) >>= toldOf) before =
+      .ok (.threw (.prim (.str reason))) final ∧
+    (∀ later, deliverValues (deliveryFuel n) (prior.map Primitive.bool ++ .str reason :: later) s =
+      .throw (.str reason) final) ∧
+    Ready e.snapshot final spec.first current ∧
+    ∀ fresh, ∃ after, v.Delivered n current fresh final after
+
+theorem Validated.abrupt (v : Validated state spec) (guard : v.evidence.checked.guarded = true)
+    {n : Nat} {prior : List Bool} {s before : State (world spec)}
+    (run : deliver (deliveryFuel n) prior s =
+      .ok (prior.map fun _ => Told.value (.prim (.bool spec.first))) before)
+    (ready : Ready v.evidence.snapshot before spec.first (prior.foldl (fun _ bit => bit) spec.first))
+    (reason : JSString) : v.Abrupt n prior s before reason := by
+  obtain ⟨failed, pending, kept⟩ := ready.failure guard reason n
+  refine ⟨ready, pending, deliver_stops (prior := prior.map Primitive.bool) run failed, kept, ?_⟩
+  intro fresh
+  obtain ⟨after, calls, steps, final⟩ := v.evidence.derived.sequence kept fresh n
+  exact ⟨after, v.delivered _ calls steps final⟩
+
 /-- The namespace and live observations use the same program.
 The retained object is the configured alias, even if the graph scan found
 a different public name for that cell. -/
@@ -658,13 +679,8 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
   (∃ names, DisplayMove.Published p (world spec) d names ∧
     (spec.callback, c.fnCell) ∈ names ∧ (e.valueName, c.cell) ∈ names) ∧
   Machine.runProgram (world spec) d (startupFuel n) p = .ok () s ∧
-  ∃ final, deliver (deliveryFuel n) bits s =
-      .ok (bits.map fun _ => Told.value (.prim (.bool spec.first))) final ∧
-    record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (spec.first, bit)) final ∧
-    fromW (.handle 0) final = .ok (.obj c.fn) final ∧
-    readCell c.fnCell final = .ok (.obj c.fn) final ∧
-    readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧
-    readCell e.snapshot.delayed final = .ok (.bool spec.first) final
+  ∃ final, v.Delivered n spec.first bits s final ∧
+    (c.guarded = true → ∀ reason, v.Abrupt n bits s final reason)
 
 /-- Deliver the same finite list to the registered closure on each side.
 The return values come from the snapshot, while each recorded write reads
@@ -678,12 +694,9 @@ theorem Validated.observeBoth (v : Validated state spec) (n : Nat) (bits : List 
       (same : v.evidence.checked.names.Perm names) : v.Observed p display n bits := by
     obtain ⟨start, _, final, run, steps, ready⟩ := ran
     rw [start] at run
-    refine ⟨⟨names, published, same.mem_iff.mp (lookup_mem v.argument),
-      same.mem_iff.mp v.evidence.checked.exported⟩, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
-    · simp [fromW, ready.held]
-    · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
-    · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
-    · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+    exact ⟨⟨names, published, same.mem_iff.mp (lookup_mem v.argument),
+      same.mem_iff.mp v.evidence.checked.exported⟩, start, final,
+      v.delivered spec.first run steps ready, fun guard => v.abrupt guard run ready⟩
   obtain ⟨source, _, output, perm⟩ := publishedNames v.evidence (world spec) d
   obtain ⟨_, left, right⟩ := v.sequence n bits
   exact ⟨observe left source (.refl _), observe right output perm⟩
@@ -693,15 +706,14 @@ of the CLI's certificate of normal startup. -/
 def Validated.Output (v : Validated state spec) (actual : Except String Program) : Prop :=
   ∀ candidate, reinstall actual state.templates = .ok candidate →
     let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
-    ∀ n bits, v.Observed candidate d n bits ∧
-      (v.evidence.checked.guarded = true → ∀ reason later, v.Abrupt candidate d n bits reason later)
+    ∀ n bits, v.Observed candidate d n bits
 
 theorem Validated.readback (v : Validated state spec) {actual : Except String Program}
     (read : state.Readback false actual) : v.Output actual := by
   intro candidate installed
   rw [Except.ok.inj (installed.symm.trans read.installed)]
   intro d n bits
-  exact ⟨(v.observeBoth n bits).2, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
+  exact (v.observeBoth n bits).2
 
 end EsmSplit.Approaches.Operations.CallbackStartup
 

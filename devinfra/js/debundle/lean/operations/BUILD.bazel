@@ -3705,6 +3705,14 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_empty_class",
+    testonly = False,
+    srcs = ["Operations/MachineEmptyClass.lean"],
+    module_system = True,
+    deps = [":operations_machine_declaration"],
+)
+
+lean_library(
     name = "operations_machine_prefix",
     testonly = False,
     srcs = ["Operations/MachinePrefix.lean"],
@@ -3712,6 +3720,7 @@ lean_library(
     deps = [
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
+        ":operations_machine_empty_class",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
@@ -3887,6 +3896,7 @@ lean_proof_test(
         "Operations.ExchangeTransfer",
         "Operations.MachineBeforeJobs",
         "Operations.MachineDeclaration",
+        "Operations.MachineEmptyClass",
         "Operations.MachineExchangePlan",
         "Operations.MachinePrefix",
         "Operations.OrderedPlacement",
@@ -3896,6 +3906,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
         "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
         "EsmSplit.Approaches.Operations.ExchangePlan.mono",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.emptyClass?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.allocation?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.literalObject?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",

@@ -127,9 +127,10 @@ private structure Failure where
   prior : List Bool
   reason : String
   later : List Bool
+  fresh : List Bool
   deriving Lean.FromJson
 
-/-- Read the retained handle and both captured cells from the evaluator's
+/-- Read the retained handle and both captured cells from the machine's
 actual result. Only the caught run can deliver again after initialization. -/
 private def audit (source settings : String) (originalBits emittedBits : List Bool)
     (failure : Option Failure := none) : Except String Lean.Json := do
@@ -193,17 +194,26 @@ private def audit (source settings : String) (originalBits emittedBits : List Bo
           f.later.map CoreJS.Primitive.bool
         let .throw (.str pending) final := DisplayMove.deliverValues referenceFuel schedule s
           | throw "missing pending string"
-        let .ok (.threw (.prim (.str caught))) _ :=
+        let .ok (.threw (.prim (.str caught))) caughtState :=
             (CoreJS.attempt (DisplayMove.issue referenceFuel (.str (.text f.reason))) >>= CoreJS.toldOf) after
           | throw "missing observed throw"
         unless pending == .text f.reason && caught == pending do throw "wrong thrown value"
         let calls ← observe final
         unless calls == prior ++ [.str f.reason] do throw "unexpected delivery after prefix"
         let some ⟨some (.bool current), _⟩ := final.cellAt e.checked.cell | throw "lost live export"
-        unless current == last do throw "failed call changed the live export"
+        let some ⟨some (.bool kept), _⟩ := caughtState.cellAt e.checked.cell | throw "lost caught export"
+        unless current == last && kept == current do throw "failed call changed the live export"
+        -- Start a separate batch from the state returned by the catch. The
+        -- parameter history must include the failed call and omit its suffix.
+        let .ok freshTrace resumed := DisplayMove.record referenceFuel e.checked.cell f.fresh caughtState
+          | throw "delivery after catch failed"
+        unless (← observe resumed) == calls ++ f.fresh.map Lean.Json.bool do
+          throw "wrong calls after catch"
+        let some ⟨some (.bool live), _⟩ := resumed.cellAt e.checked.cell | throw "lost resumed export"
         let some reason := pending.toString? | throw "non-scalar pending string"
         return Lean.Json.mkObj [("calls", Lean.toJson calls), ("trace", Lean.toJson trace),
-          ("pending", .str reason), ("last", .bool current)]
+          ("pending", .str reason), ("last", .bool current), ("freshTrace", Lean.toJson freshTrace),
+          ("live", .bool live)]
       fields := [("trace", Lean.toJson trace), ("last", .bool last)] ++ fields
     return Lean.Json.mkObj fields
   let original ← run [] state.installed originalBits

@@ -166,9 +166,7 @@ def acceptedIds (index : Receipt.Index) (run : Selection initial existing mode)
 satisfies the registration contract at that very display. -/
 def Checked.Registered (v : Checked state config) (candidate : Program) : Prop :=
   match v with
-  | .one _ single => ∀ n bits, single.Observed candidate state.startupDisplay n bits ∧
-      (single.evidence.checked.guarded = true → ∀ reason later,
-        single.Abrupt candidate state.startupDisplay n bits reason later)
+  | .one _ single => ∀ n bits, single.Observed candidate state.startupDisplay n bits
   | .pair .. => False
 
 structure Selected (index : Receipt.Index) (keepGoing : Bool) (expected : Option (List Nat))
