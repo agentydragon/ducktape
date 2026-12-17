@@ -9,14 +9,14 @@ namespace EsmSplit.Approaches.Operations.MachineCapture
 
 open CoreJS CoreJS.LinkedBehavior
 
-private structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : LinkedUnit) where
+structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : LinkedUnit) where
   threshold : Nat
   next : State World.probe
   run : ∀ fuel w, HostPromise.Worlds ps w → ∀ d,
     Machine.runUnits fuel [a,b] (linkState w d s) =
       if fuel < threshold then .fuel else .ok () (linkState w d next)
 
-private def pair {ps : List HostPromise} {s : State World.probe} {a b : LinkedUnit}
+@[expose] def pair {ps : List HostPromise} {s : State World.probe} {a b : LinkedUnit}
     (left : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s a)
     (right : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) left.next b) :
     PairBudget ps s a b :=
