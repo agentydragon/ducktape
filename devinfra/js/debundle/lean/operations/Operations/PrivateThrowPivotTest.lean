@@ -81,8 +81,9 @@ survives the synchronous throw; a queued closure capturing the write does not fr
 private def queued : IO Unit := do
   let hidden : Addr := ⟨2,0⟩
   let env : Env := {vars := [("hidden", hidden)], this := .undef}
-  let closure : Obj := {proto := none, props := [],
-    code := some (.closure (.mk (.fixed "") .normal false [] [.throw (.var "hidden")]) env [])}
+  let closure : Obj :=
+    {proto := none, props := [],
+     code := some (.closure (.mk (.fixed "") .normal false [] [.throw (.var "hidden")]) env [])}
   let s := initialState World.probe 2 []
   let start := {s with cells := #[#[], #[], #[⟨none,false⟩]], heap := s.heap.set! 2 #[closure]}
   let stop : LinkedUnit := (0, .throw (.num 17), env)
