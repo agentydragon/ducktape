@@ -3,6 +3,7 @@ module
 public import Operations.CallbackBinding
 public import Operations.DisplayWriter
 public import Operations.HostExchange
+public import Operations.MachineDirectCall
 
 @[expose] public section
 
@@ -43,6 +44,15 @@ structure Write (k : BindingSpec) (old : Bool) (fuel : Nat) (s t : State w) : Pr
     .ok (.value (.prim .undef)) t
   after : readCell k.cell t = .ok (.bool (!old)) t
 
+/-- The writer observations start in the two actual abrupt states. -/
+def Certificate.Written (c : Certificate p q w d n) (k : BindingSpec) (old : Bool)
+    (fuel : Nat) (e : Primitive) (early late : Res w Unit) : Prop :=
+  Aliases w p k ∧ Aliases w q k ∧
+    ∃ s t u v, early = .throw e.val s ∧ late = .throw e.val t ∧
+      Write k old fuel s u ∧ Write k old fuel t v ∧
+      u.cellAt c.cell = some ⟨some (.bool c.flag), false⟩ ∧ v.cellAt c.cell = some ⟨none, false⟩ ∧
+      VisibleFrame (Outside c.cell) u v
+
 /-- A primitive throw strands the private initializer. A later call to
 the registered Boolean writer updates both public names in each program
 and leaves the private difference intact. Startup here is the checked
@@ -59,11 +69,7 @@ theorem Certificate.writerAfterThrow (c : Certificate p q w d n)
     (args : (freeStmts (DisplayWriter.writer key k.lexical (!old) .normal site).body).contains "arguments" = false)
     (nt : (freeStmts (DisplayWriter.writer key k.lexical (!old) .normal site).body).contains newTargetName = false)
     (next : w.σ) (e : Primitive) (fuel : Nat) :
-    Aliases w p k ∧ Aliases w q k ∧
-    ∃ s t u v, c.left (next, .error e) = .throw e.val s ∧ c.right (next, .error e) = .throw e.val t ∧
-      Write k old (fuel + 16) s u ∧ Write k old (fuel + 16) t v ∧
-      u.cellAt c.cell = some ⟨some (.bool c.flag), false⟩ ∧ v.cellAt c.cell = some ⟨none, false⟩ ∧
-      VisibleFrame (Outside c.cell) u v := by
+    c.Written k old (fuel + 16) e (c.left (next, .error e)) (c.right (next, .error e)) := by
   obtain ⟨src, dst, apart⟩ := c.aliases names unique same
   let s := update (c.state.assign c.cell (.bool c.flag)) next
   let t := update c.state next
@@ -82,6 +88,52 @@ theorem Certificate.writerAfterThrow (c : Certificate p q w d n)
     rfl
   · rw [State.cellAt_assign_other _ _ _ _ apart.symm]
     exact c.pending
+
+/-- Match one lexical call to the open request, including the full reached
+state on this side of the private initializer. The suffix may differ. -/
+structure AtRequest (c : Certificate p q w d n) (program : Program) (m : Nat) (s : State w) where
+  cut : MachineSites.Cut w m .lexical
+  reached : MachineSites.Reached program d cut
+  operands : cut.callee = c.site.callee ∧ cut.argument = c.site.argument
+  result : cut.result = c.site.result
+  state : cut.atCall = s
+  route : ExternalCall.eligible s c.operation .undef [c.site.argument]
+
+variable {c : Certificate p q w d n} {m : Nat} {arg e : Primitive} {next : w.σ}
+
+/-- One primitive host throw bypasses both the initializer's assignment
+and the rest of the program. Derive the final state from dispatch. -/
+theorem AtRequest.thrown {program : Program} {s : State w} (a : AtRequest c program m s)
+    (primitive : c.site.argument = arg.val)
+    (reply : w.talk (.host c.operation (.prim .undef) [.prim arg] false) s.world.state =
+      (.throw (.prim e), next)) :
+    Machine.runProgram w d (m+15) program = .throw e.val (update s next) := by
+  let msg := Told.host c.operation (.prim .undef) [.prim arg] false
+  have dispatch : a.cut.production = Machine.converse (m+4) hostCode [] msg s := by
+    change Machine.call (m+5) a.cut.callee .undef [a.cut.argument] a.cut.atCall = _
+    rw [a.operands.1, a.operands.2, a.state, c.host, ExternalCall.machine a.route (m+4), primitive]
+    cases arg <;> rfl
+  have ask : talk msg s = .ok (.throw (.prim e)) (update s next) := by
+    rw [talk_apply, show w.talk msg s.world.state = _ from reply]
+    rfl
+  have threw : a.cut.production = .throw e.val (update s next) := by
+    rw [dispatch, Machine.converse]
+    simp only [conversationStep, M.bind_apply, ask]
+    rfl
+  exact (a.reached.thrown threw).2
+
+/-- The source has initialized the flag and the installed program has
+not. Both dispatches see the same host state, so one reply suffices. -/
+theorem Certificate.machineWriter (c : Certificate p q w d n) {old : Bool} {fuel : Nat}
+    (early : AtRequest c p m (c.state.assign c.cell (.bool c.flag)))
+    (late : AtRequest c q m c.state)
+    (primitive : c.site.argument = arg.val)
+    (reply : w.talk (.host c.operation (.prim .undef) [.prim arg] false) c.state.world.state =
+      (.throw (.prim e), next))
+    (writes : c.Written k old fuel e (c.left (next, .error e)) (c.right (next, .error e))) :
+    c.Written k old fuel e (Machine.runProgram w d (m+15) p) (Machine.runProgram w d (m+15) q) := by
+  rw [early.thrown primitive reply, late.thrown primitive reply]
+  exact writes
 
 end EsmSplit.Approaches.Operations.HostExchange
 

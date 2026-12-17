@@ -84,6 +84,17 @@ private def refused (decl callback : String) : IO Unit := do
     let .ok (.bool true) _ ← invokeSaved split.installed | throw (IO.userError "missing earlier write")
     let .throw (.error .reference _) _ ← invokeSaved output | throw (IO.userError "missed callback TDZ")
 
+private def request {p q r : Program} {d : Display} {n : Nat}
+    (c : Certificate p q (host true) d n) (link : CheckedLink r (host true) d)
+    (count : Nat) (s : State (host true)) : Except String (AtRequest c r 85 s) := do
+  let ⟨cut, reached⟩ ← MachineDirectCall.locate link 85 count
+  let ⟨operands⟩ ← cut.expect c.site.callee c.site.argument
+  let ⟨result⟩ ← DisplayMove.verify (cut.result = c.site.result) "different destination"
+  let some ⟨state⟩ := StateMatch.state cut.atCall s | throw "wrong state at dispatch"
+  let ⟨route⟩ ← DisplayMove.verify (ExternalCall.eligible s c.operation .undef [c.site.argument])
+    "not a host conversation"
+  return ⟨cut, reached, operands, result, state, route⟩
+
 -- Both schedules publish the same namespace, even in the bad pair. The
 -- twin agrees at the throw and only misses the subsequent retained write.
 open DisplayMove (inspectValue verify) in
@@ -106,9 +117,22 @@ private def writerAfterThrow (redirect : Bool) : IO Unit := do
   | .ok ⟨same⟩, false =>
     let ⟨unique⟩ ← IO.ofExcept (verify (c.entries.map Prod.fst).Nodup "duplicate export")
     let ⟨initial⟩ ← IO.ofExcept (verify (c.state.cellAt live = some ⟨some (.bool false), true⟩) "wrong initial value")
-    have _both := c.writerAfterThrow (k := k) (key := key) (site := site) (old := false)
+    have writes := c.writerAfterThrow (k := k) (key := key) (site := site) (old := false)
       (show ("live" : String) ≠ "alias" by decide) unique same held found plain code capture initial rfl rfl
       ["registered", "throw"] (.str "offline") 84
+    let pair ← IO.ofExcept (checkProbePair split.installed checked.output)
+    let atFlag := c.state.assign c.cell (.bool c.flag)
+    let early ← IO.ofExcept (request c (pair.before.forWorld (host true) split.startupDisplay) 5 atFlag)
+    let late ← IO.ofExcept (request c (pair.after.forWorld (host true) split.startupDisplay) 4 c.state)
+    let .error "different call state" := MachineDirectCall.compareCuts early.cut late.cut late.reached
+      | throw (IO.userError "the private write must preclude a shared cut")
+    let ⟨⟨op, phase, arg⟩⟩ ← IO.ofExcept (verify (c.operation = "choose" ∧
+      c.state.world.state = ["registered"] ∧ c.site.argument = .bool true) "wrong host request")
+    have reply : (host true).talk (.host c.operation (.prim .undef) [.prim (.bool true)] false)
+        c.state.world.state = (.throw (.prim (.str "offline")), ["registered", "throw"]) := by
+      rw [op, phase]
+      rfl
+    have _both := c.machineWriter (arg := .bool true) early late arg reply writes
     pure ()
   | .error "different public cell", true => pure ()
   | _, _ => throw (IO.userError "wrong writer alias verdict")
