@@ -42,7 +42,8 @@ private def replies : Choices := fun e =>
 
 private def stage (text : String) (world : World)
     (inspect : (state : GraphState) → {actual : Except String Program} →
-      state.Readback false actual → IO Unit) (units : List Nat := [1, 2]) : IO Unit := do
+      state.Readback false actual → CheckedProbePair state.installed state.layout.installed → IO Unit)
+    (units : List Nat := [1, 2]) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
@@ -84,9 +85,9 @@ private def stage (text : String) (world : World)
       have allowed : HostPromise.Worlds state.promises world := by
         rw [empty]
         simp [HostPromise.Worlds]
-      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
+      let (pair, ⟨startup⟩) ← IO.ofExcept (state.checkSavedStartup allowed strength)
       have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
-      inspect state files
+      inspect state files pair
       pure (.ok ())
     IO.ofExcept result
 
@@ -96,9 +97,8 @@ public def main : IO Unit := do
     "queueMicrotask(() => { live = live * 10 + 3; }); throw 'delivery'; } " ++
     "const saved = register; const later = decide; export const result = saved(receive); " ++
     "export const answer = later(receive); export { live as current };"
-  stage text (host .accept) (units := [1, 2, 3]) fun state _ files => do
+  stage text (host .accept) (units := [1, 2, 3]) fun state _ files pair => do
     let d := state.startupDisplay
-    let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>

@@ -298,26 +298,29 @@ def test : IO Unit := do
         ((moved, levels), refused) := kept
     unless refused.isEmpty do
       throw (IO.userError s!"the genuine initializer exchange was refused: {refused}")
-    unless moved.layout.strength == .allOutcomes do
-      throw (IO.userError "the initializer transposition did not retain all-outcomes strength")
+    let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
+      | throw (IO.userError "the initializer transposition did not retain all-outcomes strength")
     if moved.layout.proof matches .ordered _ then
       throw (IO.userError "the fixture did not produce a genuinely exchanged schedule")
     unless moved.startupDisplay.any (fun (_, name) => name == "renamedReader") do
       throw (IO.userError "the final accepted callback name was not used for startup")
     let staged ← printGraph input moved
-    let originalLink ← IO.ofExcept graph.originalLink
-    let sourceLink := originalLink.link
-    let candidateLink ← IO.ofExcept (checkLink moved.layout.installed)
-    let sourceUnits := captureUnits (OrderedMachine.active sourceLink)
-    let candidateUnits := captureUnits (OrderedMachine.active candidateLink)
+    let world := exchangeWorld false
+    have context := GraphState.applyKeepGoing_context accepted
+    have initialPromises := GraphState.init_promises initialized
+    let admitted : HostPromise.Worlds moved.promises world := by
+      rw [context.2, initialPromises]
+      simp [HostPromise.Worlds]
+    let (pair, ⟨startup⟩) ← IO.ofExcept (moved.checkSavedStartup admitted strength)
+    let sourceUnits := captureUnits (OrderedMachine.active pair.before)
+    let candidateUnits := captureUnits (OrderedMachine.active pair.after)
     unless sourceUnits.map LinkedUnit.id != candidateUnits.map LinkedUnit.id do
       throw (IO.userError "the module move did not transpose linked initializer order")
-    match ExactProjectedSwap.checkScheduleSteps sourceLink.ready sourceUnits candidateUnits with
+    match ExactProjectedSwap.checkScheduleSteps pair.before.ready sourceUnits candidateUnits with
     | .error why => throw (IO.userError s!"the full actual exchange was not checked: {why.reason}")
     | .ok (steps, _) =>
       unless steps > 0 do throw (IO.userError "the exact schedule check recorded no transposition")
     let display := moved.startupDisplay
-    let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
     let ⟨count, same⟩ ← registration pair
     let .error "incomplete machine prefix" :=
         MachineDirectCall.sharedAfter pair missingRegistrar display 93 count same
@@ -325,15 +328,6 @@ def test : IO Unit := do
     checkWorld pair count same display false
     checkWorld pair count same display true
     checkMissedBranch graph display
-    let world := exchangeWorld false
-    have context := GraphState.applyKeepGoing_context accepted
-    have initialPromises := GraphState.init_promises initialized
-    let admitted : HostPromise.Worlds moved.promises world := by
-      rw [context.2, initialPromises]
-      simp [HostPromise.Worlds]
-    let .isTrue strength := (inferInstance : Decidable (moved.layout.strength = .allOutcomes))
-      | throw (IO.userError "the accepted exchange lost exact all-outcomes proof")
-    let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup moved.installed moved.layout.installed moved.startupDisplay admitted)
     let _readback := moved.readback (placementOnly := false)
       staged.decoded staged.installed (fun _ => startup)
     pure ()
