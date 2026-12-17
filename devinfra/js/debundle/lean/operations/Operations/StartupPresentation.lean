@@ -1,7 +1,7 @@
 module
 
 public import Operations.PresentedCall
-public import Operations.SourceEvidenceReplay
+public import Operations.RecursiveSource
 
 public section
 
@@ -65,14 +65,6 @@ structure Checked (p : Plan) (tree : Readback) (key : SourcePresentation.Key) (f
   state : State World.probe
   original : run (invoke (some evidence)) p.final.startupDisplay fuel p.initial.installed = .ok () state
   staged : run (invoke (some evidence)) p.final.startupDisplay fuel p.final.layout.installed = .ok () state
-
-def check (p : Plan) (tree : Readback) (key : SourcePresentation.Key) (fuel : Nat) :
-    Except String (Checked p tree key fuel) := do
-  let v ← prepare p tree key
-  let ⟨program, _, same⟩ ← v.realized.output
-  let execute := run (invoke (W := World.probe) (some v)) p.final.startupDisplay fuel
-  let ⟨state, left, right⟩ ← SourceEvidenceReplay.agree (execute p.initial.installed) (execute program)
-  return ⟨v, state, left, by rw [← same]; exact right⟩
 
 /-- Finite probe equality, conditional on this physical readback. It is
 neither arbitrary-world preservation nor a claim that every run reads. -/

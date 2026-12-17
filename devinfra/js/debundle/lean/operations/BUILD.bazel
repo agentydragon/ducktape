@@ -7184,7 +7184,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_presented_call",
-        ":operations_source_evidence_replay",
+        ":operations_recursive_source",
     ],
 )
 

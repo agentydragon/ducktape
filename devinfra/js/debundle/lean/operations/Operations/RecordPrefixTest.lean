@@ -16,12 +16,13 @@ private def target (p : Nat × Stmt) := Program.mk "entry" [
   ⟨"entry",[⟨"provider",[("first","first"),("marker","marker")]⟩],[r],names⟩]
 
 public def main : IO Unit := do
-  for (p,q) in [(source prior,target prior),(target prior,source prior)] do
+  let check (width : Nat) (p q : Program) : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
     let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-    unless plan == some [1] && (ExactProjectedSwap.checkSchedule pair.before.ready rows.before.units rows.after.units plan).isOk do
-      throw (IO.userError "expected original [1] raw replay")
+    unless plan == some [width] && (ExactProjectedSwap.checkSchedule pair.before.ready
+        rows.before.units rows.after.units plan).isOk do
+      throw (IO.userError "expected original literal-prefix replay")
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
     let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "prefix bypassed record witness")
     let .behavioral .allOutcomes _ (.machine _) := checked.proof
@@ -29,22 +30,34 @@ public def main : IO Unit := do
     let work := MachineFamily.prepare pair rows
     let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-    let some (saved,⟨seen⟩) := RecordScalar.check? work plan boundary | throw (IO.userError "missing [1] witness")
+    let some (saved,⟨seen⟩) := RecordScalar.check? work plan boundary | throw (IO.userError "missing prefix witness")
     have _ := seen.runs World.probe []
     have _ := saved.checked.before World.probe trivial []
-    if (RecordScalar.check? work (some [0]) boundary).isSome ||
-        (RecordScalar.check? work plan (Thunk.mk fun _ => none)).isSome then throw (IO.userError "lost plan/boundary gate")
+    for wrong in [[width-1], [width+1], [0,width]] do
+      if (RecordScalar.check? work (some wrong) boundary).isSome then
+        throw (IO.userError "accepted wrong cut or multiple exchanges")
+    if (RecordScalar.check? work plan (Thunk.mk fun _ => none)).isSome then throw (IO.userError "lost boundary gate")
+    if width != 1 then return
+    have same := (Res.ok.inj ((link_from_probe pair.before World.probe []).symm.trans pair.before.equation)).2
     for us in [work.left,work.right] do
       let [head,_,_] := us | throw (IO.userError "wrong prefix length")
       let some cell := head.env.vars.lookup "first" | throw (IO.userError "missing prefix destination")
       let .fuel := Machine.runUnits 3 [head] pair.before.ready | throw (IO.userError "prefix finished too early")
       let .ok () mid := Machine.runUnits 4 [head] pair.before.ready | throw (IO.userError "prefix failed")
-      let .fuel := runUnits 1 [head] pair.before.ready | throw (IO.userError "early evaluator prefix")
-      let .ok () other := runUnits 2 [head] pair.before.ready | throw (IO.userError "evaluator prefix failed")
+      let some budget := MachinePrefix.lexicalBudget? pair.before.ready [head]
+        | throw (IO.userError "missing lexical prefix budget")
+      let other := linkState World.probe [] budget.next
+      have runs := LexicalExchange.lexicalRun budget.lexical World.probe []
+      have _short : runUnits 1 [head] pair.before.ready = .fuel := by
+        simpa [same] using runs 1
+      have _first : runUnits 2 [head] pair.before.ready = .ok () other := by
+        simpa [same, other] using runs 2
       let .fuel := Machine.runUnits 11 us pair.before.ready | throw (IO.userError "early full run")
       let .ok () last := Machine.runUnits 12 us pair.before.ready | throw (IO.userError "full run failed")
       for state in [mid,other,last] do
         unless (state.cellAt cell).bind Binding.value == some (.num 7) do throw (IO.userError "lost prefix write")
+  check 1 (source prior) (target prior)
+  check 1 (target prior) (source prior)
   let refused (p q : Program) := do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
@@ -66,19 +79,5 @@ public def main : IO Unit := do
     let extracted : Program := ⟨"entry",[
       ⟨"provider",[],pre ++ [m],[("marker","marker")]⟩,
       ⟨"entry",[⟨"provider",[("marker","marker")]⟩],[r],exports⟩]⟩
-    for (p,q) in [(single,extracted),(extracted,single)] do
-      let pair ← IO.ofExcept (checkProbePair p q)
-      let rows := OrderedMachine.scheduleRows pair
-      let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-      unless plan == some [width] && (ExactProjectedSwap.checkSchedule pair.before.ready
-          rows.before.units rows.after.units plan).isOk do throw (IO.userError "missing original literal-prefix exchange")
-      let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-      let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "longer prefix bypassed saved witness")
-      let .behavioral .allOutcomes _ (.machine _) := checked.proof | throw (IO.userError "changed public route")
-      let work := MachineFamily.prepare pair rows
-      let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-      let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
-      if (RecordScalar.check? work (some [width-1]) boundary).isSome ||
-          (RecordScalar.check? work (some [width+1]) boundary).isSome ||
-          (RecordScalar.check? work (some [0,width]) boundary).isSome then
-        throw (IO.userError "accepted wrong cut or multiple exchanges")
+    check width single extracted
+    check width extracted single
