@@ -3,11 +3,13 @@ import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
-test("a record crosses a read of the initialized root", async () => {
-  const { verdict, importOutput } = runSpec("record_read_window");
-  assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "main/values.mjs"]);
-  assert.deepEqual((await importOutput()).marker, { tag: 1 });
-});
+for (const entry of ["entry.mjs", "several.mjs"]) {
+  test(`the record crosses only reads of the initialized root in ${entry}`, async () => {
+    const { verdict, importOutput } = runSpec("record_read_window", { entry, preview: { level: "up-to-stop" } });
+    assert.deepEqual(verdict.modules.sort(), [entry, "main/values.mjs"].sort());
+    assert.deepEqual((await importOutput()).marker, { tag: 1 });
+  });
+}
 
 test("extracting the record cannot initialize an earlier read of its binding", () => {
   const { out, verdict } = runSpec("record_read_window", { entry: "blocked.mjs", expected: 1 });
