@@ -10,7 +10,6 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        ":pull_credentials",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:image_automation",
         "//cluster/cdk8s:manifest_roots",
@@ -44,18 +43,10 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        ":image_automation",
         ":pull_credentials",
-        "//cluster/cdk8s:flux_image_automation_ghcr",
-        "//cluster/cdk8s:flux_webhook",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:namespaces",
         "//cluster/cdk8s:opentofu",
-        "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/providers/flux:notification",
-        "//cluster/cdk8s/providers/flux:receiver",
         "@pypi//cdk8s",
-        "@pypi//pydantic",
     ],
 )
