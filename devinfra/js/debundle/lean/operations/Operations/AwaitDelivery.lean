@@ -2,7 +2,7 @@ module
 
 public import Operations.CheckpointSelection
 public import Operations.PublicIdentity
-public import EsmSplit.CoreJS.MachineJob
+public import EsmSplit.CoreJS.AwaitReaction
 
 @[expose] public section
 
@@ -36,14 +36,18 @@ structure Public (i : Ids) (value : Val) (s : State w) : Prop where
 def job (handler : Addr) : Job :=
   .reaction .fulfill none (some (.obj handler)) (.num 0)
 
+def reportFrames (env : Env) (name : Name) : List Machine.Frame :=
+  [.exprStmt, .stmtsRest env [.expr (.call (.prim (.globalRef "report") []) [.var name])]]
+
 /-- Both the registered closure and the next expression of the paused
 activation capture the exported mutable binding. -/
+def SavedAt (i : Ids) (s : State w) (env : Env) (name : Name) : Prop :=
+  (s.objAt i.handler).bind Obj.code = some (.awaitContinuation (reportFrames env name) i.promise false) ∧
+  env.vars.lookup name = some i.current ∧
+  PublicIdentity.Captured s i.callback i.current (some name)
+
 def Saved (i : Ids) (s : State w) : Prop :=
-  ∃ env name,
-    (s.objAt i.handler).bind Obj.code = some (.awaitContinuation
-      [.exprStmt, .stmtsRest env [.expr (.call (.prim (.globalRef "report") []) [.var name])]] i.promise false) ∧
-    env.vars.lookup name = some i.current ∧
-    PublicIdentity.Captured s i.callback i.current (some name)
+  ∃ env name, SavedAt i s env name
 
 def saved (i : Ids) (s : State w) : Except String (PLift (Saved i s)) := do
   match paused : (s.objAt i.handler).bind Obj.code with
@@ -70,15 +74,22 @@ def linkedIds (p : Program) (view : Projection w) (s : State w) :
     let [.reaction .fulfill none (some (.obj handler)) _] := s.jobs.toList | throw "expected one observer"
     return ⟨⟨pair, c, slot, callback, promise, handler⟩, cells, linked, pairLinked, watch⟩
 
+/-- The saved reporter runs on the tail left by dispatch. Both the
+handler call and the resumed activation return the same answer in the
+observed final state. -/
+def Resumed (fuel : Nat) (i : Ids) (s t : State w) : Prop :=
+  ∃ n env name answer, fuel = n + 1 ∧ SavedAt i s env name ∧
+    Machine.call (n + 1) (.obj i.handler) .undef [.num 0] { s with jobs := #[] } = .ok answer t ∧
+    Machine.asyncActivation (Machine.call n) (Machine.run n) i.promise
+      (.ret (.val (.num 0)), reportFrames env name) { s with jobs := #[] } = .ok answer t
+
 structure Delivered (fuel : Nat) (view : Projection w) (value : Val) (i : Ids)
     (s t : State w) : Prop where
   answered : view.answered s.world.state = some i.slot
   before : Public i value s
-  paused : Saved i s
   pending : (s.objAt i.promise).bind Obj.promise = some (.pending [])
   queue : s.jobs.toList = [job i.handler]
-  invoked : ∃ result, Machine.call fuel (.obj i.handler) .undef [.num 0]
-    { s with jobs := #[] } = .ok result t
+  resumed : Resumed fuel i s t
   drain : Machine.drainJobs fuel fuel s = .ok () t
   after : Public i value t
   reported : view.reported t.world.state = some (i.slot, value)
@@ -92,14 +103,17 @@ theorem Delivered.held {view : Projection w} {value : Val}
     PublicIdentity.Held s i.slot i.callback ∧ PublicIdentity.Held t i.slot i.callback :=
   ⟨PublicIdentity.retained_held e.before.writer.keeps, PublicIdentity.retained_held e.after.writer.keeps⟩
 
-theorem invoke {handler : Addr} {actual : Job} {r : Machine.ReactionResult w}
-    (queue : s.jobs.toList = [job handler])
-    (ran : Machine.stepJob fuel s = .ok (some (actual, r)) t) :
-    ∃ result, Machine.call fuel (.obj handler) .undef [.num 0]
-      { s with jobs := #[] } = .ok result t := by
+theorem invoke {n : Nat} {actual : Job} {r : Machine.ReactionResult w}
+    (paused : Saved i s) (queue : s.jobs.toList = [job i.handler])
+    (ran : Machine.stepJob (n + 1) s = .ok (some (actual, r)) t) :
+    Resumed (n + 1) i s t := by
+  obtain ⟨env, name, saved⟩ := paused
   unfold job at queue
-  obtain ⟨_, v, called, _⟩ := (Machine.stepJob_noCapability_iff queue).mp ran
-  exact ⟨v, called⟩
+  obtain ⟨_, answer, resumed, _⟩ := (AwaitReaction.stepJob_iff queue saved.1).mp ran
+  refine ⟨n, env, name, answer, rfl, saved, ?_, resumed⟩
+  rw [AwaitReaction.call_saved (s := { s with jobs := #[] }) (kind := .fulfill)
+    (handler := i.handler) (frames := reportFrames env name) (promise := i.promise) saved.1]
+  exact resumed
 
 def checkPublic (i : Ids) (value : Val) (s : State w) : Except String (PLift (Public i value s)) := do
   let failure := "different public binding or handle"
@@ -136,7 +150,7 @@ def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : Stat
         exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
       return ⟨t, by
         rw [bound]
-        exact ⟨answer, pre, paused, pending, queue, invoke queue ran, drain, post, report, settled, empty⟩⟩
+        exact ⟨answer, pre, pending, queue, invoke paused queue ran, drain, post, report, settled, empty⟩⟩
     | _ => throw "observer did not run"
 
 

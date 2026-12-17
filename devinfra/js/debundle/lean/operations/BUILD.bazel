@@ -1655,7 +1655,7 @@ lean_library(
     deps = [
         ":operations_checkpoint_selection",
         ":operations_public_identity",
-        "//devinfra/js/debundle/lean:corejs_machine_job",
+        "//devinfra/js/debundle/lean:corejs_await_reaction",
     ],
 )
 

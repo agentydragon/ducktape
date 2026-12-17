@@ -3394,22 +3394,32 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_await_fulfillment",
-    srcs = ["EsmSplit/CoreJS/AwaitFulfillment.lean"],
+    name = "corejs_await_reaction",
+    srcs = ["EsmSplit/CoreJS/AwaitReaction.lean"],
     module_system = True,
     deps = [":corejs_machine_job"],
 )
 
 lean_proof_test(
-    name = "await_fulfillment_axioms_test",
-    modules = ["EsmSplit.CoreJS.AwaitFulfillment"],
+    name = "await_reaction_axioms_test",
+    modules = ["EsmSplit.CoreJS.AwaitReaction"],
     required_theorems = [
-        "CoreJS.AwaitFulfillment.capability_blocks",
-        "CoreJS.AwaitFulfillment.resume_head",
-        "CoreJS.AwaitFulfillment.stepJob_return_iff",
-        "CoreJS.AwaitFulfillment.return_live",
+        "CoreJS.AwaitReaction.call_saved",
+        "CoreJS.AwaitReaction.stepJob_iff",
+        "CoreJS.AwaitReaction.capability_blocks",
+        "CoreJS.AwaitReaction.Completed.activation",
+        "CoreJS.AwaitReaction.resume_head",
+        "CoreJS.AwaitReaction.stepJob_complete_iff",
+        "CoreJS.AwaitReaction.return_live",
     ],
-    deps = [":corejs_await_fulfillment"],
+    deps = [":corejs_await_reaction"],
+)
+
+executable_test(
+    name = "corejs_await_reaction_test",
+    src = "EsmSplit/CoreJS/AwaitReactionTest.lean",
+    module_system = True,
+    deps = [":corejs_await_reaction"],
 )
 
 lean_library(

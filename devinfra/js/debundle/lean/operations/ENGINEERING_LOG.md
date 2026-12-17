@@ -5,9 +5,28 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: resuming an await
+
+[AwaitReaction.stepJob_iff](../EsmSplit/CoreJS/AwaitReaction.lean) relates
+one capability-free job to the activation stored in its handler. Check
+the handler's rejection flag against the reaction kind. The machine
+dispatches on the saved flag. The kind alone cannot identify the next
+control. [AwaitDelivery.checkAt](Operations/AwaitDelivery.lean) now
+records both the handler call and the reporter running on the exact
+saved frames, with one fewer tick and the old head removed.
+
+The [two-reader proof](../debug/queued_reaction/QueuedReaction/Resume.lean)
+uses the body's completion to identify what resolves the outer promise.
+In the [machine test](../EsmSplit/CoreJS/AwaitReactionTest.lean), a
+throwing `then` getter rejects the await wrapper before the caller writes 9. A saved catch sees that write, adds the reason 41 and returns 50.
+Awaiting the reason again leaves the outer promise pending and appends
+another job behind the existing tail. Returning the object after a
+different await reads its getter during resolution. Throwing that same
+object preserves its identity without reading the getter.
+
 ## 2026-12-17: the first await reaction
 
-[AwaitFulfillment.stepJob_return_iff](../EsmSplit/CoreJS/AwaitFulfillment.lean)
+[AwaitReaction.stepJob_complete_iff](../EsmSplit/CoreJS/AwaitReaction.lean)
 and [AwaitDelivery.checkAt](Operations/AwaitDelivery.lean) use
 [`stepJob_noCapability_iff`](../EsmSplit/CoreJS/MachineJob.lean).
 For a reaction with a handler and no result capability, the machine

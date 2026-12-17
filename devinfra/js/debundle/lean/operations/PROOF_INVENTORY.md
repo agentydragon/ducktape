@@ -194,12 +194,12 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   enter a handler, but exhaustion, model refusal and contract violations
   cannot. A returning finally block can override a pending return.
   Keep the controls in `model/ErrorRealmTest.lean`.
-- **Q2. Suspension.** `AsyncPrefixFrame.complete_reachFrame` and
-  `invokeBody_reachFrame` repeat cases from `AsyncPrefix.finish`.
-  Check whether a common continuation proof retains the value across
-  fulfillment and rejection without conflating a suspended activation
-  with settlement. Exercise a throwing thenable getter and a resume
-  after the caller returns.
+- **Q2. Suspension.** [Both await reactions](ENGINEERING_LOG.md#2026-12-17-resuming-an-await)
+  now share the machine dispatch proof. The saved frames can return,
+  throw or pause again. Only a completed body supplies a result for
+  `AsyncPrefix.complete`. The evaluator's `AsyncPrefixFrame.invokeBody_reachFrame`
+  still handles its separate first-suspension representation. Revisit
+  that proof when migrating the remaining evaluator frame clients.
 - **Q3. Jobs.** [Await resumption and delivery](ENGINEERING_LOG.md#2026-12-17-the-first-await-reaction)
   share the exact FIFO step for reactions without a result capability.
   A single step leaves the host's decision to drain later jobs open.

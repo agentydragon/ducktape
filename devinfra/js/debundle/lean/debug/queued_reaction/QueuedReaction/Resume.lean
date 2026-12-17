@@ -1,13 +1,13 @@
 module
 
-public import EsmSplit.CoreJS.AwaitFulfillment
+public import EsmSplit.CoreJS.AwaitReaction
 public import QueuedReaction.Witness
 
 @[expose] public section
 
 namespace QueuedReaction
 
-open CoreJS CoreJS.AwaitFulfillment
+open CoreJS CoreJS.AwaitReaction
 
 attribute [local cbv_opaque] builtins
 
@@ -86,7 +86,7 @@ theorem after_settlement (flag : Bool) (n : Nat) :
     (settled flag).jobs = #[second] ∧
     resume 8 (settled flag) =
       some (secondPromise, .ok (.flow (.ret (.bool false))) { settled flag with jobs := #[] }) := by
-  refine ⟨rfl, (stepJob_return_iff (first_resume flag n)).mpr ?_, rfl, rfl, rfl⟩
+  refine ⟨rfl, (stepJob_complete_iff (first_resume flag n) .returned).mpr ?_, rfl, rfl, rfl⟩
   exact ⟨rfl, .obj promise, rfl, rfl⟩
 
 /-- Swapping two equal-valued reactions settles the second invocation's
@@ -96,7 +96,7 @@ theorem reversed_step :
       .ok (some (second, ⟨.ok (.obj secondPromise), t, none⟩)) t ∧
       (t.objAt secondPromise).bind Obj.promise = some (.fulfilled (.bool false)) ∧
       (t.objAt promise).bind Obj.promise = some (.pending []) ∧ t.jobs = #[reaction] := by
-  exact ⟨_, (stepJob_return_iff reversed).mpr ⟨rfl, .obj secondPromise, rfl, rfl⟩, rfl, rfl, rfl⟩
+  exact ⟨_, (stepJob_complete_iff reversed .returned).mpr ⟨rfl, .obj secondPromise, rfl, rfl⟩, rfl, rfl, rfl⟩
 
 end QueuedReaction
 

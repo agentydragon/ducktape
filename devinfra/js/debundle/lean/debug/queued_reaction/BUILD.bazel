@@ -35,7 +35,7 @@ lean_library(
     module_system = True,
     deps = [
         ":witness",
-        "//devinfra/js/debundle/lean:corejs_await_fulfillment",
+        "//devinfra/js/debundle/lean:corejs_await_reaction",
     ],
 )
 
