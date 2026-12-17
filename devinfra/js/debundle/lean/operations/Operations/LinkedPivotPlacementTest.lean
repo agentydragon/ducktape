@@ -16,10 +16,14 @@ public def main : IO Unit := do
   let p := program [init, read, alloc]
   let q := program [init, alloc, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
   unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
   let .script work (some [i]) := plan | throw (IO.userError "expected one linked-pivot exchange")
+  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units (some [i])
+    | throw (IO.userError "fixture no longer needs the weaker pivot route")
+  unless raw.units == [1,2] && first.get.reason == raw.reason do
+    throw (IO.userError "pivot lost the first exact refusal for the crossed read and allocation")
   let oldPrefix := SuspendExchange.checkPrefix work.pair.before.ready 0 work.left work.right (some [i])
   if oldPrefix.isOk then throw (IO.userError "the existing prefix route already covered the crossing")
   unless i == 1 do throw (IO.userError "wrong script position")
