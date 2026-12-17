@@ -294,6 +294,25 @@ leave the second path intact. The [scan below](#2026-12-17-counting-evaluator-de
 at this commit counts 98 CLI dependents of Eval, 90 of Schedule and 25
 of DirectCallSchedule (285, 269 and 168 across all sources).
 
+## 2026-12-17: passing an object to the host
+
+[CallbackHandle.send](../EsmSplit/CoreJS/CallbackHandle.lean) computes
+the slot and state that `toW` returns. A repeated address uses its first
+slot. A new address goes at the end. Earlier slots still resolve, even
+when two of them name the same object. Conversion only changes the
+handle table. A caller that needs a retained closure supplies the heap
+lookup separately.
+
+[ExternalCall.machine_one](../EsmSplit/CoreJS/ExternalCall.lean) starts
+the conversation after converting one argument with an undefined
+receiver. [Startup](Operations/CallbackStartup.lean) and the
+[linked call](Operations/MachineDirectCall.lean) still establish the
+route and remaining budget. The [regression](../CallbackHandleTest.lean)
+seeds the table with a duplicate, echoes the original object, throws a
+new one and returns the original through the older alias. The
+[open-call proof](../EsmSplit/CoreJS/HostDispatch.lean) uses the same
+conversion evidence and retains its recursive continuation theorem.
+
 ## 2026-12-17: local closure dispatch
 
 [Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one

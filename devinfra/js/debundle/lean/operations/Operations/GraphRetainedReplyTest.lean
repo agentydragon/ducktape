@@ -573,7 +573,8 @@ private def crossingSite (program : Program) (w : World) (display : Display) (sa
       | throw (IO.userError "registration bypassed the host")
     match found : cut.atCall.objAt a with
     | some o =>
-      let ⟨slot, _, ⟨sent, _⟩⟩ := handoffWitness found
+      let ⟨slot, _, ⟨sent, info⟩⟩ := CallbackHandle.send cut.atCall a
+      have _held := info.holds found
       have _call := MachineDirectCall.dispatch callee arg route sent
       unless slot == 0 && (o.code matches some (.closure ..)) do
         throw (IO.userError "registration lost the first callback")

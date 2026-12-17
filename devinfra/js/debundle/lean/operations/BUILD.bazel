@@ -6360,7 +6360,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackDelivery.BindingSpec.handoff",
         "EsmSplit.Approaches.Operations.CallbackDelivery.BindingSpec.retainedValue",
         "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
-        "EsmSplit.Approaches.Operations.handoffWitness",
     ],
     deps = [":operations_callback_binding"],
 )
@@ -6462,8 +6461,8 @@ lean_library(
     srcs = ["Operations/MachineRetainedReply.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_binding",
         ":operations_machine_direct_call",
+        "//devinfra/js/debundle/lean:corejs_callback_handle",
         "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_visible_callback",
     ],
@@ -6636,9 +6635,10 @@ lean_library(
     srcs = ["Operations/ReentryPaths.lean"],
     module_system = True,
     deps = [
-        ":operations_callback_binding",
         ":operations_machine_direct_call",
         ":operations_tree_prefix",
+        "//devinfra/js/debundle/lean:corejs_callback_handle",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
     ],
 )
 

@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.CallbackHandle
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ExternalCall
 public import EsmSplit.CoreJS.OpenCall
@@ -45,17 +46,6 @@ theorem OpenCall.invoke_host (callee : c.callee = .host name) (args : c.args = [
   rw [OpenCall.invoke, callee, args]
   simp only [M.bind_apply, ExternalCall.eval_object route n]
 
-private theorem handoff (s : State w) (a : Addr) :
-    ∃ k t, toW (.obj a) s = .ok (.handle k) t ∧ fromW (.handle k) t = .ok (.obj a) t := by
-  simp only [toW]
-  split
-  · next k found =>
-      obtain ⟨lt, eq, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp found
-      refine ⟨k, s, rfl, ?_⟩
-      simp only [fromW, Array.getElem?_eq_getElem lt, eq_of_beq eq]
-  · refine ⟨_, _, rfl, ?_⟩
-    simp [fromW]
-
 /-- Once a source initializer reaches this dispatch, both ordered schedules
 start the same conversation with a handle resolving to the argument. This
 requires neither a finished run nor a prediction of the world's requests. -/
@@ -65,8 +55,8 @@ theorem OrderedLinks.hostDispatch {source candidate : Program} {display : Displa
     ∃ k t, toW (.obj a) s = .ok (.handle k) t ∧ fromW (.handle k) t = .ok (.obj a) t ∧
       let result := (converse n hostCode [] (.host name (.prim .undef) [.handle k] false) >>= c.resume) t
       runProgram w display (n + 3) source = result ∧ runProgram w display (n + 3) candidate = result := by
-  obtain ⟨k, t, sent, resolves⟩ := handoff s a
-  refine ⟨k, t, sent, resolves, ?_⟩
+  obtain ⟨k, t, ⟨sent, info⟩⟩ := CallbackHandle.send s a
+  refine ⟨k, t, sent, info.resolve, ?_⟩
   rw [hit.runProgram, (proof.openCall hit).runProgram, c.invoke_host callee args route]
   simp only [M.bind_apply, sent, and_self]
 

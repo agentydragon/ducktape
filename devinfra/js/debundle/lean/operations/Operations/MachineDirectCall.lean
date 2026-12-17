@@ -114,10 +114,8 @@ theorem dispatch {kind : MachineSites.Kind} {c : MachineSites.Cut w n kind}
     c.production = Machine.converse (kind.spare n + 2) hostCode []
       (.host op (.prim .undef) [.handle slot] false) t := by
   change Machine.call (kind.dispatch n) c.callee .undef [c.argument] c.atCall = _
-  rw [callee, arg, ExternalCall.machine route (kind.spare n + 2)]
-  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
-    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
-  erw [M.bind_apply, sent]
+  rw [callee, arg]
+  exact ExternalCall.machine_one route sent (kind.spare n + 2)
 
 end EsmSplit.Approaches.Operations.MachineDirectCall
 
