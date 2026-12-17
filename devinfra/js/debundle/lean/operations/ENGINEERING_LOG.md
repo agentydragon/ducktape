@@ -5,6 +5,47 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine checkpoint
+
+At `5a24bd8ef5`, [scheduling](https://github.com/agentydragon/ducktape/pull/25424)
+covers the two smallest bounds explicitly. A saved ordered proof can still
+have a cutoff. The [startup transfer](Operations/StartupTransfer.lean)
+uses it at `n + 8`; this does not justify assigning an all-bounds guarantee
+to every layout. [Schedule reports](https://github.com/agentydragon/ducktape/pull/25434)
+need only the linker and structural facts. Placement still imports Eval.
+
+[Deployment startup](https://github.com/agentydragon/ducktape/pull/25431)
+now retains the machine result before the job drain. `checkStartupAt`
+uses the same admitted world and fuel, and `MachineCheckpoint.transfer`
+extends the result through the queue. The proof still uses exact equality
+at this checkpoint. It does not cover arbitrary later client calls.
+
+To check the remaining work, follow imports from [Main](Operations/Main.lean):
+
+- Graph → Schedule → LinkedPivotCheck → EvalFrame. Keep the strict spread
+  control while replacing the pivot. A proof about startup alone cannot
+  discharge the current placement equality.
+- Reference → PrefixProjection → RecordOrigin → EvalLiteralValue, and
+  PrefixProjection → ClassParents → Scope. A read that leaves the state
+  unchanged can still exhaust the machine budget. Prove the cost in
+  machine steps rather than translating a recursive depth.
+- ConstructedOutput → PlanPlacement → Split → EvalFuel. Split combines
+  structural linking and proofs about running the old evaluator. Follow
+  both consumers before removing either set of lemmas.
+
+[Function entry](https://github.com/agentydragon/ducktape/pull/25430) now
+shares simple parameter allocation between RegExpFactory and MachineWriter.
+[Calls and construction](https://github.com/agentydragon/ducktape/pull/25433)
+save the callee before evaluating arguments. Replacing Array in the argument
+can preserve the length while changing the kind of object; the test checks
+both. [Cycle controls](https://github.com/agentydragon/ducktape/pull/25438)
+also check a positive and a negative order with only the mediator exported.
+
+The [clock port](https://github.com/agentydragon/ducktape/pull/24754) is
+separate from this checkpoint. [Both audits and the controls](https://app.buildbuddy.io/invocation/c9228d6e-c351-45b6-b810-911d7a3efaef)
+pass on the machine, including the second sample, exhaustion and a missing
+binding.
+
 ## 2026-12-16: CLI corpus
 
 The old Rust runner had 188 expectations in 168 directories. We grouped
