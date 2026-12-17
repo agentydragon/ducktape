@@ -2,6 +2,7 @@ module
 
 import EsmSplit.CoreJS.FactoryScope
 import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.RecordReceiver
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.PrefixProjection
 
@@ -11,7 +12,7 @@ private def program : Program :=
       [.funDecl (.mk (.fixed "read") .normal false [] [.ret (.var "arg")]), .ret (.var "read")])),
      (1, .decl .const "record" (.obj [])),
      (2, .decl .const "saved" (.call (.var "make") [.var "record"])),
-     (3, .decl .const "pivot" (.num 0))], []⟩]⟩
+     (3, .decl .const "pivot" (.get (.var "record") (.str "x")))], []⟩]⟩
 
 public def main : IO Unit := do
   let link ← IO.ofExcept (checkLink program)
@@ -21,12 +22,18 @@ public def main : IO Unit := do
   let some saved := env.vars.lookup "saved" | throw (IO.userError "missing destination")
   let some ⟨factory, _⟩ := FactoryBinding.forReceiver? link.ready units 3 receiver
     | throw (IO.userError "missed the factory with a hoisted closure")
+  let some watch := recordReceiver? link.ready (fun _ => IncomingRegions.prepare? link.ready) units 3 true
+    | throw (IO.userError "missing receiver for the projected read")
+  unless watch.cell == receiver && watch.factory.isSome && watch.allowed 0 &&
+      !watch.allowed receiver.region && !watch.allowed saved.region && !watch.allowed factory.addr.region do
+    throw (IO.userError "receiver envelope lost an incoming capture or the factory")
   if (FactoryBinding.forReceiver? link.ready units 2 receiver).isSome then
     throw (IO.userError "included the pivot in its own prefix")
   if (FactoryBinding.forReceiver? link.ready units 3 saved).isSome then
     throw (IO.userError "treated the destination as a captured argument")
   -- An alias puts the cell in a different region from the function object.
-  let aliased := link.ready.assign saved (.obj factory.addr)
+  let .ok () aliased := initVar env "saved" (.obj factory.addr) link.ready
+    | throw (IO.userError "could not initialize the alias")
   let some ⟨alias, _⟩ := FactoryBinding.atCell? aliased saved
     | throw (IO.userError "missed the same closure through another cell")
   if alias.cell.region == alias.addr.region then throw (IO.userError "alias did not cross regions")
