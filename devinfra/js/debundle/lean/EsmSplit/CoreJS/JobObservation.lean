@@ -93,6 +93,30 @@ theorem Retained.envelope {s : State W} {node} {A : HeapNode → Prop} (kept : R
   | root queued member => exact roots _ queued _ member
   | edge _ edge ih => exact closed _ _ ih edge
 
+/-- Replay the reachability proof from the same FIFO. The envelope must
+contain every queued root and be closed under source edges, including the
+edges from an await handler to its saved frames and their captures. -/
+theorem Retained.transport {s t : State W} {node : HeapNode} {A : HeapNode → Prop}
+    (kept : Retained s node) (jobs : s.jobs = t.jobs)
+    (roots : ∀ j ∈ s.jobs, ∀ n ∈ j.nodes, A n)
+    (closed : ∀ a b, A a → Edge s a b → A b)
+    (edges : ∀ {a b}, A a → Edge s a b → Edge t a b) : Retained t node := by
+  induction kept with
+  | root member ptr => exact .root (jobs ▸ member) ptr
+  | edge prev step ih => exact ih.edge (edges (prev.envelope roots closed) step)
+
+/-- Retained views agree if the same nodes are reachable and the live
+contents at those nodes agree. Unreachable slots need not match. -/
+theorem retainedView_congr {s t : State W}
+    (nodes : ∀ n, Retained s n ↔ Retained t n)
+    (contents : ∀ n, Retained s n → content s n = content t n) :
+    retainedView s = retainedView t := by
+  funext n
+  by_cases kept : Retained s n
+  · rw [retainedView, retainedView, ite_eq_left kept, ite_eq_left ((nodes n).mp kept)]
+    exact contents n kept
+  · rw [retainedView, retainedView, ite_eq_right kept, ite_eq_right (mt (nodes n).mpr kept)]
+
 theorem snapshot_pendingCell {s : State W} {kind capability handler arg obj frames promise rejected frame cell binding}
     (queued : Job.reaction kind capability (some (.obj handler)) arg ∈ s.jobs)
     (found : s.objAt handler = some obj)

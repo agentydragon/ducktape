@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AbruptObservation
+public import EsmSplit.CoreJS.JobObservation
 public import EsmSplit.CoreJS.Request.Frame
 
 public section
@@ -34,6 +35,12 @@ private theorem edge_put {A : HeapNode → Prop} {t : State W} {r : Nat}
       simp only [HeapNode.addr] at hr
       exact .cell (by rw [State.cellAt_put, ite_eq_right hr]; exact hc) hm
 
+private theorem content_put {s : State W} {q : Nat} {H C} {n : HeapNode} (outside : n.addr.region ≠ q) :
+    content (s.put q H C) n = content s n := by
+  cases n with
+  | obj a => simp only [HeapNode.addr] at outside; simp [content, State.objAt_put, outside]
+  | cell a => simp only [HeapNode.addr] at outside; simp [content, State.cellAt_put, outside]
+
 /-- Replacing a region that neither the handed objects nor the thrown value can
 reach leaves the view unchanged. -/
 theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
@@ -58,15 +65,33 @@ theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
   by_cases h : Exposed t v node
   · have hr := away node (h.envelope access safe)
     simp only [backward h, h, ↓reduceIte]
-    cases node with
-    | obj a =>
-      simp only [HeapNode.addr] at hr
-      simp only [content, State.objAt_put, hr, ↓reduceIte]
-    | cell a =>
-      simp only [HeapNode.addr] at hr
-      simp only [content, State.cellAt_put, hr, ↓reduceIte]
+    exact content_put hr
   · have h' : ¬Exposed (t.put r H C) v node := fun h' => h (forward h')
     simp only [h, h', ↓reduceIte]
+
+namespace JobObservation
+
+variable {s : State W} {q : Nat} {A : HeapNode → Prop}
+    (roots : ∀ j ∈ s.jobs, ∀ n ∈ j.nodes, A n)
+    (closed : ∀ a b, A a → Edge s a b → A b)
+    (away : ∀ n, A n → n.addr.region ≠ q)
+
+include roots closed away
+
+/-- Erasing a row outside the closed envelope of the FIFO preserves exactly
+the retained nodes. No emptiness assumption on the queue or row. -/
+theorem retained_eraseRow_iff (n : HeapNode) :
+    Retained (s.put q #[] #[]) n ↔ Retained s n :=
+  ⟨fun kept => kept.transport rfl roots
+    (fun a b ha edge => closed a b ha ((edge_put away ha).mp edge))
+    (fun ha edge => (edge_put away ha).mp edge),
+   fun kept => kept.transport rfl roots closed (fun ha edge => (edge_put away ha).mpr edge)⟩
+
+theorem retainedView_eraseRow : retainedView (s.put q #[] #[]) = retainedView s :=
+  retainedView_congr (retained_eraseRow_iff roots closed away) fun n kept =>
+    content_put (away n (((retained_eraseRow_iff roots closed away n).mp kept).envelope roots closed))
+
+end JobObservation
 
 private theorem view_eraseRow {A : HeapNode → Prop} {s : State W} {q : Nat} {v : Val}
     (access : Access [] A (s.put q #[] #[])) (safe : SafeVal A v)

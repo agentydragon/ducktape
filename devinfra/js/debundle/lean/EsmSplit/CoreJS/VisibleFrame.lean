@@ -55,10 +55,8 @@ theorem exposed (h : VisibleFrame A s t) (hv : SafeVal A v) {node : HeapNode}
   | edge prev e ih => exact .edge ih (h.edge (prev.envelope h.access hv) e)
 
 theorem retained (h : VisibleFrame A s t) {node : HeapNode} (e : Retained s node) :
-    A node ∧ Retained t node := by
-  induction e with
-  | root job mem => exact ⟨h.queued _ job _ mem, .root (h.jobs ▸ job) mem⟩
-  | edge _ e ih => exact ⟨h.closed _ _ ih.1 e, .edge ih.2 (h.edge ih.1 e)⟩
+    A node ∧ Retained t node :=
+  ⟨e.envelope h.queued h.closed, e.transport h.jobs h.queued h.closed h.edge⟩
 
 theorem contents (h : VisibleFrame A s t) {node : HeapNode} (hn : A node) :
     content s node = content t node := by
@@ -75,12 +73,8 @@ theorem snapshot_eq (h : VisibleFrame A s t) (hv : SafeVal A v) :
     · rw [View, View, ite_eq_left e, ite_eq_left (h.exposed hv e)]
       exact h.contents (e.envelope h.access hv)
     · rw [View, View, ite_eq_right e, ite_eq_right (mt (h.symm.exposed hv) e)]
-  · funext node
-    by_cases e : Retained s node
-    · rw [retainedView, retainedView, ite_eq_left e, ite_eq_left (h.retained e).2]
-      exact h.contents (h.retained e).1
-    · have absent : ¬ Retained t node := fun r => e (h.symm.retained r).2
-      rw [retainedView, retainedView, ite_eq_right e, ite_eq_right absent]
+  · exact retainedView_congr (fun _ => ⟨fun e => (h.retained e).2, fun e => (h.symm.retained e).2⟩)
+      (fun _ e => h.contents (h.retained e).1)
 
 theorem visible (h : VisibleFrame A s t) {roots : List Val}
     (safe : ∀ v ∈ roots, SafeVal A v) : Interaction.Visible roots s t :=

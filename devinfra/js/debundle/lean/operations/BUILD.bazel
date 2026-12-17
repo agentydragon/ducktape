@@ -4856,7 +4856,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
-        "//devinfra/js/debundle/lean:corejs_job_observation",
+        "//devinfra/js/debundle/lean:corejs_abrupt_region",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
