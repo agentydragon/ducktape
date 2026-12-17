@@ -8044,16 +8044,9 @@ test_runner(
 
 js_test(
     name = "source_evidence_replay_test",
-    data = [
-        "check_move.mjs",
-        ":source_evidence_replay_runner",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    data = [":source_evidence_replay_runner"],
     entry_point = "source_evidence_replay_test.mjs",
-    env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)",
-    },
+    env = {"SOURCE_REPLAY_RUNNER": "$(rootpath :source_evidence_replay_runner)"},
 )
 
 executable_test(
