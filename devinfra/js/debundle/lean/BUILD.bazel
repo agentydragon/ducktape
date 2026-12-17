@@ -1332,6 +1332,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.callbackPrefix",
         "CoreJS.HoistedFunctionLink.OrderedLinks.registerReader",
         "CoreJS.HoistedFunctionLink.OrderedLinks.retainedReplies",
+        "CoreJS.HoistedFunctionLink.Reaches.retainedReplies",
         "CoreJS.HoistedFunctionLink.RetainedReply.converse",
     ],
     deps = [":corejs_host_dispatch_client"],
