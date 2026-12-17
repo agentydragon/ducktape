@@ -69,6 +69,21 @@ private def allocationSource :=
   "export const written = makeA(13); export const sameText = touch(written);" ++
   "export const writtenText = written.toString();"
 
+/-- Even an inherited getter returning the right method must leave the
+state intact. Its receiver is the reader, not the prototype. -/
+private def methodControl (s : State World.probe) (receiver getter : Addr) : IO Unit := do
+  let .ok () changed := modifyObj functionProto (fun o =>
+      { o with props := (.str "toString", .accessor (.obj getter) .undef false true) :: o.props }) s
+    | throw (IO.userError "could not install inherited method getter")
+  let dispatch (writes : Bool) : Call World.probe := fun f base args => do
+    unless f == .obj getter && base == .obj receiver && args.isEmpty do
+      unknown "incorrect method getter call"
+    if writes then modifyState fun t => { t with region := t.region + 1 }
+    return .obj functionToString
+  let check := fun writes => SourceStartupOrigin.method? (dispatch writes) receiver changed
+  unless (check false).isSome && (check true).isNone do
+    throw (IO.userError "failed to distinguish a getter write from an inert read")
+
 private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
     (site other : SourceAllocation.Origin cert) (program : Program)
     (side : program = p.initial.installed ∨ program = cert.candidate) : IO Unit := do
@@ -92,6 +107,7 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
   unless a.arg == 7 && b.arg == 9 && a.allocation.addr != b.allocation.addr &&
       a.read.pre.map LinkedUnit.id == [5, 6, 7, 8] do
     throw (IO.userError "missing distinct allocations or intervening units")
+  methodControl b.read.inside b.allocation.addr a.allocation.addr
   -- A returned intrinsic read followed by a second factory allocation.
   let some kept := SourceStartupOrigin.startup? h 194 18 21 .checkedCalls
     | throw (IO.userError "reader did not survive show and factory")

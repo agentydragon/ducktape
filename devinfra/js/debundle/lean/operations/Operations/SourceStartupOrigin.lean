@@ -1,5 +1,6 @@
 module
 
+public import Operations.ImplicitSource
 public import Operations.SourceLinkOrigin
 public import Operations.SourceReadFrame
 public import Operations.SourceCallFrame
@@ -250,6 +251,26 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
       rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
         methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
 
+/-- A resolved ordinary descriptor supplies the method without running a
+getter. This holds for both machine and recursive call dispatch. -/
+theorem methodRead {s : S} {a : Addr} (call : Call World.probe)
+    (plain : proxyLookup s a (.str "toString") = none)
+    (law : ImplicitSource.Reads a s (.str "toString") (.obj functionToString)) :
+    getProp call (.obj a) (.str "toString") s = .ok (.obj functionToString) s := by
+  change getFrom call a (.obj a) (.str "toString") s = _
+  rw [getFrom_of_noProxy call _ plain]
+  exact law call
+
+/-- Retain the effectful check for proxies and getters. Only the ordinary
+path avoids comparing the complete state after a known inert read. -/
+def method? (call : Call World.probe) (a : Addr) (s : S) :
+    Option (PLift (getProp call (.obj a) (.str "toString") s = .ok (.obj functionToString) s)) :=
+  match plain : proxyLookup s a (.str "toString"), ImplicitSource.read? a s (.str "toString") with
+  | none, some ⟨.obj addr, law⟩ =>
+    if h : addr = functionToString then some ⟨methodRead call plain (h ▸ law)⟩ else none
+  | none, some _ => none
+  | _, _ => returns? (getProp call (.obj a) (.str "toString")) s (.obj functionToString) s
+
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/
 def startup? (h : Hoist origin program) (k makeId readId : Nat)
@@ -271,8 +292,7 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
         let ⟨receiver⟩ ← returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
         let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr (k + 3)
         return ⟨receiver, live, capture, intrinsic⟩)
-    let ⟨method⟩ ← returns? (getProp (callFn (k + 4)) (.obj a.addr) (.str "toString")) read.inside
-      (.obj functionToString) read.inside
+    let ⟨method⟩ ← method? (callFn (k + 4)) a.addr read.inside
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
       return ⟨make, factory, name, arg, creation, resolved, a, saved, initialized, read,
