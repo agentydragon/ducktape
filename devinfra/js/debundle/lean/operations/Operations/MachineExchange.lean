@@ -579,11 +579,11 @@ theorem commuteReset {env : Env} {x : Name} {cell : Addr} (id fuel : Nat)
   rw [append, append, M.bind_apply, M.bind_apply, resetStep bound ready]
   by_cases short : fuel < 4
   · simp only [short, ↓reduceIte, low short]
-  rw [if_neg short]
+  simp only [short, ↓reduceIte]
   cases ran : Machine.runUnits fuel us s with
   | ok u t =>
     cases u
-    exact ((resetStep bound (keeps t ran) id fuel).trans (if_neg short)).symm
+    exact ((resetStep bound (keeps t ran) id fuel).trans (ite_eq_right short)).symm
   | _ => rfl
 
 /-- Inspect the actual call once, keeping the same linked destination
