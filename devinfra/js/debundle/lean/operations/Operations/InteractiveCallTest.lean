@@ -137,8 +137,8 @@ private def readback : IO Unit := do
     | throw (IO.userError "denial skipped the second call")
   unless denied.request.args == [.num 0] do
     throw (IO.userError "second call missed the denial write")
-  let .throw (.str "offline") _ := denied.call.dispatch denied.call.state
-    | throw (IO.userError "expected the second handler to throw after denial")
+  let ⟨_⟩ ← IO.ofExcept (checkReply (denied.call.dispatch denied.call.state)
+    (answer (.error (.str "offline")) denied.call.state))
   let checked := state.checked
   let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
