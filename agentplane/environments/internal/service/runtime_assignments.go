@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -124,7 +125,9 @@ func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environment
 	return &environmentpb.GetRuntimeAssignmentResponse{Assignment: assignment}, nil
 }
 
-// WatchRuntimeAssignments sends complete replacement snapshots after the initial read and each record-store wakeup.
+// WatchRuntimeAssignments sends full replacement snapshots on record changes and periodically to RuntimeProxy
+// callers, so a quiet but stalled watch is distinguishable from a healthy one. App callers also receive report
+// diagnostics and refresh when report liveness expires.
 func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	ctx := stream.Context()
 	var reports <-chan struct{}
@@ -145,6 +148,18 @@ func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerSt
 		defer ticker.Stop()
 		expiry = ticker.C
 	}
+	var refresh <-chan time.Time
+	if reports == nil {
+		// Runtime proxies consume a change-only inventory. Periodic complete snapshots let them distinguish
+		// a healthy quiet stream from a silently stalled control-plane watch.
+		interval := s.reportTiming.Interval
+		if interval <= 0 {
+			interval = recordstore.DefaultReportTiming().Interval
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		refresh = ticker.C
+	}
 	changed, stop, err := s.records.Subscribe()
 	if err != nil {
 		return watchFailure(ctx, err)
@@ -158,6 +173,7 @@ func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerSt
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
 		case <-expiry:
+		case <-refresh:
 		case _, ok := <-reports:
 			if !ok {
 				return watchFailure(ctx, errors.New("Runtime report listener stopped"))

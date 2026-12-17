@@ -61,7 +61,7 @@ func (p *runtimeProxy) shadow(ctx context.Context, address string) {
 		if err != nil {
 			return err
 		}
-		return inventory.Follow(watch.Recv)
+		return inventory.FollowWithTimeout(p.timing.Timeout, watch.Recv)
 	})
 	publish := func(ctx context.Context, conn *grpc.ClientConn) error {
 		ctx, cancel := context.WithCancel(ctx)
