@@ -10,8 +10,11 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 /-- Exercise the installed rows and export boundary with the precise host
 reads kept after a write. A surviving observation group is not sufficient. -/
-public def main : IO Unit := do
-  let source := "const marker = true; var saved = Object.defineProperty; export {marker,saved};"
+private def check (readFirst : Bool) (read : String) (casesToCheck : List (List HostRef × Bool)) : IO Unit := do
+  let markerDecl := "const marker = true; "
+  let captureDecl := "var saved = " ++ read ++ "; "
+  let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
+  let source := decls ++ "export {marker,saved};"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -31,7 +34,8 @@ public def main : IO Unit := do
   let vs := rows.after.units
   let plan := ExactProjectedSwap.scriptFor us vs
   unless plan == some [0] do throw (IO.userError "missing installed property exchange")
-  let [marker, (id, .decl .var x e, env)] := work.left | throw (IO.userError "expected a var read")
+  let markerFirst := if readFirst then work.left.reverse else work.left
+  let [marker, (id, .decl .var x e, env)] := markerFirst | throw (IO.userError "expected a var read")
   let some first := MachineIntrinsicBudget.capture? moved.promises original.link.ready id env x e
     | throw (IO.userError "missing initial descriptor")
   let .ok () reached := Machine.runUnits 10 [marker] original.link.ready
@@ -40,18 +44,26 @@ public def main : IO Unit := do
   let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
   if (first.after? {reached with cells}).isSome then
     throw (IO.userError "reused initial writability after the marker")
-  let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
-  for (writes, expected) in [([], true), ([HostRef.property owner "freeze"], true),
-      ([HostRef.binding "Object"], false), ([HostRef.property owner "defineProperty"], false)] do
+  for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
     let current := PropertyRead.check? ps work boundary
     let originalCheck := StableRead.check ps original.link.ready us vs plan
     unless current.isSome == expected && originalCheck.isOk == expected do
-      throw (IO.userError s!"wrong effective property read for {repr writes}")
+      throw (IO.userError s!"wrong effective property read for {read} after {repr writes}")
     if let some (placement, ⟨facts⟩) := current then
       have _audit := placement.extendRuns facts.runs
       pure ()
     -- Refusing the exact exchange may still allow a weaker pivot proof.
     let published ← IO.ofExcept (checkLinkedMove ps layout.pair true)
     unless (published.proof.strength == .allOutcomes) == expected do
-      throw (IO.userError s!"wrong installed proof strength for {repr writes}")
+      throw (IO.userError s!"wrong installed proof strength for {read} after {repr writes}")
+
+public def main : IO Unit := do
+  let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
+  let math := StableIntrinsic.standardMathPI.binding.identity.handle
+  for readFirst in [false, true] do
+    check readFirst "Object.defineProperty" [([], true), ([.property owner "freeze"], true),
+      ([.property math "defineProperty"], true), ([.binding "Object"], false),
+      ([.property owner "defineProperty"], false)]
+    -- The property of an ECMAScript constant is not an observed host read.
+    check readFirst "Math.PI" [([], true), ([.property math "PI"], true), ([.binding "Math"], false)]
