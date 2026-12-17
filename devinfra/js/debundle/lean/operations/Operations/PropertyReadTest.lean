@@ -75,6 +75,12 @@ public def main : IO Unit := do
     let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
     let start := linkState w [] pair.before.ready
+    let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, checked.proof⟩
+    let .behavioral .allOutcomes _ (.script ..) := layout.proof
+      | throw (IO.userError "lexical property changed its startup route")
+    if layout.checkedFor?.isSome then throw (IO.userError "lexical property exposed all-fuel startup")
+    if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "unpromised Math.PI")
     if (StableRead.check [] pair.before.ready work.left work.right (some [0])).isOk ||
         (ExactProjectedSwap.checkSchedule pair.before.ready work.left work.right (some [0])).isOk then
       throw (IO.userError "Math.PI exchange no longer requires projection")
