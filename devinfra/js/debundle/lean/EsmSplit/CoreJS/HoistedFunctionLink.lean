@@ -70,14 +70,6 @@ private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffi
   unfold runUnits
   simp only [M.bind_apply, runUnit_region]
 
-private theorem runUnits_inert_head (fuel : Nat) (pivot : LinkedUnit) (suffix : List LinkedUnit)
-    (s : State w) (inert : pivot.stmt.inert = true) :
-    runUnits (fuel + 1) (pivot :: suffix) s =
-      runUnits (fuel + 1) suffix { s with region := 0 } := by
-  have hpivot := runUnit_inert_succ (w := w) (u := pivot) inert fuel
-  change ((unitStep (fuel + 1) pivot >>= fun _ => runUnits (fuel + 1) suffix) s) = _
-  rw [M.bind_apply, hpivot]
-
 /-- Inert declarations disappear after linking even with open call dispatch.
 Every successful top-level step resets the allocation region, including a
 call whose handler changed the region before returning. -/
@@ -145,78 +137,40 @@ theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLink
     runProgram w display fuel source = runProgram w display fuel candidate := by
   simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel
 
+/-- Two nonempty schedules with the same active units have identical bounded
+runs. The first unit selects its own region; at zero fuel both schedules stop
+before any unit executes. -/
+theorem runUnits_same_active (fuel : Nat) {a b : List LinkedUnit} (s : State w)
+    (ha : a ≠ []) (hb : b ≠ [])
+    (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
+    runUnits fuel a s = runUnits fuel b s := by
+  cases a with
+  | nil => contradiction
+  | cons u us =>
+    cases b with
+    | nil => contradiction
+    | cons v vs =>
+      cases fuel with
+      | zero => rfl
+      | succ n =>
+        rw [← runUnits_nonempty_region (n + 1) u us s 0, ← runUnits_nonempty_region (n + 1) v vs s 0]
+        rw [runUnits_filter_inert n (u :: us) _ rfl, runUnits_filter_inert n (v :: vs) _ rfl, same]
+
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
 theorem runUnits_inert_adjacent (fuel : Nat) (pivot other : LinkedUnit) (suffix : List LinkedUnit)
     (s : State w) (inert : pivot.stmt.inert = true) :
     runUnits fuel (pivot :: other :: suffix) s = runUnits fuel (other :: pivot :: suffix) s := by
-  cases fuel with
-  | zero => simp [runUnits, runUnit, inRegion, execStmt, M.bind_apply, modifyState, outOfFuel]
-  | succ
-    fuel =>
-    have hRun :
-      runUnits (fuel + 1) (other :: pivot :: suffix) s =
-        runUnits (fuel + 1) (other :: suffix) s := by
-      change
-        ((unitStep (fuel + 1) other >>= fun _ => runUnits (fuel + 1) (pivot :: suffix)) s) =
-          ((unitStep (fuel + 1) other >>= fun _ => runUnits (fuel + 1) suffix) s)
-      cases hother : unitStep (fuel + 1) other s with
-      | ok result
-        after =>
-        have hzero : after = { after with region := 0 } := by
-          apply runUnit_region_zero
-          exact hother
-        simp only [M.bind_apply, hother]
-        rw [runUnits_inert_head fuel pivot suffix after inert]
-        rw [← hzero]
-      | throw value after => simp only [M.bind_apply, hother]
-      | unknown why after => simp only [M.bind_apply, hother]
-      | fuel => simp only [M.bind_apply, hother]
-      | violated _ => simp only [M.bind_apply, hother]
-    calc
-      runUnits (fuel + 1) (pivot :: other :: suffix) s =
-          runUnits (fuel + 1) (other :: suffix) { s with region := 0 } :=
-        runUnits_inert_head fuel pivot (other :: suffix) s inert
-      _ = runUnits (fuel + 1) (other :: suffix) s := by
-        exact runUnits_nonempty_region (fuel + 1) other suffix s 0
-      _ = runUnits (fuel + 1) (other :: pivot :: suffix) s := hRun.symm
+  apply runUnits_same_active fuel s (by simp) (by simp)
+  simp [List.filter_cons, inert]
 
-/-- Move one inert execution step across a block, keeping every intermediate
-result and state. The proof deliberately makes no normal-completion assumption. -/
+/-- Moving one inert declaration preserves the complete active schedule. -/
 private theorem runUnits_move_inert (fuel : Nat) (pivot : LinkedUnit)
-    (inert : pivot.stmt.inert = true) :
-    ∀ (pre crossed suffix : List LinkedUnit) (s : State w),
-      runUnits fuel (pre ++ [pivot] ++ crossed ++ suffix) s =
-        runUnits fuel (pre ++ crossed ++ [pivot] ++ suffix) s := by
-  intro pre crossed
-  induction crossed generalizing pre with
-  | nil =>
-    intro suffix s; simp
-  | cons other crossed ih =>
-    intro suffix s
-    have leftList :
-      pre ++ [pivot] ++ (other :: crossed) ++ suffix =
-        pre ++ (pivot :: other :: (crossed ++ suffix)) := by
-      simp [List.append_assoc]
-    have rightList :
-      pre ++ (other :: crossed) ++ [pivot] ++ suffix =
-        pre ++ (other :: (crossed ++ [pivot] ++ suffix)) := by
-      simp [List.append_assoc]
-    rw [leftList, rightList, runUnits_append, runUnits_append]
-    cases hpre : runUnits fuel pre s with
-    | ok _ state =>
-      simp only [M.bind_apply, hpre]
-      have adjacent := runUnits_inert_adjacent fuel pivot other (crossed ++ suffix) state inert
-      calc
-        runUnits fuel (pivot :: other :: (crossed ++ suffix)) state =
-            runUnits fuel (other :: pivot :: (crossed ++ suffix)) state :=
-          adjacent
-        _ = runUnits fuel (other :: (crossed ++ [pivot] ++ suffix)) state := by
-          simpa [List.append_assoc] using ih [other] suffix state
-    | throw value state => simp [M.bind_apply, hpre]
-    | unknown why state => simp [M.bind_apply, hpre]
-    | fuel => simp [M.bind_apply, hpre]
-    | violated _ => simp [M.bind_apply, hpre]
+    (inert : pivot.stmt.inert = true) (pre crossed suffix : List LinkedUnit) (s : State w) :
+    runUnits fuel (pre ++ [pivot] ++ crossed ++ suffix) s =
+      runUnits fuel (pre ++ crossed ++ [pivot] ++ suffix) s := by
+  apply runUnits_same_active fuel s (by simp) (by simp)
+  simp [List.filter_append, inert, List.append_assoc]
 
 /-- The two actual links for an authored plan start from the same ready state.
 The candidate units retain their plan execution order and their free names
