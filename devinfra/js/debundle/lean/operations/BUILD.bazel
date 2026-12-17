@@ -3936,9 +3936,21 @@ lean_library(
     srcs = ["Operations/LinkedPivotPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_linked_pivot_read",
+        ":operations_machine_object",
+        ":operations_machine_read_sequence",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
+    ],
+)
+
+executable_test(
+    name = "linked_object_pivot_test",
+    src = "Operations/LinkedObjectPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_linked_pivot_placement",
+        ":operations_schedule",
     ],
 )
 
@@ -4319,6 +4331,7 @@ lean_library(
         ":operations_machine_class_world",
         ":operations_machine_declaration",
         ":operations_machine_projection",
+        ":operations_machine_region",
     ],
 )
 
