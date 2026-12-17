@@ -461,7 +461,7 @@ func (s *Store) FinishCommand(ctx context.Context, owner Owner, sessionID, comma
 			}
 		}
 		if recorded {
-			if err := s.updateConversation(ctx, tx, conversation); err != nil {
+			if err := s.persistRecoveryConversation(ctx, tx, conversation); err != nil {
 				return err
 			}
 		}
@@ -680,8 +680,9 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 		reason = protocol.DisplayText(failure.Error())
 	}
 	conversation.Stopped = true
+	recovered := false
 	if uncertain {
-		recovered, err := s.recoverExecution(ctx, tx, conversation, session, false)
+		recovered, err = s.recoverExecution(ctx, tx, conversation, session, false)
 		if err != nil {
 			return err
 		}
@@ -752,7 +753,11 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 			return err
 		}
 	}
-	if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
+	persist := s.persistConversationAfterStatusChange
+	if recovered {
+		persist = s.persistRecoveryConversation
+	}
+	if err := persist(ctx, tx, conversation); err != nil {
 		return err
 	}
 	return persistSession(ctx, tx, session)

@@ -19,6 +19,7 @@ type contextCheckpoint struct {
 type nativeControl struct {
 	PendingEffort     *string                 `json:"pending_effort,omitempty"`
 	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
+	SettledHead       string                  `json:"settled_head,omitempty"`
 }
 
 const contextRecordKind content.ContentKind = "sampler_context_record"
@@ -83,13 +84,27 @@ func (conversation *Conversation) storeContext(store *contentdb.Store, native pr
 }
 
 func (conversation *Conversation) contextControl(native protocol.Context) (json.RawMessage, error) {
+	return json.Marshal(conversation.nativeControl(native))
+}
+
+func (conversation *Conversation) checkpointControl(native protocol.Context, head string) (json.RawMessage, error) {
+	control := conversation.nativeControl(native)
+	// Scope this proof to the immutable head that was inspected. Frozen provider
+	// requests omit the proof, which is only needed by recovery writers.
+	if calls, err := native.PendingCalls(); head != "" && err == nil && len(calls) == 0 {
+		control.SettledHead = head
+	}
+	return json.Marshal(control)
+}
+
+func (conversation *Conversation) nativeControl(native protocol.Context) nativeControl {
 	control := nativeControl{
 		ExecutionSnapshot: conversation.executionSnapshots[native],
 	}
 	if c, ok := native.(*anthropic.Context); ok {
 		control.PendingEffort = c.PendingEffort
 	}
-	return json.Marshal(control)
+	return control
 }
 
 func (conversation *Conversation) loadNativeContext(store *contentdb.Store, api protocol.APIStyle, id string, control json.RawMessage) (protocol.Context, error) {
@@ -117,6 +132,76 @@ func (conversation *Conversation) loadNativeContext(store *contentdb.Store, api 
 	conversation.executionSnapshots[native] = state.ExecutionSnapshot
 	conversation.storedContexts[native] = contextCheckpoint{Head: id, Count: native.RecordCount()}
 	return native, nil
+}
+
+func settledContextHead(head string, control json.RawMessage) bool {
+	var state nativeControl
+	return head != "" && json.Unmarshal(control, &state) == nil && state.SettledHead == head
+}
+
+func (conversation *Conversation) recoveryContextsSettled() bool {
+	return settledContextHead(conversation.transcriptContextID, conversation.transcriptControl) &&
+		((conversation.activeContextID == "" && len(conversation.activeControl) == 0) ||
+			settledContextHead(conversation.activeContextID, conversation.activeControl))
+}
+
+// appendSettledRecoveryNotice shares the immutable prefixes certified during
+// checkpointing. Full context reads still verify the retained prefix content.
+func (conversation *Conversation) appendSettledRecoveryNotice(store *contentdb.Store, parts []protocol.ContentPart) error {
+	notice, err := newNativeContext(conversation.API)
+	if err != nil {
+		return err
+	}
+	if err := notice.AppendNotice(parts, protocol.RecordOrigin{}); err != nil {
+		return err
+	}
+	records, err := notice.Records()
+	if err != nil {
+		return err
+	}
+	ids := make([]content.ContentID, 0, len(records))
+	for _, record := range records {
+		id, err := providerrequest.StoreRecord(store, conversation.API, record)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	}
+	appendNotice := func(head string, control json.RawMessage) (string, json.RawMessage, error) {
+		if head == "" {
+			return head, control, nil
+		}
+		count, err := store.ValidatedContextItemCount(conversation.API, head)
+		if err != nil {
+			return "", nil, err
+		}
+		next, err := store.AppendContextIDs(conversation.API, head, count, ids)
+		if err != nil {
+			return "", nil, err
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(control, &fields); err != nil {
+			return "", nil, err
+		}
+		settledHead, err := json.Marshal(next)
+		if err != nil {
+			return "", nil, err
+		}
+		fields["settled_head"] = settledHead
+		nextControl, err := json.Marshal(fields)
+		return next, nextControl, err
+	}
+	transcript, transcriptControl, err := appendNotice(conversation.transcriptContextID, conversation.transcriptControl)
+	if err != nil {
+		return err
+	}
+	active, activeControl, err := appendNotice(conversation.activeContextID, conversation.activeControl)
+	if err != nil {
+		return err
+	}
+	conversation.transcriptContextID, conversation.transcriptControl = transcript, transcriptControl
+	conversation.activeContextID, conversation.activeControl = active, activeControl
+	return nil
 }
 
 // nativeContextReferences unwraps source-bearing entries. Bare native references

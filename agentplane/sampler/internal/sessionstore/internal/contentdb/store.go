@@ -382,3 +382,20 @@ func (s *Reader) ContextItemCount(id string) (int, error) {
 	err := s.tx.QueryRowContext(s.ctx, `SELECT item_count FROM sampler_context WHERE id=$1`, id).Scan(&count)
 	return count, err
 }
+
+// ValidatedContextItemCount checks the immutable head and its link to its
+// parent before an append that shares a previously inspected prefix.
+func (s *Reader) ValidatedContextItemCount(api protocol.APIStyle, id string) (int, error) {
+	var item contextItem
+	var count, parentCount int
+	err := s.tx.QueryRowContext(s.ctx, `SELECT c.api,COALESCE(c.parent_id,''),c.content_id,c.item_count,COALESCE(p.item_count,0)
+		FROM sampler_context c LEFT JOIN sampler_context p ON p.id=c.parent_id AND p.api=c.api WHERE c.id=$1`, id).
+		Scan(&item.API, &item.Parent, &item.Content, &count, &parentCount)
+	if err != nil {
+		return 0, err
+	}
+	if item.API != api || contextItemID(item) != id || count != parentCount+1 || (item.Parent != "" && parentCount == 0) {
+		return 0, fmt.Errorf("invalid provider context %s", id)
+	}
+	return count, nil
+}

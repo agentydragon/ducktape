@@ -121,6 +121,10 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 	if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 		return err
 	}
+	return persistConversationWithContextRefs(ctx, tx, conversation)
+}
+
+func persistConversationWithContextRefs(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	var activeControl any
 	if len(conversation.activeControl) != 0 {
 		activeControl = []byte(conversation.activeControl)
@@ -148,7 +152,7 @@ func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, 
 	if err != nil {
 		return err
 	}
-	transcriptControl, err := conversation.contextControl(conversation.Transcript)
+	transcriptControl, err := conversation.checkpointControl(conversation.Transcript, transcriptID)
 	if err != nil {
 		return err
 	}
@@ -159,7 +163,7 @@ func (s *Store) checkpointConversationContexts(ctx context.Context, tx *sql.Tx, 
 		if err != nil {
 			return err
 		}
-		activeControl, err = conversation.contextControl(conversation.ActiveContext)
+		activeControl, err = conversation.checkpointControl(conversation.ActiveContext, activeID)
 		if err != nil {
 			return err
 		}

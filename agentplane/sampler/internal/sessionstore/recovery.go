@@ -128,6 +128,38 @@ func (s *Store) failRecoveredCall(ctx context.Context, tx *sql.Tx, conversation 
 	return s.appendToolCompletion(ctx, tx, session, call.CallID, output, false, nil)
 }
 
+func recoveryPendingCalls(ctx context.Context, tx *sql.Tx, conversation *Conversation) ([]protocol.ToolInvocation, error) {
+	if conversation.Transcript == nil && conversation.recoveryContextsSettled() {
+		return nil, nil
+	}
+	if err := loadConversationContexts(ctx, tx, conversation, false); err != nil {
+		return nil, err
+	}
+	return conversation.Transcript.PendingCalls()
+}
+
+func appendRecoveryNotice(ctx context.Context, tx *sql.Tx, conversation *Conversation, text string) error {
+	parts := []protocol.ContentPart{{Type: "input_text", Text: text}}
+	if conversation.Transcript == nil && conversation.recoveryContextsSettled() {
+		return conversation.appendSettledRecoveryNotice(newContentDB(ctx, tx), parts)
+	}
+	if err := loadConversationItems(ctx, tx, conversation); err != nil {
+		return err
+	}
+	return conversation.apply(func(state protocol.Context) error {
+		return state.AppendNotice(parts, protocol.RecordOrigin{})
+	})
+}
+
+// persistRecoveryConversation commits a notice appended directly to the stored
+// heads, or the complete native contexts loaded for tool settlement or a notice.
+func (s *Store) persistRecoveryConversation(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	if conversation.Transcript == nil {
+		return persistConversationWithContextRefs(ctx, tx, conversation)
+	}
+	return s.updateConversation(ctx, tx, conversation)
+}
+
 // codeHostState reads recovery prerequisites with the conversation locked.
 func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString, bool, error) {
 	// An older generation is fenced out, so its unresolved intents and live cells can never
@@ -184,11 +216,6 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		if !hostLost && session.Blocked {
 			return nil
 		}
-		// The usual no-op probe only needs owner fencing and the stale-work checks.
-		// Materialize the retained contexts only when recovery will modify them.
-		if err := loadConversationItems(ctx, tx, conversation); err != nil {
-			return err
-		}
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
 		if (hostLost || staleWork) && session.ActiveCommand != nil {
@@ -237,12 +264,18 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		settled := len(intents) > 0 || len(abandonedCells) > 0 || len(abandonedProcesses) > 0
 		conversation.Pending = nil
 
-		calls, err := conversation.Transcript.PendingCalls()
+		calls, err := recoveryPendingCalls(ctx, tx, conversation)
 		if err != nil {
 			return err
 		}
+		if len(calls) > 0 && calls[0].IsModelTool(encoding) {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
+		}
 		// Leave unrelated tool calls to their normal dispatcher. Failed volatile calls already
 		// carry the loss message in their exact paired output.
+		contextChanged := false
 		for _, call := range calls {
 			if !call.IsModelTool(encoding) {
 				break
@@ -254,11 +287,14 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			if err := s.failRecoveredCall(ctx, tx, conversation, session, call, text); err != nil {
 				return err
 			}
-			changed = true
+			changed, contextChanged = true, true
 		}
-		remaining, err := conversation.Transcript.PendingCalls()
-		if err != nil {
-			return err
+		remaining := calls
+		if changed {
+			remaining, err = conversation.Transcript.PendingCalls()
+			if err != nil {
+				return err
+			}
 		}
 		// With nothing settled, the notice waits for unrelated calls so it precedes the next
 		// sample; settled work resets the JavaScript session now, so its notice cannot wait.
@@ -271,9 +307,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 				}
 				notice += " Calls abandoned with unknown outcome: " + strings.Join(names, ", ") + "."
 			}
-			if err := conversation.apply(func(state protocol.Context) error {
-				return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
-			}); err != nil {
+			if err := appendRecoveryNotice(ctx, tx, conversation, notice); err != nil {
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET code_session_epoch=code_session_epoch+1,code_host_instance=NULL WHERE id=$1`, conversation.ID); err != nil {
@@ -287,7 +321,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			}); err != nil {
 				return err
 			}
-			changed = true
+			changed, contextChanged = true, true
 		}
 		if session.Blocked {
 			session.Blocked, session.BlockedReason = false, nil
@@ -301,8 +335,11 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 				"generation", owner.Generation, "host_lost", hostLost, "stale_generation_work", staleWork, "abandoned_intents", len(intents),
 				"abandoned_cells", len(abandonedCells), "abandoned_processes", len(abandonedProcesses), "previous_instance", previous.String, "instance", instanceID)
 		}
+		if contextChanged {
+			return s.persistRecoveryConversation(ctx, tx, conversation)
+		}
 		if changed {
-			return s.updateConversation(ctx, tx, conversation)
+			return persistConversationStatus(ctx, tx, conversation)
 		}
 		return nil
 	})
@@ -902,14 +939,14 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 			}
 		}
 	}
-	if conversation.Transcript == nil {
+	calls, err := recoveryPendingCalls(ctx, tx, conversation)
+	if err != nil {
+		return false, err
+	}
+	if len(calls) > 0 {
 		if err := loadConversationItems(ctx, tx, conversation); err != nil {
 			return false, err
 		}
-	}
-	calls, err := conversation.Transcript.PendingCalls()
-	if err != nil {
-		return false, err
 	}
 	var operations []string
 	for _, intent := range intents {
@@ -945,9 +982,7 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 	for _, process := range processes {
 		notice += fmt.Sprintf(" Process %s may still be running. Its handle is no longer usable.", process["process_id"])
 	}
-	if err := conversation.apply(func(state protocol.Context) error {
-		return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
-	}); err != nil {
+	if err := appendRecoveryNotice(ctx, tx, conversation, notice); err != nil {
 		return false, err
 	}
 	conversation.Pending = nil
