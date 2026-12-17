@@ -31,6 +31,14 @@ def recognize? (d : StableIntrinsic) (e : Expr) : Option (PLift (ValueShape d e)
     | _ => none
   | _ => none
 
+/-- Select in promise order, retaining the exact descriptor that justified
+the whole expression (including a possible registry call or division). -/
+def selectValue? (entries : List StableIntrinsic) (e : Expr) :
+    Option {d : StableIntrinsic // d ∈ entries ∧ ValueShape d e} :=
+  entries.attach.findSome? fun ⟨d, mem⟩ => do
+    let ⟨shape⟩ ← d.recognize? e
+    return ⟨d, mem, shape⟩
+
 end CoreJS.StableIntrinsic
 
 end
