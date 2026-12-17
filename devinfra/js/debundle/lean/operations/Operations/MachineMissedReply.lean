@@ -2,7 +2,8 @@ module
 
 public import Operations.Schedule
 public import Operations.OrderedExecution
-public import Operations.MachineSegments
+public import Operations.MachineSites
+public import EsmSplit.CoreJS.MachineJob
 
 @[expose] public section
 
@@ -15,6 +16,76 @@ variable {w : World} {p q : Program} {d : Display} {n : Nat} {result : Addr}
 
 def lastRead (reply binding target : Name) : CoreJS.Stmt :=
   .decl .const target (.cond (.var reply) (.var binding) (.bool false))
+
+open CoreJS.Machine in
+private theorem selectBranch {raw : Val} {chosen : Bool} (truth : toBoolean raw w.hostObject = .ok chosen)
+    (env : Env) (yes no : Expr) (k : List Frame) (n : Nat) :
+    (Machine.run (n+1) (.ret (.val raw), .condTest env yes no :: k) : M w Ret) =
+      Machine.run n (.expr env (if chosen then yes else no), k) := by
+  change ((Next.over k <$> guarded (do
+    if ← lift (toBoolean raw w.hostObject) then pure (.expr env yes, []) else pure (.expr env no, []))) >>=
+    Machine.run n) = _
+  rw [truth]
+  cases chosen <;> rfl
+
+private theorem readInRegion {env : Env} {x : Name} {s : State w} {v : Val}
+    (ok : readVar env x s = .ok v s) (region : Nat) :
+    readVar env x {s with region} = .ok v {s with region} := by
+  cases addr : env.vars.lookup x with
+  | none => simp [readVar, addr, throwErr, throwVal] at ok
+  | some a =>
+    have same : ({s with region} : State w).cellAt a = s.cellAt a := rfl
+    cases cell : s.cellAt a with
+    | none =>
+      cases realm : w.errorRealm <;>
+        simp [readVar, addr, M.bind_apply, getState, cell, realm, unknown, throwErr, throwVal] at ok
+    | some b =>
+      obtain ⟨value, mutable⟩ := b
+      cases value <;> simp [readVar, addr, M.bind_apply, getState, cell, pure] at ok
+      simp [readVar, addr, M.bind_apply, getState, same, cell, pure, ok]
+
+open CoreJS.Machine in
+private theorem conditional {s : State w} {env : Env} {test binding target : Name} {raw : Val}
+    (answer : readVar env test s = .ok raw s) (truth : toBoolean raw w.hostObject = .ok chosen)
+    (read : readVar env binding s = .ok v s) (address : env.vars.lookup target = some result) :
+    Machine.execStmt (n+8) env (lastRead test binding target) s =
+      .ok .normal (s.assign result (if chosen then v else .bool false)) := by
+  let k := [Frame.declStmt env .const target]
+  let branch := Frame.condTest env (.var binding) (.bool false)
+  change (((Next.over (branch :: k) <$> guarded (do give (.val (← readVar env test)))) >>=
+    Machine.run (n+5) >>= Ret.flow?) s) = _
+  simp only [M.bind_apply, MachineSites.read_ok answer]
+  rw [selectBranch truth]
+  cases chosen with
+  | false =>
+    exact (congrFun (MachineSites.finish (w := w) env target (.bool false) n) s).trans (by
+      simp [initVar, address, M.bind_apply, setCell, State.assign, pure])
+  | true =>
+    change (((Next.over k <$> guarded (do give (.val (← readVar env binding)))) >>=
+      Machine.run (n+3) >>= Ret.flow?) s) = _
+    simp only [M.bind_apply, MachineSites.read_ok read]
+    exact (congrFun (MachineSites.finish (w := w) env target v n) s).trans (by
+      simp [initVar, address, M.bind_apply, setCell, State.assign, pure])
+
+/-- Once the prefix has reached the operands, the last declaration only initializes its
+result cell. Empty jobs and a clean checkpoint make that exact state final. -/
+theorem finishClean {s : State w} {env : Env} {test binding target : Name} {raw : Val} (id : Nat)
+    (answer : readVar env test s = .ok raw s) (truth : toBoolean raw w.hostObject = .ok chosen)
+    (read : readVar env binding s = .ok v s) (address : env.vars.lookup target = some result)
+    (fresh : s.cellAt result = some ⟨none, false⟩) (empty : s.jobs = #[]) (clean : s.microtaskErrors = #[]) :
+    let out := if chosen then v else .bool false
+    let final := {s.assign result out with region := 0}
+    (Machine.runUnits (n+8) [(id, lastRead test binding target, env)] >>=
+      fun _ => Machine.drainJobs (n+8) (n+8)) s = .ok () final ∧
+      final.cellAt result = some ⟨some out, false⟩ := by
+  dsimp only
+  constructor
+  · have step := conditional (n := n) (readInRegion answer (id+1)) truth (readInRegion read (id+1)) address
+    simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
+    exact (Machine.drainJobs_of_empty empty).trans (Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩)
+  · change (s.assign result _).cellAt result = _
+    rw [State.cellAt_assign_self, fresh]
+    rfl
 
 /-- A single prefix supplies both operands, including the cell changed
 by reentry. Run only the remaining read and drain on that exact state. -/
