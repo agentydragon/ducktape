@@ -2,6 +2,20 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
+test("a nested call must keep its original function after renaming the outer declaration", async () => {
+  const flags = ["--renames=on"];
+  const good = runSpec("bindings_recursive", { flags });
+  const { read } = await good.importOutput();
+  assert.equal(read.name, "inner");
+  for (const api of [await import(good.entry), await good.importOutput()]) {
+    assert.deepEqual([api.read(0), api.read(1)], [8, 8]);
+  }
+
+  const bad = runSpec("bindings_recursive", { entry: "capture.mjs", flags, expected: 1 });
+  assert.equal((await import(bad.entry)).read(1), 9);
+  assert.match(bad.verdict.reason, /already names/);
+});
+
 for (const [renames, name] of [
   ["off", "a"],
   ["on", "first"],

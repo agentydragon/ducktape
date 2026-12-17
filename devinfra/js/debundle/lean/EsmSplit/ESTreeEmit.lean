@@ -175,23 +175,26 @@ private def sourceStatement (nodes : Array TopLevel) (origin : Option String) (i
 /-- A capture list contains spellings, including those of enclosing
 locals. Only respell a capture backed by a reference to the displayed
 binding. A reference in a nested closure also captures it for its parents. -/
-private partial def capturesBinding (classSelf : Option ClassSelf.Binding) (name : String) (node : Node) : Bool :=
+private partial def capturesBinding (rename : Identifier → Identifier) (name : String) (node : Node) : Bool :=
   match node with
-  | .identifier id => !id.declares && id.name == name &&
-      (id.binding == some .module || ClassSelf.references classSelf id)
-  | _ => node.children.any (capturesBinding classSelf name)
+  | .identifier id => !id.declares && id.name == name && (rename id).name != name
+  | _ => node.children.any (capturesBinding rename name)
+
+/-- Map identifiers and capture lists together, both when displaying a unit and
+when restoring it. Inspect references before rewriting the function's children. -/
+def mapBindings (spell : String → String) (rename : Identifier → Identifier) (item : ModuleItem) : ModuleItem :=
+  let capture (f : Function) (name : String) :=
+    let shown := spell name
+    if shown != name && capturesBinding rename name (.expr (.function_ f)) then shown else name
+  Id.run <| ESTree.Map.moduleItem {
+    function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map (capture f)) }
+    taggedQuasi := pure
+    identifier := rename } item
 
 /-- Spell the module-scope bindings of a unit through `display`, with a class declaration's references to
 itself (`ESTree.ClassSelf`). -/
 def displayItem (display : String → String) (item : ModuleItem) : ModuleItem :=
-  let classSelf := ClassSelf.ofItem item
-  let capture (f : Function) (name : String) :=
-    let shown := display name
-    if shown != name && capturesBinding classSelf name (.expr (.function_ f)) then shown else name
-  Id.run <| ESTree.Map.moduleItem {
-    function := fun f => pure { f with opaqueCaptures := f.opaqueCaptures.map (·.map (capture f)) }
-    taggedQuasi := pure
-    identifier := displayIdentifier display classSelf } item
+  mapBindings display (displayIdentifier display (ClassSelf.ofItem item)) item
 
 /-- `display` spells the bindings of the original module's lexical scope. A
 `worker` module was split from that module, so the names it exports to the
