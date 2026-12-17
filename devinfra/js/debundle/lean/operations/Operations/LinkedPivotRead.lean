@@ -29,14 +29,8 @@ private theorem discard {w : World} {s : State w} {env : Env} {x : Name} {c : Ad
         (Machine.run n (.ret (.val v), [.exprStmt]) >>= Ret.flow?) t := by
       change (Machine.run (n+1) (.expr env (.var x), [.exprStmt]) >>= Ret.flow?) t = _
       simp only [M.bind_apply, step]
-    rw [inRegion_result]
-    change (match Machine.execStmt (n+2) env (.expr (.var x)) t with
-      | .ok f u => Res.ok f {u with region := 0}
-      | .throw v u => .throw v u
-      | .unknown why u => .unknown why u
-      | .fuel => .fuel
-      | .violated p => .violated p) = _
-    rw [enter]
+    dsimp only [t] at enter
+    rw [inRegion_result, enter]
     match n with
     | 0 | 1 | n+2 => rfl
 
@@ -85,7 +79,7 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
     have preserved : t.cellAt c = s.cellAt c := by
       rw [eq, hu]
       change (({s with region := id+1} : State w).put (id+1) H C).cellAt c = s.cellAt c
-      rw [State.cellAt_put, if_neg away]
+      rw [State.cellAt_put, ite_eq_right away]
       rfl
     have root : ({t with region := 0} : State w) = t := by rw [eq]
     have read' := discard (s := t) bound (preserved.trans live) peer n
