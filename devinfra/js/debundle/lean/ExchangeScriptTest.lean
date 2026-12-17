@@ -9,6 +9,11 @@ private def unit (id : Nat) : LinkedUnit :=
 
 public def main : IO Unit := do
   let before := [unit 10, unit 20, unit 30]
+  -- A suffix with duplicate IDs cannot supply a missing prefix occurrence.
+  let tail := [unit 20, unit 10, unit 20]
+  for target in [before.reverse, before, before.tail, [unit 20, unit 20, unit 10]] do
+    unless scriptFor (before ++ tail) (target ++ tail) == scriptFor before target do
+      throw (IO.userError "the common tail changed the insertion script")
   -- Refuse (10,20). The next pair (10,30) is accepted only with 20
   -- already ahead of it. Its swap then exposes (20,30) for refusal.
   let replay := diagnoseWith (fun pre a b =>

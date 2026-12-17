@@ -4519,6 +4519,13 @@ lean_library(
     deps = [":corejs_program_link"],
 )
 
+lean_proof_test(
+    name = "corejs_exchange_script_axioms_test",
+    modules = ["EsmSplit.CoreJS.ExchangeScript"],
+    required_theorems = ["CoreJS.ExchangeScript.scriptFor_take"],
+    deps = [":corejs_exchange_script"],
+)
+
 executable_test(
     name = "corejs_exchange_script_test",
     src = "ExchangeScriptTest.lean",
