@@ -3214,6 +3214,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_activation_frame",
+    srcs = ["EsmSplit/CoreJS/MachineActivationFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_request_dispatch",
+        ":corejs_statement_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_activation_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_activation_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_activation_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineActivationFrame"],
+    required_theorems = [
+        "CoreJS.Machine.asyncActivation_frame",
+        "CoreJS.Machine.awaitContinuation_nodes",
+    ],
+    deps = [":corejs_machine_activation_frame"],
+)
+
+lean_library(
     name = "corejs_request_dispatch",
     srcs = ["EsmSplit/CoreJS/Request/Dispatch.lean"],
     module_system = True,
