@@ -5512,6 +5512,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_interleaved_programs",
+    testonly = True,
+    srcs = ["Operations/InterleavedPrograms.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_direct_call",
+        "//devinfra/js/debundle/lean:corejs_interleaved_callbacks",
+    ],
+)
+
+lean_proof_test(
+    name = "interleaved_programs_axioms_test",
+    modules = ["Operations.InterleavedPrograms"],
+    required_theorems = ["CoreJS.InterleavedCallbacks.ordered"],
+    deps = [":operations_interleaved_programs"],
+)
+
+executable_test(
+    name = "interleaved_programs_test",
+    src = "Operations/InterleavedProgramsTest.lean",
+    module_system = True,
+    deps = [":operations_interleaved_programs"],
+)
+
+lean_library(
     name = "operations_callback_simulation",
     testonly = True,
     srcs = ["Operations/CallbackSimulation.lean"],

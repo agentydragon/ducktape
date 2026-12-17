@@ -1362,7 +1362,7 @@ lean_proof_test(
         "CoreJS.InterleavedCallbacks.Saved.alias",
         "CoreJS.InterleavedCallbacks.Saved.invoke",
         "CoreJS.InterleavedCallbacks.deliveries",
-        "CoreJS.InterleavedCallbacks.ordered",
+        "CoreJS.InterleavedCallbacks.call_residual",
     ],
     deps = [":corejs_interleaved_callbacks"],
 )

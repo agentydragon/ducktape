@@ -44,8 +44,9 @@ theorem residual (steps : CallbackPrefix k n msg s events m pending t) :
   exact steps.remaining (fun i => Machine.converse i hostCode []) (fun _ _ => rfl)
 
 theorem finish {tail : List (Told × Request)}
-    (steps : CallbackPrefix k n msg s events m pending t) (ending : Visible k m pending t tail) :
-    Visible k n msg s (events ++ tail) := by
+    (steps : CallbackPrefixFor issue k n msg s events m pending t)
+    (ending : VisibleFor issue k m pending t tail) :
+    VisibleFor issue k n msg s (events ++ tail) := by
   induction steps with
   | here => exact ending
   | call ask called reported _ ih => exact .call ask called reported (ih ending)
@@ -53,7 +54,8 @@ theorem finish {tail : List (Told × Request)}
 /-- A cut at the same number of deliveries has one history and one
 residual conversation, even if there is no terminal host reply. -/
 theorem unique {other : List (Told × Request)} {fuel : Nat} {event : Told} {u : State w}
-    (left : CallbackPrefix k n msg s events m pending t) (right : CallbackPrefix k n msg s other fuel event u)
+    (left : CallbackPrefixFor issue k n msg s events m pending t)
+    (right : CallbackPrefixFor issue k n msg s other fuel event u)
     (count : events.length = other.length) :
     events = other ∧ m = fuel ∧ pending = event ∧ t = u := by
   induction left generalizing other fuel event u with
