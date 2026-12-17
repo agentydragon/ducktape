@@ -63,8 +63,8 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     | none => do
       let pair ← (checkProbePair p q).toOption
       pure (MachineFamily.prepare pair (scheduleRows pair))
-  let ⟨pair, rows, count, initial, suffix⟩ := work
-  let ⟨ready⟩ ← initial
+  let ⟨pair, rows, count, startProof, suffix⟩ := work
+  let ⟨ready⟩ ← startProof
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
