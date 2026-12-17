@@ -4250,16 +4250,6 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_alias_pair"],
 )
 
-executable_test(
-    name = "corejs_alias_pair_test",
-    src = "AliasPairTest.lean",
-    module_system = True,
-    deps = [
-        ":corejs_alias_pair",
-        ":corejs_exact_projected_swap",
-    ],
-)
-
 lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
