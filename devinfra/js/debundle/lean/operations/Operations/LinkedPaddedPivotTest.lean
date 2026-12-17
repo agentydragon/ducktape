@@ -39,6 +39,8 @@ private def check (mixed : Bool) : IO Unit := do
   unless result.strength == .upToStop && (plan.checkedFor? pair).isNone &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
+  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work (some [0])))).isSome then
+    throw (IO.userError "accepted a stale padded script")
   for n in [0,4] do
     unless (MachineRoute.before? [] pair.before pair.after n (some (.script work steps))).isSome do
       throw (IO.userError "missing padded caller transfer")
