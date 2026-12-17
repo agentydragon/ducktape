@@ -104,7 +104,7 @@ def authentic {W : World} (s : State W) : Bool :=
   | none => false
 
 /-- A single opt-in invocation on the authenticated post-startup heap.
-Ordinary calls (including overrides) and zero fuel keep stock semantics. -/
+Ordinary calls (including overrides) and zero fuel use the startup machine. -/
 def dispatch (view : View r mode name) (n : Nat) : Call World.probe := fun callee this args s =>
   if n > 0 ∧ callee = .obj functionToString then
     if this = .obj view.addr ∧ s.display = plan.final.startupDisplay ∧
@@ -113,7 +113,7 @@ def dispatch (view : View r mode name) (n : Nat) : Call World.probe := fun calle
       | some _ => .ok (.str view.text) s
       | none => .unknown (.model "different presentation state") s
     else .unknown (.model "unverified presentation receiver") s
-  else callFn n callee this args s
+  else Machine.call n callee this args s
 
 theorem dispatch_exact (v : View r mode name) {n this args s value t}
     (ok : dispatch v (n + 1) (.obj functionToString) this args s = .ok value t) :

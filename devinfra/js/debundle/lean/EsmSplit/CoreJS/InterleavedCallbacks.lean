@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CallbackPrefix
+public import EsmSplit.CoreJS.ExternalCall
 
 @[expose] public section
 
@@ -38,38 +39,50 @@ theorem Saved.alias (left : Saved s cell a) (right : Saved s cell b) :
   obtain ⟨_, _, second, _⟩ := right
   exact first.sameSlot_iff second
 
+open Machine in
 /-- Dispatch the actual closure. Both exits keep exactly one write and
 leave the heap, host state and canonical handle table unchanged. -/
 theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = some ⟨some v, true⟩)
     (n : Nat) :
     let next := s.assign cell (.bool f.bit)
-    RetainedCallback.invoke (n + 5) f.slot s =
+    RetainedCallback.invokeMachine (n + 16) f.slot s =
       if f.raised then .throw (.str "written") next else .ok (.value (.prim (.str "written"))) next := by
   obtain ⟨o, closed, held, ordinary, code, capture⟩ := saved
-  have dispatch := callFn_local held.2 ordinary code rfl rfl (n + 4) .undef []
+  let fn := writer f.name f.bit f.raised
   let inner := { closed with this := Val.undef }
-  have write : execStmt (n + 3) inner (.expr (.assign (.var "live") (.bool f.bit))) s =
-      .ok .normal (s.assign cell (.bool f.bit)) := by
-    change (((writeVar inner "live" (.bool f.bit) >>= fun _ => pure (Val.bool f.bit)) >>= fun _ => pure Flow.normal) s) = _
+  let next := s.assign cell (.bool f.bit)
+  have dispatch : Machine.call (n + 16) (.obj f.addr) .undef [] s =
+      suspendingLocalCall (Machine.call (n + 15)) (Machine.run (n + 15)) fn closed .undef [] s := by
+    simp only [Machine.call, Machine.dispatch, continuation?, getState, held.2, Option.bind_some, code,
+      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, ordinary,
+      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  have write : writeVar inner "live" (.bool f.bit) s = .ok () next := by
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
     rfl
-  have body : runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer f.name f.bit f.raised) closed .undef [] s =
-      let next := s.assign cell (.bool f.bit)
-      if f.raised then .throw (.str "written") next else .ok (.str "written") next := by
-    have enter : enterFunction (writer f.name f.bit f.raised) closed .undef [] .undef s = .ok inner s := by
-      cases f.raised <;> rfl
-    change ((enterFunction (writer f.name f.bit f.raised) closed .undef [] >>= fun env =>
-      execStmts (n + 4) env (writer f.name f.bit f.raised).body >>= Flow.functionResult) s) = _
-    rw [M.bind_apply, enter]
-    let exit := if f.raised then Stmt.throw (.str "written") else .ret (.str "written")
-    change ((continueBody (execStmt (n + 3) inner (.expr (.assign (.var "live") (.bool f.bit))))
-      (execStmts (n + 3) inner [exit]) >>= Flow.functionResult) s) = _
-    simp only [continueBody, M.bind_apply, write]
-    unfold exit
+  let exit := if f.raised then Stmt.throw (.str "written") else .ret (.str "written")
+  have body : Machine.run (n + 15) (.stmts inner fn.body, []) s =
+      Machine.run (n + 6) (.stmts inner [exit], []) next := by
+    let k : List Frame := [.exprStmt, .stmtsRest inner [exit]]
+    change ((Next.over k <$> guarded (do
+      writeVar inner "live" (.bool f.bit)
+      give (.val (.bool f.bit)))) >>= Machine.run (n + 8)) s = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+    rfl
+  have entered : enterFunction fn closed .undef [] .undef s = .ok inner s := by
+    unfold fn
     cases f.raised <;> rfl
-  change ((fromW (.handle f.slot) >>= fun fn => callFn (n + 5) fn .undef [] >>= fun v =>
+  have called : Machine.call (n + 16) (.obj f.addr) .undef [] s =
+      if f.raised then .throw (.str "written") next else .ok (.str "written") next := by
+    rw [dispatch]
+    change ((enterFunction fn closed .undef [] >>= fun env =>
+      (Machine.run (n + 15) (.stmts env fn.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
+    rw [M.bind_apply, entered]
+    simp only [M.bind_apply, body, exit]
+    cases f.raised <;> rfl
+  change ((fromW (.handle f.slot) >>= fun fn => Machine.call (n + 16) fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) s) = _
-  simp only [M.bind_apply, held.resolve, dispatch, body]
+  simp only [M.bind_apply, held.resolve, called]
   cases f.raised <;> rfl
 
 /-- A constraint on the world's own decisions, including which callback
@@ -98,8 +111,8 @@ may be a catch, propagation, another call, or no admissible answer. -/
 theorem deliveries {fs : List Writer} {v : Val} (left : Saved s cell a) (right : Saved s cell b)
     (live : s.cellAt cell = some ⟨some v, true⟩) (asked : Requests w a b msg s.world.state fs) (n : Nat) :
     ∃ frames pending t, frames.map Prod.fst = fs ∧
-      History a b cell (n + 5 + fs.length) msg s frames pending t ∧
-      converse (n + 5 + fs.length) hostCode [] msg s = converse (n + 5) hostCode [] pending t := by
+      History a b cell (n + 16 + fs.length) msg s frames pending t ∧
+      Machine.converse (n + 16 + fs.length) hostCode [] msg s = Machine.converse (n + 16) hostCode [] pending t := by
   induction fs generalizing s msg v with
   | nil => exact ⟨[], msg, s, rfl, .stop, rfl⟩
   | cons f fs ih =>
@@ -109,14 +122,13 @@ theorem deliveries {fs : List Writer} {v : Val} (left : Saved s cell a) (right :
       let next := entered.assign cell (.bool f.bit)
       have saved : Saved entered cell f := choice.elim (fun h => h.symm ▸ left) (fun h => h.symm ▸ right)
       have called := saved.invoke live (n + fs.length)
-      rw [show n + fs.length + 5 = n + 5 + fs.length by omega] at called
-      have written : next.cellAt cell = some ⟨some (.bool f.bit), true⟩ := by
-        rw [State.cellAt_assign_self, show entered.cellAt cell = _ from live]
-        rfl
-      have step : CallbackPrefix f.slot (n + 5 + fs.length + 1) msg s
-          [(msg, f.request)] (n + 5 + fs.length) f.report next := by
+      rw [show n + fs.length + 16 = n + 16 + fs.length by omega] at called
+      have written : next.cellAt cell = some ⟨some (.bool f.bit), true⟩ :=
+        assigned (s := entered) live (.bool f.bit)
+      have step : CallbackPrefix f.slot (n + 16 + fs.length + 1) msg s
+          [(msg, f.request)] (n + 16 + fs.length) f.report next := by
         have request : talk msg s = .ok f.request entered := by simp [talk_apply, ask, entered, withHostState]
-        unfold RetainedCallback.invoke at called
+        unfold RetainedCallback.invokeMachine at called
         cases raised : f.raised
         · refine .call (result := .ok (.value (.prim (.str "written")))) (next := next) request ?_ ?_ .here
           · simp only [attempt, called, next, raised, Bool.false_eq_true, ↓reduceIte]
@@ -145,28 +157,24 @@ theorem History.observed {n : Nat} {frames : List (Writer × State w)} {u : Stat
       exact ⟨held.resolve, left.alias right, left, right, written⟩
     · exact ih h
 
-/-- Re-register an alias of the first saved callback. Ordered schedules
-share its existing slot and every intermediate state up to the cut. -/
-theorem ordered {source candidate : Program} {display : Display} {id n : Nat} {c : OpenCall w}
-    {name : String} {fs : List Writer} {v : Val} (links : OrderedLinks source candidate)
-    (hit : Reaches source display callFn (n + 5 + fs.length + 1) id c s)
-    (callee : c.callee = .host name) (args : c.args = [.obj a.addr]) (route : hostFallback s name a.addr)
+/-- Register an alias of the first writer. The machine reuses the saved
+slot, and the host resumes at the last reported event in the actual state. -/
+theorem ordered {name : String} {fs : List Writer} {v : Val} (route : hostFallback s name a.addr)
     (left : Saved s cell a) (right : Saved s cell b) (live : s.cellAt cell = some ⟨some v, true⟩)
-    (asked : Requests w a b (.host name (.prim .undef) [.handle a.slot] false) s.world.state fs) :
-    Reaches candidate display callFn (n + 5 + fs.length + 1) id c s ∧
-      ∃ frames pending t, frames.map Prod.fst = fs ∧
-        History a b cell (n + 5 + fs.length) (.host name (.prim .undef) [.handle a.slot] false)
-          s frames pending t ∧
-        let remaining := (converse (n + 5) hostCode [] pending >>= c.resume) t
-        runProgram w display (n + 5 + fs.length + 3) source = remaining ∧
-        runProgram w display (n + 5 + fs.length + 3) candidate = remaining := by
+    (asked : Requests w a b (.host name (.prim .undef) [.handle a.slot] false) s.world.state fs) (n : Nat) :
+    ∃ frames pending t, frames.map Prod.fst = fs ∧
+      History a b cell (n + 16 + fs.length) (.host name (.prim .undef) [.handle a.slot] false)
+        s frames pending t ∧
+      Machine.call (n + 16 + fs.length + 1) (.host name) .undef [.obj a.addr] s =
+        Machine.converse (n + 16) hostCode [] pending t := by
   obtain ⟨frames, last, final, order, history, rest⟩ := deliveries left right live asked n
   obtain ⟨_, _, held, _⟩ := left
-  obtain ⟨_, _, sent, _, before, after⟩ := links.hostDispatch hit callee args route
-  rw [held.resend] at sent
-  cases sent
-  refine ⟨links.openCall hit, frames, last, final, order, history, ?_⟩
-  simp only [before, after, M.bind_apply, rest, and_self]
+  refine ⟨frames, last, final, order, history, Eq.trans ?_ rest⟩
+  unfold hostFallback at route
+  rw [ExternalCall.machine route]
+  simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
+    List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
+  erw [M.bind_apply, held.resend]
 
 end CoreJS.InterleavedCallbacks
 

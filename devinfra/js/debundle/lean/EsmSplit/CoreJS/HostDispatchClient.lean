@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.EvalRetainedCallback
+public import EsmSplit.CoreJS.CallbackPrefix
 public import EsmSplit.CoreJS.HostDispatch
 public import EsmSplit.CoreJS.ThrowingRegistration
 
@@ -17,41 +17,18 @@ theorem hostFallback_register (s : State w) (a : Addr) : hostFallback s "registe
   simp only [hostFallback, ExternalCall.eligible, hostAnswers, ExternalCall.worldArgs_object, prefixNe]
   rfl
 
-/-- Evidence for one host reply, with any finite number of calls back into
-the handed object. Each step uses the actual host decision and evaluator.
-A callback exception is reported to the host, which can catch or rethrow it.
-A failed conversion, refusal or exhausted bound supplies no evidence. -/
-inductive RetainedReply (slot : Nat) : Nat → Told → State w → Except Val Val → State w → Prop where
-  | done {n msg s raw mid v t}
-      (answer : talk msg s = .ok (.done raw) mid) (decoded : fromW raw mid = .ok v t) :
-      RetainedReply slot (n + 1) msg s (.ok v) t
-  | threw {n msg s raw mid e t}
-      (answer : talk msg s = .ok (.throw raw) mid) (decoded : fromW raw mid = .ok e t) :
-      RetainedReply slot (n + 1) msg s (.error e) t
-  | call {n msg s receiver args entered result next event sent reply t}
-      (ask : talk msg s = .ok (.call (.handle slot) receiver args) entered)
-      (called : attempt (perform (callFn n) (construct n) hostCode []
-        (.call (.handle slot) receiver args)) entered = .ok result next)
-      (reported : toldOf result next = .ok event sent)
-      (rest : RetainedReply slot n event sent reply t) :
-      RetainedReply slot (n + 1) msg s reply t
+/-- The ordered graph proofs still use the recursive startup interpreter. -/
+abbrev startupRequest (n : Nat) : Request → M w Told :=
+  perform (callFn n) (construct n) hostCode []
+
+abbrev RetainedReply := ReplyFor (w := w) startupRequest
 
 theorem RetainedReply.converse {slot n : Nat} {msg : Told} {s t : State w} {reply : Except Val Val}
     (steps : RetainedReply slot n msg s reply t) :
     CoreJS.converse n hostCode [] msg s = match (generalizing := false) reply with
       | .ok v => .ok v t
       | .error e => .throw e t := by
-  induction steps with
-  | done answer decoded =>
-    rw [CoreJS.converse]
-    simp only [conversationStep, M.bind_apply, answer, decoded]
-  | threw answer decoded =>
-    rw [CoreJS.converse]
-    simp only [conversationStep, M.bind_apply, answer, decoded, throwVal]
-  | call ask called reported _ ih =>
-    rw [CoreJS.converse]
-    unfold construct at called
-    simp only [conversationStep, M.bind_apply, ask, called, reported, ih]
+  exact ReplyFor.finish (fun i => CoreJS.converse i hostCode []) (fun _ _ => rfl) steps
 
 /-- A normal reply initializes the result in the state left by reentry and
 runs the real suffix. A host throw keeps that state's effects and skips both.
@@ -95,45 +72,6 @@ theorem OrderedLinks.retainedReplies {source candidate : Program} {display : Dis
     simp only [M.bind_apply, reply.converse, and_self]
 
 open RetainedCallback ThrowingRegistration
-
-namespace RetainedReply
-
-/-- Call the reader immediately and acknowledge either value with undefined.
-The host keeps the supplied slot. -/
-def acknowledge : World :=
-  { host with talk := fun
-    | .host "register" _ [.handle k] false, _ => (.call (.handle k) (.prim .undef) [], some k)
-    | .value (.prim (.bool _)), st => (.done (.prim .undef), st)
-    | msg, st => host.talk msg st }
-
-/-- Register the same hoisted closure before or after the owner writes.
-Both registrations return undefined. Invoking the saved slot in their
-respective successor states distinguishes them. -/
-theorem sameReturn (n : Nat) :
-    ∃ s : State acknowledge, let t := s.assign ⟨1, 0⟩ (.bool true)
-      let reply := fun u => RetainedReply 0 (n + 5) (.host "register" (.prim .undef) [.handle 0] false)
-        u (.ok .undef) (withHostState u (some 0))
-      register original (initialState acknowledge 2 []) = .ok (.handle 0) s ∧
-      writeVar owner "value" (.bool true) s = .ok () t ∧ reply s ∧ reply t ∧
-      invoke (n + 4) 0 (withHostState s (some 0)) =
-        .ok (.value (.prim (.bool false))) (withHostState s (some 0)) ∧
-      invoke (n + 4) 0 (withHostState t (some 0)) =
-        .ok (.value (.prim (.bool true))) (withHostState t (some 0)) := by
-  obtain ⟨s, sent, seen⟩ := eval_hoist acknowledge
-  have deliver {u : State acknowledge} {b : Bool}
-      (call : invoke (n + 4) 0 (withHostState u (some 0)) =
-        .ok (.value (.prim (.bool b))) (withHostState u (some 0))) :
-      RetainedReply 0 (n + 5) (.host "register" (.prim .undef) [.handle 0] false)
-        u (.ok .undef) (withHostState u (some 0)) := by
-    refine .call (entered := withHostState u (some 0)) (next := withHostState u (some 0))
-      (result := .ok (.value (.prim (.bool b)))) (receiver := .prim .undef) (args := [])
-      rfl ?_ rfl (.done rfl rfl)
-    unfold invoke at call
-    simp only [attempt, call]
-  have reads := seen (some 0) n
-  exact ⟨s, sent, (seen s.world.state n).2.1, deliver reads.1, deliver reads.2.2, reads.1, reads.2.2⟩
-
-end RetainedReply
 
 /-- In this protocol, registration saves the reader and throws before the
 initializer writes its result. From the same throw state, the host can recall
@@ -185,6 +123,56 @@ theorem OpenCall.invoke_isArray {w : World} {c : OpenCall w} {s : State w} {a : 
       Option.bind_some, ordinary, get]
     rfl
   simp only [OpenCall.invoke, callee, args, M.bind_apply, native]
+
+variable {k n m : Nat} {msg pending : Told} {s t : State w} {events : List (Told × Request)}
+
+/-- Match the actual list at the reached call for every completed retained
+reply. Both schedules reach the same handoff, and the list is unique there.
+No completion of the initializer's continuation is needed. -/
+theorem OrderedLinks.visibleCallback {source candidate : Program} {display : Display}
+    {id : Nat} {c : OpenCall w} {name : String} {a : Addr} {o : Obj}
+    (links : OrderedLinks source candidate)
+    (hit : Reaches source display callFn (n + 1) id c s)
+    (callee : c.callee = .host name) (args : c.args = [.obj a])
+    (route : hostFallback s name a) (allocated : s.objAt a = some o) :
+    Reaches candidate display callFn (n + 1) id c s ∧
+    ∃ slot handed, toW (.obj a) s = .ok (.handle slot) handed ∧ CallbackHandle.Holds handed slot a o ∧
+      let initial := Told.host name (.prim .undef) [.handle slot] false
+      ∀ answer final, RetainedReply slot n initial handed answer final →
+        ∃ events, VisibleFor startupRequest slot n initial handed events ∧
+          (∀ other, VisibleFor startupRequest slot n initial handed other → events = other) ∧
+          let outcome := match answer with
+            | .ok v => c.resume v final
+            | .error e => .throw e final
+          runProgram w display (n + 3) source = outcome ∧ runProgram w display (n + 3) candidate = outcome := by
+  obtain ⟨slot, handed, sent, _, before, after⟩ := links.hostDispatch hit callee args route
+  obtain ⟨_, _, same, held⟩ := CallbackHandle.handoff allocated
+  rw [sent] at same
+  cases same
+  refine ⟨links.openCall hit, slot, handed, sent, held, ?_⟩
+  intro initial answer final steps
+  obtain ⟨events, seen⟩ := steps.visible
+  refine ⟨events, seen, fun _ => seen.unique, ?_⟩
+  rw [before, after, M.bind_apply, steps.converse]
+  cases answer <;> exact ⟨rfl, rfl⟩
+
+/-- A finite prefix takes both ordered schedules to the same outgoing
+message, state and continuation. The residual conversation is still open. -/
+theorem OrderedLinks.callbackPrefix {source candidate : Program} {display : Display} {id : Nat}
+    {c : OpenCall w} {name : String} {a : Addr} {handed : State w}
+    (links : OrderedLinks source candidate) (hit : Reaches source display callFn (n + 1) id c s)
+    (callee : c.callee = .host name) (args : c.args = [.obj a]) (route : hostFallback s name a)
+    (sent : toW (.obj a) s = .ok (.handle k) handed)
+    (steps : CallbackPrefixFor startupRequest k n (.host name (.prim .undef) [.handle k] false) handed events m pending t) :
+    Reaches candidate display callFn (n + 1) id c s ∧
+      let remaining := (converse m hostCode [] pending >>= c.resume) t
+      runProgram w display (n + 3) source = remaining ∧ runProgram w display (n + 3) candidate = remaining := by
+  obtain ⟨_, _, actual, _, before, after⟩ := links.hostDispatch hit callee args route
+  rw [sent] at actual
+  cases actual
+  refine ⟨links.openCall hit, ?_⟩
+  have residual := steps.remaining (fun i => converse i hostCode []) (fun _ _ => rfl)
+  simp only [before, after, M.bind_apply, residual, and_self]
 
 end CoreJS.HoistedFunctionLink
 

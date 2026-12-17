@@ -4,6 +4,7 @@ public import Operations.InputSlices
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.SuspendingFuel
 
 public section
 
@@ -54,14 +55,14 @@ def read {W : World} (view : View plan tree) (addr : Addr) : M W Val := do
     return .str text
   else unknown "unverified Function.prototype.toString"
 
-/-- Opt in only at an actual call of the intrinsic object. An override is
-ordinary code, even if obtained under the same property key. -/
+/-- Opt in only at an actual call of the intrinsic object. An override
+uses the ordinary machine call even under the same property key. -/
 @[expose] def dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
   fun callee this args =>
     match fuel, callee, this with
     | _ + 1, .obj a, .obj addr =>
-      if a = functionToString then read view addr else callFn fuel callee this args
-    | _, _, _ => callFn fuel callee this args
+      if a = functionToString then read view addr else Machine.call fuel callee this args
+    | _, _, _ => Machine.call fuel callee this args
 
 variable (view : View plan tree)
 
@@ -140,7 +141,7 @@ theorem read_frame {W : World} {G r R cells A addr} (away : Away r R A)
   · exact reachFrame_unknown _ _ _ _ _ _
 
 theorem dispatch_frame {G r R cells A n} (away : Away r R A)
-    (base : CallFramed G r R cells A (callFn n : Call World.probe)) :
+    (base : CallFramed G r R cells A (Machine.call n : Call World.probe)) :
     CallFramed G r R cells A (dispatch view n) := by
   intro callee this args hc ht ha
   have original := base callee this args hc ht ha
@@ -155,7 +156,7 @@ theorem dispatch_frame {G r R cells A n} (away : Away r R A)
 theorem dispatch_le {n m : Nat} (le : n ≤ m) :
     Call.le (dispatch view n) (dispatch view m) := by
   intro callee this args
-  have original := (mono (W := World.probe) n m le).call callee this args
+  have original := (Machine.Suspending.mono (W := World.probe) n m le).call callee this args
   cases n with
   | zero => exact M.le_outOfFuel _
   | succ n =>

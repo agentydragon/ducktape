@@ -1,10 +1,11 @@
 module
 
 import EsmSplit.CoreJS.CallbackChoices
+import EsmSplit.CoreJS.LinkWorld
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink CoreJS.CallbackChoices
+open CoreJS CoreJS.LinkedBehavior CoreJS.CallbackChoices
 
 /-- A call with an argument writes and returns or throws. The next call
 reads the shared binding. Only the write target differs between slots. -/
@@ -27,7 +28,11 @@ private def check (raised propagate swapped : Bool) : IO Unit := do
   let some result := env.vars.lookup "result" | throw (IO.userError "missing result cell")
   let some seen := env.vars.lookup "seen" | throw (IO.userError "missing suffix cell")
   let world := host propagate
-  let t : State world ← match runProgram world [] 32 p with
+  let value (u : State world) (name : Name) : Option Val :=
+    match readVar env name u with
+    | .ok v _ => some v
+    | _ => none
+  let t : State world ← match Machine.runProgram world [] 64 p with
     | .throw (.str "after write") t =>
       unless raised && propagate && t.cellAt result == some ⟨none, false⟩ &&
           t.cellAt seen == some ⟨none, false⟩ do
@@ -35,21 +40,21 @@ private def check (raised propagate swapped : Bool) : IO Unit := do
       pure t
     | .ok () t =>
       let expected := if raised then Val.str "after write" else .num 7
-      unless !(raised && propagate) && linkedValue t env "result" == some expected &&
-          linkedValue t env "seen" == some (.bool (!swapped)) do
+      unless !(raised && propagate) && t.cellAt result == some ⟨some expected, false⟩ &&
+          t.cellAt seen == some ⟨some (.bool (!swapped)), false⟩ do
         throw (IO.userError "lost the original reply or the shared write")
       pure t
     | _ => throw (IO.userError "unexpected registration outcome")
   let ⟨[a, b], .observed slot observed⟩ := t.world.state
     | throw (IO.userError "expected two saved slots and a second delivery")
-  let some (.obj first) := linkedValue t env "first" | throw (IO.userError "missing first writer")
-  let some (.obj second) := linkedValue t env "second" | throw (IO.userError "missing second writer")
-  unless first != second && linkedValue t env "alias" == some (.obj first) &&
+  let some (.obj first) := value t "first" | throw (IO.userError "missing first writer")
+  let some (.obj second) := value t "second" | throw (IO.userError "missing second writer")
+  unless first != second && value t "alias" == some (.obj first) &&
       t.world.handed.size == 2 && t.world.handed[a]? == some first && t.world.handed[b]? == some second &&
       slot == (if swapped then b else a) do
     throw (IO.userError "registration lost the selected callback identity")
-  unless observed == !swapped && linkedValue t env "live" == some (.bool (!swapped)) &&
-      linkedValue t env "other" == some (.bool swapped) do
+  unless observed == !swapped && value t "live" == some (.bool (!swapped)) &&
+      value t "other" == some (.bool swapped) do
     throw (IO.userError "the second delivery missed the first call's write")
 
 def main : IO Unit := do

@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.HostDispatchClient
+public import EsmSplit.CoreJS.VisibleCallback
 
 @[expose] public section
 
@@ -46,14 +46,15 @@ variable {propagate : Bool}
 /-- The second call sees all the first call's writes, including writes
 before a throw. Both calls must preserve the private registration phase. -/
 theorem deliverTwice {s mid t : State (host propagate)} {k n : Nat} {raised b : Bool} {p : Primitive}
-    (first : perform (callFn (n + 2)) (construct (n + 2)) hostCode [] (request k [.prim (.bool true)])
+    (first : perform (Machine.call (n + 2)) (fun f => Machine.construct (n + 2) f f) hostCode []
+        (request k [.prim (.bool true)])
         (withHostState s ⟨s.world.state.saved, .writing k⟩) =
       if raised then .throw p.val mid else .ok (.value (.prim p)) mid)
     (active : mid.world.state = ⟨s.world.state.saved, .writing k⟩)
-    (second : invoke (n + 1) k (withHostState mid ⟨s.world.state.saved, .reading k raised p⟩) =
+    (second : invokeMachine (n + 1) k (withHostState mid ⟨s.world.state.saved, .reading k raised p⟩) =
       .ok (.value (.prim (.bool b))) t)
     (pending : t.world.state = ⟨s.world.state.saved, .reading k raised p⟩) :
-    RetainedReply k (n + 3) (.host "register" (.prim .undef) [.handle k] false) s
+    MachineReply k (n + 3) (.host "register" (.prim .undef) [.handle k] false) s
       (if raised && propagate then .error p.val else .ok p.val)
       (withHostState t ⟨s.world.state.saved, .observed k b⟩) := by
   let answer : Except Val Told := if raised then .error p.val else .ok (.value (.prim p))
@@ -68,7 +69,7 @@ theorem deliverTwice {s mid t : State (host propagate)} {k n : Nat} {raised b : 
     (next := t) ?_ ?_ rfl ?_
   · rw [talk_apply, active]
     cases raised <;> rfl
-  · unfold invoke at second
+  · unfold invokeMachine at second
     simp only [attempt, second]
   split
   · next abrupt =>

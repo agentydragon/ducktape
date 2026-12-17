@@ -28,9 +28,9 @@ private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Prog
   let some x := run.address? "x" | throw (IO.userError "missing closure")
   unless run.address? "alias" == some x do throw (IO.userError "lost alias")
   let some custom := run.address? "custom" | throw (IO.userError "missing override")
-  let .ok override state := getProp (callFn 20) (.obj custom) (.str "toString") run.state
+  let .ok override state := getProp (Machine.call 20) (.obj custom) (.str "toString") run.state
     | throw (IO.userError "override lookup failed")
-  for call in [callFn 20, LiveClosureSource.dispatch j 20] do
+  for call in [Machine.call 20, LiveClosureSource.dispatch j 20] do
     let .ok (.str text) _ := call override (.obj custom) [] state
       | throw (IO.userError "override was not called")
     unless text.toString? == some "override" do throw (IO.userError "wrong override")
@@ -56,7 +56,7 @@ private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Prog
   for name in ["x", "alias", "y", "maker"] do
     let some addr := run.address? name | throw (IO.userError s!"missing export {name}")
     let receiver := Val.obj addr
-    let .ok method state := getProp (callFn 20) receiver (.str "toString") run.state
+    let .ok method state := getProp (Machine.call 20) receiver (.str "toString") run.state
       | throw (IO.userError "lookup failed")
     unless method == .obj functionToString do throw (IO.userError "wrong intrinsic")
     let result := LiveClosureSource.dispatch j 20 method receiver [] state

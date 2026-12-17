@@ -100,36 +100,11 @@ theorem dispatch_exact (v : Evidence p tree key) {n this args} {s : State W} {va
 
 open LiveClosureSource
 
-/-- Enter the existing expression rule only for a single returned expression.
-Three ticks pay for the statement list, return and root expression. -/
-private def body (next : Call W) (fuel : Nat) (env : Env) : List CoreJS.Stmt → M W Flow
-  | [.ret e] =>
-    match fuel with
-    | n + 3 => continueBody (Flow.ret <$> callSite next n env e) (execStmts (n + 2) env [])
-    | _ => execStmts fuel env [.ret e]
-  | ss => execStmts fuel env ss
-
-private theorem body_stock (n : Nat) :
-    body (W := W) (callFn (n - 3)) n = execStmts n := by
-  funext env ss
-  unfold body
-  split
-  · split
-    · simp only [Nat.succ_sub_succ_eq_sub, Nat.sub_zero, callSite_stock, execStmts, execStmt]
-    · rfl
-  · rfl
-
-/-- One helper level below a const initializer. Keep ordinary closure
-selection, parameter binding, proxy resolution and method lookup. -/
+/-- Intercept the returned call one helper below a const initializer.
+Use the same closure entry and fuel accounting as recursive source replay. -/
 def invoke (v : Option (Evidence p tree key)) : Nat → Call W
   | 0 => callFn 0
-  | n + 1 => fun callee this args =>
-    match callee with
-    | .obj _ => dispatchCall (fun x => x)
-      (fun f => runLocalCall (callFn n)
-        (if f.kind = .normal then body (dispatch v (n - 3)) n else execStmts n) f)
-      (converse n) callee this args
-    | _ => callFn (n + 1) callee this args
+  | n + 1 => RecursiveSource.helper callSite n (dispatch v (n - 3))
 
 /-- Physical files can veto the input presentation. Two valid readbacks
 of the same plan and site induce exactly the same call semantics. -/
@@ -150,11 +125,12 @@ theorem run_stock (W : World) (d : Display) (n : Nat) (program : Program) :
     funext callee this args s
     simp only [dispatch, RecursiveSource.call_stock]
   have same : invoke (W := W) (p := p) (tree := tree) (key := key) none = callFn := by
-    funext m callee this args
+    funext m
     cases m with
     | zero => rfl
-    | succ m =>
-      cases callee <;> simp only [invoke, disabled, body_stock, ite_self] <;> rfl
+    | succ n =>
+      rw [invoke, disabled]
+      exact RecursiveSource.helper_stock n
   rw [same]
   exact LiveClosureSource.run_stock _ d n program
 

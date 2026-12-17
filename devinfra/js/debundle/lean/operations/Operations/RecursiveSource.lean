@@ -32,19 +32,27 @@ private theorem body_stock (n : Nat) :
     · rfl
   · rfl
 
-/-- Keep ordinary dispatch in charge of proxy resolution, closure selection,
-deferred calls and conversations. Only a normal local body gets the next call. -/
-private def route (site : ReturnSite W) (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
+/-- Enter one helper. Only a normal local body can use the supplied
+return site. Keep built-in calls and proxy dispatch on the ordinary path. -/
+def helper (site : ReturnSite W) (n : Nat) (next : Call W) : Call W :=
   fun callee this args =>
     match callee with
-    | .obj a =>
-      let regular := dispatchCall (fun x => x)
-        (fun f => runLocalCall (callFn n) (if f.kind = .normal then body site next n else execStmts n) f)
-        (converse n) callee this args
-      match source, this with
-      | some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
-      | _, _ => regular
+    | .obj _ => dispatchCall (fun x => x)
+      (fun f => runLocalCall (callFn n) (if f.kind = .normal then body site next n else execStmts n) f)
+      (converse n) callee this args
     | _ => callFn (n + 1) callee this args
+
+theorem helper_stock (n : Nat) :
+    helper (W := W) callSite n (callFn (n - 3)) = callFn (n + 1) := by
+  funext callee this args
+  cases callee <;> simp only [helper, body_stock, ite_self] <;> rfl
+
+private def route (site : ReturnSite W) (source : Option (View p tree)) (n : Nat) (next : Call W) : Call W :=
+  fun callee this args =>
+    let regular := helper site n next callee this args
+    match callee, source, this with
+    | .obj a, some view, .obj addr => if a = functionToString then LiveClosureSource.read view addr else regular
+    | _, _, _ => regular
 
 def callWith (site : ReturnSite W) (source : Option (View p tree)) : Nat → Call W
   | 0 => callFn 0
@@ -68,7 +76,7 @@ theorem call_stock (n : Nat) :
     | succ n =>
       rw [step, ih (n - 3) (by omega)]
       funext callee this args
-      cases callee <;> simp only [route, body_stock, ite_self] <;> rfl
+      cases callee <;> simp only [route, helper_stock]
 
 theorem run_stock (d : Display) (n : Nat) (program : Program) :
     run (call (p := p) (tree := tree) none) d n program = runProgram W d n program := by
@@ -95,7 +103,7 @@ theorem call_return (onReturn : ReturnSite W) (view : View p tree) {s : State W}
   have dispatch : callWith onReturn (some view) (n + 4) (.obj addr) .undef args s =
       runLocalCall (callFn (n + 3)) (body onReturn (callWith onReturn (some view) n) (n + 3)) f closed .undef args s := by
     rw [callWith]
-    simp only [route, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
+    simp only [route, helper, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
       State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code, Nat.add_sub_cancel]
     rfl
   rw [dispatch]

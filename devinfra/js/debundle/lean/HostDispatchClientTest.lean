@@ -1,7 +1,11 @@
 module
 
-import EsmSplit.CoreJS.HostDispatchClient
+import EsmSplit.CoreJS.ExternalCall
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Split
 import EsmSplit.CoreJS.SyntaxMatch
+import EsmSplit.CoreJS.ThrowingRegistration
+import EsmSplit.Split
 
 public section
 
@@ -31,16 +35,16 @@ private def check (name : String) : IO Unit := do
     throw (IO.userError "expected an imported reader")
   for p in [Program.single body, moved] do
     let linked := (← IO.ofExcept (checkLink p)).forWorld host []
-    let [first, (id, .decl .const x (.call f args), env)] :=
-        captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
-      | throw (IO.userError "expected a live initializer and a registration")
-    let .ok pending s := suspend callFn 22 [first] id env x f args [] linked.ready
+    let [first, hoisted, (id, .decl .const x (.call (.host callee) [.var "read"]), env)] :=
+        unitsOf linked.linked
+      | throw (IO.userError "expected a live initializer, reader and registration")
+    let .ok () ready := Machine.runUnits 64 [first, hoisted] linked.ready
       | throw (IO.userError "did not reach the direct call")
-    let (.host callee, [.obj a]) := (pending.callee, pending.args)
-      | throw (IO.userError "expected one object argument")
+    let s := { ready with region := id + 1 }
+    let .ok (.obj a) _ := readVar env "read" s | throw (IO.userError "missing reader argument")
     let some result := env.vars.lookup x | throw (IO.userError "missing result cell")
-    unless callee == name && linkedValue s env "read" == some (.obj a) do
-      throw (IO.userError "wrong callee or argument")
+    unless callee == name && s.cellAt result == some ⟨none, false⟩ do
+      throw (IO.userError "wrong callee or already initialized result")
     let some o := s.objAt a | throw (IO.userError "missing reader object")
     let some (.closure fn closed []) := o.code | throw (IO.userError "expected a closure")
     let some cell := first.env.vars.lookup "value" | throw (IO.userError "missing owner binding")
@@ -50,7 +54,7 @@ private def check (name : String) : IO Unit := do
     unless hostFallback s callee a == (name == "register") do
       throw (IO.userError "misclassified host fallback for the reader")
     if name == "register" then
-      let .throw (.str "registration failed") t := runProgram host [] 24 p
+      let .throw (.str "registration failed") t := Machine.runProgram host [] 64 p
         | throw (IO.userError "registration did not throw")
       let some k := t.world.state | throw (IO.userError "registration lost the handle")
       unless t.world.handed[k]? == some a && t.cellAt result == some ⟨none, false⟩ do
@@ -60,7 +64,7 @@ private def check (name : String) : IO Unit := do
         | throw (IO.userError "failed to advance the captured cell")
       let .ok (.bool true) _ := callSaved 9 after | throw (IO.userError "retained a snapshot")
     else
-      let .ok () t := runProgram host [] 24 p | throw (IO.userError "native call failed")
+      let .ok () t := Machine.runProgram host [] 64 p | throw (IO.userError "native call failed")
       unless t.world.handed.isEmpty && t.cellAt result == some ⟨some (.bool false), false⟩ do
         throw (IO.userError s!"{name} handed off the reader or returned the wrong result")
 
@@ -115,7 +119,7 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
       | throw (IO.userError "missing entry environment")
     let some result := env.vars.lookup "result" | throw (IO.userError "missing result")
     let world := reentrant mode
-    let t : State world ← match runProgram world [] 24 p with
+    let t : State world ← match Machine.runProgram world [] 64 p with
       | .throw (.num 7) t =>
         let some seen := env.vars.lookup "seen" | throw (IO.userError "missing suffix cell")
         unless mode == .propagated && t.cellAt seen == some ⟨none, false⟩ do
@@ -125,14 +129,15 @@ private def checkMutation (mode : Delivery) (mutant : Bool) : IO Unit := do
         unless mode == .suffixThrow && v == !mutant do throw (IO.userError "throwing suffix lost the write")
         pure t
       | .ok () t =>
-        unless (mode == .normal || mode == .caught) && linkedValue t env "seen" == some (.bool (!mutant)) do
+        let some seen := env.vars.lookup "seen" | throw (IO.userError "missing suffix cell")
+        unless (mode == .normal || mode == .caught) && t.cellAt seen == some ⟨some (.bool (!mutant)), false⟩ do
           throw (IO.userError "normal suffix lost the write")
         pure t
       | _ => throw (IO.userError "unexpected initializer outcome")
     let expected := if mode == .propagated then none else some (Val.num 7)
     unless t.cellAt result == some ⟨expected, false⟩ do
       throw (IO.userError "wrong initializer reply or assignment after throw")
-    let .ok (.bool v) _ := converse 22 hostCode [] (.host "recall" (.prim .undef) [] false) t
+    let .ok (.bool v) _ := Machine.converse 22 hostCode [] (.host "recall" (.prim .undef) [] false) t
       | throw (IO.userError "could not recall retained callback")
     unless v == !mutant do throw (IO.userError "saved callback missed the mutation")
 
