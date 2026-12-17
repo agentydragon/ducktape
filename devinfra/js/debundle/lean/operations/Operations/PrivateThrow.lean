@@ -11,8 +11,8 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- The frame is indexed by the two exit states and the value they throw.
 In particular its queued roots are those of these states. -/
-def ExitFrame (v : Val) (s t : State w) : Prop :=
-  ∃ A, VisibleFrame A s t ∧ SafeVal A v
+inductive ExitFrame (v : Val) (s t : State w) : Prop where
+  | intro (A : HeapNode → Prop) (frame : VisibleFrame A s t) (value : SafeVal A v)
 
 def exitFrame? [DecidableEq w.σ] (allowed : HeapNode → Bool) (v : Val) (s t : State w) :
     Option (PLift (ExitFrame v s t)) := do
