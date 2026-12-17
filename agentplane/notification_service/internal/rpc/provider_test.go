@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -44,7 +43,7 @@ func TestRecoverProviderWatchAfterLostDecision(t *testing.T) {
 	for _, provider := range []string{"actions", "github"} {
 		t.Run(provider, func(t *testing.T) {
 			s := newServer(t)
-			old := s.subscribe(t, "legacy")
+
 			req := createRequest("actions")
 			if provider == "github" {
 				req = githubRequest("github")
@@ -61,15 +60,6 @@ func TestRecoverProviderWatchAfterLostDecision(t *testing.T) {
 			}
 			if len(c.decisions) != 1 || !c.decisions[0].GetAccepted() {
 				t.Fatalf("decisions %v", c.decisions)
-			}
-			list, err := s.owner.ListSubscriptions(callContext(t), &notificationspb.ListSubscriptionsRequest{})
-			if err != nil || len(list.GetSubscriptions()) != 1 || list.Subscriptions[0].Id != old.Id {
-				t.Fatalf("legacy management exposed a provider checkpoint: %v %v", list, err)
-			}
-			for range 2 {
-				if err := s.store.RetireLegacyWatches(t.Context()); err != nil {
-					t.Fatal(err)
-				}
 			}
 			claim, err := s.store.ClaimSource(t.Context())
 			if err != nil || claim == nil || claim.SubscriptionID.String() != c.watch.SubscriptionId || claim.Owner.Identity.UID != s.identity.Uid {

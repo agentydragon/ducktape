@@ -140,17 +140,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer retryMetrics.Unregister()
 	app := c.githubApp
 	publisher := publication.Adapter{Mode: wakeMode(app)}
-	var delivery mailbox.Appender = dispatcher
-	var scans []string
-	if s.GetDispatcherSubscriptions() {
-		if err := subscriptions.RetireLegacyWatches(ctx); err != nil {
-			return fmt.Errorf("retire legacy watches: %w", err)
-		}
-	}
-	if s.GetDiscoverDispatcherWatches() || s.GetDispatcherSubscriptions() {
-		delivery = mailbox.Observations{Client: dispatcher, Legacy: !s.GetDispatcherSubscriptions()}
-		scans = []string{"actions", "github"}
-	}
+	delivery := mailbox.Observations{Client: dispatcher}
+	scans := []string{"actions", "github"}
 	githubFanout := fanout.New(db, runner, subscriptions, delivery, publisher)
 	receiptMetrics, err := githubFanout.RegisterReceiptMetrics(otel.Meter("agentplane/notification_service/github"))
 	if err != nil {
@@ -220,9 +211,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	serverOptions = append(serverOptions, grpc.Creds(security))
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
-	if s.GetDispatcherSubscriptions() {
-		notifications.UseDispatcher(dispatcher)
-	}
 	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	routes := newRoutes(webhookHandler)

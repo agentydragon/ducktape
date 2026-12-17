@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -130,7 +132,24 @@ func (g *fakeGitHub) authorized() []githubmodel.Source {
 	return append([]githubmodel.Source(nil), g.sources...)
 }
 
+func (o *fakeSessions) ListSubscriptions(ctx context.Context, req *dispatcherpb.ListSubscriptionsRequest, _ ...grpc.CallOption) (*dispatcherpb.ListSubscriptionsResponse, error) {
+	rows, _, err := o.store.SessionSubscriptions(ctx, req.SessionId, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := new(dispatcherpb.ListSubscriptionsResponse)
+	for _, row := range rows {
+		v, err := subscriptionView(row)
+		if err != nil {
+			return nil, err
+		}
+		out.Subscriptions = append(out.Subscriptions, &dispatcherpb.MailboxSubscription{SubscriptionId: v.Id, SessionId: req.SessionId, Source: v.Source, ExpiresAt: v.ExpiresAt, Cancelled: v.Cancelled, Version: v.GetVersion()})
+	}
+	return out, nil
+}
+
 type fakeSessions struct {
+	store    *subscriptionstore.Store
 	observed chan struct{}
 	sessions map[string]*dispatcherpb.Session
 	err      error
@@ -258,6 +277,7 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if !config.githubDisabled {
 		options.GitHub = server.github
 	}
+	server.openings.store = server.store
 	server.notifications = NewNotifications(options)
 	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
 	var err error
@@ -307,11 +327,19 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 		request.SessionId = sessionID[0]
 		s.openings.sessions[sessionID[0]] = sessionWithIdentity(sessionID[0], sandboxName, sandboxUID, s.identity)
 	}
-	response, err := s.owner.CreateSubscription(callContext(t), request)
+	body, err := subscribeBody(request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response.GetSubscription()
+	row, err := s.store.Subscribe(t.Context(), subscriptionstore.Owner{Identity: model.Identity{Name: s.identity.Name, UID: s.identity.Uid}}, body, sourceadapter.ActionsAuthorization{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := subscriptionView(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return response
 }
 
 // recreateSandbox deletes the test Sandbox and creates another under its name, whose UID becomes successorUID.

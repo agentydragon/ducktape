@@ -175,51 +175,28 @@ func watchFrame(previous, snapshot *pb.SubscriptionSnapshot) *pb.WatchSubscripti
 	return &pb.WatchSubscriptionsResponse{Frame: &pb.WatchSubscriptionsResponse_Delta{Delta: delta}}
 }
 
-func subscriptionInfoView(sub subscriptionstore.Subscription, owner bool) (*pb.Subscription, error) {
-	view, err := subscriptionView(sub)
-	if err != nil {
-		return nil, err
-	}
-	if !owner {
-		view.IdempotencyKey = nil
-		view.Version = nil
-	}
-	return view, nil
-}
-
-func (s *Notifications) snapshot(ctx context.Context, session string, caller *subscriptionstore.Owner) (*pb.SubscriptionSnapshot, time.Time, error) {
+func (s *Notifications) snapshot(ctx context.Context, session string) (*pb.SubscriptionSnapshot, time.Time, error) {
 	snapshot := new(pb.SubscriptionSnapshot)
-	if s.reader != nil {
-		req := &dispatcherpb.ListSubscriptionsRequest{SessionId: session}
-		now := time.Now()
-		for {
-			page, err := s.reader.ListSubscriptions(ctx, req)
-			if err != nil {
-				return nil, time.Time{}, err
-			}
-			for _, sub := range page.GetSubscriptions() {
-				req.AfterVersion = sub.Version
-				snapshot.Subscriptions = append(snapshot.Subscriptions, &pb.Subscription{Id: sub.SubscriptionId, SessionId: session, Source: sub.Source, Cancelled: sub.Cancelled, ExpiresAt: sub.ExpiresAt, Expired: !sub.ExpiresAt.AsTime().After(now)})
-			}
-			if len(page.GetSubscriptions()) < 128 {
-				break
-			}
-		}
-		// The provider database does not signal Dispatcher state changes.
-		return snapshot, now.Add(sessionWatchRevalidationInterval), nil
-	}
-	current, observed, err := s.store.SessionSubscriptions(ctx, session, caller)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	for _, sub := range current {
-		view, err := subscriptionInfoView(sub, caller != nil)
+	next := time.Now().Add(sessionWatchRevalidationInterval)
+	req := &dispatcherpb.ListSubscriptionsRequest{SessionId: session}
+	now := time.Now()
+	for {
+		page, err := s.sessions.ListSubscriptions(ctx, req)
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		snapshot.Subscriptions = append(snapshot.Subscriptions, view)
+		for _, sub := range page.GetSubscriptions() {
+			req.AfterVersion = sub.Version
+			if exp := sub.ExpiresAt.AsTime(); exp.After(now) && exp.Before(next) {
+				next = exp
+			}
+			snapshot.Subscriptions = append(snapshot.Subscriptions, &pb.Subscription{Id: sub.SubscriptionId, SessionId: session, Source: sub.Source, Cancelled: sub.Cancelled, ExpiresAt: sub.ExpiresAt, Expired: !sub.ExpiresAt.AsTime().After(now)})
+		}
+		if len(page.GetSubscriptions()) < 128 {
+			break
+		}
 	}
-	return snapshot, nextSessionChange(current, observed), nil
+	return snapshot, next, nil
 }
 
 func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[pb.WatchSubscriptionsResponse]) error {
@@ -234,6 +211,6 @@ func (s *Notifications) WatchSubscriptions(request *pb.WatchSubscriptionsRequest
 		revalidate = func(ctx context.Context) error { return s.requireSessionIdentity(ctx, caller.Identity, sessionID) }
 	}
 	return follow(ctx, s, []string{sessionID}, revalidate, stream, func(ctx context.Context) (*pb.SubscriptionSnapshot, time.Time, error) {
-		return s.snapshot(ctx, sessionID, caller)
+		return s.snapshot(ctx, sessionID)
 	})
 }

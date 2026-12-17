@@ -10,11 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -33,35 +29,19 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 		c.settings.PolicyService = policyServiceSettings(policy.Peer())
 		c.settings.Rpc = spiffeListener("0.0.0.0:8080", serving)
 	})
-	subscriptions := subscriptionstore.New(service.db, transaction.New(service.db), config{settings: &notificationconfig.Settings{}}.quotas())
-	owner := subscriptionstore.Owner{Identity: model.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}}
-	if _, err := subscriptions.Subscribe(t.Context(), owner, sourceadapter.Subscribe{
-		SessionID: "svid-session", IdempotencyKey: "svid", LifetimeDays: 7,
-		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}),
-	}, sourceadapter.ActionsAuthorization{}); err != nil {
-		t.Fatal(err)
-	}
-
 	for i, caller := range []workloadauthtesting.Workload{workload, other} {
 		conn := ca.Connect(t, service.rpcAddress, caller.URI, peertls.NotificationsURI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
-		response, err := notificationspb.NewNotificationsClient(conn).ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
-		if err != nil {
-			t.Fatal(err)
+		_, err := notificationspb.NewNotificationsClient(conn).ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+		if status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("authenticated legacy call: %v", err)
 		}
 		_, mixedErr := notificationspb.NewNotificationsClient(conn).ListSubscriptions(
 			metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{},
 		)
 		if status.Code(mixedErr) != codes.Unauthenticated {
 			t.Fatalf("SVID plus bearer authenticated: %v", mixedErr)
-		}
-		want := 0
-		if i == 0 {
-			want = 1
-		}
-		if len(response.GetSubscriptions()) != want {
-			t.Fatalf("caller %s sees %d subscriptions, want %d", caller.Sandbox.Name, len(response.GetSubscriptions()), want)
 		}
 		if i == 0 {
 			caller.Revoke(t)

@@ -82,6 +82,7 @@ func (testActionService) ListActionRequestEvents(context.Context, *actionpb.List
 
 // running is a served Notification Service over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
+	operator      notificationspb.NotificationsClient
 	notifications notificationspb.NotificationsClient
 	health        healthpb.HealthClient
 	// url is the service's HTTP listener base URL, used for the signed GitHub webhook.
@@ -187,7 +188,12 @@ func restart(t *testing.T, tune func(*config)) running {
 		calls[sandboxName] = healthConnection
 		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI)
 	}
+	var operator notificationspb.NotificationsClient
+	if ca != nil && len(c.settings.OperatorReaderServices) > 0 {
+		operator = notificationspb.NewNotificationsClient(ca.Connect(t, address, peertls.AppURI, peertls.NotificationsURI))
+	}
 	return running{
+		operator:      operator,
 		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
 		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, stop: server.Stop,
 	}
@@ -233,8 +239,8 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 	if _, err := checkHealth(t, service.health, "test-unknown-service"); status.Code(err) != codes.NotFound {
 		t.Errorf("health of an unknown service: %v", err)
 	}
-	// A call is admitted by its workload Identity and served from the database.
-	if _, err := service.notifications.ListSubscriptions(asCaller(t, sandboxName), &notificationspb.ListSubscriptionsRequest{}); err != nil {
+	// Workload admission precedes the retired API error.
+	if _, err := service.notifications.ListSubscriptions(asCaller(t, sandboxName), &notificationspb.ListSubscriptionsRequest{}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("list subscriptions: %v", err)
 	}
 	anonymous := asCaller(t, "")

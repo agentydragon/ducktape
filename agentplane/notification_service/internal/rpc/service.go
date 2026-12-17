@@ -29,6 +29,7 @@ type Actions interface {
 }
 
 type Sessions interface {
+	ListSubscriptions(context.Context, *dispatcherpb.ListSubscriptionsRequest, ...grpc.CallOption) (*dispatcherpb.ListSubscriptionsResponse, error)
 	GetSession(context.Context, *dispatcherpb.GetSessionRequest, ...grpc.CallOption) (*dispatcherpb.GetSessionResponse, error)
 }
 

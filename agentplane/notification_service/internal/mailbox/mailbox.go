@@ -46,7 +46,6 @@ func Append(ctx context.Context, appender Appender, sessionID string, event Even
 // A terminal exclusion is a receipt too. Never checkpoint a pending or
 // unconfirmed observation.
 type Observations struct {
-	Legacy bool
 	Client dispatcherpb.SessionDispatcherClient
 }
 
@@ -56,10 +55,7 @@ func (o Observations) AppendMailboxEvent(ctx context.Context, r *dispatcherpb.Ap
 		return nil, errors.New("expected one matching subscription")
 	}
 	if r.SessionId != "dispatcher:"+e.SubscriptionIds[0] {
-		if !o.Legacy {
-			return nil, errors.New("legacy watch has retired")
-		}
-		return o.Client.AppendMailboxEvent(ctx, r, opts...)
+		return nil, errors.New("legacy watch has retired")
 	}
 	receipt, err := o.Client.DeliverProviderObservation(ctx, &dispatcherpb.DeliverProviderObservationRequest{
 		Provider: e.GetProvider(), SourceEventKey: e.GetSourceEventKey(), SubscriptionIds: e.GetSubscriptionIds(), Payload: e.GetPayload(),
