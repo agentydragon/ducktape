@@ -106,6 +106,24 @@ def checkAnswers {P : Answer → Prop} (one : (r : Answer) → Except String (PL
     let ⟨later⟩ ← checkAnswers one rs
     return ⟨fun _ h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ checked) (later _)⟩
 
+/-- Match a complete request, not just its operation. The full state
+includes closures, retained host identities and jobs queued so far. -/
+structure AtRequest (spec : Protocol) (a b : Request) (s t : State w) : Prop where
+  same : a = b
+  host : a.callee = .host spec.operation
+  state : s = t
+  live : ∃ r, r ∈ spec.answers
+
+def checkRequest [DecidableEq w.σ] (spec : Protocol) (a b : Request) (s t : State w) :
+    Except String (PLift (AtRequest spec a b s t)) := do
+  let .isTrue same := (inferInstance : Decidable (a = b)) | throw "request changed"
+  let .isTrue host := (inferInstance : Decidable (a.callee = .host spec.operation))
+    | throw "unexpected callee"
+  let some ⟨state⟩ := StateMatch.state s t | throw "state at request changed"
+  match live : spec.answers with
+  | [] => throw "empty protocol"
+  | r :: _ => return ⟨same, host, state, ⟨r, by rw [live]; simp⟩⟩
+
 structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol) where
   source : Cut p w d n
   target : Cut q w d n
@@ -121,17 +139,10 @@ def checkLinked (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d 
     (spec : Protocol) : Except String (Certificate p q w d n spec) := do
   let a : Cut p w d n := ⟨← MachineCallBoundary.findCall (pair.before.forWorld w d) n i⟩
   let b : Cut q w d n := ⟨← MachineCallBoundary.findCall (pair.after.forWorld w d) n j⟩
-  let .isTrue request := (inferInstance : Decidable (a.request = b.request))
-    | throw "request changed"
-  let .isTrue host := (inferInstance : Decidable (a.call.callee = .host spec.operation))
-    | throw "unexpected callee"
-  let some ⟨state⟩ := StateMatch.state a.state b.state | throw "state at request changed"
-  match live : spec.answers with
-  | [] => throw "empty protocol"
-  | r :: _ =>
-    let ⟨complete⟩ ← checkAnswers (P := fun r => Matching n (a.finish r) (b.finish r))
-      (fun r => checkMatching n (a.finish r) (b.finish r)) spec.answers
-    return ⟨a, b, request, host, state, ⟨r, by rw [live]; simp⟩, complete⟩
+  let ⟨req⟩ ← checkRequest spec a.request b.request a.state b.state
+  let ⟨complete⟩ ← checkAnswers (P := fun r => Matching n (a.finish r) (b.finish r))
+    (fun r => checkMatching n (a.finish r) (b.finish r)) spec.answers
+  return ⟨a, b, req.same, req.host, req.state, req.live, complete⟩
 
 def check (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n i j : Nat)
     (spec : Protocol) : Except String (Certificate p q w d n spec) := do

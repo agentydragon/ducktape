@@ -25,7 +25,19 @@ private def compareWith (p : Program) (spec : Two.Plan := plan) :=
   (checkProbePair source p).bind fun links =>
     Two.checkLinked links World.probe [] 98 (0, 0) (0, 0) spec
 
+private def changedStore : IO Unit := do
+  let stamped (denied : Expr) := Program.single [
+    .decl .const "grant" (.call (.host "choose") []),
+    .decl .const "stamp" (.cond (.var "grant") (.num 0) denied),
+    .decl .const "receipt" (.call (.host "report") [.num 2])]
+  let links ← IO.ofExcept (checkProbePair (stamped (.num 1)) (stamped (.num 3)))
+  let check := Two.checkLinked links World.probe [] 98 (0, 1) (0, 1)
+  let _ ← IO.ofExcept (check {plan with first := {plan.first with answers := [yes]}})
+  unless check plan matches .error "state at request changed" do
+    throw (IO.userError "identical report arguments hid different bindings at the second request")
+
 public def main : IO Unit := do
+  changedStore
   let candidate := exampleProgram (.binary .add (.num 1) (.num 1))
   let accepted ← IO.ofExcept (compareWith candidate)
   have _forward := accepted.equivalent
