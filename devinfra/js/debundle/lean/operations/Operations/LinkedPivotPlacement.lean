@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineReadSequence
+public import Operations.MachineMixedReads
 public import Operations.MachineBaseClass
 public import Operations.MachineObject
 public import Operations.MachineSchedule
@@ -28,28 +28,34 @@ private def allocation? (s : State World.probe) (id : Nat) (env : Env) (name : N
     else none
   | _, _ => none
 
-/-- Interpret one actual insertion. The prefix budget determines the
-binding read at that position. Reads of the moved region may see a different
-binding value or a temporal dead zone, even at the same spelling. -/
-private def readers? (c : Addr) : (rs : List LinkedUnit) →
-    Option (PLift (∀ u ∈ rs, MachineReadSequence.Reads c u))
-  | [] => some ⟨by simp⟩
-  | (id, .expr (.var x), env) :: rs => do
-    if bound : env.vars.lookup x = some c then
-      let ⟨more⟩ ← readers? c rs
-      return ⟨fun u h => (List.mem_cons.mp h).elim
-        (fun e => e.symm ▸ MachineReadSequence.Reads.lexical id x env bound) (more u)⟩
-    else none
+/-- Recognize the two costed shapes and read the captured address once. -/
+private def reader? : (u : LinkedUnit) → Option {c : Addr // MachineMixedReads.Reads c u}
+  | (id, .expr (.var x), env) => do
+    let ⟨c, bound⟩ ← (env.vars.lookup x).attach
+    return ⟨c, .bare id x env bound⟩
+  | (id, .expr (.seq (.num k) (.var x)), env) => do
+    let ⟨c, bound⟩ ← (env.vars.lookup x).attach
+    return ⟨c, .padded id k x env bound⟩
   | _ => none
+
+private def readers? (c : Addr) : (rs : List LinkedUnit) →
+    Option (PLift (∀ u ∈ rs, MachineMixedReads.Reads c u))
+  | [] => some ⟨by simp⟩
+  | u :: us => do
+    let ⟨a, row⟩ ← reader? u
+    if same : a = c then
+      let ⟨rest⟩ ← readers? c us
+      return ⟨fun v h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ same ▸ row) (rest v)⟩
+    else none
 
 private def step? (ready : State World.probe) (pre : List LinkedUnit) :
     (head : LinkedUnit) → (rest : List LinkedUnit) → (pivot : LinkedUnit) → (tail : List LinkedUnit) →
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready
       (pre ++ (head :: rest) ++ pivot :: tail) (pre ++ pivot :: ((head :: rest) ++ tail))))
-  | (peer, .expr (.var x), reader), rest, (id, .decl kind name e, env), tail => do
+  | first, rest, (id, .decl kind name e, env), tail => do
     let pivot : LinkedUnit := (id, .decl kind name e, env)
     if owned : localPivotOk pivot then
-      let ⟨c, bound⟩ ← (reader.vars.lookup x).attach
+      let ⟨c, row⟩ ← reader? first
       if away : c.region ≠ id+1 then
         let ⟨peers⟩ ← readers? c rest
         let prefixBudget ← MachinePrefix.prefixBudget? ready pre false
@@ -57,7 +63,7 @@ private def step? (ready : State World.probe) (pre : List LinkedUnit) :
         | some ⟨some _, _⟩ =>
           let ⟨budget, operand⟩ ← allocation? prefixBudget.next id env name kind e
           return ⟨fun w _ d n => by
-            apply MachineReadSequence.crossLocal (n+2) pre tail (.lexical peer x reader bound) peers
+            apply MachineMixedReads.crossLocal (n+2) pre tail row peers
               (reached := linkState w d prefixBudget.next)
             · intro mid run
               rw [prefixBudget.run] at run
