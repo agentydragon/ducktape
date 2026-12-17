@@ -2905,7 +2905,6 @@ lean_library(
         ":corejs_eval_frame",
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
-        ":corejs_linked_pivot",
         ":corejs_linked_pivot_structure",
         ":corejs_string_initializer",
     ],
@@ -3376,6 +3375,7 @@ lean_library(
     deps = [
         ":corejs_evaluator_frame",
         ":corejs_linked_pivot_check",
+        ":corejs_scope",
     ],
 )
 
@@ -3931,6 +3931,7 @@ lean_library(
     deps = [
         ":corejs_hidden_region",
         ":corejs_link_world",
+        ":corejs_linked_pivot",
         ":corejs_throw_equivalent",
     ],
 )

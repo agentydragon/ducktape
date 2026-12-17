@@ -3722,6 +3722,13 @@ lean_library(
     ],
 )
 
+lean_proof_test(
+    name = "operations_linked_pivot_read_axioms_test",
+    modules = ["Operations.LinkedPivotRead"],
+    required_theorems = ["EsmSplit.Approaches.Operations.LinkedPivotRead.cross"],
+    deps = [":operations_linked_pivot_read"],
+)
+
 lean_library(
     name = "operations_machine_declaration",
     testonly = False,
