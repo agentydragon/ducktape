@@ -6589,13 +6589,63 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_method",
+    testonly = True,
+    srcs = ["Operations/SourceMethod.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_coercion",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "source_method_axioms_test",
+    modules = ["Operations.SourceMethod"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceMethod.checked?",
+        "EsmSplit.Approaches.Operations.SourceMethod.intrinsic?",
+        "EsmSplit.Approaches.Operations.SourceMethod.invoke_exact",
+        "EsmSplit.Approaches.Operations.SourceMethod.invoke_of_lookup",
+        "EsmSplit.Approaches.Operations.SourceMethod.methodRead",
+        "EsmSplit.Approaches.Operations.SourceMethod.ordinary?",
+        "EsmSplit.Approaches.Operations.SourceMethod.returns?",
+    ],
+    deps = [":operations_source_method"],
+)
+
+executable_test(
+    name = "source_method_test",
+    src = "Operations/SourceMethodTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_method",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "source_method_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
+        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_source_method",
+        "//devinfra/js/debundle/lean/operations:source_method_test_runner",
+    ],
+)
+
+lean_library(
     name = "operations_source_call_frame",
     testonly = True,
     srcs = ["Operations/SourceCallFrame.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_coercion",
         ":operations_recursive_source",
+        ":operations_source_method",
         ":operations_source_read_frame",
     ],
 )
@@ -6606,9 +6656,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
         "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.method?",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.methodRead",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.ordinaryMethod?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.site?",
@@ -6625,6 +6672,7 @@ lean_library(
     deps = [
         ":operations_source_call_frame",
         ":operations_source_link_origin",
+        ":operations_source_method",
         ":operations_source_read_frame",
     ],
 )
@@ -6675,6 +6723,7 @@ test_runner(
     deps = [
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
+        ":operations_source_method",
         ":operations_source_replay_world",
         ":operations_source_startup_origin",
         "//devinfra/js/debundle/lean:estree_emit",
@@ -8362,6 +8411,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_return_argument",
+        ":operations_source_method",
         ":operations_source_startup_origin",
     ],
 )
@@ -8388,6 +8438,7 @@ test_runner(
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",
+        ":operations_source_method",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

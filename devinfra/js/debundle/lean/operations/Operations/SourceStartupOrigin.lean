@@ -3,6 +3,7 @@ module
 public import Operations.SourceLinkOrigin
 public import Operations.SourceReadFrame
 public import Operations.SourceCallFrame
+public import Operations.SourceMethod
 
 @[expose] public section
 
@@ -62,16 +63,6 @@ theorem Position.resume (u : Position c n xs s) {after : S}
 
 def init (name : Name) (arg : Float) : Expr := .call (.var name) [.num arg]
 def display (name : Name) : Expr := .callMethod (.var name) (.str "toString") []
-
-/-- Verify an individual computation, retaining the exact successful state. -/
-def returns? (m : M World.probe Val) (s : S) (v : Val) (t : S) :
-    Option (PLift (m s = .ok v t)) := do
-  match ran : m s with
-  | .ok a u =>
-    let ⟨value⟩ ← SyntaxMatch.scalarEq a v
-    let ⟨same⟩ ← StateMatch.probe u t
-    return ⟨by rw [value, same] at ran; exact ran⟩
-  | _ => none
 
 structure Startup (h : Hoist origin program) (k : Nat) where
   make : Position c (k + 6) (unitsOf h.linked.linked) h.linked.ready
@@ -244,16 +235,6 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
       rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
         methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
 
-/-- Retain the effectful check for proxies and getters. Only the ordinary
-path avoids comparing the complete state after a known inert read. -/
-def method? (call : Call World.probe) (a : Addr) (s : S) :
-    Option (PLift (getProp call (.obj a) (.str "toString") s = .ok (.obj functionToString) s)) :=
-  match SourceCallFrame.ordinaryMethod? s a with
-  | some ⟨.obj addr, law⟩ =>
-    if h : addr = functionToString then some ⟨h ▸ law call⟩ else none
-  | some _ => none
-  | none => returns? (getProp call (.obj a) (.str "toString")) s (.obj functionToString) s
-
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/
 def startup? (h : Hoist origin program) (k makeId readId : Nat)
@@ -272,10 +253,10 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
       match path with
       | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
       | .revalidate => do
-        let ⟨receiver⟩ ← returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
+        let ⟨receiver⟩ ← SourceMethod.returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
         let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr k
         return ⟨receiver, live, capture, intrinsic⟩)
-    let ⟨method⟩ ← method? (callFn (k + 4)) a.addr read.inside
+    let ⟨method⟩ ← SourceMethod.checked? (callFn (k + 4)) a.addr read.inside
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
       return ⟨make, factory, name, arg, creation, resolved, a, saved, initialized, read,

@@ -1,6 +1,7 @@
 module
 
 public import Operations.ReturnArgument
+public import Operations.SourceMethod
 public import Operations.SourceStartupOrigin
 
 @[expose] public section
@@ -8,7 +9,8 @@ public import Operations.SourceStartupOrigin
 namespace EsmSplit.Approaches.Operations.FreshSource
 
 open CoreJS CoreJS.LinkedBehavior ModuleFiles SourceAllocation LiveClosureSource
-open SourceStartupOrigin (S returns?)
+open SourceStartupOrigin (S)
+open SourceMethod (returns?)
 
 variable {p : CallableReceiver.Plan} {tree : Readback} {c : SourceReplayWorld.Certified p tree}
     {program : Program} {k : Nat}

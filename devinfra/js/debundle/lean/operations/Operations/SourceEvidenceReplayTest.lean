@@ -1,6 +1,7 @@
 module
 
 import Operations.SourceAllocation
+import Operations.SourceMethod
 import Operations.SourceStartupOrigin
 import Operations.SourceEvidenceReplay
 import Operations.SourceReplayWorld
@@ -80,9 +81,9 @@ private def methodControl (s : State World.probe) (receiver getter : Addr) : IO 
       unknown "incorrect method getter call"
     if writes then modifyState fun t => { t with region := t.region + 1 }
     return .obj functionToString
-  unless (SourceCallFrame.method? s receiver).isSome && (SourceCallFrame.method? changed receiver).isNone do
+  unless (SourceMethod.intrinsic? s receiver).isSome && (SourceMethod.intrinsic? changed receiver).isNone do
     throw (IO.userError "ordinary method evidence must stop at an inherited getter")
-  let check := fun writes => SourceStartupOrigin.method? (dispatch writes) receiver changed
+  let check := fun writes => SourceMethod.checked? (dispatch writes) receiver changed
   unless (check false).isSome && (check true).isNone do
     throw (IO.userError "failed to distinguish a getter write from an inert read")
 

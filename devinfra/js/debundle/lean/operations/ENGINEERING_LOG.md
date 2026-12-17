@@ -399,6 +399,21 @@ carry the new value. A rethrow preserves the write and skips that
 request. The [recursive interpreter](Operations/RecursiveCallbackDelivery.lean)
 retains a separate audit of the same delivery checks.
 
+## 2026-12-17: looking up a function's source method
+
+[SourceMethod](Operations/SourceMethod.lean) checks an ordinary
+`toString` descriptor for any dispatcher.
+[SourceCallFrame](Operations/SourceCallFrame.lean) requires that proof.
+[SourceStartupOrigin](Operations/SourceStartupOrigin.lean) can also
+run a getter or proxy lookup and check the complete resulting state.
+
+The [machine test](Operations/SourceMethodTest.lean) exercises an
+inherited getter that reads `this`, one that writes, and one that
+writes before throwing. The final call uses the receiver and the
+post-lookup heap. A forwarding proxy resolves the intrinsic, but
+the source check still refuses the proxy. A data override runs with
+the original receiver. These checks cover a zero-argument method call.
+
 ## 2026-12-17: implicit conversion of a live function
 
 [MachineCoercion](Operations/MachineCoercion.lean) checks the three
