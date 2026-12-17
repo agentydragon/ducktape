@@ -87,6 +87,8 @@ public def main : IO Unit := do
   unless accepts hoistedPair.before.ready do throw (IO.userError "refused a writable var initializer")
   let _ :: initVarRow :: _ := hw.left | throw (IO.userError "missing var initializer")
   let some varAddr := initVarRow.env.vars.lookup "trace" | throw (IO.userError "missing var binding")
+  let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] hoistedPair true
+    | throw (IO.userError "hoisted string seed lost its original machine plan")
   let ready := hoistedPair.before.ready
   let locked := {ready with cells := ready.cells.modify varAddr.region (·.modify varAddr.index fun b => {b with mutable := false})}
   if accepts locked then throw (IO.userError "accepted an immutable var initializer")

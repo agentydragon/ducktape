@@ -2051,7 +2051,7 @@ lean_library(
     deps = [
         ":operations_constant_call_placement",
         ":operations_machine_capture",
-        ":operations_machine_regexp",
+        ":operations_machine_regexp_dispatch",
         ":operations_machine_string_append_placement",
         ":operations_record_rotation",
     ],
