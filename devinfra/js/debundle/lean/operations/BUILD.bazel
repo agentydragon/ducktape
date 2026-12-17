@@ -5387,6 +5387,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_readback_trace",
         ":operations_graph_trace",
+        ":operations_machine_direct_call",
         ":operations_reference",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
