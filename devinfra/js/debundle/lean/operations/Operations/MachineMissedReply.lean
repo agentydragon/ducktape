@@ -59,13 +59,26 @@ private theorem conditional {s : State w} {env : Env} {test binding target : Nam
   cases chosen with
   | false =>
     exact (congrFun (MachineSites.finish (w := w) env target (.bool false) n) s).trans (by
-      simp [initVar, address, M.bind_apply, setCell, State.assign, pure])
+      simp only [initVar, address]
+      rfl)
   | true =>
     change (((Next.over k <$> guarded (do give (.val (← readVar env binding)))) >>=
       Machine.run (n+3) >>= Ret.flow?) s) = _
     simp only [M.bind_apply, MachineSites.read_ok read]
     exact (congrFun (MachineSites.finish (w := w) env target v n) s).trans (by
-      simp [initVar, address, M.bind_apply, setCell, State.assign, pure])
+      simp only [initVar, address]
+      rfl)
+
+/-- The declaration itself preserves all pending jobs and checkpoint errors.
+The drain starts in the root region, with just the destination assigned. -/
+theorem lastUnit {s : State w} {env : Env} {test binding target : Name} {raw : Val} (id : Nat)
+    (answer : readVar env test s = .ok raw s) (truth : toBoolean raw w.hostObject = .ok chosen)
+    (read : readVar env binding s = .ok v s) (address : env.vars.lookup target = some result) :
+    Machine.runUnits (n+8) [(id, lastRead test binding target, env)] s =
+      .ok () {s.assign result (if chosen then v else .bool false) with region := 0} := by
+  have step := conditional (n := n) (readInRegion answer (id+1)) truth (readInRegion read (id+1)) address
+  simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
+  rfl
 
 /-- Once the prefix has reached the operands, the last declaration only initializes its
 result cell. Empty jobs and a clean checkpoint make that exact state final. -/
@@ -80,9 +93,9 @@ theorem finishClean {s : State w} {env : Env} {test binding target : Name} {raw 
       final.cellAt result = some ⟨some out, false⟩ := by
   dsimp only
   constructor
-  · have step := conditional (n := n) (readInRegion answer (id+1)) truth (readInRegion read (id+1)) address
-    simp only [Machine.runUnits, M.bind_apply, inRegion_result, step]
-    exact (Machine.drainJobs_of_empty empty).trans (Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩)
+  · let final := {s.assign result (if chosen then v else .bool false) with region := 0}
+    rw [M.bind_apply, lastUnit id answer truth read address]
+    exact (Machine.drainJobs_of_empty (s := final) empty).trans (Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩)
   · change (s.assign result _).cellAt result = _
     rw [State.cellAt_assign_self, fresh]
     rfl
@@ -134,6 +147,9 @@ theorem same_iff_masked (left : Observation w d n p result chosen v)
   rw [left.observed_eq, right.observed_eq]
   cases chosen <;> simp [different]
 
+/-- The machine comparison requires compatible active scopes. The recursive
+evaluator's independent, scope-unrestricted refusal at its n+3 budget
+remains in Operations.MissedReply. -/
 theorem refuses (left : Observation w d n p result true v)
     (right : Observation w d n q result true v') (different : v ≠ v')
     (ok : OrderedMachine.compatible (OrderedMachine.active left.link) (OrderedMachine.active right.link) = true) :

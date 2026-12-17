@@ -1994,6 +1994,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.program",
         "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.lastUnit",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
         "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
     ],
