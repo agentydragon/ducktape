@@ -302,8 +302,8 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "static prefix unexpectedly accepted the alias exchange")
     let some _ := MachineExchange.checkAfterCommonPrefix? us moved 248 left.ready
       | throw (IO.userError "same-scope common-prefix alias exchange was unavailable")
-    let changedSeed : LinkedUnit := match seed with
-      | (id, .decl kind name _, env) => (id, .decl kind name (.num 99), env)
+    let changedSeed : LinkedUnit ← match seed with
+      | (id, .decl kind name _, env) => pure (id, .decl kind name (.num 99), env)
       | _ => throw (IO.userError "expected the seed initializer to be a declaration")
     let changedSeedMoved := [start, changedSeed, alias, spare]
     if (MachineExchange.checkAfterCommonPrefix? us changedSeedMoved 248 left.ready).isSome then
