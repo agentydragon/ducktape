@@ -24,14 +24,15 @@ private def exercise (abrupt : Bool) : IO Unit := do
   let closed := env.capture (freeExprs tail)
   unless closed.vars.lookup "other" == some fn && (closed.vars.lookup "first").isNone do
     throw (IO.userError "wrong tail capture")
-  let .isTrue names := (inferInstance : Decidable
-    ((freeExprs tail).all (fun x => decide (closed.vars.lookup x = env.vars.lookup x)) = true))
-    | throw (IO.userError "tail lost a live binding")
-  have agree : Agree (freeExprs tail) closed env :=
-    ⟨rfl, rfl, fun x hx => of_decide_eq_true (List.all_eq_true.mp names x hx)⟩
   let stack := [Frame.exprStmt]
   let call := Expr.call (.var "keep") (.var "first" :: tail)
-  have _same := hit.run agree stack 122
+  for fuel in [:129] do
+    have _same := hit.captured stack fuel
+    match Machine.run fuel (.expr env call, stack) s, hit.rest closed stack (fuel - 6) s with
+    | .fuel, .fuel => pure ()
+    | .ok (.flow .normal) _, .ok (.flow .normal) _ => pure ()
+    | .throw (.str "stop") _, .throw (.str "stop") _ => pure ()
+    | _, _ => throw (IO.userError s!"tail outcome diverged at fuel {fuel}")
   let last ← match abrupt, hit.rest closed stack 122 s with
     | false, .ok (.flow .normal) t | true, .throw (.str "stop") t => pure t
     | _, _ => throw (IO.userError "wrong continuation or lost throw")
