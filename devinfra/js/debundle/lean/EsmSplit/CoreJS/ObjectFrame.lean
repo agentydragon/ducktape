@@ -21,18 +21,25 @@ theorem descriptorNone_safe {A : HeapNode → Prop} :
     ∀ a, a ∈ (none : Option Val) → SafeVal A a := fun _ h => by cases h
 
 /-- The computed key changes the display name, not the lexical self scope of the closure. -/
+theorem reachFrame_makeClassMethodOf {r R cells A} {f : Func}
+    (make : ∀ env, Env.Safe A env → ∀ name, ReachFrame G r R cells A (SafeVal A) (makeFunc env f name : M W Val))
+    (env : Env) (safe : Env.Safe A env) (home : Addr) (hh : A (.obj home)) (key : PropertyKey)
+    (affix : String) :
+    ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
+  have available := safe.setHome (some home) (by simpa using hh)
+  cases key with
+  | str _ => exact make _ available _
+  | symbol id =>
+    cases id with
+    | wellKnown _ => exact make _ available _
+    | registered | fresh => exact reachFrame_unknown r R cells A _ _
+
 theorem reachFrame_makeClassMethod {r R cells A}
     (make : ∀ env, Env.Safe A env → ∀ f name, ReachFrame G r R cells A (SafeVal A) (makeFunc env f name : M W Val))
     (env : Env) (safe : Env.Safe A env) (home : Addr) (hh : A (.obj home)) (key : PropertyKey)
     (affix : String) (f : Func) :
-    ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-  have available := safe.setHome (some home) (by simpa using hh)
-  cases key with
-  | str _ => exact make _ available f _
-  | symbol id =>
-    cases id with
-    | wellKnown _ => exact make _ available f _
-    | registered | fresh => exact reachFrame_unknown r R cells A _ _
+    ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) :=
+  reachFrame_makeClassMethodOf (fun e he => make e he f) env safe home hh key affix
 
 /-- Frame the property actually installed by a method definition. A getter or setter supplies
 only its own descriptor slot. The target and the closure's home may differ. -/
