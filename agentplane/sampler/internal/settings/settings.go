@@ -45,6 +45,26 @@ func (s Settings) HTTPBodyReleaseTarget() string {
 	return s.GetHistoryTarget()
 }
 
+// ExecutorGateway is gateway, else the deprecated gateway_target and gateway_tls; nil for a direct executor.
+func (s Settings) ExecutorGateway() *samplerconfig.Gateway {
+	if gateway := s.GetGateway(); gateway != nil {
+		return gateway
+	}
+	if s.GatewayTarget == nil {
+		return nil
+	}
+	return &samplerconfig.Gateway{Target: s.GatewayTarget, Tls: s.GatewayTls}
+}
+
+// DirectExecutorAddress is insecure_localtest_direct_executor's target, else the deprecated direct_executor_target; ""
+// with a Gateway.
+func (s Settings) DirectExecutorAddress() string {
+	if direct := s.GetInsecureLocaltestDirectExecutor(); direct != nil {
+		return direct.GetTarget()
+	}
+	return s.GetDirectExecutorTarget()
+}
+
 // HTTPBodyDeleteBatchSize keeps acknowledgement deletion bounded. Existing settings use
 // history_export_page_entries for this batch when the dedicated override is absent.
 func (s Settings) HTTPBodyDeleteBatchSize() int {

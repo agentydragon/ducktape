@@ -78,8 +78,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.execution_target"
-    message: "configure exactly one of gateway_target and direct_executor_target"
-    expression: "has(this.gateway_target) != has(this.direct_executor_target)"
+    message: "configure exactly one of gateway, insecure_localtest_direct_executor and the deprecated gateway_target and direct_executor_target"
+    expression: "[has(this.gateway), has(this.insecure_localtest_direct_executor), has(this.gateway_target), has(this.direct_executor_target)].filter(set, set).size() == 1"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_executor_insecure_localtest"
@@ -128,7 +128,8 @@ message Settings {
     }
   ];
   agentplane.net.peertls.ClientTLS history_tls = 2;
-  agentplane.net.peertls.ClientTLS gateway_tls = 3;
+  // Deprecated: use gateway. See gateway_target.
+  agentplane.net.peertls.ClientTLS gateway_tls = 3 [deprecated = true];
   Actions actions = 4;
   // From this file or the environment, which wins.
   string database_url = 5 [
@@ -223,10 +224,27 @@ message Settings {
   string history_target = 21 [(buf.validate.field).string.min_len = 1];
   reserved 22, 24;
   reserved history_token_file, gateway_token_file;
-  // A fixed address; placeholders are not supported.
-  string gateway_target = 23 [(buf.validate.field).string.pattern = "^[^{}]+$"];
-  string direct_executor_target = 25 [(buf.validate.field).string.min_len = 1];
-  bool direct_executor_insecure_localtest = 26;
+  // Where executor RPCs go.
+  oneof executor {
+    Gateway gateway = 83;
+    DirectExecutor insecure_localtest_direct_executor = 84;
+  }
+  // Deprecated: use gateway. gateway_target and gateway_tls, or direct_executor_target with
+  // direct_executor_insecure_localtest, are the legacy form.
+  // CLEANUP(added 2026-12-17): reserve gateway_target, gateway_tls, direct_executor_target and
+  // direct_executor_insecure_localtest once the producers write the executor oneof (step 2 of the roll) and step 2 is
+  // deployed.
+  string gateway_target = 23 [
+    deprecated = true,
+    (buf.validate.field).string.pattern = "^[^{}]+$"
+  ];
+  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
+  string direct_executor_target = 25 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
+  bool direct_executor_insecure_localtest = 26 [deprecated = true];
   int32 max_live_sessions = 27 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0
@@ -469,6 +487,36 @@ enum HttpBodyCapture {
   HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT = 2;
   // Skip capture. Set only when History also discards bodies.
   HTTP_BODY_CAPTURE_OMIT = 3;
+}
+
+// The Gateway or Environments Runtime proxy that relays executor RPCs.
+message Gateway {
+  option (buf.validate.message).cel = {
+    id: "gateway.caller"
+    message: "gateway tls must present the central Sampler SVID"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "gateway.server"
+    message: "gateway tls server_uri must name the Gateway or Environments Runtime proxy listener"
+    expression: "this.tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+  };
+
+  // A fixed address; placeholders are not supported.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[^{}]+$"
+  ];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// An executor dialed directly over plaintext gRPC, for local tests only.
+message DirectExecutor {
+  // A loopback IP address and port, checked in Go.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
 }
 
 message Actions {
