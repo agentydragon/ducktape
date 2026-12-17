@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.CalleeReadPrefix
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.FunctionEntry
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.LinkWorld
@@ -31,9 +32,10 @@ theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
     enterFunction (W := w) (factory label self p site) closed .undef [.str text] =
       (newCell { value := some (.str text), mutable := true } >>= fun c =>
         pure { closed with this := .undef, vars := (p, c) :: closed.vars }) := by
-  simp [factory, enterFunction, enterBlock, strictArgumentsBindings, newTargetBindings, noArgs, noTarget,
-    parameterBindings, fixedParameterBindings, declare, varNamesOf, Stmt.varNames,
-    lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+  simpa [factory] using FunctionEntry.simpleParameter label self p [.ret (body p)] site closed (.str text)
+    (by simp [body, noArgs]) (by simp [body, noTarget])
+    (by simp [body, varNamesOf, Stmt.varNames]) (by simp [body, lexDecls])
+    (by simp [body, funDecls])
 
 theorem body_eval {s : State w} {env : Env} {p : Name} {cell : Addr}
     {text : JSString} {data : RegExpData}

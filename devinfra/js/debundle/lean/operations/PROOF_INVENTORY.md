@@ -152,13 +152,14 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   establishing the same live code and captures. Test `const g=f; f=()=>0`:
   calls to `g` and the new `f` may differ. A class called without
   `new` throws even if its body is empty.
-- **C2. Entering a function.** `RegExpFactory.enter` and
-  `MachineWriter.enter` separately establish facts about a single
-  parameter cell. Specialize `Runtime/FunctionOps.enterFunction` once,
-  including shadowing. Compare `function f(x){x=2;return x}` with
-  `function g(y){x=2;return y}` in a scope with mutable `x`. Only
+- **C2. Entering a function.** `CoreJS.FunctionEntry.simpleParameter`
+  shares the one-simple-parameter, no-implicit-binding entry used by
+  `RegExpFactory.enter` and `MachineWriter.enter`, including the fresh
+  parameter cell shadowing the captured environment. Broader entry cases
+  still need their own evidence. Compare `function f(x){x=2;return x}`
+  with `function g(y){x=2;return y}` in a scope with mutable `x`. Only
   the second writes the outer cell. Require evidence for rest,
-  `arguments` and `new.target` where relevant.
+  `arguments`, `new.target` and declared locals where relevant.
 - **C3. Constructor evidence.** `MachineConstruction.evaluateNew`
   serves both direct and factory paths. [Direct construction](https://github.com/agentydragon/ducktape/pull/25360)
   now covers RegExp and selected Array forms. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).

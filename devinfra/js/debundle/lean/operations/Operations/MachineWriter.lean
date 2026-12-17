@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineProjection
 public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.FunctionEntry
 
 public section
 
@@ -124,10 +125,13 @@ private theorem enter (region : s.cells[s.region]? = some row) (arg : Val)
     (nt : (freeStmts (writer display self param name e site).body).contains newTargetName = false) :
     enterFunction (writer display self param name e site) closed .undef [arg] .undef s =
       .ok (localEnv closed param s.region row.size) (push s row arg) := by
-  simp only [enterFunction, strictArgumentsBindings, newTargetBindings, args, nt,
-    Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  simp [writer, enterBlock, parameterBindings, fixedParameterBindings, declare, varNamesOf,
-    Stmt.varNames, lexDecls, funDecls, newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
+  have entered := FunctionEntry.simpleParameter display self param
+    [.expr (.assign (.var name) e)] site closed arg args nt
+    (by simp [writer, varNamesOf, Stmt.varNames])
+    (by simp [writer, lexDecls]) (by simp [writer, funDecls])
+  change enterFunction (.mk display .normal self [param] [.expr (.assign (.var name) e)] site)
+      closed .undef [arg] .undef s = _
+  rw [entered]
   change ((newCell ⟨some arg, true⟩ >>= fun a =>
     pure {closed with this := Val.undef, vars := (param, a) :: closed.vars}) s) = _
   simp only [M.bind_apply, newCell, region]

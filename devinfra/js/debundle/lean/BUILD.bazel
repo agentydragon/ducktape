@@ -2873,6 +2873,7 @@ lean_library(
         ":corejs_callee_read_prefix",
         ":corejs_evaluator_frame",
         ":corejs_exact_projected_swap",
+        ":corejs_function_entry",
         ":corejs_host_promise",
         ":corejs_link_world",
         ":corejs_linked_cells",
@@ -5097,6 +5098,20 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Runtime/FunctionOps.lean"],
     module_system = True,
     deps = [":corejs_runtime_eval_ops"],
+)
+
+lean_library(
+    name = "corejs_function_entry",
+    srcs = ["EsmSplit/CoreJS/FunctionEntry.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_function_ops"],
+)
+
+lean_proof_test(
+    name = "corejs_function_entry_axioms_test",
+    modules = ["EsmSplit.CoreJS.FunctionEntry"],
+    required_theorems = ["CoreJS.FunctionEntry.simpleParameter"],
+    deps = [":corejs_function_entry"],
 )
 
 lean_library(
