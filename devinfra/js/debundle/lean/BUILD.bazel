@@ -3161,6 +3161,16 @@ lean_library(
 )
 
 executable_test(
+    name = "linked_pivot_intrinsic_test",
+    src = "EsmSplit/CoreJS/LinkedPivotIntrinsicTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_linked_pivot_check",
+        ":corejs_stable_intrinsic_recognition",
+    ],
+)
+
+executable_test(
     name = "linked_pivot_check_test",
     src = "LinkedPivotCheckTest.lean",
     meta_deps = [":corejs_linked_pivot_structure"],

@@ -70,10 +70,10 @@ def pureInitializer? (promises : List HostPromise) (e : Expr) :
       have run := a.run env s (fun _ _ h => by contradiction) fuel
       simp only [hf, ite_true] at run
       exact run⟩⟩⟩
-  (HostPromise.intrinsics promises).attach.findSome? fun ⟨d, hd⟩ => do
-      let ⟨evaluate⟩ ← d.evalValue? e
-      return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
-        fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
+  let ⟨d, hd, shape⟩ ← StableIntrinsic.selectValue? (HostPromise.intrinsics promises) e
+  have evaluate := shape.evaluate
+  return ⟨⟨fun w hw => evaluate.1 w (HostPromise.intrinsics_worlds hw d hd), 4,
+    fun w hw => evaluate.2 w (HostPromise.intrinsics_worlds hw d hd)⟩⟩
 
 /-- A pure initializer or one that allocates only in its running region under
 the selected host promises. -/
