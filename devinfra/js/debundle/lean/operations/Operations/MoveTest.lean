@@ -567,6 +567,46 @@ private def testSpreadPlacement : IO Unit := do
   if (checkLinkedMove [.nativeArrayIteration] wrong true).isOk then
     throw (IO.userError "accepted the producer's cell instead of the spread copy")
 
+private def checkObjectPlacement (props : String) (expected : Float) : IO Unit := do
+  let graph ← graphSource ("const retained = {" ++ props ++ "}; const moved = 'marker'; export { moved };")
+  let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
+  let original ← IO.ofExcept moved.originalLink
+  let saved ← IO.ofExcept moved.layout.link
+  let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
+    ⟨⟨original.link, saved⟩, moved.layout.proof⟩
+  let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost object placement proof")
+  let .isTrue empty := (inferInstance : Decidable (moved.promises.isEmpty = true))
+    | throw (IO.userError "object placement required a host promise")
+  have admitted : HostPromise.Worlds moved.promises World.probe := by
+    simp [HostPromise.Worlds, List.isEmpty_iff.mp empty]
+  for fuel in [:24] do
+    have _same := proof.before World.probe admitted [] fuel
+    let .fuel := beforeJobs World.probe [] fuel moved.layout.installed
+      | throw (IO.userError "object completed before all three properties")
+  let .ok () final := beforeJobs World.probe [] 24 moved.layout.installed
+    | throw (IO.userError "object exhausted at its threshold")
+  let [row, _] := unitsOf original.link.linked | throw (IO.userError "missing object row")
+  let some dest := row.env.vars.lookup "retained" | throw (IO.userError "missing binding")
+  let some (.obj a) := (final.cellAt dest).bind Binding.value | throw (IO.userError "missing object")
+  let some o := final.objAt a | throw (IO.userError "dangling object")
+  unless o.props.lookup (PropertyKey.str "x") == some (.data (.num expected) true true true) &&
+      o.props.lookup (PropertyKey.str "flag") == some (.data (.bool true) true true true) do
+    throw (IO.userError "object writes lost their value, order or descriptor")
+  let missing := {original.link.ready with heap := original.link.ready.heap.extract 0 (row.id+1)}
+  if (MachineObject.check? missing row).isSome then
+    throw (IO.userError "accepted properties with no allocation region")
+
+private def testObjectPlacement : IO Unit := do
+  checkObjectPlacement "x: 1, flag: true, x: 2" 2
+  checkObjectPlacement "x: 2, flag: true, x: 1" 1
+  let graph ← graphSource "const retained = {x: moved}; const moved = 'marker'; export { moved };"
+  let linked ← IO.ofExcept graph.originalLink
+  let [effect, _] := unitsOf linked.link.linked | throw (IO.userError "missing object initializer")
+  if (MachineObject.check? linked.link.ready effect).isSome then
+    throw (IO.userError "accepted a property read as a literal")
+  if (moveIn graph (extract "moved.mjs" [1])).isOk then
+    throw (IO.userError "moved a write ahead of an object read in the TDZ")
+
 private def testRegExpPlacement : IO Unit := do
   let graph ← graphSource "const retained = /a/; const moved = \"marker\"; export { moved };"
   let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
@@ -1139,6 +1179,7 @@ def test : IO Unit := do
   testDiscardedArrayPrefix
   testSpreadPlacement
   testRegExpPlacement
+  testObjectPlacement
   testPrivatePivot
   testAllocationPivot
   testDirectCallContinuation

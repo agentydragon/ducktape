@@ -9,6 +9,12 @@ namespace CoreJS.LinkedBehavior
 
 variable {display : Display} {s t : State World.probe}
 
+theorem stringKey {a : JSString} {key : String} (hit : a.toString? = some key) :
+    (toKey (.str a) : M w PropertyKey) = pure (.str key) := by
+  unfold toKey
+  simp only [toStr, pure_bind, hit]
+  rfl
+
 private theorem wi_nonProxy (w : World) (a : Addr) :
     WorldIndependent w display (getNonProxyObj a) (getNonProxyObj a) := by
   intro s
