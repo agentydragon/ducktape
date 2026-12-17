@@ -2238,6 +2238,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
+        "EsmSplit.Approaches.Operations.MachineRegExp.directSwap_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.Writes.run",
         "EsmSplit.Approaches.Operations.MachineRegExp.DirectSwap.runs",

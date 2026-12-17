@@ -208,6 +208,22 @@ def directSwap? (ps : List HostPromise) (s : State World.probe) :
       rw [left.run _ w hw display, right.run _ w hw display, cost, same]⟩⟩
   | _, _, _ => none
 
+/-- A valid partner cannot rescue a stale constructor by running first.
+This also covers proposals that redirect the destination in the target. -/
+theorem directSwap_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id : Nat) (x : Name) (text : JSString) (env : Env)
+    (other c d : LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    let ctor : LinkedUnit := (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env)
+    let check := directSwap? (HostPromise.withoutReads written ps).1 s
+    check [ctor,other] [c,d] plan = none ∧ check [other,ctor] [c,d] plan = none := by
+  have missing := fun r => direct_after_write ps hit r id x text env
+  unfold direct? at missing
+  dsimp only
+  constructor
+  · simp [directSwap?, pair?, missing]
+  · simp [directSwap?, pair?, missing]
+
 end EsmSplit.Approaches.Operations.MachineRegExp
 
 end
