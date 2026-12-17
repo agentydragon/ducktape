@@ -85,7 +85,9 @@ async def _exercise_case(
         assert any("TABBYAPI_SMOKE_TOOL_OK" in output for output in turn.tool_outputs), (
             "shell tool did not return the requested marker"
         )
-        assert "/state/work" in "\n".join(turn.tool_outputs), "shell tool did not report the expected working directory"
+        assert "/state/workspaces/work" in "\n".join(turn.tool_outputs), (
+            "shell tool did not report the expected working directory"
+        )
         evidence["status"] = "passed"
     except Exception as error:
         evidence["status"] = "failed"

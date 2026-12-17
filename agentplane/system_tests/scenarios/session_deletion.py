@@ -285,7 +285,11 @@ async def deployed_session_command_cannot_cross_deletion(
         sandbox = await stack.enter_async_context(_sandbox_as(environment, name, identity, store_uid=store_uid))
         uid = sandbox.uid
         spec = environment_session_spec(
-            name, uid, harness=session_pb2.HARNESS_CODEX, model="chatgpt-sub/oai-responses/gpt-6-luna", cwd="/state"
+            name,
+            uid,
+            harness=session_pb2.HARNESS_CODEX,
+            model="chatgpt-sub/oai-responses/gpt-6-luna",
+            cwd="/state/workspaces/work",
         )
         target = await stack.enter_async_context(forward(cluster))
         channel = await stack.enter_async_context(

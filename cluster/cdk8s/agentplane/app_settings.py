@@ -118,20 +118,17 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
 
 
 def runtime_catalog(
-    models: HarnessRoutes,
-    *,
-    templates: tuple[str, ...],
-    workspace_root_enforced_templates: tuple[str, ...] = (),
-    central_sampler_enabled: bool = False,
+    models: HarnessRoutes, *, templates: tuple[str, ...], central_sampler_enabled: bool = False
 ) -> catalog_pb2.Catalog:
-    """Publish runtime choices and workspace guidance only for rendered templates."""
+    """Publish runtime choices and workspace guidance only for rendered templates. Every template's
+    Runtime enforces `WORKSPACE_ROOT` (`workspace_root` in its configuration)."""
     return catalog_pb2.Catalog(
         models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(),
         templates={
             template: catalog_pb2.TemplateRuntimeConfig(
                 workspace_root=WORKSPACE_ROOT,
                 workspace_provenance="DEPLOYMENT_CONFIG",
-                workspace_root_enforced=template in workspace_root_enforced_templates,
+                workspace_root_enforced=True,
                 creates_missing_cwd=True,
             )
             for template in templates

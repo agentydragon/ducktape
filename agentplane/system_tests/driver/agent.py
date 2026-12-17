@@ -35,8 +35,8 @@ from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.driver.turn import TURN_SECONDS, Turn, TurnCollector
 from agentplane.testing.scripted_model import ModelRequest, ScriptedModel
 
-# The runner's writable volume; the image's workspace is not writable by the runner's user.
-WORKING_DIRECTORY = "/state/work"
+# Under the workspace root Runtime enforces; the executor does not mount the state claim.
+WORKING_DIRECTORY = "/state/workspaces/work"
 # How long a Running sandbox may still be short of a connected runner. Generous because the gap is
 # a container start, not a fixed cost, and a scenario that waits a few seconds here is cheaper than
 # one that fails a whole run.

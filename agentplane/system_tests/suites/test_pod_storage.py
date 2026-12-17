@@ -16,7 +16,7 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin",)
 
 async def test_fresh_workspace_storage_survives_replacement(cluster: Cluster) -> None:
     await fresh_workspace_storage_survives_replacement(
-        cluster, Executor(template=POD_TEMPLATE, cwd="/state/work"), vm_storage=None
+        cluster, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work"), vm_storage=None
     )
 
 
