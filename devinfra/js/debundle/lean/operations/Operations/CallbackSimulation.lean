@@ -1,6 +1,7 @@
 module
 
 public import Operations.CallbackBinding
+public import Operations.GraphTrace
 public import Operations.MachineDirectCall
 public import EsmSplit.CoreJS.Interaction
 
