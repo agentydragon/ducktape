@@ -111,18 +111,23 @@ abbrev ReadsLocal (u : LinkedUnit) : Prop :=
 
 /-- An allocation-only declaration of a binding in its own region sees that
 region and the bindings it reads. -/
-def readingLocal? : (u : LinkedUnit) → Option (PLift (ReadsLocal u))
-  | (id, .decl kind name e, env) =>
-    if h : e.allocOnly = true ∧ inRegion (id + 1) env name = true then
-      some ⟨by
+def readingLocal? (u : LinkedUnit) : Option (PLift (ReadsLocal u)) :=
+  if h : ownedAllocDecl u then
+    some ⟨by
+      obtain ⟨id, stmt, env⟩ := u
+      cases stmt <;> simp only [ownedAllocDecl, Bool.and_eq_true, Bool.false_eq_true] at h
+      case decl kind name e =>
         intro w n
         refine decl_local h.1 n env kind name ?_ (fun _ found => inRegion_owns h.2 found)
         intro z hz c found
         by_cases own : c.region = id + 1
         · exact Or.inr own
         · exact Or.inl (mem_foreignReads hz found own)⟩
-    else none
-  | _ => none
+  else none
+
+theorem readingLocal?_isSome_iff (u : LinkedUnit) :
+    (readingLocal? u).isSome = true ↔ ownedAllocDecl u = true := by
+  by_cases h : ownedAllocDecl u = true <;> simp [readingLocal?, h]
 
 def ownsRegion? (u : LinkedUnit) : Option (PLift (OwnsRegion u)) :=
   if h : localPivotOk u = true then

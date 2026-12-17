@@ -3441,7 +3441,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/RunAhead.lean"],
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_reads",
+        ":corejs_linked_pivot_check",
         ":corejs_ordinary_enum_admission",
         ":corejs_prefix_read_shape",
     ],
@@ -3449,7 +3449,10 @@ lean_library(
 
 assert_no_deps(
     name = "corejs_run_ahead_no_prefix_projection_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_prefix_projection$"],
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_reads$",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection$",
+    ],
     targets = ["//devinfra/js/debundle/lean:corejs_run_ahead"],
 )
 
@@ -5788,6 +5791,7 @@ lean_proof_test(
         "CoreJS.LinkedBehavior.runUnits_pivot_normal",
         "CoreJS.LinkedBehavior.Strength.meet_comm",
         "CoreJS.LinkedBehavior.localPivotOk_sound",
+        "CoreJS.LinkedBehavior.readingLocal?_isSome_iff",
         "CoreJS.LinkedBehavior.checkPivot",
         "CoreJS.local_frame_units_commute",
         "CoreJS.frame_local_units_commute",
