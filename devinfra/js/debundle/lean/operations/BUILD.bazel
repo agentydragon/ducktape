@@ -6590,6 +6590,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.ImplicitSource.binary_frame",
         "EsmSplit.Approaches.Operations.ImplicitSource.binary_le",
+        "EsmSplit.Approaches.Operations.ImplicitSource.checked_eq",
         "EsmSplit.Approaches.Operations.ImplicitSource.conversion_eq",
         "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exact",
         "EsmSplit.Approaches.Operations.ImplicitSource.stock",
@@ -6637,6 +6638,7 @@ lean_proof_test(
     modules = ["Operations.ArgumentSource"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throw",
+        "EsmSplit.Approaches.Operations.ArgumentSource.conversion_throwWith",
         "EsmSplit.Approaches.Operations.ArgumentSource.invoke_frame",
         "EsmSplit.Approaches.Operations.ArgumentSource.invoke_stock",
         "EsmSplit.Approaches.Operations.ArgumentSource.split_args",

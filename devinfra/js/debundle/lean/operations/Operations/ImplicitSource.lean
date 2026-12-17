@@ -10,12 +10,16 @@ open CoreJS ModuleFiles LiveClosureSource
 
 variable {W : World} {p : CallableReceiver.Plan} {tree : Readback}
 
+@[expose] def operands (n : Nat) (env : Env) (left right : Expr)
+    (convert : Val → Val → M W Val) : M W Val := do
+  let x ← evalExpr n env left
+  convert x (← evalExpr n env right)
+
 /-- The binary site consumes the same tick as evalExpr. Both operands
 use stock evaluation. Only calls made during conversion get the reader. -/
 @[expose] def binary (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
-    (left right : Expr) : M W Val := do
-  let x ← evalExpr n env left
-  applyBinary (RecursiveSource.call source n) op x (← evalExpr n env right)
+    (left right : Expr) : M W Val :=
+  operands n env left right (applyBinary (RecursiveSource.call source n) op)
 
 theorem stock (n : Nat) (env : Env) (op : BinOp) (left right : Expr) :
     binary (W := W) (p := p) (tree := tree) none n env op left right =
@@ -105,6 +109,33 @@ def machine? (n : Nat) (op : BinOp) (x y : Val) (s : State W) :
     let ⟨h⟩ ← standard? a s
     return ⟨applyBinary (dispatchWith view (n + 1)) .add (.obj a) (.str "") s, conversion_eq view n h⟩
   | _, _, _, _ => none
+
+def convert (source : Option (View p tree)) (n : Nat) (op : BinOp) (x y : Val) : M W Val :=
+  fun s =>
+    match source with
+    | none => applyBinary (RecursiveSource.call (p := p) (tree := tree) none n) op x y s
+    | some v =>
+      match machine? v n op x y s with
+      | some result => result.val
+      | none => applyBinary (RecursiveSource.call (some v) n) op x y s
+
+def checked (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
+    (left right : Expr) : M W Val :=
+  operands n env left right (convert source n op)
+
+theorem checked_eq (source : Option (View p tree)) (n : Nat) (env : Env) (op : BinOp)
+    (left right : Expr) :
+    checked (W := W) source n env op left right = binary source n env op left right := by
+  unfold checked binary
+  congr 1
+  funext x y s
+  cases source with
+  | none => rfl
+  | some v =>
+    simp only [convert]
+    cases machine? v n op x y s with
+    | none => rfl
+    | some result => exact result.property
 
 /-- For the ordinary path, each lookup starts in the state left by the
 preceding one. The source read uses the receiver of the addition and the

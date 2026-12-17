@@ -40,7 +40,7 @@ def Site.invokeWith (c : Site) (next : Call W) (source : Option (View p tree)) (
   let fuel := n + 2 + c.pre.length
   directExprCall next (evalExpr fuel env c.callee) do
     let xs ← evalArgs fuel env c.pre
-    let x ← ImplicitSource.binary source n env c.op c.left c.right
+    let x ← ImplicitSource.checked source n env c.op c.left c.right
     let ys ← evalArgs (n + 1) env c.rest
     pure (xs ++ x :: ys)
 
@@ -52,7 +52,7 @@ theorem invokeWith_stock (c : Site) (next : Call W) (env : Env) (n : Nat) :
       callSite next (n + 2 + c.pre.length) env c.expr := by
   unfold Site.invokeWith Site.expr
   rw [callSite, split_args env c.pre _ (n + 1)]
-  simp only [ImplicitSource.stock, evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte,
+  simp only [ImplicitSource.checked_eq, ImplicitSource.stock, evalArgs, Expr.argument, Bool.false_eq_true, ↓reduceIte,
     pure_bind, List.cons_append, List.nil_append, bind_assoc]
 
 theorem invoke_stock (c : Site) (env : Env) (n : Nat) :
@@ -75,13 +75,21 @@ theorem stock (c : Site) (env : Env) (fuel : Nat) :
 
 /-- An abrupt conversion preserves all changes made so far. Neither the
 remaining arguments nor the captured callee can see control again. -/
+theorem conversion_throwWith (c : Site) (next : Call W) (source : Option (View p tree)) (env : Env) (n : Nat)
+    {s t u v : State W} {f error : Val} {xs : List Val}
+    (callee : evalExpr (n + 2 + c.pre.length) env c.callee s = .ok f t)
+    (earlier : evalArgs (n + 2 + c.pre.length) env c.pre t = .ok xs u)
+    (raised : ImplicitSource.binary source n env c.op c.left c.right u = .throw error v) :
+    c.invokeWith next source env n s = .throw error v := by
+  simp only [Site.invokeWith, ImplicitSource.checked_eq, directExprCall, M.bind_apply, callee, earlier, raised]
+
 theorem conversion_throw (c : Site) (source : Option (View p tree)) (env : Env) (n : Nat)
     {s t u v : State W} {f error : Val} {xs : List Val}
     (callee : evalExpr (n + 2 + c.pre.length) env c.callee s = .ok f t)
     (earlier : evalArgs (n + 2 + c.pre.length) env c.pre t = .ok xs u)
     (raised : ImplicitSource.binary source n env c.op c.left c.right u = .throw error v) :
-    c.invoke source env n s = .throw error v := by
-  simp only [Site.invoke, Site.invokeWith, directExprCall, M.bind_apply, callee, earlier, raised]
+    c.invoke source env n s = .throw error v :=
+  conversion_throwWith c (callFn (n + 2 + c.pre.length)) source env n callee earlier raised
 
 theorem invoke_frame {G r R cells A} (away : Away r R A)
     (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
@@ -91,7 +99,7 @@ theorem invoke_frame {G r R cells A} (away : Away r R A)
   have frames := evaluatorFramesIn W away fresh roots
   have h := frames (n + 2 + c.pre.length)
   unfold Site.invoke Site.invokeWith directExprCall
-  simp only [bind_assoc, pure_bind]
+  simp only [ImplicitSource.checked_eq, bind_assoc, pure_bind]
   apply (h.expr cells env c.callee safe).bind
   intro f hf
   apply (h.args cells env c.pre safe).bind

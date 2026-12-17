@@ -45,7 +45,7 @@ structure Entry (c : SourceReplayWorld.Certified p tree) (program : Program) (k 
     .ok (.obj fn) { before with region := key.1 + 1 }
   addr : Addr
   allocated : S
-  argument : evalExpr (k + 4) caller (.func f) { before with region := key.1 + 1 } =
+  argument : makeFunc caller f f.display { before with region := key.1 + 1 } =
     .ok (.obj addr) allocated
   display : DisplayName
   x : Name
@@ -73,7 +73,7 @@ theorem Entry.conversion (e : Entry c program k) :
   obtain ⟨o, found, plain, code⟩ := e.code
   have args : evalArgs (k + 5) e.caller [.func e.f] e.start = .ok [.obj e.addr] e.allocated := by
     rw [evalArgs]
-    change (evalExpr (k + 4) e.caller (.func e.f) >>= fun v => do
+    change (makeFunc e.caller e.f >>= fun v => do
       let vs ← pure [v]
       return vs ++ (← evalArgs (k + 4) e.caller [])) e.start = _
     rw [M.bind_apply, Entry.start, e.argument]
@@ -117,7 +117,7 @@ def entry? (cert : SourceReplayWorld.Certified p tree) (program : Program)
               let start := { before with region := key.1 + 1 }
               let .ok (.obj fn) _ := readVar caller name start | none
               let ⟨callee⟩ ← returns? (readVar caller name) start (.obj fn) start
-              match arg : evalExpr (k + 4) caller (.func f) start with
+              match arg : makeFunc caller f f.display start with
               | .ok (.obj addr) allocated =>
                 match found : allocated.objAt fn with
                 | some o =>

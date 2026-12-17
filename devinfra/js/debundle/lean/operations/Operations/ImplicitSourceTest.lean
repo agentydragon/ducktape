@@ -12,17 +12,14 @@ private def entry := "entry.mjs"
 private def target := "factory.mjs"
 private def world := HostPremises.ecmascript.specialize World.probe
 
-private def checkedBinary {p tree} (view : LiveClosureSource.View p tree) (env : Env)
-    (op : BinOp) (l r : Expr) (expectMachine : Bool) : M world Val := do
-  let x ← evalExpr 99 env l
-  let y ← evalExpr 99 env r
-  fun s =>
-    match ImplicitSource.machine? view 99 op x y s with
-    | some result =>
-      if expectMachine then result.val else unknown "unexpected machine conversion" s
-    | none =>
-      if expectMachine then unknown "missing machine conversion" s
-      else applyBinary (RecursiveSource.call (some view) 99) op x y s
+private def expectRoute {p tree} (view : LiveClosureSource.View p tree) (op : BinOp)
+    (expectMachine : Bool) (x y : Val) : M world Val := fun s =>
+  match ImplicitSource.machine? view 99 op x y s with
+  | some result =>
+    if expectMachine then result.val else unknown "unexpected machine conversion" s
+  | none =>
+    if expectMachine then unknown "missing machine conversion" s
+    else applyBinary (RecursiveSource.call (some view) 99) op x y s
 
 /-- Run through the last declaration with the ordinary linker and evaluator;
 only the binary site in its initializer receives the opt-in call. -/
@@ -37,7 +34,7 @@ private def observe {p tree} (view : LiveClosureSource.View p tree) (program : P
     | .binary op l r =>
       let expectMachine := ["plain", "alias", "other", "missing"].contains control
       pure fun source => inRegion id (match source with
-        | some v => checkedBinary v env op l r expectMachine
+        | some v => ImplicitSource.operands 99 env l r (expectRoute v op expectMachine)
         | none => ImplicitSource.binary (p := p) (tree := tree) none 99 env op l r)
     | .call f (first :: .binary op l r :: rest) =>
       let site : ArgumentSource.Site := ⟨f, [first], op, l, r, rest⟩
