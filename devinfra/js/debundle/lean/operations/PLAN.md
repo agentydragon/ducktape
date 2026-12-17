@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-sharing-placement-evidence)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-budgets-and-live-reads)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -203,9 +203,28 @@ getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
 The machine [always suspends at await](https://github.com/agentydragon/ducktape/pull/25371).
-[MachineFamily](Operations/MachineFamily.lean) now carries `SameScheduleFrom 0`.
-[Ordered execution](Operations/OrderedExecution.lean) can start at zero
-when `sameStart` succeeds, or at two without it. Preserve that distinction.
+Use the [shared segment proof](Operations/MachineSegments.lean) for
+the suffix. For the displaced prefix, distinguish these cases:
+
+- [MachineFamily.Checked](Operations/MachineSchedule.lean) covers every
+  bound. For zero and one, compare emptiness and the first action on the
+  full schedules. At two and above use the active rows.
+  [Ordered execution](Operations/OrderedExecution.lean) can also supply
+  a schedule from two when the first action is unproved.
+- A [saved script](Operations/Schedule.lean) still needs a proof.
+  For an exchange after suspension, factor the common prefix. Propagate
+  throws, stops and exhaustion. On every normal return prove independence
+  at the reached state, including any pending jobs. Success at one startup
+  bound in one world cannot discharge those obligations for every bound,
+  world and display.
+
+For live exports, connect the installed cell to the machine checkpoint
+[before jobs](Operations/GraphReadbackTrace.lean). A throw preserves
+pending work. A normal exit still needs a separate proof through the
+drain. For a callback, prove where the machine requests the reply and
+how it resumes on each return or throw. Check that an equal-valued cell
+at another address fails. Keep the [open call](../EsmSplit/CoreJS/OpenCall.lean)
+guarantees until the machine handles every admitted reply.
 
 [Ordered placement](Operations/OrderedPlacement.lean) now checks the
 active units and captured cells without importing the evaluator. One

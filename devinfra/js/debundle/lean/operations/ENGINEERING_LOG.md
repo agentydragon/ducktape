@@ -5,6 +5,29 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: machine budgets and live reads
+
+At `84b710577f`, [ordered execution](Operations/OrderedExecution.lean)
+and [machine schedules](Operations/MachineSchedule.lean) share
+`runUnits_from_two`. Even when the active lists are empty, zero ticks
+distinguish an empty schedule from an inert declaration. Only a budget
+of one needs `sameStart`. The [retained callback](Operations/RetainedWitness.lean)
+runs at `n + 15`, so that condition is vacuous. The ordered and
+exchange tests passed even though this caller still supplied the old
+argument. When changing a shared premise, check downstream proof targets
+too. The [fix](https://github.com/agentydragon/ducktape/pull/25560)
+passed the retained witness test, axiom audit and dependency check.
+
+The [terminal export test](Operations/GraphTraceTest.lean) runs the
+machine on both the output and a wrong destination. The separate
+[graph proof](Operations/Graph.lean) still uses
+[DirectCallSchedule](../EsmSplit/CoreJS/DirectCallSchedule.lean) for
+`applyAll_terminalExport` and `ExportRead`. It quantifies over dispatchers
+and can observe a write made before a throw. Running a concrete callback
+does not replace that claim. The CLI already uses the
+[machine for startup](Operations/DeploymentStartup.lean); this second
+schedule is a proof dependency.
+
 ## 2026-12-16: sharing placement evidence
 
 At `c00ce59319`, [ordered placement](Operations/OrderedPlacement.lean)
@@ -32,7 +55,7 @@ schedule. Keep the first two fuel bounds separate from startup at
 the recursive evaluator. `Schedule.activeBefore` and
 `MachineDirectCall.compareCuts` both use the checked suffix for any
 incoming state. The [interleaved call test](Operations/InterleavedProgramsTest.lean)
-rejects a changed suffix even when a throw skips it. The full
+rejects a changed suffix even when a throw skips it. At `84b710577f` the
 [exchange checker](Operations/MachineExchange.lean) still imports
 the evaluator through `LinkedPivotCheck`.
 
