@@ -99,6 +99,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 819MiB
             - name: AGENTPLANE_SESSIONS_CONFIG_FILE
               value: /etc/agentplane-sessions/settings/settings.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset
