@@ -52,6 +52,7 @@ class Frontend(Construct):
 
     def add_platform_resources(self) -> None:
         # Exact root matches preserve existing root-level API URLs. The UI uses /#/ routes.
+        # /chunks holds the bundle's split chunks (`chunk_names` in agentplane/app/frontend/BUILD.bazel).
         https_route(
             self,
             "httproute",
@@ -59,6 +60,7 @@ class Frontend(Construct):
             hostnames=[self.props.hostname],
             backend=self.service,
             paths=["/", "/index.html", "/main.js", "/main.css", "/sw.js", "/favicon.svg"],
+            path_prefix="/chunks",
         )
         NetworkPolicy(
             self,

@@ -147,8 +147,10 @@ ts_library(
 )
 
 # The served directory: index.html beside main.js and main.css, mounted by the app.
+# Split chunks live under /chunks/, the one prefix the Gateway routes to the frontend.
 spa_bundle(
     name = "bundle",
+    chunk_names = "chunks/[name]-[hash]",
     entry_point = "main.js",
     jsx = "automatic",
     public = glob(["public/**/*"]),

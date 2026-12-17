@@ -24,7 +24,7 @@ def test_static_routes_leave_api_and_auth_on_the_app(staging_manifests: list[dic
         "/sw.js",
         "/favicon.svg",
     }
-    assert all(m["path"]["type"] == "Exact" for m in rule["matches"])
+    assert {m["path"]["value"] for m in rule["matches"] if m["path"]["type"] == "PathPrefix"} == {"/chunks"}
     # API URLs and auth keep their current public paths, including long-lived streams.
     api_rule = one(api["spec"]["rules"])
     assert not api_rule.get("matches")
