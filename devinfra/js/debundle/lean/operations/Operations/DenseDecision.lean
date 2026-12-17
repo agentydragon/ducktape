@@ -307,7 +307,7 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
       index := index - 1
   return pre ++ right ++ left
 
-/-- Allow one changed input binding of a single-source copy. Shadow it
+/-- Allow one changed spread binding within a copy. Shadow it
 only for comparison so that the destination and every other capture
 still have to agree. Both traces execute the original environments. -/
 private def captures? (rotated target : List LinkedUnit) : Option Unit :=
@@ -317,10 +317,12 @@ private def captures? (rotated target : List LinkedUnit) : Option Unit :=
     let .scopeBinding i _ name := why.get | none
     let row ← rotated[i]?
     let peer ← target[i]?
-    let .decl .const dst (.arr [.spreadArg (.var src)]) := row.stmt | none
-    guard (src == name && src != dst)
-    let replacement ← peer.env.vars.lookup src
-    let env := {row.env with vars := (src, replacement) :: row.env.vars}
+    let .decl .const dst (.arr args) := row.stmt | none
+    guard (name != dst && args.any fun
+      | .spreadArg (.var src) => src == name
+      | _ => false)
+    let replacement ← peer.env.vars.lookup name
+    let env := {row.env with vars := (name, replacement) :: row.env.vars}
     (sameUnits? (rotated.set i (row.id, row.stmt, env)) target).map fun _ => ()
 
 /-- All rows are active, so the script selects the same positions
