@@ -150,3 +150,52 @@ func providerMatches(ctx context.Context, tx *sql.Tx, event MailboxEvent, caller
 	}
 	return matches, rows.Err()
 }
+
+// ReportProviderStatus writes only while the reporter still owns this watch.
+// Health changes must not invalidate the owner's optimistic renewal version.
+func (s *Store) ReportProviderStatus(ctx context.Context, id uuid.UUID, caller ServiceCaller, data []byte) error {
+	return transaction(ctx, s.DB, func(tx *sql.Tx) error {
+		var session string
+		err := tx.QueryRowContext(ctx, `SELECT session_id FROM mailbox_subscription WHERE subscription_id=$1 AND provider_spiffe_id=$2
+ AND accepted AND cancelled_at IS NULL AND expires_at>statement_timestamp() FOR SHARE`, id, caller.SPIFFEID).Scan(&session)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `INSERT INTO subscription_provider_status AS p VALUES ($1,$2,$3)
+ ON CONFLICT(subscription_id) DO UPDATE SET diagnostics=excluded.diagnostics,provider_spiffe_id=excluded.provider_spiffe_id
+ WHERE (p.diagnostics,p.provider_spiffe_id) IS DISTINCT FROM (excluded.diagnostics,excluded.provider_spiffe_id)`, id, caller.SPIFFEID, data)
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "SELECT pg_notify($1,$2)", MailboxNotifyChannel, session)
+		return err
+	})
+}
+
+func (s *Store) ProviderStatuses(ctx context.Context, session string, caller Caller) ([][]byte, error) {
+	scope, args := OwnerScope(caller, "s.", 2)
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.diagnostics FROM subscription_provider_status p
+ JOIN mailbox_subscription w USING(subscription_id,provider_spiffe_id)
+ JOIN session s USING(session_id)
+ WHERE session_id=$1 AND w.accepted AND w.cancelled_at IS NULL AND w.expires_at>statement_timestamp()
+ AND `+scope+` ORDER BY p.subscription_id`, append([]any{session}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var data [][]byte
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		data = append(data, b)
+	}
+	return data, rows.Err()
+}

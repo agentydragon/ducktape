@@ -179,7 +179,8 @@ func (s *Service) ListSubscriptions(ctx context.Context, r *dispatcherpb.ListSub
 
 func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchSubscriptionsResponse]) error {
 	ctx := stream.Context()
-	if _, err := s.subscriptionReader(ctx, r.GetSessionId()); err != nil {
+	reader, err := s.subscriptionReader(ctx, r.GetSessionId())
+	if err != nil {
 		return err
 	}
 	if r.AfterVersion < 0 {
@@ -203,6 +204,7 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, s
 		return err
 	}
 	page := &dispatcherpb.ListSubscriptionsRequest{SessionId: r.SessionId, AfterVersion: r.AfterVersion}
+	var last *notificationspb.SubscriptionSnapshot
 	caughtUp := false
 	for {
 		if s.Hub.Connected() {
@@ -219,6 +221,26 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, s
 			if len(rows.Subscriptions) > 0 {
 				continue
 			}
+			if r.IncludeProviderStatus {
+				data, err := s.Store.ProviderStatuses(lease, r.SessionId, reader)
+				if err != nil {
+					return watchEnd(ctx, lease, apiError(err))
+				}
+				snapshot := new(notificationspb.SubscriptionSnapshot)
+				for _, b := range data {
+					view := new(notificationspb.Subscription)
+					if err := proto.Unmarshal(b, view); err != nil {
+						return status.Error(codes.DataLoss, "invalid provider status")
+					}
+					snapshot.Subscriptions = append(snapshot.Subscriptions, view)
+				}
+				if !proto.Equal(last, snapshot) {
+					if err := send(&dispatcherpb.WatchSubscriptionsResponse{Frame: &dispatcherpb.WatchSubscriptionsResponse_ProviderStatus{ProviderStatus: snapshot}}); err != nil {
+						return watchEnd(ctx, lease, err)
+					}
+					last = snapshot
+				}
+			}
 			if !caughtUp {
 				if err := send(&dispatcherpb.WatchSubscriptionsResponse{Frame: &dispatcherpb.WatchSubscriptionsResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
 					return watchEnd(ctx, lease, err)
@@ -232,4 +254,33 @@ func (s *Service) WatchSubscriptions(r *dispatcherpb.ListSubscriptionsRequest, s
 		case <-changed:
 		}
 	}
+}
+
+func (s *Service) ReportProviderStatus(ctx context.Context, r *notificationspb.Subscription) (*dispatcherpb.CaughtUp, error) {
+	caller, err := s.providerCaller(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := providerSubscriptionID(r.GetId())
+	if err != nil {
+		return nil, err
+	}
+	// Only diagnostics cross the provider boundary. Never let a reporter set
+	// session, ownership, lifecycle or mutation fields.
+	view := &notificationspb.Subscription{
+		Id: r.Id, Source: r.Source, LastSuccessAt: r.LastSuccessAt, ErrorKind: r.ErrorKind, Error: r.Error, ErrorSince: r.ErrorSince, ErrorObservedAt: r.ErrorObservedAt,
+		RetryAt: r.RetryAt, Github: r.Github, NextSourceCheckAt: r.NextSourceCheckAt,
+	}
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(view)
+	if err != nil || len(data) > 32768 {
+		return nil, status.Error(codes.InvalidArgument, "invalid provider diagnostics")
+	}
+	err = s.Store.ReportProviderStatus(ctx, id, caller, data)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, status.Error(codes.NotFound, "active assignment not found")
+	}
+	if err != nil {
+		return nil, apiError(err)
+	}
+	return &dispatcherpb.CaughtUp{}, nil
 }

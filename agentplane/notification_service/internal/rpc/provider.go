@@ -17,7 +17,31 @@ import (
 )
 
 func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispatcherClient, provider string) error {
-	return (notificationprovider.Client{Dispatcher: client}).Run(ctx, provider, s.timeout, s.prepareWatch)
+	return (notificationprovider.Client{Dispatcher: client}).Run(ctx, provider, s.timeout, func(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
+		follow, err := s.prepareWatch(ctx, provider, watch)
+		if err != nil || follow != nil || !watch.Accepted {
+			return follow, err
+		}
+		// RefreshFollow just renewed an existing accepted assignment. Diagnostics
+		// are independent of delivery and can be retried on the next local refresh.
+		id, err := uuid.Parse(watch.SubscriptionId)
+		if err != nil {
+			return nil, err
+		}
+		rows, _, err := s.store.ProviderSubscriptions(ctx, []uuid.UUID{id})
+		if err != nil || len(rows) == 0 {
+			return nil, err
+		}
+		view, err := providerStatusView(rows[0])
+		if err != nil {
+			return nil, err
+		}
+		_, err = client.ReportProviderStatus(ctx, view)
+		if status.Code(err) == codes.Unimplemented {
+			return nil, nil
+		}
+		return nil, err
+	})
 }
 
 func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {

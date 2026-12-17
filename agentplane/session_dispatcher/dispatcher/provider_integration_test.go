@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	notificationspb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
@@ -255,6 +256,16 @@ func TestProviderHandoffIsolation(t *testing.T) {
 		t.Fatalf("wrong owner: %v", err)
 	}
 	providerAccept(t, actions, own)
+	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: other}); status.Code(err) != codes.NotFound {
+		t.Fatalf("cross-owner status: %v", err)
+	}
+	if _, err := actions.ReportProviderStatus(ctx, &notificationspb.Subscription{Id: own}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := queue.ProviderStatuses(ctx, "b", testStoreCaller())
+	if err != nil || len(data) != 1 {
+		t.Fatalf("status: %d, %v", len(data), err)
+	}
 	r := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "x", Payload: []byte("x"), SubscriptionIds: []string{own}}
 	if _, err := actions.DeliverProviderObservation(ctx, r); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("cross-provider delivery: %v", err)

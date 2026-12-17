@@ -5,6 +5,7 @@ import {
   WatchSubscriptionsResponseSchema,
   type MailboxSubscription,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
+import type { Subscription } from "../../../notification_service/api/notifications/notifications_pb";
 import { HttpError } from "../transport/client";
 import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";
@@ -55,35 +56,43 @@ export function followDispatcherSubscriptions(
   sessionId: string,
   onUpsert: (subscription: MailboxSubscription) => void,
   onNone: () => void,
-  onConnection: WatchHandlers["onConnection"]
+  onConnection: WatchHandlers["onConnection"],
+  onStatus?: (rows: Subscription[]) => void
 ): () => void {
   let last = BigInt(0);
-  return followWatch(() => `${dispatcherSessionPath(sessionId)}/subscriptions:watch?after_version=${last}`, {
-    onOpen: () => undefined,
-    onConnection,
-    onError: (reason) => {
-      if (
-        (reason instanceof WatchStreamError || reason instanceof HttpError) &&
-        reason.code !== undefined &&
-        NO_SUBSCRIPTION_CODES.has(reason.code)
-      ) {
-        last = BigInt(0);
-        onNone();
-      }
-    },
-    onFrame: (json) => {
-      const { frame } = fromJson(WatchSubscriptionsResponseSchema, json);
-      switch (frame.case) {
-        case "upsert":
-          onUpsert(frame.value);
-          last = frame.value.version;
-          break;
-        case "caughtUp":
-          break;
-        default:
-          throw new Error("Invalid Dispatcher subscription frame");
-      }
-    },
-    initialFrameTimeoutMs: 5000,
-  });
+  return followWatch(
+    () =>
+      `${dispatcherSessionPath(sessionId)}/subscriptions:watch?after_version=${last}${onStatus ? "&include_provider_status=true" : ""}`,
+    {
+      onOpen: () => undefined,
+      onConnection,
+      onError: (reason) => {
+        if (
+          (reason instanceof WatchStreamError || reason instanceof HttpError) &&
+          reason.code !== undefined &&
+          NO_SUBSCRIPTION_CODES.has(reason.code)
+        ) {
+          last = BigInt(0);
+          onNone();
+        }
+      },
+      onFrame: (json) => {
+        const { frame } = fromJson(WatchSubscriptionsResponseSchema, json);
+        switch (frame.case) {
+          case "upsert":
+            onUpsert(frame.value);
+            last = frame.value.version;
+            break;
+          case "providerStatus":
+            onStatus?.(frame.value.subscriptions);
+            break;
+          case "caughtUp":
+            break;
+          default:
+            throw new Error("Invalid Dispatcher subscription frame");
+        }
+      },
+      initialFrameTimeoutMs: 5000,
+    }
+  );
 }
