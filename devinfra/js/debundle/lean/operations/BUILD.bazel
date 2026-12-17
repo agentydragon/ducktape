@@ -9860,6 +9860,7 @@ lean_library(
     deps = [
         ":operations_machine_sites",
         "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_private_replay",
     ],
 )
 
@@ -9868,6 +9869,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivate"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.before",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.production",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",

@@ -3532,11 +3532,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_private_replay",
+    srcs = ["EsmSplit/CoreJS/PrivateReplay.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cell_assignment",
+        ":corejs_region_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_private_replay_axioms_test",
+    modules = ["EsmSplit.CoreJS.PrivateReplay"],
+    required_theorems = ["CoreJS.FramesAt.replayAssign"],
+    deps = [":corejs_private_replay"],
+)
+
+lean_library(
     name = "corejs_private_frame",
     srcs = ["EsmSplit/CoreJS/PrivateFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_evaluator_frame",
+        ":corejs_private_replay",
         ":corejs_scope",
     ],
 )
