@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.ReadArgumentFrame
 public import EsmSplit.CoreJS.ThrowPivot
 
 public section
