@@ -137,54 +137,13 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
       (a.allocation.observe? stale a.allocation.addr 197).isNone do
     throw (IO.userError "stale capture was not distinguished from intact code")
 
-private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree)
-    (s : State World.probe) : IO Unit := do
+private def allocations {p tree} (cert : SourceReplayWorld.Certified p tree) : IO Unit := do
   let some leftSite := SourceAllocation.origin? cert 0 | throw (IO.userError "missing first factory")
   let some rightSite := SourceAllocation.origin? cert 1 | throw (IO.userError "missing second factory")
   linkedReads leftSite rightSite p.initial.installed (.inl rfl)
   linkedReads leftSite rightSite cert.candidate (.inr rfl)
   unless leftSite.text == firstReader && rightSite.text == secondReader do
     throw (IO.userError "unexpected reader text")
-  let program := p.initial.installed
-  let .ok linked _ := link program (initialState World.probe program.regions p.final.startupDisplay)
-    | throw (IO.userError "missing factory scopes")
-  let some (_, env) := linked.find? fun pair => (pair.2.vars.lookup "makeA").isSome
-    | throw (IO.userError "missing factory module")
-  let .ok (.obj f) _ := readVar env "makeA" s | throw (IO.userError "missing makeA")
-  let .ok (.obj g) _ := readVar env "makeB" s | throw (IO.userError "missing makeB")
-  let some a := SourceAllocation.allocate? leftSite s f (.num 7) | throw (IO.userError "first allocation")
-  let some b := SourceAllocation.allocate? leftSite a.state f (.num 9) | throw (IO.userError "repeat allocation")
-  let some c := SourceAllocation.allocate? rightSite b.state g (.num 7) | throw (IO.userError "other allocation")
-  let live := c.state
-  unless a.addr != b.addr && (a.env.vars.lookup "value") != (b.env.vars.lookup "value") do
-    throw (IO.userError "reused capture")
-  unless (a.observe? live a.addr 8).isSome && (b.observe? live b.addr 8).isSome &&
-      (c.observe? live c.addr 8).isSome do throw (IO.userError "lost allocation evidence")
-  for (addr, value, text) in [(a.addr, Val.num 7, firstReader), (b.addr, .num 9, firstReader),
-      (c.addr, .num 7, secondReader)] do
-    let .ok got after := Machine.call 12 (.obj addr) .undef [] live | throw (IO.userError "reader call failed")
-    unless got == value && (StateMatch.probe live after).isSome do throw (IO.userError "wrong capture")
-    let .ok (.str source) final :=
-        SourceEvidenceReplay.invoke cert.view 9 (.obj functionToString) (.obj addr) [] after
-      | throw (IO.userError "source read failed")
-    unless source == .text text && (StateMatch.probe after final).isSome do
-      throw (IO.userError "unexpected source after call")
-  -- A reachable same-site receiver is still a different allocation.
-  if (a.observe? live b.addr 8).isSome then throw (IO.userError "accepted wrong receiver")
-  -- Synthetic state corruption, not an evaluator transition. Change only
-  -- the key; an unguarded lookup would return a different approved row.
-  let some obj := live.objAt a.addr | throw (IO.userError "missing reader")
-  let some (.closure (.mk name kind self params body _) closed fields) := obj.code
-    | throw (IO.userError "missing closure")
-  let swapped := Func.mk name kind self params body (some rightSite.d.key)
-  let .ok () forged := modifyObj a.addr (fun o =>
-      { o with code := some (.closure swapped closed fields) }) live | throw (IO.userError "swap failed")
-  let .ok (.str wrong) _ :=
-      SourceEvidenceReplay.invoke cert.view 9 (.obj functionToString) (.obj a.addr) [] forged
-    | throw (IO.userError "sibling key was not verified")
-  unless wrong == .text secondReader && (a.check? forged a.addr 8).isNone do
-    throw (IO.userError "accepted swapped valid key")
-  if (a.check? { live with display := [] } a.addr 8).isSome then throw (IO.userError "accepted stale display")
 
 private inductive Case where
   | normal | tamper | omitted | edited | wrong | fuel | stale | mismatch | stripped | earlier | staleGraph | captured | allocation
@@ -308,7 +267,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     unless witness.state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
     if kind == .normal then hiddenRow witness
-    if kind == .allocation then allocations certificate witness.state
+    if kind == .allocation then allocations certificate
     return accept
   let expected := kind == .normal || kind == .captured || kind == .allocation
   unless verdict.isOk == expected && (← out.pathExists) == expected do

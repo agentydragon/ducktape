@@ -17,6 +17,57 @@ private def fixture : Except String CallableReceiver.Plan :=
   CallableReceiver.prepare [("entry.mjs", source)] "entry.mjs"
     [.move ⟨"entry.mjs", "factory.mjs", [0, 1], .exact []⟩, .rename ⟨"entry.mjs", "marker", "shown"⟩]
 
+private def callFactory {p tree} {c : SourceReplayWorld.Certified p tree}
+    {origin : SourceAllocation.Origin c} {program : Program} (h : SourceLinkOrigin.Hoist origin program)
+    (s : State World.probe) (arg : Val) : IO (SourceAllocation.Allocation origin s h.fn arg) := do
+  let some ⟨resolved⟩ := SourceLinkOrigin.resolve? h s h.scope origin.d.factory.name
+    | throw (IO.userError "factory changed after startup")
+  let some a := SourceAllocation.allocate? origin s h.fn arg | throw (IO.userError "missing allocation")
+  have _closed := resolved.scope a
+  let .ok (.obj addr) t := Machine.call 7 (.obj h.fn) .undef [arg] s
+    | throw (IO.userError "factory stopped")
+  unless addr == a.addr && addr.region == s.region && (StateMatch.probe t a.state).isSome do
+    throw (IO.userError "wrong allocation or successor state")
+  return a
+
+/-- After startup all three calls allocate in the same region. Distinguish
+each reader by its live address, captured cell and authenticated source. -/
+private def repeated {p tree} {c : SourceReplayWorld.Certified p tree} {program : Program}
+    (left right : SourceAllocation.Origin c) (side : program = p.initial.installed ∨ program = c.candidate)
+    (s : State World.probe) : IO Unit := do
+  let some f := SourceLinkOrigin.hoist? left program side | throw (IO.userError "missing first factory")
+  let some g := SourceLinkOrigin.hoist? right program side | throw (IO.userError "missing second factory")
+  let a ← callFactory f s (.num 7)
+  let b ← callFactory f a.state (.num 9)
+  let other ← callFactory g b.state (.num 7)
+  let live := other.state
+  let some x := a.env.vars.lookup left.d.param | throw (IO.userError "missing first capture")
+  let some y := b.env.vars.lookup left.d.param | throw (IO.userError "missing second capture")
+  unless a.addr != b.addr && a.addr != other.addr && b.addr != other.addr && x != y do
+    throw (IO.userError "reused reader or capture")
+  unless (a.observe? live a.addr 0).isSome && (b.observe? live b.addr 0).isSome &&
+      (other.observe? live other.addr 0).isSome do throw (IO.userError "lost allocation evidence")
+  for (read, value, text) in [(a.readBoth 0, Val.num 7, first), (b.readBoth 0, .num 9, first),
+      (other.readBoth 0, .num 7, second)] do
+    let .ok (got, raw) after := read live | throw (IO.userError "reader or source call stopped")
+    unless got == value && raw == .str text && (StateMatch.probe live after).isSome do
+      throw (IO.userError "wrong capture, source or state")
+  if (a.observe? live b.addr 0).isSome || (a.check? {live with display := []} a.addr 3).isSome then
+    throw (IO.userError "accepted another allocation or a stale display")
+  -- Changing just the source key still names an approved slice. A direct
+  -- lookup finds it, but the allocation must reject the modified closure.
+  let some obj := live.objAt a.addr | throw (IO.userError "missing reader")
+  let some (.closure (.mk name kind self params body _) closed fields) := obj.code
+    | throw (IO.userError "missing closure")
+  let swapped := Func.mk name kind self params body (some right.d.key)
+  let .ok () forged := modifyObj a.addr (fun o =>
+      { o with code := some (.closure swapped closed fields) }) live | throw (IO.userError "swap failed")
+  let .ok (.str wrong) after :=
+      LiveClosureSource.dispatch c.view 4 (.obj functionToString) (.obj a.addr) [] forged
+    | throw (IO.userError "sibling key was not verified")
+  unless wrong == .text second && (StateMatch.probe forged after).isSome &&
+      (a.check? forged a.addr 3).isNone do throw (IO.userError "accepted swapped valid key")
+
 /-- Start in the actual linked prefix, in the region of the declaration.
 The completed graph supplies the receiver independently of the witness. -/
 private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program : Program)
@@ -31,6 +82,7 @@ private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program 
   let some left := SourceAllocation.origin? c 0 | throw (IO.userError "missing first origin")
   let some right := SourceAllocation.origin? c 1 | throw (IO.userError "missing second origin")
   unless left.text == first && right.text == second do throw (IO.userError "wrong raw source")
+  repeated left right side run.state
   for (site, unit, name, expected, receiver) in [(left, 3, "a", Val.num 7, a), (left, 4, "b", .num 9, b),
       (right, 5, "c", .num 7, other)] do
     let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing factory")
