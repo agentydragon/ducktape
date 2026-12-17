@@ -622,6 +622,28 @@ where
       let ⟨more⟩ ← go (pre ++ b :: a :: tail) rest
       return ⟨(congrArg observe cut).trans (swap.trans more)⟩
 
+/-- Verify the pair at a certified prefix state. A caller that has already
+budgeted these rows need not run them to obtain the same state again. -/
+def checkAtReached? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries)
+    (n : Nat) (initial : State w) (pre : List LinkedUnit) (a b : LinkedUnit) (tail : List LinkedUnit)
+    (reached : State w) (ran : Machine.runUnits (n+8) pre initial = .ok () reached) :
+    Option (PLift (Machine.runUnits (n+8) (pre ++ a :: b :: tail) initial =
+      Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
+  let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
+    guard rows.isNone
+    regions? contract n reached a b <|> bindingPair? n reached a b <|>
+      ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
+    writerPair? n reached a b <|>
+      ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
+      checkResetCall? (n+8) reached a b <|>
+      (checkResetCall? (n+8) reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
+  return ⟨by
+    change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
+      Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
+    rw [append, append (n+8) pre ([b, a] ++ tail)]
+    simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
+      append (n+8) [b, a] tail, pair]⟩
+
 /-- Conditional exchanges use the state reached by the current prefix.
 Supplied rows, even an empty table, require the footprint proof at every
 crossing and disable the literal, array and call shortcuts. -/
@@ -634,20 +656,7 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
       return ⟨congrFun (same w (n+6)) initial⟩
   match ran : Machine.runUnits (n+8) pre initial with
   | .ok () reached =>
-    let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
-      guard rows.isNone
-      regions? contract n reached a b <|> bindingPair? n reached a b <|>
-        ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-      writerPair? n reached a b <|>
-        ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-        checkResetCall? (n+8) reached a b <|>
-        (checkResetCall? (n+8) reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
-    return ⟨by
-      change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
-        Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
-      rw [append, append (n+8) pre ([b, a] ++ tail)]
-      simp only [M.bind_apply, ran, append (n+8) [a, b] tail,
-        append (n+8) [b, a] tail, pair]⟩
+    checkAtReached? contract rows n initial pre a b tail reached ran
   | _ => none
 
 private def schedule? (contract : MachineProjection.Contract w) (rows : Option UnitSummaries) (us vs : List LinkedUnit) (n : Nat) (initial : State w)
