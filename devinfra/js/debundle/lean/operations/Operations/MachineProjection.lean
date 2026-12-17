@@ -98,11 +98,8 @@ structure Contract (w : World) where
 def Contract.empty : Contract w := ⟨fun _ _ => none, [], by simp [StableIntrinsic.Worlds]⟩
 
 def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
-  let constructorRead (binding identity : String) := ps.attach.findSome? fun
-    | ⟨.observations _ obs, mem⟩ => do
-      let ⟨read⟩ ← HostPromise.readEvidence obs (.binding binding) (.identity identity)
-      return PLift.up (read w (hw _ mem))
-    | _ => none
+  let constructorRead (binding identity : String) :=
+    (HostPromise.observedBinding? ps binding identity).map fun read => PLift.up (read.down w hw)
   ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
 
 /-- Revalidate at each current prefix. Adjacent cell-only effects preserve

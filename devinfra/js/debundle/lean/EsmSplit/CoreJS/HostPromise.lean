@@ -111,6 +111,17 @@ theorem implied_satisfied {p q : HostPromise} {w : World} (hp : p.Satisfied w) (
 abbrev Worlds (ps : List HostPromise) (w : World) : Prop :=
   ∀ p ∈ ps, p.Satisfied w
 
+/-- Constructor admission uses only the selected observation tables. A
+standalone named promise or an implied descriptor is not such a table.
+Keep the witness independent of the world until the caller specializes it. -/
+def observedBinding? (ps : List HostPromise) (binding identity : String) :
+    Option (PLift (∀ w, Worlds ps w → w.StableRead (.binding binding) (.identity identity))) :=
+  ps.attach.findSome? fun
+    | ⟨.observations _ obs, mem⟩ => do
+      let ⟨read⟩ ← readEvidence obs (.binding binding) (.identity identity)
+      return ⟨fun w hw => read w (hw _ mem)⟩
+    | _ => none
+
 def text : HostPromise → String
   | .observations name facts => name ++ ": " ++ "; ".intercalate facts.assumptions
   | .intrinsic d => d.assumption

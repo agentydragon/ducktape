@@ -127,11 +127,9 @@ def resolveFactory? (ps : List HostPromise) (ready : State World.probe)
   | (id, .decl .var x (.call (.var f) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
-    | .ok data => ps.attach.findSome? fun
-      | ⟨.observations _ obs, mem⟩ => do
-        let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        factory? ps s id env x f text data h (fun w hw => read w (hw _ mem)) ready readerRegion pivotRegion
-      | _ => none
+    | .ok data => do
+      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+      factory? ps s id env x f text data h read ready readerRegion pivotRegion
   | _ => none
 
 abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
