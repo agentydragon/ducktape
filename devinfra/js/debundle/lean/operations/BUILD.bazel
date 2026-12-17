@@ -4343,6 +4343,7 @@ lean_library(
         ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
 
