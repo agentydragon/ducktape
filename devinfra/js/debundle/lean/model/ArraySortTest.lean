@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import ModelMachineExpr
 
 public section
 
@@ -37,15 +37,17 @@ private def arrayExpr (values : List String) : Expr :=
 private def sortScenario (keys : List (List Nat)) (order : List Nat) (values : List String)
     (compare : Expr) (hole : Bool) : M (sortWorld keys order) (List String) := do
   let env : Env := ⟨[], .undef, none⟩
-  let receiver ← evalExpr 1000 env (arrayExpr values)
+  let eval := ModelTest.runValue 1000 env
+  let call := Machine.call 1000
+  let receiver ← eval (arrayExpr values)
   if hole then discard (deleteProp receiver (.str "1"))
-  let fn ← evalExpr 1000 env compare
-  let method ← getProp (callFn 1000) receiver (.str "sort")
-  let result ← callFn 1000 method receiver [fn]
+  let fn ← eval compare
+  let method ← getProp call receiver (.str "sort")
+  let result ← call method receiver [fn]
   unless result == receiver do unknown "Array.sort did not return the input receiver"
   (List.range values.length).mapM fun index => do
-    let item ← getProp (callFn 1000) result (.str (toString index))
-    let rank ← getProp (callFn 1000) item (.str "rank")
+    let item ← getProp call result (.str (toString index))
+    let rank ← getProp call item (.str "rank")
     match rank with
     | .str value =>
       match value.toString? with
