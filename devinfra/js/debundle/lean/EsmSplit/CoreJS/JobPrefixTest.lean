@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.CheckedQueue
 import EsmSplit.CoreJS.JobSimulation
 import EsmSplit.CoreJS.Runtime.Web.Startup
 
@@ -11,7 +12,7 @@ private abbrev window := Startup.world {}
 
 /-- Both closures capture the same binding. Resolving the thenable queues
 its listener behind the already waiting Window callback. -/
-private def prepare (flag report : Bool) : M window Addr := do
+private def prepare (flag report privateListener : Bool) : M window Addr := do
   let cell ← newCell ⟨some (.bool flag), true⟩
   let env : Env := { vars := [("flag", cell)], this := .undef }
   let .val method ← Machine.run 256
@@ -21,7 +22,13 @@ private def prepare (flag report : Bool) : M window Addr := do
   let receiver ← alloc { proto := none, props := [("then", .data method true true true)] }
   let invoke := Machine.call 256
   let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.obj receiver]
-  let .obj listener ← invoke (.host Promise.prototypeThen) source [] | unknown "missing derived promise"
+  let handlers ← if privateListener then do
+      let .val handler ← inRegion 0 (Machine.run 256
+          (.expr env (.func (.mk (.fixed "") .normal false [] [.ret (.var "flag")])), []))
+        | unknown "missing private handler"
+      pure [handler]
+    else pure []
+  let .obj listener ← invoke (.host Promise.prototypeThen) source handlers | unknown "missing derived promise"
   let action : Stmt := if report then .throw (.var "flag") else .expr (.var "flag")
   let .val callback ← Machine.run 256
       (.expr env (.func (.mk (.fixed "") .normal false [] [action])), [])
@@ -30,8 +37,14 @@ private def prepare (flag report : Bool) : M window Addr := do
   pure listener
 
 private def check (flag report : Bool) : IO (Array Job) := do
-  let .ok listener before := prepare flag report (initialState window 1 [])
+  let .ok listener before := prepare flag report false (initialState window 1 [])
     | throw (IO.userError "failed to prepare a thenable and callback")
+  let ⟨checked⟩ ← IO.ofExcept (CheckedQueue.check 256 1 3 before)
+  have _larger : CheckedQueue 512 1 before := checked.mono (by decide)
+  let .error "checkpoint traversal exhausted with pending jobs" := CheckedQueue.check 256 1 2 before
+    | throw (IO.userError "missed the descendant reaction")
+  let .error "checkpoint job did not return" := CheckedQueue.check 0 1 3 before
+    | throw (IO.userError "accepted a thenable without call fuel")
   let [first, second] := before.jobs.toList | throw (IO.userError "wrong initial queue")
   let .resolveThenable .. := first | throw (IO.userError "expected a thenable job")
   let .microtask _ := second | throw (IO.userError "expected a callback")
@@ -75,6 +88,16 @@ private def check (flag report : Bool) : IO (Array Job) := do
   pure before.jobs
 
 def main : IO Unit := do
+  -- The handler is held by the pending promise, not by either initial
+  -- job. It enters the queue only when the thenable resolves.
+  let .ok _ before := prepare true false true (initialState window 1 [])
+    | throw (IO.userError "failed to prepare a private listener")
+  let ⟨_initial⟩ ← IO.ofExcept (CheckpointRoots.check (CallIsolation.outside 1) before)
+  let .error "queued job exposes private state" := CheckedQueue.check 256 1 3 before
+    | throw (IO.userError "missed a private handler in a descendant reaction")
+  let .error "callback error exposes private state" :=
+      CheckedQueue.check 256 1 0 { before with jobs := #[], microtaskErrors := #[.obj ⟨1, 0⟩] }
+    | throw (IO.userError "missed an error retained at the empty checkpoint")
   for report in [false, true] do
     let left ← check true report
     let right ← check false report

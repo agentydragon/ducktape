@@ -417,7 +417,21 @@ private def composed : IO Unit := do
   if (checkChain? exposed late 4 [(5, middle)]).isSome then
     throw (IO.userError "accepted a stranded public initializer")
 
+-- A machine declaration takes four ticks. At two the other schedule
+-- can already report a refusal from opaque code in the linked world.
+private def lowBudgetHost : IO Unit := do
+  let lit : Nat × Stmt := (0, .decl .const "flag" (.bool true))
+  let ask : Nat × Stmt := (1, .opaque 7 [] [] [] .world)
+  let program (body : List (Nat × Stmt)) : Program := ⟨"main", [⟨"main", [], body, []⟩]⟩
+  let p := program [lit, ask]
+  let q := program [ask, lit]
+  let links ← IO.ofExcept (checkProbePair p q)
+  let some _ := checkAt? links 0 | throw (IO.userError "legacy frame did not accept the exchange")
+  let .fuel := Machine.runProgram World.probe [] 2 p | throw (IO.userError "expected fuel before dispatch")
+  let .unknown _ _ := Machine.runProgram World.probe [] 2 q | throw (IO.userError "expected the host refusal")
+
 public def main : IO Unit := do
+  lowBudgetHost
   localThrow
   queuedLocalThrow false
   queuedLocalThrow true

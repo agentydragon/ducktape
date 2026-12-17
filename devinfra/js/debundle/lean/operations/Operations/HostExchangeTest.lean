@@ -156,11 +156,12 @@ private def writerAfterThrow (redirect : Bool) : IO Unit := do
       | throw (IO.userError "the private write must preclude a shared cut")
     let ⟨⟨op, phase, arg⟩⟩ ← IO.ofExcept (verify (c.operation = "choose" ∧
       c.state.world.state = ["registered"] ∧ c.argument = .bool true) "wrong host request")
-    have reply : (host true).talk (.host c.operation (.prim .undef) [.prim (.bool true)] false)
-        c.state.world.state = (.throw (.prim (.str "offline")), ["registered", "throw"]) := by
+    have threw : c.late.cut.production = .throw (.str "offline") (update c.state ["registered", "throw"]) := by
+      rw [c.late.dispatch (arg := .bool true) arg, Machine.converse]
+      simp only [conversationStep, M.bind_apply, talk_apply]
       rw [op, phase]
       rfl
-    have _both := c.machineWriter (arg := .bool true) arg reply writes
+    have _both := c.machineWriter threw writes
     pure ()
   | .error "different public cell", true => pure ()
   | _, _ => throw (IO.userError "wrong writer alias verdict")
@@ -181,7 +182,28 @@ private def writerAfterThrow (redirect : Bool) : IO Unit := do
         t.cellAt alias == some ⟨some (.bool (!redirect)), true⟩ && t.cellAt c.cell == s.cellAt c.cell do
       throw (IO.userError "wrong live alias or private flag after retained write")
 
+-- The host reenters through its saved handle, observes a public write, then
+-- throws the handle itself. Read only the late dispatch to obtain both runs.
+private def reentrantThrow : IO Unit := do
+  let w : World := { host true with talk := fun
+    | .host "choose" _ _ false, ["registered"] =>
+      (.call (.handle 0) (.prim .undef) [], ["callback"])
+    | .value (.prim .undef), ["callback"] => (.throw (.handle 0), ["thrown"])
+    | msg, state => (host true).talk msg state }
+  let (split, candidate) ← exampleGraph "const flag = true;" "live = true;" "export let live = false;"
+  let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
+  let c ← IO.ofExcept (checkWriter split.installed output w split.startupDisplay 85 3)
+  let some live := c.entries.lookup "live" | throw (IO.userError "missing public cell")
+  let ⟨.throw (.obj e) t, reply⟩ := DisplayMove.inspectValue c.late.cut.production
+    | throw (IO.userError "the callback did not return to the throwing host")
+  unless t.world.handed[0]? == some e && t.world.state == ["thrown"] &&
+      t.cellAt live == some ⟨some (.bool true), true⟩ do
+    throw (IO.userError "lost the thrown object or the callback write")
+  have _observed := c.thrownView reply
+  pure ()
+
 public def main : IO Unit := do
+  reentrantThrow
   writerAfterThrow false
   writerAfterThrow true
   successful false

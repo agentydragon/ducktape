@@ -636,6 +636,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_job_frame",
+    srcs = ["EsmSplit/CoreJS/MachineJobFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_job",
+        ":corejs_request_call",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_job_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineJobFrame"],
+    required_theorems = [
+        "CoreJS.Access.withCheckpoint",
+        "CoreJS.Machine.runJob_frame",
+        "CoreJS.Machine.runJob_microtask",
+        "CoreJS.Machine.runJob_thenable",
+    ],
+    deps = [":corejs_machine_job_frame"],
+)
+
+lean_library(
     name = "corejs_job_prefix",
     srcs = ["EsmSplit/CoreJS/JobPrefix.lean"],
     module_system = True,
@@ -700,6 +722,7 @@ executable_test(
     src = "EsmSplit/CoreJS/JobPrefixTest.lean",
     module_system = True,
     deps = [
+        ":corejs_checked_queue",
         ":corejs_job_simulation",
         ":corejs_runtime_web_startup",
     ],
@@ -3769,6 +3792,8 @@ lean_proof_test(
         "CoreJS.Machine.isolatedCallFrame",
         "CoreJS.Machine.isolatedCall",
         "CoreJS.Machine.machineFrames",
+        "CoreJS.Machine.outside_iff",
+        "CoreJS.Machine.outsideRowFrames",
     ],
     deps = [":corejs_machine_call_isolation"],
 )
@@ -3781,6 +3806,40 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
     targets = ["//devinfra/js/debundle/lean:corejs_machine_call_isolation"],
+)
+
+lean_library(
+    name = "corejs_checked_queue",
+    srcs = ["EsmSplit/CoreJS/CheckedQueue.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_checkpoint_roots",
+        ":corejs_machine_call_isolation",
+        ":corejs_machine_job_frame",
+        ":corejs_private_drain",
+        ":corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_checked_queue_axioms_test",
+    modules = ["EsmSplit.CoreJS.CheckedQueue"],
+    required_theorems = [
+        "CoreJS.Machine.CheckedQueue.mono",
+        "CoreJS.Machine.CheckedQueue.roots",
+        "CoreJS.Machine.CheckedQueue.step",
+    ],
+    deps = [":corejs_checked_queue"],
+)
+
+assert_no_deps(
+    name = "corejs_checked_queue_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_checked_queue"],
 )
 
 lean_library(
@@ -4808,12 +4867,26 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_checkpoint_roots",
+    srcs = ["EsmSplit/CoreJS/CheckpointRoots.lean"],
+    module_system = True,
+    deps = [":corejs_visible_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_checkpoint_roots_axioms_test",
+    modules = ["EsmSplit.CoreJS.CheckpointRoots"],
+    required_theorems = ["CoreJS.CheckpointRoots.visible"],
+    deps = [":corejs_checkpoint_roots"],
+)
+
+lean_library(
     name = "corejs_visible_frame_check",
     srcs = ["EsmSplit/CoreJS/VisibleFrameCheck.lean"],
     module_system = True,
     deps = [
+        ":corejs_checkpoint_roots",
         ":corejs_state_match",
-        ":corejs_visible_frame",
     ],
 )
 
