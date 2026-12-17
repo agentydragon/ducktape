@@ -15,6 +15,7 @@ from cdk8s_plus_34 import (
     Volume,
 )
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from pydantic import AnyHttpUrl
 
@@ -120,7 +121,7 @@ class McpEdge(Construct):
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
             actions_target=actions.service(env.namespace).authority,
             docs_url=f"http://{docs.http_service(env.namespace).authority}",
-            docs_timeout_seconds=10,
+            docs_timeout=Duration(seconds=10),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=MCP_EDGE_URI),
@@ -130,9 +131,11 @@ class McpEdge(Construct):
             http_port=self.http.pod_port,
             operator_oidc=props.operator_oidc,
             # The SVID above maps to the `connection` claim kind in claim_owner_kinds (policy_controller.py).
-            identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=60),
-            max_wait_seconds=30,
-            direct_wait_seconds=30,
+            identity_claims=config_pb2.IdentityClaims(
+                mode="on", call_timeout=Duration(seconds=5), sync_period=Duration(seconds=60)
+            ),
+            max_wait=Duration(seconds=30),
+            direct_wait=Duration(seconds=30),
         )
         settings = SettingsFile(
             self,

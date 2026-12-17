@@ -17,6 +17,7 @@ import pytest
 import pytest_bazel
 from fastmcp import FastMCP
 from google.protobuf import json_format
+from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 from playwright.async_api import Playwright, expect
 from python.runfiles import Runfiles
@@ -264,12 +265,14 @@ async def external_mcp(
             operator_services=[APP_URI],
             actions_target=action_target,
             docs_url=echo_origin,
-            docs_timeout_seconds=5,
+            docs_timeout=Duration(seconds=5),
             policy_service=policy.peer(MCP_EDGE_URI),
             host="127.0.0.1",
             http_port=edge_http_port,
             operator_oidc=operator,
-            identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=1),
+            identity_claims=config_pb2.IdentityClaims(
+                mode="on", call_timeout=Duration(seconds=5), sync_period=Duration(seconds=1)
+            ),
             oauth=config_pb2.OAuth(
                 upstream_client_id="test-mcp-edge",
                 upstream_client_secret_file=str(secret),

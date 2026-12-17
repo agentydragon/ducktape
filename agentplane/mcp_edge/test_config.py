@@ -3,6 +3,7 @@
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
@@ -35,12 +36,14 @@ def _settings(**overrides: object) -> config_pb2.Settings:
         rpc_tls=peertls_config.ServerTLSListener(listen="0.0.0.0:8443", cert_file=_CERT, key_file=_KEY),
         actions_target="actions:8080",
         docs_url="http://docs:8080",
-        docs_timeout_seconds=10,
+        docs_timeout=Duration(seconds=10),
         policy_service=_policy_service(MCP_EDGE_URI),
         operator_oidc=operator_config_pb2.OperatorOidc(
             issuer="https://operator.invalid", audience="test-edge", jwks_uri="https://operator.invalid/jwks"
         ),
-        identity_claims=config_pb2.IdentityClaims(mode="off", call_timeout_seconds=5, sync_period_seconds=60),
+        identity_claims=config_pb2.IdentityClaims(
+            mode="off", call_timeout=Duration(seconds=5), sync_period=Duration(seconds=60)
+        ),
     )
     for name, value in overrides.items():
         if isinstance(value, Message):

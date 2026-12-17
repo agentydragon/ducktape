@@ -14861,7 +14861,6 @@ data:
       - spiffe://agentplane/app
     actions_target: actions.agentplane-staging.svc.cluster.local:8080
     docs_url: http://docs.agentplane-staging.svc.cluster.local:8080
-    docs_timeout_seconds: 10
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -14880,10 +14879,11 @@ data:
       profile: TOKEN_PROFILE_AUTHENTIK
     identity_claims:
       mode: "on"
-      call_timeout_seconds: 5
-      sync_period_seconds: 60
-    max_wait_seconds: 30
-    direct_wait_seconds: 30
+      call_timeout: 5s
+      sync_period: 60s
+    docs_timeout: 10s
+    max_wait: 30s
+    direct_wait: 30s
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
