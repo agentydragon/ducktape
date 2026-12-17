@@ -4187,6 +4187,9 @@ lean_proof_test(
     modules = ["Operations.GraphReadbackRejection"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ThenRejection.rejectThrow_success",
+        "EsmSplit.Approaches.Operations.ThenRejection.step_success",
+        "EsmSplit.Approaches.Operations.ThenRejection.step_drain",
+        "EsmSplit.Approaches.Operations.ThenRejection.staged_production",
         "EsmSplit.Approaches.Operations.ThenRejection.staged_eq",
     ],
     deps = [":operations_graph_readback_rejection"],
@@ -4207,6 +4210,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.StartupTraceReadback.observes",
         "EsmSplit.Approaches.Operations.StartupTraceReadback.threw",
         "EsmSplit.Approaches.Operations.StartupTraceReadback.throw_retained",
+        "EsmSplit.Approaches.Operations.readCell_same",
         "EsmSplit.Approaches.Operations.checkReactionHead_same",
         "EsmSplit.Approaches.Operations.observeReaction_calls",
         "EsmSplit.Approaches.Operations.observeReaction_success",

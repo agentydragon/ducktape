@@ -73,15 +73,6 @@ def Finished (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bo
   (final.cellAt o.named).bind Binding.value = some (.obj o.promise) ∧
   readCell progress final = .ok live final
 
-private theorem read_same {cell : Addr} {before after : State w} {v : Val}
-    (h : readCell cell before = .ok v after) : after = before := by
-  cases hb : before.cellAt cell with
-  | none => simp [readCell, M.bind_apply, getState, hb, throwErr, throwVal] at h
-  | some b =>
-    obtain ⟨value, mutableFlag⟩ := b
-    cases value <;> simp [readCell, M.bind_apply, getState, hb, pure, throwErr, throwVal] at h
-    exact h.2.symm
-
 theorem finish_success {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
     {capture : State w → Addr → Bool} {o : Observation} {completion : Except Val Val}
     {progress : Addr} {before final : State w} {value live : Val}
@@ -106,7 +97,7 @@ theorem finish_success {fuel : Nat} {valid : State w → Addr → PromiseCapabil
     obtain ⟨_, _, checked, h5⟩ := bind_ok h4
     obtain ⟨settled, rfl⟩ := requireState_ok checked
     obtain ⟨v', stop, read, done⟩ := bind_ok h5
-    obtain rfl := read_same read
+    obtain rfl := readCell_same read
     simp only [Bool.and_eq_true, beq_iff_eq] at pending settled head
     simp [pure] at done
     obtain ⟨⟨rfl, rfl⟩, rfl⟩ := done
