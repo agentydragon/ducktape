@@ -3457,6 +3457,18 @@ lean_proof_test(
     ],
 )
 
+assert_no_deps(
+    name = "machine_initializer_shape_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_initializer_wrapper",
+        "//devinfra/js/debundle/lean/operations:operations_nested_initializer",
+    ],
+)
+
 lean_library(
     name = "operations_machine_initializer_wrapper",
     testonly = False,
