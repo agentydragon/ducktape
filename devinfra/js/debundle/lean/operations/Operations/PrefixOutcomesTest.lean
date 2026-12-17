@@ -1,7 +1,6 @@
 module
 
 import Operations.StartupTransfer
-import Operations.CallbackDelivery
 import Operations.CallbackSimulation
 import Operations.GraphRealization
 import Operations.PrefixOutcomes
@@ -9,10 +8,9 @@ import Operations.ProtocolBranching
 import Operations.ReentryConfirm
 import Operations.ReentryPaths
 import Operations.ReentryTree
-import Operations.RegistrationCut
 import Operations.RetainedAlias
+import Operations.RetainedDelivery
 import Operations.ReplyEffects
-import Operations.ReplyTree
 import Operations.TreePrefix
 import NativeJs.Input
 
@@ -764,8 +762,7 @@ def exercise : IO Unit := do
     let d := state.startupDisplay
     let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
     let cut ← IO.ofExcept (ExchangeCut.check pair 3)
-    let reached ← reachRegistration state.installed (w := world) (display := d)
-    let count := (executableUnits pair.before).length - reached.suffix.length - 1
+    let (count, callback) ← registrationInputs (pair.before.forWorld world d)
     match found : state.before.modules.find? (·.name == state.entry) with
     | none => throw (IO.userError "missing entry")
     | some original =>
@@ -773,23 +770,36 @@ def exercise : IO Unit := do
       | .error why => throw (IO.userError why)
       | .ok cells =>
         let some cell := cells.lookup "status" | throw (IO.userError "missing status")
-        let k : BindingSpec := ⟨reached.address, 0, "status", cell, "exposed", "current"⟩
+        let k : BindingSpec := ⟨callback, 0, "status", cell, "exposed", "current"⟩
         let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
         let plan : Plan := [(1, "confirm"), (0, "audit")]
         let inspect := fun depth binding replies =>
           @CallbackSimulation.check _ _ pair world (inferInstanceAs (DecidableEq (List String))) d 85 count depth "register" binding replies plan
         let ⟨all⟩ ← IO.ofExcept (inspect 8 k choices)
         have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-        let spec : Protocol := ⟨"register", .undef, [.obj reached.address], []⟩
-        let c ← IO.ofExcept (ReplyTree.root cut world d 96 count spec)
-        let sent ← IO.ofExcept (handoff k c)
-        let first ← IO.ofExcept (deliver k sent.obj 96 (.host "register" (.prim .undef) [.handle 0] false)
-          sent.handed sent.held)
-        let second ← IO.ofExcept (deliver k sent.obj 95 first.event first.after first.kept)
+        let contract : ReentryPaths.Contract := ⟨k.callback, k.slot, k.cell⟩
+        let c ← IO.ofExcept (ReentryPaths.registration pair world d 85 count contract)
+        if c.site.atCall.region - 1 ∈ cut.left.map LinkedUnit.id then
+          throw (IO.userError "registration inside exchanged prefix")
+        let sent ← IO.ofExcept (ReentryPaths.handoff (h := host) (path := []) c)
+        unless k.captures sent.obj do throw (IO.userError "different captured binding")
+        let first ← IO.ofExcept (deliverFor machineRequest k sent.obj 88 contract.message
+          sent.handed sent.initial.1)
+        let second ← IO.ofExcept (deliverFor machineRequest k sent.obj 87 first.event first.after first.kept)
         unless first.value == .bool false && second.value == .bool true do
           throw (IO.userError "lost a write during reentry")
         unless second.event matches .threw (.prim (.str "delivery")) do
           throw (IO.userError "lost callback throw")
+        let ⟨after, ⟨caught⟩⟩ ← IO.ofExcept (ReentryPaths.terminal (h := host) (path := [])
+          second.event second.after false)
+        have reply : MachineReply k.slot 89 contract.message sent.handed (.ok (.bool true)) after :=
+          first.prepend (second.prepend (.done caught rfl))
+        have _both := c.runs (sent.handles reply.converse)
+        let .ok () final := ReentryPaths.completed c.site (.ok (.bool true) after)
+          | throw (IO.userError "caught delivery did not reach the end of the schedule")
+        unless final.cellAt k.cell == some ⟨some (.bool true), true⟩ &&
+            final.world.handed[k.slot]? == some k.callback do
+          throw (IO.userError "confirmation lost the live write or retained handle")
         unless CallbackDelivery.aliases { k with alias := "twin" } cells matches .error _ do
           throw (IO.userError "accepted a different public cell")
         unless inspect 8 { k with lexical := "twin" } choices matches .error "different captured binding" do
