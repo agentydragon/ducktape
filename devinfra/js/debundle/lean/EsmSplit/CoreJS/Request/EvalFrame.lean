@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.OpaqueFrame
-public import EsmSplit.CoreJS.Request.Frame
+public import EsmSplit.CoreJS.Request.ConversationFrame
 
 @[expose] public section
 
@@ -33,26 +33,6 @@ theorem ReachFrame.local_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} 
     hf.framesAt _ (hs.withRegion _) hj
   exact ⟨local_frame_units_commuteOn hl frame, frame_local_units_commuteOn hl frame⟩
 
-private theorem reachFrame_talk (r R cells A) (told : Told) :
-    ReachFrame G r R cells A (fun req => ∃ state, (W.talk told state).1 = req)
-      (talk told : M W Request) := by
-  apply ReachFrame.of_frames (frames_talk r R told)
-  intro s hs hr
-  exact ⟨⟨s.world.state, rfl⟩, hs.world _ hs.handed⟩
-
-private theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
-    (safe :
-      match result with
-      | .ok _ => True
-      | .error v => SafeVal A v) :
-    ReachFrame G r R cells A (fun _ => True) (toldOf result : M W Told) := by
-  cases result with
-  | ok t => exact reachFrame_pure r R cells A t trivial
-  | error v =>
-    exact
-      (reachFrame_toW r R cells A v safe).bind fun w _ =>
-        reachFrame_pure r R cells A (Told.threw w) trivial
-
 /-- A whole opaque conversation frames the protected region when the requests this world can issue
 preserve the same closed envelope. Returned and thrown object handles resolve inside that envelope.
 Exceptions from individual requests can be reported to the world and the conversation can continue. -/
@@ -68,21 +48,10 @@ theorem converse_reachFrame (r R cells A) (code n : Nat)
   | zero => exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
   | succ n ih =>
     unfold converse
-    apply (reachFrame_talk r R cells A told).bind
-    intro req ⟨state, issued⟩
-    cases req with
-    | done v => exact reachFrame_fromW r R cells A v
-    | throw v =>
-      exact
-        (reachFrame_fromW r R cells A v).bind fun value safe =>
-          ReachFrame.of_frames (frames_throwVal r R value) fun _ hs _ => ⟨safe, hs⟩
-    | unknown why => exact ReachFrame.of_frames (frames_worldUnknown r R why) fun _ hs _ => hs
-    | _ =>
-      apply ReachFrame.request (requests n (by omega) _ ⟨told, state, issued⟩)
-      intro result safe
-      exact
-        (reachFrame_toldOf r R cells A result (by cases result <;> exact safe)).bind fun next _ =>
-          ih (fun k hk req possible => requests k (by omega) req possible) next
+    refine conversationStep_reachFrame _ _ told ?_ ?_
+    · rintro req ⟨state, issued⟩
+      exact requests n (by omega) req ⟨told, state, issued⟩
+    · exact fun next => ih (fun k hk req possible => requests k (by omega) req possible) next
 
 /-- Execute a world-backed statement, including publishing its receiver and handing the conversation
 its actual declaration and capture cells. -/
