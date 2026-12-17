@@ -1,9 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ArgumentRead
-public import EsmSplit.CoreJS.ClassMethodFrame
 public import EsmSplit.CoreJS.ClassMethodShape
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ObjectFrame
 
 @[expose] public section
@@ -24,40 +22,6 @@ private theorem noStatic {ms : List ClassMember} (hm : literalMethods ms = true)
     case method static k f =>
       cases k <;> simp only [literalMethods, Bool.false_eq_true, Bool.and_eq_true] at hm
       exact ih hm.2
-
-private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.Safe (ArgumentEnvelope r source) env)
-    (c p : Addr) (hc : ArgumentEnvelope r source (.obj c)) (hp : ArgumentEnvelope r source (.obj p)) :
-    ∀ n ms, literalMethods ms = true →
-      ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (fun _ => True)
-        (evalMembers n env p c ms : M W _) := by
-  intro n
-  induction n with
-  | zero => intro _ _; exact reachFrame_fuel
-  | succ n ih =>
-    intro ms hm
-    cases ms with
-    | nil => exact reachFrame_pure _ _ _ _ _ trivial
-    | cons m ms =>
-      cases m <;> try simp only [literalMethods, Bool.false_eq_true] at hm
-      case method static k f =>
-        cases k <;> simp only [literalMethods, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hm
-        rename_i key
-        unfold evalMembers
-        let home := if static then c else p
-        have hh : ArgumentEnvelope r source (.obj home) := by cases static <;> assumption
-        have keyFrame : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (SafeVal (ArgumentEnvelope r source))
-            (evalExpr n env (.str key) : M W Val) := by
-          cases n
-          · exact reachFrame_fuel
-          · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
-        apply keyFrame.bind
-        intro v _
-        apply (reachFrame_toKey r (· = source) [] (ArgumentEnvelope r source) v).bind
-        intro k _
-        rw [← bind_assoc (makeClassMethod env home k "" f)]
-        apply (classMethod_frame (W := W) nz env safe home hh k f hm.1).bind
-        intro _ _
-        exact (ih ms hm.2).bind fun keys _ => reachFrame_pure _ _ _ _ keys trivial
 
 private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {self : Bool} {s t : State W}
     (safe : Env.Safe (ArgumentEnvelope r source) env) (access : Access [] (ArgumentEnvelope r source) s)
@@ -89,27 +53,28 @@ private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {
         · cases h; cases hn
         · exact access.closed _ _ hs (.cell h hn)
 
-/-- From every reachable input satisfying the lexical and heap checks, class
-creation returns an admissible object and preserves the closed envelope. -/
-theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
+/-- Class creation preserves the outer binding's envelope when its member
+installer does. Literal methods have no static initializers. -/
+theorem classBinding_request_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
+    (eval : Env → Expr → M W Val)
+    (install : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
     (env : Env) (name : DisplayName) (self : Bool) (ctor : Func) (ms : List ClassMember)
     (hm : literalMethods ms = true) (safe : Env.Safe (ArgumentEnvelope r source) env)
     (access : Access [] (ArgumentEnvelope r source) s) (allocated : (s.cellAt source).isSome) (hr : s.region ≠ r)
-    (n : Nat) (run : evalExpr n env (.cls name self ctor ms) s = .ok v t) :
+    (framed : ∀ e, Env.Safe (ArgumentEnvelope r source) e → ∀ p c,
+      ArgumentEnvelope r source (.obj p) → ArgumentEnvelope r source (.obj c) →
+      ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (fun _ => True) (install e p c ms))
+    (run : (selfScope env self name.spelling >>= fun e => buildBaseClass eval install e name self ctor ms) s = .ok v t) :
     SafeVal (ArgumentEnvelope r source) v ∧ Access [] (ArgumentEnvelope r source) t := by
-  cases n with
-  | zero => cases run
-  | succ n =>
-    change (selfScope env self name.spelling >>= fun e => buildBaseClass (evalExpr n) (evalMembers n) e name self ctor ms) s = .ok v t at run
-    obtain ⟨e, mid, hs, hc⟩ := bind_ok run
-    obtain ⟨he, hmid, reg⟩ := selfScope_access safe access allocated hr hs
-    have body := classAfterScope_frame (evalExpr n) (evalMembers n)
-      (G := fun _ => True) (W := W) (cells := []) ArgumentEnvelope.away
-      (fun a h => ArgumentEnvelope.obj a h.1) (ArgumentEnvelope.obj _ (Ne.symm nz)) (ArgumentEnvelope.obj _ (Ne.symm nz)) e he name self ctor ms
-      (fun p c hp hc => methodsFrame nz e he c p hc hp n ms hm)
-      (fun c keys env _ _ => by rw [noStatic hm keys]; exact reachFrame_pure _ _ _ _ () trivial)
-    have ok := body.accessible mid hmid ⟨reg ▸ hr, trivial⟩
-    rwa [hc] at ok
+  obtain ⟨e, mid, hs, hc⟩ := bind_ok run
+  obtain ⟨he, hmid, reg⟩ := selfScope_access safe access allocated hr hs
+  have body := classAfterScope_frame eval install
+    (G := fun _ => True) (W := W) (cells := []) ArgumentEnvelope.away
+    (fun a h => ArgumentEnvelope.obj a h.1) (ArgumentEnvelope.obj _ (Ne.symm nz)) (ArgumentEnvelope.obj _ (Ne.symm nz)) e he name self ctor ms
+    (framed e he)
+    (fun c keys env _ _ => by rw [noStatic hm keys]; exact reachFrame_pure _ _ _ _ () trivial)
+  have ok := body.accessible mid hmid ⟨reg ▸ hr, trivial⟩
+  rwa [hc] at ok
 
 end CoreJS
 

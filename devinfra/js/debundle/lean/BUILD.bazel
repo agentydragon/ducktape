@@ -4127,11 +4127,15 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_argument_read",
-        ":corejs_class_method_frame",
         ":corejs_class_method_shape",
-        ":corejs_eval",
         ":corejs_object_frame",
     ],
+)
+
+assert_no_deps(
+    name = "class_binding_access_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_class_binding_access"],
 )
 
 lean_library(
@@ -4140,9 +4144,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_argument_read",
-        ":corejs_request_allocation",
-        ":corejs_request_property",
-        ":corejs_runtime_eval_ops",
+        ":corejs_object_frame",
     ],
 )
 
@@ -4165,6 +4167,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Machine.resumeMethodKey_frame",
         "CoreJS.Machine.stepMemberKey_raise",
+        "CoreJS.classMethodKey_frame",
         "CoreJS.classMethod_frame",
     ],
     deps = [
@@ -4175,9 +4178,18 @@ lean_proof_test(
 
 lean_proof_test(
     name = "class_binding_access_axioms_test",
-    modules = ["EsmSplit.CoreJS.ClassBindingAccess"],
-    required_theorems = ["CoreJS.classBinding_access"],
-    deps = [":corejs_class_binding_access"],
+    modules = [
+        "EsmSplit.CoreJS.ClassAliasWindow",
+        "EsmSplit.CoreJS.ClassBindingAccess",
+    ],
+    required_theorems = [
+        "CoreJS.classBinding_access",
+        "CoreJS.classBinding_request_access",
+    ],
+    deps = [
+        ":corejs_class_alias_window",
+        ":corejs_class_binding_access",
+    ],
 )
 
 lean_library(
@@ -5124,6 +5136,7 @@ lean_library(
         ":corejs_class_alias_cross_shape",
         ":corejs_class_alias_owner_shape",
         ":corejs_class_binding_access",
+        ":corejs_class_method_frame",
         ":corejs_linked_pivot_init",
         ":corejs_read_argument_frame",
         ":corejs_throw_pivot",

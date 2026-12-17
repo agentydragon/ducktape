@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.ClassAliasCrossShape
 public import EsmSplit.CoreJS.ClassAliasOwnerShape
 public import EsmSplit.CoreJS.ClassBindingAccess
+public import EsmSplit.CoreJS.ClassMethodFrame
 public import EsmSplit.CoreJS.LinkedPivotInit
 public import EsmSplit.CoreJS.ReadArgumentFrame
 public import EsmSplit.CoreJS.ThrowPivot
@@ -11,6 +12,52 @@ public section
 
 /-! Carry the outer class binding's value and the closed heap that excludes
 its cell from module instantiation up to and across the retained field call. -/
+
+namespace CoreJS
+
+private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.Safe (ArgumentEnvelope r source) env)
+    (c p : Addr) (hc : ArgumentEnvelope r source (.obj c)) (hp : ArgumentEnvelope r source (.obj p)) :
+    ∀ n ms, literalMethods ms = true →
+      ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (fun _ => True)
+        (evalMembers n env p c ms : M W _) := by
+  intro n
+  induction n with
+  | zero => intro _ _; exact reachFrame_fuel
+  | succ n ih =>
+    intro ms hm
+    cases ms with
+    | nil => exact reachFrame_pure _ _ _ _ _ trivial
+    | cons m ms =>
+      cases m <;> try simp only [literalMethods, Bool.false_eq_true] at hm
+      case method static k f =>
+        cases k <;> simp only [literalMethods, Bool.false_eq_true, Bool.and_eq_true, Bool.not_eq_true'] at hm
+        rename_i key
+        unfold evalMembers
+        have keyFrame : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (SafeVal (ArgumentEnvelope r source))
+            (evalExpr n env (.str key) : M W Val) := by
+          cases n
+          · exact reachFrame_fuel
+          · exact reachFrame_pure _ _ _ _ _ (by simp [SafeVal, Val.nodes])
+        apply keyFrame.bind
+        intro v _
+        apply classMethodKey_frame nz env safe p c hp hc static v f hm.1
+        exact (ih ms hm.2).bind fun keys _ => reachFrame_pure _ _ _ _ keys trivial
+
+/-- From every reachable input satisfying the lexical and heap checks, class
+creation returns an admissible object and preserves the closed envelope. -/
+theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
+    (env : Env) (name : DisplayName) (self : Bool) (ctor : Func) (ms : List ClassMember)
+    (hm : literalMethods ms = true) (safe : Env.Safe (ArgumentEnvelope r source) env)
+    (access : Access [] (ArgumentEnvelope r source) s) (allocated : (s.cellAt source).isSome) (hr : s.region ≠ r)
+    (n : Nat) (run : evalExpr n env (.cls name self ctor ms) s = .ok v t) :
+    SafeVal (ArgumentEnvelope r source) v ∧ Access [] (ArgumentEnvelope r source) t := by
+  cases n with
+  | zero => cases run
+  | succ n =>
+    exact classBinding_request_access nz (evalExpr n) (evalMembers n) env name self ctor ms hm safe access allocated hr
+      (fun e he p c hp hc => methodsFrame nz e he c p hc hp n ms hm) run
+
+end CoreJS
 
 namespace CoreJS.LinkedBehavior
 

@@ -23,13 +23,8 @@ theorem resumeMethodKey_frame {r source} (nz : r ≠ 0) (h : Hooks W)
         ArgumentEnvelope r source (.obj proto) ∧ ArgumentEnvelope r source (.obj c) ∧
         next = (.members env proto c rest, [.membersCons none]))
       (resume h (.val v) (.memberKey env proto c (.method static key f) rest)) := by
-  let home := if static then c else proto
-  have hh : ArgumentEnvelope r source (.obj home) := by cases static <;> assumption
-  apply (reachFrame_toKey r (· = source) [] (ArgumentEnvelope r source) v).bind
-  intro k _
-  have install := classMethod_frame (W := W) nz env safe home hh k f anon
-  apply install.bind
-  intro _ _
+  simp only [resume, Ret.val?, pure_bind, defineMethod, bind_assoc]
+  apply classMethodKey_frame nz env safe proto c hp hc static v f anon
   exact reachFrame_pure _ _ _ _ _ ⟨safe, hp, hc, rfl⟩
 
 /-- A throw while evaluating the key skips method creation and definition.
