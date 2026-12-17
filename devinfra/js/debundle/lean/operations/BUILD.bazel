@@ -3991,6 +3991,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.readerSwap?",
+        "EsmSplit.Approaches.Operations.MachineRegExp.directReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
         "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.runs",
         "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.directRuns",

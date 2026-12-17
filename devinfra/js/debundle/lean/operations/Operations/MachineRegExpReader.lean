@@ -91,6 +91,17 @@ def directReader? (ps : List HostPromise) (s : State World.probe)
     let .isTrue native := (inferInstance : Decidable (row.native = true)) | none
     return ⟨row.budget, native ▸ row.write⟩) s us vs plan
 
+/-- The reached reader write cannot restore an excluded constructor.
+The refusal is independent of the candidate captures and the proposed script. -/
+theorem directReader_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id : Nat) (x : Name) (text : JSString) (env : Env)
+    (reader pivot a b c : LinkedUnit) (plan : Thunk (Option (List Nat))) :
+    directReader? (HostPromise.withoutReads written ps).1 s
+      [reader, (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env), pivot]
+      [a,b,c] plan = none := by
+  simp [directReader?, readerSwap?, direct_after_write ps hit]
+
 end EsmSplit.Approaches.Operations.MachineRegExp
 
 end
