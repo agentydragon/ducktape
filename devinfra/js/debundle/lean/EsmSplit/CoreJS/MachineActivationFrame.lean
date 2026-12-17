@@ -56,8 +56,8 @@ theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
       cases f
       case ret v =>
         exact AsyncPrefix.complete_reachFrame away objects promise hp (.ok v) (ok v rfl)
-      all_goals exact AsyncPrefix.complete_reachFrame away objects promise hp (.ok .undef)
-        (by simp [SafeVal, Val.nodes])
+      all_goals
+        exact AsyncPrefix.complete_reachFrame away objects promise hp (.ok .undef) (by simp [SafeVal, Val.nodes])
     case paused v stack =>
       have handler := awaitContinuation_nodes functionRoot promise hp stack ok.2
       apply (reachFrame_awaitedPromise away outside promiseRoot calls objects v ok.1).request
