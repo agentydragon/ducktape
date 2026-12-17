@@ -11,7 +11,16 @@ import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig";
 
+// The kind of Identity claim a service owns.
+enum ClaimOwnerKind {
+  CLAIM_OWNER_KIND_UNSPECIFIED = 0;
+  CLAIM_OWNER_KIND_SANDBOX = 1;
+  CLAIM_OWNER_KIND_SESSION = 2;
+  CLAIM_OWNER_KIND_CONNECTION = 3;
+}
+
 message Settings {
+  option (buf.validate.message).oneof = {fields: ["claim_owner_kinds", "claim_owners"]};
   option (buf.validate.message).cel = {
     id: "settings.binding_sweep_interval.required"
     message: "binding_sweep_interval or binding_sweep_interval_seconds is required"
@@ -25,7 +34,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.service_client_trust"
     message: "PolicyService service allowlists require grpc_tls.client_ca_file"
-    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owners) + size(this.workload_reader_namespaces) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.claim_owners) + size(this.workload_reader_namespaces) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.kubernetes_mode"
@@ -98,13 +107,22 @@ message Settings {
   repeated string policy_manager_services = 10 [(buf.validate.field).repeated.unique = true];
   // Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns. A claim's owner
   // kind is derived from the caller's entry, never from a request.
-  map<string, string> claim_owners = 11 [(buf.validate.field).map.values.string = {
-    in: [
-      "sandbox",
-      "session",
-      "connection"
-    ]
+  map<string, ClaimOwnerKind> claim_owner_kinds = 20 [(buf.validate.field).map.values.enum = {
+    defined_only: true
+    not_in: [0]
   }];
+  // Deprecated: use claim_owner_kinds.
+  // CLEANUP(added 2026-12-17): reserve once the producers write claim_owner_kinds (step 2 of the enum roll).
+  map<string, string> claim_owners = 11 [
+    deprecated = true,
+    (buf.validate.field).map.values.string = {
+      in: [
+        "sandbox",
+        "session",
+        "connection"
+      ]
+    }
+  ];
   // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. A ListValue keeps the
   // file's `caller: [namespace, ...]` shape, which a map of a wrapper message would nest one level deeper. The Policy
   // Controller checks the scopes at startup: protovalidate-py's CEL misreads ListValue items.

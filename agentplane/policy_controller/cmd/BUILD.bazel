@@ -65,6 +65,9 @@ go_test(
     ],
     embed = [":cmd_lib"],
     deps = [
+        "//agentplane/net/peertls",
+        "//agentplane/policy_controller/internal/rpc",
+        "//agentplane/protosettings/settingstest",
         "//agentplane/testing/configtest",
         "@build_buf_go_protovalidate//:protovalidate",
         "@in_gopkg_yaml_v3//:yaml_v3",
