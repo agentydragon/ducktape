@@ -2,6 +2,7 @@ module
 
 public import Operations.CallbackBinding
 public import Operations.MachineDirectCall
+public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.VisibleCallback
 
 @[expose] public section
@@ -46,11 +47,14 @@ def retained {p q : Program} {d : Display} {c : MachineSites.Cut w n .lexical}
   have same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
   refine ⟨slot, handed, sent, held, ?_, ?_⟩
   · intro v next reply
-    refine ⟨?_, State.cellAt_assign_other next c.result v, ?_⟩
+    refine ⟨?_, ?_, ?_⟩
     · intro empty
       change (next.assign c.result v).cellAt c.result = _
       rw [State.cellAt_assign_self, empty]
       rfl
+    · intro cell other
+      change (next.assign c.result v).cellAt cell = _
+      exact cellAt_modify next c.result _ cell other
     rw [← same, MachineCheckpoint.finish, left.before, call, reply.converse]
     exact ⟨rfl, rfl⟩
   · intro e next reply
