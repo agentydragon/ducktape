@@ -655,7 +655,7 @@ History export.
 Anthropic preserves complete native messages, signed thinking/redacted thinking and signed
 compaction blocks. Eager argument deltas are logged as they arrive; no tool is executed until
 `message_stop` validates a complete `tool_use` response. Truncation before that terminal event
-leaves the intent unknown. Unsupported blocks and stop reasons fail without executing partial tools.
+is a transient failure that is resampled. Unsupported blocks and stop reasons fail without executing partial tools.
 Images use base64 image blocks, and repeated asynchronous outputs become contextual user messages.
 
 The adapter sends a stable system prompt and tool schema. Environment changes are appended durably.

@@ -31,22 +31,6 @@ type KnownFailureError struct {
 	Message  string
 }
 
-// ProviderTransientError marks an upstream transport, status, or incomplete response failure that
-// is safe to resample because provider sampling has no external mutation effect.
-type ProviderTransientError struct {
-	Cause      error
-	RetryAfter time.Duration
-}
-
-func (e *ProviderTransientError) Error() string {
-	if e.Cause == nil {
-		return "transient provider failure"
-	}
-	return fmt.Sprintf("transient provider failure: %v", e.Cause)
-}
-
-func (e *ProviderTransientError) Unwrap() error { return e.Cause }
-
 func (e *KnownFailureError) Error() string {
 	if e.Message != "" {
 		return e.Message
