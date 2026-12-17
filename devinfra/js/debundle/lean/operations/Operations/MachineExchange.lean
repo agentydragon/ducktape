@@ -209,9 +209,9 @@ structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
 no parameters or allocations, whose entire body returns a number. -/
 private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
   | (id, .decl .const x (.call (.var f) []), env) => do
-    let some src := env.vars.lookup f | none
-    let some dest := env.vars.lookup x | none
-    if linked : env.vars.lookup f = some src ∧ env.vars.lookup x = some dest ∧ dest ≠ src then
+    let ⟨src, srcLookup⟩ ← (env.vars.lookup f).attach
+    let ⟨dest, destLookup⟩ ← (env.vars.lookup x).attach
+    if dest ≠ src then
       match cell : s.cellAt src with
       | some ⟨some (.obj a), mutable⟩ =>
         match found : s.objAt a with
@@ -226,12 +226,12 @@ private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
                 have obj : localState.objAt a = some o := by
                   simp only [localState, State.objAt, heap]
                   exact found
-                have call := SharedPrefix.constantInitializer linked.1 live obj plain code x (n-8)
+                have call := SharedPrefix.constantInitializer srcLookup live obj plain code x (n-8)
                 rw [show n-8+16 = n+8 by omega] at call
                 unfold CoreJS.inRegion
                 simp only [M.bind_apply, modifyState, LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env]
                 rw [call]
-                simp only [initVar, linked.2.1, M.bind_apply]
+                simp only [initVar, destLookup, M.bind_apply]
                 rfl⟩
             else none
           | _, _ => none
@@ -483,40 +483,38 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
     (u : LinkedUnit) → Option (LocalEffect u n s)
   | (id, .decl kind x e, env) => do
     let p ← MachineProjection.project contract s env e
-    let some dest := env.vars.lookup x | none
-    if linked : env.vars.lookup x = some dest then
-      if enough : p.cost ≤ n + 4 then
-        if primitive : (p.value matches .obj _) = false then
-          let reads := if kind == .var then dest :: p.cells else p.cells
-          let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
-            if var : kind = .var then
-              match s.cellAt dest with
-              | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
-              | _ => none
-            else some ⟨fun h => (var h).elim⟩)
-          return ⟨reads, dest, p.value, fun a h => by rw [h] at primitive; contradiction, by
-            intro t agree heap
-            let u := {t with region := id + 1}
-            have keep : CellsAgree (· ∈ p.cells) u s := by
-              intro c mem
-              apply agree c
-              unfold reads
-              split <;> simp [mem]
-            have projected := (p.replay u keep heap).declaration kind x (n + 4 - p.cost)
-            rw [show n + 4 - p.cost + 3 + p.cost + 1 = n + 8 by omega] at projected
-            simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
-            erw [projected]
-            cases kind with
-            | var =>
-              obtain ⟨old, active⟩ := live rfl
-              have writable : u.cellAt dest = some ⟨some old, true⟩ :=
-                (agree dest (by simp [reads])).trans active
-              simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable p.value]
-              rfl
-            | let_ | «const» =>
-              simp only [initVar, linked]
-              rfl⟩
-        else none
+    let ⟨dest, linked⟩ ← (env.vars.lookup x).attach
+    if enough : p.cost ≤ n + 4 then
+      if primitive : (p.value matches .obj _) = false then
+        let reads := if kind == .var then dest :: p.cells else p.cells
+        let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
+          if var : kind = .var then
+            match s.cellAt dest with
+            | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
+            | _ => none
+          else some ⟨fun h => (var h).elim⟩)
+        return ⟨reads, dest, p.value, fun a h => by rw [h] at primitive; contradiction, by
+          intro t agree heap
+          let u := {t with region := id + 1}
+          have keep : CellsAgree (· ∈ p.cells) u s := by
+            intro c mem
+            apply agree c
+            unfold reads
+            split <;> simp [mem]
+          have projected := (p.replay u keep heap).declaration kind x (n + 4 - p.cost)
+          rw [show n + 4 - p.cost + 3 + p.cost + 1 = n + 8 by omega] at projected
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, M.bind_apply, modifyState]
+          erw [projected]
+          cases kind with
+          | var =>
+            obtain ⟨old, active⟩ := live rfl
+            have writable : u.cellAt dest = some ⟨some old, true⟩ :=
+              (agree dest (by simp [reads])).trans active
+            simp only [BEq.rfl, ↓reduceIte, M.bind_apply, writeLive linked writable p.value]
+            rfl
+          | let_ | «const» =>
+            simp only [initVar, linked]
+            rfl⟩
       else none
     else none
   | _ => none
