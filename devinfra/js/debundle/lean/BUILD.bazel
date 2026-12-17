@@ -923,11 +923,19 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_own_data_read",
+    srcs = ["EsmSplit/CoreJS/OwnDataRead.lean"],
+    module_system = True,
+    deps = [":corejs_runtime_object_access"],
+)
+
+lean_library(
     name = "corejs_class_parents",
     srcs = ["EsmSplit/CoreJS/ClassParents.lean"],
     module_system = True,
     deps = [
         ":corejs_class_origin",
+        ":corejs_own_data_read",
         ":corejs_scope",
     ],
 )
@@ -5382,6 +5390,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ObjectFrame",
         "EsmSplit.CoreJS.OpaqueClosureFrame",
         "EsmSplit.CoreJS.OpaqueFrame",
+        "EsmSplit.CoreJS.OwnDataRead",
         "EsmSplit.CoreJS.QuietAhead",
         "EsmSplit.CoreJS.Reachability",
         "ReachabilityExamples",
@@ -5660,6 +5669,7 @@ lean_proof_test(
         ":corejs_object_frame",
         ":corejs_opaque_closure_frame",
         ":corejs_opaque_frame",
+        ":corejs_own_data_read",
         ":corejs_quiet_ahead",
         ":corejs_reachability",
         ":corejs_reachability_examples",
