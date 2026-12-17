@@ -62,6 +62,9 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨left⟩ ← check base
     let ⟨right⟩ ← check key
     return ⟨left.get right⟩
+  | .getSuper key => do
+    let ⟨property⟩ ← check key
+    return ⟨property.getSuper⟩
   | .hasProp key base => do
     let ⟨left⟩ ← check key
     let ⟨right⟩ ← check base
@@ -103,6 +106,10 @@ def check : (a : Expr) → Option (PLift (Scoped a))
     let ⟨property⟩ ← check key
     let ⟨args⟩ ← Args.check es
     return ⟨receiver.callMethod property args⟩
+  | .callSuper key es => do
+    let ⟨property⟩ ← check key
+    let ⟨args⟩ ← Args.check es
+    return ⟨property.callSuper args⟩
   | .delete base key => do
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
@@ -136,7 +143,9 @@ def checkTarget : (t : Target) → Option (PLift (ScopedTarget t))
     let ⟨receiver⟩ ← check base
     let ⟨property⟩ ← check key
     return ⟨ScopedTarget.member receiver property⟩
-  | .superMember _ => none
+  | .superMember key => do
+    let ⟨property⟩ ← check key
+    return ⟨ScopedTarget.superMember property⟩
 
 def checkElements : (ms : List ClassMember) → Option (PLift (Elements ms))
   | [] => some ⟨.nil⟩

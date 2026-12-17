@@ -2674,6 +2674,7 @@ lean_proof_test(
     modules = ["Operations.MachineScopeReference"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.member",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedTarget.superMember",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.delete",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.update",
     ],
@@ -2745,6 +2746,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.getSuper",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.binary",
@@ -2868,7 +2870,10 @@ lean_library(
 lean_proof_test(
     name = "machine_scope_method_axioms_test",
     modules = ["Operations.MachineScopeMethod"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineScope.Scoped.callMethod"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.callMethod",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.callSuper",
+    ],
     deps = [":operations_machine_scope_method"],
 )
 
@@ -2876,7 +2881,7 @@ executable_test(
     name = "machine_scope_method_test",
     src = "Operations/MachineScopeMethodTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_method"],
+    deps = [":operations_machine_scope_check"],
 )
 
 lean_library(
