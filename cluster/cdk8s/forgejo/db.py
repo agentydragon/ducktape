@@ -6,7 +6,9 @@ from __future__ import annotations
 from cdk8s import App, Chart
 
 from cluster.cdk8s.cnpg import backup, cluster
+from cluster.cdk8s.forgejo import retirement
 from cluster.cdk8s.forgejo.namespace import NAMESPACE
+from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.secret_ref import SecretRef
 
 DATABASE = "forgejo"
@@ -43,5 +45,8 @@ def chart(app: App) -> Chart:
         initdb=cluster.same_owner_initdb(DATABASE, secret=POSTGRES.app_secret),
         wal_archive=True,
     )
-    backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
+    db_backup = backup.CnpgBackup(chart, "db-backup", ref=POSTGRES, retention="30d")
+    storage = db_backup.node.find_child("storage")
+    assert isinstance(storage, s3.PrivateBucket)
+    retirement.delete_on_removal(storage)
     return chart
