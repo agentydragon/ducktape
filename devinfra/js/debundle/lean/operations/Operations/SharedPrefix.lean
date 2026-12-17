@@ -87,12 +87,6 @@ where
       let some v := rhs.literalValue?.attach | none
       return .literal v.val v.property
 
-private theorem writeVar_assign {s : State w} {env : Env} {x : Name} {dest : Addr}
-    {old : Val} {v : Val} (bound : env.vars.lookup x = some dest)
-    (live : s.cellAt dest = some ⟨some old, true⟩) :
-    writeVar env x v s = .ok () (s.assign dest v) := by
-  simp [writeVar, bound, M.bind_apply, getState, live, setCell, State.assign]
-
 /-- A literal `var` initializer writes an existing mutable binding. This is
 the machine step used when a shared prefix seeds a later lexical read. -/
 theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
@@ -113,10 +107,8 @@ theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
     have localLive : ({s with region := id+1}).cellAt dest = some ⟨some old, true⟩ := by
       change s.cellAt dest = _
       exact live
-    have written : guarded (do writeVar env x v; give (.flow .normal)) ({s with region := id+1}) =
-        .ok (.flow .normal, []) (({s with region := id+1}).assign dest v) := by
-      simp [guarded, attempt, M.bind_apply, give, writeVar_assign bound localLive]
-    rw [written]
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
+      writeLive bound localLive v]
     cases k <;> rfl
 
 /-- A literal or a live lexical read leaves the same value on the declaration
