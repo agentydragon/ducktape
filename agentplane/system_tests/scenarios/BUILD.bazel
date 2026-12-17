@@ -664,6 +664,7 @@ py_library(
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:session",
         "//agentplane/system_tests/driver:session_spec",
+        "//agentplane/testing:scripted_model",
         "@pypi//protobuf",
         "@pypi//tenacity",
     ],
