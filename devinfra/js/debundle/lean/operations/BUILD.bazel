@@ -3869,7 +3869,8 @@ lean_proof_test(
         "Operations.StartupTransfer",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineDeclaration.emptyObject?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.allocation?",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.literalObject?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
