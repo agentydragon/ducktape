@@ -2595,6 +2595,7 @@ lean_library(
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
+        ":operations_private_throw",
         ":operations_property_read",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
@@ -2745,6 +2746,7 @@ lean_library(
         ":operations_dense_audit",
         ":operations_graph",
         ":operations_joint_placement",
+        ":operations_private_throw_audit",
         ":operations_property_read_audit",
         ":operations_record_rotation_audit",
         ":operations_record_scalar_audit",
@@ -4653,6 +4655,7 @@ executable_test(
     src = "Operations/PrivateThrowPivotTest.lean",
     module_system = True,
     deps = [
+        ":operations_private_throw_audit",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
@@ -10579,4 +10582,37 @@ executable_test(
         ":operations_schedule",
         ":operations_startup_transfer",
     ],
+)
+
+lean_library(
+    name = "operations_private_throw",
+    testonly = False,
+    srcs = ["Operations/PrivateThrow.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        ":operations_machine_segments",
+    ],
+)
+
+lean_library(
+    name = "operations_private_throw_audit",
+    srcs = ["Operations/PrivateThrowAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_private_throw",
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "private_throw_audit_axioms_test",
+    modules = ["Operations.PrivateThrowAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.holds",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machine",
+    ],
+    deps = [":operations_private_throw_audit"],
 )
