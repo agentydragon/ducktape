@@ -194,6 +194,17 @@ theorem cellAt_push {s : State W} {bs : Array Binding} (h : s.cells[s.region]? =
       if a = ⟨s.region, bs.size⟩ then some b else s.cellAt a :=
   rowAt_push h b a
 
+theorem modifyObj_self {s t : State W} {f : Obj → Obj} {a : Addr} {o : Obj}
+    (ho : s.objAt a = some o) (h : modifyObj a f s = .ok () t) : t.objAt a = some (f o) := by
+  cases h
+  unfold State.objAt at ho ⊢
+  simp only [Array.getElem?_modify, ↓reduceIte]
+  cases hh : s.heap[a.region]? with
+  | none => simp [hh] at ho
+  | some objs =>
+    have hi : objs[a.index]? = some o := by simpa [hh] using ho
+    simp [Array.getElem?_modify, hi]
+
 theorem objAt_modify (s : State W) (a : Addr) (f : Obj → Obj) (a' : Addr) (h : a' ≠ a) :
     ({ s with heap := s.heap.modify a.region (·.modify a.index f) } : State W).objAt a' =
       s.objAt a' :=

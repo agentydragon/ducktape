@@ -8,19 +8,29 @@ namespace CoreJS
 
 variable {W : World}
 
-theorem State.objectCount_pos_of_objAt {s : State W} {a : Addr} {o : Obj}
-    (hObj : s.objAt a = some o) : 0 < s.objectCount := by
+theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
+    (hObj : s.objAt a = some o) : a.index < s.objectCount := by
   unfold State.objAt at hObj
   obtain ⟨region, hRegion, hLookup⟩ := Option.bind_eq_some_iff.mp hObj
   have hIndex := (Array.getElem?_eq_some_iff.mp hLookup).1
   rw [State.objectCount, ← Array.foldl_toList, ← List.foldl_map (f := Array.size) (g := (· + ·)), ←
     List.sum_eq_foldl]
-  exact
-    List.sum_pos_iff_exists_pos_nat.mpr
-      ⟨region.size,
-        List.mem_map_of_mem (f := Array.size)
-          (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hRegion)),
-        Nat.zero_lt_of_lt hIndex⟩
+  have leSum : ∀ xs : List Nat, region.size ∈ xs → region.size ≤ xs.sum := by
+    intro xs hm
+    induction xs with
+    | nil => contradiction
+    | cons x xs ih =>
+      simp only [List.mem_cons, List.sum_cons] at hm ⊢
+      rcases hm with hx | hxs
+      · omega
+      · have := ih hxs
+        omega
+  exact Nat.lt_of_lt_of_le hIndex (leSum _ (List.mem_map_of_mem (f := Array.size)
+    (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hRegion))))
+
+theorem State.objectCount_pos_of_objAt {s : State W} {a : Addr} {o : Obj}
+    (hObj : s.objAt a = some o) : 0 < s.objectCount :=
+  Nat.lt_of_le_of_lt (Nat.zero_le a.index) (index_lt_objectCount hObj)
 
 /-- An own data property resolves on the first lookup step in every world. Reading it
 returns its value without calling a getter, traversing the prototype, or mutating the heap. -/

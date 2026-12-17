@@ -2,8 +2,8 @@ module
 
 public import Operations.MachineInitializer
 public import Operations.OrderedExecution
+public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Reachability
 
 public section
 

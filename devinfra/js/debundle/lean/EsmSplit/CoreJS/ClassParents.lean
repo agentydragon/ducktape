@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.ClassOrigin
 public import EsmSplit.CoreJS.OwnDataRead
-public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
 

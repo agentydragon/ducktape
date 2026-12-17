@@ -1,6 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.HostProfile
 public import EsmSplit.CoreJS.Runtime.GlobalReference
 public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.HeapMap

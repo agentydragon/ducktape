@@ -997,7 +997,6 @@ lean_library(
     deps = [
         ":corejs_class_origin",
         ":corejs_own_data_read",
-        ":corejs_scope",
     ],
 )
 
@@ -1006,8 +1005,20 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/IntegerViewRead.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
+        ":corejs_own_data_read",
         ":corejs_runtime_ecmascript_startup",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_property_reads_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_integer_view_read",
     ],
 )
 
@@ -1027,8 +1038,10 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
+        ":corejs_eval",
+        ":corejs_frame",
         ":corejs_host_profile",
+        ":corejs_own_data_read",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
         ":corejs_runtime_global_reference",
     ],
@@ -1056,8 +1069,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/FreshObject.lean"],
     module_system = True,
     deps = [
-        ":corejs_dense_array_spread",
         ":corejs_link_world",
+        ":corejs_own_data_read",
         ":corejs_writable_global",
     ],
 )
@@ -1494,8 +1507,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PropertyReadFootprint.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
         ":corejs_move",
+        ":corejs_own_data_read",
     ],
 )
 
@@ -2211,8 +2224,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PropertyIdentity.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
         ":corejs_object_identity",
+        ":corejs_own_data_read",
     ],
 )
 
@@ -2300,7 +2313,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/DenseArraySpread.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_parents",
+        ":corejs_iterator",
+        ":corejs_own_data_read",
         ":corejs_runtime_ecmascript_array_prototype",
     ],
 )
@@ -2327,6 +2341,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_prefix_read_shape",
+    srcs = ["EsmSplit/CoreJS/PrefixReadShape.lean"],
+    module_system = True,
+    deps = [":corejs_fragment"],
+)
+
+lean_library(
     name = "corejs_prefix_projection",
     srcs = ["EsmSplit/CoreJS/PrefixProjection.lean"],
     module_system = True,
@@ -2341,6 +2362,7 @@ lean_library(
         ":corejs_linked_cells",
         ":corejs_linked_pivot_reads",
         ":corejs_move",
+        ":corejs_prefix_read_shape",
         ":corejs_property_read_footprint",
         ":corejs_ready_completion",
         ":corejs_record_origin",
@@ -3336,7 +3358,10 @@ lean_library(
     name = "corejs_guarded_property_write",
     srcs = ["EsmSplit/CoreJS/GuardedPropertyWrite.lean"],
     module_system = True,
-    deps = [":corejs_class_parents"],
+    deps = [
+        ":corejs_eval",
+        ":corejs_own_data_read",
+    ],
 )
 
 lean_proof_test(
@@ -3404,8 +3429,14 @@ lean_library(
     deps = [
         ":corejs_linked_pivot_reads",
         ":corejs_ordinary_enum_admission",
-        ":corejs_prefix_projection",
+        ":corejs_prefix_read_shape",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_run_ahead_no_prefix_projection_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_prefix_projection$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_run_ahead"],
 )
 
 lean_library(
