@@ -37,7 +37,7 @@ private def exercise {p tree} (c : SharedPresentation.Checked p tree 1) (raises 
   match raises, r.ending with
   | false, .ok () => pure ()
   | true, .error ⟨.obj err, _⟩ =>
-    let .ok (.str value) _ := getProp (callFn 20) (.obj err) (.str "message") r.state |
+    let .ok (.str value) _ := getProp (Machine.call 20) (.obj err) (.str "message") r.state |
       throw (IO.userError "missing error message")
     unless value.toString? == some "fetchValue" do throw (IO.userError "stale error spelling")
   | _, _ => throw (IO.userError "unexpected reflective branch")

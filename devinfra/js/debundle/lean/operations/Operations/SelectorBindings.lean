@@ -129,7 +129,7 @@ def Snapshot.Observations (v : Snapshot s d ids lexical slot) : Prop :=
     readCell ids.send s = .ok (.obj v.callback) s ∧ readCell ids.current s = .ok v.value s ∧
     (∃ o f env fields, s.objAt v.callback = some o ∧ o.code = some (.closure f env fields) ∧
       env.vars.lookup lexical = some ids.current ∧ readVar env lexical s = .ok v.value s) ∧
-    ∀ n, getProp (callFn n) (.obj v.callback) (.str "name") s = .ok (.str (d.render v.key)) s
+    ∀ n, getProp (Machine.call n) (.obj v.callback) (.str "name") s = .ok (.str (d.render v.key)) s
 
 /-- The registration slot round-trips without allocating a fresh handle. -/
 theorem Snapshot.held (v : Snapshot s d ids lexical slot) : PublicIdentity.Held s slot v.callback :=
@@ -160,7 +160,7 @@ def checkPin (staged : Staged sources excluded attempts run failed plan tree act
         (pin.val.binding, pin.val.readable) ∈ (move.val.members.lookup i).getD []) ∧
       (∃ part, plan.names.state.checked.parts.find? (·.file.name == source.val.chunk.file) = some part ∧
         part.renames.display pin.val.binding = shown ∧ part.renames.restore shown = pin.val.binding) ∧
-      ∀ n, getProp (callFn n) (.obj v.callback) (.str "name") s = .ok (.str shown) s)) := do
+      ∀ n, getProp (Machine.call n) (.obj v.callback) (.str "name") s = .ok (.str shown) s)) := do
   let ⟨owner⟩ ← verify (move.val.chunk = source.val.chunk.chunk ∧ move.val.owner = pin.val.owner)
     "wrong selector owner"
   let ⟨binding⟩ ← verify (v.key.spelling = pin.val.binding) "wrong callback binding"

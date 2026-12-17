@@ -137,7 +137,7 @@ def inspect (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) :
 An own toString override does not participate in this explicit call. -/
 @[expose] def Checked.reflect (c : Checked p tree unit) (n : Nat) (cell : Addr) : M W (Val × Val) := do
   let fn ← readCell cell
-  let name ← getProp (callFn n) fn (.str "name")
+  let name ← getProp (Machine.call n) fn (.str "name")
   let text ← StartupPresentation.dispatch (some c.source) (n + 1) (.obj functionToString) fn []
   return (name, text)
 
@@ -175,7 +175,7 @@ theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W 
   obtain ⟨o, present, plain, field⟩ := r.descriptor
   have read : readCell r.cell r.state = .ok (.obj r.addr) r.state := by
     simp only [readCell, M.bind_apply, getState, binding]; rfl
-  simp only [Checked.reflect, M.bind_apply, read, DisplayWriter.readName present plain field n,
+  simp only [Checked.reflect, M.bind_apply, read, DisplayWriter.readNameWith present plain field (Machine.call n),
     StartupPresentation.dispatch_at c.source r.shown r.method r.site n [], r.shown]
   rfl
 
