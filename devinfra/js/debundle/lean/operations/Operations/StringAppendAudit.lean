@@ -24,6 +24,10 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
     unitStep n u (linkState w d s) = if n < rowDepth u then .fuel else .ok .normal (linkState w d t) := by
   cases row with
   | seed lex r value => exact LexicalExchange.postWrite r lex value w d n
+  | varSeed wrote =>
+    match n with
+    | 0 | 1 => rfl
+    | k+2 => exact wrote w d
   | @closure id env kind x f dest v t lex bound made =>
     match n with
     | 0 | 1 => cases kind <;> rfl
