@@ -753,7 +753,6 @@ def generate_manifests(root: Path) -> None:
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     gatus_sso.KUBERNETES_IDENTITY,
-                    "opentofu-thrive-scrape",
                     alloy_otlp_bearer_token.KUBERNETES_IDENTITY,
                     github_branch_protection.KUBERNETES_IDENTITY,
                     github_secrets_sync_workspace.KUBERNETES_IDENTITY,
