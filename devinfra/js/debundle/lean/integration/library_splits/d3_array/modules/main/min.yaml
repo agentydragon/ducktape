@@ -1,9 +1,2 @@
-source_matches:
-  - match: |
-      function min(values, accessor) {
-        let best;
-        if (EXPR) for (const value of values) EXPR && (best > value || EXPR) && EXPR;
-        else ANYTHING;
-        return best;
-      }
-    bindings: [min]
+members:
+  - selector: { export: min }

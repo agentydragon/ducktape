@@ -1,7 +1,2 @@
-source_matches:
-  - match: |
-      function thresholdScott(values, low, high) {
-        const size = count(values), spread = deviation(values);
-        STMT_LIST;
-      }
-    bindings: [thresholdScott]
+members:
+  - selector: { export: thresholdScott }

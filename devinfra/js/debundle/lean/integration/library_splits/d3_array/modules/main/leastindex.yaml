@@ -1,7 +1,2 @@
-source_matches:
-  - match: |
-      function leastIndex(values, compare = ascending) {
-        if (EXPR) return minIndex(values, compare);
-        STMT_LIST;
-      }
-    bindings: [leastIndex]
+members:
+  - selector: { export: leastIndex }

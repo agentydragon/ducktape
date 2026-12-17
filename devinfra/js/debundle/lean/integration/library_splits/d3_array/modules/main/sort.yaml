@@ -1,11 +1,6 @@
+members:
+  - selector: { export: sort }
 source_matches:
-  - match: |
-      function sort(values, ...keys) {
-        if (EXPR) throw new TypeError("values is not iterable");
-        STMT_LIST;
-        return values.sort(compareDefined(ARGS));
-      }
-    bindings: [sort]
   - match: |
       function compareDefined(compare = ascending) {
         if (EXPR) return ascendingDefined;

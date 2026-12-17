@@ -1,5 +1,3 @@
-source_matches:
-  - match: "function median(values, accessor) { return quantile(values, EXPR, accessor); }"
-    bindings: [median]
-  - match: "function medianIndex(values, accessor) { return quantileIndex(values, EXPR, accessor); }"
-    bindings: [medianIndex]
+members:
+  - selector: { export: median }
+  - selector: { export: medianIndex }

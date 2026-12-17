@@ -1,7 +1,2 @@
-source_matches:
-  - match: |
-      function cumsum(values, accessor) {
-        var DECLARATORS;
-        return Float64Array.from(values, EXPR);
-      }
-    bindings: [cumsum]
+members:
+  - selector: { export: cumsum }
