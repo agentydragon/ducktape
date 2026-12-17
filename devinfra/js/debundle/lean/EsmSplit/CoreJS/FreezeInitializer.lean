@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
+public import EsmSplit.CoreJS.ScopeKernel
 public import EsmSplit.CoreJS.StableIntrinsic
 
 @[expose] public section

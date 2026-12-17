@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.AllocatingInitializer
 public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.LinkedCells
+public import EsmSplit.CoreJS.ScopeKernel
 
 public section
 

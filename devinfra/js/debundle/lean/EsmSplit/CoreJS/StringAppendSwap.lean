@@ -1,7 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Schedule
 
 public section
 

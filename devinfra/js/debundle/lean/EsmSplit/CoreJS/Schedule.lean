@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ScheduleLaws
 public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.StateImage
 
 @[expose] public section
 
@@ -9,8 +10,8 @@ public import EsmSplit.CoreJS.Scope
 # CoreJS: generic laws for executing linked schedules
 
 A schedule is a list of linked units. This module describes each unit's
-successful step and the laws that depend only on that schedule, not on the
-locality or commutation proof used to justify a reorder.
+successful step and lifts commutation of individual steps to a reorder
+of the schedule. The caller supplies the invariant and its preservation.
 -/
 
 namespace CoreJS
@@ -66,10 +67,6 @@ theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedU
     exact ih (fun z hz => keep z (List.mem_cons_of_mem _ hz))
       (keep head List.mem_cons_self _ _ _ hs hr) rest
 
-/-- The states `A` can end well in, from a state of `X`. -/
-def Img {α : Type} (A : M W α) (X : State W → Prop) : State W → Prop := fun s' =>
-  ∃ s a, X s ∧ A s = .ok a s'
-
 theorem runUnits_img (n : Nat) :
     ∀ (us : List LinkedUnit) (X : State W → Prop) (s' : State W),
       (∃ s, X s ∧ runUnits n us s = .ok () s') ↔ us.foldl (fun X u => Img (unitStep n u) X) X s'
@@ -92,6 +89,47 @@ theorem runUnits_img (n : Nat) :
       unfold runUnits
       rw [M.bind_apply, ht]
       exact h
+
+/-- A unit can cross a block after a prefix establishes the condition for each successive swap. -/
+theorem runUnits_pivot (n : Nat) (pre crossed suffix : List LinkedUnit) (pivot : LinkedUnit)
+    (P : State W → Prop) (s s' : State W) (hprefix : ∀ t, runUnits n pre s = .ok () t → P t)
+    (hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t')
+    (hcomm :
+      ∀ u ∈ crossed,
+        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn P (unitStep n u) (unitStep n pivot)) :
+    runUnits n (pre ++ [pivot] ++ crossed ++ suffix) s = .ok () s' ↔
+      runUnits n (pre ++ crossed ++ [pivot] ++ suffix) s = .ok () s' := by
+  let step (X : State W → Prop) (u : LinkedUnit) := Img (unitStep n u) X
+  have hfold :
+    ∀ (us : List LinkedUnit) (X : State W → Prop),
+      (∀ t, X t → P t) →
+        (∀ u ∈ us, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t') →
+        (∀ u ∈ us,
+          CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+            CommuteOn P (unitStep n u) (unitStep n pivot)) →
+        us.foldl step (step X pivot) = step (us.foldl step X) pivot := by
+    intro us
+    induction us with
+    | nil =>
+      intros; rfl
+    | cons u us ih =>
+      intro X hX hk hc
+      obtain ⟨hab, hba⟩ := hc u List.mem_cons_self
+      simp only [List.foldl_cons]
+      rw [show step (step X pivot) u = step (step X u) pivot from img_comm_on hX hab hba]
+      refine
+        ih (step X u) ?_ (fun v hv => hk v (List.mem_cons_of_mem u hv)) fun v hv =>
+          hc v (List.mem_cons_of_mem u hv)
+      rintro t' ⟨t, f, ht, hrun⟩
+      exact hk u List.mem_cons_self t t' f (hX t ht) hrun
+  have hrun (us : List LinkedUnit) (t : State W) :
+    runUnits n us s = .ok () t ↔ us.foldl step (· = s) t := by
+    rw [← runUnits_img]
+    exact ⟨fun h => ⟨s, rfl, h⟩, fun ⟨_, rfl, h⟩ => h⟩
+  rw [hrun, hrun]
+  simp only [List.foldl_append, List.foldl_cons, List.foldl_nil]
+  rw [hfold crossed _ (fun t ht => hprefix t ((hrun pre t).2 ht)) hkeep hcomm]
 
 end CoreJS
 

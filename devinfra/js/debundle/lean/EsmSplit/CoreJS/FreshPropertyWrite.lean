@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
 public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
 
