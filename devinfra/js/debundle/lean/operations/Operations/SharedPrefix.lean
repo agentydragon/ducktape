@@ -111,8 +111,12 @@ theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
         ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>= Machine.run k) := by rfl
     rw [step]
     have localLive : ({s with region := id+1}).cellAt dest = some ⟨some old, true⟩ := by
-      simpa using live
-    rw [writeVar_assign bound localLive]
+      change s.cellAt dest = _
+      exact live
+    have written : guarded (do writeVar env x v; give (.flow .normal)) ({s with region := id+1}) =
+        .ok (.flow .normal, []) (({s with region := id+1}).assign dest v) := by
+      simp [guarded, attempt, M.bind_apply, give, writeVar_assign bound localLive]
+    rw [written]
     cases k <;> rfl
 
 /-- A literal or a live lexical read leaves the same value on the declaration
