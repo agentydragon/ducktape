@@ -367,6 +367,22 @@ def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : C
     Option (MachineFamily.Checked p q × PLift (BehaviorEvidence promises p q .allOutcomes)) :=
   checkDenseWork? promises (MachineFamily.prepare pair rows initial) plan
 
+/-- A discarded string or number rules out both dense paths for every script. -/
+theorem checkDensePlacement_discarded_scalar (ps : List HostPromise) {p q : Program}
+    (pair : CheckedProbePair p q) (rows : OrderedMachine.ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready))) (plan : Thunk (Option (List Nat)))
+    {id env e} (member : (id, Stmt.expr e, env) ∈ rows.before.full)
+    (scalar : (e matches .str _ | .num _) = true) :
+    checkDensePlacement? ps pair rows initial plan = none := by
+  have reject : rows.before.full.all (fun u => u.stmt matches .decl .const .. | .expr (.arr _)) = false := by
+    cases h : rows.before.full.all (fun u => u.stmt matches .decl .const .. | .expr (.arr _)) with
+    | false => rfl
+    | true =>
+      have ok := List.all_eq_true.mp h _ member
+      cases e <;> first | contradiction | cases ok
+  cases offered : ps.contains .nativeArrayIteration <;>
+    simp [checkDensePlacement?, checkDenseWork?, MachineFamily.prepare, offered, reject, guard]
+
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
 each moved initializer writes only its own region, the linked heap holds no
