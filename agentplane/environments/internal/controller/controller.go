@@ -349,7 +349,16 @@ func (r *Reconciler) trackRuntime(sandbox *sandboxapi.Sandbox, w workload) {
 	if w.vmi != nil {
 		credentialID = w.vmi.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
 	}
-	r.States.Track(sandbox, pod, credentialID)
+	r.States.Track(runtimeTarget(sandbox, pod, credentialID))
+}
+
+func runtimeTarget(sb *sandboxapi.Sandbox, pod *corev1.Pod, credentialID string) RuntimeTarget {
+	target := RuntimeTarget{Namespace: sb.Namespace, Name: sb.Name, EnvironmentUID: string(sb.UID), CredentialID: credentialID}
+	if pod != nil {
+		target.IncarnationUID = string(pod.UID)
+		target.Address = pod.Status.PodIP
+	}
+	return target
 }
 
 // quiesceBeforeStop holds a Sandbox that is to stop while its current Environment Runtime has

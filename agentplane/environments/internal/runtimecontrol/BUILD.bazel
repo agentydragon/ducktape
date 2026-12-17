@@ -20,7 +20,6 @@ go_library(
         "//agentplane/sandboxes/api",
         "//agentplane/sandboxes/environmentruntimeclient",
         "@com_github_sethvargo_go_retry//:go-retry",
-        "@io_k8s_api//core/v1:core",
         "@io_opentelemetry_go_otel//attribute",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
@@ -38,6 +37,7 @@ go_test(
     embed = [":runtimecontrol"],
     deps = [
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/environments/internal/controller",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
         "//agentplane/net/peertls/testing",
@@ -46,7 +46,6 @@ go_test(
         "//agentplane/sandboxes/api",
         "//agentplane/sandboxes/environmentruntimeclient",
         "//agentplane/testing/grpcserver",
-        "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

@@ -167,7 +167,7 @@ func (r *Reconciler) convergeFirecrackerIntent(ctx context.Context, sandbox *san
 		}
 		updated.Annotations[FirecrackerRunningAnnotation] = want
 		if !running {
-			r.States.Track(sandbox, nil, "")
+			r.States.Track(runtimeTarget(sandbox, nil, ""))
 		}
 		if err := r.Update(ctx, updated); err != nil {
 			return nil, err
