@@ -317,6 +317,7 @@ def test : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
     let ⟨count, same⟩ ← registration pair
     let missing := { exchangeWorld false with hostRef := fun _ _ => none }
+    letI : DecidableEq missing.σ := inferInstanceAs (DecidableEq (List String))
     let .error "incomplete machine prefix" := MachineDirectCall.sharedAfter pair missing display 93 count same
       | throw (IO.userError "an unanswered registrar lookup supplied a call site")
     checkWorld pair count same display false
