@@ -112,7 +112,7 @@ theorem stepJob_noCapability_iff {kind : ReactionType} {handler arg : Val} {late
     simp only [executeJob, M.bind_apply, attempt, getState] at exec
     cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } <;>
       rw [invoked] at exec <;> cases exec
-    exact ⟨rfl, _, invoked, rfl⟩
+    exact ⟨rfl, _, rfl, rfl⟩
   · rintro ⟨rfl, value, invoked, rfl⟩
     refine ⟨later, ⟨rfl, rfl⟩, ?_⟩
     simp only [executeJob, M.bind_apply, attempt, getState, invoked]
