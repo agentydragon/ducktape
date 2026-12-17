@@ -2,6 +2,7 @@ module
 
 import Operations.GraphReadbackTrace
 import Operations.GraphRealization
+import Operations.OrderedMachine
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
