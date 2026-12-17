@@ -20,11 +20,14 @@ theorem simpleParameter (label : DisplayName) (self : Bool) (param : Name)
     enterFunction (W := w) (.mk label .normal self [param] body site) closed .undef [arg] .undef =
       (newCell (W := w) { value := some arg, mutable := true } >>= fun cell =>
         pure { closed with this := .undef, vars := (param, cell) :: closed.vars }) := by
+  have noArguments' : "arguments" ∉ freeStmts body := by
+    simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noArguments
+  have noTarget' : newTargetName ∉ freeStmts body := by
+    simpa only [List.contains_eq_mem, decide_eq_false_iff_not] using noTarget
   simp [enterFunction, strictArgumentsBindings, newTargetBindings,
     parameterBindings, fixedParameterBindings, declare, enterBlock,
-    noArguments, noTarget, noVars, noLexical, noFunctions,
-    varNamesOf, Stmt.varNames, lexDecls, funDecls, newCells, pure_bind,
-    Func.kind, Func.params, Func.body, FuncKind.isArrow]
+    noArguments', noTarget', noVars, noLexical, noFunctions,
+    newCells, pure_bind, Func.kind, Func.params, Func.body, FuncKind.isArrow]
 
 end CoreJS.FunctionEntry
 
