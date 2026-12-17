@@ -575,8 +575,17 @@ private def testSpreadPlacement : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair src dst)
     let rows := OrderedMachine.scheduleRows pair
     let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-    unless (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome do
+    let initial := StateMatch.probe pair.before.ready pair.after.ready
+    unless (checkDensePlacement? native pair rows initial plan).isSome do
       throw (IO.userError "missed the discarded array exchange")
+    if (checkDensePlacement? native pair rows initial (Thunk.mk fun _ => some [0])).isSome then
+      throw (IO.userError "accepted a script moving the table instead of its copy")
+    -- The same installed exchange finishes at different bounds in the two
+    -- interpreters. Check the last exhaustion and first completion in both orders.
+    let .fuel := CoreJS.runProgram World.probe [] 3 dst | throw (IO.userError "copy completed at depth 3")
+    let .ok () _ := CoreJS.runProgram World.probe [] 4 dst | throw (IO.userError "copy exhausted at depth 4")
+    let .fuel := beforeJobs World.probe [] 9 dst | throw (IO.userError "copy completed at 9 machine ticks")
+    let .ok () _ := beforeJobs World.probe [] 10 dst | throw (IO.userError "copy exhausted at 10 machine ticks")
   let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "missing installed spread checkpoint")
   have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
