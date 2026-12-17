@@ -177,7 +177,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	w, credentialGate, err := r.ensureRuntimeCredential(ctx, &sandbox, w, sandboxRunning(&sandbox) && identityGate == nil)
+	w, credentialGate, err := r.reconcileComputeCredentials(ctx, &sandbox, w, sandboxRunning(&sandbox) && identityGate == nil)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -195,6 +195,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	} else if gate == nil {
 		gate = launchGate
 	}
+	if blocked == nil {
+		if blocked, err = r.validateCompute(ctx, &sandbox, w); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
 	var idle idleCheck
 	if blocked == nil && sandboxRunning(&sandbox) && !sandboxQuiescing(&sandbox) {
 		if idle, err = r.suspendIfIdle(ctx, &sandbox, w); err != nil {
@@ -206,14 +211,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 			return ctrl.Result{}, err
 		}
 	}
-	if blocked == nil && isFirecrackerPod(w.pod) {
-		blocked, err = r.convergeFirecracker(ctx, &sandbox, w.pod, sandboxRunning(&sandbox))
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	if blocked == nil && !isFirecrackerPod(w.pod) {
-		if w, blocked, err = r.converge(ctx, &sandbox, w, sandboxRunning(&sandbox), gate); err != nil {
+	if blocked == nil {
+		if w, blocked, err = r.reconcileCompute(ctx, &sandbox, w, sandboxRunning(&sandbox), gate); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -259,6 +258,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		needsQuiesce = runtimeUID != ""
 	}
 	if needsQuiesce {
+		var blocked *unready
 		if sandbox.Spec.HarnessStoreUID != "" {
 			if blocked, err := r.ensureStateVolume(ctx, sandbox); blocked != nil || err != nil {
 				return w, blocked, err
@@ -266,25 +266,21 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		}
 		// Only a running Environment Runtime seals, so a stopped Sandbox runs once more; the Runner Gateway
 		// refuses every new Session and command for a deleting Sandbox.
-		w, credentialGate, err := r.ensureRuntimeCredential(ctx, sandbox, w, true)
+		w, credentialGate, err := r.reconcileComputeCredentials(ctx, sandbox, w, true)
 		if err != nil {
 			return w, nil, err
 		}
+		if isFirecrackerPod(w.pod) && credentialGate != nil {
+			return w, credentialGate, nil
+		}
+		w, blocked, err = r.reconcileCompute(ctx, sandbox, w, true, credentialGate)
+		if err != nil || blocked != nil {
+			return w, blocked, err
+		}
 		if isFirecrackerPod(w.pod) {
-			if credentialGate != nil {
-				return w, credentialGate, nil
-			}
-			ready, err := r.convergeFirecracker(ctx, sandbox, w.pod, true)
-			if err != nil || ready != nil {
-				return w, ready, err
-			}
 			if ready := r.firecrackerQuiesceReady(sandbox, w.pod); ready != nil {
 				return w, ready, nil
 			}
-		}
-		w, blocked, err := r.converge(ctx, sandbox, w, true, credentialGate)
-		if err != nil || blocked != nil {
-			return w, blocked, err
 		}
 		if pod := w.incarnation(); pod != nil && string(pod.UID) != runtimeUID {
 			if !w.runtimeIncarnationPublished && credentialGate != nil {
@@ -305,7 +301,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		}
 		return w, blocked, nil
 	}
-	if blocked, err := r.Kube.teardown(ctx, sandbox, w); err != nil || blocked != nil {
+	if blocked, err := r.reconcileComputeRemoval(ctx, sandbox, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
 	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller

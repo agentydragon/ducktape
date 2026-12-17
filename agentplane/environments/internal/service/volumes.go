@@ -162,19 +162,38 @@ func (s *Service) DeleteVolume(ctx context.Context, r *pb.DeleteVolumeRequest) (
 	if err != nil {
 		return nil, err
 	}
-	_, pin, err := s.records.Volume(ctx, id)
+	v, pin, err := s.records.Volume(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &emptypb.Empty{}, nil
 	}
 	if err != nil {
 		return nil, status.Error(codes.Internal, "reading volume failed")
 	}
-	if pin == nil || pin.Namespace != s.namespace {
+	if pin == nil {
+		started, err := s.records.ClaimProvisioningStarted(ctx, id)
+		if err != nil {
+			return nil, status.Error(codes.Internal, "checking PVC allocation failed")
+		}
+		if !started {
+			return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
+		}
+		pin, err = volumebacking.Provision(ctx, s.records, s.objects, s.objects, s.namespace, v)
+		if errors.Is(err, recordstore.ErrVolumeAllocationInProgress) {
+			return nil, status.Error(codes.Unavailable, "PVC allocation is still in progress; retry deletion")
+		}
+		if err != nil {
+			return nil, status.Error(codes.Unavailable, "PVC allocation recovery unconfirmed; retry deletion")
+		}
+	}
+	if pin.Namespace != s.namespace {
 		return nil, status.Error(codes.FailedPrecondition, "no confirmed PVC in managed namespace")
 	}
 	if err := s.records.BeginVolumeDeletion(ctx, id); err != nil {
 		if errors.Is(err, recordstore.ErrVolumeConflict) {
 			return nil, status.Error(codes.FailedPrecondition, "volume attached or retired")
+		}
+		if errors.Is(err, recordstore.ErrVolumeAllocationInProgress) {
+			return nil, status.Error(codes.Unavailable, "PVC allocation is still in progress; retry deletion")
 		}
 		return nil, status.Error(codes.Internal, "reserving volume deletion failed")
 	}

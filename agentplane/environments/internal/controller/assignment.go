@@ -16,7 +16,7 @@ func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapsho
 		next.Generation = previous.Generation
 	}
 	evidence := kubeobserve.Workload{Pod: w.pod, VM: w.vm, VMI: w.vmi, Launcher: w.launcher}
-	state := evidence.State(compute.Assignment{EnvironmentUID: string(sb.UID), Installation: sb.Namespace})
+	state := evidence.State(compute.Assignment{EnvironmentUID: string(sb.UID), Installation: sb.Namespace, Epoch: string(sb.UID)})
 	if candidate := state.Candidate; candidate != nil && w.runtimeIncarnationPublished && !sandboxQuiescedIncarnation(sb, state.Workload.IncarnationUID) {
 		peer, err := (workloadid.ID{Namespace: sb.Namespace, Name: sb.Name, CredentialID: candidate.CredentialID}).URI()
 		if err == nil {
