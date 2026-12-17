@@ -131,9 +131,7 @@ ServiceAccount in `crossplane-system`. A ProviderConfig selects that root's kube
 RoleBindings grant that identity only its declared Secret reads and writes. No static
 ServiceAccount token Secret is created. Secret creation is namespace-wide because
 Kubernetes RBAC cannot restrict `create` by `resourceNames`; updates, reads and deletes
-are restricted to the output Secret names. `forgejo-agentydragon` sets no
-`kubernetes_identity`, so its Secret data source runs as the provider Pod's own
-ServiceAccount.
+are restricted to the output Secret names.
 
 This scopes normal Kubernetes provider requests, not arbitrary Terraform execution.
 All Workspaces still run in the same provider process, whose package-generated role

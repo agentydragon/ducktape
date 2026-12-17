@@ -25,7 +25,6 @@ from cluster.cdk8s import (
     claude_session_sync,
     cpap_sync,
     crossplane,
-    crossplane_forgejo_agentydragon,
     crossplane_provider_agentplane,
     descheduler,
     dns_automation,
@@ -135,7 +134,6 @@ from cluster.cdk8s.forgejo import (
     app as forgejo_app,
     budget_namespace as forgejo_budget_namespace,
     cache as forgejo_cache,
-    claude as forgejo_claude,
     crossplane_roots as forgejo_crossplane_roots,
     db as forgejo_db,
     flux_kustomizations as forgejo_flux_kustomizations,
@@ -764,7 +762,6 @@ def generate_manifests(root: Path) -> None:
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
                     gatus_sso.KUBERNETES_IDENTITY,
-                    forgejo_claude.KUBERNETES_IDENTITY,
                     forgejo_crossplane_roots.HAKU_STATE_IDENTITY,
                     "opentofu-thrive-scrape",
                     alloy_otlp_bearer_token.KUBERNETES_IDENTITY,
@@ -1184,15 +1181,6 @@ def generate_manifests(root: Path) -> None:
     )
     github_tf_artifact = artifact(github_tf.NAME, github_tf.OUTPUT_DIR)
     forgejo_gitops_artifact = artifact(forgejo_gitops_modules.NAME, forgejo_gitops_modules.OUTPUT_DIR)
-    forgejo_claude_artifact = artifact(forgejo_claude.NAME, forgejo_claude.OUTPUT_DIR)
-    forgejo_claude_kustomization = opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_claude.NAME,
-        write_directory(root, forgejo_claude_artifact, forgejo_claude.chart),
-        forgejo_gitops_artifact,
-        depends_on=[crossplane_opentofu_provider_kustomization, tofu_state_db_kustomization],
-        timeout="10m",
-    )
     forgejo_haku_state_artifact = artifact(
         forgejo_crossplane_roots.HAKU_STATE_NAME, forgejo_crossplane_roots.output_dir("haku-state")
     )
@@ -1203,22 +1191,7 @@ def generate_manifests(root: Path) -> None:
         forgejo_gitops_artifact,
         timeout="10m",
         description="Manage the haku-state Forgejo root with its existing OpenTofu state.",
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_claude_kustomization,
-        ],
-    )
-    crossplane_forgejo_agentydragon_artifact = artifact(
-        crossplane_forgejo_agentydragon.NAME, crossplane_forgejo_agentydragon.OUTPUT_DIR
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        crossplane_forgejo_agentydragon.NAME,
-        write_directory(root, crossplane_forgejo_agentydragon_artifact, crossplane_forgejo_agentydragon.chart),
         depends_on=[crossplane_opentofu_provider_kustomization, tofu_state_db_kustomization],
-        timeout="10m",
-        description="Manage Forgejo SSH keys with their existing OpenTofu state.",
     )
     monitoring_stack_app = App()
     monitoring_stack_chart = monitoring_stack.chart(monitoring_stack_app)
@@ -2364,7 +2337,6 @@ def generate_manifests(root: Path) -> None:
             crossplane_litellm_provider_artifact,
             crossplane_opentofu_provider_artifact,
             route53_domain_delegation_artifact,
-            crossplane_forgejo_agentydragon_artifact,
             external_secrets_config_artifact,
             external_secrets_operator_artifact,
             forgejo_artifact,
