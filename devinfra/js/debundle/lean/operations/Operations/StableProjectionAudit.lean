@@ -8,6 +8,34 @@ namespace EsmSplit.Approaches.Operations.StableRead
 
 open CoreJS CoreJS.LinkedBehavior
 
+theorem read_eq {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
+    (direct : d.DirectRead) (env : Env) (fuel : Nat) :
+    (evalExpr fuel env d.readExpr : M w Val) = evalExpr fuel env (padded d.property.value) := by
+  match fuel with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    rw [StableIntrinsic.evalRead_ok hw direct]
+    cases d.property.value <;> rfl
+
+/-- The intrinsic constructor takes two extra steps to evaluate the global
+and literal argument. Preserve exhaustion at those bounds while projecting
+only the modeled primitive-string constructor to a local allocation. -/
+theorem regexp_eq {w : World} (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
+    {text : JSString} {data : RegExpData} (valid : regexpConstructorData [.str text] = .ok data)
+    (env : Env) (fuel : Nat) :
+    (evalExpr fuel env (.new (.prim (.globalRef "RegExp") []) [.str text]) : M w Val) =
+      evalExpr fuel env (.seq .undef (.seq .undef (.regexp data))) := by
+  match fuel with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    change (readObservedRef (.binding "RegExp") >>= fun f =>
+      constructTarget (n + 2) f f [.str text] : M w Val) = _
+    rw [read.readObservedRef_eq_pure (by decide), pure_bind]
+    change (constructRegExp [.str text] : M w Val) = _
+    unfold constructRegExp
+    rw [valid]
+    rfl
+
 private theorem Replacement.eval {ps e r} (rhs : Replacement ps e r) {w : World}
     (hw : HostPromise.Worlds ps w) (n : Nat) (env : Env) :
     (evalExpr n env e : M w Val) = evalExpr n env r := by

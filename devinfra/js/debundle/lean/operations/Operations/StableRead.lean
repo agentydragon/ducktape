@@ -2,7 +2,7 @@ module
 
 public import Operations.LexicalExchange
 public import Operations.MachineCapture
-public import EsmSplit.CoreJS.HostPromise
+public import Operations.StableProjection
 public import EsmSplit.CoreJS.RegExpFactory
 public import EsmSplit.CoreJS.StableIntrinsic
 
@@ -11,98 +11,6 @@ public section
 namespace EsmSplit.Approaches.Operations.StableRead
 
 open CoreJS CoreJS.LinkedBehavior
-
-/-- A resolved host identity is a value, not another global lookup. Two
-sequence nodes preserve the cost of evaluating the receiver and key. -/
-def padded (v : HostValue) : Expr :=
-  .seq .undef (.seq .undef (match v with
-    | .number bits => .num (Float.ofBits bits)
-    | .identity name => .host name
-    | .undef => .undef))
-
-theorem read_eq {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
-    (direct : d.DirectRead) (env : Env) (fuel : Nat) :
-    (evalExpr fuel env d.readExpr : M w Val) = evalExpr fuel env (padded d.property.value) := by
-  match fuel with
-  | 0 | 1 | 2 => rfl
-  | n + 3 =>
-    rw [StableIntrinsic.evalRead_ok hw direct]
-    cases d.property.value <;> rfl
-
-/-- The intrinsic constructor takes two extra steps to evaluate the global
-and literal argument. Preserve exhaustion at those bounds while projecting
-only the modeled primitive-string constructor to a local allocation. -/
-theorem regexp_eq {w : World} (read : w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
-    {text : JSString} {data : RegExpData} (valid : regexpConstructorData [.str text] = .ok data)
-    (env : Env) (fuel : Nat) :
-    (evalExpr fuel env (.new (.prim (.globalRef "RegExp") []) [.str text]) : M w Val) =
-      evalExpr fuel env (.seq .undef (.seq .undef (.regexp data))) := by
-  match fuel with
-  | 0 | 1 | 2 => rfl
-  | n + 3 =>
-    change (readObservedRef (.binding "RegExp") >>= fun f =>
-      constructTarget (n + 2) f f [.str text] : M w Val) = _
-    rw [read.readObservedRef_eq_pure (by decide), pure_bind]
-    change (constructRegExp [.str text] : M w Val) = _
-    unfold constructRegExp
-    rw [valid]
-    rfl
-
-/-- The exact descriptor or native constructor selected by projection. The
-replacement costs the same fuel as the original expression. -/
-inductive Replacement (ps : List HostPromise) : Expr → Expr → Prop where
-  | descriptor (d : StableIntrinsic) (mem : d ∈ HostPromise.intrinsics ps) (direct : d.DirectRead) :
-      Replacement ps d.readExpr (padded d.property.value)
-  | regexp {text : JSString} {data : RegExpData}
-      (read : ∀ w, HostPromise.Worlds ps w → w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
-      (valid : regexpConstructorData [.str text] = .ok data) :
-      Replacement ps (.new (.prim (.globalRef "RegExp") []) [.str text]) (.seq .undef (.seq .undef (.regexp data)))
-
-private def initializer? (ps : List HostPromise) (e : Expr) :
-    Option ((r : Expr) × PLift (Replacement ps e r)) :=
-  match e with
-  | .new (.prim (.globalRef "RegExp") []) [.str text] =>
-    match h : regexpConstructorData [.str text] with
-    | .error _ => none
-    | .ok data => do
-      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
-      return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨.regexp read h⟩⟩
-  | .get (.prim (.globalRef binding) []) (.str key) =>
-    (HostPromise.intrinsics ps).attach.findSome? fun ⟨d, mem⟩ => do
-      let ⟨same⟩ ← d.readMatch (.get (.prim (.globalRef binding) []) (.str key))
-      let ⟨direct⟩ ← d.directRead?
-      return ⟨padded d.property.value, ⟨by rw [same]; exact .descriptor d mem direct⟩⟩
-  | _ => none
-
-inductive ProjectedRow (ps : List HostPromise) : LinkedUnit → LinkedUnit → Prop where
-  | keep (u) : ProjectedRow ps u u
-  | decl {id kind name env e r} (rhs : Replacement ps e r) :
-      ProjectedRow ps (id, .decl kind name e, env) (id, .decl kind name r, env)
-
-inductive ProjectionRows (ps : List HostPromise) : List LinkedUnit → List LinkedUnit → Prop where
-  | nil : ProjectionRows ps [] []
-  | cons {u v us vs} (first : ProjectedRow ps u v) (rest : ProjectionRows ps us vs) :
-      ProjectionRows ps (u :: us) (v :: vs)
-
-private def project (ps : List HostPromise) (u : LinkedUnit) :
-    (v : LinkedUnit) × PLift (ProjectedRow ps u v) :=
-  match u with
-  | (id, .decl kind name e, env) =>
-    match initializer? ps e with
-    | some ⟨r, ⟨same⟩⟩ => ⟨_, ⟨.decl same⟩⟩
-    | none => ⟨_, ⟨.keep _⟩⟩
-  | other => ⟨_, ⟨.keep other⟩⟩
-
-def projected (ps : List HostPromise) (us : List LinkedUnit) :=
-  us.map fun u => (project ps u).1
-
-/-- The row witnesses come from the same map that supplies the replay
-input. The audit receives them without matching descriptors again. -/
-theorem projectedRows (ps : List HostPromise) (us : List LinkedUnit) :
-    ProjectionRows ps us (projected ps us) := by
-  induction us with
-  | nil => exact .nil
-  | cons u us ih => exact .cons (project ps u).2.down ih
 
 inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Type where
   | raw (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b)
