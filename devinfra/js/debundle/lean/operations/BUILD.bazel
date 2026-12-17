@@ -1986,21 +1986,52 @@ lean_library(
     srcs = ["Operations/MissedReply.lean"],
     module_system = True,
     deps = [
-        ":operations_schedule",
-        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        "//devinfra/js/debundle/lean:corejs_terminal_call",
+    ],
+)
+
+assert_no_deps(
+    name = "missed_reply_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_linked_behavior$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_missed_reply"],
+)
+
+lean_library(
+    name = "operations_missed_reply_check",
+    testonly = True,
+    srcs = ["Operations/MissedReplyCheck.lean"],
+    module_system = True,
+    deps = [
+        ":operations_missed_reply",
+        ":operations_schedule",
     ],
 )
 
 lean_proof_test(
     name = "missed_reply_axioms_test",
-    modules = ["Operations.MissedReply"],
+    modules = [
+        "Operations.MissedReply",
+        "Operations.MissedReplyCheck",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MissedReply.Reached.observed_eq",
-        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
+        "EsmSplit.Approaches.Operations.MissedReply.not_ordered",
         "EsmSplit.Approaches.Operations.MissedReply.refuses",
+        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
     ],
-    deps = [":operations_missed_reply"],
+    deps = [
+        ":operations_missed_reply",
+        ":operations_missed_reply_check",
+    ],
 )
 
 lean_library(
@@ -2011,26 +2042,51 @@ lean_library(
     deps = [
         ":operations_machine_sites",
         ":operations_ordered_execution",
-        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_machine_job",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_missed_reply_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_missed_reply"],
+)
+
+lean_library(
+    name = "operations_machine_missed_reply_check",
+    testonly = True,
+    srcs = ["Operations/MachineMissedReplyCheck.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_missed_reply",
+        ":operations_schedule",
     ],
 )
 
 lean_proof_test(
     name = "machine_missed_reply_axioms_test",
-    modules = ["Operations.MachineMissedReply"],
+    modules = [
+        "Operations.MachineMissedReply",
+        "Operations.MachineMissedReplyCheck",
+    ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.program",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.before",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.cell",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.reported",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.resume",
         "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
         "EsmSplit.Approaches.Operations.MachineMissedReply.lastUnit",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.not_ordered",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
         "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
     ],
-    deps = [":operations_machine_missed_reply"],
+    deps = [
+        ":operations_machine_missed_reply",
+        ":operations_machine_missed_reply_check",
+    ],
 )
 
 executable_test(
@@ -2038,9 +2094,23 @@ executable_test(
     src = "Operations/ReplyBranchTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_missed_reply",
+        ":operations_machine_missed_reply_check",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+# Only the final refusal corollaries need the real move checker.
+assert_no_deps(
+    name = "missed_reply_check_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
+        "//devinfra/js/debundle/lean/operations:operations_missed_reply_check",
+        "//devinfra/js/debundle/lean/operations:operations_reply_branch_test_runner",
     ],
 )
 
