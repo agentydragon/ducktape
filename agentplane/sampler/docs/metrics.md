@@ -61,7 +61,12 @@ The names below use Prometheus unit and counter suffixes.
     chain validation.
   - `context_content_fetch` covers content row queries, transfer and integrity
     verification. Reads served by the transaction's content cache contribute no
-    fetch time.
+    fetch time. Slow transaction logs include the attempted content query count
+    (`context_content_queries`), scanned rows (`context_content_rows`) and their
+    payload bytes before decoding (`context_content_payload_bytes`, excluding wire
+    overhead). `context_content_verify_ms` is the subset of fetch time spent
+    canonicalizing JSON and checking hashes. The remainder includes SQL, transfer,
+    driver decoding, scanning and cache insertion. It does not isolate disk I/O.
   - `context_restore` covers the remaining reconstruction, including reference
     expansion, native record decoding and context assembly. Turn checkpoint hits
     skip all three reconstruction phases.
