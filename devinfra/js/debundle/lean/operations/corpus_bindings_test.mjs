@@ -87,6 +87,43 @@ for (const entry of ["pattern.mjs", "block.mjs"]) {
   });
 }
 
+// Both var cells belong to the if statement. A pin on x moves y with it;
+// a catchall receives only the separate, unclaimed declaration.
+for (const [config, owner] of [
+  ["one.yaml", "left"],
+  ["catchall.yaml", "left"],
+  ["statement.yaml", "statement"],
+]) {
+  test(`one owner receives both hoisted vars in ${config}`, async () => {
+    const { importOutput, verdict } = runSpec("bindings_owners", { entry: "conditional.mjs", config });
+    const moves = verdict.moves.map(({ owner, units }) => [owner, units]);
+    assert.deepEqual(
+      moves,
+      config === "catchall.yaml"
+        ? [
+            [owner, [0]],
+            ["rest", [1]],
+          ]
+        : [[owner, [0]]]
+    );
+    assert.deepEqual({ ...(await importOutput(`main/${owner}.mjs`)) }, { x: 10, y: 20 });
+    if (config === "catchall.yaml") assert.deepEqual({ ...(await importOutput("main/rest.mjs")) }, { other: 30 });
+    assert.deepEqual({ ...(await importOutput()) }, { x: 10, y: 20, other: 30 });
+  });
+}
+
+for (const [config, otherOwner] of [
+  ["config.yaml", "right"],
+  ["conflict.yaml", "statement"],
+]) {
+  test(`the ${otherOwner} claim conflicts with the binding owner of the if statement`, () => {
+    const { verdict } = runSpec("bindings_owners", { entry: "conditional.mjs", config, expected: 1 });
+    const claims = verdict.reason.match(/source-unit ordinal 0 has claims from (\w+) and (\w+)/);
+    assert.ok(claims, verdict.reason);
+    assert.deepEqual(claims.slice(1).sort(), ["left", otherOwner]);
+  });
+}
+
 test("guards settle through both a cross-module reference and a later alias in the same owner", async () => {
   const { importOutput } = runSpec("bindings_guards", { flags: ["--renames=on"] });
   const values = await importOutput("main/values.mjs");

@@ -37,15 +37,18 @@ for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
   });
 }
 
-test("independent interleaved constants do not create a cycle", async () => {
+test("independent interleaved constants need an exchange proof only when their allocations change order", async () => {
   // TODO: prove the independent record and array allocations commute,
   // then check these same exports in the published tree.
   const { entry, verdict } = runSpec("realizability_declarators", { entry: "pure.mjs", expected: 1 });
   assert.equal(verdict.reference.end, "normal");
   assert.equal(verdict.guarantee, "up-to-stop");
-  const { result, second } = await import(entry);
-  assert.deepEqual(result, { base: 1, first: "x" });
-  assert.deepEqual(second, [42]);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units \d+ and \d+/);
+  const ordered = runSpec("realizability_declarators", { entry: "pure.mjs", config: "source_order.yaml" });
+  for (const { result, second } of [await import(entry), await ordered.importOutput()]) {
+    assert.deepEqual(result, { base: 1, first: "x" });
+    assert.deepEqual(second, [42]);
+  }
 });
 
 test("an explicit catchall keeps effects on both sides of the selected initializer", async () => {
@@ -95,6 +98,18 @@ test("a startup read can cross owners directly or through two residual calls", a
   assert.equal((await direct.importOutput()).initial, "ready");
   const chain = runSpec("realizability_init", { entry: "chain.mjs", config: "chain.yaml" });
   assert.equal((await chain.importOutput()).initial, "ready");
+});
+
+test("a public mediator observes the initialized value from a cycle of private owners", async () => {
+  // Entering through helpers would evaluate state before its seed.
+  const entry = "mediated.mjs";
+  const refused = runSpec("realizability_init", { entry, config: "chain.yaml", expected: 1 });
+  assert.match(refused.verdict.reason, /cannot exchange units 0 and 1/);
+  const ordered = runSpec("realizability_init", { entry, config: "mediated.yaml" });
+  const { entry: source, importOutput } = ordered;
+  for (const api of [await import(source), await importOutput()]) {
+    assert.deepEqual({ ...api }, { initial: "alpha-via-alpha-beta" });
+  }
 });
 
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
