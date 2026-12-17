@@ -28,6 +28,7 @@ go_library(
         "//agentplane/policy/identitycache",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/protosettings",
+        "@com_github_google_uuid//:uuid",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel//baggage",

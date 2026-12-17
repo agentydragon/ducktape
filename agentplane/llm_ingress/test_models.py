@@ -31,6 +31,16 @@ _SESSION_HEADER = config_pb2.Field(key="x-litellm-session-id", source=VerifiedCl
             id="JSON header without identity",
         ),
         pytest.param(config_pb2.Attribution(headers=[_SESSION_HEADER]), id="plain header only"),
+        pytest.param(
+            config_pb2.Attribution(
+                baggage=[
+                    config_pb2.Field(key="call.step", claim=config_pb2.VERIFIED_CLAIM_STEP_ID),
+                    config_pb2.Field(key="call.attempt", claim=config_pb2.VERIFIED_CLAIM_ATTEMPT_ID),
+                    config_pb2.Field(key="call.number", claim=config_pb2.VERIFIED_CLAIM_ATTEMPT_NO),
+                ]
+            ),
+            id="provider call sources",
+        ),
     ],
 )
 def test_valid_attribution(attribution: config_pb2.Attribution) -> None:

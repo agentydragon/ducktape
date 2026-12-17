@@ -30,8 +30,12 @@ const (
 	// An Identity caller has these instead of namespace and service_account.
 	verifiedIdentity    verifiedClaim = "identity"
 	verifiedIdentityUID verifiedClaim = "identity_uid"
-	// Only a delegated central-sampler call has one.
+	// Only a delegated central-sampler call has these.
 	verifiedSessionID verifiedClaim = "session_id"
+	// The provider call the sampler is making, named by headers it sets (see delegatedClaims).
+	verifiedStepID    verifiedClaim = "step_id"
+	verifiedAttemptID verifiedClaim = "attempt_id"
+	verifiedAttemptNo verifiedClaim = "attempt_no"
 )
 
 // settingsClaims maps the settings enum to the claim it names.
@@ -43,6 +47,9 @@ var settingsClaims = map[llmingressconfig.VerifiedClaim]verifiedClaim{
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        verifiedIdentity,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    verifiedIdentityUID,
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      verifiedSessionID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:         verifiedStepID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID:      verifiedAttemptID,
+	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO:      verifiedAttemptNo,
 }
 
 // fieldClaim is the claim field reads: claim, else the deprecated source string.

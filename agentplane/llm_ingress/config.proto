@@ -143,7 +143,8 @@ message JsonHeader {
 }
 
 // A verified caller field. A ServiceAccount caller has no identity claims and an Identity caller no namespace or
-// service_account claim; only a delegated central-sampler call has a session_id.
+// service_account claim; only a delegated central-sampler call has a session_id, and only one that sets
+// them has a step_id, attempt_id or attempt_no.
 enum VerifiedClaim {
   VERIFIED_CLAIM_UNSPECIFIED = 0;
   VERIFIED_CLAIM_NAMESPACE = 1;
@@ -153,6 +154,9 @@ enum VerifiedClaim {
   VERIFIED_CLAIM_IDENTITY = 5;
   VERIFIED_CLAIM_IDENTITY_UID = 6;
   VERIFIED_CLAIM_SESSION_ID = 7;
+  VERIFIED_CLAIM_STEP_ID = 8;
+  VERIFIED_CLAIM_ATTEMPT_ID = 9;
+  VERIFIED_CLAIM_ATTEMPT_NO = 10;
 }
 
 message Field {

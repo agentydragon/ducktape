@@ -10,7 +10,8 @@ class VerifiedClaim(StrEnum):
 
     A ServiceAccount caller has no identity claims and an Identity caller no namespace or
     service_account claim; only a delegated central-sampler call has a session_id. A field whose
-    claim the caller lacks is omitted.
+    claim the caller lacks is omitted. The `step_id`, `attempt_id` and `attempt_no` claims of a
+    sampler's provider call have no source string; write them as `Field.claim`.
     """
 
     NAMESPACE = "namespace"

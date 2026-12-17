@@ -10,17 +10,20 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
@@ -35,6 +38,14 @@ var (
 	}
 	untrustedMetadataHeaders = map[string]struct{}{
 		"x-litellm-agent-id": {}, "x-litellm-customer-id": {}, "x-litellm-spend-logs-metadata": {},
+	}
+	// providerCallHeaders are the headers a delegating central sampler sets to name the provider call it
+	// makes. Like every x-agentplane- header they are removed before forwarding; delegatedClaims turns the
+	// accepted ones into claims.
+	providerCallHeaders = map[string]verifiedClaim{
+		"x-agentplane-step-id":    verifiedStepID,
+		"x-agentplane-attempt-id": verifiedAttemptID,
+		"x-agentplane-attempt-no": verifiedAttemptNo,
 	}
 	identityHeaderPrefixes = []string{"x-agentplane-", "x-sandbox-", "x-pod-", "x-agent-", "x-thread-"}
 	proxyMethods           = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodHead}
@@ -250,18 +261,12 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		return
 	}
 
-	sessionID := incoming.Header.Get("x-agentplane-session-id")
-	switch {
-	case caller.sessionID != "" && sessionID != "":
-		writeJSONError(writer, http.StatusForbidden, "a delegated call names its Session in the envelope, not a header")
-		return
-	case caller.sessionID != "":
-		sessionID = caller.sessionID
-	case sessionID != "":
-		writeJSONError(writer, http.StatusForbidden, "Session attribution requires typed delegation")
+	delegated, refusal := delegatedClaims(incoming.Header, caller)
+	if refusal != nil {
+		writeJSONError(writer, refusal.status, refusal.detail)
 		return
 	}
-	verified, err := verifiedRequestHeaders(caller.claims, h.key, h.attribution, sessionID)
+	verified, err := verifiedRequestHeaders(caller.claims, h.key, h.attribution, delegated)
 	if err != nil {
 		writeJSONError(writer, http.StatusInternalServerError, "Could not attach verified attribution")
 		return
@@ -468,21 +473,67 @@ func subjectClaims(subject auth.Subject) map[verifiedClaim]string {
 	}
 }
 
+// refusal is the error response for a request whose delegated attribution the ingress will not accept.
+type refusal struct {
+	status int
+	detail string
+}
+
+// delegatedClaims are the claims only a delegating central sampler has: the Session its envelope names,
+// and the provider call it names in x-agentplane-step-id, -attempt-id and -attempt-no. The sampler
+// authenticates as the actor, so these headers are audit correlation, not authority. Any other caller
+// sending one is refused, and so is a malformed value.
+func delegatedClaims(header http.Header, caller verifiedCaller) (map[verifiedClaim]string, *refusal) {
+	claims := map[verifiedClaim]string{}
+	sessionHeader := header.Get("x-agentplane-session-id")
+	switch {
+	case caller.sessionID != "" && sessionHeader != "":
+		return nil, &refusal{http.StatusForbidden, "a delegated call names its Session in the envelope, not a header"}
+	case caller.sessionID != "":
+		claims[verifiedSessionID] = caller.sessionID
+	case sessionHeader != "":
+		return nil, &refusal{http.StatusForbidden, "Session attribution requires typed delegation"}
+	}
+	for name, claim := range providerCallHeaders {
+		values := header.Values(name)
+		if len(values) == 0 {
+			continue
+		}
+		if caller.sessionID == "" {
+			return nil, &refusal{http.StatusForbidden, "provider call attribution requires typed delegation"}
+		}
+		if len(values) != 1 || !validProviderCallValue(claim, values[0]) {
+			return nil, &refusal{http.StatusBadRequest, "malformed " + name}
+		}
+		claims[claim] = values[0]
+	}
+	return claims, nil
+}
+
+// validProviderCallValue accepts a canonical UUID for an ID and a positive integer that fits the
+// sampler's smallint attempt number.
+func validProviderCallValue(claim verifiedClaim, value string) bool {
+	if claim == verifiedAttemptNo {
+		number, err := strconv.Atoi(value)
+		return err == nil && number > 0 && number <= math.MaxInt16 && strconv.Itoa(number) == value
+	}
+	parsed, err := uuid.Parse(value)
+	return err == nil && parsed.String() == value
+}
+
 // verifiedRequestHeaders are the headers LiteLLM trusts: the server-held key and attribution
-// derived from the admitted caller's verified claims, plus the central Session (sessionID != "")
-// an authorized sampler claimed or delegated for. A field whose claim the caller lacks is omitted.
+// derived from the admitted caller's verified claims plus the delegated claims a central sampler
+// supplied. A field whose claim the caller lacks is omitted.
 func verifiedRequestHeaders(
 	claims map[verifiedClaim]string,
 	key string,
 	attribution *llmingressconfig.Attribution,
-	sessionID string,
+	delegated map[verifiedClaim]string,
 ) (http.Header, error) {
 	forwarded := make(http.Header)
 	forwarded.Set("Authorization", "Bearer "+key)
-	if sessionID != "" {
-		claims = maps.Collect(maps.All(claims))
-		claims[verifiedSessionID] = sessionID
-	}
+	claims = maps.Collect(maps.All(claims))
+	maps.Copy(claims, delegated)
 	for _, header := range attribution.GetJsonHeaders() {
 		members := make(map[string]string, len(header.GetFields()))
 		for _, field := range header.GetFields() {
