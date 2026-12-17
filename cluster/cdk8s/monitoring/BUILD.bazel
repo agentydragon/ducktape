@@ -214,6 +214,7 @@ py_library(
         "//cluster/cdk8s/monitoring/dashboards:home-network-overview.json",
         "//cluster/cdk8s/monitoring/dashboards:interface-flap-frequency.json",
         "//cluster/cdk8s/monitoring/dashboards:io-pressure.json",
+        "//cluster/cdk8s/monitoring/dashboards:kubernetes-runtime.json",
         "//cluster/cdk8s/monitoring/dashboards:node-memory.json",
         "//cluster/cdk8s/monitoring/dashboards:ovh-network-health.json",
         "//cluster/cdk8s/monitoring/dashboards:piraeus-storage.json",
