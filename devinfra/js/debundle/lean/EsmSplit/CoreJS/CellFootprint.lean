@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.CellsAgree
-public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
 
