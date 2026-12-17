@@ -2223,6 +2223,7 @@ lean_library(
         ":operations_machine_construction",
         ":operations_machine_prefix",
         ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
 )
 
@@ -2244,6 +2245,7 @@ lean_proof_test(
         "Operations.RegExpAudit",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineRegExp.direct_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directSwap?",
         "EsmSplit.Approaches.Operations.MachineRegExp.Writes.run",
         "EsmSplit.Approaches.Operations.MachineRegExp.DirectSwap.runs",
