@@ -1,7 +1,7 @@
 # Notification Service
 
-Notification Service provides Actions and GitHub App subscriptions and their status. The Session ID keys
-each subscription and Dispatcher supplies its exact owning Identity name and UID. Agents read, acknowledge
+Notification Service processes Actions and GitHub App watches and serves provider status.
+Dispatcher owns subscriptions and supplies the execution Identity. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
 - [Agent workflows](docs/agents/index.md) are available from the shared guide service through `agentplane guide /notifications/index.md`.
@@ -417,35 +417,18 @@ binary without a worker. Leave the additive migration in place.
 
 ### Dispatcher subscription cutover
 
-Use the deployment's `subscription_rollout` setting in order. Each step requires a
-completed rollout. Do not switch existing watches in place.
+Dispatcher owns subscriptions and checks eligibility at delivery. Notifications discovers
+GitHub and Action watches every ten seconds and keeps provider checkpoints under a per-watch
+scheduling key. The two-minute scheduling lease does not grant delivery authority.
 
-1. **legacy** (default). Deploy the Dispatcher, Notifications and CLI builds that understand
-   both modes. Verify every replica and rollback image before changing settings.
-2. **providers**. Dispatcher accepts new watches. Notifications scans both providers every
-   ten seconds. Existing clients and watches continue on their old path. Once all workers
-   have rolled, run a canary with `AGENTPLANE_SUBSCRIPTION_BACKEND=dispatcher` and
-   `AGENTPLANE_SESSION_ID` set. Follow a PR and an Action owned by that Identity. Verify
-   an acceptance before updates, denial of another Identity's Action, and no duplicates
-   after a worker restart. Close and reopen the canary Session and verify one cancellation
-   summary. Check that the legacy CLI still lists only its own watches.
-3. **dispatcher**. Drain legacy writers before starting this phase. Notifications
-   cancels legacy watches on startup. Roll all clients, including existing runner
-   processes: templates apply the backend variable only to newly started processes.
-   Suspend and resume every running Environment right after the rollout; resume
-   re-derives its spec from the current template. Until then its CLI still creates
-   legacy watches, which no longer deliver.
-   Verify the CLI can create, list, renew and cancel through the Sessions route and
-   the app can read the Session's watches. Use `--session` for another owned Session;
-   list pagination now uses the last version as `--after`.
-   Existing inbox entries remain readable. Sessions must recreate any watches they still
-   need and check the source for changes missed during the gap.
+Deploy the Dispatcher-aware CLI and provider workers before removing rollout settings. Check
+running Environments and rollback images: older clients need the backend selector and older
+workers need the discovery and delivery flags. Never roll back to a legacy writer; cancelled
+watches cannot be restored by switching backends.
 
-During the canary, roll back clients before providers. After retiring old watches, keep
-provider support running and roll forward: returning to legacy mode cannot restore
-cancelled subscriptions. The Notification Service retains source checkpoints under a
-per-watch scheduling key. Dispatcher checks current eligibility at every delivery, even
-if the provider's two-minute scheduling lease has not expired.
+Verify create, list, renew and cancel through the Sessions route. Use `--session` for another
+owned Session and the last version as `--after`. Verify the App shows the watch, acceptance
+precedes updates, and closing and reopening produces one cancellation summary.
 
 ### Subscription delivery
 

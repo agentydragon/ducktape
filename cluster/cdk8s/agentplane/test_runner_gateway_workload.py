@@ -168,8 +168,8 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
-def test_provider_rollout_enables_subscription_limits(scratch_app: App) -> None:
-    env = replace(staging.ENV, subscription_rollout="providers")
+def test_dispatcher_subscription_limits(scratch_app: App) -> None:
+    env = staging.ENV
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
     config = one(
         node

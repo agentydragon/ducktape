@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
 from urllib.parse import urlsplit
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
@@ -282,7 +281,6 @@ class Environment:
     # Every runner template's workspace claim request, e.g. "50Gi".
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
-    subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
     history_event_block_writes: bool = False
     history_http_body_retention: str | None = None
     history_http_body_gc_batch_size: int | None = None

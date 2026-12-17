@@ -14,37 +14,13 @@ validity, then checks that the leaf names the live Sandbox and its current accep
 It resolves the principal to the credential's exact live Identity name and UID; caller
 headers cannot select another Identity. The listener rejects bearer credentials and delegation metadata,
 including alongside a valid SVID. Exact service SVID grants admit only diagnostic readers and do not
-confer an Identity or Session ownership. Subscription creation addresses a Session by `session_id`.
-The service reads its Dispatcher Session and compares the recorded execution Identity with the
-caller's exact Identity before source authorization. It does not require a Sandbox target or call
-Runtime for a subscription. An absent Dispatcher Session is `NOT_FOUND`;
-an unavailable lookup is `UNAVAILABLE`. Direct Runtime-only Sessions cannot create subscriptions
-without a Dispatcher record. Subscription IDs identify subsequent operations. Agents read and
-acknowledge events and message Sessions through the Dispatcher's mailbox; this service has no mailbox
-or message calls.
-The caller's subscriptions must match the exact execution Identity name and UID recorded
-by the Dispatcher Session. Any admitted workload running as that Identity can manage the Session's
-subscriptions across Sandbox incarnations. A replacement Identity with the same name needs its own Session.
-The Session ID keys the subscriptions, and each records a complete Identity owner. Operator diagnostic reads
-remain available for Identity-owned Sessions. Action sources require the
-request's exact `caller_identity`; an absent Identity refuses new subscriptions and source reads
-while preserving retained entries.
+confer an Identity or Session ownership. Dispatcher owns subscription management. The CLI uses the Sessions route.
+Legacy Notification Service management calls return `FAILED_PRECONDITION` for admitted workloads.
+The Notification Service continues to serve [diagnostics](#session-subscription-diagnostics).
 
-- `POST /v1/subscriptions`: immutable provider-owned source/filter and `idempotency_key`; identical retries return
-  the same subscription, conflicting reuse returns 409. Actions replay defaults to sequence zero;
-  GitHub starts after the latest committed webhook at creation.
-  Resolving the Session records its exact Identity as owner; subscriptions are keyed by the Session ID, which
-  remains stable across placement changes.
-- `GET /v1/subscriptions[?after_id=…]`: ordered pages of 128; continue after the last ID.
-- `GET`, `PATCH`, `DELETE /v1/subscriptions/{id}`: inspect, renew with an expected version,
-  or idempotently cancel. Cancelling never cancels an Action or erases accepted entries.
-- `GET /v1/sessions/{session_id}/subscriptions:watch`: follow the Session's subscription status
-  ([diagnostics](#session-subscription-diagnostics)).
-
-The caller-chosen `idempotency_key` is unique within a Session; different Sessions may use the same key.
-The server-generated subscription `id` is used for subsequent GET/PATCH/DELETE. Reusing a key with
-different creation parameters returns 409;
-reusing it after cancellation returns that cancelled subscription rather than creating a replacement.
+Use the last subscription version as the list cursor. The caller-chosen creation key is scoped
+to the Session. Repeating a creation request with the same key returns the original subscription
+even after cancellation. Cancelling a watch preserves the Action and earlier inbox entries.
 
 Subscription creation and views use a `source` that is a oneof: `actions` or `github`. The common envelope
 owns session, idempotency, and lifetime. Actions owns its request ID and starting sequence.
