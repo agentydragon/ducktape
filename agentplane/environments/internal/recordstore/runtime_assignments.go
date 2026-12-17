@@ -20,7 +20,13 @@ type runtimeAssignmentRowScanner interface {
 	Scan(...any) error
 }
 
+// The contract installs this check in the same transaction that removes JSON.
+// Read it in each statement snapshot: replicas may span the migration.
+const assignmentsContracted = `EXISTS (SELECT 1 FROM pg_catalog.pg_constraint
+ WHERE conrelid = 'sandbox_record'::regclass AND conname = 'runtime_assignment_only_in_columns' AND convalidated)`
+
 type runtimeAssignmentColumns struct {
+	contracted      bool
 	generation      sql.NullInt64
 	incarnationUID  sql.NullString
 	host            sql.NullString
@@ -35,7 +41,7 @@ func scanRuntimeAssignmentColumns(scanner runtimeAssignmentRowScanner, object *[
 ) error {
 	return scanner.Scan(object, version, templateUID, identityName, identityUID,
 		&assignment.generation, &assignment.incarnationUID, &assignment.host, &assignment.port,
-		&assignment.expectedPeerURI, &assignment.admission, &assignment.acceptedBootID)
+		&assignment.expectedPeerURI, &assignment.admission, &assignment.acceptedBootID, &assignment.contracted)
 }
 
 func (c runtimeAssignmentColumns) value() (*sandboxapi.RuntimeAssignment, error) {
@@ -116,6 +122,10 @@ func compareRuntimeAssignmentRead(ctx context.Context, sandbox *sandboxapi.Sandb
 	if err != nil {
 		return err
 	}
+	if columns.contracted {
+		sandbox.Status.RuntimeAssignment = typed
+		return nil
+	}
 	legacy := sandbox.Status.RuntimeAssignment
 	if legacy != nil && legacy.IncarnationUID == "" {
 		legacy, err = normalizeRuntimeAssignment(legacy)
@@ -159,19 +169,11 @@ func compareRuntimeAssignmentRead(ctx context.Context, sandbox *sandboxapi.Sandb
 	return nil
 }
 
-func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox) error {
+func (s *Store) syncRuntimeAssignment(ctx context.Context, tx *sql.Tx, current, next *sandboxapi.Sandbox, stored *sandboxapi.RuntimeAssignment) error {
 	if !s.typedAssignments {
 		return nil
 	}
-	var columns runtimeAssignmentColumns
-	err := scanExistingRuntimeAssignment(ctx, tx, next.UID, &columns)
-	if err != nil {
-		return err
-	}
-	stored, err := columns.value()
-	if err != nil {
-		return err
-	}
+	var err error
 	desired := next.Status.RuntimeAssignment
 	if desired == nil {
 		desired, err = missingAssignmentWithdrawal(current.Status.RuntimeAssignment, stored)
@@ -250,14 +252,11 @@ func runtimeAdmissionName(admission environmentpb.RuntimeAdmission) string {
 }
 
 func scanExistingRuntimeAssignment(ctx context.Context, tx *sql.Tx, uid any, columns *runtimeAssignmentColumns) error {
-	err := tx.QueryRowContext(ctx, `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id
-		FROM runtime_assignment WHERE environment_uid = $1 FOR UPDATE`, uid).Scan(
-		&columns.generation, &columns.incarnationUID, &columns.host, &columns.port,
-		&columns.expectedPeerURI, &columns.admission, &columns.acceptedBootID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	return err
+	// Always return the format, even for an Environment receiving its first assignment.
+	return tx.QueryRowContext(ctx, `SELECT generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id, `+assignmentsContracted+`
+ FROM (VALUES (1)) AS singleton(n)
+ LEFT JOIN (SELECT * FROM runtime_assignment WHERE environment_uid=$1 FOR UPDATE) AS assignment ON true`, uid).Scan(
+		&columns.generation, &columns.incarnationUID, &columns.host, &columns.port, &columns.expectedPeerURI, &columns.admission, &columns.acceptedBootID, &columns.contracted)
 }
 
 func migrateRuntimeAssignments(ctx context.Context, tx *sql.Tx) error {

@@ -128,6 +128,20 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
+### Rolling the Runtime assignment storage change
+
+Roll this intermediate release to every replica before applying the contract.
+On schema 15 the proxy and controller retain the JSON copy for older readers.
+After migration 16 installs the validated `runtime_assignment_only_in_columns`
+constraint, the same running replicas read and write assignments only through
+`runtime_assignment`. The switch happens in the database transaction, so a
+replica does not need a restart to notice it.
+
+Verify all replicas run the intermediate release and investigate assignment
+disagreement logs before rolling the contract. After the contract commits,
+roll back only to this intermediate release or newer. The earlier expand binary
+would interpret missing JSON as a withdrawal.
+
 ### Acting Identity UIDs
 
 An Environment binds an exact Identity name and UID. Authoring may resolve an explicitly selected name

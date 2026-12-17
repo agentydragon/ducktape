@@ -142,6 +142,22 @@ func (s *Store) write(
 		if err != nil {
 			return err
 		}
+		// lockRead already holds the Sandbox row. The contract cannot remove
+		// the JSON copy between this check and commit.
+		var columns runtimeAssignmentColumns
+		var assignment *sandboxapi.RuntimeAssignment
+		if s.typedAssignments {
+			if err := scanExistingRuntimeAssignment(ctx, tx, current.UID, &columns); err != nil {
+				return err
+			}
+			assignment, err = columns.value()
+			if err != nil {
+				return err
+			}
+			if columns.contracted {
+				current.Status.RuntimeAssignment = assignment
+			}
+		}
 		next := current.DeepCopy()
 		change(next, now)
 		// Close shadow admission in the same transaction as a stop or deletion.
@@ -156,7 +172,7 @@ func (s *Store) write(
 			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
 				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
 		}
-		if err := s.syncRuntimeAssignment(ctx, tx, current, next); err != nil {
+		if err := s.syncRuntimeAssignment(ctx, tx, current, next, assignment); err != nil {
 			return err
 		}
 		same, err := sameRecord(next, current)
@@ -170,7 +186,13 @@ func (s *Store) write(
 		if generational {
 			next.Generation++
 		}
-		object, err := record(next)
+		// Keep the assignment in memory for comparisons, notifications and
+		// the caller, but stop serializing it once the database forbids it.
+		stored := *next
+		if columns.contracted {
+			stored.Status.RuntimeAssignment = nil
+		}
+		object, err := record(&stored)
 		if err != nil {
 			return err
 		}
