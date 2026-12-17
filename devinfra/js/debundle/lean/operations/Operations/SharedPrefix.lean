@@ -42,7 +42,7 @@ theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name
       (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) {s with region := id+1}) :
     inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
       if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
-  lexicalWrite (t := {s with region := id+1}) lex bound n value
+  exact lexicalWrite (t := {s with region := id+1}) lex bound n value
 
 /-- A primitive literal reads no cells, so the declaration law holds
 even in an arbitrary state reached after suspension. -/
