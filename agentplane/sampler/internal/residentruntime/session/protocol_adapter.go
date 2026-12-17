@@ -102,14 +102,10 @@ func adapterFor(config *samplerconfig.Model) (protocolAdapter, error) {
 
 // requestPreparation captures Session inputs before the Store builds its native request under lock.
 func requestPreparation(config *samplerconfig.Model, session *sessionstore.Session, attribution protocol.SessionAttribution, compaction bool) *providerrequest.Preparation {
-	p := &providerrequest.Preparation{Model: config, SessionEffort: session.Effort, Compaction: compaction}
-	switch samplersettings.API(config) {
-	case protocol.APIStyleResponses:
-		p.Attribution = attribution
-	case protocol.APIStyleAnthropicMessages:
-		p.SessionConfiguration = append([]byte(nil), session.Configuration...)
+	return &providerrequest.Preparation{
+		Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
+		Attribution: attribution, Compaction: compaction,
 	}
-	return p
 }
 
 func (a responsesAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
@@ -165,7 +161,7 @@ func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 
 func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
 	preparation := requestPreparation(a.config, s, attribution, true)
-	params, err := preparation.AnthropicParams(c.Instructions)
+	params, err := providerrequest.AnthropicParams(*preparation, c.Instructions)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +170,7 @@ func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *ses
 	if err != nil {
 		return nil, err
 	}
-	preparation.AnthropicCompactionRequest = &plan.Body
+	preparation.PreparedCompaction = providerrequest.AnthropicCompaction(plan.Body)
 	return &compactionPlan{Preparation: preparation, Apply: func(result *sampleResult, intentID string) (protocol.Context, error) {
 		return plan.Apply(result.Records, result.Audit.(*anthropic.Audit), result.AnthropicEvents, intentID)
 	}}, nil

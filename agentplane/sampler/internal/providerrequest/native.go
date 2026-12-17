@@ -22,7 +22,38 @@ type Native interface {
 	ProjectionKey(*samplerconfig.Model) ProjectionKey
 	// ProjectRecords projects the locked native context from record start for the model's route.
 	ProjectRecords(native protocol.Context, model *samplerconfig.Model, start int) ([]json.RawMessage, error)
+	// Continuation reads, under the conversation lock, what this API's builder needs from the
+	// native context, as an immutable value.
+	Continuation(protocol.Context) (Continuation, error)
+	FreezePolicy() FreezePolicy
+	Dispatch(config *samplerconfig.Model, compaction bool) Dispatch
 	prepare(content.ReadWriter, Snapshot, Preparation) (Recipe, error)
+}
+
+// FreezePolicy says which earlier provider request a new request is frozen against.
+type FreezePolicy struct {
+	// SamplingOnly freezes against the previous sampling request, skipping compaction requests.
+	SamplingOnly bool
+	// FirstPrefix also freezes the previous request's first prefix entry (Snapshot.PreviousFirstID).
+	FirstPrefix bool
+}
+
+// Dispatch is the durable HTTP shape of a provider request on a route.
+type Dispatch struct {
+	Path    string
+	Headers map[string]string
+	// CompactionControl is set only for a compaction request on a route with local compaction policy.
+	CompactionControl *CompactionControl
+}
+
+// CompactionControl pins the local policy used to apply a frozen summary.
+type CompactionControl struct {
+	KeepRecentTurns      int    `json:"keep_recent_turns"`
+	KeepRecentTokens     int    `json:"keep_recent_tokens,omitempty"`
+	ChatUserMessagesOnly bool   `json:"chat_user_messages_only,omitempty"`
+	PerMessageEffort     bool   `json:"per_message_effort"`
+	ReplacementRole      string `json:"replacement_role,omitempty"`
+	ReplacementTemplate  string `json:"replacement_template,omitempty"`
 }
 
 type (
@@ -118,4 +149,52 @@ func (chatNative) ProjectRecords(native protocol.Context, _ *samplerconfig.Model
 		return nil, protocol.ErrInvalid
 	}
 	return source.ProjectRecords(start)
+}
+
+func (responsesNative) Continuation(protocol.Context) (Continuation, error) { return nil, nil }
+func (chatNative) Continuation(protocol.Context) (Continuation, error)      { return nil, nil }
+
+func (anthropicNative) Continuation(native protocol.Context) (Continuation, error) {
+	source, ok := native.(*anthropic.Context)
+	if !ok {
+		return nil, protocol.ErrInvalid
+	}
+	return anthropicContinuation{previousMessageID: anthropic.PreviousMessageID(source)}, nil
+}
+
+func (responsesNative) FreezePolicy() FreezePolicy { return FreezePolicy{FirstPrefix: true} }
+func (anthropicNative) FreezePolicy() FreezePolicy { return FreezePolicy{} }
+
+// Chat Completions keeps its system message from the previous sampling request; a compaction
+// request appends its own instruction.
+func (chatNative) FreezePolicy() FreezePolicy {
+	return FreezePolicy{SamplingOnly: true, FirstPrefix: true}
+}
+
+func (responsesNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatch {
+	return Dispatch{Path: "/v1/responses", Headers: responses.Headers(samplersettings.Dialect(config), compaction)}
+}
+
+func (anthropicNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatch {
+	dispatch := Dispatch{Path: "/v1/messages", Headers: anthropic.Headers(config.GetAnthropicMessages())}
+	if messages := config.GetAnthropicMessages(); compaction && messages.GetCompaction() != nil {
+		dispatch.CompactionControl = &CompactionControl{
+			KeepRecentTurns:  int(messages.GetCompaction().GetKeepRecentTurns()),
+			PerMessageEffort: messages.GetPerMessageEffort(),
+		}
+	}
+	return dispatch
+}
+
+func (chatNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatch {
+	dispatch := Dispatch{Path: chatcompletions.Path, Headers: chatcompletions.Headers()}
+	if settings := config.GetChatCompaction(); compaction && settings != nil {
+		dispatch.CompactionControl = &CompactionControl{
+			KeepRecentTokens:     int(settings.GetKeepRecentTokens()),
+			ChatUserMessagesOnly: true,
+			ReplacementRole:      settings.GetReplacement().GetRole(),
+			ReplacementTemplate:  settings.GetReplacement().GetTemplate(),
+		}
+	}
+	return dispatch
 }

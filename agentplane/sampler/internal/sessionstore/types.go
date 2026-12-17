@@ -249,16 +249,7 @@ type ProviderRequest struct {
 	PrefixIDs     []content.ContentID           `json:"prefix_ids,omitempty"`
 	SuffixIDs     []content.ContentID           `json:"suffix_ids,omitempty"`
 	// CompactionControl pins the local policy used to apply a frozen summary.
-	CompactionControl *CompactionControl `json:"compaction_control,omitempty"`
-}
-
-type CompactionControl struct {
-	KeepRecentTurns      int    `json:"keep_recent_turns"`
-	KeepRecentTokens     int    `json:"keep_recent_tokens,omitempty"`
-	ChatUserMessagesOnly bool   `json:"chat_user_messages_only,omitempty"`
-	PerMessageEffort     bool   `json:"per_message_effort"`
-	ReplacementRole      string `json:"replacement_role,omitempty"`
-	ReplacementTemplate  string `json:"replacement_template,omitempty"`
+	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
 }
 
 // IntentResultStatus is the "status" of an intent result the sampler itself writes. Nested

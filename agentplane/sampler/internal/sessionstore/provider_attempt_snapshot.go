@@ -231,11 +231,9 @@ func (tool *toolSettlement) canBeginSampling(ctx context.Context, tx *sql.Tx, ow
 		return false, nil
 	default:
 	}
-	if conversation.API == protocol.APIStyleResponses {
-		preparation := *tool.Preparation
-		preparation.Attribution = state.Attribution
-		tool.Preparation = &preparation
-	}
+	preparation := *tool.Preparation
+	preparation.Attribution = state.Attribution
+	tool.Preparation = &preparation
 	return true, nil
 }
 
