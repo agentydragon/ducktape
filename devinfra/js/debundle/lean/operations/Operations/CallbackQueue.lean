@@ -2,6 +2,7 @@ module
 
 public import Operations.CallbackSimulation
 public import EsmSplit.CoreJS.JobSimulation
+import EsmSplit.CoreJS.InteractionLaws
 
 @[expose] public section
 
@@ -194,18 +195,52 @@ theorem Ending.run {r final : Res w Unit} {e : Expect} (endStep : Ending fuel k 
   | returned _ done => exact done.drain
   | raised => rfl
 
-def ends (fuel : Nat) (k : BindingSpec) (e : Expect) (r : Res w Unit) :
-    Except String { final : Res w Unit // Ending fuel k e r final } := do
-  match result : r with
-  | .ok () s =>
-    let ⟨work⟩ ← pending k e s
-    let ⟨t, done⟩ ← drain fuel k e.writes s
-    return ⟨.ok () t, by rw [result]; exact .returned work done⟩
-  | .throw v s =>
-    let .isTrue user := (inferInstance : Decidable (v.engineError = false)) | throw "engine error"
-    let ⟨work⟩ ← pending k e s
-    return ⟨.throw v s, by rw [result]; exact .raised user work⟩
-  | _ => throw "unobserved closed execution"
+private theorem finish_close {n : Nat} {o : Obj} {choices : Choices} {x : Turn w n} {r : Res w Unit}
+    (hit : step k o n x = .finish r)
+    (valid : Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x) :
+    close n x = r := by
+  cases x with
+  | finish result => exact Interaction.Step.finish.inj hit
+  | ask a =>
+    -- A lost callback binding produces a diagnostic, which cannot be an observed exit.
+    have ended := valid.finish hit hit
+    simp only [step] at hit
+    split at hit <;> cases hit
+    cases ended
+
+private theorem resume_actual {n : Nat} {o : Obj} {x y : Turn w n} {ev roots f r}
+    (hit : step k o n x = .ask ev roots s f)
+    (actual : talk ev.message s = .ok (r.request k) s) (next : f r = some y) :
+    close n x = close n y := by
+  cases x with
+  | finish => cases hit
+  | ask a =>
+    simp only [step] at hit
+    split at hit <;> cases hit
+    exact resume_close actual next
+
+/-- Follow the host's admitted reply through the checked branches. Equivalence
+supplies the successor at each request and excludes engine errors at a throw. -/
+theorem Safe.ending {n : Nat} {o : Obj} {choices : Choices} {e : Expect} {x : Turn w n}
+    (safe : Safe k e o n choices x)
+    (valid : Interaction.Equivalent (contract k choices) (step k o n) (step k o n) x x) :
+    ∃ final, Ending (n + 15) k e (close n x) final := by
+  induction safe with
+  | normal hit queued finished =>
+    rw [finish_close hit valid]
+    exact ⟨_, .returned queued finished⟩
+  | raised hit queued =>
+    rw [finish_close hit valid]
+    cases valid.finish hit hit with
+    | raised user _ => exact ⟨_, .raised user queued⟩
+  | ask hit answer _ _ ih =>
+    obtain ⟨r, mem, actual⟩ := answer
+    obtain ⟨_, _, y, z, same, _, left, right, rest⟩ := valid.resume (r := r) hit mem
+    rw [hit] at same
+    cases same
+    cases Option.some.inj (left.symm.trans right)
+    rw [resume_actual hit actual left]
+    exact ih r mem y left rest
 
 structure Execution (w : World) (p q : Program) (d : Display) (fuel : Nat) (k : BindingSpec)
     (e : Expect) (r final : Res w Unit) : Prop where
@@ -228,9 +263,10 @@ def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Disp
   let ⟨o, x, source, target⟩ ← CallbackSimulation.root pair w d n count op k plan
   let ⟨proof⟩ ← certify k choices o n depth x
   let ⟨safe⟩ ← branches k e o n choices depth x
-  let ⟨final, done⟩ ← ends (n + 15) k e (close n x)
-  return ⟨o, x, source, target, proof, safe, final, done, source.before, target.before,
-    done.run source.before, done.run target.before⟩
+  return ⟨by
+    obtain ⟨final, done⟩ := safe.ending proof
+    exact ⟨o, x, source, target, proof, safe, final, done, source.before, target.before,
+      done.run source.before, done.run target.before⟩⟩
 
 theorem Checked.installed {state : GraphState} {actual : Except String Program} {plan : Plan} {op : String}
     {n : Nat} {e : Expect} {choices : Choices}

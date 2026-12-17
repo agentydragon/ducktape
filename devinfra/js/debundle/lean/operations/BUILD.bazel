@@ -8583,6 +8583,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callback_simulation",
+        "//devinfra/js/debundle/lean:corejs_interaction_laws",
         "//devinfra/js/debundle/lean:corejs_job_simulation",
     ],
 )
@@ -8596,6 +8597,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallbackQueue.machine",
         "EsmSplit.Approaches.Operations.CallbackQueue.branches",
         "EsmSplit.Approaches.Operations.CallbackQueue.Ending.run",
+        "EsmSplit.Approaches.Operations.CallbackQueue.Safe.ending",
         "EsmSplit.Approaches.Operations.CallbackQueue.check",
         "EsmSplit.Approaches.Operations.CallbackQueue.Checked.installed",
     ],
