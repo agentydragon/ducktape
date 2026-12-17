@@ -40,16 +40,16 @@ func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *u
 }
 
 // haltVM stops the VM and keeps it, with its disks.
-func (r *Reconciler) haltVM(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
+func (r *KubernetesBackend) haltVM(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
 	if vm == nil || !vm.DeletionTimestamp.IsZero() || !runtimecredentials.VMRunning(vm) {
 		return nil
 	}
 	halted := kubevirtv1.RunStrategyHalted
 	vm.Spec.Running, vm.Spec.RunStrategy = nil, &halted
-	return client.IgnoreNotFound(r.Update(ctx, vm))
+	return client.IgnoreNotFound(r.client.Update(ctx, vm))
 }
 
-func (r *Reconciler) recordVMStartCredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, issued requester.Issued) error {
+func (r *KubernetesBackend) recordVMStartCredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, issued requester.Issued) error {
 	accepted := vm.Annotations[runtimecredentials.VMIUIDAnnotation]
 	if vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] == issued.ID && accepted == "" {
 		return nil
@@ -60,20 +60,20 @@ func (r *Reconciler) recordVMStartCredential(ctx context.Context, vm *kubevirtv1
 	}
 	vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = issued.ID
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = ""
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
-func (r *Reconciler) acceptVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, vmi *kubevirtv1.VirtualMachineInstance) error {
+func (r *KubernetesBackend) acceptVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, vmi *kubevirtv1.VirtualMachineInstance) error {
 	if vm.Annotations[runtimecredentials.VMIUIDAnnotation] != "" {
 		return nil
 	}
 	ensureAnnotations(&vm.ObjectMeta)
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = string(vmi.UID)
 	vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = string(vmi.UID)
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
-func (r *Reconciler) rotateVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
+func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
 	ensureAnnotations(&vm.ObjectMeta)
 	vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = vm.Annotations[runtimecredentials.VMIUIDAnnotation]
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = ""
@@ -81,12 +81,12 @@ func (r *Reconciler) rotateVMICredential(ctx context.Context, vm *kubevirtv1.Vir
 		halted := kubevirtv1.RunStrategyHalted
 		vm.Spec.Running, vm.Spec.RunStrategy = nil, &halted
 	}
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
 // startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
-func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
+func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
@@ -100,9 +100,9 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 		if lastVMIUID != "" {
 			w.vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = lastVMIUID
 		}
-		return w, nil, r.Update(ctx, w.vm)
+		return w, nil, r.client.Update(ctx, w.vm)
 	}
-	if err := r.Create(ctx, vm); err != nil {
+	if err := r.client.Create(ctx, vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Sandbox's", vm.Name)}, nil
 		}

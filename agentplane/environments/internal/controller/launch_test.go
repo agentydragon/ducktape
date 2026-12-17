@@ -118,7 +118,7 @@ func TestLaunchPublishesHarnessStorePin(t *testing.T) {
 	r, c := newReconciler(t, true, testTemplate("test-image:v1"))
 	box := getSandbox(t, r)
 	box.Spec.HarnessStoreUID = "00000000-0000-4000-8000-000000000001"
-	if waiting, err := r.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
+	if waiting, err := r.Kube.ensureLaunch(t.Context(), box); err != nil || waiting != nil {
 		t.Fatalf("launch: %v, %v", waiting, err)
 	}
 	cm, _ := getLaunch(t, c)

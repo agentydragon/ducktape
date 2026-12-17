@@ -196,8 +196,8 @@ func TestIdleSuspendDeadlineRestartsWithControllerMemoryTimer(t *testing.T) {
 
 	*now = now.Add(3 * time.Minute)
 	restarted := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Client: r.Client, Objects: r.Objects, KubeVirt: r.KubeVirt,
+		Claims:   sandboxclaims.Disabled(),
+		Kube:     r.Kube,
 		Quiescer: r.Quiescer, Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
 		States: NewRuntimeStates(nil, r.Now), Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
 	}
