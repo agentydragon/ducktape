@@ -6752,6 +6752,42 @@ lean_library(
     deps = [":operations_machine_sites"],
 )
 
+lean_library(
+    name = "operations_machine_outer_ordered",
+    testonly = True,
+    srcs = ["Operations/MachineOuterOrdered.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer",
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_outer_no_scheduler_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_ordered"],
+)
+
+lean_proof_test(
+    name = "machine_outer_ordered_axioms_test",
+    modules = ["Operations.MachineOuterOrdered"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.factor",
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.machine",
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.transfer",
+        "EsmSplit.Approaches.Operations.MachineOuter.aligned",
+        "EsmSplit.Approaches.Operations.MachineOuter.ordered",
+        "EsmSplit.Approaches.Operations.MachineOuter.schedule_machine",
+    ],
+    deps = [":operations_machine_outer_ordered"],
+)
+
 executable_test(
     name = "machine_outer_test",
     src = "Operations/MachineOuterTest.lean",
