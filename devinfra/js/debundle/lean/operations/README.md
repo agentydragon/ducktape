@@ -238,7 +238,7 @@ realm. It applies only to the original WeakMap constructor.
 }
 ```
 
-The [evaluator proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
+The [machine proof](../EsmSplit/CoreJS/NativeSourceCall.lean) follows the
 saved method's heap object through dispatch and reply decoding. Calling the
 original method reads no `Symbol.toStringTag` getter. A replacement method
 runs its own code. Neither source record supplies a tag observation, and
