@@ -1,46 +1,39 @@
 module
 
-public import EsmSplit.CoreJS.InertStep
-public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.ProgramLink
+public import EsmSplit.CoreJS.StateImage
 
 public section
 
 namespace CoreJS
 
-variable {W : World}
+variable {w : World} {α : Type} {act : M w α} {idle : M w Flow} {i j : Nat}
 
-theorem inert_unit {n id : Nat} {env : Env} {st : Stmt} (hst : st.inert = true) {u s' : State W}
-    {f : Flow} (h : runUnit n env id st u = .ok f s') :
-    f = .normal ∧
-      s' = { u with region := 0 } ∧
-      ∀ x : State W, runUnit n env id st x = .ok .normal { x with region := 0 } := by
-  obtain ⟨u0, hu0, rfl⟩ := runUnit_ok h
-  cases n with
-  | zero =>
-    unfold execStmt at hu0; cases hu0
-  | succ
-    n =>
-    have hrun : ∀ x : State W, execStmt (n + 1) env st x = .ok .normal x := execStmt_inert hst n
-    rw [hrun] at hu0
-    cases hu0
-    exact ⟨rfl, rfl, fun x => runUnit_of (s := x) (u := { x with region := id + 1 }) (hrun _)⟩
+/-- At this budget an inert action either exhausts fuel or returns in
+every state. A successful step rules out exhaustion. -/
+private theorem inert_unit (budget : idle = outOfFuel ∨ idle = pure .normal)
+    {u t : State w} {f : Flow} (ran : inRegion j idle u = .ok f t) :
+    f = .normal ∧ t = { u with region := 0 } ∧
+      ∀ s : State w, inRegion j idle s = .ok .normal { s with region := 0 } := by
+  rcases budget with rfl | rfl
+  · cases ran
+  · change Res.ok Flow.normal { u with region := 0 } = .ok f t at ran
+    cases ran
+    exact ⟨rfl, rfl, fun _ => rfl⟩
 
-theorem commute_inert {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} (h2 : st2.inert = true) :
-    Commute (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) := by
-  intro s u s' a b ha hb
-  obtain ⟨rfl, rfl, hall⟩ := inert_unit h2 hb
-  refine ⟨_, hall s, ?_⟩
-  rw [runUnit_region, ha]
-  exact congrArg _ (runUnit_region_zero ha)
+theorem commute_inert (budget : idle = outOfFuel ∨ idle = pure .normal) :
+    Commute (inRegion i act) (inRegion j idle) := by
+  intro s u t a b ha hb
+  obtain ⟨rfl, rfl, hall⟩ := inert_unit budget hb
+  obtain ⟨_, _, rfl⟩ := inRegion_ok_state ha
+  exact ⟨_, hall s, ha⟩
 
-theorem inert_commute {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} (h1 : st1.inert = true) :
-    Commute (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) := by
-  intro s u s' a b ha hb
-  obtain ⟨rfl, rfl, hall⟩ := inert_unit h1 ha
-  rw [runUnit_region] at hb
-  refine ⟨s', hb, ?_⟩
-  rw [hall s']
-  exact congrArg _ (runUnit_region_zero hb).symm
+theorem inert_commute (budget : idle = outOfFuel ∨ idle = pure .normal) :
+    Commute (inRegion j idle) (inRegion i act) := by
+  intro s u t a b ha hb
+  obtain ⟨rfl, rfl, hall⟩ := inert_unit budget ha
+  obtain ⟨_, _, rfl⟩ := inRegion_ok_state hb
+  exact ⟨_, hb, hall _⟩
 
 end CoreJS
 

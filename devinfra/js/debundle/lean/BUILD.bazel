@@ -1683,8 +1683,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/InertExchange.lean"],
     module_system = True,
     deps = [
-        ":corejs_inert_step",
-        ":corejs_move_local",
+        ":corejs_program_link",
+        ":corejs_state_image",
     ],
 )
 
@@ -1694,6 +1694,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_inert_exchange",
+        ":corejs_inert_step",
         ":corejs_link_allocation",
         ":corejs_move_local",
         ":corejs_split",
@@ -4197,13 +4198,22 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_ordered_rows",
+    srcs = ["EsmSplit/CoreJS/OrderedRows.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_schedule_laws",
+    ],
+)
+
+lean_library(
     name = "corejs_ordered_run",
     srcs = ["EsmSplit/CoreJS/OrderedRun.lean"],
     module_system = True,
     deps = [
         ":corejs_inert_step",
-        ":corejs_schedule",
-        ":corejs_schedule_laws",
+        ":corejs_ordered_rows",
     ],
 )
 
@@ -4216,6 +4226,7 @@ lean_library(
         ":corejs_linked_run",
         ":corejs_ordered_links",
         ":corejs_ordered_run",
+        ":corejs_scope",
     ],
 )
 

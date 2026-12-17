@@ -1,8 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.InertStep
-public import EsmSplit.CoreJS.Schedule
-public import EsmSplit.CoreJS.ScheduleLaws
+public import EsmSplit.CoreJS.OrderedRows
 
 public section
 
@@ -14,7 +13,7 @@ variable {w : World}
 bound: at zero both sides of any nonempty schedule return `.fuel`; with
 positive fuel the step returns normally and resets the region to zero. -/
 theorem runUnit_inert_succ {u : LinkedUnit} (h : u.stmt.inert = true) (fuel : Nat) :
-    (unitStep (W := w) (fuel + 1) u : M w Flow) =
+    (runUnit (fuel + 1) u.env u.id u.stmt : M w Flow) =
       (fun s : State w => .ok .normal { s with region := 0 }) := by
   funext s
   change inRegion u.id (execStmt (fuel + 1) u.env u.stmt) s = _
@@ -26,15 +25,8 @@ theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State 
     (root : s.region = 0) :
     runUnits (fuel + 1) units s =
       runUnits (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
-  refine ScheduleLaws.filterIdle (runUnits (fuel+1)) (unitStep (fuel+1)) (fun _ _ => rfl)
-    (fun u => u.stmt.inert) ?_ ?_ units s root
-  · intro u idle t root
-    rw [runUnit_inert_succ idle]
-    cases t
-    simp_all
-  · intro u t flow next _ ran
-    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
-    rfl
+  exact OrderedRows.filterInert (runUnits (fuel + 1)) (execStmt (fuel + 1)) (fun _ _ => rfl)
+    (fun _ idle => funext (execStmt_inert idle fuel)) units s root
 
 private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffix : List LinkedUnit)
     (s : State w) (region : Nat) :

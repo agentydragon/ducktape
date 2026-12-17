@@ -241,6 +241,25 @@ def Stmt.inert : Stmt → Bool
   | .funDecl _ | .varDecl _ | .opaque _ [] _ _ (.closures []) => true
   | _ => false
 
+/-- Eliminate an inert statement without tying the syntactic test to a
+particular evaluator or cost for entering and returning from the row. -/
+theorem Stmt.inertCases {P : Stmt → Prop} {stmt : Stmt} (idle : stmt.inert = true)
+    (varDecl : ∀ x, P (.varDecl x)) (funDecl : ∀ f, P (.funDecl f))
+    (hoisted : ∀ code funs free, P (.opaque code [] funs free (.closures []))) : P stmt := by
+  cases stmt with
+  | varDecl x => exact varDecl x
+  | funDecl f => exact funDecl f
+  | «opaque» code decls funs free action =>
+    cases decls with
+    | nil =>
+      cases action with
+      | closures fs => cases fs with
+        | nil => exact hoisted code funs free
+        | cons => simp [Stmt.inert] at idle
+      | world => simp [Stmt.inert] at idle
+    | cons => simp [Stmt.inert] at idle
+  | _ => simp [Stmt.inert] at idle
+
 /-- A statement that only allocates and gives its own bindings their values: the names it declares and the names it
 reads when it runs. A declaration whose initializer only allocates, and an opaque statement that only makes
 functions, which reads none. -/
