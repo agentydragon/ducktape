@@ -2,8 +2,8 @@ module
 
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellsAgree
-public import EsmSplit.CoreJS.ClassParents
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 
 public section
