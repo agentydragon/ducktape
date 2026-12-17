@@ -33,48 +33,44 @@ def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p
       (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
   else none
 
-/-- A reached-state script can mix literal, alias and constant-call exchanges.
-Check the links in the probe world, then establish each conditional pair at
-the end of its current prefix in the selected world and display. -/
+/-- The full schedule can already settle the comparison, e.g. when
+the common prefix throws. Only the active-row fallback needs its plan. -/
 def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (readySame : pair.before.ready = pair.after.ready)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
+    (n : Nat) (plan : Thunk (Option (List Nat))) (contract : MachineProjection.Contract w) :
     Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := by
   let initial := linkState w d pair.before.ready
   let runs? : Option (PLift (Machine.runUnits (n+8) rows.before.full initial =
       Machine.runUnits (n+8) rows.after.full initial)) :=
-    match MachineExchange.checkAfterCommonPrefix?
-        rows.before.full rows.after.full n initial contract with
-    | some ⟨fullRuns⟩ => some ⟨fullRuns⟩
-    | none =>
-      match MachineExchange.checkSchedule?
-          rows.before.units rows.after.units n initial plan contract with
-      | none => none
-      | some ⟨activeRuns⟩ =>
-        if root : pair.before.ready.region = 0 then
-          have rootBefore : initial.region = 0 := root
-          have activeRuns : Machine.runUnits (n+8) (active pair.before) initial =
-              Machine.runUnits (n+8) (active pair.after) initial := by
-            rw [rows.before.active_eq, rows.after.active_eq]
-            exact activeRuns
-          have fullRuns : Machine.runUnits (n+8) rows.before.full initial =
-              Machine.runUnits (n+8) rows.after.full initial := by
-            rw [← rows.before.all_eq, ← rows.after.all_eq,
-              filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
-              filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
-            exact activeRuns
-          some ⟨fullRuns⟩
-        else none
-  exact match runs? with
-  | none => none
-  | some ⟨runs⟩ =>
-    some ⟨by
-      rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
-      simp only [CheckedLink.forWorld, ← readySame]
-      rw [rows.before.all_eq, rows.after.all_eq]
-      exact runs⟩
+    MachineExchange.checkAfterCommonPrefix? rows.before.full rows.after.full n initial contract <|>
+      (MachineExchange.checkSchedule? rows.before.units rows.after.units n initial plan.get contract).map
+        fun ⟨activeRuns⟩ => ⟨by
+          have root : initial.region = 0 := pair.before.ready_root
+          rw [← rows.before.all_eq, ← rows.after.all_eq,
+            filter_inert (n+6) (unitsOf pair.before.linked) initial root,
+            filter_inert (n+6) (unitsOf pair.after.linked) initial root]
+          rw [← rows.before.active_eq, ← rows.after.active_eq] at activeRuns
+          exact activeRuns⟩
+  exact runs?.map fun ⟨runs⟩ => ⟨by
+    rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
+    simp only [CheckedLink.forWorld, ← readySame]
+    rw [rows.before.all_eq, rows.after.all_eq]
+    exact runs⟩
+
+/-- Deferring the active script preserves both success and refusal for
+every supplied or generated plan, including a missing script. -/
+theorem reachedFrom_isSome_iff (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+    (readySame : pair.before.ready = pair.after.ready)
+    (l : CheckedLink p w d) (r : CheckedLink q w d)
+    (n : Nat) (plan : Thunk (Option (List Nat))) (contract : MachineProjection.Contract w) :
+    (reachedFrom pair rows readySame l r n plan contract).isSome = true ↔
+      (MachineExchange.checkAfterCommonPrefix? rows.before.full rows.after.full n
+        (linkState w d pair.before.ready) contract).isSome = true ∨
+      (MachineExchange.checkSchedule? rows.before.units rows.after.units n
+        (linkState w d pair.before.ready) plan.get contract).isSome = true := by
+  simp [reachedFrom]
 
 /-- Only the machine evidence from a checked layout is needed before the
 job drain. An unchanged layout carries program equality directly. A caller
@@ -129,16 +125,19 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
           MachineDenseSpread.closedSpread rows.after.units then
         if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready work.left work.right then
           return ⟨finish (fun w d => same w d (n+8))⟩
-      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan.get then
+      let prefixPlan := match route with
+        | some (.script _ steps) => SuspendExchange.PrefixPlan.supplied steps
+        | _ => .generated plan
+      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right prefixPlan then
         return ⟨finish runs⟩
-    if let some ⟨same⟩ := reachedFrom pair rows ready l r n plan.get contract then
+    if let some ⟨same⟩ := reachedFrom pair rows ready l r n plan contract then
       return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
     -- Only a saved placement script nominates this read crossing. Reuse its
     -- checked suffix, and preserve the public cells at this checkpoint.
-    let some (.script _ _) := route | none
+    let some (.script _ steps) := route | none
     guard (exportsMatchFrom l r)
     let ⟨checked⟩ ← work.suffix.get.toOption
-    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right plan.get
+    let ⟨runs⟩ ← LinkedPivotPlacement.compare? pair.before.ready work.left work.right steps
     return ⟨checked.before (n := n) (by
       rw [← work.left_active, ← work.right_active]
       exact fun w d => runs w trivial d (n+6)) w d⟩

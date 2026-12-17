@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineExchange
+public import Operations.StaticSegment
 public import Operations.MachinePrefix
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.ExchangeScript
@@ -37,17 +37,31 @@ def budgetedSource? (ready : State World.probe) (n : Nat) (us vs : List LinkedUn
   let all ← MachinePrefix.checkBudget? ready n us
   return (all, Thunk.mk fun _ => MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan)
 
+/-- Explicit scripts are checked as supplied. For generated scripts the
+    caller can share its delayed plan with the reached-state fallback. -/
+inductive PrefixPlan where
+  | generated (steps : Thunk (Option (List Nat)))
+  | supplied (steps : Option (List Nat))
+
+instance : Coe (Option (List Nat)) PrefixPlan := ⟨.supplied⟩
+
 /-- A static exchange works as soon as inert rows can be skipped.
 For reached reads, compare the post-states at the probe bound, then
 use each prefix's exhaustion threshold at every requested budget. -/
 def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    (plan : PrefixPlan := .generated (Thunk.mk fun _ => ExchangeScript.scriptFor us vs)) :
     Except String (PLift (∀ w d k, n+6 ≤ k ∨ n = 0 →
       Machine.runUnits (k+2) us (linkState w d ready) =
       Machine.runUnits (k+2) vs (linkState w d ready))) := do
-  if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
+  let direct := match plan with
+    | .generated _ => MachineExchange.checkSegments? us vs
+    | .supplied steps => MachineExchange.checkStatic? us vs steps
+  if let some ⟨direct⟩ := direct then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs plan | throw "unsupported source prefix"
+  let steps := match plan with
+    | .generated lazySteps => lazySteps.get
+    | .supplied steps => steps
+  let some (⟨_, left⟩, replay) := budgetedSource? ready n us vs steps | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"
@@ -66,13 +80,13 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
     · exact congrArg (Res.ok ()) transported⟩
 
 def uniformPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    (plan : PrefixPlan := .generated (Thunk.mk fun _ => ExchangeScript.scriptFor us vs)) :
     Except String (PLift (∀ m, n ≤ m → MachineFamily.EqualPrefix ready m us vs)) := do
   let ⟨same⟩ ← budgetPrefix ready n us vs plan
   return ⟨fun m ge w d => same w d (m+6) (.inl (Nat.add_le_add_right ge 6))⟩
 
 def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
-    (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
+    (plan : PrefixPlan := .generated (Thunk.mk fun _ => ExchangeScript.scriptFor us vs)) :
     Except String (PLift (MachineFamily.EqualPrefix ready n us vs)) := do
   let ⟨same⟩ ← uniformPrefix ready n us vs plan
   return ⟨same n (Nat.le_refl n)⟩

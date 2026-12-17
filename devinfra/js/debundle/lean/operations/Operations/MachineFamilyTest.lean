@@ -118,6 +118,15 @@ private def checkPlacement : IO Unit := do
   let bad ← IO.ofExcept (checkProbePair source changed)
   if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
     throw (IO.userError "accepted a changed suffix")
+  -- A changed suffix rules out the static route. The shared throw still
+  -- settles the full schedules before any displaced row can run.
+  let stopped ← IO.ofExcept (checkProbePair (program [ending, text, number, flag])
+    (program [ending, number, text, (3, .expr (.bool true))]))
+  let stopWork := prepare stopped (OrderedMachine.scheduleRows stopped)
+  if stopWork.suffix.get.isOk then throw (IO.userError "accepted a changed unreachable suffix")
+  let some ⟨same⟩ := MachineRoute.before? [] stopped.before stopped.after 0 (some (.linked stopped))
+    | throw (IO.userError "missed the common throw")
+  have _run := MachineCheckpoint.transfer same
   -- Without placement evidence the standalone checker must resolve the
   -- exported cell itself, even when both initializers write the same value.
   let a := (0, Stmt.decl .const "a" (.num 7))
@@ -140,6 +149,32 @@ private def checkPlacement : IO Unit := do
   if (checkPair work []).isOk then
     throw (IO.userError "accepted a spread without native iteration")
   discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
+
+/-- Changing the unused declaration prevents a proof from the full
+schedule. Only the active rows can justify the reversed writes. -/
+private def checkReversal : IO Unit := do
+  let count := 32
+  let writes := (List.range count).map fun i => (i, Stmt.decl .const s!"x{i}" (.num (Float.ofNat i)))
+  let program := fun unused body =>
+    Program.mk "main" [⟨"main", [], (count, .varDecl unused) :: body, [("result", "x0")]⟩]
+  let p := program "unused" writes
+  let q := program "renamed" writes.reverse
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let work := prepare pair (OrderedMachine.scheduleRows pair)
+  let some steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
+    | throw (IO.userError "missing reversal script")
+  unless steps.length == count * (count - 1) / 2 do throw (IO.userError "wrong inversion count")
+  let before := fun route => MachineRoute.before? [] pair.before pair.after 0 (some route)
+  let some ⟨same⟩ := before (.linked pair) | throw (IO.userError "refused disjoint writes")
+  have _run := MachineCheckpoint.transfer same
+  unless (before (.script work (some steps))).isSome do throw (IO.userError "refused the saved reversal")
+  for bad in [none, some [], some steps.tail] do
+    if (before (.script work bad)).isSome then throw (IO.userError "replaced an invalid saved script")
+  let some ⟨ready⟩ := work.initial | throw (IO.userError "changed initial state")
+  let reached := fun plan => reachedFrom work.pair work.rows ready pair.before pair.after 0
+    (Thunk.mk fun _ => plan) .empty
+  unless (reached (some steps)).isSome && (reached none).isNone do
+    throw (IO.userError "active-row fallback ignored its script")
 
 private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
@@ -189,7 +224,10 @@ private def checkDiscardedRead : IO Unit := do
     | .ok () _ => unless fuel == 4 do throw (IO.userError "live read completed too early")
     | _ => throw (IO.userError "discarding an initialized undefined stopped")
   let tdz ← IO.ofExcept (checkProbePair source (program [read, init, marker]))
-  if (checkPair (prepare tdz (OrderedMachine.scheduleRows tdz)) []).isOk then
+  let work := prepare tdz (OrderedMachine.scheduleRows tdz)
+  if (MachineRoute.before? [] tdz.before tdz.after 0 (some (.linked tdz))).isSome ||
+      (MachineRoute.before? [] tdz.before tdz.after 0 (some (.script work (some [0])))).isSome ||
+      (checkPair work []).isOk then
     throw (IO.userError "accepted the read before initialization")
 
 /-- A marker may cross a name assignment; a consumer may not see
@@ -231,6 +269,7 @@ private def checkAssignment : IO Unit := do
 
 public def main (args : List String) : IO Unit := do
   checkPlacement
+  checkReversal
   checkVarSeed .const
   checkVarSeed .var
   checkDiscardedRead
