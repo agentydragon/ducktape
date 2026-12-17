@@ -610,7 +610,7 @@ func TestCompactedLegacyCheckpointGainsBoundaryOnSettledWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	installSnapshotFixtureCompaction(t, store, owner)
-	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control='{}',current_adoption_id=NULL WHERE id=$1`, owner.ConversationID)
 	legacy := snapshotFixtureRead(t, store, owner)
 	if legacy.boundary.Head != "" || legacy.Transcript.RecordCount() == 0 {
 		t.Fatal("unmarked checkpoint did not restore its retained history")
@@ -621,5 +621,70 @@ func TestCompactedLegacyCheckpointGainsBoundaryOnSettledWrite(t *testing.T) {
 	next := snapshotFixtureRead(t, store, owner)
 	if next.boundary.Count != legacy.Transcript.RecordCount()+1 || next.Transcript.RecordCount() != 0 {
 		t.Fatal("settled write did not establish the boundary")
+	}
+	if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_conversation WHERE current_adoption_id IS NOT NULL") != 0 {
+		t.Fatal("checkpoint bootstrap claimed a producing attempt")
+	}
+}
+
+func TestCompactionAdoptionHistoryAndSnapshot(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.AppendInput(ctx, owner, "same"); err != nil {
+		t.Fatal(err)
+	}
+	first := snapshotFixtureRead(t, store, owner)
+	installSnapshotFixtureCompaction(t, store, owner)
+	adopted := snapshotFixtureRead(t, store, owner)
+	if err := store.AppendInput(ctx, owner, "same"); err != nil {
+		t.Fatal(err)
+	}
+	source := snapshotFixtureRead(t, store, owner)
+	installSnapshotFixtureCompaction(t, store, owner)
+	second := snapshotFixtureRead(t, store, owner)
+	if !sameCompactionSource(fullTranscript(t, store, first), first.Transcript) {
+		t.Fatal("historical read passed its captured head or lost a source")
+	}
+	if postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_compaction_adoption a
+		JOIN sampler_conversation c ON c.id=a.conversation_id WHERE c.id=$1 AND
+		((a.intent_id<>c.current_adoption_id AND a.source_context_id=$2 AND a.replacement_context_id=$3 AND a.transcript_sequence=$4)
+		OR (a.intent_id=c.current_adoption_id AND a.source_context_id=$5 AND a.replacement_context_id=$6 AND a.transcript_sequence=$7))`,
+		session.ConversationID, first.nativeContextID(), adopted.nativeContextID(), adopted.boundary.Count,
+		source.nativeContextID(), second.nativeContextID(), second.boundary.Count) != 2 {
+		t.Fatal("second adoption lost the preceding snapshot or used the transcript as its active source")
+	}
+	id, _, err := store.BeginCompaction(ctx, owner, IntentPayload{Kind: PendingIntentCompaction}, second.Context(), nil, providerAttemptTestPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	expireLease(t, store, session)
+	next := claim(t, store, session)
+	for _, stale := range []Owner{owner, next} {
+		err := store.FinishCompaction(ctx, stale, id, map[string]any{}, second.Context(), second.Context(), nil)
+		if !errors.As(err, new(*LostOwnershipError)) {
+			t.Fatalf("adopting a previous generation's result: %v", err)
+		}
+	}
+	if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_compaction_adoption") != 2 {
+		t.Fatal("stale attempt changed adoption history")
+	}
+}
+
+func TestCompactionRejectsStaleBoundary(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	ctx := t.Context()
+	if err := store.AppendInput(ctx, owner, "first"); err != nil {
+		t.Fatal(err)
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	first := snapshotFixtureRead(t, store, owner)
+	if err := store.AppendInput(ctx, owner, "second"); err != nil {
+		t.Fatal(err)
+	}
+	installSnapshotFixtureCompaction(t, store, owner)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_conversation SET transcript_control=$2 WHERE id=$1`,
+		owner.ConversationID, []byte(first.transcriptControl))
+	if _, err := store.Read(ctx, owner); !errors.Is(err, protocol.ErrInvalid) {
+		t.Fatalf("accepted a valid prefix belonging to the previous adoption: %v", err)
 	}
 }

@@ -430,6 +430,7 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 		}
 		// Persistence can retry the same validated replacement after an ambiguous
 		// commit. Keep any appended notifications private to this transaction.
+		sourceHead := conversation.nativeContextID()
 		conversation.ActiveContext = replacement.Clone()
 		conversation.activeContextID = ""
 
@@ -470,6 +471,18 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 			return err
 		}
 		if err := persistConversationWithContextRefs(ctx, tx, conversation); err != nil {
+			return err
+		}
+		// Only this owner-fenced success path knows the producing attempt.
+		// The replacement and boundary include notices drained during adoption.
+		if _, err := tx.ExecContext(ctx, `WITH adopted AS (
+			INSERT INTO sampler_compaction_adoption(conversation_id,intent_id,source_context_id,replacement_context_id,
+				transcript_sequence,transcript_context_id,turn_complete)
+			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING conversation_id,intent_id
+		) UPDATE sampler_conversation c SET current_adoption_id=a.intent_id FROM adopted a WHERE c.id=a.conversation_id`,
+			conversation.ID, intentID, nullableContextID(sourceHead), conversation.activeContextID,
+			conversation.boundary.Count+conversation.Transcript.RecordCount(), nullableContextID(conversation.transcriptContextID),
+			conversation.TurnComplete()); err != nil {
 			return err
 		}
 		return s.completeCompactionCommand(ctx, tx, session, sources)

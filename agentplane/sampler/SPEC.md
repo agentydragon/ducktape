@@ -1059,6 +1059,9 @@ points either to bare native content or to a `sampler_context_record` containing
 content ID and its source reference. Identical native content can be shared by entries with
 different sources. Appending an item shares the prior prefix. The conversation retains the full
 transcript across compaction. With no replacement context, the transcript is the active context.
+The [transcript index and compaction adoptions](docs/continuation_storage.md) retain original
+ordinals and the relationship between the summarized and replacement heads. Restore reads the
+indexed tail and verifies its settled boundary against the adoption when one is known.
 Small controls retain Anthropic deferred effort and the execution snapshot baseline. A frozen
 sampling retry compares native records and controls. A frozen compaction retry also pins the
 source-bearing context because its sources can affect retention.

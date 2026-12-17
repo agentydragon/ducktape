@@ -342,16 +342,6 @@ func (s *Store) AppendContextIDs(api protocol.APIStyle, root string, prefixCount
 }
 
 func (s *Reader) LoadContext(id string) ([]content.ContentID, error) {
-	return s.LoadContextAfter(id, "", 0)
-}
-
-// LoadContextAfter loads the contents after boundary, excluding boundary. The
-// caller supplies boundaryCount so the recursive read can stop without walking
-// the immutable prefix. An empty boundary and zero count load the full context.
-func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]content.ContentID, error) {
-	if boundaryCount < 0 || (boundary == "") != (boundaryCount == 0) || (id == "" && boundary != "") {
-		return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
-	}
 	if id == "" {
 		return nil, nil
 	}
@@ -363,16 +353,39 @@ func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]con
 		UNION ALL
 		SELECT c.id,c.api,c.parent_id,c.content_id,c.item_count
 		FROM sampler_context c JOIN prefix p ON c.id=p.parent_id AND c.item_count=p.item_count-1 AND c.api=p.api
-		WHERE p.id<>$2 AND p.item_count>$3
-	) SELECT id,api,COALESCE(parent_id,''),content_id,item_count,
-		CASE WHEN id=$2 THEN COALESCE((
-			SELECT parent.item_count FROM sampler_context parent
-			WHERE parent.id=prefix.parent_id AND parent.api=prefix.api
-		),0) ELSE 0 END
-	FROM prefix ORDER BY item_count`, id, boundary, boundaryCount)
+	) SELECT id,api,COALESCE(parent_id,''),content_id,item_count,0 FROM prefix ORDER BY item_count`, id)
 	if err != nil {
 		return nil, err
 	}
+	return scanContext(rows, id, "", 0)
+}
+
+// LoadTranscriptAfter reads the original occurrences up to a captured head.
+// Include the boundary node for validation, but never fetch its payload.
+func (s *Reader) LoadTranscriptAfter(conversationID string, api protocol.APIStyle, id, boundary string, boundaryCount int) ([]content.ContentID, error) {
+	if boundaryCount < 0 || (boundary == "") != (boundaryCount == 0) || (id == "" && boundary != "") {
+		return nil, fmt.Errorf("invalid provider context boundary %s", boundary)
+	}
+	if id == "" {
+		return nil, nil
+	}
+	if s.timing != nil {
+		defer accumulateDuration(&s.timing.ContextRefs, time.Now())
+	}
+	rows, err := s.tx.QueryContext(s.ctx, `SELECT c.id,c.api,COALESCE(c.parent_id,''),c.content_id,c.item_count,
+		CASE WHEN r.sequence=$3 THEN COALESCE((
+			SELECT p.item_count FROM sampler_context p WHERE p.id=c.parent_id AND p.api=c.api
+		),0) ELSE 0 END
+		FROM sampler_transcript_record r JOIN sampler_context c ON c.id=r.context_id AND c.item_count=r.sequence
+		WHERE r.conversation_id=$1 AND c.api=$2 AND r.sequence BETWEEN $3 AND (SELECT item_count FROM sampler_context WHERE id=$4)
+		ORDER BY r.sequence`, conversationID, api, boundaryCount, id)
+	if err != nil {
+		return nil, err
+	}
+	return scanContext(rows, id, boundary, boundaryCount)
+}
+
+func scanContext(rows *sql.Rows, id, boundary string, boundaryCount int) ([]content.ContentID, error) {
 	defer rows.Close()
 	var ids []content.ContentID
 	previous := ""
@@ -407,6 +420,28 @@ func (s *Reader) LoadContextAfter(id, boundary string, boundaryCount int) ([]con
 		return nil, fmt.Errorf("missing provider context %s", id)
 	}
 	return ids, nil
+}
+
+// TranscriptRecord resolves a one-based occurrence for inspection under the
+// conversation lock. Verify its hash and link without loading other payloads.
+func (s *Reader) TranscriptRecord(conversationID string, api protocol.APIStyle, sequence int) (content.ContentID, error) {
+	var key, previous string
+	var item contextItem
+	err := s.tx.QueryRowContext(s.ctx, `SELECT c.id,c.api,COALESCE(c.parent_id,''),c.content_id,COALESCE(p.context_id,'')
+		FROM sampler_transcript_record r JOIN sampler_context c ON c.id=r.context_id
+		LEFT JOIN sampler_transcript_record p ON p.conversation_id=r.conversation_id AND p.sequence=r.sequence-1
+		WHERE r.conversation_id=$1 AND r.sequence=$2 AND c.item_count=r.sequence`, conversationID, sequence).
+		Scan(&key, &item.API, &item.Parent, &item.Content, &previous)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", protocol.ErrMissing
+	}
+	if err != nil {
+		return "", err
+	}
+	if item.API != api || contextItemID(item) != key || item.Parent != previous || (sequence > 1 && previous == "") {
+		return "", fmt.Errorf("invalid transcript record %d: %w", sequence, protocol.ErrInvalid)
+	}
+	return item.Content, nil
 }
 
 func (s *Reader) ContextExtends(current, base string) (bool, error) {

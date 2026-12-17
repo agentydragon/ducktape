@@ -316,6 +316,7 @@ func (conversation *Conversation) reuseNativeContexts(source *Conversation) bool
 	if conversation.ID != source.ID || conversation.Generation != source.Generation || conversation.API != source.API ||
 		conversation.Owner == nil || source.Owner == nil || *conversation.Owner != *source.Owner ||
 		conversation.transcriptContextID != source.transcriptContextID || conversation.activeContextID != source.activeContextID ||
+		conversation.currentAdoptionID != source.currentAdoptionID ||
 		!sameContextControl(conversation.transcriptControl, source.transcriptControl) ||
 		!sameContextControl(conversation.activeControl, source.activeControl) ||
 		source.Transcript == nil || !source.hasContextCheckpoint(source.Transcript, source.transcriptContextID, source.transcriptControl) ||

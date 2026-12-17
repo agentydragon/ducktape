@@ -218,6 +218,9 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_compaction_adoption") != 0 {
+					t.Fatal("rejected replacement created an adoption")
+				}
 				if !sameNativeContext(restored.Context(), original.Context()) || restored.Pending == nil || restored.Pending.ID != intent {
 					t.Fatalf("rejection must roll back the replacement and its intent settlement: %+v", restored.Pending)
 				}
@@ -233,6 +236,15 @@ func TestCompactionRefreshesEnvironmentInNativeOrder(t *testing.T) {
 			prepared, err := store.PrepareSamplingContext(ctx, owner)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_compaction_adoption a
+				JOIN sampler_conversation c ON (c.id,c.current_adoption_id)=(a.conversation_id,a.intent_id)
+				JOIN sampler_transcript_record r ON (r.conversation_id,r.sequence)=(c.id,a.transcript_sequence)
+				WHERE c.id=$1 AND a.intent_id=$2 AND a.source_context_id=$3 AND a.replacement_context_id=c.active_context_id
+				AND a.transcript_context_id=r.context_id AND r.context_id=c.transcript_context_id
+				AND a.transcript_sequence=$4 AND a.turn_complete=$5`,
+				owner.ConversationID, intent, original.nativeContextID(), prepared.boundary.Count, prepared.TurnComplete()) != 1 {
+				t.Fatal("adoption did not retain the source and the published replacement and transcript heads")
 			}
 			got, err := prepared.Context().Records()
 			if err != nil {

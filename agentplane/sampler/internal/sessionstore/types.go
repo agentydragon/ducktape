@@ -43,6 +43,7 @@ type Conversation struct {
 	// EnvironmentContext is the last model-visible environment context.
 	EnvironmentContext  *environmentcontext.Context
 	boundary            transcriptBoundary
+	currentAdoptionID   string
 	transcriptContextID string
 	activeContextID     string
 	transcriptControl   json.RawMessage

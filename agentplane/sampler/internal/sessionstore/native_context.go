@@ -135,7 +135,12 @@ func (s *Store) ReadTranscript(ctx context.Context, snapshot *Conversation) (pro
 		return nil, err
 	}
 	err = s.transaction(ctx, "sampler.read_transcript", func(ctx context.Context, tx *sql.Tx) error {
-		records, err := loadContextRecords(newContentDB(ctx, tx), snapshot.API, snapshot.transcriptContextID, transcriptBoundary{})
+		store := newContentDB(ctx, tx)
+		ids, err := store.LoadTranscriptAfter(snapshot.ID, snapshot.API, snapshot.transcriptContextID, "", 0)
+		if err != nil {
+			return err
+		}
+		records, err := loadContextRecords(store, snapshot.API, ids)
 		if err != nil {
 			return err
 		}
@@ -163,7 +168,33 @@ func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql
 		}
 		conversation.boundary = boundary
 	}
-	records, err := loadContextRecords(store, conversation.API, id, boundary)
+	if tail && conversation.currentAdoptionID != "" {
+		// A valid earlier prefix is still the wrong boundary. Compare the
+		// compatibility control with the immutable proof before skipping calls.
+		// An adoption of an empty transcript sealed no prefix and can acquire
+		// a bootstrap checkpoint on a later settled write.
+		var matches bool
+		if err := tx.QueryRowContext(ctx, `SELECT transcript_sequence=0 OR
+			(transcript_sequence=$3 AND transcript_context_id=$4 AND turn_complete=$5)
+			FROM sampler_compaction_adoption WHERE conversation_id=$1 AND intent_id=$2`,
+			conversation.ID, conversation.currentAdoptionID, boundary.Count, boundary.Head, boundary.TurnComplete).Scan(&matches); err != nil {
+			return nil, err
+		}
+		if !matches {
+			return nil, fmt.Errorf("transcript boundary disagrees with compaction adoption: %w", protocol.ErrInvalid)
+		}
+	}
+	var ids []content.ContentID
+	var err error
+	if tail {
+		ids, err = store.LoadTranscriptAfter(conversation.ID, conversation.API, id, boundary.Head, boundary.Count)
+	} else {
+		ids, err = store.LoadContext(id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	records, err := loadContextRecords(store, conversation.API, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -280,11 +311,7 @@ func (conversation *Conversation) appendSettledRecoveryNotice(store *contentdb.S
 
 // nativeContextReferences unwraps source-bearing entries. Bare native references
 // are also valid and represent records with unknown origin.
-func nativeContextReferences(store *contentdb.Store, head string, boundary transcriptBoundary) ([]storedContextRecord, error) {
-	ids, err := store.LoadContextAfter(head, boundary.Head, boundary.Count)
-	if err != nil {
-		return nil, err
-	}
+func nativeContextReferences(store *contentdb.Store, ids []content.ContentID) ([]storedContextRecord, error) {
 	if err := store.Prefetch(ids); err != nil {
 		return nil, err
 	}
@@ -308,8 +335,8 @@ func nativeContextReferences(store *contentdb.Store, head string, boundary trans
 	return refs, nil
 }
 
-func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, head string, boundary transcriptBoundary) ([]protocol.ContextRecord, error) {
-	refs, err := nativeContextReferences(store, head, boundary)
+func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, entries []content.ContentID) ([]protocol.ContextRecord, error) {
+	refs, err := nativeContextReferences(store, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -329,11 +356,18 @@ func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, head stri
 }
 
 func sameNativeContextRefs(store *contentdb.Store, left, right string) (bool, error) {
-	first, err := nativeContextReferences(store, left, transcriptBoundary{})
+	load := func(head string) ([]storedContextRecord, error) {
+		ids, err := store.LoadContext(head)
+		if err != nil {
+			return nil, err
+		}
+		return nativeContextReferences(store, ids)
+	}
+	first, err := load(left)
 	if err != nil {
 		return false, err
 	}
-	second, err := nativeContextReferences(store, right, transcriptBoundary{})
+	second, err := load(right)
 	if err != nil {
 		return false, err
 	}
