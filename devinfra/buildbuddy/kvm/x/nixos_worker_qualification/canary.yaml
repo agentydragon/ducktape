@@ -1,22 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: buildbuddy-kvm-worker-nixos-spike-pull
-  namespace: buildbuddy-executor
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: buildbuddy-kvm-worker-nixos-spike-pull
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: pool.kubevirt.io/v1beta1
 kind: VirtualMachinePool
 metadata:
@@ -133,7 +114,7 @@ spec:
             - name: rootdisk
               containerDisk:
                 image: IMAGE_DIGEST_PLACEHOLDER
-                imagePullSecret: buildbuddy-kvm-worker-nixos-spike-pull
+                imagePullSecret: ducktape-images-gitlab
                 imagePullPolicy: IfNotPresent
             - name: work
               dataVolume:
