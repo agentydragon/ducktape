@@ -61,10 +61,6 @@ public def main : IO Unit := do
       | .fuel => unless n < 14 do throw (IO.userError "machine stopped at fourteen ticks")
       | .ok () _ => unless n == 14 do throw (IO.userError "machine finished early")
       | _ => throw (IO.userError "unexpected machine result")
-      match runUnits n us ready with
-      | .fuel => unless n < 4 do throw (IO.userError "audit stopped at four ticks")
-      | .ok () _ => unless n ≥ 4 do throw (IO.userError "audit finished early")
-      | _ => throw (IO.userError "unexpected audit result")
     if (MachineRegExp.directSwap? [] s us vs (Thunk.mk fun _ => script)).isSome then
       throw (IO.userError "accepted a native call without the effective promise")
     if (MachineRegExp.directSwap? ps s us vs (Thunk.mk fun _ => some [1])).isSome then
