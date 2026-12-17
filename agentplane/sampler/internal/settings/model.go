@@ -73,19 +73,6 @@ func Dialect(model *samplerconfig.Model) responses.Dialect {
 	return responses.Dialect(model.GetResponses().GetDialect())
 }
 
-func SupportsCompaction(model *samplerconfig.Model) bool {
-	switch API(model) {
-	case protocol.APIStyleResponses:
-		return Dialect(model) == responses.DialectLite
-	case protocol.APIStyleAnthropicMessages:
-		return model.GetAnthropicMessages().GetCompaction() != nil
-	case protocol.APIStyleChatCompletions:
-		return model.GetChatCompaction() != nil
-	default:
-		return false
-	}
-}
-
 func (s Settings) ContextCompatibleRoutes(route string) []string {
 	for _, routes := range s.GetContextCompatibilityGroups() {
 		names := routeNames(routes.GetValues())
@@ -96,30 +83,9 @@ func (s Settings) ContextCompatibleRoutes(route string) []string {
 	return nil
 }
 
-// Compatible reports whether a session on current can continue on target. Cross-model switches also require a
-// settled session at admission.
-func Compatible(current, target *samplerconfig.Model, sameContextGroup bool) bool {
-	if current.GetConnection() != target.GetConnection() || current.GetApi() != target.GetApi() || current.GetExecEncoding() != target.GetExecEncoding() {
-		return false
-	}
-	if current.GetProviderModel() != target.GetProviderModel() && !sameContextGroup {
-		return false
-	}
-	switch API(current) {
-	case protocol.APIStyleResponses:
-		return sameEffect(current.GetResponses(), target.GetResponses())
-	case protocol.APIStyleAnthropicMessages:
-		return sameEffect(current.GetAnthropicMessages(), target.GetAnthropicMessages())
-	case protocol.APIStyleChatCompletions:
-		return sameEffect(current.GetChatCompaction(), target.GetChatCompaction())
-	default:
-		return false
-	}
-}
-
-// sameEffect compares settings as the getters read them: a field written with its default value equals an omitted
+// SameEffect compares settings as the getters read them: a field written with its default value equals an omitted
 // one, so a renderer that starts or stops writing defaults never makes two routes incompatible.
-func sameEffect(left, right proto.Message) bool {
+func SameEffect(left, right proto.Message) bool {
 	return proto.Equal(withoutDefaults(left), withoutDefaults(right))
 }
 

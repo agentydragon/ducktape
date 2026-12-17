@@ -26,6 +26,14 @@ type Native interface {
 	// active native context and the append-only transcript, as an immutable value.
 	Continuation(active, transcript protocol.Context) (Continuation, error)
 	FreezePolicy() FreezePolicy
+	// SameRouteSettings reports whether two routes of this API have the same API-specific settings.
+	SameRouteSettings(current, target *samplerconfig.Model) bool
+	SupportsCompaction(*samplerconfig.Model) bool
+	// EffortChangeable reports whether a Session on the route may change its reasoning effort.
+	EffortChangeable(*samplerconfig.Model) bool
+	// PortableHistory reports whether the native context holds only ordinary messages and JSON tool
+	// calls, so another route can continue it without matching the recorded request contract.
+	PortableHistory() bool
 	Dispatch(config *samplerconfig.Model, compaction bool) Dispatch
 	prepare(content.ReadWriter, Snapshot, Preparation) (Recipe, error)
 }
@@ -206,4 +214,63 @@ func (chatNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatc
 		}
 	}
 	return dispatch
+}
+
+// Chat Completions sampling settings don't change what the retained context means.
+func (responsesNative) SameRouteSettings(current, target *samplerconfig.Model) bool {
+	return samplersettings.SameEffect(current.GetResponses(), target.GetResponses())
+}
+
+func (anthropicNative) SameRouteSettings(current, target *samplerconfig.Model) bool {
+	return samplersettings.SameEffect(current.GetAnthropicMessages(), target.GetAnthropicMessages())
+}
+
+func (chatNative) SameRouteSettings(current, target *samplerconfig.Model) bool {
+	return samplersettings.SameEffect(current.GetChatCompaction(), target.GetChatCompaction())
+}
+
+func (responsesNative) SupportsCompaction(config *samplerconfig.Model) bool {
+	return samplersettings.Dialect(config) == responses.DialectLite
+}
+
+func (anthropicNative) SupportsCompaction(config *samplerconfig.Model) bool {
+	return config.GetAnthropicMessages().GetCompaction() != nil
+}
+
+func (chatNative) SupportsCompaction(config *samplerconfig.Model) bool {
+	return config.GetChatCompaction() != nil
+}
+
+func (responsesNative) EffortChangeable(*samplerconfig.Model) bool { return true }
+func (chatNative) EffortChangeable(*samplerconfig.Model) bool      { return true }
+
+// Anthropic effort is fixed per request profile unless effort changes are appended as messages.
+func (anthropicNative) EffortChangeable(config *samplerconfig.Model) bool {
+	return config.GetAnthropicMessages().GetPerMessageEffort()
+}
+
+func (responsesNative) PortableHistory() bool { return false }
+func (anthropicNative) PortableHistory() bool { return false }
+func (chatNative) PortableHistory() bool      { return true }
+
+// Compatible reports whether a session on current can continue on target. Cross-model switches also require a
+// settled session at admission.
+func Compatible(current, target *samplerconfig.Model, sameContextGroup bool) bool {
+	if current.GetConnection() != target.GetConnection() || current.GetApi() != target.GetApi() || current.GetExecEncoding() != target.GetExecEncoding() {
+		return false
+	}
+	if current.GetProviderModel() != target.GetProviderModel() && !sameContextGroup {
+		return false
+	}
+	native, err := For(samplersettings.API(current))
+	if err != nil {
+		return false
+	}
+	return native.SameRouteSettings(current, target)
+}
+
+// SupportsCompaction reports whether the route can compact its context.
+func SupportsCompaction(config *samplerconfig.Model) bool {
+	native, err := For(samplersettings.API(config))
+	return err == nil && native.SupportsCompaction(config)
 }
