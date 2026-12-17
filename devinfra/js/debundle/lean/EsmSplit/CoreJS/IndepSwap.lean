@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.IndependentActions
+public import EsmSplit.CoreJS.LinkedStep
 
 @[expose] public section
 
@@ -33,19 +34,6 @@ namespace CoreJS.IndepSwap
 
 variable {W : World}
 
-/-- From a state in `P`, `m` completes or exhausts its bound; it never throws, stops or violates a premise. -/
-def OkOrFuel {α : Type} (P : State W → Prop) (m : M W α) : Prop :=
-  ∀ s, P s → (∃ a t, m s = .ok a t) ∨ m s = .fuel
-
-/-- A successful step from a state in `P` ends in `P`. -/
-def Keeps {α : Type} (P : State W → Prop) (m : M W α) : Prop :=
-  ∀ s a t, P s → m s = .ok a t → P t
-
-/-- Successful runs of `A` then `B` from `P` are successful runs of `B` then `A` with the same values and final
-state. -/
-def SwapOk {α β : Type} (P : State W → Prop) (A : M W α) (B : M W β) : Prop :=
-  ∀ s, P s → ∀ u s' a b, A s = .ok a u → B u = .ok b s' → ∃ u', B s = .ok b u' ∧ A u' = .ok a s'
-
 /-- Two units whose order does not matter for any outcome, from states in `P`, at bound `n`. -/
 structure Indep (P : State W → Prop) (n : Nat) (u v : LinkedUnit) : Prop where
   uv : SwapOk P (unitStep n u : M W Flow) (unitStep n v)
@@ -58,49 +46,18 @@ structure Indep (P : State W → Prop) (n : Nat) (u v : LinkedUnit) : Prop where
 theorem Indep.symm {P : State W → Prop} {n : Nat} {u v : LinkedUnit} (h : Indep P n u v) : Indep P n v u :=
   ⟨h.vu, h.uv, h.vTotal, h.uTotal, h.vKeeps, h.uKeeps⟩
 
-/-- If `u` exhausts its bound from `s`, it does so after `v` as well. -/
-private theorem fuel_after {P : State W → Prop} {n : Nat} {u v : LinkedUnit} (h : Indep P n u v)
-    {s t : State W} {b : Flow} (hs : P s) (hu : (unitStep n u : M W Flow) s = .fuel)
-    (hv : (unitStep n v : M W Flow) s = .ok b t) : (unitStep n u : M W Flow) t = .fuel := by
-  rcases h.uTotal t (h.vKeeps s b t hs hv) with ⟨a, s', hu'⟩ | hu'
-  · obtain ⟨_, hu'', _⟩ := h.vu s hs t s' b a hv hu'
-    rw [hu] at hu''
-    cases hu''
-  · exact hu'
+/-- A checked independent pair leaves exactly the same outcome for an arbitrary continuation. -/
+theorem Indep.swapWith {P : State W → Prop} {n : Nat} {u v : LinkedUnit} (h : Indep P n u v)
+    {α : Type} (tail : M W α) (s : State W) (hs : P s) :
+    (unitStep n u >>= fun _ => unitStep n v >>= fun _ => tail) s =
+      (unitStep n v >>= fun _ => unitStep n u >>= fun _ => tail) s :=
+  swapActions h.uv h.vu h.uTotal h.vTotal h.uKeeps h.vKeeps tail s hs
 
 /-- The adjacent exchange: two independent units give equal runs in either order. -/
 theorem Indep.swap {P : State W → Prop} {n : Nat} {u v : LinkedUnit} (h : Indep P n u v)
     (rest : List LinkedUnit) (s : State W) (hs : P s) :
-    (runUnits n (u :: v :: rest) : M W Unit) s = runUnits n (v :: u :: rest) s := by
-  rw [runUnits_cons_apply, runUnits_cons_apply n v]
-  rcases h.uTotal s hs with ⟨a, t, hu⟩ | hu
-  · rw [hu]
-    dsimp only
-    rw [runUnits_cons_apply]
-    rcases h.vTotal t (h.uKeeps s a t hs hu) with ⟨b, s', hv⟩ | hv
-    · obtain ⟨u', hv', hu'⟩ := h.uv s hs t s' a b hu hv
-      rw [hv, hv']
-      dsimp only
-      rw [runUnits_cons_apply, hu']
-    · rw [hv]
-      rcases h.vTotal s hs with ⟨b, t', hv'⟩ | hv'
-      · rw [hv']
-        dsimp only
-        rw [runUnits_cons_apply]
-        rcases h.uTotal t' (h.vKeeps s b t' hs hv') with ⟨a', s', hu'⟩ | hu'
-        · obtain ⟨_, hu'', hv''⟩ := h.vu s hs t' s' b a' hv' hu'
-          rw [hu] at hu''
-          cases hu''
-          rw [hv] at hv''
-          cases hv''
-        · rw [hu']
-      · rw [hv']
-  · rw [hu]
-    rcases h.vTotal s hs with ⟨b, t', hv'⟩ | hv'
-    · rw [hv']
-      dsimp only
-      rw [runUnits_cons_apply, fuel_after h hs hu hv']
-    · rw [hv']
+    (runUnits n (u :: v :: rest) : M W Unit) s = runUnits n (v :: u :: rest) s :=
+  h.swapWith (runUnits n rest) s hs
 
 /-- Equal continuations from every state in `P` stay equal after a unit that keeps `P`. -/
 theorem runUnits_cons_congr {P : State W → Prop} {n : Nat} {x : LinkedUnit} {l l' : List LinkedUnit}
