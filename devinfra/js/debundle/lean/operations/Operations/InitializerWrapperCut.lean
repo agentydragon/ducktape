@@ -1,6 +1,6 @@
 module
 
-public import Operations.InitializerOutput
+public import Operations.InitializerReadback
 public import Operations.MachineCallBoundary
 public import Operations.MachineInitializerWrapper
 import Operations.MachineScopeCheck
@@ -28,12 +28,13 @@ theorem program {p : Program} {w : World} {d : Display} {n : Nat} (c : Cut p w d
 /-- Return the result reconstructed by executing the original expression
 at the reached candidate call. Refuse a source/candidate mismatch, an
 unreached call, or a body that can expose the wrapper frames. -/
-def check {prior : InitializerOutput.ReadbackContext} (out : InitializerOutput.CheckedOutput prior)
-    (site n : Nat) : Except String { result : Res World.probe Unit //
+def check {prior : InitializerOutput.ReadbackContext} (out : InitializerOutput.Readback prior)
+    (n : Nat) : Except String { result : Res World.probe Unit //
       Machine.runProgram World.probe [] (n+2) out.next.installed = result } := do
-  let some unit := (unitsOf out.beforeLink.linked).find? (·.id == site) | throw "missing source initializer"
+  let site := out.siteId
+  let some unit := (unitsOf out.linked.before.linked).find? (·.id == site) | throw "missing source initializer"
   let .decl .const dest body := unit.stmt | throw "expected a source const initializer"
-  let link ← checkLink out.next.installed
+  let link := out.linked.after
   let some i := (OrderedMachine.active link).findIdx? (·.id == site) | throw "missing candidate initializer"
   let cut ← findCall link n i
   unless cut.segment.id == site && cut.segment.dest == dest do throw "changed initializer destination"

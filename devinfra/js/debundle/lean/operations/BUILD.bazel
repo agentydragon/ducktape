@@ -3258,6 +3258,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.NestedInitializer.calls",
         "EsmSplit.Approaches.Operations.InitializerStartup.Last.program",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Site.program",
         "EsmSplit.Approaches.Operations.InitializerStartup.Completed.transfer",
     ],
     deps = [
@@ -5097,7 +5098,7 @@ lean_library(
     srcs = ["Operations/InitializerWrapperCut.lean"],
     module_system = True,
     deps = [
-        ":operations_initializer_output",
+        ":operations_initializer_readback",
         ":operations_machine_call_boundary",
         ":operations_machine_initializer_wrapper",
         ":operations_machine_scope_check",

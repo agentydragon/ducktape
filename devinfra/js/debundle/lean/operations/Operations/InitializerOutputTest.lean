@@ -162,14 +162,18 @@ private def queuedInitializer (isConst early : Bool) : IO Unit := do
   let declaration := if isConst then "const result" else "var result"
   let input := (original.replace "var result" declaration).replace "42" body ++ tail
   let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
-  let output ← IO.ofExcept (check prior ((caller.replace "var result" declaration) ++ tail) (provider.replace "42" body))
-  let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry output.beforeLink.linked)
+  let call ← IO.ofExcept (NativeJs.resolveSource ((caller.replace "var result" declaration) ++ tail))
+  let make ← IO.ofExcept (NativeJs.resolveSource (provider.replace "42" body))
+  let output ← IO.ofExcept (InitializerOutput.readback prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
+  let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry output.linked.before.linked)
   let some result := exports.lookup "result" | throw (IO.userError "missing result export")
   let run := Machine.runProgram World.probe [] referenceFuel
   let extracted ← if isConst then do
-    let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output 2 (referenceFuel - 2))
+    let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output (referenceFuel - 2))
     pure rebuilt.val
-  else pure (run output.next.installed)
+  else do
+    let checked ← IO.ofExcept (InitializerOutput.check prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
+    pure (run checked.next.installed)
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
     let .throw (.str "early") after := extracted | throw (IO.userError "missing extracted throw")
@@ -207,7 +211,37 @@ private def machineCertificate : IO Unit := do
           (result.candidate.cellAt cell).bind Binding.value == some expected do
         throw (IO.userError "nested local call did not initialize the original export")
 
+open CoreJS in
+private def suffixCertificate : IO Unit := do
+  -- The declaration following the async call must read 'later' before the
+  -- checkpoint runs the saved assignment. Skipping the suffix or draining
+  -- after every unit cannot produce both export values.
+  let tail := " var later = 0; (async () => { await 0; later = result; })(); var now = later; export { later, now };"
+  let make ← IO.ofExcept (NativeJs.resolveSource provider)
+  for abrupt in [false, true] do
+    let suffix := tail ++ (if abrupt then " throw 'after';" else "")
+    let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock ((original.replace "var result" "const result") ++ suffix)))
+    let call ← IO.ofExcept (NativeJs.resolveSource ((caller.replace "var result" "const result") ++ suffix))
+    let out ← IO.ofExcept (InitializerOutput.readback prior "entry.mjs" "factory.mjs" 2 "initialize" call make)
+    if (@InitializerStartup.check prior out World.probe (inferInstanceAs (DecidableEq Unit)) []).isOk then
+      throw (IO.userError "terminal-only check accepted a following unit")
+    let checked := @InitializerStartup.checkEmittedWithSuffix prior "entry.mjs" "factory.mjs" 2 "initialize"
+      call make World.probe (inferInstanceAs (DecidableEq Unit)) []
+    if abrupt then
+      unless checked matches .error "source continuation did not complete" do
+        throw (IO.userError "suffix throw was not refused at the continuation")
+    else
+      let ⟨read, done⟩ ← IO.ofExcept checked
+      let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry read.linked.before.linked)
+      let some now := exports.lookup "now" | throw (IO.userError "missing synchronous export")
+      let some later := exports.lookup "later" | throw (IO.userError "missing deferred export")
+      for final in [done.final, done.candidate] do
+        unless final.jobs.isEmpty && (final.cellAt now).bind Binding.value == some (.num 0) &&
+            (final.cellAt later).bind Binding.value == some (.num 42) do
+          throw (IO.userError "did not run the suffix before draining its queued write")
+
 public def main : IO Unit := do
+  suffixCertificate
   machineCertificate
   oneExtraction
   twoExtractions false
