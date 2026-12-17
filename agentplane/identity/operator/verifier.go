@@ -41,7 +41,21 @@ type Settings struct {
 func SettingsFromConfig(settings *operatorconfig.OperatorOidc) Settings {
 	return Settings{
 		Issuer: settings.GetIssuer(), Audience: settings.GetAudience(), JWKSURI: settings.GetJwksUri(),
-		TokenProfile: TokenProfile(settings.GetTokenProfile()),
+		TokenProfile: ProfileFromConfig(settings.GetProfile(), settings.GetTokenProfile()),
+	}
+}
+
+// ProfileFromConfig resolves a profile setting moving to the TokenProfile enum: profile when set, else legacy, the
+// deprecated string field (pass its getter, so an unset field yields its schema default).
+// CLEANUP(added 2026-12-17): drop legacy once the token_profile strings are reserved.
+func ProfileFromConfig(profile operatorconfig.TokenProfile, legacy string) TokenProfile {
+	switch profile {
+	case operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK:
+		return ProfileAuthentik
+	case operatorconfig.TokenProfile_TOKEN_PROFILE_DEX:
+		return ProfileDex
+	default:
+		return TokenProfile(legacy)
 	}
 }
 
