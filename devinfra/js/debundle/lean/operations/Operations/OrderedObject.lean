@@ -174,15 +174,9 @@ theorem Scoped.obj {ps : List PropDef} (fields : Fields ps) : Scoped (.obj ps) :
     let start (env : Env) : M w Next := do
       let a ← create
       pure (.props env a ps, [.objectDone a])
-    let run (env : Env) (stack : List Frame) : M w Ret :=
-      Next.over stack <$> guarded (start env) >>= Machine.run n
-    change run e k = run e' l
-    funext s
-    simp only [run, start, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases create s with
-    | ok a next => exact congrFun (visit fields agree ret a n) next
-    | throw v next => exact congrFun (ret.raised n v) next
-    | _ => rfl
+    change advance k n (start e) = advance l n (start e')
+    unfold start
+    exact advanceBind (ret.raised n) rfl fun a => visit fields agree ret a n
 
 end EsmSplit.Approaches.Operations.MachineScope
 

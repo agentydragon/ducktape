@@ -31,7 +31,69 @@ private def checkOpaque : IO Unit := do
     for name in ["result", "helper", "input", "missing"] do
       if agrees name then throw (IO.userError s!"opaque scope ignored changed binding: {name}")
 
+/-- Each effect appends one digit to the same captured cell. -/
+private def record (digit : Expr) : Expr :=
+  .assign (.var "result") (.binary .add (.binary .mul (.var "result") (.num 10)) digit)
+
+/-- Getter 1, argument 2, method 3, catch the actual reason, finally 5. -/
+private def protectedCall (body : List Stmt) : Stmt :=
+  let getter := Func.mk (.fixed "get m") .method false [] (.expr (record (.num 1)) :: body)
+  let invoke := Expr.callMethod (.obj [.getter (.str "m") getter]) (.str "m") [record (.num 2)]
+  .tryFinally (.tryCatch (.expr invoke) (some "err") (.expr (record (.var "err"))))
+    (.expr (record (.num 5)))
+
+private def checkGetter : IO Unit := do
+  let s := { initialState World.probe 1 [] with region := 1 }
+  let .ok cell start := newCell ⟨some (.num 0), true⟩ s
+    | throw (IO.userError "missing result cell")
+  let env : Env := ⟨[("result", cell)], .undef, none⟩
+  let method := fun (tail : List Stmt) =>
+    Stmt.ret (.func (.mk (.fixed "method") .normal false [] (.expr (record (.num 3)) :: tail)))
+  for (body, expected) in [([method []], (1235 : Float)), ([.throw (.num 4)], 145),
+      ([method [.throw (.num 4)]], 12345)] do
+    let stmt := protectedCall body
+    unless supported stmt do throw (IO.userError "guarded method call failed scope check")
+    let .ok .normal final := Machine.execStmt 256 env stmt start
+      | throw (IO.userError "guarded method call did not finish normally")
+    let .ok (.num actual) _ := readCell cell final | throw (IO.userError "lost result cell")
+    unless actual == expected do
+      throw (IO.userError s!"getter, call and handlers recorded {actual}, expected {expected}")
+
+  -- A refusal cuts off the argument, catch and finally. The getter already wrote 1.
+  let refuse := protectedCall [.expr (.prim (.unresolvedImport (some "main") "../missing.mjs") [])]
+  unless supported refuse do throw (IO.userError "refusing getter failed scope check")
+  let .unknown (.model _) stopped := Machine.execStmt 256 env refuse start
+    | throw (IO.userError "a handler intercepted a model refusal")
+  unless readCell cell stopped matches .ok (.num 1) _ do
+    throw (IO.userError "refusing getter lost its write or resumed later effects")
+
+  -- With an ordinary realm the same write succeeds and the method runs.
+  let write := Stmt.expr (.assign (.member (.prim .getPrototypeOf [.obj []]) (.str "x")) (.num 1))
+  let edit := protectedCall [write, method []]
+  unless supported edit do throw (IO.userError "writing getter failed scope check")
+  let .ok .normal final := Machine.execStmt 256 env edit start
+    | throw (IO.userError "unrestricted prototype write failed")
+  unless readCell cell final matches .ok (.num 1235) _ do
+    throw (IO.userError "unrestricted prototype write skipped the method")
+  let sealedWorld := { World.probe with sealed := [(objectProto.index, "sealed-object")] }
+  let .ok sealedCell before := newCell ⟨some (.num 0), true⟩ { initialState sealedWorld 1 [] with region := 1 }
+    | throw (IO.userError "missing sealed-world result cell")
+  let .violated "sealed-object" := Machine.execStmt 256 ⟨[("result", sealedCell)], .undef, none⟩ edit before
+    | throw (IO.userError "a handler intercepted a sealed write")
+
+private def checkReturn : IO Unit := do
+  let env : Env := ⟨[], .undef, none⟩
+  let s := initialState World.probe 1 []
+  -- Entry, two three-step returns, two finally frames and the terminal observation.
+  let stmt := Stmt.tryFinally (.ret (.num 1)) (.ret (.num 2))
+  let .fuel := Machine.execStmt 9 env stmt s
+    | throw (IO.userError "finished before observing the finalizer's return")
+  let .ok (.ret (.num 2)) _ := Machine.execStmt 10 env stmt s
+    | throw (IO.userError "the pending return overrode the finalizer")
+
 public def main : IO Unit := do
+  checkGetter
+  checkReturn
   checkOpaque
   let construct := Expr.new (.prim (.globalRef "RegExp") []) [.str "x", .str "g"]
   unless supported (.tryCatch (.block [save construct]) none

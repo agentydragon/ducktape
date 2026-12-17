@@ -227,33 +227,11 @@ theorem Scoped.regexp (data : RegExpData) : Scoped (.regexp data) := by
   cases n with
   | zero => rfl
   | succ n =>
-    funext s
-    simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, enter,
-      map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases alloc (W := w) (regexpObject data) s with
-    | ok a t => exact congrFun (ret.value n (.obj a)) t
-    | throw v t => exact congrFun (ret.raised n v) t
-    | _ => rfl
+    simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, step, enter]
+    exact advanceBind (ret.raised n) rfl fun a => ret.value n (.obj a)
 
 def evaluate (n : Nat) (env : Env) (a : Expr) : M w Val :=
   Machine.run n (.expr env a, []) >>= Ret.val?
-
-def advance (k : List Frame) (n : Nat) (m : M w Next) : M w Ret :=
-  Next.over k <$> guarded m >>= Machine.run n
-
-/-- Only a normal result advances to the rest of the step.
-Unwind with the actual post-effect state. -/
-theorem advanceBind {α : Type} {a b : M w α} {f g : α → M w Next} {n : Nat}
-    (raised : ∀ v, (Machine.run n (.raise v, k) : M w Ret) = Machine.run n (.raise v, l))
-    (same : a = b) (next : ∀ x, advance k n (f x) = advance l n (g x)) :
-    advance k n (a >>= f) = advance l n (b >>= g) := by
-  subst b
-  funext s
-  simp only [advance, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases a s with
-  | ok x t => exact congrFun (next x) t
-  | throw v t => exact congrFun (raised v) t
-  | _ => rfl
 
 /-- The second operand runs with the first value saved in the frame.
 An exception from the first operand skips the second operand altogether. -/

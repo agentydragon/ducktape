@@ -5,6 +5,35 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: unwinding a machine step
+
+[MachineScope.advance_bind](Operations/MachineAdvance.lean) factors
+the first effect out of a guarded step. A value resumes the step.
+A throw reaches the remaining stack with the state left by the effect.
+Both paths use the same remaining budget. A refusal, exhausted fuel or
+a broken seal bypasses both paths.
+
+[Method lookup](Operations/MachineScopeMethod.lean), chain operations,
+references, declarations and object creation use this rule to compare
+two stacks. [Catch entry](Operations/MachineScopeStatements.lean) uses
+`advance_saved` to compare the computations selected by two different
+environments. [Region locality](Operations/MachineRegion.lean) still
+needs proof that the stack cannot recover from a throw. A successful
+run could otherwise come from the handler.
+
+The evaluator's [fuel](../EsmSplit/CoreJS/EvalFuel.lean) and
+[reachability](../EsmSplit/CoreJS/StatementFrame.lean) proofs use
+`execStmt_tryCatch` and `execStmt_tryFinally`. Both see the same
+`attempt` interface. Only a normal finalizer restores the saved result.
+
+In the [machine regression](Operations/MachineScopeStatementsTest.lean),
+a getter writes 1 and throws 4. Catch appends the reason and finally
+appends 5, giving 145. Returning a method instead gives 1235, including
+the argument and call. A refusal leaves 1. A sealed prototype write
+reports the broken seal. The machine also checks a return from finally
+at nine and ten ticks. Return statements remain outside the top-level
+scope check.
+
 ## 2026-12-17: resuming an await
 
 [AwaitReaction.stepJob_iff](../EsmSplit/CoreJS/AwaitReaction.lean) relates

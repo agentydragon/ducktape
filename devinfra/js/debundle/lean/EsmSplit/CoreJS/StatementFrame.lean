@@ -136,7 +136,7 @@ private theorem bindArrayElements_reachFrame {r R cells A} (away : Away r R A) (
       cases pattern with
       | none => exact reachFrame_pure r R cells A () trivial
       | some target => exact frame target _ hv
-    refine binding.attempt.bind fun bound hBound => ?_
+    refine binding.request fun bound hBound => ?_
     cases bound with
     | ok => exact ih _ hn
     | error e =>
@@ -210,7 +210,7 @@ private theorem loopIterator_reachFrame {r R cells A} (away : Away r R A) (call 
     | none => exact reachFrame_pure r R cells A Flow.normal (FlowSafe.normal A)
     | some pair =>
       obtain ⟨value, next⟩ := pair
-      refine (frame value hStep.1).attempt.bind fun result h => ?_
+      refine (frame value hStep.1).request fun result h => ?_
       have close :=
         iteratorClose_reachFrame (P := FlowSafe A) away call framed objectRoot arrayRoot intrinsic arrayIteratorRoot
           next hStep.2
@@ -425,55 +425,36 @@ theorem execStmt_reachFrame_step {r R cells A n} (away : Away r R A)
   | breakTo _
   | continueTo _ => exact reachFrame_pure r R cells A _ (fun _ eq => by cases eq)
   | «throw» e => exact (eval e env h).bind fun v hv => reachFrame_errorValue v hv
-  | tryCatch body param
-    handler =>
-    let next : Except Val Flow → M W Flow
-      | .ok flow => pure flow
-      | .error value => do
-        let caught ←
-          match param with
-          | some name => declare env [(name, { value := some value, mutable := true })]
-          | none => pure env
-        execStmt n caught handler
-    have run : ReachFrame G r R cells A (FlowSafe A)
-        (attempt (execStmt n env body) >>= next) := by
-      apply (step env body h).attempt.bind
-      intro result safe
+  | tryCatch body param handler =>
+    rw [execStmt_tryCatch]
+    apply (step env body h).request
+    intro result safe
+    cases result with
+    | ok flow => exact reachFrame_pure r R cells A flow safe
+    | error v =>
+      cases param with
+      | none => exact step env handler h
+      | some x =>
+        have args :
+          ∀ p ∈ [(x, { value := some v, mutable := true : Binding })],
+            ∀ node ∈ p.2.nodes, A node := by
+          intro p hp node hn
+          rcases List.mem_singleton.mp hp with rfl
+          exact safe node (by simpa [Binding.nodes] using hn)
+        exact (reachFrame_declare away outside env _ h args).bind fun e he => step e handler he
+  | tryFinally body finalizer =>
+    rw [execStmt_tryFinally]
+    apply (step env body h).request
+    intro result safe
+    simp only [finishFinally]
+    apply (step env finalizer h).bind
+    intro flow ended
+    cases flow
+    case normal =>
       cases result with
       | ok flow => exact reachFrame_pure r R cells A flow safe
-      | error v =>
-        simp only [next]
-        cases param with
-        | none => exact step env handler h
-        | some
-          x =>
-          have args :
-            ∀ p ∈ [(x, { value := some v, mutable := true : Binding })],
-              ∀ node ∈ p.2.nodes, A node := by
-            intro p hp node hn
-            rcases List.mem_singleton.mp hp with rfl
-            exact safe node (by simpa [Binding.nodes] using hn)
-          exact (reachFrame_declare away outside env _ h args).bind fun e he => step e handler he
-    rw [execStmt_tryCatch]
-    exact run
-  | tryFinally body
-    finalizer =>
-    have run : ReachFrame G r R cells A (FlowSafe A)
-        ((attempt (execStmt n env body) : M W (Except Val Flow)) >>= finishFinally
-          (execStmt n env finalizer) (fun value => (throwVal value : M W Flow))) := by
-      apply (step env body h).attempt.bind
-      intro result safe
-      simp only [finishFinally]
-      apply (step env finalizer h).bind
-      intro flow ended
-      cases flow
-      case normal =>
-        cases result with
-        | ok flow => exact reachFrame_pure r R cells A flow safe
-        | error v => exact reachFrame_errorValue v safe
-      all_goals exact reachFrame_pure r R cells A _ ended
-    rw [execStmt_tryFinally]
-    exact run
+      | error v => exact reachFrame_errorValue v safe
+    all_goals exact reachFrame_pure r R cells A _ ended
 
 end CoreJS
 

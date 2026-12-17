@@ -98,19 +98,12 @@ theorem Scoped.delete (receiver : Scoped base) (property : Scoped key) :
 /-- Relate the effects of a frame before handing control to the rest
 of the stack. A throw at any intermediate operation skips its suffix. -/
 def Resumes (k l : List Frame) (n : Nat) (left right : M w Next) : Prop :=
-  (Next.over k <$> guarded left >>= Machine.run n) =
-    (Next.over l <$> guarded right >>= Machine.run n)
+  advance k n left = advance l n right
 
 theorem Resumes.bind {n : Nat} {α : Type} (ret : Returns w k l)
     (m : M w α) {f g : α → M w Next} (next : ∀ x, Resumes k l n (f x) (g x)) :
     Resumes k l n (m >>= f) (m >>= g) := by
-  unfold Resumes at *
-  funext s
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s with
-  | ok v t => exact congrFun (next v) t
-  | throw err t => exact congrFun (ret.raised n err) t
-  | _ => rfl
+  exact advanceBind (ret.raised n) (a := m) rfl next
 
 /-- The frame waiting for a Reference Record rejects bare values and
 unwinds on a throw. Only a returned reference runs its effects. -/

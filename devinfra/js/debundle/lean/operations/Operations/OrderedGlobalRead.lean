@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import Operations.MachineAdvance
 public import EsmSplit.CoreJS.ScopeKernel
 
 @[expose] public section
@@ -20,12 +20,7 @@ theorem resumeRead (m : M w Val) (k l : List Frame) (n : Nat)
       Machine.run n (.raise v, l)) :
     ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run n : M w Ret) =
       ((Next.over l <$> guarded (do give (.val (← m)))) >>= Machine.run n) := by
-  funext s
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s with
-  | ok v next => exact congrFun (value v) next
-  | throw v next => exact congrFun (raised v) next
-  | _ => rfl
+  exact MachineScope.advanceBind raised rfl value
 
 /-- A declaration frame consumes only the destination lookup. At zero
 remaining ticks the machine stops before touching either destination. -/

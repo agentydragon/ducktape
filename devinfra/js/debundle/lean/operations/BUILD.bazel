@@ -2624,12 +2624,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_advance",
+    testonly = False,
+    srcs = ["Operations/MachineAdvance.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_proof_test(
+    name = "machine_advance_axioms_test",
+    modules = ["Operations.MachineAdvance"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineScope.advance_bind",
+        "EsmSplit.Approaches.Operations.MachineScope.advance_saved",
+        "EsmSplit.Approaches.Operations.MachineScope.advanceBind",
+    ],
+    deps = [":operations_machine_advance"],
+)
+
+lean_library(
     name = "operations_ordered_global_read",
     testonly = False,
     srcs = ["Operations/OrderedGlobalRead.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_machine",
+        ":operations_machine_advance",
         "//devinfra/js/debundle/lean:corejs_scope_kernel",
     ],
 )
@@ -3387,8 +3406,8 @@ lean_library(
     srcs = ["Operations/MachineRegion.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_advance",
         "//devinfra/js/debundle/lean:corejs_fragment",
-        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_region_local",
     ],

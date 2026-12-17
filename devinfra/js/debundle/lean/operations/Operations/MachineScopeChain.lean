@@ -47,15 +47,11 @@ theorem Chain.guard (tail : Chain steps) : Chain (.guard :: steps) := by
         else pure (.chain env steps .undef .undef true, [])
       change (Next.over k <$> guarded (branch e) >>= Machine.run n) =
         (Next.over l <$> guarded (branch e') >>= Machine.run n)
-      funext s
-      simp only [branch, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases test s with
-      | ok b t =>
-        cases b with
-        | true => exact congrFun (tail agree ret value receiver false n) t
-        | false => exact congrFun (tail agree ret .undef .undef true n) t
-      | throw err t => exact congrFun (ret.raised n err) t
-      | _ => rfl
+      unfold branch
+      refine advanceBind (ret.raised n) rfl fun b => ?_
+      cases b with
+      | true => exact tail agree ret value receiver false n
+      | false => exact tail agree ret .undef .undef true n
 
 /-- A property read keeps the base as receiver; a call clears it.
 Either operation can run arbitrary code and throw with a changed state. -/
@@ -63,12 +59,7 @@ private theorem Chain.resume (tail : Chain steps) (agree : Agree (freeChain step
     (ret : Returns w k l) (m : M w Val) (receiver : Val) (n : Nat) :
     (Next.over k <$> guarded (do pure (.chain e steps (← m) receiver false, [])) >>= Machine.run n) =
       (Next.over l <$> guarded (do pure (.chain e' steps (← m) receiver false, [])) >>= Machine.run n) := by
-  funext s
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s with
-  | ok v t => exact congrFun (tail agree ret v receiver false n) t
-  | throw err t => exact congrFun (ret.raised n err) t
-  | _ => rfl
+  exact advanceBind (ret.raised n) rfl fun v => tail agree ret v receiver false n
 
 theorem Chain.get {key : Expr} (property : Scoped key) (tail : Chain steps) :
     Chain (.get key :: steps) := by
