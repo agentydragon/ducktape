@@ -159,3 +159,54 @@ func TestDefaultVolumesReservedWithSandbox(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsureClaimRunsOutsideTransactionAndRecoversLostCreateReplyBeforeDeletion(t *testing.T) {
+	s := openMigrated(t)
+	ctx := t.Context()
+	v := Volume{UID: uuid.New(), Purpose: Workspace, Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}, StorageClass: "fast", CapacityBytes: 1 << 30}
+	if _, err := s.CreateVolume(ctx, v); err != nil {
+		t.Fatal(err)
+	}
+
+	var provisionID uuid.UUID
+	externalClaims := map[uuid.UUID]ClaimPin{}
+	claim := ClaimPin{Namespace: testNamespace, Name: "volume-" + v.UID.String(), UID: "claim-uid"}
+	lostReply := errors.New("PVC create reply lost")
+	_, err := s.EnsureClaim(ctx, v.UID, func(token uuid.UUID) (ClaimPin, error) {
+		provisionID = token
+		// Deletion can read the committed attempt while provider I/O is in flight;
+		// it must refuse to retire until the attempt is resolved.
+		if err := s.BeginVolumeDeletion(ctx, v.UID); !errors.Is(err, ErrVolumeAllocationInProgress) {
+			return ClaimPin{}, errors.New("allocation attempt was not durably visible outside the transaction")
+		}
+		externalClaims[token] = claim
+		return ClaimPin{}, lostReply
+	})
+	if !errors.Is(err, lostReply) {
+		t.Fatalf("first allocation = %v, want lost reply", err)
+	}
+	if started, err := s.ClaimProvisioningStarted(ctx, v.UID); err != nil || !started {
+		t.Fatalf("allocation attempt state = %t, %v; want started", started, err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, v.UID); !errors.Is(err, ErrVolumeAllocationInProgress) {
+		t.Fatalf("deletion during uncertain allocation = %v", err)
+	}
+	got, err := s.EnsureClaim(ctx, v.UID, func(token uuid.UUID) (ClaimPin, error) {
+		if token != provisionID {
+			t.Fatalf("recovery token = %s, want original %s", token, provisionID)
+		}
+		return externalClaims[token], nil
+	})
+	if err != nil || got == nil || *got != claim {
+		t.Fatalf("recovered claim = %+v, %v; want %+v", got, err, claim)
+	}
+	if started, err := s.ClaimProvisioningStarted(ctx, v.UID); err != nil || started {
+		t.Fatalf("completed allocation state = %t, %v; want complete", started, err)
+	}
+	if err := s.BeginVolumeDeletion(ctx, v.UID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RetireVolume(ctx, v.UID); err != nil {
+		t.Fatalf("retire after recovered and pinned allocation: %v", err)
+	}
+}

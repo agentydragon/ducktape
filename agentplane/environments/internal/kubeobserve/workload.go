@@ -155,6 +155,7 @@ func (w Workload) State(a compute.Assignment) compute.ComputeState {
 	case pod.Status.Phase == corev1.PodRunning:
 		// A retained launcher does not prove that a checkpointed guest is running.
 		if intent, ok := pod.Annotations[sandboxapi.FirecrackerRunningAnnotation]; ok && intent != "true" {
+			s.Phase = compute.RecoveryRequired
 			return s
 		}
 		s.Phase = compute.Running
