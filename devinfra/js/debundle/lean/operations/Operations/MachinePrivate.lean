@@ -2,7 +2,7 @@ module
 
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.PrivateReplay
+public import EsmSplit.CoreJS.PrivateDrain
 
 @[expose] public section
 
@@ -155,18 +155,27 @@ def NoJobs : Res w Unit → Prop
   | .ok () s => s.jobs.toList = []
   | _ => True
 
+/-- Only a normal suffix enters the checkpoint. A throw retains the exact
+pending FIFO and needs no premise about how those jobs would run. -/
+theorem checkpoint_of_steps {fuel : Nat} {flag : Val} {I : State w → Prop} {r : Res w Unit}
+    (step : ∀ s, r = .ok () s → PrivateFrame.DrainStep fuel hidden flag I)
+    (ready : ∀ s, r = .ok () s → I s) :
+    checkpoint fuel (replay hidden flag r) = replay hidden flag (checkpoint fuel r) ∧
+    ∀ s, r = .ok () s →
+      (checkpoint fuel r).StateOutcome (fun t => I t ∧ t.cellAt hidden = s.cellAt hidden) := by
+  cases r with
+  | ok _ s =>
+    obtain ⟨same, kept⟩ := (step s rfl).drain (ready s rfl) fuel
+    exact ⟨same, by rintro _ ⟨⟩; exact kept⟩
+  | _ => exact ⟨rfl, by intro _ h; cases h⟩
+
 theorem checkpoint_replay (hidden : Addr) (flag : Val) (r : Res w Unit)
     (empty : NoJobs r) (n : Nat) :
     checkpoint (n+1) (replay hidden flag r) = replay hidden flag (checkpoint (n+1) r) := by
-  cases r with
-  | ok v t =>
-    have jobs : t.jobs.toList = [] := empty
-    have other : (t.assign hidden flag).jobs.toList = [] := jobs
-    change Machine.drainJobs (n+1) (n+1) (t.assign hidden flag) =
-      replay hidden flag (Machine.drainJobs (n+1) (n+1) t)
-    simp only [Machine.drainJobs, M.bind_apply, stepJob, other, jobs, finishCheckpoint]
-    cases h : t.microtaskErrors.isEmpty <;> simp [State.assign, h, replay, unknown]
-  | _ => rfl
+  apply (checkpoint_of_steps (r := r) (fun _ _ => PrivateFrame.DrainStep.empty) ?_).1
+  intro s ran
+  rw [ran] at empty
+  exact empty
 
 theorem Matched.program (ok : Matched hidden a b)
     (left : Reached p d a) (right : Reached q d b) (flag : Val)

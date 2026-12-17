@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.PrivateDrain
 import EsmSplit.CoreJS.VisibleFrameCheck
 
 public section
@@ -12,8 +13,8 @@ private def callback : Val := .obj ⟨2, 0⟩
 private def allowed (n : HeapNode) := n.addr.region != 2
 
 /-- The two states differ in one cell read by an otherwise private closure. -/
-private def setup (flag : Bool) : State World.probe :=
-  let env : Env := { vars := [("flag", hidden)], this := .undef }
+private def setup (flag : Bool) (capture : Addr := hidden) : State World.probe :=
+  let env : Env := { vars := [("flag", capture)], this := .undef }
   let closure : Obj :=
     { proto := none, props := [],
       code := some (.closure (.mk (.fixed "") .normal false [] [.throw (.var "flag")]) env []) }
@@ -28,6 +29,23 @@ private instance : DecidableEq World.probe.σ := by
 
 private def accepts (s t : State World.probe) (roots : List Val := []) : Bool :=
   (VisibleFrame.checkVisible allowed [live] roots s t).isOk
+
+/-- Both queues contain the same closure. Changing only its capture
+determines whether the reported callback exception discloses the edit. -/
+private def checkDrain (capture : Addr) (expected changed : Val) : IO Unit := do
+  let s := { setup true capture with jobs := #[Job.microtask callback] }
+  let t := s.assign hidden (.bool false)
+  let .fuel := Machine.drainJobs 128 0 t | throw (IO.userError "ran a job at budget zero")
+  let .unknown why left := PrivateFrame.replay hidden (.bool false) (Machine.drainJobs 128 1 s)
+    | throw (IO.userError "lost the source callback error")
+  let .unknown other right := Machine.drainJobs 128 1 t
+    | throw (IO.userError "lost the changed callback error")
+  unless why == other && left.jobs.isEmpty && right.jobs.isEmpty &&
+      left.microtaskErrors == #[expected] && right.microtaskErrors == #[changed] do
+    throw (IO.userError "the checkpoint reported the wrong captured value")
+  let replayed := (StateMatch.probe right left).isSome
+  unless replayed == (capture == live) do
+    throw (IO.userError "private replay ignored a callback capture")
 
 def main : IO Unit := do
   let s := setup true
@@ -49,6 +67,12 @@ def main : IO Unit := do
     | .cell a => a != hidden
   if (VisibleFrame.checkVisible allowClosure [live] [] {s with jobs} {t with jobs}).isOk then
     throw (IO.userError "missed a private binding captured by a public callback")
+  let publicJob := { setup true live with jobs }
+  unless (VisibleFrame.checkVisible allowClosure [live] [] publicJob
+      (publicJob.assign hidden (.bool false))).isOk do
+    throw (IO.userError "refused a callback reading a public binding")
+  checkDrain live (.num 7) (.num 7)
+  checkDrain hidden (.bool true) (.bool false)
   let corruptHeap := t.heap.modify globalObject.region
     (·.modify globalObject.index fun obj => {obj with props := []})
   let corrupt := {t with heap := corruptHeap}

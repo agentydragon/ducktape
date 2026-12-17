@@ -9860,7 +9860,7 @@ lean_library(
     deps = [
         ":operations_machine_sites",
         "//devinfra/js/debundle/lean:corejs_binding_update",
-        "//devinfra/js/debundle/lean:corejs_private_replay",
+        "//devinfra/js/debundle/lean:corejs_private_drain",
     ],
 )
 
@@ -9874,6 +9874,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
+        "EsmSplit.Approaches.Operations.MachinePrivate.checkpoint_of_steps",
+        "EsmSplit.Approaches.Operations.MachinePrivate.checkpoint_replay",
     ],
     deps = [":operations_machine_private"],
 )
@@ -9888,6 +9890,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_key_lookup",
         "//devinfra/js/debundle/lean:corejs_private_root",
         "//devinfra/js/debundle/lean:corejs_region_frame",
+        "//devinfra/js/debundle/lean:corejs_visible_frame",
     ],
 )
 
@@ -9896,6 +9899,7 @@ lean_proof_test(
     modules = ["Operations.MachinePrivateObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observe",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.observeWithJobs",
         "EsmSplit.Approaches.Operations.MachinePrivate.Matched.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.preserves",
         "EsmSplit.Approaches.Operations.MachinePrivate.exported",
