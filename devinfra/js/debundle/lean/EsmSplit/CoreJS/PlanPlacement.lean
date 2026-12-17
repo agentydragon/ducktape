@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.DeploymentPlacement
-public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.SplitProgram
 public import EsmSplit.Split
 
 @[expose] public section
