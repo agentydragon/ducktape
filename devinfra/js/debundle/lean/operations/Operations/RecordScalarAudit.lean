@@ -24,23 +24,12 @@ private theorem Marker.eval {m dest v} (f : Marker m dest v) (s : State World.pr
         initVar, bound, show ¬n+2 < 2 by omega, ↓reduceIte]
       rfl
 
-private theorem pair {s mid next : State w} {a b : LinkedUnit} {n i j : Nat}
-    (first : runUnit n a.env a.id a.stmt s = if n < i then .fuel else .ok .normal mid)
-    (second : runUnit n b.env b.id b.stmt mid = if n < j then .fuel else .ok .normal next) :
-    runUnits n [a,b] s = if n < max i j then .fuel else .ok () next := by
-  obtain ⟨_,_,_⟩ := a
-  obtain ⟨_,_,_⟩ := b
-  simp only [runUnits, M.bind_apply, first]
-  by_cases low : n < i
-  · simp only [low, show n < max i j by omega, ↓reduceIte]
-  · simp only [low, ↓reduceIte, second]
-    by_cases short : n < j <;> simp only [short, show n < max i j ↔ n < j by omega, ↓reduceIte] <;> rfl
-
 private theorem First.eval {s r m} (h : First s r m) (w : World) (d : Display) (n : Nat) :
     runUnits n [r,m] (linkState w d s) = runUnits n [m,r] (linkState w d s) := by
   cases h with
   | mk marker first second =>
-    rw [pair (first.eval w d n) (marker.eval _ w d n), pair (marker.eval _ w d n) (second.eval w d n), Nat.max_comm]
+    rw [runUnits_atCost_pair (a := r) (b := m) (first.eval w d n) (marker.eval _ w d n),
+      runUnits_atCost_pair (a := m) (b := r) (marker.eval _ w d n) (second.eval w d n), Nat.max_comm]
 
 theorem Witness.runs {s us vs} (h : Witness s us vs) (w : World) (d : Display) (n : Nat) :
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by

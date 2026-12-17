@@ -222,7 +222,7 @@ private def step? (s : State World.probe) (tables : List Addr) :
 
 /-- For a renamed single spread, retain the strings read by that row
 from this execution. The other schedule supplies its own snapshot. -/
-private def trace? (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
+def trace? (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
     (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
       List Addr × Option (List JSString) × PLift (Trace s us t n cost))
   | [] => some ⟨s, 0, 0, tables, none, ⟨.nil s⟩⟩

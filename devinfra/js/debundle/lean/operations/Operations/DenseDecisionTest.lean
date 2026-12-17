@@ -90,11 +90,24 @@ public def main : IO Unit := do
   let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "missing link")
   let [a,b,m,c] := unitsOf linked | throw (IO.userError "wrong schedule")
   let .ok () reached := Machine.runUnits 46 [a,b] s | throw (IO.userError "missing tables")
+  let .isTrue clean := (inferInstance : Decidable (reached.jobs = #[] ∧ reached.microtaskErrors = #[]))
+    | throw (IO.userError "table initialization left pending work or callback errors")
+  have same : linkState World.probe reached.display reached = reached := by
+    have host : World.probe.init = reached.world.state := Subsingleton.elim (α := Unit) _ _
+    rw [linkState, ← clean.1, ← clean.2, host]
+  let some first := a.env.vars.lookup "table" | throw (IO.userError "missing table binding")
+  let some second := b.env.vars.lookup "twin" | throw (IO.userError "missing twin binding")
   for rows in [[m,c], [c,m]] do
     let .fuel := Machine.runUnits 18 rows reached | throw (IO.userError "iterator completed at 18 ticks")
     let .ok () _ := Machine.runUnits 19 rows reached | throw (IO.userError "iterator exhausted at 19 ticks")
-    let .fuel := runUnits 14 rows reached | throw (IO.userError "iterator completed at depth 14")
-    let .ok () _ := runUnits 15 rows reached | throw (IO.userError "iterator exhausted at depth 15")
+    -- Pin the depth of the same reached rows in the all-fuel audit.
+    let some ⟨last, 15, _, _, _, ⟨trace⟩⟩ := DenseDecision.trace? none reached [first, second] rows
+      | throw (IO.userError "expected a dense trace with first success at depth 15")
+    have runs := trace.run World.probe reached.display
+    have _short : runUnits 14 rows reached = .fuel := by
+      simpa only [same, show ¬15 ≤ 14 by decide, ↓reduceIte] using runs 14
+    have _first : runUnits 15 rows reached = .ok () (linkState World.probe reached.display last) := by
+      simpa only [same, Nat.le_refl, ↓reduceIte] using runs 15
   -- A copied table may supply another spread only where the original
   -- depth checker can retain its dense shape for the following rows.
   let reuse := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "copy")]))
