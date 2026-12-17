@@ -3247,6 +3247,13 @@ test_runner(
 )
 
 js_test(
+    name = "alias_pair_test",
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/alias_pair/**"]),
+    entry_point = "alias_pair_test.mjs",
+    env = _PARSE_ENV,
+)
+
+js_test(
     name = "ordered_alias_test",
     data = _CLI_FIXTURE_DATA + [":ordered_alias_runner"] + glob(["fixtures/cli/ordered_alias/**"]),
     entry_point = "ordered_alias_test.mjs",
