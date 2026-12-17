@@ -141,7 +141,9 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
-  // Notification Service only. Each provider scans its pending and accepted subscriptions.
+  // Provider service only. Each provider sees only its own assignments.
+  rpc WatchProviderSubscriptions(WatchProviderSubscriptionsRequest) returns (stream ProviderSubscriptionChange) {}
+  // Compatibility for older provider clients.
   rpc ListProviderSubscriptions(ListProviderSubscriptionsRequest) returns (ListProviderSubscriptionsResponse) {}
   // First decision wins. A retry returns the recorded decision and its original mailbox cursor.
   rpc DecideProviderSubscription(DecideProviderSubscriptionRequest) returns (DecideProviderSubscriptionResponse) {}
@@ -667,6 +669,20 @@ message ProviderSubscription {
   google.protobuf.Timestamp expires_at = 5;
   // False means pending. Rejected, expired and cancelled subscriptions are omitted.
   bool accepted = 6;
+}
+
+message WatchProviderSubscriptionsRequest {
+  string provider = 1;
+}
+
+// Every connection starts with a fresh snapshot of upserts and a caught_up
+// marker. Discard the previous snapshot on reconnect. Expiry is authoritative.
+message ProviderSubscriptionChange {
+  oneof change {
+    ProviderSubscription upsert = 1;
+    string removed_id = 2;
+    CaughtUp caught_up = 3;
+  }
 }
 
 message ListProviderSubscriptionsRequest {

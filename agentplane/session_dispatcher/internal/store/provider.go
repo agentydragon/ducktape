@@ -13,6 +13,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+const ProviderNotifyChannel = "agentplane_dispatcher_provider"
+
 func (s *Store) ListProviderSubscriptions(ctx context.Context, provider string, after uuid.NullUUID, limit int, caller ServiceCaller) ([]*dispatcherpb.ProviderSubscription, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT w.subscription_id, w.source_spec, w.created_at, w.expires_at, w.accepted IS TRUE,
 		s.execution_identity_name, s.execution_identity_uid::text

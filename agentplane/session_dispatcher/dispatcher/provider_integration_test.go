@@ -2,8 +2,12 @@ package dispatcher
 
 import (
 	"bytes"
+	"context"
 	"slices"
 	"testing"
+	"time"
+
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -26,13 +30,13 @@ func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcher
 
 func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
-	queue := testStore(t, 5)
+	queue, url := testStoreWithURL(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
 		if _, err := createSession(queue, t.Context(), id, "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.NotificationsURI, peertls.ActionsURI)}
+	service := &Service{Store: queue, Hub: testwakeups.NewHub(t, url, store.ProviderNotifyChannel), WatchLease: time.Minute, DispatcherServices: sets.New(peertls.NotificationsURI, peertls.ActionsURI)}
 	rule, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI})
 	if err != nil {
 		t.Fatal(err)
@@ -254,5 +258,52 @@ func TestProviderHandoffIsolation(t *testing.T) {
 	r := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "x", Payload: []byte("x"), SubscriptionIds: []string{own}}
 	if _, err := actions.DeliverProviderObservation(ctx, r); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("cross-provider delivery: %v", err)
+	}
+}
+
+func TestWatchProviderSubscriptions(t *testing.T) {
+	q, c := providerFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	id := providerWatch(t, q, "a", "github", peertls.NotificationsURI)
+	stream, err := c.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recv := func() *dispatcherpb.ProviderSubscriptionChange {
+		t.Helper()
+		f, err := stream.Recv()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	if f := recv(); f.GetUpsert().GetSubscriptionId() != id {
+		t.Fatal(f)
+	}
+	if f := recv(); f.GetCaughtUp() == nil {
+		t.Fatal(f)
+	}
+	providerAccept(t, c, id)
+	if f := recv(); !f.GetUpsert().GetAccepted() {
+		t.Fatal(f)
+	}
+	if _, err := q.DB.ExecContext(ctx, "UPDATE mailbox_subscription SET cancelled_at=now() WHERE subscription_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if f := recv(); f.GetRemovedId() != id {
+		t.Fatal(f)
+	}
+	// Reconnect after missing a new watch. Only the current set should be replayed.
+	next := providerWatch(t, q, "b", "github", peertls.NotificationsURI)
+	stream, err = c.WatchProviderSubscriptions(ctx, &dispatcherpb.WatchProviderSubscriptionsRequest{Provider: "github"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := recv(); f.GetUpsert().GetSubscriptionId() != next {
+		t.Fatal(f)
+	}
+	if f := recv(); f.GetCaughtUp() == nil {
+		t.Fatal(f)
 	}
 }

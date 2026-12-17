@@ -6,11 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,19 +34,87 @@ type Prepare func(ctx context.Context, provider string, watch *pb.ProviderSubscr
 // Follow starts or restores local processing for an accepted subscription.
 type Follow func(context.Context) error
 
-// Run rediscovers pending and accepted subscriptions. IDs sort randomly:
-// each pass starts over, including after a failed page or a lost decision receipt.
+// Run maintains the provider's current assignments from a fresh snapshot
+// on every connection. Older Dispatchers only support the paginated API.
 func (c Client) Run(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		if err := c.Scan(ctx, provider, timeout, prepare); err != nil && ctx.Err() == nil {
-			slog.WarnContext(ctx, "provider scan failed", "provider", provider, "error_type", fmt.Sprintf("%T", err))
+	for ctx.Err() == nil {
+		err := c.watch(ctx, provider, timeout, prepare)
+		delay := time.Second
+		if status.Code(err) == codes.Unimplemented {
+			err = c.Scan(ctx, provider, timeout, prepare)
+			delay = 10 * time.Second
+		}
+		if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
+			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error_type", fmt.Sprintf("%T", err))
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-time.After(delay):
+		}
+	}
+	return ctx.Err()
+}
+
+func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stream, err := c.Dispatcher.WatchProviderSubscriptions(ctx, &pb.WatchProviderSubscriptionsRequest{Provider: provider})
+	if err != nil {
+		return err
+	}
+	frames := make(chan *pb.ProviderSubscriptionChange)
+	failed := make(chan error, 1)
+	go func() {
+		for {
+			frame, err := stream.Recv()
+			if err != nil {
+				failed <- err
+				return
+			}
+			select {
+			case frames <- frame:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	active := make(map[string]*pb.ProviderSubscription)
+	// Refresh the provider's short local leases and retry transient failures
+	// without requesting a fresh snapshot from Dispatcher.
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	refresh := func(w *pb.ProviderSubscription) {
+		if !w.GetExpiresAt().AsTime().After(time.Now()) {
+			delete(active, w.SubscriptionId)
+			return
+		}
+		call, end := context.WithTimeout(ctx, timeout)
+		defer end()
+		if err := c.follow(call, provider, w, prepare); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", w.SubscriptionId, "error_type", fmt.Sprintf("%T", err))
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-failed:
+			return err
+		case f := <-frames:
+			if w := f.GetUpsert(); w != nil {
+				active[w.SubscriptionId] = w
+				refresh(w)
+			} else if id := f.GetRemovedId(); id != "" {
+				delete(active, id)
+			}
+		case <-tick.C:
+			for _, w := range active {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				refresh(w)
+			}
 		}
 	}
 }
