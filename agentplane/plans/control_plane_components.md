@@ -236,6 +236,12 @@ reports its own authenticated observations. The control plane joins those facts 
 lifecycle state for diagnostics. Never send traffic to replica B on the strength of
 replica A's connection.
 
+Clients choose the gateway for new work and retain the original channel for
+in-flight calls and operations tied to a held execution session. During migration
+the proxy reports active calls by service and call type. Moving traffic requires
+neither a replica admission switch nor a change to the Runtime's lifecycle state.
+See the [client rollout](control_plane_rollout.md#2-extract-the-runtime-gateway).
+
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
 A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
 for the incarnation. Reconnect must not replay a possibly delivered command.

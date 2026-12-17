@@ -50,12 +50,22 @@ contract](runtime_inventory.md) and verify each stage independently:
    revocation, control-plane failover and fallback to current discovery. Keep each target
    on one source at a time and preserve admitted streams. Retain the old path for rollback.
 
-Add per-endpoint drain metrics and traffic controls. Then start the
-gateway alongside Environments. Compare endpoint resolution and authenticated
-observations for the same Environment, workload and boot IDs. Initially retain the controller's
-[incarnation binding](../environments/README.md); an ordinary proxy watch cannot establish it.
-Switch new HarnessHost and Executor calls separately, starting with canary targets. Keep existing
-streams on the old proxy. Return new calls to it on failure.
+4. Measure active HarnessHost and Executor handlers on each replica with
+   `agentplane_runtime_proxy_active_calls`, split by service and unary or streaming call.
+   Start the gateway alongside Environments. Compare authenticated observations for
+   the same Environment, workload and boot IDs. Keep the controller's
+   [incarnation binding](../environments/README.md); a proxy watch cannot establish it.
+5. Switch callers for canary targets, first HarnessHost, then Executor. Select the
+   gateway when starting a new call or execution session, even when a client has a
+   cached channel to the old proxy. Let existing watches and held execution sessions
+   finish on their original path, including follow-up operations on live handles.
+   Rehearse rollback by routing new work back without replaying a dispatched command.
+6. Verify every caller has switched, including reconnect paths. A zero gauge between
+   calls cannot prove this. Check that all old replicas still report metrics and
+   both services have zero active handlers. Keep the old path available while a
+   client still needs it. Retire proxy methods only after their callers have moved;
+   other services on the shared listener may still be in use. Use graceful gRPC
+   shutdown for ordinary replica retirement.
 
 Transfer binding observation and lifecycle RPCs last. Fence the old observer before accepting
 a successor's reports and require a fresh authenticated snapshot before enabling idle shutdown.
