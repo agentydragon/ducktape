@@ -48,7 +48,7 @@ private def check (source : String) (expected : Bool) (inspectArrays := false) :
           single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
         throw (IO.userError "new Array('2') must store one string")
 
-private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) : IO Unit := do
+private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) (directExchange := false) : IO Unit := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push entry)
@@ -64,6 +64,13 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) :
   let saved ← IO.ofExcept moved.layout.link
   let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
     ⟨⟨original.link, saved⟩, moved.layout.proof⟩
+  if directExchange then
+    let rows := OrderedMachine.scheduleRows layout.pair
+    let work := MachineFamily.prepare layout.pair rows
+    let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary layout.pair rows).mapError (·.reason))
+    unless (JointDecision.regexp? moved.promises work plan (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome do
+      throw (IO.userError "installed native constructor and literal missed the joint placement")
   let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost native RegExp placement")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
   let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
@@ -90,7 +97,7 @@ public def main : IO Unit := do
   let holes := "var aux = new Array(2); "
   let single := "var item = new Array('2'); export {aux, item};"
   let regexp := "var item = new RegExp('tag'); export {aux, item};"
-  checkPlacement "var aux = new RegExp('x'); var item = /tag/; export {aux, item};" 1 (some 14)
+  checkPlacement "var aux = new RegExp('x'); var item = /tag/; export {aux, item};" 1 (some 14) (directExchange := true)
   checkPlacement (reader ++ direct ++ marker) 2 (some 14)
   checkPlacement (factory ++ reader ++ "var aux = build(box.read()); " ++ marker) 3 none
   checkPlacement ("function build(s) { box.seen = box.read(); return new RegExp(s); } " ++
