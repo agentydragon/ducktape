@@ -54,10 +54,9 @@ verify an anonymous pull of the pinned tag.
 ## Forgejo-hosted images
 
 The `git.allegedly.works/ducktape-ci` tenant holds no images, and CI no longer publishes there. OpenTofu still
-provisions its user and package webhook. [Tenant module](../../tf/gitops/forgejo-images)
+provisions its user. [Tenant module](../../tf/gitops/forgejo-images)
 
-The registry chart creates a copy of `forgejo-images-creds` in `flux-system` for authenticated image scans. In
-a workload namespace, use the pull-credentials helper to create the Docker config Secret through ESO and
+In a workload namespace, use the pull-credentials helper to create the Docker config Secret through ESO and
 reference it in `imagePullSecrets`. Kubelet retries the pull while the credential arrives.
 [Registry chart](../cdk8s/forgejo_registry/chart.py) ·
 [Pull-credentials helper](../cdk8s/forgejo_registry/pull_credentials.py)

@@ -40,46 +40,14 @@ resource "forgejo_user" "images" {
   visibility           = "private"
 }
 
-# A webhook on the ducktape-ci user that fires when CI pushes an image, so Flux scans the new
-# tag at once instead of on the 5m ImageRepository poll. A user-level hook fires for packages
-# linked to no repository, which every ducktape-ci image is; a repository-scoped hook would
-# need each package linked to a repository first.
-#
-# The Receiver it calls (cluster/cdk8s/forgejo_registry/chart.py) serves /hook/<sha256 of token, receiver
-# name and namespace> and checks no signature: the unguessable path is the secret. An External
-# Secrets `Password` generator mints the token once and never refreshes it, since a new token
-# changes that path; it is read here from the namespace it is minted into.
-data "kubernetes_secret" "webhook_token" {
-  metadata {
-    name      = var.webhook_token_secret
-    namespace = var.receiver_namespace
-  }
-}
-
-# The svalabs/forgejo provider has no webhook resource for a user. `/user/hooks` acts for the
-# authenticated user, so this provider authenticates as ducktape-ci rather than as the admin.
+# CLEANUP(added 2026-12-17): Remove this provider once an apply has destroyed the retired
+#   `restapi_object.package_webhook` (the ducktape-ci package webhook) and dropped it from state:
+#   OpenTofu needs the provider to destroy it. Check `tofu state list` in the Workspace no longer
+#   lists it, then drop the provider and its `tf_providers_versions` entry.
 provider "restapi" {
   uri                  = var.forgejo_url
   username             = local.images_user
   password             = data.kubernetes_secret.images_creds.data["password"]
   id_attribute         = "id"
   write_returns_object = true
-}
-
-# Forgejo refuses to deliver to private addresses, so the hook targets the Receivers' public host.
-resource "restapi_object" "package_webhook" {
-  path          = "/api/v1/user/hooks"
-  update_method = "PATCH"
-  data = jsonencode({
-    type   = "forgejo"
-    active = true
-    events = ["package"]
-    config = {
-      content_type = "json"
-      url          = "https://${var.webhook_host}/hook/${sha256(join("", [data.kubernetes_secret.webhook_token.data["token"], var.receiver_name, var.receiver_namespace]))}"
-    }
-  })
-  ignore_all_server_changes = true
-
-  depends_on = [forgejo_user.images]
 }
