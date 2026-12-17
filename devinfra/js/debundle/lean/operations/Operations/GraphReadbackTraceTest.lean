@@ -7,6 +7,7 @@ import Operations.GraphReadbackThenStep
 import Operations.GraphReadbackRejection
 import Operations.GraphReadbackContinuation
 import Operations.GraphReadbackDelivery
+import Operations.GraphReadbackJobPrefix
 import Operations.GraphReadbackCompletion
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -502,6 +503,22 @@ private def checkStagedRejection
   match step : ThenRejection.step fuel valid cells blocked with
   | .ok (_, _) after =>
     expectUnsupportedControl refused #[listenerJob] (ReactionTrace.steps fuel valid capture jobs after)
+    -- The waiting handler succeeds. Its checked state is the starting point
+    -- for the blocked append only when the budget covers both dispatches.
+    match checked : ReactionTrace.steps fuel valid capture [waiting] after with
+    | .ok _ paused =>
+      unless paused.jobs == #[addedJob, listenerJob] do
+        throw (IO.userError "the waiting handler lost or reordered a listener")
+      have _budgets : Machine.drainJobs fuel 0 after = .fuel ∧
+          Machine.drainJobs fuel 2 after = Machine.drainJobs fuel 1 paused := by
+        have matched := ReactionTrace.steps_match [.obj waitingPromise, .obj next] checked
+        obtain ⟨_, ran, _, drains, _⟩ := ReactionTrace.steps_transfer checked matched
+        cases (ReactionTrace.steps_prefix checked).symm.trans ran
+        exact ⟨drains 0, drains 2⟩
+      let .fuel := Machine.drainJobs fuel 1 after
+        | throw (IO.userError "the blocked append ran on the waiting handler's budget")
+      expectUnsupportedControl (α := Unit) refused #[listenerJob] (Machine.drainJobs fuel 2 after)
+    | _ => throw (IO.userError "the blocked append prevented the waiting handler's write")
     match residual : Machine.drainJobs fuel (fuel - 1) after with
     | .unknown why stopped =>
       have _production : Machine.drainJobs fuel fuel blocked = .unknown why stopped :=

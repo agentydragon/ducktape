@@ -5739,6 +5739,7 @@ executable_test(
         ":operations_graph_readback_completion",
         ":operations_graph_readback_continuation",
         ":operations_graph_readback_delivery",
+        ":operations_graph_readback_job_prefix",
         ":operations_graph_readback_rejection",
         ":operations_graph_readback_then_step",
         ":operations_graph_readback_trace",
