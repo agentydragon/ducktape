@@ -39,6 +39,12 @@ private def split (text : String) (cellIds := [1, 3]) : IO GraphState := do
   let ops := [batch, .rename ⟨cell, "receive", "deliver"⟩]
   IO.ofExcept ((applyAll (·.apply · []) graph ops).mapError toString)
 
+/-- The checkpoint theorem uses the actual budget, including zero. -/
+private theorem small {p q : Program} (family : Checked p q) (w : World) (d : Display) (fuel : Nat) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q ∧
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
+  ⟨family.before w d fuel, family.run w d fuel⟩
+
 private def exercise {p q} (family : Checked p q) (d : Display) (reply : Request)
     (error : Option Val) (expected : Float) : IO Unit := do
   let w := world reply
@@ -92,6 +98,7 @@ public def main (args : List String) : IO Unit := do
   let d := graph.startupDisplay
   unless d.any (fun (_, name) => name == "deliver") do throw (IO.userError "lost rename")
   let family ← IO.ofExcept (MachineFamily.check graph.installed graph.layout.installed)
+  have _zero := small family World.probe d 0
   let grant := Request.done (.prim (.bool true))
   let denial := Request.done (.prim (.bool false))
   let refusal := Request.throw (.prim (.str "refused"))
@@ -120,6 +127,7 @@ public def main (args : List String) : IO Unit := do
   let aliased ← split (text.replace "let live = 0;\nconst deny = 2;"
     "const marker = 0;\nconst deny = grant;\nlet live = 0;") [1, 3, 4]
   let read ← IO.ofExcept (MachineFamily.check aliased.installed aliased.layout.installed)
+  have _one := small read World.probe aliased.startupDisplay 1
   exercise read aliased.startupDisplay denial none 7
   if (family.branch (world grant) d 8 none).isOk ||
       (family.branch (world (.unknown "no answer")) d 256 none).isOk ||

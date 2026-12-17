@@ -32,7 +32,7 @@ theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
 
 abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits (n+8) us : M w Unit) = Machine.runUnits (n+8) vs
+  ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
 
 /-- The unchanged suffix and the result of replaying a script must both
 agree with the target's captures and support its scope changes. -/
@@ -41,7 +41,7 @@ structure Ordered (us vs : List LinkedUnit) : Prop where
   scopes : OrderedMachine.compatible us vs = true
 
 theorem Ordered.runs {us vs : List LinkedUnit} (proof : Ordered us vs) : EqualRuns us vs :=
-  fun _ n => OrderedMachine.run_same proof.same proof.scopes n
+  fun _ n => OrderedMachine.runTwo proof.same proof.scopes n
 
 def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (Ordered us vs)) := do
   let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
@@ -56,9 +56,14 @@ structure Write (u : LinkedUnit) where
   cell : Addr
   value : Val
   primitive : ∀ a, value ≠ .obj a
-  step : ∀ (w : World) n (s : State w),
+  budget : ∀ (w : World) n (s : State w),
+    CoreJS.inRegion u.id (Machine.execStmt (n+2) u.env u.stmt) s =
+      if n < 2 then .fuel else .ok .normal {s.assign cell value with region := 0}
+
+theorem Write.step {u : LinkedUnit} (x : Write u) (w : World) (n : Nat) (s : State w) :
     CoreJS.inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) s =
-      .ok .normal {s.assign cell value with region := 0}
+      .ok .normal {s.assign x.cell x.value with region := 0} := by
+  rw [x.budget w (n+6), if_neg (by omega)]
 
 private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
     ∀ obj, v ≠ .obj obj := by
@@ -72,13 +77,8 @@ private def write? : (u : LinkedUnit) → Option (Write u)
       | some v, some a =>
         return ⟨a, v, literalPrimitive lit, by
           intro w n s
-          simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env, OrderedMachine.literal lit]
-          rw [SharedPrefix.finish env kind x v (n+3)]
-          cases kind with
-          | var => contradiction
-          | let_ | «const» =>
-            simp only [initVar, dest]
-            rfl⟩
+          exact SharedPrefix.lexical (s := s) (id := id) (e := e) (v := v) lexical dest n
+            (congrFun (OrderedMachine.literalTwo lit env kind x n) _)⟩
       | _, _ => none
     else none
   | _ => none
@@ -639,17 +639,25 @@ private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
 schedule can suspend, throw, stop or leave work in the FIFO. -/
 theorem commute {a b : LinkedUnit} (x : Write a) (y : Write b) (different : x.cell ≠ y.cell)
     (pre tail : List LinkedUnit) (n : Nat) :
-    (Machine.runUnits (n+8) (pre ++ a :: b :: tail) : M w Unit) =
-      Machine.runUnits (n+8) (pre ++ b :: a :: tail) := by
+    (Machine.runUnits (n+2) (pre ++ a :: b :: tail) : M w Unit) =
+      Machine.runUnits (n+2) (pre ++ b :: a :: tail) := by
   rw [append, append]
   apply M.bind_congr rfl
   intro _
   funext s
-  change Machine.runUnits (n+8) ([a, b] ++ tail) s =
-    Machine.runUnits (n+8) ([b, a] ++ tail) s
-  have same := commuteIndependent (x.effect n s) (y.effect n s)
-    ⟨different, by simp [Write.effect], by simp [Write.effect]⟩
-  simp only [append, M.bind_apply, same]
+  obtain ⟨i, stmtA, envA⟩ := a
+  obtain ⟨j, stmtB, envB⟩ := b
+  have left := x.budget w n
+  have right := y.budget w n
+  simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at left right
+  have states :
+      {({s.assign x.cell x.value with region := 0}).assign y.cell y.value with region := 0} =
+        {({s.assign y.cell y.value with region := 0}).assign x.cell x.value with region := 0} := by
+    simpa only [State.assign] using
+      congrArg (fun t : State w => {t with region := 0})
+        (s.assign_comm x.cell y.cell x.value y.value different)
+  by_cases short : n < 2 <;>
+    simp only [Machine.runUnits, M.bind_apply, left, right, short, ↓reduceIte, states]
 
 /-- A literal exchange needs no execution of the prefix, even when
 the caller only wants equality at a particular state and bound. -/
@@ -690,7 +698,7 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
       Machine.runUnits (n+8) (pre ++ b :: a :: tail) initial)) := do
   if rows.isNone then
     if let some ⟨same⟩ := literalStep? pre a b tail then
-      return ⟨congrFun (same w n) initial⟩
+      return ⟨congrFun (same w (n+6)) initial⟩
   match ran : Machine.runUnits (n+8) pre initial with
   | .ok () reached =>
     let ⟨pair⟩ ← independent? contract rows a b n reached <|> (do
@@ -714,7 +722,7 @@ private def schedule? (contract : MachineProjection.Contract w) (rows : Option U
     Option (PLift (Machine.runUnits (n+8) us initial =
       Machine.runUnits (n+8) vs initial)) := do
   replay (fun units => Machine.runUnits (n+8) units initial)
-    (fun same => congrFun (same w n) initial) (reachedStep? contract rows n initial) us vs (← plan)
+    (fun same => congrFun (same w (n+6)) initial) (reachedStep? contract rows n initial) us vs (← plan)
 
 /-- Check every crossing against the supplied rows, indexed by source
 unit id. Even a literal pair must pass the summary and conflict checks.
@@ -736,7 +744,7 @@ suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
     Option (PLift (EqualRuns us vs)) := do
   let run := fun (units : List LinkedUnit) (w : World) (n : Nat) =>
-    (Machine.runUnits (n+8) units : M w Unit)
+    (Machine.runUnits (n+2) units : M w Unit)
   let ⟨same⟩ ← replay run (fun h => funext fun w => funext (h w))
     (fun pre a b tail => do
       let ⟨step⟩ ← literalStep? pre a b tail

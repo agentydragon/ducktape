@@ -19,7 +19,7 @@ variable {p q : Program} {w : World} {d : Display} {fuel : Nat}
 
 structure Checked (p q : Program) : Type where
   sameExports : SameExports p q
-  before : ∀ w d n, beforeJobs w d (n+8) p = beforeJobs w d (n+8) q
+  before : SameScheduleFrom 0 p q
 
 def check (p q : Program) : Except String (Checked p q) := do
   let pair ← checkProbePair p q
@@ -30,9 +30,15 @@ def check (p q : Program) : Except String (Checked p q) := do
   let vs := rows.after.units
   let count := exchangeCount us vs
   let ⟨checked⟩ ← schedule pair count rows
-  let ⟨runs⟩ ← SuspendExchange.uniformPrefix pair.before.ready 0 (us.take count) (vs.take count)
-  return ⟨pair.sameExports publicNames, fun w d n =>
-    checked.before (runs n (Nat.zero_le n)) w d⟩
+  let left := rows.before.full
+  let right := rows.after.full
+  let .isTrue empty := (inferInstance : Decidable (left.isEmpty = right.isEmpty))
+    | throw "different empty schedules"
+  let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
+    | throw "unsupported initial machine transition"
+  let ⟨runs⟩ ← SuspendExchange.budgetPrefix pair.before.ready 0 (us.take count) (vs.take count)
+  return ⟨pair.sameExports publicNames,
+    checked.beforeAll empty start (fun w d k => runs w d k (.inr rfl))⟩
 
 namespace Checked
 
@@ -40,17 +46,9 @@ variable (c : Checked p q)
 
 include c
 
-theorem run (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
-  MachineCheckpoint.transfer (c.before w d n)
-
-theorem beforeAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
-    beforeJobs w d fuel p = beforeJobs w d fuel q := by
-  simpa only [Nat.sub_add_cancel h] using c.before w d (fuel-8)
-
-theorem runAt (w : World) (d : Display) (fuel : Nat) (h : 8 ≤ fuel) :
+theorem run (w : World) (d : Display) (fuel : Nat) :
     Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
-  MachineCheckpoint.transfer (c.beforeAt w d fuel h)
+  MachineCheckpoint.transfer (c.before w d fuel)
 
 end Checked
 
@@ -77,10 +75,10 @@ theorem observe (user : ∀ e, error = some e → e.engineError = false)
 
 /-- Transport any facts about the two states without re-running the
 candidate, including identities across the host checkpoint. -/
-theorem Checked.transfer (c : Checked p q) (bound : 8 ≤ fuel)
+theorem Checked.transfer (c : Checked p q)
     (source : Observed p w d fuel error paused final) :
     Observed q w d fuel error paused final :=
-  observe source.user ((c.beforeAt w d fuel bound).symm.trans source.before) source.drained
+  observe source.user ((c.before w d fuel).symm.trans source.before) source.drained
 
 /-- Exact synchronous outcome and two shared checkpoints. The caller
 chooses the expected user exception (or none for a normal branch). -/
@@ -94,12 +92,11 @@ structure Branch (p q : Program) (w : World) (d : Display) (fuel : Nat) (error :
 violations, fuel exhaustion and an incomplete job drain. -/
 def Checked.branch (c : Checked p q) (w : World) (d : Display) (fuel : Nat)
     (error : Option Val) : Except String (Branch p q w d fuel error) := do
-  let .isTrue bound := (inferInstance : Decidable (8 ≤ fuel)) | throw "insufficient machine bound"
   let reached ← MachineCheckpoint.select (beforeJobs w d fuel p) error
   match drain : Machine.drainJobs fuel fuel reached.paused with
   | .ok () t =>
     let source := observe reached.user reached.hit drain
-    return ⟨reached.paused, t, source, c.transfer bound source⟩
+    return ⟨reached.paused, t, source, c.transfer source⟩
   | _ => throw "incomplete checkpoint"
 
 end EsmSplit.Approaches.Operations.MachineFamily

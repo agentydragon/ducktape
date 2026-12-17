@@ -87,13 +87,36 @@ theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}
 
 open CoreJS.LinkedBehavior
 
-/-- For the supported lexical initializers, evaluating the binding identifier
-and initializing the cell depend only on the linked heap and bindings.
-The world and display are parameters, not observations. -/
+/-- Entering the declaration and producing its value cost two ticks.
+A lexical write to a known cell needs two more, including the return. -/
+theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
+    {e : Expr} {v : Val} {dest : Addr} (lex : kind ≠ .var)
+    (bound : env.vars.lookup x = some dest) (n : Nat)
+    (value : Machine.execStmt (n+2) env (.decl kind x e) {s with region := id+1} =
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?) {s with region := id+1}) :
+    inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
+      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+  simp only [CoreJS.inRegion, modifyState, M.bind_apply] at value ⊢
+  rw [value]
+  match n with
+  | 0 => rfl
+  | k+1 =>
+    have step : (Machine.run (k+1) (.ret (.val v), [.declStmt env kind x]) : M w Ret) =
+        ((Next.over [] <$> guarded (do initVar env x v; give (.flow .normal))) >>= Machine.run k) := by
+      cases kind with
+      | var => contradiction
+      | let_ | «const» => rfl
+    rw [step]
+    simp only [initVar, bound]
+    cases k <;> rfl
+
+/-- At the minimum exchange budget we also record exact exhaustion,
+since the family checker must compare the two prefixes below eight. -/
 private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     (next : State World.probe) : Prop :=
-  ∀ w d, inRegion id (Machine.execStmt (n+8) env stmt) (linkState w d s) =
-    .ok .normal (linkState w d next)
+  ∀ w d k, n+6 ≤ k ∨ n = 0 →
+    inRegion id (Machine.execStmt (k+2) env stmt) (linkState w d s) =
+      if k < 2 then .fuel else .ok .normal (linkState w d next)
 
 private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .const x e) next} := do
@@ -108,18 +131,19 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
         match cell : s.cellAt src with
         | some ⟨some v, mutable⟩ =>
           return ⟨write v, by
-            intro w d
+            intro w d k _
             rw [he]
             let localState := {linkState w d s with region := id + 1}
             have live : readVar env f localState = .ok v localState := by
               have stored : localState.cellAt src = some ⟨some v, mutable⟩ := cell
               simp only [readVar, linked, M.bind_apply, getState, stored]
               rfl
-            unfold CoreJS.inRegion
-            simp only [M.bind_apply, modifyState]
-            rw [aliasInitializer live .const x n]
-            simp only [initVar, bound]
-            rfl⟩
+            refine lexical (s := linkState w d s) (id := id) (kind := .const) (e := .var f)
+              (v := v) (by decide) bound k ?_
+            let stack := [Frame.declStmt env .const x]
+            change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
+              Machine.run k >>= Ret.flow?) localState = _
+            simp only [M.bind_apply, value_ok live] <;> rfl⟩
         | _ => none
       | none => none
     | .call (.var f) [] =>
@@ -133,11 +157,12 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
             | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
               if enough : 8 ≤ n then
                 return ⟨write (.num value), by
-                  intro w d
-                  rw [he]
+                  intro w d k h
+                  have ge : 14 ≤ k := by omega
+                  rw [he, if_neg (show ¬ k < 2 by omega)]
                   let localState := {linkState w d s with region := id + 1}
-                  have call := constantInitializer (s := localState) linked cell found plain code x (n-8)
-                  rw [show n-8+16 = n+8 by omega] at call
+                  have call := constantInitializer (s := localState) linked cell found plain code x (k-14)
+                  rw [show k-14+16 = k+2 by omega] at call
                   unfold CoreJS.inRegion
                   simp only [M.bind_apply, modifyState]
                   rw [call]
@@ -152,29 +177,34 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
       match lit : other.literalValue? with
       | some v =>
         return ⟨write v, by
-          intro w d
-          rw [he, OrderedMachine.literal lit, finish env .const x v (n+3)]
-          simp only [initVar, bound]
-          rfl⟩
+          intro w d k _
+          rw [he]
+          exact lexical (s := linkState w d s) (v := v) (id := id) (kind := .const) (e := other) (by decide) bound k
+            (congrFun (OrderedMachine.literalTwo lit env .const x k) _)⟩
       | _ => none
 
 /-- Construct a single post-state that describes the machine run for
 every instantiation of a link snapshot. Check each read in the state left
 by its predecessors, including writes to a callee's binding. -/
-def check? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
-    Option {next : State World.probe // ∀ w d,
-      Machine.runUnits (n+8) us (linkState w d s) = .ok () (linkState w d next)} :=
+def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
+    Option {next : State World.probe // ∀ w d k, n+6 ≤ k ∨ n = 0 →
+      Machine.runUnits (k+2) us (linkState w d s) =
+        if k < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d next)} :=
   match us with
-  | [] => some ⟨s, fun _ _ => rfl⟩
+  | [] => some ⟨s, by
+      intro w d k _
+      rw [if_neg (by simp)]
+      rfl⟩
   | (id, .decl .const x e, env) :: tail => do
     let ⟨mid, first⟩ ← step? s n id env x e
-    let ⟨last, rest⟩ ← check? mid n tail
+    let ⟨last, rest⟩ ← checkBudget? mid n tail
     return ⟨last, by
-      intro w d
-      simp only [Machine.runUnits, M.bind_apply, first w d]
-      exact rest w d⟩
+      intro w d k h
+      rw [Machine.runUnits, M.bind_apply, first w d k h]
+      by_cases short : k < 2
+      · rw [if_pos short, if_pos ⟨short, rfl⟩]
+      · rw [if_neg short, if_neg (fun both => short both.1)]
+        simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix
-
-end

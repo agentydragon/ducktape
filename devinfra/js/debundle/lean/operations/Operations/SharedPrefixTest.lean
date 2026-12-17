@@ -16,6 +16,16 @@ def main : IO Unit := do
   let vs := [seed, marker, alias]
   if (MachineExchange.checkStatic? us vs).isSome then
     throw <| IO.userError "expected a crossing that requires a live read"
+  -- Each row has its own budget. The live read and the literal both
+  -- return on the fourth tick, without summing the three row costs.
+  let ⟨all⟩ ← IO.ofExcept (SuspendExchange.budgetPrefix ready 0 us vs (some [1]))
+  for k in [:6] do
+    have _same := all World.probe [] k (.inr rfl)
+    for units in [us, vs] do
+      match Machine.runUnits (k+2) units ready with
+      | .fuel => if k ≥ 2 then throw <| IO.userError "exhausted a complete declaration"
+      | .ok () _ => if k < 2 then throw <| IO.userError "completed a short declaration"
+      | _ => throw <| IO.userError "unexpected prefix result"
   let check target plan := SuspendExchange.checkPrefix ready 8 us target plan
   let .ok _ := check vs (some [1]) | throw <| IO.userError "alias after initialization"
   if (check vs (some [])).isOk then

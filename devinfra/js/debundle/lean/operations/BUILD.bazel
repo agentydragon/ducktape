@@ -3394,7 +3394,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
-        "EsmSplit.Approaches.Operations.SharedPrefix.check?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.checkBudget?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.lexical",
     ],
     deps = [":operations_shared_prefix"],
 )
@@ -3424,7 +3425,6 @@ lean_library(
         ":operations_ordered_machine",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
-        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -3440,6 +3440,7 @@ lean_proof_test(
     modules = ["Operations.SuspendExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
+        "EsmSplit.Approaches.Operations.SuspendExchange.budgetPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
         "EsmSplit.Approaches.Operations.SuspendExchange.uniformPrefix",
@@ -3466,11 +3467,10 @@ lean_proof_test(
         "Operations.MachineSchedule",
     ],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineFamily.Checked.beforeAt",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.run",
-        "EsmSplit.Approaches.Operations.MachineFamily.Checked.runAt",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.transfer",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
+        "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
