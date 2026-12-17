@@ -26,17 +26,22 @@ public def main : IO Unit := do
   let ready := pair.before.ready
   let us := unitsOf pair.before.linked
   let vs := unitsOf pair.after.linked
-  let some _ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
+  let some ⟨comparison⟩ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
   for wrong in [none, some [], some [2], some [1, 2], some [2, 0]] do
     if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
       throw (IO.userError "accepted a missing or stale script")
-  IO.println s!"strength: all={verdict.strength == .allOutcomes}, upToStop={verdict.strength == .upToStop}"
-  match route with
-  | .script w k =>
-    IO.println s!"script: before8={(MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome}"
-  | .machine _ => IO.println "route: machine"
-  | .conditional .. => IO.println "route: conditional"
-  | .initial .. => throw (IO.userError "unexpected initial route")
+  unless verdict.strength == .upToStop do throw (IO.userError "changed the admitted schedule strength")
+  let .script w k := route | throw (IO.userError "expected the existing script route")
+  unless k == plan.get do throw (IO.userError "wrong saved script")
+  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome then
+    throw (IO.userError "existing route already proves the eight-tick checkpoint")
+  let ⟨lift⟩ ← IO.ofExcept (MachineFamily.checkedLift work none)
+  have _full := lift.lift (fun _ => True) comparison
+  let changedQ := program [scope, decl, plain, comma, (4, .decl .const "out" (.num 8))]
+  let changedPair ← IO.ofExcept (checkProbePair p changedQ)
+  let changedWork := MachineFamily.prepare changedPair (OrderedMachine.scheduleRows changedPair)
+  if (MachineFamily.checkedLift changedWork none).isOk then
+    throw (IO.userError "accepted a different declaration in the common suffix")
   let [seed, a, b, x, out] := us | throw (IO.userError "missing original rows")
   let observe (rows : List LinkedUnit) : IO Unit := do
     for n in [:7] do
