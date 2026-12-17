@@ -213,6 +213,9 @@ flowchart LR
     SCHEDULED_AGENT_WAKE_DESIGN[Unscheduled proposal: persistent agents and scheduled wake]
     SCHEDULED_AGENT_WAKE[Unscheduled: blocked on design and operator selection]
     SCHEDULED_AGENT_WAKE_DESIGN --> SCHEDULED_AGENT_WAKE
+    SUBSCRIPTION_DISPATCHER_CUTOVER[Step 3 configured in devel: verify staging rollout]
+    SUBSCRIPTION_CUTOVER_NOTICE[Pending: one-time resubscription notice]
+    SUBSCRIPTION_DISPATCHER_CUTOVER --> SUBSCRIPTION_CUTOVER_NOTICE
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
@@ -309,9 +312,13 @@ accepted.
 
 ### `NOTIFICATION_SERVICE_SPLIT` — split, move or rename the Notification Service's responsibilities
 
-**Unscheduled; operator, 2026-10-17 PDT.** The Dispatcher owns mailbox entries, direct messages
-and notices. Notification Service owns subscriptions and provider scheduling, including GitHub
-webhooks. Decide whether to separate the GitHub actor and what to call the remaining service.
+**Unscheduled; operator, 2026-10-17 PDT.** The Dispatcher owns mailbox entries, direct messages,
+notices and, in Dispatcher mode, subscription records and delivery eligibility. The Notification
+Service still runs provider scheduling and matching, including GitHub webhooks, and keeps source
+progress. Staging is configured for Dispatcher subscriptions by
+[#25335](https://github.com/agentydragon/ducktape/pull/25335); verify its rollout and current
+clients under [`SUBSCRIPTION_DISPATCHER_CUTOVER`](#subscription_dispatcher_cutover--finish-the-staging-dispatcher-phase).
+Decide whether to separate the GitHub actor and what to call the remaining service.
 The operator also asked on 2026-10-21 to review naming and inbox vocabulary together, including
 messages, provider events, subscriptions and notices.
 
@@ -332,9 +339,28 @@ the `inboxes` rename that went with it, are in
 released one by one. **Exit:** a reviewed seam covering both sources, the resulting component names,
 and the moves it implies as their own nodes.
 
+The whole Notification Service remains one service. The remaining split review concerns provider
+processing and component names; subscription ownership in Dispatcher mode is already implemented.
 Evaluate shared GitHub ingestion and reads under
 [`GITHUB_OBSERVATION_SERVICE`](#github_observation_service--shared-github-observations).
-This split still owns the subscription, matching and inbox boundary.
+This split no longer decides whether Dispatcher owns subscription records.
+
+### `SUBSCRIPTION_DISPATCHER_CUTOVER` — finish the staging Dispatcher phase
+
+**Step 3 configured in devel by [#25335](https://github.com/agentydragon/ducktape/pull/25335); deployment verification remains.**
+Follow the [cutover runbook](../notification_service/README.md#dispatcher-subscription-cutover):
+confirm the staged settings have applied, cycle every running Environment so its CLI uses the
+Dispatcher backend, then verify new subscriptions, app visibility, and that no legacy writer remains.
+The canary and code checks are recorded in the merged change. The one-time notice is a separate
+follow-up.
+
+### `SUBSCRIPTION_CUTOVER_NOTICE` — ask existing Sessions to resubscribe
+
+**Pending after `SUBSCRIPTION_DISPATCHER_CUTOVER`.** Set `subscription_cutover_before` to a fixed
+RFC3339 instant so the Dispatcher sends one idempotent notice to each still-open Session created
+before that point. Remove the setting after rollout and verify the notice and subsequent source
+reads; changes during the gap may require a fresh source read. The [cutover runbook](../notification_service/README.md#dispatcher-subscription-cutover)
+owns the steps.
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 
@@ -348,7 +374,8 @@ Compare a shared service with keeping the services independent and sharing clien
 code where useful. Start with a narrow observation contract: record which credential context
 produced each fact and when, and keep anonymous visibility, App-installation access, operator
 access and scoped egress credentials distinct. Actions and egress retain their policy decisions;
-Notifications retains subscriptions, matching and inbox delivery unless the separate
+Dispatcher owns subscription records and delivery eligibility in Dispatcher mode; Notifications
+retains provider matching, scheduling and source progress unless the separate
 [`NOTIFICATION_SERVICE_SPLIT`](#notification_service_split--split-move-or-rename-the-notification-services-responsibilities)
 decision changes that boundary. An observation from a webhook or another credential must not
 authorize an egress write. Keep fresh credentialed checks for mutable facts such as stack
@@ -360,8 +387,10 @@ failure and revocation behavior. Create implementation and rollout nodes only fo
 
 ### `DISPATCHER_INBOX_APPEND_CONVERGENCE` — unify event and direct-message append
 
-**Deferred December 14 while other Notifications work is in flight.** Recheck the
-three open layers against that work before resuming. The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
+**Intentionally deferred after the subscription cutover.** The [#25335](https://github.com/agentydragon/ducktape/pull/25335)
+change moves subscription management into the staging Dispatcher path; it does not unify event
+and direct-message append. Recheck the three open layers only if this separate API change resumes.
+The [Dispatcher change](https://github.com/agentydragon/ducktape/pull/23826)
 adds `AppendMailboxEntry` with typed event and message variants. Roll it out to every replica
 before switching [Notifications and the CLI](https://github.com/agentydragon/ducktape/pull/23827).
 [Remove the separate RPCs](https://github.com/agentydragon/ducktape/pull/23829) only after
@@ -2705,12 +2734,12 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_JOURNAL_AUDIT[Blocked: measure exact journal coverage and exclusions]
-    ARCHIVE_HEADROOM[Decision: restore sustained backup capacity]
-    HTTP_BODY_MIGRATION[In progress: guarded HTTP cleanup and former writer handoff]
-    ARCHIVE_HEADROOM -->|per-disk guard on cleanup Jobs| HTTP_BODY_MIGRATION
+    SAMPLER_JOURNAL_AUDIT[Blocked: exact current journal coverage and exclusions]
+    BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
+    HTTP_BODY_MIGRATION[In progress: guarded History-only HTTP cleanup]
+    BACKUP_RESTORE_HOLD -. restore coverage unavailable .-> HTTP_BODY_LEGACY_RETIREMENT
     HTTP_BODY_MIGRATION -->|verified coverage and rollback| HTTP_BODY_LEGACY_RETIREMENT[Blocked: retire temporary HTTP migration paths]
-    HTTP_BODY_MIGRATION -->|clean the candidate Session before rechecking it| SAMPLER_JOURNAL_AUDIT
+    HTTP_BODY_MIGRATION -->|complete scans, resolve skips, then repeat exact audit| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|eligible prefix for a trial| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
     PROVIDER_EVIDENCE_INVENTORY -->|readers and trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
@@ -2737,13 +2766,14 @@ preserve bounded reads and the browser's raw observation detail through the HTTP
 Automatic titles remain deferred under
 [`THREAD_TITLE_GENERATION`](task_freezer.md#thread_title_generation--revisit-automatic-thread-titles).
 
-### `ARCHIVE_HEADROOM` — choose how to sustain backups during cleanup
+### `BACKUP_RESTORE_HOLD` — respect the current backup disablement
 
-**Operator decision.** Can expiry and vacuum keep each archive disk above the guard through
-a daily backup and the planned rewrite rate? Prefer waiting if the [per-disk budget](storage_representations.md#restore-archive-headroom)
-supports it. Otherwise estimate the space needed and propose replica moves or expansion.
-Keep the existing guard. Verify the resulting margin over a backup cycle and track
-[restore evidence](storage_representations.md#verify-archive-recoverability) separately.
+**Operator direction, December 17.** Agentplane backups have been disabled and deleted for now.
+Do not re-enable them without new operator direction. The December 14–15 archive and restore measurements
+in [the storage plan](storage_representations.md#restore-archive-headroom) are historical; they do
+not establish current backup coverage or recoverability. The current cleanup guard's `archive OK`
+reading is not a base-backup or restore check. Keep Sampler journal deletion and rollback-path
+retirement gated until the operator changes direction and fresh recovery evidence exists.
 
 ### `PROVIDER_EVIDENCE_INVENTORY` — measure duplicate provider evidence
 
@@ -2818,13 +2848,14 @@ outcomes by kind before tuning.
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
 The [December 15 replica comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
-traced the sampled differences to inline bodies versus matching digests. The 05:48 UTC
-History dry run confirmed eligibility for the candidate Session. After guarded cleanup
-of that Session, repeat the exact audit and report matched bytes, exclusions and
-inspection limits separately. Track the former writer under `HTTP_BODY_MIGRATION`.
-Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history) out of the
-read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
-before issuing the first proof or deleting entries.
+traced sampled differences to inline bodies versus matching digests; it is a historical snapshot.
+A fresh 4,096-tail preview found 112 quiescent Sessions and 14,732,988,555 encoded bytes, with
+zero protected. That preview measures candidates, not exact cursor coverage or proof. After the
+current History-only cleanup completes, repeat the exact audit and report matched bytes, exclusions
+and inspection limits. The former-writer preview, apply and verification jobs are complete; keep
+the current History scan under `HTTP_BODY_MIGRATION`. Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history)
+out of the read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
+before issuing any proof. No Sampler journal entries are authorized for deletion.
 
 ### `SAMPLER_JOURNAL_RETENTION_DESIGN` — decide how much exported history Sampler keeps
 
@@ -2834,6 +2865,11 @@ where History can protect the original entries. Keep unexported work, pending di
 and recovery state local. Review independent restores, export-disabled deployments,
 Session deletion and rollback before transferring ownership.
 
+**Current hold, December 17.** The operator disabled and deleted Agentplane backups and directed
+that Sampler journal entries not be deleted. Do not re-enable backups without new operator direction. The zero-protection preview
+does not authorize issuing a proof or reclaiming a prefix. Preserve all [proof and deletion gates](sampler_journal_retention.md#implementation-and-validation-gates);
+the backup restore gate cannot be satisfied from the removed backups.
+
 Use the exact audit to decide whether to [trial one idle Session](../sampler/README.md#reclaim-one-protected-journal-page)
 with at least 4,096 entries kept locally. That minimum applies to the trial. Identify what
 would allow zero local tail after verified handoff in the minimal deployment.
@@ -2842,20 +2878,26 @@ The audit authorizes neither protection nor reclamation.
 
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging Job log, December 16 at 08:02 UTC.** Sampler resumed and reached
-38.01 million of 77.89 million opening cursor positions. One failed handoff blocks
-the subsequent History phase. Preserve the Job result
-and logs before replacing it. Recheck the [former writer inventory](storage_representations.md#complete-the-historical-http-body-migration).
-After the Job and Pod stop, recheck archive headroom and use the
-[verified Sampler image](storage_representations.md#sampler-audit-rollout) for the guarded preview.
-Compare the overlapping Session against its original writer, then verify its release
-before expiring History bodies. Finish both ordinary scans and review skipped ranges.
+**Staging status, December 17 UTC.** The former-writer preview, apply and verification jobs are
+complete. The earlier History-only `prune-http-bodies` apply stopped after the primary changed at
+03:07 UTC: it reached 25.6%, with zero failures and 234 skipped ranges. A guarded History-only apply
+resumed at 06:09 UTC with the initial readings `archive OK`, zero replica lag and the configured
+1 MiB/s rate. These readings do not establish scan completion or backup recoverability.
+
+After a primary change or restart, follow the
+[maintenance restart procedure](../httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job):
+save the prior phase summaries and logs, confirm its Job and Pod have stopped, recheck the current
+primary and guard readings, and create a fresh guarded Job. It rescans from the beginning while
+leaving committed replacements intact. Review the new summary and every skipped range; do not use
+the earlier zero-failure count as proof of full coverage. Agentplane backups remain disabled and
+deleted; do not re-enable them. This HTTP-body cleanup does not authorize Sampler journal deletion.
 Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
 
 ### `HTTP_BODY_LEGACY_RETIREMENT` — remove temporary HTTP migration paths
 
-**Blocked on migration verification.** Require zero legacy inline bodies, pending legacy
-exports and unresolved skips in both stores. Verify rollback and restore coverage, then
+**Blocked on migration and recovery verification.** Require zero legacy inline bodies, pending
+legacy exports and unresolved skips in both stores. Verify compatible rollback and current restore
+coverage, then
 remove the [temporary readers, commands, RPC and grants](storage_representations.md#complete-the-historical-http-body-migration).
 Verify current capture, handoff, expiry and replay still work.
 
@@ -3746,8 +3788,9 @@ explicit Session deletion through the Dispatcher. Refresh the
 [lifetime contract](https://github.com/agentydragon/ducktape/blob/448cd6eafce4427af1eb3baa801bc318578d4daa/agentplane/plans/central_session_contract.md#3-session_and_inbox_lifetime-what-outlives-an-environment-and-explicit-deletion)
 against current dispatch and storage before review. The Dispatcher retains the Session row, exact
 placement and accepted command evidence after the required Environment is deleted. It now owns the
-mailbox and notices. Notification Service still owns provider subscriptions. Explicit Session
-deletion must define what each owner retains or retires. App archive is a separate operation.
+mailbox and notices, and owns subscription records in Dispatcher mode. Notification Service still
+owns provider matching and source progress. Explicit Session deletion must define what each owner
+retains or retires. App archive is a separate operation.
 
 #15444 treats every retained Session naming an Identity as a cleanup reference, including one on
 the deleted Sandbox; #15445 refuses a rebind when any retained Session on that Sandbox names a
@@ -4442,7 +4485,8 @@ UID). Not decided; the claim code stays and its `identity_claims` settings stay 
 database, and behind the same service, so that invariants spanning them can be checked in one
 transaction instead of straddling authorities. Seams seen so far:
 
-- Dispatcher owns Session admission and the inbox; Notifications owns subscriptions. Use
+- Dispatcher owns Session admission and the inbox, and owns subscriptions in Dispatcher mode;
+  Notifications owns provider matching and source progress. Use
   [cancellation on close](#session_close_subscriptions--cancel-subscriptions-on-close) to compare
   a shared transaction with a durable handoff. A quick reopen must preserve new subscriptions.
   Decide separately what a Session purge removes (`SESSION_AND_INBOX_LIFETIME`).
