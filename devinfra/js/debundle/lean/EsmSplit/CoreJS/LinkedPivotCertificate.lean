@@ -1066,54 +1066,81 @@ def LinkedRows.ofLinks {source candidate : Program}
     LinkedRows before after :=
   ⟨unitsOf before.linked, unitsOf after.linked, rfl, rfl⟩
 
+/-- Evidence about the installed full rows, before lifting across the program links.
+Projection bounds never change the published fuel of an exact comparison. -/
+inductive RowAgreement (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Strength → Prop where
+  | exactRuns (runs : ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      runUnits n us (linkState w d s) = runUnits n vs (linkState w d s)) : RowAgreement ps s us vs .allOutcomes
+  | projected {a b : List LinkedUnit} {bound : Nat} {stops : Bool}
+      (left : ∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n →
+        runUnits n us (linkState w d s) = runUnits n a (linkState w d s))
+      (right : ∀ w, HostPromise.Worlds ps w → ∀ d n, bound ≤ n →
+        runUnits n vs (linkState w d s) = runUnits n b (linkState w d s))
+      (middle : Agrees stops ps s a b) : RowAgreement ps s us vs (if stops then .upToStop else .endings)
+
+/-- The two links and original export cells are checked once. Filtering host
+assumptions only restricts the domain of the retained row proof. -/
+structure LinkedRows.Certificate (ps : List HostPromise) (rows : LinkedRows before after) (level : Strength) : Prop where
+  ready : before.ready = after.ready
+  agreement : ∃ effective, (∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) ∧
+    RowAgreement effective before.ready rows.left rows.right level
+
+theorem LinkedRows.Certificate.mono {rows : LinkedRows before after} (c : rows.Certificate ps level)
+    (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : rows.Certificate qs level := by
+  obtain ⟨effective, ok, proof⟩ := c.agreement
+  exact ⟨c.ready, effective, fun w hw => ok w (admit w hw), proof⟩
+
+structure PreparedResult (ps : List HostPromise) {source candidate : Program}
+    {before : CheckedLink source World.probe []} {after : CheckedLink candidate World.probe []}
+    (rows : LinkedRows before after) where
+  strength : Strength
+  exports : SameExports source candidate
+  certificate : rows.Certificate ps strength
+
 /-- A projected comparison only needs to establish equal completed states
 above its bound. The original rows, not the projections, determine fuel. -/
 private def denseExact? (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (rows : LinkedRows before after) (initial : before.ready = after.ready) (bound : Nat)
+    (rows : LinkedRows before after) (bound : Nat)
     (agree : ∀ w, HostPromise.Worlds promises w → ∀ display m, bound ≤ m → ∀ t,
       runUnits m rows.left (linkState w display before.ready) = .ok () t ↔
       runUnits m rows.right (linkState w display before.ready) = .ok () t) :
-    Option (PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) source candidate)) := do
+    Option (PLift (RowAgreement promises before.ready rows.left rows.right .allOutcomes)) := do
   let ⟨d, ⟨first⟩⟩ ← PrefixProjection.denseDepth? promises before.ready rows.left
   let ⟨k, ⟨second⟩⟩ ← PrefixProjection.denseDepth? promises before.ready rows.right
   if same : d = k then
-    return ⟨by
+    return ⟨.exactRuns (by
       intro w hw display n
-      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
-      change runUnits n (unitsOf before.linked) (linkState w display before.ready) =
-        runUnits n (unitsOf after.linked) (linkState w display after.ready)
-      rw [rows.left_eq, rows.right_eq, ← congrArg (linkState w display) initial]
       subst k
-      exact exactAtDepth (first w hw display) (second w hw display) (agree w hw display) n⟩
+      exact exactAtDepth (first w hw display) (second w hw display) (agree w hw display) n)⟩
   else none
 
 /-- Replay the layout script on closed dense declarations without a pivot
 search. Flattened literals are valid only above both projection bounds. -/
-def checkDenseExchange? (promises : List HostPromise) {source candidate : Program}
+def checkDenseExchangeRows? (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (initial : before.ready = after.ready) (plan : Option (List Nat))
+    (plan : Option (List Nat))
     (rows : LinkedRows before after := .ofLinks before after) :
-    Option (PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) source candidate)) := do
+    Option (PLift (RowAgreement promises before.ready rows.left rows.right .allOutcomes)) := do
   let ⟨a, i, ⟨left⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.left
   let ⟨b, j, ⟨right⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.right
   let (_, ⟨runs⟩) ← (ExactProjectedSwap.checkScheduleWith ExactProjectedSwap.discardArray
     before.ready a b plan).toOption
-  denseExact? promises before after rows initial (max i j) (by
+  denseExact? promises before after rows (max i j) (by
     intro w hw display m enough t
     rw [left w hw display m (Nat.le_trans (Nat.le_max_left _ _) enough),
       right w hw display m (Nat.le_trans (Nat.le_max_right _ _) enough), runs w display m])
 
-private def finishProjected {promises : List HostPromise} {source candidate : Program}
+private theorem projectedHolds {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
-    (rows : LinkedRows before after) (initial : before.ready = after.ready) (exports : SameExports source candidate)
+    (rows : LinkedRows before after) (initial : before.ready = after.ready)
     (a b : List LinkedUnit) (bound : Nat)
     (left : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
       runUnits n rows.left (linkState w display before.ready) = runUnits n a (linkState w display before.ready))
     (right : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
       runUnits n rows.right (linkState w display before.ready) = runUnits n b (linkState w display before.ready))
     (stops : Bool) (middle : Agrees stops promises before.ready a b) :
-    ScheduleResult promises source candidate := by
+    (if stops then Strength.upToStop else .endings).Holds (HostPromise.Worlds promises) source candidate := by
   have bridge {w : World} (hw : HostPromise.Worlds promises w) (display : Display)
       (Q : Res w Unit → Prop) (noFuel : ¬ Q .fuel) (minimum : Nat)
       (agree : ∀ n, minimum ≤ n →
@@ -1137,26 +1164,58 @@ private def finishProjected {promises : List HostPromise} {source candidate : Pr
       exact and_congr_right fun _ =>
         bridge hw display (fun r => ∃ t, r = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view)
           (by simp) minimum fun n enough => thrown w hw display n enough ⟨v, out, world, view⟩
-  let fallback : ScheduleResult promises source candidate := by
-    if enabled : stops = true then
-      refine ⟨.upToStop, exports, preserved, ?_⟩
-      intro w hw display out world view
-      obtain ⟨minimum, stopped⟩ := middle.2 enabled
-      obtain ⟨thrownMinimum, thrown⟩ := middle.1.2
-      exact bridge hw display (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
-        (max minimum thrownMinimum) fun n enough =>
-          or_congr (stopped w hw display n (by omega) ⟨out, world, view⟩)
-            (exists_congr fun kind => exists_congr fun msg =>
-              thrown w hw display n (by omega) ⟨.error kind msg, out, world, view⟩)
-    else
-      exact ⟨.endings, exports, preserved⟩
+  split
+  next enabled =>
+    refine ⟨preserved, ?_⟩
+    intro w hw display out world view
+    obtain ⟨minimum, stopped⟩ := middle.2 enabled
+    obtain ⟨thrownMinimum, thrown⟩ := middle.1.2
+    exact bridge hw display (fun r => r.StopsWith out world view) (by simp [Res.StopsWith])
+      (max minimum thrownMinimum) fun n enough =>
+        or_congr (stopped w hw display n (by omega) ⟨out, world, view⟩)
+          (exists_congr fun kind => exists_congr fun msg =>
+            thrown w hw display n (by omega) ⟨.error kind msg, out, world, view⟩)
+  next => exact preserved
 
-  exact match denseExact? promises before after rows initial bound (by
+theorem LinkedRows.Certificate.holds {before : CheckedLink source World.probe []}
+    {after : CheckedLink candidate World.probe []} {rows : LinkedRows before after}
+    (c : rows.Certificate ps level) : level.Holds (HostPromise.Worlds ps) source candidate := by
+  obtain ⟨initial, effective, admit, proof⟩ := c
+  apply Strength.Holds.mono _ admit
+  cases proof with
+  | exactRuns runs =>
+    intro w hw display n
+    rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
+    change runUnits n (unitsOf before.linked) (linkState w display before.ready) =
+      runUnits n (unitsOf after.linked) (linkState w display after.ready)
+    rw [rows.left_eq, rows.right_eq, ← initial]
+    exact runs w hw display n
+  | projected left right middle => exact projectedHolds before after rows initial _ _ _ left right _ middle
+
+def checkDenseExchange? (promises : List HostPromise) {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (initial : before.ready = after.ready) (plan : Option (List Nat))
+    (rows : LinkedRows before after := .ofLinks before after) :
+    Option (PLift (Strength.allOutcomes.Holds (HostPromise.Worlds promises) source candidate)) := do
+  let ⟨proof⟩ ← checkDenseExchangeRows? promises before after plan rows
+  return ⟨(LinkedRows.Certificate.mk (rows := rows) initial ⟨promises, fun _ hw => hw, proof⟩).holds⟩
+
+private def finishProjected {promises : List HostPromise} {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (rows : LinkedRows before after) (initial : before.ready = after.ready) (exports : SameExports source candidate)
+    (a b : List LinkedUnit) (bound : Nat)
+    (left : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
+      runUnits n rows.left (linkState w display before.ready) = runUnits n a (linkState w display before.ready))
+    (right : ∀ w, HostPromise.Worlds promises w → ∀ display n, bound ≤ n →
+      runUnits n rows.right (linkState w display before.ready) = runUnits n b (linkState w display before.ready))
+    (stops : Bool) (middle : Agrees stops promises before.ready a b) :
+    PreparedResult promises rows := by
+  exact match denseExact? promises before after rows bound (by
     intro w hw display m enough t
     rw [left w hw display m enough, right w hw display m enough]
     exact middle.1.1 w hw display m t) with
-  | some ⟨holds⟩ => ⟨.allOutcomes, exports, holds⟩
-  | none => fallback
+  | some ⟨proof⟩ => ⟨.allOutcomes, exports, initial, promises, fun _ hw => hw, proof⟩
+  | none => ⟨_, exports, initial, promises, fun _ hw => hw, .projected left right middle⟩
 
 /-- Compare the linked initial states and entry exports before checking the unit order. -/
 private def checkSchedulesWith (promises : List HostPromise) {source candidate : Program}
@@ -1166,7 +1225,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
     (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
       Thunk.mk fun _ => StateMatch.probe before.ready after.ready) :
-    Except StructuralRefusal (ScheduleResult promises source candidate) := do
+    Except StructuralRefusal (PreparedResult promises rows) := do
   let some ⟨initial⟩ := initial.get | throw (.unclassified "the linked initial states differ")
   let ⟨exportsEqual⟩ ←
     if checked : exportsMatchFrom before after = true then
@@ -1188,14 +1247,8 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
   let candidateUnits := rows.right
   let finishExact (runs : ∀ w display n,
       runUnits n sourceUnits (linkState w display before.ready) =
-        runUnits n candidateUnits (linkState w display before.ready)) : ScheduleResult promises source candidate :=
-    ⟨.allOutcomes, sameExports, by
-      intro w _ display n
-      rw [run_after_link n (before.forWorld w display), run_after_link n (after.forWorld w display)]
-      change runUnits n (unitsOf before.linked) (linkState w display before.ready) =
-        runUnits n (unitsOf after.linked) (linkState w display after.ready)
-      rw [rows.left_eq, rows.right_eq, ← congrArg (linkState w display) initial]
-      exact runs w display n⟩
+        runUnits n candidateUnits (linkState w display before.ready)) : PreparedResult promises rows :=
+    ⟨.allOutcomes, sameExports, initial, promises, fun _ hw => hw, .exactRuns (fun w _ => runs w)⟩
   if let some ⟨same⟩ := sameUnits? sourceUnits candidateUnits then
     return finishExact fun _ _ n => congrFun (runUnits_same n same) _
   if exactProjectedSwap then
@@ -1227,7 +1280,7 @@ private def checkSchedulesWith (promises : List HostPromise) {source candidate :
       throw why
     let projected
         (leftReceiver rightReceiver : Option (PrefixProjection.RecordReceiver before.ready)) :
-        Except StructuralRefusal (ScheduleResult promises source candidate) := do
+        Except StructuralRefusal (PreparedResult promises rows) := do
       let project (units : List LinkedUnit) (keepOriginal : Std.HashSet Nat) receiver :=
         PrefixProjection.prepareAtOrAbove true promises recordPivots before.ready units
           (keepOriginal := keepOriginal) (receiver := receiver)
@@ -1303,6 +1356,22 @@ links to check the other public interfaces.
 
 Drop host reads contradicted by visible source writes before checking the
 schedule. A proof using fewer assumptions still holds under the supplied contract. -/
+def checkLinkedRows (promises : List HostPromise) {source candidate : Program}
+    (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
+    (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
+    (incoming : Thunk (Option (IncomingRegions before.ready)) :=
+      Thunk.mk fun _ => IncomingRegions.prepare? before.ready)
+    (initial : Thunk (Option (PLift (before.ready = after.ready))) :=
+      Thunk.mk fun _ => StateMatch.probe before.ready after.ready)
+    (rows : LinkedRows before after := .ofLinks before after) :
+    Except StructuralRefusal (PreparedResult promises rows) := do
+  let written := writtenReads promises rows.left
+  if written.isEmpty then
+    return ← checkSchedulesWith promises before after rows recordPivots exactProjectedSwap incoming initial
+  let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
+  let result ← checkSchedulesWith kept before after rows recordPivots exactProjectedSwap incoming initial
+  return ⟨result.strength, result.exports, result.certificate.mono valid⟩
+
 def checkLinkedSchedules (promises : List HostPromise) {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])
     (recordPivots : Std.HashSet Nat) (exactProjectedSwap := false)
@@ -1312,12 +1381,8 @@ def checkLinkedSchedules (promises : List HostPromise) {source candidate : Progr
       Thunk.mk fun _ => StateMatch.probe before.ready after.ready)
     (rows : LinkedRows before after := .ofLinks before after) :
     Except StructuralRefusal (ScheduleResult promises source candidate) := do
-  let written := writtenReads promises rows.left
-  if written.isEmpty then
-    return ← checkSchedulesWith promises before after rows recordPivots exactProjectedSwap incoming initial
-  let ⟨kept, valid⟩ := HostPromise.withoutReads written promises
-  let result ← checkSchedulesWith kept before after rows recordPivots exactProjectedSwap incoming initial
-  return ⟨result.strength, result.exports, result.holds.mono valid⟩
+  let result ← checkLinkedRows promises before after recordPivots exactProjectedSwap incoming initial rows
+  return ⟨result.strength, result.exports, result.certificate.holds⟩
 
 /-- Link both programs and check their schedules. Call `checkLinkedSchedules`
 directly if the caller already has both checked links. -/
