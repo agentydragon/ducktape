@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Start from `devel`. The [startup checkpoint](ENGINEERING_LOG.md#2026-12-17-from-layout-to-startup)
+Start from `devel`. The [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker)
 records which checks still require the evaluator. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -191,11 +191,11 @@ depend directly or indirectly on each old CoreJS module. See the
 [reproduction and wider test counts](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies).
 Rows overlap. The goal for each is zero.
 
-| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` |
-| ------------------ | -------------------: | -------------------: |
-| Eval               |                  145 |                  100 |
-| Schedule           |                  119 |                   92 |
-| DirectCallSchedule |                   32 |                   26 |
+| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `d771ae6eaf` |
+| ------------------ | -------------------: | -------------------: | -------------------: |
+| Eval               |                  145 |                  100 |                   93 |
+| Schedule           |                  119 |                   92 |                   83 |
+| DirectCallSchedule |                   32 |                   26 |                    0 |
 
 **Remaining dependencies.** The [build check](BUILD.bazel)
 `operations_machine_schedule_no_eval_test` covers construction, exchange,
@@ -211,21 +211,17 @@ inputs from `CheckedSchedule`. The CLI still needs the layout proof.
   for array spreads. For a stable property read, pass evidence that the
   world satisfies the effective host promises. A filtered promise must
   stay unavailable across a conflicting write.
-- [GraphOpenCall](Operations/GraphOpenCall.lean) now holds the prefix and
-  terminal call proofs for arbitrary handlers. The graph and CLI
-  [exclude OpenCall](BUILD.bazel). They still reach DirectCallSchedule
-  through [HoistedFunctionLink](../EsmSplit/CoreJS/HoistedFunctionLink.lean).
-  Move the arbitrary-dispatch export theorem with its callers. For
-  ordinary reads, use the accepted graph's public cell and the machine
-  checkpoint at the requested budget. Keep the [equal-valued twin and
-  throw controls](Operations/MoveTest.lean).
-- Share the proof that skips inert declarations and lifts a comparison
-  of active rows to the full linked programs. Use the ordinary runner
-  directly for placement. Instantiate the same laws for arbitrary
-  dispatch in the open call proofs. Each runner must justify its own
-  small bounds. Then extend `operations_graph_no_open_call_test` to
-  exclude DirectCallSchedule from both Graph and Main. Check
-  [display registration](Operations/DisplayRegistration.lean) separately.
+- Keep the [graph import check](BUILD.bazel) on both Graph and Main.
+  [Ordinary placement](Operations/ConstantCallPlacement.lean) now uses
+  the linked callee at the call site. Arbitrary handlers remain in
+  [GraphOpenCall](Operations/GraphOpenCall.lean). Cover both the saved
+  callee and its overwrite when changing the shared schedule laws.
+- Follow `MoveProof.behavioral` back to the decisions that construct
+  `Strength.Holds`. Start with exact exchanges that already supply
+  all-budget machine evidence. Separate the remaining synchronous
+  obligation there, and audit the old corollaries through
+  [LegacyHolds](Operations/LegacyHolds.lean). Preserve the small-budget
+  controls and the strict startup completion check.
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The

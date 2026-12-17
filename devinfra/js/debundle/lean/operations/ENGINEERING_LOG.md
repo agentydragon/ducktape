@@ -5,6 +5,30 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: one schedule in the graph checker
+
+[Linked placement](https://github.com/agentydragon/ducktape/pull/25764)
+checks the value of the callee after copies and assignments. In
+`const saved = alias()`, an overwrite can make the call throw. Even
+two throws can expose different states. Keep the
+[overwrite regression](Operations/MoveTest.lean) when changing the
+shared [schedule laws](../EsmSplit/CoreJS/ScheduleLaws.lean).
+
+Between `0c4884cb57` and `d771ae6eaf`, CLI modules depending on
+`DirectCallSchedule` fell from 25 to zero. The
+[build guard](BUILD.bazel) also excludes the authored move and split
+proofs and the evaluator comparison modules from Graph and Main.
+Across all Lean modules in this subtree, 47 still depend on
+`DirectCallSchedule`. Direct imports of `Eval` grew from seven to nine.
+[Layout construction](Operations/Schedule.lean) still requires
+`Strength.Holds`, even though the corollaries moved out of the CLI.
+
+The [reset regression](Operations/RegistrationFrameTest.lean) now
+exercises the machine. If a callback writes the flag and returns,
+a queued reader can tell whether the reset ran before or after the
+call. Check the live cell again on normal return. A throw skips the
+following reset and preserves the callback's write.
+
 ## 2026-12-17: from layout to startup
 
 At `8e4c6091e2`, [strict startup](Operations/StartupTransfer.lean)
