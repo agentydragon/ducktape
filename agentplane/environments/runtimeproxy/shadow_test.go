@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
@@ -486,4 +487,30 @@ func TestAssignmentCanaryWatchExpiryResyncAndRollback(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("replacement watch did not stop")
 	}
+}
+
+func TestPartialFramesDoNotRenewAssignmentWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var inventory ShadowInventory
+		start := time.Now()
+		var calls int
+		stop := make(chan struct{})
+		defer close(stop)
+		err := inventory.FollowWithTimeout(10*time.Second, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+			calls++
+			switch calls {
+			case 1:
+				return assignmentComplete(), nil
+			case 2:
+				time.Sleep(8 * time.Second)
+				return assignmentChunk("partial", 1), nil
+			default:
+				<-stop
+				return nil, io.EOF
+			}
+		})
+		if elapsed := time.Since(start); status.Code(err) != codes.DeadlineExceeded || elapsed != 10*time.Second || inventory.synced {
+			t.Fatalf("after %v: synced=%v, error=%v", elapsed, inventory.synced, err)
+		}
+	})
 }
