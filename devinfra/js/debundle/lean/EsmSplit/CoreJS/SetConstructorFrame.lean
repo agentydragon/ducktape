@@ -2,7 +2,6 @@ module
 
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.StableIntrinsic
 
 @[expose] public section
 
