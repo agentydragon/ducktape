@@ -3360,13 +3360,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_string_append_prefix",
+    srcs = ["EsmSplit/CoreJS/StringAppendPrefix.lean"],
+    module_system = True,
+    deps = [":corejs_program_link"],
+)
+
+lean_library(
     name = "corejs_string_append_swap",
     srcs = ["EsmSplit/CoreJS/StringAppendSwap.lean"],
     module_system = True,
     deps = [
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
-        ":corejs_schedule",
+        ":corejs_string_append_prefix",
     ],
 )
 
