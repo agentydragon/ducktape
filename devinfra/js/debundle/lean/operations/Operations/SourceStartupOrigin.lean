@@ -130,9 +130,11 @@ theorem Startup.dispatched (r : Startup h k) :
     invoke c (k + 4) (.obj h.fn) .undef [.num r.arg] r.make.inside =
       .ok (.obj r.allocation.addr) r.allocation.state := by
   obtain ⟨o, found, plain, code⟩ := r.allocation.factoryCode
+  have entered := r.allocation.entry
+  unfold Shape.factory at entered
   unfold invoke RecursiveSource.call
   rw [RecursiveSource.call_return callSite c.view found plain code [.num r.arg] k,
-    M.bind_apply, r.allocation.entry]
+    M.bind_apply, entered]
   exact r.allocation.expression
 
 theorem Startup.created (r : Startup h k) :
