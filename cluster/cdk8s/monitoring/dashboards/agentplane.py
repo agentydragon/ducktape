@@ -136,8 +136,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "History export backlog · Sessions",
         "short",
         "Distinct Sessions with journal entries not yet covered by a completed History snapshot. Each Sampler replica "
-        "reports the same database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is "
-        "a separate queue and is not included.",
+        "reports the same database-wide gauge; max avoids counting it once per replica.",
         (f"max(sampler_history_export_pending_sessions{{{_JOB}}})", "Pending Sessions"),
         slot=10,
     )
@@ -146,8 +145,7 @@ def build_dashboard() -> dashboard.Dashboard:
         "History export backlog · entries",
         "short",
         "Journal entries not yet covered by a completed History snapshot. Each Sampler replica reports the same "
-        "database-wide gauge; max avoids counting it once per replica. HTTP body handoff cleanup is a separate queue "
-        "and is not included.",
+        "database-wide gauge; max avoids counting it once per replica.",
         (f"max(sampler_history_export_pending_entries{{{_JOB}}})", "Pending entries"),
         slot=11,
     )

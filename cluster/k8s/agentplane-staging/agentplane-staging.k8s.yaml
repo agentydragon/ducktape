@@ -1135,7 +1135,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['history_service_goose_version', 'session_event', 'session_event_block', 'session_event_removed_range', 'session_event_settled_range', 'session_event_settlement', 'session_fold_pending', 'session_history', 'session_http_body', 'session_projection_lease', 'thread_checkpoint', 'thread_entity', 'thread_evidence', 'thread_history_summary', 'thread_native_link', 'thread_payload_chunk', 'thread_payload_manifest']::name[];
+                  allowed constant name[] := ARRAY['history_service_goose_version', 'session_event', 'session_event_block', 'session_event_removed_range', 'session_event_settled_range', 'session_event_settlement', 'session_fold_pending', 'session_history', 'session_projection_lease', 'thread_checkpoint', 'thread_entity', 'thread_evidence', 'thread_history_summary', 'thread_native_link', 'thread_payload_chunk', 'thread_payload_manifest']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -1379,7 +1379,7 @@ spec:
               GRANT USAGE ON SCHEMA public TO agentplane_reader;
               DO $grants$
               DECLARE
-                  allowed constant name[] := ARRAY['central_sampler_goose_version', 'sampler_cell', 'sampler_command', 'sampler_content', 'sampler_context', 'sampler_conversation', 'sampler_event', 'sampler_event_block', 'sampler_export_checkpoint', 'sampler_http_body', 'sampler_intent', 'sampler_intent_source', 'sampler_intent_started_item', 'sampler_interrupt', 'sampler_model_request', 'sampler_notification', 'sampler_process', 'sampler_session']::name[];
+                  allowed constant name[] := ARRAY['central_sampler_goose_version', 'sampler_cell', 'sampler_command', 'sampler_content', 'sampler_context', 'sampler_conversation', 'sampler_event', 'sampler_event_block', 'sampler_export_checkpoint', 'sampler_intent', 'sampler_intent_source', 'sampler_intent_started_item', 'sampler_interrupt', 'sampler_model_request', 'sampler_notification', 'sampler_process', 'sampler_session']::name[];
                   relation_name name;
               BEGIN
                   FOREACH relation_name IN ARRAY allowed LOOP
@@ -5528,9 +5528,6 @@ data:
         - agentplane-staging
       sampler_service_actor: spiffe://agentplane/central-sampler
       settle_deltas: true
-      http_body_retention: none
-      http_body_gc_batch_size: 1000
-      http_body_gc_interval_s: 60
     fold_concurrency: 4
     fold_page_size: 1000
     fold_interval_s: 2
@@ -6162,10 +6159,6 @@ data:
       "code_mode_host": "/usr/local/bin/codex-code-mode-host",
       "executor_codex": "codex",
       "logs": "/var/log/central-sampler",
-      "keep_http_bodies_after_export": false,
-      "http_body_gc_batch_size": 64,
-      "http_body_gc_interval_s": 60,
-      "omit_http_body_capture": true,
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
       "gateway_target": "environments.agentplane-staging.svc.cluster.local:8082",
       "direct_executor_insecure_localtest": false,

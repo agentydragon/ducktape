@@ -96,9 +96,6 @@ class HistoryService(Construct):
             writer_namespaces=[env.namespace],
             sampler_service_actor=CENTRAL_SAMPLER_URI,
             settle_deltas=env.settle_deltas,
-            http_body_retention=env.history_http_body_retention,
-            http_body_gc_batch_size=env.history_http_body_gc_batch_size,
-            http_body_gc_interval_s=env.history_http_body_gc_interval_s,
         )
         service_delegation = (
             delegation_pb2.ServiceDelegation(

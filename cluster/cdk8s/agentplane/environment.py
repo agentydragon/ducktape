@@ -94,9 +94,6 @@ class CentralSamplerProps:
     actions: sampler_config.Actions | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
-    keep_http_bodies_after_export: bool | None = None
-    http_body_gc_batch_size: int | None = None
-    http_body_gc_interval_s: int | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
     history_export_coalesce_window_ms: int | None = None
@@ -282,9 +279,6 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     history_event_block_writes: bool = False
-    history_http_body_retention: str | None = None
-    history_http_body_gc_batch_size: int | None = None
-    history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
     runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
