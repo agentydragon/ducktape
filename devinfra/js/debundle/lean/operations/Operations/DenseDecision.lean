@@ -257,7 +257,7 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
       (left : Trace work.pair.before.ready work.left last n cost)
       (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
-/-- The script moves each row of the second block across the same
+/-- A copy rotation moves each row of the second block across the
 first block. Its first index is the last row of the first block;
 its smallest index is the start. Check each descending run before
 rotating the original rows, including their captured environments. -/
@@ -267,6 +267,20 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
   let start := script.foldl min first
   let width := first+1 - start
   let (pre, group) := us.splitAt start
+  -- Scalar declarations beside a common spread may be permuted rather
+  -- than rotated. Apply the proposed swaps to the original captures.
+  if group.all (fun u => u.stmt matches .decl .const _ (.str _) | .decl .const _ (.num _)) then
+    guard (pre.any copy || tail.any copy)
+    let mut order := group.toArray
+    for pos in script do
+      let i := pos - start
+      let some l := order[i]? | none
+      let some r := order[i+1]? | none
+      guard (l.id != r.id)
+      order := (order.setIfInBounds i r).setIfInBounds (i+1) l
+    let target := order.toList
+    guard (ExchangeScript.scriptFor group target == some (script.map (· - start)))
+    return pre ++ target
   -- The projection leaves expression statements as written. Only
   -- literal discards can cross a declaration in its exchange script.
   guard (group.all fun u => match u.stmt with
@@ -276,11 +290,7 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
   guard (script.length == width * right.length)
   let some head := left.head? | none
   let later := copy head
-  -- Two scalar declarations can also exchange before a common copy.
-  -- Standalone scalar expressions are outside the dense caller's domain.
-  let scalarPair := script.length == 1 && group.all (fun u =>
-    u.stmt matches .decl .const _ (.str _) | .decl .const _ (.num _)) && tail.any copy
-  guard (scalarPair || (left.all (fun u => copy u == later) && right.all (fun u => copy u != later)))
+  guard (left.all (fun u => copy u == later) && right.all (fun u => copy u != later))
   let mut rest := script
   let reversed := left.reverse
   for r in right, offset in [:right.length] do
