@@ -16,9 +16,7 @@ theorem Rows.runs {ps ready us vs} (rows : Rows ps ready us vs) :
   obtain ⟨a, b, rfl, seen, tail⟩ := rows.comparison.rows
   intro w hw d n
   rw [← runUnits_same n tail]
-  cases seen with
-  | inl first => exact StableRead.firstRuns first w hw d n
-  | inr back => exact (StableRead.firstRuns back w hw d n).symm
+  exact StableRead.firstRuns seen w hw d n
 
 end EsmSplit.Approaches.Operations.PropertyRead
 

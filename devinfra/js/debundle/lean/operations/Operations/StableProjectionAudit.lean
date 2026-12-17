@@ -118,67 +118,72 @@ private theorem derivationRead (h : MachineProjection.Derivation entries e v)
   | binary _ _ ok left right => exact boundedBinary left right (ok w hw)
   | conditional _ truth _ test branch => exact boundedConditional test (truth w hw) branch
 
-/-- Audit the original initializer at the evaluator's own fuel. The marker
-succeeds from two ticks on, even when the initializer still exhausts fuel. -/
-private theorem captureSwap {w : World} {s : State w}
-    {x y : Name} {env scope : Env} {dest marker : Addr} {kind : DeclKind}
-    {e : Expr} {v : Val} (read : BoundedRead w e v)
-    (bound : env.vars.lookup x = some dest) (access : MachineIntrinsicBudget.Access s dest kind)
-    (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
-    {rhs : Expr} {value : Val} (literalValue : rhs.literalValue? = some value) (i j fuel : Nat) :
-    let capture : LinkedUnit := (i, .decl kind x e, env)
-    let literal : LinkedUnit := (j, .decl .const y rhs, scope)
-    runUnits fuel [capture, literal] s = runUnits fuel [literal, capture] s := by
-  intro capture literal
-  have mark (n : Nat) (t : State w) :
-      unitStep (n+2) literal t = .ok .normal {t.assign marker value with region := 0} := by
-    simp only [literal, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-      execStmt, evalExpr_literalValue literalValue, pure_bind, initVar, target]
+private theorem declShort {w : World} {env : Env} {e : Expr} {n : Nat}
+    (short : evalExpr (W := w) n env e = outOfFuel) (kind : DeclKind) (x : Name) (i : Nat) (t : State w) :
+    unitStep (n+1) (i, .decl kind x e, env) t = .fuel := by
+  cases kind <;> simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+    execStmt, short] <;> rfl
+
+private theorem declWrite {w : World} {env : Env} {e : Expr} {v : Val} {n : Nat} {dest : Addr} {x : Name}
+    {kind : DeclKind} (ok : evalExpr (W := w) n env e = pure v) (bound : env.vars.lookup x = some dest)
+    (i : Nat) (t : State w) (live : kind = .var → ∃ old, t.cellAt dest = some ⟨some old, true⟩) :
+    unitStep (n+1) (i, .decl kind x e, env) t = .ok .normal {t.assign dest v with region := 0} := by
+  cases kind with
+  | var =>
+    obtain ⟨old, h⟩ := live rfl
+    have active : ({t with region := i+1} : State w).cellAt dest = _ := h
+    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+      ok, pure_bind, writeVar, bound, M.bind_apply, getState, modifyState, active]
     rfl
-  match fuel with
-  | 0 | 1 => cases kind <;> rfl
-  | n+2 =>
-    rcases read (n+1) env with short | ok
-    · rw [runUnits_cons_apply _ literal, mark]
-      cases kind <;> simp only [runUnits_cons_apply, capture, unitStep, LinkedUnit.id,
-        LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, short] <;> rfl
-    have save (t : State w) (cell : t.cellAt dest = s.cellAt dest) :
-        unitStep (n+2) capture t = .ok .normal {t.assign dest v with region := 0} := by
-      cases access with
-      | var live =>
-        have active : ({t with region := i+1} : State w).cellAt dest = _ := cell.trans live
-        simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-          execStmt, ok, pure_bind, writeVar, bound,
-          M.bind_apply, getState, modifyState, active]
-        rfl
-      | lexical lex _ =>
-        cases kind with
-        | var => contradiction
-        | let_ | «const» =>
-          simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-            execStmt, ok, pure_bind, initVar, bound]
-          rfl
-    have kept : ({s.assign marker value with region := 0} : State w).cellAt dest =
-        s.cellAt dest := s.cellAt_assign_other marker value dest apart
-    have states :
-        {({s.assign dest v with region := 0}).assign marker value with region := 0} =
-          {({s.assign marker value with region := 0}).assign dest v with region := 0} := by
-      simpa only [State.assign] using congrArg (fun t : State w => {t with region := 0})
-        (s.assign_comm dest marker v value apart)
-    simp only [runUnits_cons_apply, save s rfl, mark n, save _ kept, states]
+  | let_ | «const» =>
+    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+      ok, pure_bind, initVar, bound]
+    rfl
+
+/-- Both reads may exhaust, independently, at the evaluator's own fuel.
+On completion each assignment preserves the other destination's writability. -/
+private theorem captureSwap {w : World} {s : State w} {x y : Name} {env scope : Env}
+    {dest peer : Addr} {kind other : DeclKind} {e rhs : Expr} {v value : Val}
+    (left : BoundedRead w e v) (right : BoundedRead w rhs value)
+    (bound : env.vars.lookup x = some dest) (target : scope.vars.lookup y = some peer)
+    (live : kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)
+    (writable : other = .var → ∃ old, s.cellAt peer = some ⟨some old, true⟩)
+    (apart : dest ≠ peer) (i j fuel : Nat) :
+    let a : LinkedUnit := (i, .decl kind x e, env)
+    let b : LinkedUnit := (j, .decl other y rhs, scope)
+    runUnits fuel [a,b] s = runUnits fuel [b,a] s := by
+  dsimp only
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    have kept (h : other = .var) : ∃ old, ({s.assign dest v with region := 0} : State w).cellAt peer =
+        some ⟨some old, true⟩ := by
+      rw [show ({s.assign dest v with region := 0} : State w).cellAt peer = s.cellAt peer from
+        s.cellAt_assign_other dest v peer apart.symm]
+      exact writable h
+    have kept' (h : kind = .var) : ∃ old, ({s.assign peer value with region := 0} : State w).cellAt dest =
+        some ⟨some old, true⟩ := by
+      rw [show ({s.assign peer value with region := 0} : State w).cellAt dest = s.cellAt dest from
+        s.cellAt_assign_other peer value dest apart]
+      exact live h
+    rcases left n env with short | ok <;> rcases right n scope with miss | done
+    · simp only [runUnits_cons_apply, declShort short, declShort miss]
+    · simp only [runUnits_cons_apply, declShort short, declWrite done target j s writable]
+    · simp only [runUnits_cons_apply, declShort miss, declWrite ok bound i s live]
+    · simp only [runUnits_cons_apply, declWrite ok bound i s live, declWrite done target j s writable,
+        declWrite done target j _ kept, declWrite ok bound i _ kept']
+      simpa only [State.assign] using congrArg (fun t : State w => runUnits (n+1) [] {t with region := 0})
+        (s.assign_comm dest peer v value apart)
 
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
-  | @read i j env scope x y kind e rhs value dest capture literal marker apart =>
+  | read capture peer apart =>
     intro w hw d n
-    have access : MachineIntrinsicBudget.Access (linkState w d ready) capture.dest kind := by
-      cases capture.access with
-      | var live => exact .var live
-      | lexical lex present => exact .lexical lex present
-    exact captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw)) capture.bound
-      access marker apart literal _ _ n
+    exact captureSwap (derivationRead capture.source.derivation (HostPromise.intrinsics_worlds hw))
+      (derivationRead peer.source.derivation (HostPromise.intrinsics_worlds hw))
+      capture.bound peer.bound capture.access.live peer.access.live apart _ _ n
 
 private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
@@ -188,7 +193,6 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
   | aliases pre cert => exact fun w _ => cert.runs pre w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
   | capture first => exact firstRuns first
-  | reverseCapture first => exact fun w hw d n => (firstRuns first w hw d n).symm
 
 theorem Replay.runs {ps ready a b} (checked : Replay ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b := by
