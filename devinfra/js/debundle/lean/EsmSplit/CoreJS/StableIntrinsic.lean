@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HostPremises
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.StableIntrinsicDescriptor
 
 @[expose] public section
