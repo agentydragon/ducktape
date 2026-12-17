@@ -74,9 +74,3 @@ py_library(
         ":crd_group",
     ],
 )
-
-py_library(
-    name = "log_levels",
-    srcs = ["log_levels.py"],
-    deps = ["@pypi//pydantic"],
-)
