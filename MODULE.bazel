@@ -81,6 +81,10 @@ bazel_dep(name = "rules_proto", version = "7.1.0")
 # generated settings code register one copy of the descriptors.
 bazel_dep(name = "protovalidate", version = "1.3.0")
 
+# Match the CEL spec Go module version in third_party/go.mod; other Bazel dependencies request
+# this BCR module at 0.25.1.
+bazel_dep(name = "cel-spec", version = "0.25.3")
+
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.85.4.
 bazel_dep(name = "grpc", version = "1.85.4")
