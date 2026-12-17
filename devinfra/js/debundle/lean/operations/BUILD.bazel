@@ -3163,17 +3163,31 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_initializer",
+    testonly = False,
+    srcs = ["Operations/MachineInitializer.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_library(
     name = "operations_machine_projection",
     testonly = False,
     srcs = ["Operations/MachineProjection.lean"],
     module_system = True,
     deps = [
-        ":operations_shared_prefix",
+        ":operations_machine_initializer",
         "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
+)
+
+assert_no_deps(
+    name = "operations_machine_projection_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_projection"],
 )
 
 lean_library(
@@ -3376,22 +3390,29 @@ lean_library(
     srcs = ["Operations/SharedPrefix.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_initializer",
         ":operations_ordered_machine",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_reachability",
     ],
 )
 
 lean_proof_test(
     name = "operations_shared_prefix_axioms_test",
-    modules = ["Operations.SharedPrefix"],
+    modules = [
+        "Operations.MachineInitializer",
+        "Operations.SharedPrefix",
+    ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.finish",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.check?",
     ],
-    deps = [":operations_shared_prefix"],
+    deps = [
+        ":operations_machine_initializer",
+        ":operations_shared_prefix",
+    ],
 )
 
 lean_library(
