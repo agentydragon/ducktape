@@ -33,6 +33,12 @@ private def exercise (abrupt : Bool) : IO Unit := do
     | .ok (.flow .normal) _, .ok (.flow .normal) _ => pure ()
     | .throw (.str "stop") _, .throw (.str "stop") _ => pure ()
     | _, _ => throw (IO.userError s!"tail outcome diverged at fuel {fuel}")
+    have _stmt := hit.statement fuel
+    match Machine.execStmt fuel env (.expr call) s, hit.rest closed stack (fuel - 7) s with
+    | .fuel, .fuel => pure ()
+    | .ok .normal _, .ok (.flow .normal) _ => pure ()
+    | .throw (.str "stop") _, .throw (.str "stop") _ => pure ()
+    | _, _ => throw (IO.userError s!"statement outcome diverged at fuel {fuel}")
   let last ← match abrupt, hit.rest closed stack 122 s with
     | false, .ok (.flow .normal) t | true, .throw (.str "stop") t => pure t
     | _, _ => throw (IO.userError "wrong continuation or lost throw")

@@ -110,6 +110,52 @@ theorem Checked.captured_frame (k : List Frame) (fuel : Nat)
       (Machine.run fuel (.expr env (.call (.var fn) (.var x :: tail)), k)) s :=
   hit.frameFuel (Agree.capture env _) k fuel rest
 
+/-- Entering the statement pushes the discard frame before the six read
+steps. Even at zero fuel the residual computation has the same result. -/
+theorem Checked.statement (fuel : Nat) :
+    Machine.execStmt fuel env (.expr (.call (.var fn) (.var x :: tail))) s =
+      (hit.rest (env.capture (freeExprs tail)) [.exprStmt] (fuel - 7) >>= Ret.flow?) s := by
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    change (Machine.run n (.expr env (.call (.var fn) (.var x :: tail)), [.exprStmt]) >>= Ret.flow?) s = _
+    rw [M.bind_apply, hit.captured, M.bind_apply] <;> rfl
+
+theorem Checked.statement_frame (fuel : Nat)
+    (rest : FramesAt r (· = source) (hit.rest (env.capture (freeExprs tail)) [.exprStmt] (fuel - 7)) s) :
+    FramesAt r (· = source) (Machine.execStmt fuel env (.expr (.call (.var fn) (.var x :: tail)))) s := by
+  cases fuel with
+  | zero => exact ⟨fun _ _ => rfl, trivial⟩
+  | succ n =>
+    let step : M w Ret := Machine.run n (.expr env (.call (.var fn) (.var x :: tail)), [.exprStmt])
+    have frame : FramesAt r (· = source) step s := hit.captured_frame [.exprStmt] n rest
+    change FramesAt r (· = source) (step >>= Ret.flow?) s
+    constructor
+    · intro H C
+      rw [M.bind_apply, M.bind_apply, frame.replace]
+      cases step s with
+      | ok ret _ => cases ret <;> rfl
+      | _ => rfl
+    · apply Res.Preserves.bind frame.preserves
+      intro ret t _ _
+      cases ret <;> exact Preserves.refl _ _ _
+
+/-- A local row can cross the call in either direction on successful
+runs. Only the residual machine must frame that row and its source. -/
+theorem commute {i j : Nat} {row : M w Flow}
+    (site : Checked { s with region := j + 1 } (i + 1) source env fn x tail)
+    (localRow : Local (i + 1) (· = source) row) (fuel : Nat)
+    (rest : FramesAt (i + 1) (· = source)
+      (site.rest (env.capture (freeExprs tail)) [.exprStmt] (fuel - 7)) { s with region := j + 1 }) :
+    let call := inRegion j (Machine.execStmt fuel env (.expr (.call (.var fn) (.var x :: tail))) : M w Flow)
+    CommuteOn (· = s) call (inRegion i row) ∧ CommuteOn (· = s) (inRegion i row) call := by
+  have frame : ∀ t : State w, t = s →
+      FramesAt (i + 1) (· = source) (Machine.execStmt fuel env (.expr (.call (.var fn) (.var x :: tail))))
+        { t with region := j + 1 } := by
+    rintro _ rfl
+    exact site.statement_frame fuel rest
+  exact ⟨frame_local_inRegion_commuteOn localRow frame, local_frame_inRegion_commuteOn localRow frame⟩
+
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
 end

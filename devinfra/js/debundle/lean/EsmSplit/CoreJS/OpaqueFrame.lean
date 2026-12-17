@@ -71,74 +71,22 @@ theorem opaque_world_frames (r : Nat) (R : Addr → Prop) (n : Nat) (env : Env) 
 /-- Running a framed unit ignores a replacement of the protected region at its starting state. -/
 theorem FramesAt.runUnit_replace {r j n : Nat} {R : Addr → Prop} {env : Env} {st : Stmt}
     {s : State W} (hf : FramesAt r R (execStmt n env st) { s with region := j + 1 }) (H : Array Obj)
-    (C : Array Binding) : runUnit n env j st (s.put r H C) = (runUnit n env j st s).put r H C := by
-  simp only [runUnit, inRegion_result]
-  have hs :
-    ({ s.put r H C with region := j + 1 } : State W) = { s with region := j + 1 }.put r H C := rfl
-  rw [hs, hf.replace H C]
-  cases execStmt n env st { s with region := j + 1 } <;> rfl
-
-/-- Running the framed unit preserves the view needed to replay a local unit. -/
-private theorem FramesAt.runUnit_sees {r j n : Nat} {R : Addr → Prop} {env : Env} {st : Stmt}
-    {s : State W} (hf : FramesAt r R (execStmt n env st) { s with region := j + 1 }) {t : State W}
-    {f : Flow} (h : runUnit n env j st s = .ok f t) :
-    Sees r R { s with region := r } { t with region := r } := by
-  obtain ⟨u, hu, rfl⟩ := runUnit_ok h
-  have hp := hf.preserves
-  rw [hu] at hp
-  exact ⟨rfl, rfl, hp.heap.symm, hp.cells.symm, fun c hc => (hp.reads c hc).symm⟩
+    (C : Array Binding) : runUnit n env j st (s.put r H C) = (runUnit n env j st s).put r H C :=
+  hf.inRegion_replace H C
 
 /-- An allocating local unit commutes past a unit that frames its region and its read bindings. -/
 theorem local_frame_units_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R : Addr → Prop}
     {P : State W → Prop} (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow))
     (frame : ∀ s, P s → FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 }) :
-    CommuteOn P (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) := by
-  intro s hP u v a b ha hb
-  have hf := frame s hP
-  obtain ⟨u0, hu0, rfl⟩ := runUnit_ok ha
-  obtain ⟨H, C, rfl, _⟩ := hl _ _ a u0 (Sees.refl rfl) hu0
-  have hb' : runUnit n e2 j st2 (s.put (i + 1) H C) = .ok b v := by
-    change runUnit n e2 j st2 { s.put (i + 1) H C with region := 0 } = .ok b v at hb
-    rw [runUnit_region] at hb
-    exact hb
-  rw [hf.runUnit_replace] at hb'
-  cases ht : runUnit n e2 j st2 s with
-  | ok b' t =>
-    rw [ht] at hb'
-    cases hb'
-    have hs := hf.runUnit_sees ht
-    obtain ⟨H', C', he, ha'⟩ := hl _ _ a _ hs hu0
-    have hp : t.put (i + 1) H C = t.put (i + 1) H' C' := State.put_congr_view hs.heap hs.cells he
-    refine ⟨t, rfl, ?_⟩
-    have hrun := runUnit_of ha'
-    exact
-      hrun.trans
-        (congrArg (Res.ok a)
-          ((congrArg (fun t : State W => { t with region := 0 }) hp.symm).trans
-            (congrArg (fun t : State W => t.put (i + 1) H C) (runUnit_region_zero ht)).symm))
-  | throw val t =>
-    rw [ht] at hb'; cases hb'
-  | unknown why t =>
-    rw [ht] at hb'; cases hb'
-  | fuel =>
-    rw [ht] at hb'; cases hb'
-  | violated _ =>
-    rw [ht] at hb'; cases hb'
+    CommuteOn P (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) :=
+  local_frame_inRegion_commuteOn hl frame
 
 /-- The reverse direction: a framed unit can move after the local allocating unit. -/
 theorem frame_local_units_commuteOn {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R : Addr → Prop}
     {P : State W → Prop} (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow))
     (frame : ∀ s, P s → FramesAt (i + 1) R (execStmt n e2 st2) { s with region := j + 1 }) :
-    CommuteOn P (runUnit n e2 j st2 : M W Flow) (runUnit n e1 i st1) := by
-  intro s hP u v b a hb ha
-  have hf := frame s hP
-  have hs := hf.runUnit_sees hb
-  obtain ⟨v0, hv0, rfl⟩ := runUnit_ok ha
-  obtain ⟨H, C, rfl, ha'⟩ := hl _ _ a v0 hs.symm hv0
-  refine ⟨_, runUnit_of ha', ?_⟩
-  rw [runUnit_region, FramesAt.runUnit_replace (s := { s with region := i + 1 }) hf, runUnit_region,
-    hb]
-  exact congrArg (fun t : State W => Res.ok b (t.put (i + 1) H C)) (runUnit_region_zero hb)
+    CommuteOn P (runUnit n e2 j st2 : M W Flow) (runUnit n e1 i st1) :=
+  frame_local_inRegion_commuteOn hl frame
 
 theorem local_frame_units_commute {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} {R : Addr → Prop}
     (hij : i ≠ j) (hl : Local (i + 1) R (execStmt n e1 st1 : M W Flow))
