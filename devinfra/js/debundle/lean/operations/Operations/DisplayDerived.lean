@@ -374,8 +374,6 @@ theorem Derived.savedAfter (e : Derived copy) (h : Delivery r w [.prim (.bool fi
   rw [State.cellAt_assign_other _ _ _ _ separate]
   exact (survives (s := r.entered w d h.calling) e.active c.live first).2 _ _ different c.saved
 
-variable {copy : LateCopy r}
-
 def Derived.Observations (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
     (d : Display) (n : Nat) : Prop :=
   let entered := r.entered w d h.calling
@@ -394,7 +392,7 @@ def Derived.Observations (e : Derived copy) (h : Delivery r w [.prim (.bool firs
 
 /-- A post-startup delivery always resolves the retained handle. Its
 parameter allocation grows the current region, never the set of regions. -/
-structure Ready (copy : LateCopy r) (s : State w) (first current : Bool) : Prop where
+structure Ready (copy : LateCopy r tail) (s : State w) (first current : Bool) : Prop where
   live : s.cellAt c.cell = some ⟨some (.bool current), true⟩
   snapshot : s.cellAt copy.delayed = some ⟨some (.bool first), true⟩
   saved : s.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩
@@ -504,7 +502,7 @@ theorem Ready.failure (ready : Ready copy s first old) (guard : c.guarded = true
   · simpa [final, frameValue, Array.set!_eq_setIfInBounds] using ready.valid
 
 /-- The state on each edge is the starting state of the next call. -/
-def Steps (copy : LateCopy r) (first : Bool) (n : Nat) :
+def Steps (copy : LateCopy r tail) (first : Bool) (n : Nat) :
     List Bool → State w → State w → Prop
   | [], s, final => final = s
   | bit :: rest, s, final => ∃ after,
@@ -555,6 +553,73 @@ theorem Derived.sequence (e : Derived copy) (ready : Ready copy s first old)
       deliver (deliveryFuel n) rest >>= fun replies => pure (reply :: replies)) s) = _
     simp only [M.bind_apply, call, run]
     rfl
+
+/-- Observe a Boolean sequence starting with the current live value.
+The last write of an empty sequence is the value on entry, which can
+differ from the snapshot after a caught exception. -/
+def Evidence.Delivered (e : Evidence state tail) (first : Bool) (n : Nat) (current : Bool)
+    (bits : List Bool) (s final : State w) : Prop :=
+  let c := e.checked
+  deliver (deliveryFuel n) bits s =
+    .ok (bits.map fun _ => Told.value (.prim (.bool first))) final ∧
+  record (deliveryFuel n) c.cell bits s = .ok (bits.map fun bit => (first, bit)) final ∧
+  fromW (.handle 0) final = .ok (.obj c.fn) final ∧
+  readCell c.fnCell final = .ok (.obj c.fn) final ∧
+  readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) current)) final ∧
+  readCell e.snapshot.delayed final = .ok (.bool first) final
+
+private theorem Evidence.delivered (e : Evidence state tail) {n : Nat} (current : Bool)
+    {bits : List Bool} {s final : State w}
+    (run : deliver (deliveryFuel n) bits s =
+      .ok (bits.map fun _ => Told.value (.prim (.bool first))) final)
+    (steps : Steps e.snapshot first n bits s final)
+    (ready : Ready e.snapshot final first (bits.foldl (fun _ bit => bit) current)) :
+    e.Delivered first n current bits s final := by
+  refine ⟨run, steps.recorded, ?_, ?_, ?_, ?_⟩
+  · simp [fromW, ready.held]
+  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
+  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+
+/-- A guarded string stops the current batch. A host that catches the
+exception may start a separate batch from the exact exceptional store. -/
+def Evidence.Abrupt (e : Evidence state tail) (first : Bool) (n : Nat) (prior : List Bool)
+    (s before : State w) (reason : JSString) : Prop :=
+  let current := prior.foldl (fun _ bit => bit) first
+  ∃ ready : Ready e.snapshot before first current,
+    let final := frameValue before (getElem before.cells before.region ready.valid) (.str reason)
+    (attempt (issue (deliveryFuel n) (.str reason)) >>= toldOf) before =
+      .ok (.threw (.prim (.str reason))) final ∧
+    (∀ later, deliverValues (deliveryFuel n) (prior.map Primitive.bool ++ .str reason :: later) s =
+      .throw (.str reason) final) ∧
+    Ready e.snapshot final first current ∧
+    ∀ fresh, ∃ after, e.Delivered first n current fresh final after
+
+theorem Evidence.abrupt (e : Evidence state tail) (guard : e.checked.guarded = true)
+    {n : Nat} {prior : List Bool} {s before : State w}
+    (run : deliver (deliveryFuel n) prior s =
+      .ok (prior.map fun _ => Told.value (.prim (.bool first))) before)
+    (ready : Ready e.snapshot before first (prior.foldl (fun _ bit => bit) first))
+    (reason : JSString) : e.Abrupt first n prior s before reason := by
+  obtain ⟨failed, pending, kept⟩ := ready.failure guard reason n
+  refine ⟨ready, pending, deliver_stops (prior := prior.map Primitive.bool) run failed, kept, ?_⟩
+  intro fresh
+  obtain ⟨after, calls, steps, final⟩ := e.derived.sequence kept fresh n
+  exact ⟨after, e.delivered _ calls steps final⟩
+
+/-- Continuations start at the actual state left by the checked startup
+protocol. A guarded throw uses the same store as the observed prefix. -/
+def Evidence.Later (e : Evidence state tail) (first : Bool) (n : Nat) (bits : List Bool)
+    (s : State w) : Prop :=
+  ∃ final, e.Delivered first n first bits s final ∧
+    (e.checked.guarded = true → ∀ reason, e.Abrupt first n bits s final reason)
+
+theorem Evidence.later (e : Evidence state tail) {n : Nat} {bits : List Bool} {final : State w}
+    (run : deliver (deliveryFuel n) bits s = .ok (bits.map fun _ => Told.value (.prim (.bool first))) final)
+    (steps : Steps e.snapshot first n bits s final)
+    (ready : Ready e.snapshot final first (bits.foldl (fun _ bit => bit) first)) :
+    e.Later first n bits s :=
+  ⟨final, e.delivered first run steps ready, fun guard => e.abrupt guard run ready⟩
 
 theorem Derived.observe (e : Derived copy) (h : Delivery r w [.prim (.bool first)])
     (d : Display) (spelling : d.render c.key = c.key.spelling) (n : Nat) : e.Observations h d n := by

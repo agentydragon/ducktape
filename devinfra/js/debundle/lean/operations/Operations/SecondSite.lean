@@ -143,6 +143,9 @@ theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
   simp only [unit, CoreJS.inRegion, M.bind_apply, modifyState, dispatch, finish]
   rfl
 
+/-- Both startup policies work for every display. Later deliveries start
+after confirmation and use the stable callback name proved by the ordered
+comparison for the source and the emitted display. -/
 def Pair.Observed (v : Pair state spec second) (program : Program) (d : Display) (n : Nat) : Prop :=
   let c := v.e.checked
   let normal := withHostState (v.e.derived.done (v.delivery false) d) Stage.completed
@@ -155,7 +158,8 @@ def Pair.Observed (v : Pair state spec second) (program : Program) (d : Display)
   Machine.runProgram (world spec second true) d (startupFuel n) program =
     .throw (.error .reference (diagnostic spec.late)) abrupt ∧
   readCell c.cell abrupt = .ok (.bool spec.first) abrupt ∧
-  abrupt.cellAt v.e.snapshot.delayed = some ⟨none, true⟩
+  abrupt.cellAt v.e.snapshot.delayed = some ⟨none, true⟩ ∧
+  (d.render c.key = c.key.spelling → ∀ bits, v.e.Later spec.first n bits normal)
 
 theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
     v.Observed state.installed d n := by
@@ -168,7 +172,7 @@ theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
     e.derived.active e.checked.live spec.first
   unfold Observed
   intro c normal abrupt
-  refine ⟨?_, rfl, ?_, ?_, ?_, ?_, ?_, kept _ _ e.snapshot.separate e.snapshot.uninitialized⟩
+  refine ⟨?_, rfl, ?_, ?_, ?_, ?_, ?_, kept _ _ e.snapshot.separate e.snapshot.uninitialized, ?_⟩
   · rw [run false]
     simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
     erw [v.secondCall d n]
@@ -185,6 +189,11 @@ theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
     rfl
   · have same : abrupt.cellAt c.cell = some ⟨some (.bool spec.first), true⟩ := retained
     simp only [readCell, M.bind_apply, getState, same]; rfl
+  · intro spelling bits
+    have ready : Ready e.snapshot normal spec.first spec.first :=
+      e.derived.ready (v.delivery false) d spelling Stage.completed
+    obtain ⟨_, run, steps, final⟩ := e.derived.sequence ready bits n
+    exact e.later run steps final
 
 theorem Pair.layout (v : Pair state spec second) (w : World) (d : Display) (n : Nat) :
     Machine.runProgram w d (startupFuel n) state.installed =

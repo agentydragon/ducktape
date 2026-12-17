@@ -121,7 +121,7 @@ the checked rename. For a normally completed registration,
 [Validated.sequence](Operations/CallbackStartup.lean) proves that any finite
 sequence of Boolean calls through the retained handle returns the original
 snapshot on each call and writes each argument to the live export. For the
-checked guard `if (typeof bit === "string") throw bit;`, `Validated.abrupt`
+checked guard `if (typeof bit === "string") throw bit;`, [Evidence.abrupt](Operations/DisplayDerived.lean)
 proves that the first string after a Boolean prefix is thrown before assignment.
 The delivery loop skips the suffix. If the host catches that string and
 starts a fresh Boolean sequence, the first call sees the store left by the
@@ -154,10 +154,13 @@ or propagated throw exits 1 with no certificate or output directory.
 
 The [replay test](ordered_second_site_test.mjs) adds `"second": "confirm"`.
 On a caught TDZ error, the host acknowledges the same callback after the
-snapshot. Propagating the error preserves the write and skips both the
-snapshot and confirmation. The proof covers one renamed private scalar in
-one source part, a synchronous Boolean writer and a fixed host protocol;
-it does not authorize arbitrary callback batches or host responses.
+snapshot. With the checked callback name, later calls through that handle
+start in the state returned by confirmation. They have the same Boolean
+and guarded-string behavior as the single-site writer. Propagating the
+startup error preserves the write and skips both the snapshot and
+confirmation. The proof covers one renamed private scalar in one source
+part, a synchronous Boolean writer and a fixed host protocol. It does
+not authorize arbitrary callback batches or host responses.
 
 ## Standalone ECMAScript deployment
 
