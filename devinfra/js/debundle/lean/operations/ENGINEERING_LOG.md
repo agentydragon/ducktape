@@ -418,6 +418,14 @@ Changing only the captured cell keeps the source check valid and fails
 the combined check. The proof covers a single-parameter factory that
 returns a zero-argument reader of that parameter.
 
+[MachineSourceStartup](Operations/MachineSourceStartup.lean) follows
+the saved reader through intervening declarations to a later
+`reader.toString()`. At 17 statement steps, lookup gets 11 and the
+verified call gets nine. The [test](Operations/MachineSourceStartupTest.lean)
+copies the resulting text and can throw that copy. An intervening write
+through an alias invalidates the preservation proof even when the
+reader still returns the same source.
+
 ## 2026-12-17: the first machine tick
 
 [OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves

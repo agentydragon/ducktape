@@ -68,6 +68,27 @@ def Creation.segment (r : Creation h n) :
   refine .next rfl rfl (.next rfl rfl (.next rfl rfl ?_))
   exact .next rfl rfl (.next rfl rfl (.next rfl rfl .here))
 
+/-- Stop the linked schedule at any point after the declaration, including
+just before a later call whose dispatcher will change. -/
+def Creation.prefix (r : Creation h n) (later : List LinkedUnit) : List LinkedUnit :=
+  r.pre ++ (r.id, .decl .const r.name (.call (.var r.factory) [.num r.arg]), r.env) :: later
+
+theorem Creation.through (r : Creation h n) (later : List LinkedUnit) :
+    Machine.runUnits (n + 17) (r.prefix later) h.linked.ready =
+      Machine.runUnits (n + 17) later {r.saved with region := 0} := by
+  let cut : MachineCallBoundary.Segment (n + 15) (r.prefix later) h.linked.ready :=
+    ⟨r.pre, r.id, r.env, r.name, .var r.factory, [.num r.arg], later, r.before,
+      r.segment.request, rfl, r.reached, r.segment.hit⟩
+  refine cut.run.trans ?_
+  have reply : cut.request.dispatch cut.request.state =
+      .ok (.obj r.allocation.addr) r.allocation.state := r.allocation.machine n
+  rw [MachineCallBoundary.Segment.resume, M.bind_apply, reply]
+  change (initVar r.env r.name (.obj r.allocation.addr) >>= fun _ =>
+    modifyState (fun t => {t with region := 0}) >>= fun _ => Machine.runUnits (n + 17) later)
+    r.allocation.state = _
+  rw [M.bind_apply, r.initialized]
+  rfl
+
 /-- Resume after binding the actual returned object. The argument cell
 and the reader's prototype remain in the complete saved state. No
 assumption about completion of later units is needed. -/
@@ -75,15 +96,9 @@ theorem Creation.resume (r : Creation h n) :
     r.allocation.closed = captured h.scope origin.d.factory ∧
     Machine.runUnits (n + 17) (unitsOf h.linked.linked) h.linked.ready =
       Machine.runUnits (n + 17) r.rest {r.saved with region := 0} := by
-  refine ⟨r.resolved.scope r.allocation, r.segment.run.trans ?_⟩
-  have reply : r.segment.request.dispatch r.segment.request.state =
-      .ok (.obj r.allocation.addr) r.allocation.state := r.allocation.machine n
-  rw [MachineCallBoundary.Segment.resume, M.bind_apply, reply]
-  change (initVar r.env r.name (.obj r.allocation.addr) >>= fun _ =>
-    modifyState (fun t => {t with region := 0}) >>= fun _ => Machine.runUnits (n + 17) r.rest)
-    r.allocation.state = _
-  rw [M.bind_apply, r.initialized]
-  rfl
+  refine ⟨r.resolved.scope r.allocation, ?_⟩
+  rw [r.schedule]
+  exact r.through r.rest
 
 end EsmSplit.Approaches.Operations.MachineSourceFactory
 
