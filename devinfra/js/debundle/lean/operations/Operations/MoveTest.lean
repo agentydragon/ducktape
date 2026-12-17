@@ -1,6 +1,7 @@
 module
 
 import Operations.Move
+import Operations.PrivateRegistrationFixture
 import Operations.LegacyHolds
 import Operations.MachineExportRead
 import Operations.MachineDirectCall
@@ -8,12 +9,9 @@ import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
 import Operations.DeploymentStartup
-import EsmSplit.CoreJS.DirectCallSchedule
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.OpenCall
-import EsmSplit.CoreJS.PrivateCall
 import EsmSplit.CoreJS.PrivateChain
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeUnits
@@ -838,40 +836,7 @@ section
 
 open CoreJS.HoistedFunctionLink
 
-private structure ReachedRegistration (p : Program) where
-  site : TerminalCall
-  rest : List LinkedUnit
-  state : State World.probe
-  hidden : Addr
-  hit : Reaches p [] callFn 98 site.id (site.withRest callFn 96 rest) state
-
-private def reachRegistration (p : Program) : IO (ReachedRegistration p) := do
-  let linked ← IO.ofExcept (checkLink p)
-  if root : linked.ready.region = 0 then
-    match units : executableUnits linked with
-    | first :: registration :: rest =>
-      have start : AfterPrefix p [] callFn 96 (first :: registration :: rest) linked.ready := by
-        rw [← units]
-        exact .start linked root
-      match init : directInitializer? linked.ready first with
-      | none => throw (IO.userError "missing private initializer")
-      | some setup =>
-        match reply : setup.pending.invoke (callFn 98) { linked.ready with region := setup.id + 1 } with
-        | .ok () next =>
-          match found : directInitializer? next registration with
-          | none => throw (IO.userError "missing registration")
-          | some site =>
-            have hit := (start.resume init reply).reaches found
-            return ⟨site, rest, { next with region := site.id + 1 }, setup.result, hit⟩
-        | _ => throw (IO.userError "private initializer stopped")
-    | _ => throw (IO.userError "expected two initializers")
-  else throw (IO.userError "link did not finish at root")
-
-private def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO GraphState :=
-  graphSource <| "function off() { return false; } function on() { return true; } " ++
-    "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
-    "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
-    "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
+open PrivateRegistrationFixture
 
 private def testNumericChain : IO Unit := do
   let program := fun flag arg => graphSource <|
@@ -950,61 +915,34 @@ private def testPrivateAlias : IO Unit := do
     unless leaked == e.cell && final.cellAt leaked == some ⟨some (.bool flag), false⟩ do
       throw (IO.userError "alias did not expose the difference")
 
-open SyntaxMatch in
-private def sameRest : MatchEq (List LinkedUnit) :=
-  listEq fun (i, st, env) (j, other, captured) => do
-    let ⟨id⟩ ← scalarEq i j
-    let ⟨stmt⟩ ← stmtEq st other
-    let ⟨bindings⟩ ← scalarEq env captured
-    return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
+private def registration {p : Program} (link : CheckedLink p World.probe []) :
+    IO (Addr × MachineSites.Cursor p World.probe [] 85 .lexical) := do
+  let ⟨site, hit⟩ ← IO.ofExcept (MachineDirectCall.locate link 85 0)
+  let setup : MachineSites.Cursor p World.probe [] 85 .lexical := ⟨site, hit⟩
+  let next ← IO.ofExcept (setup.next 0 .lexical)
+  unless next.cut.atCall.cellAt next.cut.result == some ⟨none, false⟩ do
+    throw (IO.userError "registration result already initialized")
+  return (site.result, next)
 
 private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
   let p := (← privateProgram "off(read)" expose abrupt suffix).installed
   let input ← privateProgram "on(read)" expose abrupt suffix
-  let q := input.installed
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
-  let links := (← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair q moved.layout.installed)))).orderedLinks
-  let l ← reachRegistration p
-  let r ← reachRegistration q
-  unless l.rest.isEmpty == suffix.isEmpty do throw (IO.userError "lost executable suffix")
-  let some ⟨changed⟩ := StateMatch.probe r.state (l.state.assign l.hidden (.bool true))
-    | throw (IO.userError "expected exactly one private cell difference")
-  let .ok (.bool false) _ := readCell l.hidden l.state | throw (IO.userError "missing private value")
-  let roots := [some l.site.result]
-  if ok : PrivateCall.isolated l.state l.hidden roots l.site.pending then
-    if expose then throw (IO.userError "accepted a callback capturing the private cell")
-    let some ⟨rest⟩ := sameRest r.rest l.rest | throw (IO.userError "changed suffix")
-    if same : r.site.id = l.site.id ∧ r.site.callee = l.site.callee ∧
-        r.site.argument = l.site.argument ∧ r.site.result = l.site.result then
-      have right : Reaches moved.layout.installed [] callFn 98 l.site.id (l.site.withRest callFn 96 l.rest)
-          (l.state.assign l.hidden (.bool true)) := by
-        simpa only [TerminalCall.withRest, TerminalCall.pending, same.1, same.2.1,
-            same.2.2.1, same.2.2.2, rest, changed] using links.openCall r.hit
-      if allowed : l.rest.all (PrivateFrame.permits l.hidden.region) then
-        if suffix == "throw hidden;" then throw (IO.userError "accepted a private read in the suffix")
-        have _runs := PrivateCall.nonterminal l.hit right ok allowed
-        match empty : l.rest with
-        | [] =>
-          have last : l.site.withRest (w := World.probe) callFn 96 l.rest = l.site.pending := by
-            simp [empty, TerminalCall.withRest, DirectCallSchedule.run, TerminalCall.pending]
-          have _both := PrivateCall.terminal (site := l.site) (last ▸ l.hit) (last ▸ right) ok
-          pure ()
-        | _ :: _ => pure ()
-      else unless suffix == "throw hidden;" do throw (IO.userError "rejected public suffix")
-    else throw (IO.userError "changed dispatch")
-  else unless expose do throw (IO.userError "rejected an inaccessible cell")
-  -- Re-run the private initializer on each actual layout before register(read).
   let pair ← IO.ofExcept (checkProbePair p moved.layout.installed)
-  let ⟨before, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 1)
-  let ⟨after, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 1)
-  have _programs := And.intro left.program right.program
-  let some _ := StateMatch.probe after.atCall (before.atCall.assign l.hidden (.bool true))
+  let (hidden, left) ← registration pair.before
+  let (other, right) ← registration pair.after
+  have _programs := And.intro left.reached.program right.reached.program
+  let before := left.cut
+  let after := right.cut
+  unless hidden == other && before.rest.isEmpty == suffix.isEmpty && after.rest.isEmpty == suffix.isEmpty do
+    throw (IO.userError "changed private cell or executable suffix")
+  let some _ := StateMatch.probe after.atCall (before.atCall.assign hidden (.bool true))
     | throw (IO.userError "the machine changed more than the private cell")
   for (program, flag, site) in [(p, false, before), (moved.layout.installed, true, after)] do
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
-    unless cell == l.site.result && site.result == cell && site.callee == l.site.callee &&
-        site.argument == l.site.argument do throw (IO.userError "changed registration or public root")
-    unless site.atCall.cellAt l.hidden == some ⟨some (.bool flag), false⟩ do
+    unless cell == before.result && site.result == cell && site.callee == before.callee &&
+        site.argument == before.argument do throw (IO.userError "changed registration or public root")
+    unless site.atCall.cellAt hidden == some ⟨some (.bool flag), false⟩ do
       throw (IO.userError "wrong private value at registration")
     let expected := if expose then Val.bool flag else .num 7
     match abrupt, Machine.runProgram World.probe [] 100 program with
@@ -1241,13 +1179,7 @@ def test : IO Unit := do
   testPrivatePivot
   testAllocationPivot
   testDirectCallContinuation
-  testPrivateCall false false
-  testPrivateCall false true
-  testPrivateCall true false
-  testPrivateCall false false "const seen = result;"
-  testPrivateCall false false "throw result;"
-  testPrivateCall false true "throw null;"
-  testPrivateCall false false "throw hidden;"
+  PrivateRegistrationFixture.forEachCase testPrivateCall
   testPrivateChain false false false
   testPrivateChain false true false
   testPrivateChain false false true

@@ -7138,6 +7138,33 @@ test_runner(
     ],
 )
 
+lean_library(
+    name = "operations_private_registration_fixture",
+    testonly = True,
+    srcs = ["Operations/PrivateRegistrationFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_graph_trace",
+        ":operations_move",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "private_registration_comparison_test",
+    src = "Operations/PrivateRegistrationComparisonTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_direct_call",
+        ":operations_private_registration_fixture",
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_private_call",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
 executable_test(
     name = "operations_move_test",
     src = "Operations/MoveTest.lean",
@@ -7151,12 +7178,10 @@ executable_test(
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_move",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
+        ":operations_private_registration_fixture",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-        "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_private_chain",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_units",

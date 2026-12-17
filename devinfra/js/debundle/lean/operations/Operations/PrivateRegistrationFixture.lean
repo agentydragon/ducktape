@@ -1,0 +1,37 @@
+module
+
+public import Operations.Graph
+public import Operations.GraphTrace
+public import Operations.Move
+import NativeJs.Input
+
+public section
+
+namespace EsmSplit.Approaches.Operations.PrivateRegistrationFixture
+
+open CoreJS CoreJS.LinkedBehavior
+
+private def graphSource (text : String) (promises : List HostPromise := []) : IO GraphState := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  IO.ofExcept (GraphState.init promises "entry.mjs" input)
+
+def privateProgram (choose : String) (expose abrupt : Bool) (suffix : String) : IO GraphState :=
+  graphSource <| "function off() { return false; } function on() { return true; } " ++
+    "function read() { return " ++ (if expose then "hidden" else "7") ++ "; } " ++
+    "function register(fn) { " ++ (if abrupt then "throw" else "return") ++ " fn(); } " ++
+    "const hidden = " ++ choose ++ "; export const result = register(read);" ++ suffix
+
+def forEachCase (run : Bool → Bool → String → IO Unit) : IO Unit := do
+  run false false ""
+  run false true ""
+  run true false ""
+  run false false "const seen = result;"
+  run false false "throw result;"
+  run false true "throw null;"
+  run false false "throw hidden;"
+
+end EsmSplit.Approaches.Operations.PrivateRegistrationFixture
+
+end
