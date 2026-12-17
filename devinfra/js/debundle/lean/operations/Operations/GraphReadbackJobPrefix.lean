@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.JobSimulation
 public import Operations.GraphReadbackContinuation
+public import Operations.GraphReadbackDelivery
 import EsmSplit.CoreJS.Frame
 
 @[expose] public section
@@ -12,6 +13,18 @@ open CoreJS CoreJS.Machine
 
 variable {w : World} {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
   {capture : State w → Addr → Bool} {before after : State w} {job : Job} {value : Val}
+
+/-- A preflight check may name the head differently from the record rebuilt
+for dispatch. The machine's FIFO identifies them, including the capability. -/
+theorem observe_checked {expected : Job} {msg : String} {completion : Except Val Val} {mid : State w}
+    (head : before.jobs[0]? = some expected)
+    (ran : observeReaction fuel job msg before = .ok (completion, mid) after) :
+    stepExpectedJob fuel expected before = .ok ⟨completion, mid, some .undef⟩ after := by
+  obtain ⟨checked, same, rfl⟩ := observeReaction_success ran
+  obtain ⟨later, fifo, _⟩ := stepJob_some_iff.mp checked.ran
+  rw [← Array.getElem?_toList, fifo, List.getElem?_cons_zero] at head
+  rw [← Option.some.inj head, ← same]
+  exact stepExpectedJob_ok_iff.mpr ⟨checked.ran, checked.handlerQueue, checked.resolverQueue⟩
 
 /-- Recover the checked machine transition from the graph's stricter
 fulfillment check. No replay of the handler or resolver is needed. -/
@@ -44,12 +57,7 @@ theorem step_checked (ok : step fuel valid capture job before = .ok value after)
         obtain ⟨⟨completion, returned⟩, _, ran, done⟩ := bind_ok resolved
         cases completion <;> simp [pure, unknown] at done
         obtain ⟨rfl, rfl⟩ := done
-        obtain ⟨checked, same, rfl⟩ := observeReaction_success ran
-        obtain ⟨later, fifo, _⟩ := stepJob_some_iff.mp checked.ran
-        rw [← Array.getElem?_toList, fifo, List.getElem?_cons_zero] at head
-        refine ⟨returned, ?_⟩
-        rw [← Option.some.inj head, ← same]
-        exact stepExpectedJob_ok_iff.mpr ⟨checked.ran, checked.handlerQueue, checked.resolverQueue⟩
+        exact ⟨returned, observe_checked head ran⟩
       | _ => simp [resolved, read] at ok
     | _ => simp [resolved] at ok
   | _ => simp [step, M.bind_apply, getState, head, taken, pure] at ok
@@ -94,5 +102,52 @@ theorem steps_transfer {jobs : List Job} {observed : List (Val × State w)} {oth
     (JobSimulation.exhausted matched (steps_prefix ok) pending).2⟩
 
 end EsmSplit.Approaches.Operations.ReactionTrace
+
+namespace EsmSplit.Approaches.Operations.RetainedDelivery
+
+open CoreJS
+
+/-- The waiting job may fulfill or reject. Both outcomes preserve the actual
+handler state and the FIFO checked by the dispatching machine. -/
+theorem step_checked {w : World} {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
+    {bound : State w → BoundFunctions.State} {target : Target} {waiting : Job}
+    {before mid after : State w} {completion : Except Val Val}
+    (head : before.jobs[0]? = some waiting)
+    (kept : retained (bound before) target before = true)
+    (ok : step fuel valid bound target waiting before = .ok (completion, mid) after) :
+    Machine.stepExpectedJob fuel waiting before = .ok ⟨completion, mid, some .undef⟩ after := by
+  simp [step, M.bind_apply, getState, head, kept, pure] at ok
+  split at ok <;> try contradiction
+  rename_i record ready taken
+  obtain ⟨promise, cap, handler, arg⟩ := record
+  have sameReady := checkReactionHead_same taken
+  subst ready
+  by_cases same : promise = target.promise
+  case neg => simp [same, M.bind_apply, unknown] at ok
+  simp [same, M.bind_apply] at ok
+  cases settled : settle fuel cap handler arg before with
+  | ok pair reached =>
+    obtain ⟨outcome, returned⟩ := pair
+    cases read : getNonProxyObj target.promise reached with
+    | ok obj last =>
+      obtain ⟨_, _, rfl⟩ := getNonProxyObj_ok read
+      suffices result : (outcome = completion ∧ returned = mid) ∧ last = after by
+        obtain ⟨⟨rfl, rfl⟩, rfl⟩ := result
+        exact ReactionTrace.observe_checked head settled
+      cases outcome with
+      | ok value =>
+        by_cases slot : obj.promise = some (.fulfilled value)
+        · simpa [settled, read, slot] using ok
+        · simp [settled, read, slot] at ok
+          cases ok
+      | error reason =>
+        by_cases slot : obj.promise = some (.rejected reason)
+        · simpa [settled, read, slot] using ok
+        · simp [settled, read, slot] at ok
+          cases ok
+    | _ => simp [settled, read] at ok
+  | _ => simp [settled] at ok
+
+end EsmSplit.Approaches.Operations.RetainedDelivery
 
 end

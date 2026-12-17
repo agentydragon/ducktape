@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphReadbackDelivery
+public import Operations.GraphReadbackJobPrefix
 import EsmSplit.CoreJS.Frame
 
 @[expose] public section
@@ -62,6 +63,7 @@ def Finished (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bo
     (progress : Addr) (before final : State w) (value live : Val) : Prop :=
   before.jobs[0]? = some (o.job completion) ∧
   (∃ handler arg later mid,
+    Machine.stepExpectedJob fuel (o.job completion) before = .ok ⟨.ok value, mid, some .undef⟩ final ∧
     checkReactionHead (match completion with | .ok _ => .fulfill | .error _ => .reject)
       valid capture before = .ok (o.promise, o.cap, handler, arg) before ∧
     before.jobs.toList = o.job completion :: later ∧
@@ -113,7 +115,8 @@ theorem finish_success {fuel : Nat} {valid : State w → Addr → PromiseCapabil
     have sameHead := head
     rw [← Array.getElem?_toList, fifo, List.getElem?_cons_zero] at sameHead
     rw [Option.some.inj sameHead] at fifo
-    exact ⟨head, ⟨handler, arg, later, mid, taken, fifo, called, pending.1, pending.2, resolved⟩,
+    exact ⟨head, ⟨handler, arg, later, mid, ReactionTrace.observe_checked head ran,
+        taken, fifo, called, pending.1, pending.2, resolved⟩,
       settled.1, settled.2, read⟩
 
 structure Result (w : World) where
@@ -130,13 +133,14 @@ def complete (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bo
   pure ⟨t, value, live⟩
 
 /-- A finite prefix ends at the named delivery, not at a queue checkpoint.
-The waiting step selects the listener; each intervening head is executed by
-ReactionTrace.steps. The remaining jobs belong to the reached state. -/
+The waiting handler's completion selects the final job. The checked prefix
+can resume the production drain with any remaining budget. -/
 theorem complete_success {fuel : Nat} {valid : State w → Addr → PromiseCapability → Bool}
     {bound : State w → BoundFunctions.State} {target : RetainedDelivery.Target} {waiting : Job}
     {capture : State w → Addr → Bool} {jobs : List Job} {o : Observation}
     {before final : State w} {r : Result w}
     (ok : complete fuel valid bound target waiting capture jobs o before = .ok r final) :
+    Machine.runJobPrefix fuel (waiting :: (jobs ++ [o.job r.trace.completion])) before = .ok () final ∧
     allocated valid target.promise o before = true ∧
     ∃ last,
       RetainedDelivery.step fuel valid bound target waiting before =
@@ -150,8 +154,15 @@ theorem complete_success {fuel : Nat} {valid : State w → Addr → PromiseCapab
   obtain ⟨⟨value, live⟩, stop, finished, done⟩ := bind_ok h9
   simp [pure] at done
   obtain ⟨rfl, rfl⟩ := done
-  obtain ⟨_, _, stepped, later⟩ := RetainedDelivery.trace_success traced
-  exact ⟨observed, last, stepped, later, finish_success finished⟩
+  obtain ⟨head, kept, stepped, later⟩ := RetainedDelivery.trace_success traced
+  have done := finish_success finished
+  refine ⟨?_, observed, last, stepped, later, done⟩
+  have first := RetainedDelivery.step_checked head kept stepped
+  obtain ⟨_, _, _, _, lastStep, _⟩ := done.2.1
+  simp only [Machine.runJobPrefix, first, Res.bindM]
+  rw [Machine.runJobPrefix_append, ReactionTrace.steps_prefix later]
+  change Machine.runJobPrefix fuel [o.job t.completion] last = _
+  simp only [Machine.runJobPrefix, lastStep, Res.bindM, pure]
 
 /-- Start at the state actually produced by the installed first reaction.
 A stopped prefix is never used as the seed for the remaining jobs. -/
@@ -183,6 +194,7 @@ theorem staged_success {actual : Except String Program} {templates : List Linked
         ThenRejection.staged w valid cells display fuel actual templates) = .ok (.ok r final)) :
     ∃ first before last,
       ThenRejection.staged w valid cells display fuel actual templates = .ok (.ok first before) ∧
+      Machine.runJobPrefix fuel (waiting :: (jobs ++ [o.job r.trace.completion])) before = .ok () final ∧
       allocated valid target.promise o before = true ∧
       RetainedDelivery.step fuel valid bound target waiting before =
         .ok (r.trace.completion, r.trace.returned) r.trace.settled ∧
@@ -195,8 +207,8 @@ theorem staged_success {actual : Except String Program} {templates : List Linked
     have finished := Except.ok.inj ok
     unfold resume at finished
     obtain ⟨first, before, rfl, ran⟩ := Res.bindM_ok finished
-    obtain ⟨registered, last, stepped, later, done⟩ := complete_success ran
-    exact ⟨first, before, last, rfl, registered, stepped, later, done⟩
+    obtain ⟨prefixRun, registered, last, stepped, later, done⟩ := complete_success ran
+    exact ⟨first, before, last, rfl, prefixRun, registered, stepped, later, done⟩
 
 end EsmSplit.Approaches.Operations.DeliveryCompletion
 

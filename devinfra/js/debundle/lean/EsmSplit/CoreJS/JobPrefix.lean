@@ -20,6 +20,17 @@ def runJobPrefix (fuel : Nat) : List Job → M W Unit
 
 variable {jobs : List Job}
 
+/-- A second prefix starts in the exact state reached by the first one.
+An earlier stop takes precedence over any expectation in the suffix. -/
+theorem runJobPrefix_append {rest : List Job} :
+    runJobPrefix fuel (jobs ++ rest) s =
+      (runJobPrefix fuel jobs s).bindM fun _ => runJobPrefix fuel rest := by
+  induction jobs generalizing s with
+  | nil => rfl
+  | cons job jobs ih =>
+    simp only [List.cons_append, runJobPrefix]
+    cases stepExpectedJob fuel job s <;> simp only [Res.bindM, ih]
+
 /-- Concatenating the two suffixes at each step accounts for every consumed
 and outstanding job, including duplicates. The original drain can resume
 with any remaining budget, even when the next job fails. -/
