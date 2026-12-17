@@ -6228,6 +6228,24 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_call_boundary",
+    testonly = True,
+    srcs = ["Operations/MachineCallBoundary.lean"],
+    module_system = True,
+    deps = [":operations_machine_sites"],
+)
+
+lean_proof_test(
+    name = "machine_call_boundary_axioms_test",
+    modules = ["Operations.MachineCallBoundary"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
+    ],
+    deps = [":operations_machine_call_boundary"],
+)
+
+lean_library(
     name = "operations_interactive_call",
     testonly = True,
     srcs = ["Operations/InteractiveCall.lean"],
