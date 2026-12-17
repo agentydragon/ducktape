@@ -35,7 +35,7 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
    The roster generates its `ImageRepository`, newest-tag `ImagePolicy`, and webhook Receiver entry. Use the
    existing repository-name override when the policy and registry names differ. For GHCR, define the repository and policy
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
-   [Forgejo roster](../cdk8s/forgejo_registry/image_automation.py) ·
+   [GitLab roster](../cdk8s/forgejo_registry/image_automation.py) ·
    [GHCR chart example](../cdk8s/tofu_controller_release.py) · [GitHub Receiver](../cdk8s/flux_webhook.py)
 2. Pin the image in the workload's hand-written `image-pins/kustomization.yaml` under `cluster/k8s/`. A
    `newTag` field takes a **tag-only** marker such as `# {"$imagepolicy": "flux-system:airlock:tag"}`. The
@@ -51,22 +51,12 @@ For a new GHCR package, set its visibility to public in the GitHub package setti
 verify an anonymous pull of the pinned tag.
 [GitHub package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
 
-## Forgejo-hosted images
-
-The `git.allegedly.works/ducktape-ci` tenant holds no images, and CI no longer publishes there. OpenTofu still
-provisions its user. [Tenant module](../../tf/gitops/forgejo-images)
-
-In a workload namespace, use the pull-credentials helper to create the Docker config Secret through ESO and
-reference it in `imagePullSecrets`. Kubelet retries the pull while the credential arrives.
-[Registry chart](../cdk8s/forgejo_registry/chart.py) ·
-[Pull-credentials helper](../cdk8s/forgejo_registry/pull_credentials.py)
-
 ## GitLab-hosted images
 
 Images live at `registry-gitlab.allegedly.works/agentydragon/ducktape/<name>`. Workloads build the reference from
 `GITLAB_REGISTRY` and pull with `GITLAB_PULL_SECRET` (`ducktape-images-gitlab`). `tf/gitops/gitlab` writes that
 Secret and the reflector copies it into each namespace in `ducktape_images_pull_namespaces`; add the workload's
-namespace there. A pod that also pulls a Forgejo image lists both Secrets.
+namespace there.
 [Roster](../cdk8s/forgejo_registry/image_automation.py) · [GitLab module](../../tf/gitops/gitlab/main.tf)
 
 The archived Codex pod documents an earlier Forgejo consumer and its retired publication and image scan.

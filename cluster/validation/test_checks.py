@@ -11,7 +11,6 @@ from cluster.validation.checks import (
     check_cilium_policy_rules_nonempty,
     check_external_credential_ownership,
     check_external_secret_store_wiring,
-    check_forgejo_image_namespace_reflection,
     check_goldilocks_namespace_labels,
 )
 from cluster.validation.cluster import ParsedCluster
@@ -66,28 +65,6 @@ def _consumer_store() -> dict:
     }
 
 
-def _forgejo_creds_eso(namespace: str) -> dict:
-    return {
-        "apiVersion": "external-secrets.io/v1",
-        "kind": "ExternalSecret",
-        "metadata": {"name": "forgejo-images-creds", "namespace": namespace},
-        "spec": {"secretStoreRef": {"kind": "ClusterSecretStore", "name": "kubernetes-forgejo-images-secret-store"}},
-    }
-
-
-def _forgejo_deployment(namespace: str) -> dict:
-    return {
-        "apiVersion": "apps/v1",
-        "kind": "Deployment",
-        "metadata": {"name": "worker", "namespace": namespace},
-        "spec": {
-            "template": {
-                "spec": {"containers": [{"name": "worker", "image": "git.allegedly.works/ducktape-ci/worker:tag"}]}
-            }
-        },
-    }
-
-
 @pytest.mark.parametrize("kind", ["CiliumNetworkPolicy", "CiliumClusterwideNetworkPolicy"])
 def test_all_empty_rule_sections_flagged(kind: str) -> None:
     """`ingress: []` is schema-valid but Cilium rejects the rule — the #4923 shape."""
@@ -122,105 +99,6 @@ def test_specs_rules_checked() -> None:
     }
     [error] = check_cilium_policy_rules_nonempty(_cluster_with(doc))
     assert "multi" in error
-
-
-def test_forgejo_image_namespace_has_own_external_secret() -> None:
-    cluster = _cluster_with(_forgejo_creds_eso("worker"), _forgejo_deployment("worker"))
-    assert check_forgejo_image_namespace_reflection(cluster) == []
-
-
-def test_forgejo_image_namespace_missing_external_secret_is_flagged() -> None:
-    cluster = _cluster_with(_forgejo_creds_eso("other"), _forgejo_deployment("worker"))
-    [error] = check_forgejo_image_namespace_reflection(cluster)
-    assert "worker" in error
-
-
-def test_cronjob_image_requires_credentials_in_its_namespace() -> None:
-    cron_job = {
-        "apiVersion": "batch/v1",
-        "kind": "CronJob",
-        "metadata": {"namespace": "jobs", "name": "import"},
-        "spec": {
-            "jobTemplate": {"spec": {"template": {"spec": {"containers": [{"image": "git.allegedly.works/job"}]}}}}
-        },
-    }
-    [error] = check_forgejo_image_namespace_reflection(_cluster_with(cron_job, _forgejo_creds_eso("other")))
-    assert "CronJob 'jobs/import' runs Forgejo image(s) git.allegedly.works/job" in error
-
-
-@pytest.mark.parametrize(
-    ("api_version", "kind", "spec", "image_names"),
-    [
-        pytest.param(
-            "extensions.agents.x-k8s.io/v1beta1",
-            "SandboxTemplate",
-            {"podTemplate": {"spec": {"containers": [{"image": "git.allegedly.works/ducktape-ci/upstream:tag"}]}}},
-            ["upstream"],
-            id="upstream-pod",
-        ),
-        pytest.param(
-            "agentplane.m.allegedly.works/v1alpha1",
-            "EnvironmentTemplate",
-            {
-                "forProvider": {
-                    "pod": {"spec": {"initContainers": [{"image": "git.allegedly.works/ducktape-ci/init:tag"}]}}
-                }
-            },
-            ["init"],
-            id="agentplane-pod",
-        ),
-        pytest.param(
-            "agentplane.m.allegedly.works/v1alpha1",
-            "EnvironmentTemplate",
-            {
-                "forProvider": {
-                    "vm": {
-                        "template": {
-                            "spec": {
-                                "volumes": [{"containerDisk": {"image": "git.allegedly.works/ducktape-ci/disk:tag"}}]
-                            }
-                        }
-                    }
-                }
-            },
-            ["disk"],
-            id="agentplane-vm",
-        ),
-        pytest.param(
-            "agentplane.m.allegedly.works/v1alpha1",
-            "EnvironmentTemplate",
-            {
-                "forProvider": {
-                    "firecracker": {
-                        "pod": {"spec": {"containers": [{"image": "git.allegedly.works/ducktape-ci/launcher:tag"}]}},
-                        "bootImage": "git.allegedly.works/ducktape-ci/boot:tag",
-                        "runnerImage": "git.allegedly.works/ducktape-ci/runner:tag",
-                        "memoryMiB": 256,
-                        "vcpuCount": 1,
-                    }
-                }
-            },
-            ["launcher", "boot", "runner"],
-            id="agentplane-firecracker",
-        ),
-    ],
-)
-def test_sandbox_template_images_require_namespace_credentials(
-    api_version: str, kind: str, spec: dict, image_names: list[str]
-) -> None:
-    template = {
-        "apiVersion": api_version,
-        "kind": kind,
-        "metadata": {"namespace": "worker", "name": "sandbox"},
-        "spec": spec,
-    }
-    [error] = check_forgejo_image_namespace_reflection(_cluster_with(template, _forgejo_creds_eso("other")))
-    assert f"{kind} 'worker/sandbox'" in error
-    for name in image_names:
-        assert f"git.allegedly.works/ducktape-ci/{name}:tag" in error
-
-    cluster = _cluster_with(template, _forgejo_creds_eso("other"), _forgejo_creds_eso("worker"))
-    assert check_forgejo_image_namespace_reflection(cluster) == []
 
 
 def test_external_credential_central_store_passes() -> None:

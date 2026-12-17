@@ -138,11 +138,6 @@ spec:
       name: gitlab-gitops
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/forgejo-images/**"
-          to: "@artifact/cluster/k8s/forgejo-images/"
-      name: forgejo-images
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/gateway/**"
           to: "@artifact/cluster/generated/gateway/"
       name: gateway

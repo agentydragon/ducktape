@@ -100,30 +100,6 @@ class PodTemplateWorkloadSpec(CamelCaseModel):
     template: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
 
 
-class PodTemplateWorkloadResource(K8sResource):
-    spec: PodTemplateWorkloadSpec = Field(default_factory=PodTemplateWorkloadSpec)
-
-    @property
-    def images(self) -> list[str]:
-        return self.spec.template.spec.images
-
-
-class CronJobResource(PodTemplateWorkloadResource):
-    spec: PodTemplateWorkloadSpec = Field(validation_alias=AliasPath("spec", "jobTemplate", "spec"))
-
-
-class SandboxTemplateSpec(CamelCaseModel):
-    pod_template: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
-
-
-class SandboxTemplateResource(K8sResource):
-    spec: SandboxTemplateSpec = Field(default_factory=SandboxTemplateSpec)
-
-    @property
-    def images(self) -> list[str]:
-        return self.spec.pod_template.spec.images
-
-
 class FirecrackerTemplateSpec(CamelCaseModel):
     pod: PodTemplateSpec = Field(default_factory=PodTemplateSpec)
     boot_image: str | None = None
@@ -324,12 +300,6 @@ _KIND_MODELS: dict[str, type[K8sResource]] = {
     "ExternalSecret": ExternalSecretResource,
     "CiliumNetworkPolicy": CiliumPolicyResource,
     "CiliumClusterwideNetworkPolicy": CiliumPolicyResource,
-    "CronJob": CronJobResource,
-    "DaemonSet": PodTemplateWorkloadResource,
-    "Deployment": PodTemplateWorkloadResource,
-    "Job": PodTemplateWorkloadResource,
-    "StatefulSet": PodTemplateWorkloadResource,
-    "VirtualMachine": PodTemplateWorkloadResource,
 }
 
 
@@ -339,7 +309,6 @@ _GROUP_KIND_MODELS: dict[tuple[str, str], type[K8sResource]] = {
     ("agentplane.m.allegedly.works", "PolicySet"): AgentplanePolicySetResource,
     ("agentplane.m.allegedly.works", "KubernetesRoleSet"): AgentplaneKubernetesRoleSetResource,
     ("agentplane.m.allegedly.works", "EnvironmentTemplate"): EnvironmentTemplateResource,
-    ("extensions.agents.x-k8s.io", "SandboxTemplate"): SandboxTemplateResource,
 }
 
 

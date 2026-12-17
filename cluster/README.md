@@ -95,8 +95,7 @@ does not upgrade CRDs from the chart's `crds/` directory.
 
 The controller uses our `ghcr.io/agentydragon/tf-runner`, an upstream runner with all pinned
 providers baked in (<tf_runner/README.md>). Its upstream base must match the controller's
-release and their rollout must be coordinated. Both images come from GHCR, not Forgejo; the
-Forgejo user behind the pull credential is created by an OpenTofu root (`tf/gitops/forgejo-images`).
+release and their rollout must be coordinated. Both images come from GHCR.
 
 ## Layout
 

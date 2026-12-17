@@ -143,7 +143,7 @@ from cluster.cdk8s.forgejo import (
     namespace as forgejo_namespace,
     token_rotation as forgejo_token_rotation,
 )
-from cluster.cdk8s.forgejo_registry import chart as forgejo_images, image_automation as forgejo_image_automation
+from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation
 from cluster.cdk8s.gaffer_private_source import (
     flux_kustomizations as gaffer_private_source_flux_kustomizations,
     source as gaffer_private_source,
@@ -764,7 +764,6 @@ def generate_manifests(root: Path) -> None:
                     gitlab_flux.KUBERNETES_IDENTITY,
                     sso_providers.KUBERNETES_IDENTITY,
                     agent_machine_access.KUBERNETES_IDENTITY,
-                    forgejo_images.KUBERNETES_IDENTITY,
                     gatus_sso.KUBERNETES_IDENTITY,
                     forgejo_claude.KUBERNETES_IDENTITY,
                     forgejo_crossplane_roots.HAKU_STATE_IDENTITY,
@@ -1568,21 +1567,6 @@ def generate_manifests(root: Path) -> None:
         ),
         timeout="5m",
     )
-    forgejo_images_artifact = artifact("forgejo-images", forgejo_images.OUTPUT_DIR)
-    forgejo_images_kustomization = flux.flux_kustomization(
-        flux_chart,
-        forgejo_images.NAME,
-        # The SOPS sibling (the tenant's canonical registry credential) turns on Flux decryption.
-        write_directory(root, forgejo_images_artifact, forgejo_images.chart, siblings=["registry-creds.sops.yaml"]),
-        timeout="10m",
-        depends_on=[flux.flux_kustomization_depends_on(external_secrets_operator_kustomization)],
-        description=(
-            "ducktape-ci Forgejo registry tenant — shared credential (read by consumers, "
-            "including flux-system, via per-namespace ExternalSecrets against "
-            "kubernetes-forgejo-images-secret-store) + Crossplane Workspace that "
-            "provisions the Forgejo user."
-        ),
-    )
     langfuse_artifact = artifact("langfuse", langfuse.OUTPUT_DIR)
     langfuse.langfuse(
         flux_chart,
@@ -1597,7 +1581,6 @@ def generate_manifests(root: Path) -> None:
         valkey_kustomization,
         seaweedfs_operator_kustomization,
         external_secrets_operator_kustomization,
-        forgejo_images_kustomization,
     )
     crossplane_litellm_provider_artifact = artifact(
         crossplane.LITELLM_PROVIDER_KUSTOMIZATION_NAME, crossplane.LITELLM_PROVIDER_OUTPUT_DIR
@@ -1607,19 +1590,6 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
         depends_on=(crossplane_kustomization,),
         description="Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.",
-    )
-    forgejo_images_workspace_artifact = artifact(forgejo_images.WORKSPACE_NAME, forgejo_images.WORKSPACE_DIR)
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_images.WORKSPACE_NAME,
-        write_directory(root, forgejo_images_workspace_artifact, forgejo_images.workspace_chart),
-        forgejo_images_artifact,
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_images_kustomization,
-            forgejo_kustomization,
-        ],
     )
     github_branch_protection_artifact = artifact(
         github_branch_protection.WORKSPACE_NAME, github_branch_protection.OUTPUT_DIR
@@ -1647,7 +1617,6 @@ def generate_manifests(root: Path) -> None:
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
             github_secrets_sync_secrets_kustomization,
-            forgejo_images_kustomization,
             seaweedfs_pr_visuals_bucket_kustomization,
         ],
     )
@@ -1915,7 +1884,6 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         write_directory(root, attendant_artifact, attendant.chart, include_copied_components=True),
         external_secrets_config_kustomization,
-        forgejo_images_kustomization,
         piraeus_cluster_kustomization,
     )
     platform_sessions_artifact = artifact("platform-sessions", platform_sessions_app.OUTPUT_DIR)
@@ -1969,7 +1937,6 @@ def generate_manifests(root: Path) -> None:
         session_backup_kustomization,
         cnpg_kustomization,
         external_secrets_operator_kustomization,
-        forgejo_images_kustomization,
         sso_providers_kustomization,
         forgejo_image_automation_kustomization,
     )
@@ -2497,7 +2464,6 @@ def generate_manifests(root: Path) -> None:
             gitlab_app_artifact,
             gitlab_bootstrap_artifact,
             gitlab_gitops_artifact,
-            forgejo_images_artifact,
             gateway_artifact,
             kyverno_artifact,
             litellm_keys_tf_artifact,
