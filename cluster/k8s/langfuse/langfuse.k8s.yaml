@@ -724,7 +724,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   annotations:
-    description: "Drops Langfuse ClickHouse event partitions (events_full, events_core) older than the current month minus 3 months. Dry run: only lists them."
+    description: Drops Langfuse ClickHouse event partitions (events_full, events_core) older than the current month minus 3 months.
   labels:
     app.kubernetes.io/name: clickhouse-retention
   name: clickhouse-retention
@@ -764,7 +764,7 @@ spec:
                 - name: RETENTION_MONTHS
                   value: "3"
                 - name: DRY_RUN
-                  value: "true"
+                  value: "false"
                 - name: HOME
                   value: /tmp
               image: clickhouse/clickhouse-server:26.11.8.18@sha256:27a31ac7f6f312d4e6c6e547e8334a815a30a5e9c18390c79052962b5b77c28f
