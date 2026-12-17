@@ -4446,6 +4446,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_dispatch",
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_reader",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
+        "//devinfra/js/debundle/lean/operations:operations_private_throw",
         "//devinfra/js/debundle/lean/operations:operations_property_read",
         "//devinfra/js/debundle/lean/operations:operations_record_rotation",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",

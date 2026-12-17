@@ -21,7 +21,7 @@ theorem ExitFrame.paired (frame : ExitFrame v s t) : Paired (.throw v s) (.throw
 
 /-- Only the fresh linked entry uses the new world's initial host state.
 The two pure rows preserve the entry queue and callback errors on either path. -/
-private theorem atEntry {s : State World.probe} {i : Nat} {c : Addr} {v x : Val}
+private theorem frameAtEntry {s : State World.probe} {i : Nat} {c : Addr} {v x : Val}
     (frame : ExitFrame v {s with region := i+1} {s.assign c x with region := i+1})
     (w : World) (d : Display) :
     ExitFrame v {linkState w d s with region := i+1}
@@ -58,7 +58,7 @@ private theorem Rows.atEntry {s : State World.probe} (h : Rows s us vs) (w : Wor
     Rows (linkState w d s) us vs := by
   cases h with
   | swap thrown written bound fresh frame target =>
-    exact .swap thrown written bound fresh (PrivateThrow.atEntry frame w d) target
+    exact .swap thrown written bound fresh (frameAtEntry frame w d) target
 
 theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
     Paired (Machine.runUnits (k+4) us (linkState w d s)) (Machine.runUnits (k+4) vs (linkState w d s)) :=
@@ -78,7 +78,7 @@ private theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (k : Nat)
         .throw v {t with region := i+1} := by
       cases arg <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at thrown <;> subst thrown <;> rfl
     simp only [runUnits, M.bind_apply, write, stop, start]
-    exact (atEntry frame w d).paired
+    exact (frameAtEntry frame w d).paired
 
 private theorem Paired.throws (h : Paired a b) (v out world view) :
     a.ThrowsWith v out world view ↔ b.ThrowsWith v out world view := by
