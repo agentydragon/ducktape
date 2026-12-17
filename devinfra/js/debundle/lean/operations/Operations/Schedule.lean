@@ -4,6 +4,7 @@ public import Operations.ConstantCallPlacement
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
+public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
@@ -100,8 +101,9 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
         if let some ⟨runs⟩ := MachineExchange.checkStatic? us vs script.get then
           return .machine (lift (fun _ => True) (fun w _ d n =>
             congrFun (runs w n) (linkState w d work.pair.before.ready))).unconditional
-        let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs
-          | throw "unsupported intrinsic capture"
+        let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
+            MachineRegExp.compare? ps work.pair.before.ready us vs
+          | throw "unsupported conditional prefix"
         return .conditional (lift (HostPromise.Worlds ps) runs) work script.get
     if let .ok checked := result then return checked
   return .script work script.get

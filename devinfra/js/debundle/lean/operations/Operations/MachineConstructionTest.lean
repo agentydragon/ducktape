@@ -1,6 +1,8 @@
 module
 
 import Operations.Graph
+import Operations.StartupTransfer
+import Operations.MachineRegExp
 import Operations.MachineExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input
@@ -46,7 +48,35 @@ private def check (source : String) (expected : Bool) (inspectArrays := false) :
           single.props.lookup (.str "0") == some (.data (.str "2") true true true) do
         throw (IO.userError "new Array('2') must store one string")
 
+private def checkPlacement : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    "var aux = new RegExp('x'); var item = /tag/; export {aux, item};")
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
+  let request : MoveOperation :=
+    { source := entry.name, target := "item.mjs", units := [1], importOrder := .exact [] }
+  let moved ← IO.ofExcept ((graph.apply (.move request) []).mapError (·.reason))
+  let original ← IO.ofExcept moved.originalLink
+  let saved ← IO.ofExcept moved.layout.link
+  let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
+    ⟨⟨original.link, saved⟩, moved.layout.proof⟩
+  let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost native RegExp placement")
+  let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
+  let ⟨admitted⟩ ← IO.ofExcept (HostPromise.admitObservations
+    (HostPremises.satisfied_specialize HostPremises.ecmascript ECMAScriptStartup.world) moved.promises)
+  for fuel in [:15] do
+    have _same := proof.before world admitted [] fuel
+    match beforeJobs world [] fuel moved.layout.installed with
+    | .fuel => unless fuel < 14 do throw (IO.userError "RegExp exhausted at threshold")
+    | .ok () _ => unless fuel == 14 do throw (IO.userError "RegExp completed early")
+    | _ => throw (IO.userError "unexpected RegExp outcome")
+  let us := unitsOf original.link.linked
+  if (MachineRegExp.compare? [] original.link.ready us us.reverse).isSome then
+    throw (IO.userError "accepted a global constructor without a host promise")
+
 public def main : IO Unit := do
+  checkPlacement
   let reader := "var box = {read: () => item}; "
   let factory := "function build(s) { return new RegExp(s); } "
   let direct := "var aux = new RegExp('x'); "
