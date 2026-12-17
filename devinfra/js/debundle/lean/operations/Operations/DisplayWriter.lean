@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
-public import EsmSplit.CoreJS.EvalRetainedCallback
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 
@@ -102,11 +102,12 @@ theorem readNameWith {a : Addr} {o : Obj} {key : DisplayKey}
 theorem readName {a : Addr} {o : Obj} {key : DisplayKey}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (field : o.props.lookup (.str "name") = some (.named key false false true)) (n : Nat) :
-    getProp (callFn n) (.obj a) (.str "name") s = .ok (.str (s.display.render key)) s :=
+    getProp (Machine.call n) (.obj a) (.str "name") s = .ok (.str (s.display.render key)) s :=
   readNameWith obj plain field _
 
-/-- Both deliveries execute the same assignment before the tail can read
-a late binding. Leave that read to the caller. -/
+open CoreJS.Machine in
+/-- Dispatch costs one tick. The assignment and its statement frames
+consume nine more, leaving six for the tail even at the smallest bound. -/
 private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
     {closed : Env} {bit old : Bool}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
@@ -116,35 +117,40 @@ private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : Displ
     (args : (freeStmts (writer key target bit mode site).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode site).body).contains newTargetName = false)
     (n : Nat) :
-    callFn (n + 5) (.obj a) .undef [] s =
-      (execStmts (n + 3) {closed with this := .undef} mode.tail >>= Flow.functionResult)
-        (s.assign cell (.bool bit)) := by
-  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, obj, plain]
-  have dispatch : callFn (n + 5) (.obj a) .undef [] s =
-      runLocalCall (callFn (n + 4)) (execStmts (n + 4)) (writer key target bit mode site) closed .undef [] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, obj, Option.bind_some, plain, get, code]
+    Machine.call (n + 16) (.obj a) .undef [] s =
+      ((Machine.run (n + 6) (.stmts {closed with this := .undef} mode.tail, []) >>= Ret.flow?) >>=
+        Flow.functionResult) (s.assign cell (.bool bit)) := by
+  let f := writer key target bit mode site
+  have dispatch : Machine.call (n + 16) (.obj a) .undef [] s =
+      suspendingLocalCall (Machine.call (n + 15)) (Machine.run (n + 15)) f closed .undef [] s := by
+    simp only [Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some, code,
+      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
+      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
   let inner := {closed with this := Val.undef}
-  have write : execStmt (n + 3) inner (.expr (.assign (.var target) (.bool bit))) s =
-      .ok .normal (s.assign cell (.bool bit)) := by
-    change (((writeVar inner target (.bool bit) >>= fun _ => pure (Val.bool bit)) >>= fun _ => pure Flow.normal) s) = _
+  have write : writeVar inner target (.bool bit) s = .ok () (s.assign cell (.bool bit)) := by
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
     rfl
   have enter : enterFunction (writer key target bit mode site) closed .undef [] .undef s = .ok inner s := by
     simp only [enterFunction, strictArgumentsBindings, newTargetBindings, args, nt, Bool.and_false, Bool.false_eq_true,
       ↓reduceIte]
     cases mode <;> rfl
+  have body : Machine.run (n + 15) (.stmts inner f.body, []) s =
+      Machine.run (n + 6) (.stmts inner mode.tail, []) (s.assign cell (.bool bit)) := by
+    let k : List Frame := [.exprStmt, .stmtsRest inner mode.tail]
+    change ((Next.over k <$> guarded (do
+      writeVar inner target (.bool bit)
+      give (.val (.bool bit)))) >>= Machine.run (n + 8)) s = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
+    rfl
   rw [dispatch]
-  change ((enterFunction (writer key target bit mode site) closed .undef [] >>= fun env =>
-    execStmts (n + 4) env (writer key target bit mode site).body >>= Flow.functionResult) s) = _
+  change ((enterFunction f closed .undef [] >>= fun env =>
+    (Machine.run (n + 15) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
   rw [M.bind_apply, enter]
-  change ((continueBody (execStmt (n + 3) inner (.expr (.assign (.var target) (.bool bit))))
-    (execStmts (n + 3) inner mode.tail) >>= Flow.functionResult) s) = _
-  simp only [continueBody, M.bind_apply, write]
+  simp only [M.bind_apply, body]
   rfl
 
-/-- Invoke the exported closure through evaluator dispatch. Its one write
+/-- Invoke the exported closure through machine dispatch. Its one write
 uses the captured address, independent of the spelling printed there. -/
 theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {target : Name}
     {closed : Env} {bit old : Bool}
@@ -156,7 +162,7 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
     (args : (freeStmts (writer key target bit mode site).body).contains "arguments" = false)
     (nt : (freeStmts (writer key target bit mode site).body).contains newTargetName = false)
     (n : Nat) :
-    callFn (n + 5) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
+    Machine.call (n + 16) (.obj a) .undef [] s = mode.finish (s.assign cell (.bool bit)) := by
   rw [invoke_tail obj plain code capture live args nt]
   let inner := {closed with this := Val.undef}
   cases mode with
@@ -172,23 +178,16 @@ theorem invoke {mode : Exit} {a cell : Addr} {o : Obj} {key : DisplayKey} {targe
       simp only [readVar, inner, bound, M.bind_apply, getState, after, State.cellAt_assign_other _ _ _ _ other,
         uninit]
       rfl
-    change (((readVar inner late >>= fun v => pure (Flow.ret v)) >>= fun flow =>
-      match flow with
-      | .normal => execStmts (n + 2) inner []
-      | other => pure other) >>= Flow.functionResult) after = _
-    change _ = Error.raiseNative .reference (diagnostic late) after
-    rw [M.bind_apply, M.bind_apply, M.bind_apply, read]
-    cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>
-      simp only [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal]
+    exact (RetainedCallback.returning (readVar inner late) inner n after).trans read
 
-/-- The actual callback request and reply conversion used by converse.
+/-- The actual callback request and reply conversion used by Machine.converse.
 An abrupt exit carries the store at the throw. -/
 theorem report {mode : Exit} {slot fuel : Nat} {a : Addr} {after : State w}
     (held : s.world.handed[slot]? = some a)
-    (called : callFn fuel (.obj a) .undef [] s = mode.finish after) :
-    (attempt (RetainedCallback.invoke fuel slot) >>= toldOf) s = mode.report after := by
+    (called : Machine.call fuel (.obj a) .undef [] s = mode.finish after) :
+    (attempt (RetainedCallback.invokeMachine fuel slot) >>= toldOf) s = mode.report after := by
   have resolve : fromW (.handle slot) s = .ok (.obj a) s := by simp [fromW, held]
-  change (attempt (fromW (.handle slot) >>= fun fn => callFn fuel fn .undef [] >>= fun v =>
+  change (attempt (fromW (.handle slot) >>= fun fn => Machine.call fuel fn .undef [] >>= fun v =>
     toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
   cases mode <;> simp only [attempt, M.bind_apply, resolve, called, Exit.finish] <;> try rfl
   cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>

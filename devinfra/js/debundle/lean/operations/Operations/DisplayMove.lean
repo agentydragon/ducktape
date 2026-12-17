@@ -155,17 +155,17 @@ def Reentry (c : Checked state valueName callback mode cut) (n : Nat) {w : World
   ∃ handed, toW (.obj c.fn) s = .ok (.handle 0) handed ∧
     ∀ st : w.σ, let entered := RetainedCallback.withHostState handed st
       let after := entered.assign c.cell (.bool (!c.old))
-      (attempt (RetainedCallback.invoke (n + 5) 0) >>= toldOf) entered = mode.report after ∧
-      getProp (callFn n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
+      (attempt (RetainedCallback.invokeMachine (n + 16) 0) >>= toldOf) entered = mode.report after ∧
+      getProp (Machine.call n) (.obj c.fn) (.str "name") after = .ok (.str c.key.spelling) after ∧
       readCell c.cell after = .ok (.bool (!c.old)) after
 
 /-- Observe a live namespace before and after invoking its exported writer. -/
 def Observed (c : Checked state valueName callback mode cut) (w : World) (n : Nat) (s : State w) : Prop :=
   readCell c.cell s = .ok (.bool c.old) s ∧
   readCell c.fnCell s = .ok (.obj c.fn) s ∧
-  getProp (callFn n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
+  getProp (Machine.call n) (.obj c.fn) (.str "name") s = .ok (.str c.key.spelling) s ∧
   let after := s.assign c.cell (.bool (!c.old))
-  callFn (n + 5) (.obj c.fn) .undef [] s = mode.finish after ∧
+  Machine.call (n + 16) (.obj c.fn) .undef [] s = mode.finish after ∧
   readCell c.cell after = .ok (.bool (!c.old)) after ∧
   (∀ other, other ≠ c.cell → after.cellAt other = s.cellAt other) ∧
   Reentry c n s

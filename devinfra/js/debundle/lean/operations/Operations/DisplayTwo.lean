@@ -77,7 +77,7 @@ private theorem writerCall {s : State w} {old : Bool}
   cases readVar inner late (s.assign c.cell (.bool (!c.old))) <;> rfl
 
 def invokeWriter (n : Nat) : M w Told :=
-  runRequest (deliveryFuel n) (.call (.handle 0) (.prim .undef) [])
+  RetainedCallback.invokeMachine (deliveryFuel n) 0
 
 /-- The exported closure is handed out once. A handler can call it before
 answering the registration, catching the TDZ exception after the write. -/
@@ -89,26 +89,11 @@ theorem Registration.first (r : Registration c) (w : World) (d : Display) (st : 
   intro s
   have fresh : (r.atHost w d st).world.handed = #[] := c.fresh
   refine ⟨by simp [toW, fresh, s, Registration.entered]; rfl, ?_⟩
-  obtain ⟨a, bound, uninit⟩ := c.pending
-  have other : a ≠ c.cell := by
-    intro eq
-    subst a
-    have live := c.live
-    simp [live] at uninit
-  let after := s.assign c.cell (.bool (!c.old))
-  have called : Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s =
-      Error.raiseNative .reference (diagnostic late) after := by
-    rw [writerCall (s := s) (c := c) c.present c.live]
-    have empty : s.cellAt a = some ⟨none, true⟩ := uninit
-    simp only [readVar, bound, M.bind_apply, getState, State.cellAt_assign_other _ _ _ _ other, empty]
-    rfl
-  have resolve : fromW (.handle 0) s = .ok (.obj c.fn) s := rfl
-  change (attempt (fromW (.handle 0) >>= fun fn => Machine.call (deliveryFuel n) fn .undef [] >>= fun v =>
-    toW v >>= fun out => pure (Told.value out)) >>= toldOf) s = _
-  change _ = (Exit.tdz late).report after
-  simp only [attempt, M.bind_apply, resolve, called, Exit.report]
-  cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : after.heap[after.region]? <;>
-    simp only [Error.raiseNative, hp, M.bind_apply, alloc, row, throwErr, throwVal]
+  have held : s.world.handed[0]? = some c.fn := rfl
+  have called := invoke (s := s) (mode := .tdz late) (bit := !c.old) (key := c.key)
+    (target := c.scalar.spelling) (site := c.site) c.present c.plain c.code c.capture c.live c.pending
+    c.args c.nt (n + 11)
+  exact report held called
 
 def Delivery.written (h : Delivery r w) (d : Display) : State w :=
   (r.entered w d h.returned).assign c.cell (.bool (!c.old))

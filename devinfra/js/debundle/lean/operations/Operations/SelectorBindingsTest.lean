@@ -65,7 +65,7 @@ private def exercise {initial existing mode input sources excluded attempts}
   have same := family.before w d 256
   have _proof := SelectorBindings.checkpoint files l out member names same sourceExit v
   unless published == ids && v.value == .num expected do throw "changed export"
-  let .ok (.str "deliver") _ := getProp (callFn 20) (.obj v.callback) (.str "name") s
+  let .ok (.str "deliver") _ := getProp (Machine.call 20) (.obj v.callback) (.str "name") s
     | throw "missing accepted name"
   if (SelectorBindings.inspect s d ⟨ids.current, ids.send⟩ "live" slot).isOk then throw "accepted swapped cells"
   if (SelectorBindings.inspect s [] ids "live" slot).isOk then throw "accepted stale display"

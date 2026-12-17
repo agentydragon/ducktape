@@ -2173,8 +2173,8 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_class_parents",
-        "//devinfra/js/debundle/lean:corejs_eval_retained_callback",
         "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
@@ -4519,6 +4519,19 @@ assert_no_deps(
     name = "operations_main_no_host_dispatch_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
     targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
+)
+
+# The display writer hands callbacks to Machine.converse. Keep the
+# evaluator-only request adapter out of the CLI and display proofs.
+assert_no_deps(
+    name = "operations_main_no_eval_retained_callback_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval_retained_callback$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_display_two",
+        "//devinfra/js/debundle/lean/operations:operations_main",
+        "//devinfra/js/debundle/lean/operations:operations_selector_bindings",
+        "//devinfra/js/debundle/lean/operations:operations_shared_presentation",
+    ],
 )
 
 lean_library(
