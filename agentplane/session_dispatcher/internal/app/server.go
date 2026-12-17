@@ -142,6 +142,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		Namespace: s.GetSandboxNamespace(), Timeout: runnerTimeout,
 		GatewayTLS:     c.gatewayTLS(),
 		TargetTemplate: s.GetRunnerControlTargetTemplate(),
+		CanaryUIDs:     s.GetRuntimeGatewayCanaryUids(),
 	}
 	activity := &dispatcher.HostActivityObserver{Store: queueStore, Catalog: catalog, Client: host, Hub: hub, Namespace: s.GetSandboxNamespace()}
 	if sampler := s.GetCentralSampler(); sampler != nil {

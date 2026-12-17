@@ -56,7 +56,11 @@ func TestRuntimeAssignmentListAndGetAreAppOnlyAndBounded(t *testing.T) {
 	if _, err := rpc.ListRuntimeAssignments(serviceContext(t, peertls.ActionsURI), &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("non-App list = %v", err)
 	}
-	if _, err := rpc.GetRuntimeAssignment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(first.UID)}); status.Code(err) != codes.PermissionDenied {
+	current, err := rpc.GetRuntimeAssignment(serviceContext(t, peertls.RuntimeProxyURI), &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(first.UID)})
+	if err != nil || current.GetAssignment().GetEnvironmentUid() != string(first.UID) || len(current.GetAssignment().GetComparisons()) != 0 {
+		t.Fatalf("proxy assignment = %v, %v", current, err)
+	}
+	if _, err := rpc.GetRuntimeAssignment(serviceContext(t, peertls.ActionsURI), &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: string(first.UID)}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("workload get = %v", err)
 	}
 	if _, err := rpc.ListRuntimeAssignments(app, &environmentpb.ListRuntimeAssignmentsRequest{Limit: maxLimit + 1}); status.Code(err) != codes.InvalidArgument {

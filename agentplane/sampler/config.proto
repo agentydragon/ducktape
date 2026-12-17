@@ -16,6 +16,14 @@ import "google/protobuf/struct.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
 message Settings {
+  // Select the standalone Runtime gateway for new Executor calls to these exact Environment UIDs.
+  repeated string runtime_gateway_canary_uids = 85 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {uuid: true}
+    }
+  }];
+
   option (buf.validate.message).cel = {
     id: "settings.listeners"
     message: "listen_tls.listen must differ from health_listen"

@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
@@ -27,6 +28,7 @@ type HarnessHostClient struct {
 	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
+	CanaryUIDs     []string
 }
 
 func (r *HarnessHostClient) target() string {
@@ -50,8 +52,18 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
+	address, tls := r.target(), r.GatewayTLS
+	if slices.Contains(r.CanaryUIDs, sandbox.UID) {
+		if tls == nil {
+			return harnessHostTarget{}, errors.New("Runtime gateway requires Sessions TLS")
+		}
+		pinned := *tls
+		pinned.ServerURI = peertls.RuntimeProxyURI
+		tls = &pinned
+		address = "runtime-gateway:8082"
+	}
 	return harnessHostTarget{
-		address: r.target(), tls: r.GatewayTLS,
+		address: address, tls: tls,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
 	}, nil
 }
