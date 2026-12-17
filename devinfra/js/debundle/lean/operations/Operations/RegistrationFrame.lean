@@ -231,7 +231,7 @@ Both actual schedules are checked; callers supply only a proposed cut. -/
 def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : LinkedUnit)
     (tail : List LinkedUnit) : Option (Certificate p q) := do
   let (id, .decl .const x (.bool b), env) := pivot | none
-  let some cell := env.vars.lookup x | none
+  let ⟨cell, link⟩ ← (env.vars.lookup x).attach
   let ⟨entries, resolved⟩ ← (exports World.probe p).attach
   let roots := entries.map fun item => some item.2
   let ready := pair.before.ready
@@ -240,7 +240,7 @@ def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : L
   let lit : LinkedUnit := (id, .decl .const x (.bool b), env)
   let ⟨first⟩ ← sameUnits? (unitsOf pair.before.linked) (pre ++ [lit] ++ [call] ++ tail)
   let ⟨second⟩ ← sameUnits? (unitsOf pair.after.linked) (pre ++ [call] ++ [lit] ++ tail)
-  if valid : exportsMatchFrom pair.before pair.after ∧ env.vars.lookup x = some cell ∧
+  if valid : exportsMatchFrom pair.before pair.after ∧
       cell.region ≠ 0 ∧ ready.region = 0 ∧ accessOk ready roots (outsideRegion cell.region) ∧
       pre.all (PrivateFrame.permits cell.region) ∧ PrivateFrame.permits cell.region call then
     return ⟨cell, b, pair.sameExports valid.1, by
@@ -250,9 +250,9 @@ def check? (pair : CheckedProbePair p q) (pre : List LinkedUnit) (pivot call : L
         rw [(pair.before.forWorld w []).equation, pair.before.equation]
         rfl
       cases h.symm.trans (same.trans (Option.mem_def.mp resolved))
-      have closed := accessOk_outsideRegion valid.2.2.2.2.1
+      have closed := accessOk_outsideRegion valid.2.2.2.1
       exact (closed.supplied cell (List.mem_map.mpr ⟨_, mem, rfl⟩)).1 rfl, by
-      obtain ⟨_, link, nz, root, closed, preOk, callOk⟩ := valid
+      obtain ⟨_, nz, root, closed, preOk, callOk⟩ := valid
       intro w d n
       dsimp only
       rw [run_after_link _ (pair.before.forWorld w d), run_after_link _ (pair.after.forWorld w d)]
