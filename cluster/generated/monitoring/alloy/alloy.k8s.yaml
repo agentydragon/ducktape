@@ -362,6 +362,28 @@ data:
       }
       forward_to = [prometheus.remote_write.mimir.receiver]
     }
+
+    // Local cgroup-exporter reports raw major:minor device IDs from io.stat.
+    // Keep the runtime leaf only, excluding unrelated controllers and per-NUMA series.
+    prometheus.scrape "talos_runtime" {
+      targets = [{
+        "__address__" = "127.0.0.1:13232",
+        "instance"    = sys.env("NODE_NAME"),
+        "node"        = sys.env("NODE_NAME"),
+      }]
+      job_name        = "talos-runtime"
+      scrape_interval = "30s"
+      forward_to      = [prometheus.relabel.talos_runtime.receiver]
+    }
+
+    prometheus.relabel "talos_runtime" {
+      rule {
+        source_labels = ["__name__"]
+        regex         = "up|cgroup_memory_(pgmajfault|workingset_refault_file|(anon|file|file_mapped)_bytes)|cgroup_io_(pressure_(waiting|stalled)_seconds|(read|write)_(bytes|operations))_total"
+        action        = "keep"
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
     discovery.kubernetes "pod_logs" {
       role = "pod"
       selectors {
@@ -1133,6 +1155,30 @@ spec:
         runAsUser: 0
       storagePath: /var/lib/alloy-node
     controller:
+      extraContainers:
+        - args:
+            - -listen-address=127.0.0.1:13232
+            - -cgroup=podruntime/runtime
+          image: ghcr.io/arianvp/cgroup-exporter:0.3.3-amd64@sha256:05d2f08a9eb409b8c569a6049744e478f6e00ec05209a4bfe1104d9b750d1944
+          name: talos-runtime
+          resources:
+            limits:
+              memory: 48Mi
+            requests:
+              cpu: 2m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65534
+          volumeMounts:
+            - mountPath: /sys/fs/cgroup
+              name: cgroup
+              readOnly: true
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
@@ -1144,6 +1190,10 @@ spec:
       type: daemonset
       volumes:
         extra:
+          - hostPath:
+              path: /sys/fs/cgroup
+              type: Directory
+            name: cgroup
           - hostPath:
               path: /var/lib/alloy-node
               type: DirectoryOrCreate
@@ -1334,3 +1384,21 @@ spec:
       app.kubernetes.io/name: alloy
   policyTypes:
     - Ingress
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: talos-runtime-metrics
+  namespace: monitoring
+spec:
+  groups:
+    - name: talos-runtime
+      rules:
+        - alert: TalosRuntimeMetricsMissing
+          annotations:
+            description: Check the alloy-node talos-runtime sidecar and whether /podruntime/runtime is still a leaf cgroup.
+            summary: Missing containerd cgroup metrics on {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",os_image=~"Talos.*"}) unless on (node) cgroup_memory_pgmajfault{job="talos-runtime",cgroup="podruntime/runtime"}
+          for: 15m
+          labels:
+            severity: warning
