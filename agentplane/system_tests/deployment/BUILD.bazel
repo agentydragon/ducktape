@@ -616,7 +616,6 @@ py_test(
         "//agentplane/policy/v1:policy_service_pb2",
         "//agentplane/policy/v1:policy_service_pb2_grpc",
         "//agentplane/policy_controller:config_pb2",
-        "//agentplane/policy_controller:settings",
         "//agentplane/policy_controller/testing:policy_client",
         "//agentplane/system_tests:conftest",
         "//agentplane/system_tests/driver:cluster",

@@ -24,7 +24,6 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy.v1 import policy_service_pb2 as pb, policy_service_pb2_grpc as rpc
 from agentplane.policy_controller import config_pb2
-from agentplane.policy_controller.settings import ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.system_tests.deployment.fixture_database import add_database
 from agentplane.system_tests.driver.cluster import Cluster
@@ -83,7 +82,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         ),
         reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
-        claim_owners={GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION},
+        claim_owner_kinds={GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
         database_max_connections=4,
         binding_sweep_interval_seconds=60,
     )

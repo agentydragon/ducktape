@@ -40,7 +40,7 @@ from agentplane.net.peertls.config import (
 )
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller import config_pb2
-from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV, ClaimOwnerKind
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.go_process import HttpReadiness, go_process
@@ -230,7 +230,7 @@ async def policy_controller(
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
-    claim_owners: Mapping[ServiceSPIFFEID, ClaimOwnerKind] | None = None,
+    claim_owner_kinds: Mapping[ServiceSPIFFEID, config_pb2.ClaimOwnerKind.ValueType] | None = None,
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
@@ -255,7 +255,7 @@ async def policy_controller(
     await asyncio.to_thread(directory.mkdir, parents=True)
     server_cert, server_key = issue_workload_leaf(ca, POLICY_CONTROLLER_URI, directory, dns_name="localhost")
     scoped_readers = workload_reader_namespaces or {}
-    claims = claim_owners or {}
+    claims = claim_owner_kinds or {}
     client_files = await asyncio.to_thread(
         _issue_clients,
         ca,
@@ -280,7 +280,7 @@ async def policy_controller(
             ),
             reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,
-            claim_owners=claims,
+            claim_owner_kinds=claims,
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
             workload_reader_namespaces={

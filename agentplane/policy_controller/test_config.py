@@ -94,7 +94,7 @@ _ISSUING: dict[str, Any] = {
             {
                 "grpc_tls": _TRUSTING_TLS,
                 "reader_services": [ACTIONS_URI],
-                "claim_owners": {GATEWAY_SESSIONS_URI: "session"},
+                "claim_owner_kinds": {GATEWAY_SESSIONS_URI: "CLAIM_OWNER_KIND_SESSION"},
             },
             id="service callers with client CA",
         ),
@@ -141,7 +141,10 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
             {"environment_service": _environment_service(client_uri=ACTIONS_URI)}, id="EnvironmentService caller"
         ),
         pytest.param({"reader_services": [ACTIONS_URI]}, id="service callers without client CA"),
-        pytest.param({"claim_owners": {GATEWAY_SESSIONS_URI: "pod"}}, id="unknown claim owner kind"),
+        pytest.param(
+            {"claim_owner_kinds": {GATEWAY_SESSIONS_URI: "CLAIM_OWNER_KIND_UNSPECIFIED"}},
+            id="unspecified claim owner kind",
+        ),
         # health_probe_bind_address defaults to :8081.
         pytest.param({"grpc_tls": _TLS | {"listen": ":8081"}}, id="gRPC on the health listener"),
         pytest.param({"workload_issuer": "test-issuer"}, id="issuer without namespaces"),

@@ -249,7 +249,7 @@ class RunnerGateway(Construct):
             subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64),
             sandbox_namespace=namespace,
             policy_namespace=namespace,
-            # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
+            # The gateway Sessions SVID maps to the `session` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims="enabled",
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,

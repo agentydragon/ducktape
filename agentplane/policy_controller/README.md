@@ -68,7 +68,7 @@ leader election. `reader_services` admits exact service SPIFFE IDs to read metho
 `writer_services` admits callers to grant and Identity writes. `policy_manager_services`
 admits callers to create catalog records and to update or delete them by name and record UID.
 Each list requires `grpc_tls.client_ca_file`.
-`claim_owners` (service ID to `sandbox|session|connection`) selects the callers of the
+`claim_owner_kinds` (service ID to `CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
 through EnvironmentService (`target`, `request_timeout_s`, and `tls` presenting the Policy Controller
