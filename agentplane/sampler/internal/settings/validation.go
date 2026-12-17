@@ -267,17 +267,6 @@ func (s Settings) ProviderRetryMaxBackoff() time.Duration {
 	return seconds(s.GetProviderRetryMaxBackoffSeconds())
 }
 
-// ProviderRetryBackoff doubles the configured delay for each failed attempt, subject to
-// the provider's retry hint and the configured cap.
-func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Duration {
-	delay := s.ProviderRetryInitialBackoff()
-	limit := s.ProviderRetryMaxBackoff()
-	for i := 1; i < attempt && delay < limit; i++ {
-		delay += min(delay, limit-delay)
-	}
-	return min(max(delay, hint), limit)
-}
-
 func (s Settings) ProviderRetryWindow() time.Duration {
 	if s.ProviderRetryWindowSeconds != nil {
 		return seconds(s.GetProviderRetryWindowSeconds())

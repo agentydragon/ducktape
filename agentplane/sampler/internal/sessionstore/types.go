@@ -316,11 +316,13 @@ const (
 	ProviderAttemptDraining    ProviderAttemptFailureClass = "draining"
 )
 
+// ProviderAttemptFailure reports why a provider attempt ended. The Store alone applies the retry
+// policy: backoff, the provider's hint, its cap, and the retry window.
 type ProviderAttemptFailure struct {
-	Class       ProviderAttemptFailureClass
-	Reason      string
-	RetryAfter  time.Duration
-	RetryWindow time.Duration
+	Class  ProviderAttemptFailureClass
+	Reason string
+	// RetryHint is the provider's Retry-After for a transient failure; zero means none.
+	RetryHint time.Duration
 }
 
 // ProviderRetrySuppression explains why a terminal provider attempt cannot use its frozen

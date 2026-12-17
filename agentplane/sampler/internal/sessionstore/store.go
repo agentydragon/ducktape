@@ -45,7 +45,7 @@ type Store struct {
 	db                         *sql.DB
 	operationTimeout           time.Duration
 	providerProgressCoalescing time.Duration
-	providerRetryMaxBackoff    time.Duration
+	providerRetry              providerRetryPolicy
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
 	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
@@ -64,13 +64,16 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
-		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
-		eventBlockV2Writes:         settings.GetEventBlockV2Writes(),
-		eventBlockProfile:          settings.PackingProfile(),
-		idleJournalPacker:          new(atomic.Pointer[eventblock.Packer]),
-		contextSourceWrites:        settings.GetContextSourceWrites(),
-		httpBodyReleaseTarget:      settings.HTTPBodyReleaseTarget(),
-		httpBodyDeleteBatch:        settings.HTTPBodyDeleteBatchSize(),
+		providerRetry: providerRetryPolicy{
+			initialBackoff: settings.ProviderRetryInitialBackoff(), maxBackoff: settings.ProviderRetryMaxBackoff(),
+			window: settings.ProviderRetryWindow(),
+		},
+		eventBlockV2Writes:    settings.GetEventBlockV2Writes(),
+		eventBlockProfile:     settings.PackingProfile(),
+		idleJournalPacker:     new(atomic.Pointer[eventblock.Packer]),
+		contextSourceWrites:   settings.GetContextSourceWrites(),
+		httpBodyReleaseTarget: settings.HTTPBodyReleaseTarget(),
+		httpBodyDeleteBatch:   settings.HTTPBodyDeleteBatchSize(),
 	}
 }
 
