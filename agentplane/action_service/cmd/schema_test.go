@@ -59,6 +59,12 @@ func violatedRules(t *testing.T, document string) []string {
 	if err := protoyaml.Unmarshal([]byte(schemaBase+document), settings); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
+	return validationRules(t, settings)
+}
+
+// validationRules is the rule IDs protovalidate reports for settings.
+func validationRules(t *testing.T, settings *actionconfig.Settings) []string {
+	t.Helper()
 	err := protovalidate.Validate(settings)
 	if err == nil {
 		return nil
@@ -192,6 +198,23 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if rules := violatedRules(t, test.document); !slices.Contains(rules, test.rule) {
 				t.Errorf("violations %v; want %s", rules, test.rule)
+			}
+		})
+	}
+}
+
+func TestAnExecutionProfileSetsExactlyOneModeForm(t *testing.T) {
+	for name, profile := range map[string]string{
+		"both forms": "{mode: caller_identity, execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Both.}",
+		"neither":    "{description: Neither.}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := &actionconfig.Settings{}
+			if err := protoyaml.Unmarshal([]byte(requiredFile+"execution_profiles:\n  test-profile: "+profile+"\n"), settings); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if rules := validationRules(t, settings); !slices.Contains(rules, "message.oneof") {
+				t.Errorf("violations %v; want message.oneof", rules)
 			}
 		})
 	}

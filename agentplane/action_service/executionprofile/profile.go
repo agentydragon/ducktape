@@ -31,6 +31,17 @@ type Profile struct {
 	Description string `json:"description"`
 }
 
+// ModeFromProto maps an API or settings mode to its Mode; an unspecified or unrecognized mode is Unknown.
+func ModeFromProto(mode action_servicepb.ExecutionProfileMode) Mode {
+	switch mode {
+	case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY:
+		return CallerIdentity
+	case action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE:
+		return ActionService
+	}
+	return Unknown
+}
+
 func (p *Profile) Proto() *action_servicepb.ExecutionProfile {
 	if p == nil {
 		return nil

@@ -285,9 +285,11 @@ func New(
 		changed: make(chan struct{}),
 	}
 	for id, profile := range profiles {
-		c.profiles[id] = executionprofile.Profile{
-			ID: id, Mode: executionprofile.Mode(profile.GetMode()), Description: profile.GetDescription(),
+		mode := executionprofile.Mode(profile.GetMode())
+		if profile.ExecutionMode != nil {
+			mode = executionprofile.ModeFromProto(profile.GetExecutionMode())
 		}
+		c.profiles[id] = executionprofile.Profile{ID: id, Mode: mode, Description: profile.GetDescription()}
 	}
 	presentationBindings := make(map[string]string)
 	for _, key := range slices.Sorted(maps.Keys(groups)) {

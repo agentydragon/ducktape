@@ -53,6 +53,7 @@ proto_library(
     name = "config_proto",
     srcs = ["config.proto"],
     deps = [
+        "//agentplane/action_service/api/contracts:action_service_proto",
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/identity/operator:config_proto",
         "//agentplane/net/peertls:config_proto",
@@ -67,6 +68,7 @@ go_proto_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig",
     proto = ":config_proto",
     deps = [
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/operator:config_go_proto",
         "//agentplane/net/peertls:config_go_proto",
@@ -84,6 +86,7 @@ py_proto_library_with_mypy_stubs(
     ],
     deps = [
         ":config_proto",
+        "@googleapis//google/rpc:code_proto",
         "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )
