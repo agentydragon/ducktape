@@ -1478,6 +1478,8 @@ ordinary core steps can still use their existing proofs. -/
 def checkTraceWith {P : World → Prop} {ready : State World.probe}
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
+    (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
+      Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
       Option (PLift (Step (pre ++ [a, b]) (pre ++ [b, a]))))
     (before after : List LinkedUnit) (plan : Option (List Nat)) :
@@ -1488,7 +1490,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (fun units indices => (groupedVarCallExchange? ready units indices).map fun batch =>
       ⟨batch.remaining, batch.out, batch.shorter, embed (fun w _ => batch.runs w)⟩)
     (fun pre a b => extra pre a b <|>
-      ((liftRule P checkExchange ready pre a b).map fun ⟨runs⟩ => ⟨embed runs⟩))
+      checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩) (fun cert => ⟨append cert⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
@@ -1496,7 +1498,8 @@ rules take precedence over ordinary adjacent exchanges. -/
 def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
-  checkTraceWith (P := P) (ready := ready) (fun h => h) (extra ready) before after plan
+  checkTraceWith (P := P) (ready := ready) (fun h => h)
+    (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
