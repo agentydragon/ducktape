@@ -4303,6 +4303,27 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_step_window",
+    srcs = ["EsmSplit/CoreJS/StepWindow.lean"],
+    module_system = True,
+    deps = [":corejs_region_frame"],
+)
+
+assert_no_deps(
+    name = "step_window_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_step_window"],
+)
+
+executable_test(
+    name = "self_fallback_window_test",
+    src = "SelfFallbackWindowTest.lean",
+    meta_deps = [":corejs_linked_step"],
+    module_system = True,
+    deps = [":corejs_linked_step"],
+)
+
+lean_library(
     name = "corejs_throw_equivalent",
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
     module_system = True,
@@ -4311,6 +4332,7 @@ lean_library(
         ":corejs_linked_behavior",
         ":corejs_linked_image",
         ":corejs_opaque_frame",
+        ":corejs_step_window",
         ":corejs_strength",
     ],
 )
@@ -4732,6 +4754,7 @@ lean_library(
         ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
         ":corejs_state_match",
+        ":corejs_step_window",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
     ],

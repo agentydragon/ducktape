@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.LinkedImage
+public import EsmSplit.CoreJS.StepWindow
 public import EsmSplit.CoreJS.Strength
 
 @[expose] public section
@@ -201,15 +202,8 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
     (replace : ∀ u ∈ crossed, ∀ t, P t → unitStep n u (t.put r H C) = (unitStep n u t).put r H C) :
     ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ crossed) → ∀ t, P t →
       runUnits n us (t.put r H C) = (runUnits n us t).put r H C
-  | [], _, t, _ => rfl
-  | u :: us, mem, t, ht => by
-    have hu := mem u List.mem_cons_self
-    rw [runUnits_cons_apply, runUnits_cons_apply, replace u hu t ht]
-    cases h : unitStep n u t with
-    | ok f t' =>
-      exact runUnits_put keep replace us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t'
-        (keep t t' f u hu ht h)
-    | throw | unknown | fuel | violated => rfl
+  | us, mem, t, ht => StepWindow.put (runUnits n) (unitStep n) (fun _ _ => rfl) rfl us
+      (fun u hu s t' f => keep s t' f u (mem u hu)) (fun u hu => replace u (mem u hu)) t ht
 
 /-- A unit that completes normally by replacing its region, moved across units
 that ignore that region, ends with the same uncaught exceptions. -/
