@@ -26,7 +26,7 @@ type stateVolumeRecord struct {
 
 // ensureStateVolume records a state PVC's layout and identity before a workload can use it.
 func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	pvc, err := r.stateVolume(ctx, sandbox)
+	pvc, err := r.Kube.stateVolume(ctx, sandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (r *Reconciler) ensureStateVolume(ctx context.Context, sandbox *sandboxapi.
 		if err != nil || blocked != nil {
 			return blocked, err
 		}
-		pvc, err = r.createClaim(ctx, sandbox, StateVolumeName(sandbox.Name), template.Spec.StateVolume.Claim,
+		pvc, err = r.Kube.createClaim(ctx, sandbox, StateVolumeName(sandbox.Name), template.Spec.StateVolume.Claim,
 			StateVolumeRecordAnnotation, stateVolumeRecord{Layout: template.Spec.StateVolume.Layout})
 		if err != nil {
 			return nil, err
@@ -122,27 +122,6 @@ func workspaceClaimName(sb *sandboxapi.Sandbox) string {
 	return WorkspaceVolumeName(sb.Name)
 }
 
-func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) *unready {
-	if pvc == nil {
-		return layoutMismatch("attached claim is missing")
-	}
-	if uid == "" || string(pvc.UID) != uid {
-		return layoutMismatch("attached claim was replaced")
-	}
-	if !pvc.DeletionTimestamp.IsZero() || pvc.Status.Phase == corev1.ClaimLost {
-		return layoutMismatch("attached claim is terminating or lost")
-	}
-	// A WaitForFirstConsumer class needs the workload to exist before binding.
-	mode := corev1.PersistentVolumeFilesystem
-	if layout.Type == templatespec.BlockFilesystem {
-		mode = corev1.PersistentVolumeBlock
-	}
-	if templatespec.ClaimMode(pvc.Spec) != mode {
-		return layoutMismatch("attached claim has the wrong volume mode")
-	}
-	return nil
-}
-
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
 func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (bool, error) {
@@ -158,7 +137,7 @@ func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (
 		if v.Purpose != purpose {
 			return v, nil, recordstore.ErrVolumeConflict
 		}
-		pin, err := volumebacking.Provision(ctx, r.Rows, r.Objects, r.Client, sb.Namespace, v)
+		pin, err := volumebacking.Provision(ctx, r.Rows, r.Kube.uncached, r.Kube.client, sb.Namespace, v)
 		return v, pin, err
 	}
 	b := sb.Status.Volumes

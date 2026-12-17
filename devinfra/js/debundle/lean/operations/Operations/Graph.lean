@@ -15,6 +15,7 @@ import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
 public import EsmSplit.ESTreeUnits
+import EsmSplit.FilePlan
 
 public section
 
@@ -443,20 +444,10 @@ list is checked exactly. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
     (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
     Except String (List CoreJS.Module) := do
-  -- The extra planner row keeps the public interface in the original module,
-  -- even for moved inline exports.
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
-  let interface := summaries.size
-  let publicRow : EsmSplit.UnitSummary := {
-    src := ""
-    lazy := part.original.exports.map Prod.snd
-    exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
-  let bundle : EsmSplit.UnitSummaries := summaries.toList ++ [publicRow]
-  let spec := { spec with modules := spec.modules.map fun (owner, units) =>
-    (owner, if owner == spec.entry then units ++ [interface] else units) }
-  let plan := EsmSplit.mkPlan bundle spec
+  let (bundle, plan) := EsmSplit.planFile summaries part.original.exports spec
   let rowsOf := bundle.toArray
   let modules ← plan.mods.mapM fun planned => do
     -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
@@ -479,8 +470,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
-    let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
-      (named ++ retained)
+    let imports := EsmSplit.orderFileImports priority (·.source) named retained
     if let some request := exact then
       if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
@@ -1555,20 +1545,21 @@ private def GraphState.applyMove (state : GraphState) (request : MoveOperation) 
     Except Refusal GraphState :=
   -- A layout refusal says more than an import-order mismatch, so the exact
   -- order is checked last.
-  let attempt (retainRequests : Bool) : Except Refusal GraphState := do
-    let (next, _) ← (state.plan state.parts existing request retainRequests (checkExact := false)).mapError
-      Refusal.ofReason
+  let plan (retain : Bool) := state.plan state.parts existing request retain (checkExact := false)
+  let attempt (result : Except String (Array GraphPart × List GraphUnitId)) : Except Refusal GraphState := do
+    let (next, _) ← result.mapError Refusal.ofReason
     let next ← (state.settle next).mapError (·.toRefusal .importList)
     let planned := state.together next
     let layout ← (state.check next [request]).mapError fun refused =>
       (cycleNamed planned refused).toRefusal .other
     return { state with parts := next, layout }
-  preferRequests (·.layout.strength) Refusal.bothFailed (attempt false) fun _ =>
-    -- Keep earlier requests when that gives a different module order.
-    let order (retainRequests : Bool) : Option (List String) :=
-      (state.plan state.parts existing request retainRequests (checkExact := false)).toOption.map
-        fun (planned : Array GraphPart × List GraphUnitId) => (state.together planned.1).evalOrder
-    if order false == order true then none else some (attempt true)
+  let plain := plan false
+  preferRequests (·.layout.strength) Refusal.bothFailed (attempt plain) fun _ =>
+    -- Compare the original request orders, even if settling changed the first layout.
+    let kept := plan true
+    let order (result : Except String (Array GraphPart × List GraphUnitId)) :=
+      result.toOption.map fun planned => (state.together planned.1).evalOrder
+    if order plain == order kept then none else some (attempt kept)
 
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or

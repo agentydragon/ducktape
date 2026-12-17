@@ -13,6 +13,25 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 
+/-- Identity gives every machine bound, but the entry's exports must
+still resolve before the layout can supply a family certificate. -/
+def MachineFamily.initialFor? (ps : List HostPromise) (pair : CheckedProbePair p q) (same : p = q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
+  if h : exportsMatchFrom pair.before pair.after = true then
+    some ⟨pair.sameExports h, fun w _ d fuel => congrArg (beforeJobs w d fuel) same⟩
+  else none
+
+/-- The saved machine evidence covers emptiness at zero. At one tick
+compare the full schedules before dropping any inert declaration. -/
+def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p q)
+    (saved : OrderedPlacement p q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) := do
+  let some ⟨ev⟩ := saved.machine | none
+  if start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
+    return ⟨saved.links.sameExports, fun w _ d fuel =>
+      (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
+  else none
+
 /-- A reached-state script can mix literal, alias and constant-call exchanges.
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
@@ -72,23 +91,27 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
     return ← ordered pair placement
   else
-    let plan := match route with
+    -- A dense comparison needs no adjacent exchanges. On a bare pair
+    -- defer planning until a script rule needs it, and share its result.
+    let plan := Thunk.mk fun _ => match route with
       | some (.script _ plan) => plan
       | _ => ExchangeScript.scriptFor rows.before.units rows.after.units
     if let .ok ⟨checked⟩ := suffix.get then
+      let us := rows.before.units.take count
+      let vs := rows.after.units.take count
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
           MachineDenseSpread.closedSpread rows.after.units then
-        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready
-            (rows.before.units.take count) (rows.after.units.take count) then
+        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready us vs then
           return ⟨by
+            unfold us vs at same
             rw [← rows.before.active_eq, ← rows.after.active_eq] at same
             exact checked.before (fun w d => same w d (n+8)) w d⟩
-      if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
-          (rows.before.units.take count) (rows.after.units.take count) plan then
+      if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n us vs plan.get then
         return ⟨by
+          unfold us vs at prefixRuns
           rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
           exact checked.before prefixRuns w d⟩
-    let ⟨same⟩ ← reachedFrom pair rows ready l r n plan contract
+    let ⟨same⟩ ← reachedFrom pair rows ready l r n plan.get contract
     return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)

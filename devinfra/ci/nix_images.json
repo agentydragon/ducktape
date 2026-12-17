@@ -76,7 +76,7 @@
       "smoke": null
     },
     "buildbuddy-kvm-worker-spike-container-disk": {
-      "repository": "git.allegedly.works/ducktape-ci/buildbuddy-kvm-worker-spike",
+      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike",
       "paths": [
         "devinfra/buildbuddy/kvm/worker/**",
         "devinfra/buildbuddy/kvm/x/nixos_worker/**",

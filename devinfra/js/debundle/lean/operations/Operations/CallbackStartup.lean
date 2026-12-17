@@ -2,6 +2,7 @@ module
 
 public import Operations.DisplayDerived
 public import Operations.GraphTrace
+public import Operations.MachineCheckpoint
 public import Operations.MachineSites
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.ExternalCall
@@ -219,28 +220,60 @@ theorem dispatchStmt {s t u : State w} {env : Env} {host arg : Name}
   erw [registrationStmt env host arg (n + 26)]
   simp only [M.bind_apply, lookup, read, dispatched]
 
-private theorem atHostCall (h : Delivery e.site w [.prim (.bool first)] propagate)
-    (d : Display) (route : hostFallback (e.site.atHost w d h.registered) h.handle e.checked.fn)
-    (n : Nat) :
-    let r := e.site
-    Machine.execStmt (startupFuel n) r.env (.expr (.call (.prim (.globalRef r.host) []) [.var r.arg]))
-        {linkState w d e.checked.ready with region := r.id + 1} =
-      (Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-        >>= fun _ => pure .normal) (r.entered w d h.registered) := by
-  intro r
+variable {valueName callback late : Name} {k : Nat} {param : Option Name}
+  {c : DisplayMove.Checked state valueName callback (.tdz late) (some k) param} {r : Registration c}
+
+/-- EvaluateCall (#sec-evaluatecall) on the checked link, immediately
+before the job checkpoint. Only a normal reply reaches the suffix. -/
+theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Delivery.atCall {inputs : List WVal}
+    (h : Delivery r w inputs propagate) (d : Display)
+    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
+    beforeJobs w d (startupFuel n) state.installed =
+      ((Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+        >>= fun _ => do
+          modifyState fun t => {t with region := 0}
+          Machine.runUnits (startupFuel n) r.rest) (r.entered w d h.registered)) := by
   let t := r.atHost w d h.registered
-  have saved : t.cellAt e.checked.fnCell = some ⟨some (.obj e.checked.fn), e.checked.mutable⟩ :=
-    e.checked.saved
-  have read : readVar r.env r.arg t = .ok (.obj e.checked.fn) t := by
+  have saved : t.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
+  have read : readVar r.env r.arg t = .ok (.obj c.fn) t := by
     simp only [readVar, r.target, M.bind_apply, getState, saved]
     rfl
-  have hand : toW (.obj e.checked.fn) t = .ok (.handle 0) (r.entered w d h.registered) := by
-    have fresh : t.world.handed = #[] := e.checked.fresh
-    change toW (.obj e.checked.fn) (r.atHost w d h.registered) = _
-    unfold t at fresh
-    simp [toW, fresh, Registration.entered]
+  have hand : toW (.obj c.fn) t = .ok (.handle 0) (r.entered w d h.registered) := by
+    have fresh : (r.atHost w d h.registered).world.handed = #[] := c.fresh
+    simp [toW, t, fresh, Registration.entered]
     rfl
-  exact dispatchStmt (h.lookupHost d) read route hand n
+  have pre := prefixRun c.startup w d (n + 36)
+  unfold through at pre
+  simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
+  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append]
+  simp only [M.bind_apply]
+  erw [pre]
+  rw [Machine.runUnits]
+  have call := dispatchStmt (h.lookupHost d) read route hand n
+  simp only [CoreJS.inRegion, M.bind_apply, modifyState]
+  erw [call]
+  simp only [M.bind_apply]
+  cases Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
+    (r.entered w d h.registered) <;> rfl
+
+/-- The actual initializer runs in its own region and copies the surviving
+store. A second delivery must read through the separate late capture. -/
+theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.LateCopy.continueWith
+    (copy : LateCopy r tail) (s : State w) (bit : Bool)
+    (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
+    Machine.runUnits (n + 8) r.rest s =
+      Machine.runUnits (n + 8) tail {s.assign copy.delayed (.bool bit) with region := 0} := by
+  let inner := {s with region := copy.id + 1}
+  have read : readVar copy.env copy.source inner = .ok (.bool bit) inner := by
+    have here : inner.cellAt c.cell = some ⟨some (.bool bit), true⟩ := live
+    simp only [readVar, copy.fromLive, M.bind_apply, getState, here]
+    rfl
+  unfold inner at read
+  rw [copy.rest, Machine.runUnits]
+  simp only [CoreJS.inRegion, M.bind_apply, modifyState]
+  erw [SharedPrefix.aliasInitializer read .let_ copy.localName n]
+  simp only [initVar, copy.intoLate, M.bind_apply]
+  rfl
 
 /-- After a caught reply the lexical copy precedes the entire tail.
 A propagated exception skips the copy, the tail and the checkpoint. -/
@@ -253,34 +286,11 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
       else (Machine.runUnits (startupFuel n) tail >>= fun _ => drainJobs (startupFuel n) (startupFuel n))
         {(returned.assign e.snapshot.delayed (.bool first)) with region := 0} := by
   intro returned
-  have pre := prefixRun e.checked.startup w d (n + 36)
-  unfold through at pre
-  let start := linkState w d e.checked.ready
-  let rest := (e.site.id, CoreJS.Stmt.expr (.call (.prim (.globalRef e.site.host) []) [.var e.site.arg]),
-    e.site.env) :: e.site.rest
-  have cut : Machine.runProgram w d (startupFuel n) state.installed =
-      (Machine.runUnits (startupFuel n) rest >>= fun _ =>
-        drainJobs (startupFuel n) (startupFuel n)) start := by
-    simp only [Machine.runProgram, M.bind_apply, link_from_probe e.checked.link w d]
-    rw [← List.take_append_drop e.k (unitsOf e.checked.link.linked), e.site.suffix,
-      MachineExchange.append]
-    simp only [M.bind_apply]
-    erw [pre]
-  rw [cut]
-  unfold rest start
-  rw [Machine.runUnits]
-  simp only [CoreJS.inRegion, M.bind_apply, modifyState, atHostCall h d route n, e.derived.conversation h d n]
+  rw [MachineCheckpoint.finish, h.atCall d route n]
+  simp only [M.bind_apply, e.derived.conversation h d n]
   cases propagate
-  · let u := {returned with region := e.snapshot.id + 1}
-    have live : u.cellAt e.checked.cell = some ⟨some (.bool first), true⟩ :=
-      (e.derived.retained h d).1
-    have read : readVar e.snapshot.env e.snapshot.source u = .ok (.bool first) u := by
-      simp only [readVar, e.snapshot.fromLive, M.bind_apply, getState, live]
-      rfl
-    rw [e.snapshot.rest, Machine.runUnits]
-    simp only [Bool.false_eq_true, ↓reduceIte, CoreJS.inRegion, modifyState, M.bind_apply, pure]
-    erw [SharedPrefix.aliasInitializer read .let_ e.snapshot.localName (n + 33)]
-    simp only [initVar, e.snapshot.intoLate, M.bind_apply]
+  · simp only [Bool.false_eq_true, ↓reduceIte, modifyState]
+    erw [e.snapshot.continueWith {returned with region := 0} first (e.derived.retained h d).1 (n + 33)]
     rfl
   · rfl
 
@@ -637,7 +647,7 @@ theorem Validated.stops (v : Validated state spec) (n : Nat) (bits : List Bool) 
   exact ⟨(kept display).1, (survives (s := e.site.entered (world spec true) display Phase.calling)
     e.derived.active e.checked.live spec.first).2⟩
 
-/-- The namespace and live observations use the same reinstalled program.
+/-- The namespace and live observations use the same program.
 The retained object is the configured alias, even if the graph scan found
 a different public name for that cell. -/
 def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
@@ -656,6 +666,28 @@ def Validated.Observed (v : Validated state spec) (p : Program) (d : Display)
     readCell c.cell final = .ok (.bool (bits.foldl (fun _ bit => bit) spec.first)) final ∧
     readCell e.snapshot.delayed final = .ok (.bool spec.first) final
 
+/-- Deliver the same finite list to the registered closure on each side.
+The return values come from the snapshot, while each recorded write reads
+the live export. Both namespaces must expose the configured alias. -/
+theorem Validated.observeBoth (v : Validated state spec) (n : Nat) (bits : List Bool) :
+    let d : Display := [(v.evidence.checked.scalar, v.evidence.checked.printed)]
+    v.Observed state.installed [] n bits ∧ v.Observed state.layout.installed d n bits := by
+  intro d
+  have observe {p : Program} {display : Display} {names : EntryExports.Bindings}
+      (ran : v.Run p display n bits) (published : DisplayMove.Published p (world spec) display names)
+      (same : v.evidence.checked.names.Perm names) : v.Observed p display n bits := by
+    obtain ⟨start, _, final, run, steps, ready⟩ := ran
+    rw [start] at run
+    refine ⟨⟨names, published, same.mem_iff.mp (lookup_mem v.argument),
+      same.mem_iff.mp v.evidence.checked.exported⟩, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
+    · simp [fromW, ready.held]
+    · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
+    · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
+    · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+  obtain ⟨source, _, output, perm⟩ := publishedNames v.evidence (world spec) d
+  obtain ⟨_, left, right⟩ := v.sequence n bits
+  exact ⟨observe left source (.refl _), observe right output perm⟩
+
 /-- The post-startup result is conditional on a finite input list, independent
 of the CLI's certificate of normal startup. -/
 def Validated.Output (v : Validated state spec) (actual : Except String Program) : Prop :=
@@ -669,16 +701,7 @@ theorem Validated.readback (v : Validated state spec) {actual : Except String Pr
   intro candidate installed
   rw [Except.ok.inj (installed.symm.trans read.installed)]
   intro d n bits
-  refine ⟨?_, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
-  obtain ⟨start, _, final, run, steps, ready⟩ := (v.sequence n bits).2.2
-  rw [start] at run
-  refine ⟨?_, start, final, run, steps.recorded, ?_, ?_, ?_, ?_⟩
-  · obtain ⟨_, output, dest, perm⟩ := publishedNames v.evidence (world spec) d
-    exact ⟨output, dest, perm.mem_iff.mp (lookup_mem v.argument), perm.mem_iff.mp v.evidence.checked.exported⟩
-  · simp [fromW, ready.held]
-  · simp only [readCell, M.bind_apply, getState, ready.saved]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.live]; rfl
-  · simp only [readCell, M.bind_apply, getState, ready.snapshot]; rfl
+  exact ⟨(v.observeBoth n bits).2, fun guard reason later => (v.abrupt guard n bits reason later).2⟩
 
 end EsmSplit.Approaches.Operations.CallbackStartup
 

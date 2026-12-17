@@ -1,7 +1,7 @@
 module
 
+public import Operations.JointPlacement
 public import Operations.LexicalExchange
-public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.ConstantCallSwap
 
 public section
@@ -156,20 +156,9 @@ def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (Ma
   let us := work.rows.before.units
   let vs := work.rows.after.units
   let ⟨swapped⟩ ← exchanged? work.pair.before.ready (us.take work.count) (vs.take work.count)
-  let ⟨boundary⟩ ← saved.get
-  let evidence ← (MachineFamily.checkedSuffix work (some ⟨boundary⟩)).toOption
-  let checked := evidence.down.left
-  let .isTrue start := (inferInstance : Decidable
-    (OrderedMachine.sameStart work.rows.before.full work.rows.after.full = true)) | none
-  return (⟨boundary.exported, checked.beforeAll boundary.empty
-    (by rwa [work.rows.before.all_eq, work.rows.after.all_eq])
-    (by rw [work.rows.before.active_eq, work.rows.after.active_eq]; exact swapped.machine)⟩, ⟨by
-      intro w d n
-      have tail := checked.tail.same
-      rw [work.rows.before.active_eq, work.rows.after.active_eq] at tail
-      change runUnits n us _ = runUnits n vs _
-      rw [← List.take_append_drop work.count us, ← List.take_append_drop work.count vs,
-        runUnits_append, runUnits_append, runUnits_same n tail, M.bind_apply, M.bind_apply, swapped.eval w d n]⟩)
+  let ⟨⟨checked, ran⟩⟩ ← JointPlacement.finishFor (fun _ => True) work saved
+    (fun w _ => swapped.eval w) (fun w _ => swapped.machine w)
+  return (⟨checked.sameExports, fun w => checked.before w trivial⟩, ⟨fun w => ran w trivial⟩)
 
 end EsmSplit.Approaches.Operations.ConstantCallPlacement
 

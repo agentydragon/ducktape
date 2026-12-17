@@ -517,6 +517,27 @@ private def testSpreadPlacement : IO Unit := do
   if (checkLinkedMove [.nativeArrayIteration] wrong true).isOk then
     throw (IO.userError "accepted the producer's cell instead of the spread copy")
 
+private def testDiscardedArrayPrefix : IO Unit := do
+  -- The exchange follows the allocation. Neither declaration uses its result.
+  let graph ← graphSource "[1]; const a = 2; const b = 3; export { a, b };"
+  let moved ← IO.ofExcept (moveIn graph (extract "early.mjs" [0, 2]))
+  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+    | throw (IO.userError "lost the machine proof after a discarded literal array")
+  for fuel in [0, 1, 9] do
+    have _same := checkpoint.before World.probe [] fuel
+    let .fuel := beforeJobs World.probe [] fuel moved.layout.installed
+      | throw (IO.userError "discarded array completed below its allocation threshold")
+  let .ok () _ := beforeJobs World.probe [] 10 moved.layout.installed
+    | throw (IO.userError "discarded array did not complete at its allocation threshold")
+  -- Discarding the result of a spread still invokes the iterator.
+  let spread ← graphSource "const xs = [\"x\"]; [...xs];"
+  let linked ← IO.ofExcept (checkLink spread.installed)
+  let rows := unitsOf linked.linked
+  unless (MachinePrefix.prefixBudget? linked.ready rows true).isSome do
+    throw (IO.userError "missing native discarded spread budget")
+  if (MachinePrefix.prefixBudget? linked.ready rows false).isSome then
+    throw (IO.userError "accepted a discarded spread without native iteration")
+
 /-- A throw hides the extra private initialization only if it cannot
 observe that binding. Neither outcome permits an exact placement. -/
 private def testPrivatePivot : IO Unit := do
@@ -1013,6 +1034,7 @@ def test : IO Unit := do
   testSavedCallPlacement
   testWriteBeforeCallPlacement
   testVarSeedMachineMove
+  testDiscardedArrayPrefix
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation

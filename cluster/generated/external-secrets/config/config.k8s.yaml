@@ -131,7 +131,6 @@ spec:
   conditions:
     - namespaces:
         - agentplane-staging
-        - buildbuddy-executor
         - flux-system
         - platform-sessions
         - public-coder-agent

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ScheduleLaws
 public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
@@ -28,17 +29,11 @@ theorem runUnits_append (fuel : Nat) (pre suffix : List LinkedUnit) :
 
 theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us') :
     (runUnits n us : M W Unit) = runUnits n us' := by
-  induction h with
-  | nil => rfl
-  | @cons u u' us us' hu _ ih =>
-    obtain ⟨id, s, env⟩ := u
-    obtain ⟨id', s', env'⟩ := u'
-    obtain ⟨hid, hs, hagree⟩ := hu
-    dsimp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at hid hs hagree
-    subst hid
-    subst hs
-    unfold runUnits
-    rw [runUnit_agree hagree, ih]
+  refine ScheduleLaws.sameRows (runUnits n)
+    (fun u => runUnit n u.env u.id u.stmt) (fun _ _ => rfl) h ?_
+  intro pair _ matched
+  obtain ⟨ids, stmts, agree⟩ := matched
+  rw [← ids, ← stmts, runUnit_agree agree]
 
 /-- Run one linked unit using its original identity and scope. -/
 def unitStep (n : Nat) (u : LinkedUnit) : M W Flow :=
