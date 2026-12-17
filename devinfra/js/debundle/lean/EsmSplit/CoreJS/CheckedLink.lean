@@ -48,6 +48,49 @@ structure CheckedLink (p : Program) (w : World) (display : Display) where
   ready : State w
   equation : link p (initialState w p.regions display) = .ok linked ready
 
+private theorem inRegion_root {id : Nat} {m : M w α} {s t : State w}
+    (h : inRegion id m s = .ok a t) : t.region = 0 := by
+  obtain ⟨_, _, rfl⟩ := inRegion_ok_state h
+  rfl
+
+private theorem declareTops_root {tops} {s t : State w} (root : s.region = 0)
+    (h : declareTops tops s = .ok frames t) : t.region = 0 := by
+  induction tops generalizing frames s t with
+  | nil => cases h; exact root
+  | cons row rest ih =>
+    obtain ⟨id, stmt⟩ := row
+    unfold declareTops at h
+    obtain ⟨_, _, declared, rest⟩ := bind_ok h
+    obtain ⟨_, _, tail, done⟩ := bind_ok rest
+    cases done
+    exact ih (inRegion_root declared) tail
+
+private theorem initFunctions_root {us} {s t : State w} (root : s.region = 0)
+    (h : initFunctions us s = .ok () t) : t.region = 0 := by
+  induction us generalizing s t with
+  | nil => cases h; exact root
+  | cons u us ih =>
+    obtain ⟨_, _, head, tail⟩ := bind_ok h
+    apply ih _ tail
+    unfold initFunction at head
+    split at head <;> first | exact inRegion_root head | cases head; exact root
+
+/-- A successful link hands execution a state in the root allocation region.
+Declarations and hoisted functions return there after allocating in their own regions. -/
+theorem CheckedLink.ready_root (l : CheckedLink p w d) : l.ready.region = 0 := by
+  have run := l.equation
+  unfold link linkUsingScopes at run
+  obtain ⟨_, _, ids, run⟩ := bind_ok run
+  unfold checkIdentities at ids
+  split at ids <;> cases ids
+  obtain ⟨_, _, declared, run⟩ := bind_ok run
+  obtain ⟨_, _, scopes, run⟩ := bind_ok run
+  unfold lift at scopes
+  split at scopes <;> cases scopes
+  obtain ⟨_, _, initialized, done⟩ := bind_ok run
+  cases done
+  exact initFunctions_root (declareTops_root rfl declared) initialized
+
 /-- Match public names and live cells using previously checked linker output. -/
 def exportsMatchFrom {w : World} {display : Display} {source candidate : Program}
     (before : CheckedLink source w display) (after : CheckedLink candidate w display) : Bool :=
