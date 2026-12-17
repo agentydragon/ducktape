@@ -646,51 +646,38 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO 
 
 end
 
-open CoreJS.HoistedFunctionLink in
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 private def testMovedOpenCall : IO Unit := do
   let text := "function make(x) { return x; } const arg = 7; export const result = make(arg); throw result;"
   let state ← graphSource text
-  let linked ← IO.ofExcept (checkLink state.installed)
-  if root : linked.ready.region = 0 then
-    match cut : captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert) with
-    | [first, (id, .decl .const x (.call f args), env), last] =>
-      match reached : suspend callFn 22 [first] id env x f args [last] linked.ready with
-      | .ok pending atCall =>
-        have hit : Reaches state.installed [] callFn 22 id pending atCall :=
-          ⟨linked, [first], env, x, f, args, [last], root, cut, reached⟩
-        match accepted : state.apply (.move (extract "worker.mjs" [0])) [] with
-        | .error why => throw (IO.userError why.reason)
-        | .ok moved =>
-          if ordered : (moved.layout.proof matches .ordered _) = true then
-            have output := (GraphState.apply_orderedLinks accepted ordered).openCall hit
-            have _run : runProgram World.probe [] 24 moved.layout.installed = pending.invoke (callFn 22) atCall :=
-              output.runProgram
-            checkModule moved.layout.installed "worker.mjs" [0] []
-            let some [("result", cell)] := exports World.probe moved.layout.installed
-              | throw (IO.userError "missing result export")
-            let installed ← IO.ofExcept (checkLink moved.layout.installed)
-            let ⟨site, hitMachine⟩ ← IO.ofExcept (MachineDirectCall.locate installed 85 1)
-            have _machine := hitMachine.program
-            unless site.argument == .num 7 && site.result == cell do
-              throw (IO.userError "the moved call lost its argument or result binding")
-            let .throw (.num 7) actual := Machine.runProgram World.probe [] 100 moved.layout.installed
-              | throw (IO.userError "the moved call did not throw its argument")
-            unless actual.cellAt cell == some ⟨some (.num 7), false⟩ do
-              throw (IO.userError "the moved call lost its result")
-            let .throw (.num 11) resumed := site.resume (.ok (.num 11) site.atCall)
-              | throw (IO.userError "the machine did not throw the substituted reply")
-            unless resumed.cellAt cell == some ⟨some (.num 11), false⟩ do
-              throw (IO.userError "the machine lost the substituted reply")
-            let .throw (.num value) final := pending.invoke (fun _ _ _ => pure (.num 11)) atCall
-              | throw (IO.userError "the continuation did not throw the reply")
-            unless value == 11 && (final.cellAt cell).bind Binding.value == some (.num 11) do
-              throw (IO.userError "the reply did not reach the moved export")
-          else throw (IO.userError "lost ordered evidence")
-      | _ => throw (IO.userError "source did not reach dispatch")
-    | _ => throw (IO.userError "expected a direct initializer between two executable units")
-  else throw (IO.userError "link did not finish in the root region")
-
-private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+  match accepted : state.apply (.move (extract "worker.mjs" [0])) [] with
+  | .error why => throw (IO.userError why.reason)
+  | .ok moved =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
+      | throw (IO.userError "lost ordered evidence")
+    have _links := GraphState.apply_orderedLinks accepted ordered
+    checkModule moved.layout.installed "worker.mjs" [0] []
+    let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
+    let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 1)
+    let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 1)
+    let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
+    have _programs := And.intro left.program right.program
+    have _runs := And.intro left.before shared.before
+    for (program, site) in [(state.installed, sourceSite), (moved.layout.installed, movedSite)] do
+      let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
+      unless site.argument == .num 7 && site.result == cell && site.rest.length == 1 do
+        throw (IO.userError "expected make(arg) to initialize result before the throw")
+      let .throw (.num 7) actual := Machine.runProgram World.probe [] 100 program
+        | throw (IO.userError "the suffix did not throw the real reply")
+      let .throw (.num 11) resumed := site.resume (.ok (.num 11) site.atCall)
+        | throw (IO.userError "the suffix did not throw the substituted reply")
+      let .throw .null stopped := site.resume (.throw .null site.atCall)
+        | throw (IO.userError "the suffix ran after a thrown reply")
+      unless actual.cellAt cell == some ⟨some (.num 7), false⟩ &&
+          resumed.cellAt cell == some ⟨some (.num 11), false⟩ &&
+          stopped.cellAt cell == some ⟨none, false⟩ do
+        throw (IO.userError "only a returned reply should initialize the exported result")
 
 /-- Move the functions, then the first of two identical calls. A handler
 that observes the first result cell distinguishes the opposite order. -/
