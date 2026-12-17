@@ -1,8 +1,7 @@
 module
 
 public import Operations.MachineCheckpoint
-public import Operations.MachineExchange
-public import Operations.OrderedMachine
+public import Operations.MachineSegments
 
 @[expose] public section
 

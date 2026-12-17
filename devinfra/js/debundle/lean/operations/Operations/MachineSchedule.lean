@@ -1,8 +1,8 @@
 module
 
 public import Operations.MachineCheckpoint
-public import Operations.MachineExchange
 public import Operations.MachinePrefix
+public import Operations.MachineSegments
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.StateMatch
@@ -86,7 +86,7 @@ theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
   let vs := active pair.after
   change Machine.runUnits (n+2) us _ = Machine.runUnits (n+2) vs _
   rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
-    MachineExchange.append, MachineExchange.append, OrderedMachine.runTwo (w := w) c.tail.same c.tail.scopes n,
+    MachineExchange.append, MachineExchange.append, c.tail.runs w n,
     M.bind_apply, M.bind_apply, exchanged w d]
 
 theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}

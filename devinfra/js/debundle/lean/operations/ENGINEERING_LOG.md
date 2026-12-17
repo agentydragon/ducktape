@@ -26,6 +26,16 @@ refuses. A bare pair has no saved evidence and must prepare its own
 schedule. Keep the first two fuel bounds separate from startup at
 `n + 8`.
 
+[Prepared schedules](Operations/MachineSchedule.lean) and
+[direct calls](Operations/MachineSites.lean) use the same
+[segment proofs](Operations/MachineSegments.lean) without importing
+the recursive evaluator. `Schedule.activeBefore` and
+`MachineDirectCall.compareCuts` both use the checked suffix for any
+incoming state. The [interleaved call test](Operations/InterleavedProgramsTest.lean)
+rejects a changed suffix even when a throw skips it. The full
+[exchange checker](Operations/MachineExchange.lean) still imports
+the evaluator through `LinkedPivotCheck`.
+
 [One prefix walk](Operations/MachinePrefix.lean) can also record the
 addresses written so far. Check each read before adding its destination.
 In the [self-read test](Operations/EffectBridgeTest.lean), a live

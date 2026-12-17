@@ -7,7 +7,7 @@ public import Operations.MachineReduction
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
-public import Operations.OrderedExecution
+public import Operations.MachineSegments
 public import Operations.MachineWriter
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint
@@ -21,34 +21,6 @@ namespace EsmSplit.Approaches.Operations.MachineExchange
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
 variable {w : World}
-
-theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
-    (Machine.runUnits fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
-
-abbrev EqualRuns (us vs : List LinkedUnit) :=
-  ∀ (w : World) n, (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs
-
-/-- The unchanged suffix and the result of replaying a script must both
-agree with the target's captures and support its scope changes. -/
-structure Ordered (us vs : List LinkedUnit) : Prop where
-  same : SameUnits us vs
-  scopes : OrderedMachine.compatible us vs = true
-
-theorem Ordered.runs {us vs : List LinkedUnit} (proof : Ordered us vs) : EqualRuns us vs :=
-  fun _ n => OrderedMachine.runTwo proof.same proof.scopes n
-
-def checkOrdered (us vs : List LinkedUnit) : Except String (PLift (Ordered us vs)) := do
-  let some ⟨same⟩ := sameUnits? us vs | throw "changed suffix"
-  if ok : OrderedMachine.compatible us vs then
-    return ⟨same, ok⟩
-  else throw "unsupported suffix scope"
-
 
 /-- The unit always initializes a single cell. In particular, it cannot
 invoke code, enqueue a job or inspect an earlier suspended activation. -/

@@ -3121,14 +3121,33 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_segments",
+    testonly = False,
+    srcs = ["Operations/MachineSegments.lean"],
+    module_system = True,
+    deps = [":operations_ordered_execution"],
+)
+
+lean_library(
     name = "operations_machine_sites",
     testonly = False,
     srcs = ["Operations/MachineSites.lean"],
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
-        ":operations_machine_exchange",
-        ":operations_ordered_machine",
+        ":operations_machine_segments",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_segments_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:interleaved_programs_test",
+        "//devinfra/js/debundle/lean/operations:operations_machine_direct_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
+        "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
+        "//devinfra/js/debundle/lean/operations:operations_machine_sites",
     ],
 )
 
@@ -3444,8 +3463,8 @@ lean_library(
         ":operations_machine_projection",
         ":operations_machine_reduction",
         ":operations_machine_region",
+        ":operations_machine_segments",
         ":operations_machine_writer",
-        ":operations_ordered_execution",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
@@ -3477,6 +3496,7 @@ lean_proof_test(
     modules = [
         "Operations.MachineDenseSpread",
         "Operations.MachineReduction",
+        "Operations.MachineSegments",
         "Operations.MachineExchange",
     ],
     required_theorems = [
@@ -3503,6 +3523,7 @@ lean_proof_test(
         ":operations_machine_dense_spread",
         ":operations_machine_exchange",
         ":operations_machine_reduction",
+        ":operations_machine_segments",
     ],
 )
 
@@ -3561,8 +3582,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_checkpoint",
-        ":operations_machine_exchange",
         ":operations_machine_prefix",
+        ":operations_machine_segments",
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -3627,6 +3648,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.run",
         "EsmSplit.Approaches.Operations.MachineFamily.Checked.transfer",
+        "EsmSplit.Approaches.Operations.MachineFamily.Schedule.activeBefore",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
@@ -5644,6 +5666,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callback_binding",
+        ":operations_graph_trace",
         ":operations_machine_direct_call",
         "//devinfra/js/debundle/lean:corejs_interaction",
     ],
