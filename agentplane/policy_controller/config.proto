@@ -43,9 +43,14 @@ message Settings {
     expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.claim_owners) + size(this.workload_reader_namespaces) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
+    id: "settings.kubernetes_one_form"
+    message: "kubernetes replaces kubernetes_enabled, subject_namespaces, accounts_namespace, environment_service, workload_issuer and workload_namespaces"
+    expression: "!has(this.kubernetes) || !has(this.kubernetes_enabled) && size(this.subject_namespaces) == 0 && !has(this.accounts_namespace) && !has(this.environment_service) && !has(this.workload_issuer) && size(this.workload_namespaces) == 0"
+  };
+  option (buf.validate.message).cel = {
     id: "settings.kubernetes_mode"
     message: "Kubernetes mode requires subject_namespaces, accounts_namespace and environment_service"
-    expression: "!this.kubernetes_enabled || size(this.subject_namespaces) > 0 && has(this.accounts_namespace) && has(this.environment_service)"
+    expression: "has(this.kubernetes) || !this.kubernetes_enabled || size(this.subject_namespaces) > 0 && has(this.accounts_namespace) && has(this.environment_service)"
   };
   option (buf.validate.message).cel = {
     id: "settings.kubernetes_settings"
@@ -57,15 +62,17 @@ message Settings {
     message: "workload_issuer and workload_namespaces are set together"
     expression: "has(this.workload_issuer) == (size(this.workload_namespaces) > 0)"
   };
+  // settings.kubernetes_one_form leaves at most one of the two issuer namespace lists non-empty, here and in
+  // settings.workload_reader_scope.
   option (buf.validate.message).cel = {
     id: "settings.workload_writer_scope"
     message: "workload writer scopes require issuer namespaces"
-    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.workload_namespaces)"
+    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.workload_namespaces || ns in this.kubernetes.workload_issuance.namespaces)"
   };
   option (buf.validate.message).cel = {
     id: "settings.workload_reader_scope"
     message: "workload reader scopes must be issuer namespaces"
-    expression: "this.workload_reader_scopes.all(caller, this.workload_reader_scopes[caller].namespaces.all(ns, ns in this.workload_namespaces))"
+    expression: "this.workload_reader_scopes.all(caller, this.workload_reader_scopes[caller].namespaces.all(ns, ns in this.workload_namespaces || ns in this.kubernetes.workload_issuance.namespaces))"
   };
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
@@ -73,8 +80,19 @@ message Settings {
     expression: "this.grpc_tls.listen != this.metrics_bind_address && this.grpc_tls.listen != this.health_probe_bind_address"
   };
 
-  // Run Kubernetes reconciliation and live target reads.
-  bool kubernetes_enabled = 1 [default = true];
+  // Kubernetes mode: Kubernetes reconciliation and live target reads. While the deprecated flat fields remain, an
+  // absent kubernetes falls back to them, and so to Kubernetes mode unless kubernetes_enabled is false.
+  Kubernetes kubernetes = 22;
+  // Deprecated: use kubernetes. The flat Kubernetes fields below are subject_namespaces, accounts_namespace,
+  // environment_service, workload_issuer and workload_namespaces.
+  // CLEANUP(added 2026-12-17): step 2, producers write kubernetes once every Policy Controller runs this release (API-only
+  //   producers keep kubernetes_enabled: false until step 3); step 3, reserve the flat fields, drop the
+  //   settings.kubernetes_* and settings.workload_issuance rules and the flat-field reader, and absent kubernetes
+  //   means API-only.
+  bool kubernetes_enabled = 1 [
+    deprecated = true,
+    default = true
+  ];
   // Policy catalog namespace returned by the API.
   string policy_namespace = 2 [
     (buf.validate.field).required = true,
@@ -83,21 +101,27 @@ message Settings {
       pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
     }
   ];
-  // Namespaces whose ServiceAccounts a PolicyBinding may bind.
-  repeated string subject_namespaces = 3 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {
-        max_len: 63
-        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  // Deprecated: use kubernetes.subject_namespaces.
+  repeated string subject_namespaces = 3 [
+    deprecated = true,
+    (buf.validate.field).repeated = {
+      unique: true
+      items: {
+        string: {
+          max_len: 63
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
       }
     }
-  }];
-  // Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.
-  string accounts_namespace = 4 [(buf.validate.field).string = {
-    max_len: 63
-    pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-  }];
+  ];
+  // Deprecated: use kubernetes.accounts_namespace.
+  string accounts_namespace = 4 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
   // Where Prometheus metrics are served; "0" disables them.
   string metrics_bind_address = 5 [
     default = ":8080",
@@ -143,21 +167,26 @@ message Settings {
   //   release; step 3, reserve this field.
   map<string, google.protobuf.ListValue> workload_reader_namespaces = 12 [deprecated = true];
   WorkloadWriterNamespaces workload_writer_namespaces = 13;
-  // cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.
-  string workload_issuer = 14 [(buf.validate.field).string.min_len = 1];
-  // Namespaces whose workload registrations this controller issues; empty issues none.
-  repeated string workload_namespaces = 15 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {
-        max_len: 63
-        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+  // Deprecated: use kubernetes.workload_issuance.issuer.
+  string workload_issuer = 14 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use kubernetes.workload_issuance.namespaces.
+  repeated string workload_namespaces = 15 [
+    deprecated = true,
+    (buf.validate.field).repeated = {
+      unique: true
+      items: {
+        string: {
+          max_len: 63
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
       }
     }
-  }];
-  // EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, and
-  // Kubernetes mode's owner checks; required in Kubernetes mode. Without it the Sandbox checks fail Unavailable.
-  EnvironmentServicePeer environment_service = 16;
+  ];
+  // Deprecated: use kubernetes.environment_service.
+  EnvironmentServicePeer environment_service = 16 [deprecated = true];
   // Upper bound of the Policy Controller's database connection pool.
   int32 database_max_connections = 17 [
     (buf.validate.field).required = true,
@@ -189,6 +218,54 @@ message Namespaces {
   repeated string namespaces = 1 [(buf.validate.field).repeated = {
     min_items: 1
     unique: true
+  }];
+}
+
+// Kubernetes mode's settings.
+message Kubernetes {
+  // Namespaces whose ServiceAccounts a PolicyBinding may bind.
+  repeated string subject_namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
+  }];
+  // Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.
+  string accounts_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
+  // EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, and the
+  // owner checks.
+  EnvironmentServicePeer environment_service = 3 [(buf.validate.field).required = true];
+  // Absent issues no workload registrations.
+  WorkloadIssuance workload_issuance = 4;
+}
+
+// Workload registrations this controller issues certificates for.
+message WorkloadIssuance {
+  // cert-manager ClusterIssuer that signs workload registrations' certificates.
+  string issuer = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Namespaces whose workload registrations this controller issues.
+  repeated string namespaces = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
   }];
 }
 

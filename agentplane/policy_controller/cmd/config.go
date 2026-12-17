@@ -24,7 +24,9 @@ const (
 // config is the settings file (config.proto) plus the database URL, which a Secret supplies. Service settings have no
 // environment overrides.
 type config struct {
-	settings    *policycontrollerconfig.Settings
+	settings *policycontrollerconfig.Settings
+	// kubernetes is Kubernetes mode's settings; nil means API-only.
+	kubernetes  *policycontrollerconfig.Kubernetes
 	databaseURL string
 }
 
@@ -41,7 +43,7 @@ func loadConfig() (config, error) {
 	if err := protosettings.Validate(&settings); err != nil {
 		return config{}, err
 	}
-	c := config{settings: &settings, databaseURL: os.Getenv(databaseURLEnv)}
+	c := config{settings: &settings, kubernetes: kubernetesSettings(&settings), databaseURL: os.Getenv(databaseURLEnv)}
 	return c, c.validate()
 }
 
@@ -61,7 +63,42 @@ func (c config) validate() error {
 	}
 	// config.proto checks workload_reader_scopes' namespaces but can't check the deprecated ListValue form's:
 	// protovalidate-py misreads ListValue items, so cdk8s could not evaluate it.
-	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), s.GetWorkloadNamespaces())
+	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), c.workloadNamespaces())
+}
+
+// kubernetesSettings is settings.kubernetes, else one built from the deprecated flat fields unless kubernetes_enabled is
+// false; nil means API-only.
+// CLEANUP(added 2026-12-17): return settings.kubernetes alone once the flat fields are reserved.
+func kubernetesSettings(s *policycontrollerconfig.Settings) *policycontrollerconfig.Kubernetes {
+	if k := s.GetKubernetes(); k != nil {
+		return k
+	}
+	if !s.GetKubernetesEnabled() {
+		return nil
+	}
+	k := &policycontrollerconfig.Kubernetes{
+		SubjectNamespaces: s.GetSubjectNamespaces(), AccountsNamespace: s.AccountsNamespace,
+		EnvironmentService: s.GetEnvironmentService(),
+	}
+	if s.WorkloadIssuer != nil {
+		k.WorkloadIssuance = &policycontrollerconfig.WorkloadIssuance{Issuer: s.WorkloadIssuer, Namespaces: s.GetWorkloadNamespaces()}
+	}
+	return k
+}
+
+// environmentService is the EnvironmentService peer; nil leaves the Sandbox checks Unavailable. The deprecated flat
+// environment_service may be set without Kubernetes mode.
+// CLEANUP(added 2026-12-17): read c.kubernetes alone once the flat fields are reserved.
+func (c config) environmentService() *policycontrollerconfig.EnvironmentServicePeer {
+	if c.kubernetes != nil {
+		return c.kubernetes.GetEnvironmentService()
+	}
+	return c.settings.GetEnvironmentService()
+}
+
+// workloadNamespaces are the namespaces whose workload registrations this controller issues; empty issues none.
+func (c config) workloadNamespaces() []string {
+	return c.kubernetes.GetWorkloadIssuance().GetNamespaces()
 }
 
 func bindingSweepInterval(s *policycontrollerconfig.Settings) time.Duration {

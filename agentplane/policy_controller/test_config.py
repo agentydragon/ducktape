@@ -62,6 +62,18 @@ _API_ONLY: dict[str, Any] = {
     "accounts_namespace": None,
     "environment_service": None,
 }
+_NESTED: dict[str, Any] = {
+    "subject_namespaces": None,
+    "accounts_namespace": None,
+    "environment_service": None,
+    "kubernetes": {
+        "subject_namespaces": ["test-policies"],
+        "accounts_namespace": "test-accounts",
+        "environment_service": _environment_service(),
+        "workload_issuance": {"issuer": "test-issuer", "namespaces": ["agents", "tools"]},
+    },
+    "grpc_tls": _TRUSTING_TLS,
+}
 _ISSUING: dict[str, Any] = {
     "workload_issuer": "test-issuer",
     "workload_namespaces": ["agents", "tools"],
@@ -74,6 +86,10 @@ _ISSUING: dict[str, Any] = {
     [
         pytest.param({}, id="Kubernetes mode"),
         pytest.param(_API_ONLY, id="API only"),
+        pytest.param(
+            _NESTED | {"workload_writer_namespaces": {"sandbox_controller": ["agents"]}},
+            id="Kubernetes message with issuance and writers",
+        ),
         pytest.param(
             {
                 "grpc_tls": _TRUSTING_TLS,
@@ -129,6 +145,11 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
         # health_probe_bind_address defaults to :8081.
         pytest.param({"grpc_tls": _TLS | {"listen": ":8081"}}, id="gRPC on the health listener"),
         pytest.param({"workload_issuer": "test-issuer"}, id="issuer without namespaces"),
+        pytest.param(_NESTED | {"subject_namespaces": ["test-policies"]}, id="Kubernetes message and a flat field"),
+        pytest.param(
+            _NESTED | {"workload_writer_namespaces": {"sandbox_controller": ["other"]}},
+            id="writer outside the Kubernetes message's issuance",
+        ),
         pytest.param(
             _ISSUING | {"workload_reader_scopes": {LLM_INGRESS_URI: {"namespaces": ["other"]}}},
             id="typed reader scope outside the issuer namespaces",

@@ -28,8 +28,10 @@ with the service identities admitted to your PolicyService.
 
 ```yaml
 policy_namespace: agentplane-staging
-subject_namespaces: [agentplane-staging]
-accounts_namespace: agentplane-staging-k8s-accounts
+kubernetes:
+  subject_namespaces: [agentplane-staging]
+  accounts_namespace: agentplane-staging-k8s-accounts
+  environment_service: { ... } # see EnvironmentServicePeer in config.proto
 grpc_tls:
   listen: ":8083"
   cert_file: /run/agentplane/workload-tls/tls.crt
@@ -176,8 +178,8 @@ WHERE (kind = 'PolicyBinding' AND (
 
 ### Running the catalog without Kubernetes
 
-Set `kubernetes_enabled: false` in the settings above and omit `subject_namespaces`,
-`accounts_namespace`, `workload_issuer` and `workload_namespaces`. Keep `policy_namespace`
+Omit `kubernetes` from the settings above and set `kubernetes_enabled: false`; until the deprecated flat Kubernetes
+fields are retired, a file without either still means Kubernetes mode. Keep `policy_namespace`
 as the catalog scope; it need not exist in a cluster. The same binary serves Identity and
 policy CRUD and watches using PostgreSQL and the same TLS and caller allowlists. No kubeconfig,
 Kubernetes API server, manager or leader-election Lease is needed. Timed bindings are still

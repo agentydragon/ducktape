@@ -109,7 +109,7 @@ func run(c config) error {
 	}
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
-	if peer := s.GetEnvironmentService(); peer != nil {
+	if peer := c.environmentService(); peer != nil {
 		connection, err := bearer.Dial(peer.GetTarget(), environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
@@ -118,13 +118,13 @@ func run(c config) error {
 		environments = environmentpb.NewEnvironmentServiceClient(connection)
 	}
 	var mgr manager.Manager
-	if s.GetKubernetesEnabled() {
-		mgr, err = setupKubernetes(s, store, environments, registrationChanges)
+	if c.kubernetes != nil {
+		mgr, err = setupKubernetes(s, c.kubernetes, store, environments, registrationChanges)
 		if err != nil {
 			return err
 		}
 	}
-	api, err := policyrpc.New(s.GetPolicyNamespace(), s.GetWorkloadNamespaces(), environments, s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), c.claimOwners(), store)
+	api, err := policyrpc.New(s.GetPolicyNamespace(), c.workloadNamespaces(), environments, s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), c.claimOwners(), store)
 	if err != nil {
 		return err
 	}
@@ -192,7 +192,7 @@ func run(c config) error {
 // setupKubernetes builds the manager and its controllers, whose owner checks read environments. registrationChanges
 // wakes the registration provisioner.
 func setupKubernetes(
-	s *policycontrollerconfig.Settings, store *identitystore.Store, environments policyrpc.EnvironmentReader,
+	s *policycontrollerconfig.Settings, k *policycontrollerconfig.Kubernetes, store *identitystore.Store, environments policyrpc.EnvironmentReader,
 	registrationChanges <-chan struct{},
 ) (manager.Manager, error) {
 	scheme := runtime.NewScheme()
@@ -216,13 +216,14 @@ func setupKubernetes(
 	// The cache holds the Kubernetes account and credential inputs and the native bindings
 	// carrying this controller's label. PolicyService reads its policy records from PostgreSQL.
 	byObject := map[client.Object]cache.ByObject{
-		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(s.GetSubjectNamespaces()), s.GetAccountsNamespace())...)},
+		&corev1.ServiceAccount{}:     {Namespaces: only(append(slices.Clone(k.GetSubjectNamespaces()), k.GetAccountsNamespace())...)},
 		&rbacv1.RoleBinding{}:        {Label: ours},
 		&rbacv1.ClusterRoleBinding{}: {Label: ours},
 	}
-	if s.GetWorkloadIssuer() != "" {
+	issuance := k.GetWorkloadIssuance()
+	if issuance != nil {
 		// The Certificates it creates for registrations, in the namespaces it issues for.
-		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(s.GetWorkloadNamespaces()...)}
+		byObject[issuer.NewCertificate()] = cache.ByObject{Namespaces: only(issuance.GetNamespaces()...)}
 	}
 	config, err := ctrl.GetConfig()
 	if err != nil {
@@ -248,8 +249,8 @@ func setupKubernetes(
 		Client:              mgr.GetClient(),
 		APIReader:           mgr.GetAPIReader(),
 		PolicyNamespace:     s.GetPolicyNamespace(),
-		SubjectNamespaces:   s.GetSubjectNamespaces(),
-		AccountsNamespace:   s.GetAccountsNamespace(),
+		SubjectNamespaces:   k.GetSubjectNamespaces(),
+		AccountsNamespace:   k.GetAccountsNamespace(),
 		Policies:            store,
 		PolicySweepInterval: sweepInterval,
 		Environments:        environments,
@@ -257,11 +258,11 @@ func setupKubernetes(
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		return nil, err
 	}
-	if s.GetWorkloadIssuer() != "" {
+	if issuance != nil {
 		open := func(ctx context.Context) (workloadprovisioner.AuthorityRecords, error) {
 			return policyrpc.OpenPostgresIssuerRecords(ctx, store)
 		}
-		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, s.GetWorkloadNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), s.GetWorkloadIssuer())
+		provisioner, err := workloadprovisioner.NewDriver(open, sweepInterval, registrationChanges, issuance.GetNamespaces(), mgr.GetClient(), mgr.GetAPIReader(), issuance.GetIssuer())
 		if err != nil {
 			return nil, err
 		}
