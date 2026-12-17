@@ -2,11 +2,11 @@ module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
 public import EsmSplit.CoreJS.ClassInitializer
+public import EsmSplit.CoreJS.EvalLiteralValue
 public import EsmSplit.CoreJS.FreezeInitializer
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
 public import EsmSplit.CoreJS.StableIntrinsic

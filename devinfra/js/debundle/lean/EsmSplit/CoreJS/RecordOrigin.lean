@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ClassOrigin
-public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.EvalLiteralValue
 
 @[expose] public section
 

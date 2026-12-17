@@ -1814,7 +1814,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StringInitializer.lean"],
     module_system = True,
     deps = [
-        ":corejs_literal_value",
+        ":corejs_eval_literal_value",
         ":corejs_scope",
     ],
 )
@@ -1894,9 +1894,22 @@ lean_library(
     name = "corejs_literal_value",
     srcs = ["EsmSplit/CoreJS/LiteralValue.lean"],
     module_system = True,
+    deps = [":corejs_primitive_literal"],
+)
+
+assert_no_deps(
+    name = "corejs_literal_value_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_literal_value"],
+)
+
+lean_library(
+    name = "corejs_eval_literal_value",
+    srcs = ["EsmSplit/CoreJS/EvalLiteralValue.lean"],
+    module_system = True,
     deps = [
         ":corejs_eval",
-        ":corejs_primitive_literal",
+        ":corejs_literal_value",
     ],
 )
 
@@ -2024,7 +2037,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_origin",
-        ":corejs_literal_value",
+        ":corejs_eval_literal_value",
     ],
 )
 
@@ -2417,11 +2430,11 @@ lean_library(
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_class_initializer",
+        ":corejs_eval_literal_value",
         ":corejs_freeze_initializer",
         ":corejs_fresh_enum",
         ":corejs_fresh_property_write",
         ":corejs_host_promise",
-        ":corejs_literal_value",
         ":corejs_ready_completion",
         ":corejs_record_initializer",
         ":corejs_stable_intrinsic",
@@ -5468,6 +5481,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivotCheck",
         "EsmSplit.CoreJS.LinkedPivotInit",
         "EsmSplit.CoreJS.LinkedPivotReads",
+        "EsmSplit.CoreJS.EvalLiteralValue",
         "EsmSplit.CoreJS.LiteralValue",
         "EsmSplit.CoreJS.Move",
         "EsmSplit.CoreJS.NativeRecord",
@@ -5599,6 +5613,9 @@ lean_proof_test(
         "CoreJS.binop_ne_strings",
         "CoreJS.callFn_local",
         "CoreJS.evalExpr_cond",
+        "CoreJS.evalExpr_literalValue",
+        "CoreJS.evalExpr_paddedLiteral",
+        "CoreJS.evalExpr_paddedValue",
         "CoreJS.fuel_mono",
         "CoreJS.observations_iff_of_agree_above",
         "CoreJS.Ends.unique",
@@ -5737,6 +5754,7 @@ lean_proof_test(
         ":corejs_dense_array_spread",
         ":corejs_eval_frame",
         ":corejs_eval_fuel",
+        ":corejs_eval_literal_value",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",
         ":corejs_frame",
