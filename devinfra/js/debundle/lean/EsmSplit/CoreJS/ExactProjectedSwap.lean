@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.AliasLocal
 public import EsmSplit.CoreJS.AliasPair
 public import EsmSplit.CoreJS.AppendExchangeReplay
 public import EsmSplit.CoreJS.CaughtAllocation
@@ -757,15 +758,6 @@ private theorem sizedAfterPrefix {ready : State World.probe} {r : Nat}
   exact ⟨by change (s.heap[r + 1]?).isSome; simp [hh, heap, linkState],
     by change (s.cells[r + 1]?).isSome; simp [hc, cells, linkState], Nat.succ_ne_zero _⟩
 
-/-- A record field holds a primitive literal or a minified boolean. -/
-private inductive LiteralFieldValue : Expr → Prop where
-  | primitive {e} : e.isLiteral = true → LiteralFieldValue e
-  | notNumber (n : Float) : LiteralFieldValue (.unary .not (.num n))
-
-private def literalFieldValue? : (e : Expr) → Option (PLift (LiteralFieldValue e))
-  | .unary .not (.num n) => some ⟨.notNumber n⟩
-  | e => if literal : e.isLiteral = true then some ⟨.primitive literal⟩ else none
-
 private theorem LiteralFieldValue.allocOnly {e} (checked : LiteralFieldValue e) : e.allocOnly = true := by
   cases checked with
   | primitive literal => cases e <;> simp_all [Expr.isLiteral, Expr.allocOnly]
@@ -783,24 +775,6 @@ private theorem LiteralFieldValue.evaluate {e} (checked : LiteralFieldValue e)
     cases fuel with
     | zero => rfl
     | succ remaining => cases remaining <;> rfl
-
-/-- The fields of a record with static string keys and local values. -/
-private inductive LiteralFields : List PropDef → List String → Prop where
-  | nil : LiteralFields [] []
-  | cons {key value name props names} : key.toString? = some name →
-      LiteralFieldValue value → LiteralFields props names →
-      LiteralFields (.init (.str key) value :: props) (name :: names)
-
-private def literalFields? : (props : List PropDef) → Option ((names : List String) ×' LiteralFields props names)
-  | [] => some ⟨[], .nil⟩
-  | .init (.str key) value :: props => do
-    match decoded : key.toString? with
-    | none => none
-    | some name => do
-      let ⟨field⟩ ← literalFieldValue? value
-      let ⟨names, checked⟩ ← literalFields? props
-      return ⟨name :: names, .cons decoded field checked⟩
-  | _ => none
 
 private theorem LiteralFields.allocOnly {props names} (checked : LiteralFields props names) :
     (Expr.obj props).allocOnly = true := by
@@ -934,6 +908,42 @@ private theorem uniformFresh {ready : State World.probe} {id : Nat} {kind : Decl
       (sizedAfterPrefix rows.1 rows.2 run) (by simp [Initialized, reads]) (by simp [Keyed, keys]) own
     exact ⟨f, _, runUnit_of h⟩
 
+private theorem uniformClosed {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {c : Addr} {e : Expr}
+    (linked : env.vars.lookup name = some c) (writable : kind = .var → Writable ready c)
+    (closed : Closed e) : Uniform ready (id, .decl kind name e, env) := by
+  intro w n
+  rcases runDecl (w := w) (kind := kind) closed linked n id with stop | done
+  · exact .inl (fun _ _ s _ => congrFun stop s)
+  · right
+    intro display pre s run _
+    have initial : kind = .var → Writable (linkState w display ready) c := writable
+    exact ⟨_, _, done s fun hk => runUnits_preservesWritable run (initial hk)⟩
+
+private theorem PartnerInit.uniform {ready : State World.probe} {id : Nat} {kind : DeclKind}
+    {name : Name} {env : Env} {cell : Addr} {e : Expr} (checked : PartnerInit ready id e)
+    (linked : env.vars.lookup name = some cell) (writable : kind = .var → Writable ready cell) :
+    Uniform ready (id, .decl kind name e, env) := by
+  cases checked with
+  | literal ok =>
+    have existsClosed : Nonempty (Closed e) := by
+      cases e <;> simp only [Expr.isLiteral, Bool.false_eq_true] at ok
+      all_goals exact ⟨⟨_, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩⟩
+    obtain ⟨closed⟩ := existsClosed
+    exact uniformClosed linked writable closed
+  | func rows | regexp rows => exact uniformFresh linked writable rows rfl rfl rfl rfl rfl
+  | @record props names rows checked distinct =>
+    apply uniformAlloc linked writable rows (needProps props)
+    intro w fuel s sized
+    have step := checked.evalRecord distinct env fuel s sized
+    split <;> rename_i h
+    · simpa only [h, ite_true] using step
+    · simp only [h, ite_false] at step
+      obtain ⟨v, t, run, size⟩ := step
+      have keep := allocOnly_extends checked.allocOnly fuel env s
+      rw [run] at keep
+      exact ⟨v, t, run, size, keep⟩
+
 private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (PLift (Uniform ready u))
   | (id, .decl kind name e, env) => do
     match linked : env.vars.lookup name with
@@ -941,12 +951,9 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
     | some c =>
       let ⟨writable⟩ ← declWritable? kind ready c
       match shape : e with
-      | .func _ | .regexp _ =>
-        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
-          return ⟨by
-            subst e
-            exact uniformFresh linked writable rows rfl rfl rfl rfl rfl⟩
-        else none
+      | .func _ | .regexp _ | .obj _ =>
+        let ⟨checked⟩ ← partnerInit? ready id e
+        return ⟨checked.uniform linked writable⟩
       | .seq .undef (.seq .undef (.regexp data)) =>
         if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
           return ⟨by
@@ -962,24 +969,6 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
               change (alloc (regexpObject data) >>= fun a => pure (Val.obj a)) s = _
               rw [M.bind_apply, allocated]
               rfl⟩
-        else none
-      | .obj props => do
-        let ⟨names, checked⟩ ← literalFields? props
-        if rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
-          if distinct : names.Nodup then
-            return ⟨by
-              subst e
-              apply uniformAlloc linked writable rows (needProps props)
-              intro w fuel s sized
-              have step := checked.evalRecord distinct env fuel s sized
-              split <;> rename_i h
-              · simpa only [h, ite_true] using step
-              · simp only [h, ite_false] at step
-                obtain ⟨v, t, run, size⟩ := step
-                have keep := allocOnly_extends checked.allocOnly fuel env s
-                rw [run] at keep
-                exact ⟨v, t, run, size, keep⟩⟩
-          else none
         else none
       | .arr elems => do
         let ⟨checked⟩ ← literalElements? elems
@@ -999,14 +988,7 @@ private def uniform? (ready : State World.probe) : (u : LinkedUnit) → Option (
         else none
       | _ =>
         let closed ← checkClosed e
-        return ⟨by
-          intro w n
-          rcases runDecl (w := w) (kind := kind) closed linked n id with stop | done
-          · exact .inl (fun _ _ s _ => congrFun stop s)
-          · right
-            intro display pre s run _
-            have initial : kind = .var → Writable (linkState w display ready) c := writable
-            exact ⟨_, _, done s fun hk => runUnits_preservesWritable run (initial hk)⟩⟩
+        return ⟨uniformClosed linked writable closed⟩
   | _ => none
 
 private def closureUnit (u : LinkedUnit) : Bool :=
@@ -1226,11 +1208,6 @@ def checkScalarArray (ready : State World.probe) (pre : List LinkedUnit) (array 
         show pre ++ [peer, array] = (pre ++ [peer]) ++ [array] by simp, after w display n]
     simp only [runUnits_append, M.bind_apply, runUnits_same n same]⟩
 
-/-- A successful declaration supplies the cell. Keep that fact through
-local steps in other regions; forget it at an unrecognized step. -/
-private def trackInit (c : Addr) (known : Bool) (u : LinkedUnit) : Bool :=
-  declaresCell c u || (known && localPivotOk u && c.region != u.id + 1)
-
 private theorem trackInit_sound {w : World} {n : Nat} {c : Addr} {units : List LinkedUnit}
     {s t : State w} {known : Bool}
     (live : (s.cellAt c).isSome = true) (prior : known = true → CellInit s c)
@@ -1262,9 +1239,6 @@ private theorem trackInit_sound {w : World} {n : Nat} {c : Addr} {units : List L
         simp only [State.cellAt_put, away, ↓reduceIte]; rfl
       obtain ⟨b, v, hb, hv⟩ := prior earlier
       exact ⟨b, v, same.trans hb, hv⟩
-
-private def readable (ready : State World.probe) (c : Addr) (pre : List LinkedUnit) : Bool :=
-  writableAt ready c || ((ready.cellAt c).isSome && pre.foldl (trackInit c) false)
 
 private theorem uniformAlias {ready : State World.probe} {id : Nat} {kind : DeclKind}
     {env : Env} {name input : Name} {target source : Addr}
@@ -1318,24 +1292,23 @@ private theorem Alias.frames {ready u} (a : Alias ready u) (w : World) (n : Nat)
       exact Or.inl (Option.some.inj (lookup.symm.trans src)))
     (fun _ lookup => (congrArg Addr.region (Option.some.inj (lookup.symm.trans dst))).trans region)
 
-private def aliasPartner (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ _ (.obj _) | .decl _ _ (.func _) | .decl _ _ (.regexp _) => true
-  | .decl _ _ e => e.isLiteral
-  | _ => false
+/-- Audit the alias at the exact prefix for which its source was proved ready. -/
+theorem AliasLocal.runs {ready pre a b} (cert : AliasLocal ready pre a b) :
+    EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) := by
+  cases cert with
+  | checked alias apart away owns live partner =>
+    obtain ⟨kind, name, e, cell, shape, linked, writable, checked⟩ := partner
+    have other : Uniform ready b := by
+      have unit : b = (b.id, .decl kind name e, b.env) := by rw [← shape]; rfl
+      rw [unit]
+      exact checked.uniform linked writable
+    exact swapUniform pre alias.uniform other live ⟨trivial, trivial⟩ fun w n =>
+      local_units_commute apart (alias.frames w n) (localPivotOk_sound owns n)
+        (fun _ equal => equal ▸ away) nofun
 
-/-- An initialized alias can cross a local initializer whose region cannot write the alias source. -/
 private def checkAliasSwap (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) := do
-  guard (aliasPartner b)
-  let alias ← alias? ready a
-  if valid : a.id ≠ b.id ∧ alias.source.region ≠ b.id + 1 ∧ localPivotOk b = true ∧
-      readable ready alias.source pre = true then
-    let ⟨other⟩ ← uniform? ready b
-    return ⟨swapUniform pre alias.uniform other valid.2.2.2 ⟨trivial, trivial⟩ fun w n =>
-      local_units_commute valid.1 (alias.frames w n) (localPivotOk_sound valid.2.2.1 n)
-        (fun _ equal => equal ▸ valid.2.1) nofun⟩
-  else none
+    Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
+  (aliasLocal? ready pre a b).map fun ⟨cert⟩ => ⟨cert.runs⟩
 
 /-- Audit both orientations at every fuel bound, including early exhaustion. -/
 theorem AliasPair.runs {ready a b} (cert : AliasPair ready a b) (pre : List LinkedUnit) :
