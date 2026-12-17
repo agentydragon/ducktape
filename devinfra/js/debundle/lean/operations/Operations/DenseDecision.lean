@@ -261,7 +261,7 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
 first block. Its first index is the last row of the first block;
 its smallest index is the start. Check each descending run before
 rotating the original rows, including their captured environments. -/
-private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
+private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
   let first :: _ := script | none
   guard (first+1 < us.length)
   let start := script.foldl min first
@@ -276,7 +276,11 @@ private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List 
   guard (script.length == width * right.length)
   let some head := left.head? | none
   let later := copy head
-  guard (left.all (fun u => copy u == later) && right.all (fun u => copy u != later))
+  -- Two scalar declarations can also exchange before a common copy.
+  -- Standalone scalar expressions are outside the dense caller's domain.
+  let scalarPair := script.length == 1 && group.all (fun u =>
+    u.stmt matches .decl .const _ (.str _) | .decl .const _ (.num _)) && tail.any copy
+  guard (scalarPair || (left.all (fun u => copy u == later) && right.all (fun u => copy u != later)))
   let mut rest := script
   let reversed := left.reverse
   for r in right, offset in [:right.length] do
@@ -301,7 +305,8 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
     work.rows.after.full.all (fun u => !u.stmt.inert))
   let us := work.left
   let vs := work.right
-  let rotated ← rotation? us script
+  let tail := work.rows.before.units.drop work.count
+  let rotated ← rotation? us tail script
   let _ ← sameUnits? rotated vs
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
@@ -313,7 +318,6 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   -- Equal concrete states can retain different projection facts: a
   -- spread that loses its shape clears only the tables preceding it.
   -- Check a nonliteral common tail once, using facts valid on both sides.
-  let tail := work.rows.before.units.drop work.count
   unless tail.all (literalTail start) do
     let shared := before.filter (after.contains ·)
     guard (trace? t shared tail).isSome
