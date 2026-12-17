@@ -145,6 +145,15 @@ def readMatch (d : StableIntrinsic) : (e : Expr) → Option (PLift (e = d.readEx
     else none
   | _ => none
 
+/-- Select the first direct read in the caller's effective list. Keep the
+membership and expression proofs with the exact descriptor selected. -/
+def selectDirect? (entries : List StableIntrinsic) (e : Expr) :
+    Option {d : StableIntrinsic // d ∈ entries ∧ e = d.readExpr ∧ d.DirectRead} :=
+  entries.attach.findSome? fun ⟨entry, mem⟩ => do
+    let ⟨same⟩ ← entry.readMatch e
+    let ⟨direct⟩ ← entry.directRead?
+    return ⟨entry, mem, same, direct⟩
+
 /-- `binding.key(text)` with one string literal argument. -/
 def registryExpr (d : StableIntrinsic) (text : JSString) : Expr :=
   .callMethod (.prim (.globalRef d.binding.name) []) (.str d.property.key) [.str text]

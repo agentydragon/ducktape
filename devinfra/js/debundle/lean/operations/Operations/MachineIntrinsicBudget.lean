@@ -108,20 +108,13 @@ def Capture.after? {ps : List HostPromise} {s : State World.probe} {id : Nat}
   let ⟨access⟩ ← access? next capture.dest kind
   return checked capture.bound access capture.descriptor capture.read
 
-private def select? (ps : List HostPromise) (e : Expr) :
-    Option {d : StableIntrinsic // d ∈ HostPromise.intrinsics ps ∧ e = d.readExpr ∧ d.DirectRead} :=
-  (HostPromise.intrinsics ps).attach.findSome? fun ⟨entry, mem⟩ => do
-    let ⟨same⟩ ← entry.readMatch e
-    let ⟨direct⟩ ← entry.directRead?
-    return ⟨entry, mem, same, direct⟩
-
 /-- Only direct descriptor reads in the effective promise list qualify.
 No claim is made about invoking the resulting value. -/
 def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s id env x e kind) := do
   let some dest := (env.vars.lookup x).attach | none
   let ⟨access⟩ ← access? s dest.val kind
-  let ⟨entry, mem, same, direct⟩ ← select? ps e
+  let ⟨entry, mem, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps) e
   return checked (v := entry.property.value.val) dest.property access ⟨entry, mem, same, direct⟩ (by
     intro w hw r
     rw [same]
@@ -141,7 +134,7 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
     cases h : access? s dest.val kind with
     | none => simp [h]
     | some access =>
-      cases select? ps e with
+      cases StableIntrinsic.selectDirect? (HostPromise.intrinsics ps) e with
       | none => simp [h, bind]
       | some choice =>
         simp only [h, bind, Option.bind_some, pure, Option.some.injEq]

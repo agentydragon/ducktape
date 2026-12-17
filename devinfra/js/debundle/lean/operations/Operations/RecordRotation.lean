@@ -30,11 +30,10 @@ def value? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (en
     | some addr => do
       let f ← ReachedRecord.field? s addr env root key
       return ⟨_,_,⟨.field fresh f⟩⟩
-  | .get (.prim (.globalRef name) []) (.str key) =>
-    (HostPromise.intrinsics ps).attach.findSome? fun ⟨entry, member⟩ => do
-      let ⟨same⟩ ← entry.readMatch (.get (.prim (.globalRef name) []) (.str key))
-      let ⟨direct⟩ ← entry.directRead?
-      return ⟨_,_,⟨same.symm ▸ Value.host member direct⟩⟩
+  | .get (.prim (.globalRef name) []) (.str key) => do
+    let ⟨entry, member, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps)
+      (.get (.prim (.globalRef name) []) (.str key))
+    return ⟨_,_,⟨same.symm ▸ Value.host member direct⟩⟩
   | .binary .mul (.num k) (.var x) => do
     let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
     match live : s.cellAt cell with
