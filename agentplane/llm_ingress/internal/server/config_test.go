@@ -9,6 +9,7 @@ import (
 	"buf.build/go/protovalidate"
 	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -22,7 +23,7 @@ litellm_url: http://127.0.0.1:8100/prefix
 log_llm_requests: true
 rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, auth: [{mode: spiffe, ca_file: /tls/ca}]}
 codex_model_catalog_file: /yaml/codex_models.json
-log_levels: {root: INFO}
+log_level: LOG_LEVEL_INFO
 models:
   - model: test/model
     total_context_budget_tokens: 8192
@@ -51,20 +52,17 @@ func TestStaticSettingsComeOnlyFromFileAndProviderKeyIsExplicit(t *testing.T) {
 		len(s.GetAllowedServiceAccountNamespaces()) != 1 || s.GetAllowedServiceAccountNamespaces()[0] != "yaml-namespace" ||
 		s.GetLitellmUrl() != "http://127.0.0.1:8100/prefix" || len(s.GetModels()) != 1 ||
 		s.GetModels()[0].GetTotalContextBudgetTokens() != 8192 || s.GetCodexModelCatalogFile() != "/yaml/codex_models.json" ||
-		s.GetLogLevels()["root"] != "INFO" {
+		s.GetLogLevel() != loglevelpb.LogLevel_LOG_LEVEL_INFO {
 		t.Fatalf("unexpected file settings: %v", s)
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the log_levels forms once the field is reserved.
-func TestLogLevelReadsEitherFormButNotBoth(t *testing.T) {
-	withoutLevels := strings.Replace(validSettings, "log_levels: {root: INFO}\n", "", 1)
+func TestLogLevel(t *testing.T) {
+	withoutLevels := strings.Replace(validSettings, "log_level: LOG_LEVEL_INFO\n", "", 1)
 	for form, want := range map[string]slog.Level{
-		"log_levels: {root: DEBUG}\n":                                  slog.LevelDebug,
-		"log_levels: {root: ERROR, agentplane.llm_ingress: WARNING}\n": slog.LevelWarn,
-		"log_level: LOG_LEVEL_WARNING\n":                               slog.LevelWarn,
-		"log_level: LOG_LEVEL_DEBUG\n":                                 slog.LevelDebug,
-		"":                                                             slog.LevelInfo,
+		"log_level: LOG_LEVEL_WARNING\n": slog.LevelWarn,
+		"log_level: LOG_LEVEL_DEBUG\n":   slog.LevelDebug,
+		"":                               slog.LevelInfo,
 	} {
 		c, err := loadSettings(t, withoutLevels+form)
 		if err != nil {
@@ -75,7 +73,6 @@ func TestLogLevelReadsEitherFormButNotBoth(t *testing.T) {
 		}
 	}
 	for form, rule := range map[string]string{
-		"log_levels: {root: INFO}\nlog_level: LOG_LEVEL_INFO\n": "message.oneof",
 		"log_level: 99\n":                    "enum.defined_only",
 		"log_level: LOG_LEVEL_UNSPECIFIED\n": "enum.not_in",
 	} {

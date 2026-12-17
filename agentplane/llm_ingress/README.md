@@ -75,7 +75,7 @@ The `rpc` setting uses the shared listener schema: `listen_address`, serving `tl
 with `spiffe` roots. `spiffe` is the only mode the schema declares, so a bearer entry fails settings
 decoding instead of starting an unauthenticated receiver.
 
-The complete non-secret service settings, including `log_levels`, come from the required YAML file
+The complete non-secret service settings, including `log_level`, come from the required YAML file
 named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE` and checked against [`config.proto`](config.proto). Static
 settings have no per-setting environment or CLI overrides; unknown keys, including the retired
 `resolve_workloads_via_policy_service` and `kubeconfig`, are logged and ignored, and additional YAML documents

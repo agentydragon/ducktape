@@ -12,7 +12,6 @@ import "buf/validate/validate.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig";
 
 message Settings {
-  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the LLM ingress's"
@@ -60,24 +59,14 @@ message Settings {
     defined_only: true
     not_in: [0]
   }];
-  // Deprecated: use log_level. Only the `agentplane.llm_ingress` entry, else `root`, is read.
-  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
-  map<string, string> log_levels = 11 [
-    deprecated = true,
-    (buf.validate.field).map.values.string = {
-      in: [
-        "DEBUG",
-        "INFO",
-        "WARNING",
-        "ERROR"
-      ]
-    }
-  ];
   agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
 
   // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
   reserved 13 to 15;
   reserved resolve_workloads_via_policy_service, kubeconfig, litellm_key;
+  // Retired per-logger map; log_level replaces it.
+  reserved 11;
+  reserved log_levels;
 }
 
 // Agentplane client policy for an exposed route, not verified provider capacity.
