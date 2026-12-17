@@ -276,7 +276,7 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 	for _, change := range []string{"head", "control", "origins"} {
 		t.Run(change, func(t *testing.T) {
 			store, session, owner := claimedSession(t)
-			if change == "control" {
+			if change == "control" || change == "origins" {
 				installSnapshotFixtureCompaction(t, store, owner)
 			}
 			admitProviderCommand(t, store, owner, session.ID, "fixture-stale-finish", false)
@@ -298,7 +298,7 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 						Cells: []modelCell{{CellID: "fixture-intervening-cell", Status: executionstate.CellLive}}, Processes: []modelProcess{},
 					}
 				case "origins":
-					records, err := current.Transcript.Records()
+					records, err := current.ActiveContext.Records()
 					if err != nil {
 						return err
 					}
@@ -309,7 +309,7 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 					if err := bare.AppendRecords(records); err != nil {
 						return err
 					}
-					current.executionSnapshots[bare] = current.executionSnapshots[current.Transcript]
+					current.executionSnapshots[bare] = current.executionSnapshots[current.ActiveContext]
 					// Swap the active view. Original transcript occurrences are immutable.
 					current.ActiveContext = bare
 				}
