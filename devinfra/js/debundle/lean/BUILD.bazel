@@ -2073,6 +2073,8 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_async_prefix_frame",
         "//devinfra/js/debundle/lean:corejs_invocation_frame",
         "//devinfra/js/debundle/lean:corejs_iterator_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_opaque_frame",
+        "//devinfra/js/debundle/lean:corejs_opaque_closure_frame",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_region_frame",
         "//devinfra/js/debundle/lean:corejs_request_dispatch",
@@ -3055,7 +3057,34 @@ lean_library(
     deps = [
         ":corejs_invocation_frame",
         ":corejs_request_allocation",
-        ":corejs_statement_frame",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "corejs_machine_opaque_frame",
+    srcs = ["EsmSplit/CoreJS/MachineOpaqueFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine",
+        ":corejs_opaque_closure_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_opaque_frame_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.MachineOpaqueFrame",
+        "EsmSplit.CoreJS.OpaqueClosureFrame",
+    ],
+    required_theorems = [
+        "CoreJS.Machine.enterOpaque_reachFrame",
+        "CoreJS.Machine.stepOpaque_reachFrame",
+        "CoreJS.opaque_reachFrame",
+    ],
+    deps = [
+        ":corejs_machine_opaque_frame",
+        ":corejs_opaque_closure_frame",
     ],
 )
 
@@ -3139,6 +3168,7 @@ lean_library(
         ":corejs_opaque_closure_frame",
         ":corejs_request_dispatch",
         ":corejs_request_eval_frame",
+        ":corejs_statement_frame",
     ],
 )
 
