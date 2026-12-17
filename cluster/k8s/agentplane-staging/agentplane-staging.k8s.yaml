@@ -12211,6 +12211,312 @@ spec:
 apiVersion: v1
 kind: ServiceAccount
 metadata:
+  name: runtime-gateway
+  namespace: agentplane-staging
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: runtime-gateway
+  name: runtime-gateway
+  namespace: agentplane-staging
+spec:
+  minReadySeconds: 5
+  progressDeadlineSeconds: 600
+  replicas: 2
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      cdk8s.io/metadata.addr: agentplane-runtime-gateway-deployment-c8f3eb94
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: runtime-gateway
+        cdk8s.io/metadata.addr: agentplane-runtime-gateway-deployment-c8f3eb94
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: GOMEMLIMIT
+              value: 204MiB
+            - name: AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE
+              value: /etc/agentplane-runtime-gateway/config.yaml
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runtime-gateway:unset
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /healthz
+              port: 8081
+              scheme: HTTP
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          name: runtime-gateway
+          ports:
+            - containerPort: 8082
+              name: grpc
+              protocol: TCP
+            - containerPort: 8080
+              name: metrics
+              protocol: TCP
+            - containerPort: 8081
+              name: health
+              protocol: TCP
+          readinessProbe:
+            failureThreshold: 3
+            httpGet:
+              path: /readyz
+              port: 8081
+              scheme: HTTP
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - mountPath: /run/agentplane/workload-tls
+              name: workload-tls
+              readOnly: true
+            - mountPath: /run/agentplane/workload-trust
+              name: workload-trust
+              readOnly: true
+            - mountPath: /etc/agentplane-runtime-gateway
+              name: configmap-runtime-gateway-settings
+              readOnly: true
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Always
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: Always
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: runtime-gateway
+      setHostnameAsFQDN: false
+      shareProcessNamespace: false
+      terminationGracePeriodSeconds: 30
+      volumes:
+        - name: workload-tls
+          secret:
+            secretName: runtime-gateway-workload-tls
+        - configMap:
+            name: agentplane-workload-ca-bundle
+          name: workload-trust
+        - configMap:
+            name: runtime-gateway-settings
+          name: configmap-runtime-gateway-settings
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: runtime-gateway
+  name: runtime-gateway
+  namespace: agentplane-staging
+spec:
+  externalIPs: []
+  ports:
+    - name: grpc
+      port: 8082
+      protocol: TCP
+      targetPort: 8082
+    - name: metrics
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    cdk8s.io/metadata.addr: agentplane-runtime-gateway-deployment-c8f3eb94
+  type: ClusterIP
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: runtime-gateway
+  namespace: agentplane-staging
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: runtime-gateway
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: runtime-gateway-workload
+  namespace: agentplane-staging
+spec:
+  duration: 24h
+  issuerRef:
+    kind: ClusterIssuer
+    name: agentplane-workload
+  privateKey:
+    algorithm: ECDSA
+    rotationPolicy: Always
+    size: 256
+  renewBefore: 8h
+  secretName: runtime-gateway-workload-tls
+  uris:
+    - spiffe://agentplane/runtime-proxy
+  usages:
+    - digital signature
+    - client auth
+    - server auth
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runtime-gateway-settings
+  namespace: agentplane-staging
+data:
+  config.yaml: |
+    rpc:
+      listen_address: 0.0.0.0:8082
+      tls:
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+      auth:
+        - mode: spiffe
+          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    environments_target: environments.agentplane-staging.svc.cluster.local:8082
+    environments_tls:
+      ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+      server_uri: spiffe://agentplane/sandbox-controller
+      cert_file: /run/agentplane/workload-tls/tls.crt
+      key_file: /run/agentplane/workload-tls/tls.key
+      client_uri: spiffe://agentplane/runtime-proxy
+    runner_security:
+      mtls:
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+    metrics_bind_address: :8080
+    health_probe_bind_address: :8081
+immutable: false
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: runtime-gateway
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s-app: kube-dns
+            k8s:io.kubernetes.pod.namespace: kube-system
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: environments
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentplane-environment-runtime
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: runtime-gateway
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: monitoring
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: runtime-gateway-assignments
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: environments
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: runtime-gateway-runtime
+  namespace: agentplane-staging
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentplane-environment-runtime
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "9090"
+              protocol: TCP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: runtime-gateway
+  namespace: agentplane-staging
+spec:
+  endpoints:
+    - path: /metrics
+      port: metrics
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: runtime-gateway
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
   name: actions
   namespace: agentplane-staging
 automountServiceAccountToken: true

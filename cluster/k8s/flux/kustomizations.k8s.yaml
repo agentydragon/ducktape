@@ -4487,6 +4487,10 @@ spec:
       namespace: agentplane-staging
     - apiVersion: apps/v1
       kind: Deployment
+      name: runtime-gateway
+      namespace: agentplane-staging
+    - apiVersion: apps/v1
+      kind: Deployment
       name: actions
       namespace: agentplane-staging
     - apiVersion: apps/v1
@@ -4540,6 +4544,10 @@ spec:
     - apiVersion: cert-manager.io/v1
       kind: Certificate
       name: environments-runtime-proxy-client-workload
+      namespace: agentplane-staging
+    - apiVersion: cert-manager.io/v1
+      kind: Certificate
+      name: runtime-gateway-workload
       namespace: agentplane-staging
     - apiVersion: cert-manager.io/v1
       kind: Certificate

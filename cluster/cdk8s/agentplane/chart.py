@@ -41,6 +41,7 @@ from cluster.cdk8s.agentplane import (
     notifications,
     runner_gateway,
     runner_gateway_workload,
+    runtime_gateway,
     sandbox_controller,
     sandbox_pod,
     telemetry,
@@ -247,6 +248,7 @@ def environment_chart(
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
+    runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env)
     actions.Actions(
         chart,
         "actions",
