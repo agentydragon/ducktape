@@ -138,14 +138,15 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
   cases (env.vars.lookup x).attach with
   | none => simp
   | some dest =>
-    cases access? s dest.val kind with
-    | none => simp
+    cases h : access? s dest.val kind with
+    | none => simp [h]
     | some access =>
       cases select? ps e with
-      | none => simp
+      | none => simp [h, bind]
       | some choice =>
+        simp only [h, bind, Option.bind_some, pure, Option.some.injEq]
         intro hit
-        cases hit
+        subst capture
         rfl
 
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget
