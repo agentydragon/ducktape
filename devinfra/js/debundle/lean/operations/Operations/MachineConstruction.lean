@@ -172,16 +172,15 @@ theorem callDeclFuel {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     change (enterFunction (RegExpFactory.factory label self p site) closed .undef [.str text] >>= fun env =>
       Machine.run 15 (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
         Flow.functionResult) s = _
-    rw [RegExpFactory.enter _ _ _ _ _ _ noArgs noTarget, M.bind_apply, made]
+    rw [RegExpFactory.enter _ _ _ _ _ _ noArgs noTarget]
+    simp only [M.bind_apply, made]
     let k := [Frame.retStmt, Frame.stmtsRest inner []]
     change (Machine.run 13 (.expr inner (RegExpFactory.body p), k) >>= Ret.flow? >>=
       Flow.functionResult) t = _
     simp only [RegExpFactory.body, M.bind_apply, evaluateNew read (by decide) (parameter arg 2)
-      (regexpConstruct valid 1) k, map_eq_pure_bind, guarded, attempt, allocated]
-    rfl
+      (regexpConstruct valid 1) k, map_eq_pure_bind, guarded, attempt, allocated] <;> rfl
   rw [dispatchFactory live x 16]
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, short]
-  rfl
 
 theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     {self : Bool} {p : Name} {site : Option (Nat × Nat)} {closed : Env}
