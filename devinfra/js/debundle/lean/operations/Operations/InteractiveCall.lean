@@ -1,20 +1,20 @@
 module
 
 public import Operations.GraphTrace
+public import Operations.MachineCallBoundary
 public import EsmSplit.CoreJS.InteractionLaws
-public import EsmSplit.CoreJS.OpenCall
 public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
 /-! One open direct initializer per installed schedule. Everything before
 the cut (including evaluation of arguments) and after the reply runs in
-the ordinary evaluator. The protocol supplies primitive, state-preserving
+the suspending machine. The protocol supplies primitive, state-preserving
 replies at this one cut only. Other calls use the fixed world. -/
 
 namespace EsmSplit.Approaches.Operations.InteractiveCall
 
-open CoreJS CoreJS.Interaction CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
+open CoreJS CoreJS.Interaction CoreJS.LinkedBehavior
 
 structure Request where
   callee : Val
@@ -37,26 +37,15 @@ variable {w : World} {d : Display} {n : Nat} {p q : Program} {spec : Protocol}
 /-- The proof field pins the continuation *and* the pre-reply store to
 the actual linked execution, not just a matching request label. -/
 structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
-  id : Nat
-  call : OpenCall w
-  state : State w
-  reached : Reaches p d callFn n id call state
+  reached : MachineCallBoundary.Cut p w d n
+
+abbrev Cut.call (a : Cut p w d n) := a.reached.request
+abbrev Cut.state (a : Cut p w d n) := a.call.state
 
 def locate (p : Program) (w : World) (d : Display) (n count : Nat) :
     Except String (Cut p w d n) := do
   let linked := (← checkLink p).forWorld w d
-  let units := executableUnits linked
-  let pre := units.take count
-  let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0))
-    | throw "not at root"
-  match shape : units.drop count with
-  | (id, .decl .const x (.call f args), env) :: rest =>
-    match reached : suspend callFn n pre id env x f args rest linked.ready with
-    | .ok call state =>
-      return ⟨id, call, state, linked, pre, env, x, f, args, rest, root,
-        (List.take_append_drop count units).symm.trans (congrArg (pre ++ ·) shape), reached⟩
-    | _ => throw "did not reach initializer"
-  | _ => throw "expected direct const call"
+  return ⟨← MachineCallBoundary.findCall linked n count⟩
 
 def Cut.request (a : Cut p w d n) : Request := ⟨a.call.callee, .undef, a.call.args⟩
 
@@ -66,7 +55,7 @@ def answer (r : Answer) : M w Val :=
   | .error v => throwVal v.val
 
 def Cut.finish (a : Cut p w d n) (r : Answer) : Res w Unit :=
-  a.call.invoke (fun _ _ _ => answer r) a.state
+  a.reached.resume (answer r)
 
 /-- Nothing is precomputed or recorded in a cursor. A present answer
 runs the continuation (or propagates the throw). -/
@@ -94,13 +83,22 @@ def checkEnd [DecidableEq w.σ] (a b : Res w Unit) : Except String (PLift (SameE
     return ⟨user, by rw [value, same]⟩
   | _, _ => .error "incomplete or different endings"
 
+/-- Synchronous effects must agree even if later jobs overwrite them.
+A successful return additionally requires completion of the job drain. -/
+def Matching (n : Nat) (a b : Res w Unit) : Prop :=
+  SameEnd a b ∧ SameEnd (MachineSites.checkpoint (n+2) a) (MachineSites.checkpoint (n+2) b)
+
 def branches [DecidableEq w.σ] (a : Cut p w d n) (b : Cut q w d n) : (rs : List Answer) →
-    Except String (PLift (∀ r ∈ rs, SameEnd (a.finish r) (b.finish r)))
+    Except String (PLift (∀ r ∈ rs, Matching n (a.finish r) (b.finish r)))
   | [] => .ok ⟨by simp⟩
   | r :: rs => do
-    let ⟨now⟩ ← checkEnd (a.finish r) (b.finish r)
+    let left := a.finish r
+    let right := b.finish r
+    let ⟨now⟩ ← checkEnd left right
+    let ⟨done⟩ ← checkEnd (MachineSites.checkpoint (n+2) left) (MachineSites.checkpoint (n+2) right)
+    have checked : Matching n left right := ⟨now, done⟩
     let ⟨later⟩ ← branches a b rs
-    return ⟨fun _ h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ now) (later _)⟩
+    return ⟨fun _ h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ checked) (later _)⟩
 
 structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol) where
   source : Cut p w d n
@@ -109,7 +107,7 @@ structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec 
   host : source.call.callee = .host spec.operation
   state : source.state = target.state
   live : ∃ r, r ∈ spec.answers
-  complete : ∀ r ∈ spec.answers, SameEnd (source.finish r) (target.finish r)
+  complete : ∀ r ∈ spec.answers, Matching n (source.finish r) (target.finish r)
 
 /-- Check the protocol's entire domain. There is no separate list of
 selected paths or recorded choices. -/
@@ -140,7 +138,7 @@ theorem Certificate.equivalent (cert : Certificate p q w d n spec) :
     exact ⟨r, cert.host, hr⟩
   · intro r hr
     refine ⟨some r, some r, rfl, rfl, Equivalent.of_layer ?_⟩
-    obtain ⟨ended, equal⟩ := cert.complete r hr.2
+    obtain ⟨ended, equal⟩ := (cert.complete r hr.2).1
     rw [Cut.step, Cut.step, ← equal]
     generalize cert.source.finish r = result at ended ⊢
     cases result <;> simp only [Ended] at ended
@@ -148,21 +146,25 @@ theorem Certificate.equivalent (cert : Certificate p q w d n spec) :
     · exact .raised ended (.refl _ _)
     all_goals contradiction
 
-/-- When the actual handler realizes one allowed answer, both complete
-runs have that branch's ending. There is only one handler premise, on
-the source; the target uses the matched request and store. -/
+/-- Argument evaluation may leave different dispatch budgets. Check the
+same source request at both bounds. The matched request and store then
+determine the target reply, including any effects. -/
 theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Answer}
     (allowed : r ∈ spec.answers)
-    (reply : callFn n cert.source.call.callee .undef cert.source.call.args cert.source.state =
-      answer r cert.source.state) :
-    SameEnd (runProgram w d (n + 2) p) (runProgram w d (n + 2) q) := by
+    (reply : ∀ k ∈ [cert.source.call.spare, cert.target.call.spare],
+      Machine.call (k+3) cert.source.call.callee .undef cert.source.call.args cert.source.state =
+        answer r cert.source.state) :
+    SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q) := by
   have same := cert.request
   simp only [Cut.request, Request.mk.injEq] at same
-  have other := reply
+  have first := reply cert.source.call.spare (by simp)
+  have other := reply cert.target.call.spare (by simp)
   rw [same.1, same.2.2, cert.state] at other
-  rw [cert.source.reached.runProgram, cert.target.reached.runProgram]
-  have good := cert.complete r allowed
-  simp only [Cut.finish, OpenCall.invoke, M.bind_apply, reply, other] at good ⊢
+  rw [cert.source.reached.program, cert.target.reached.program]
+  have good := (cert.complete r allowed).2
+  simp only [Cut.finish, MachineCallBoundary.Cut.resume, MachineCallBoundary.Request.dispatch,
+    M.bind_apply, Cut.state, Cut.call] at first other good ⊢
+  rw [first, other]
   exact good
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
