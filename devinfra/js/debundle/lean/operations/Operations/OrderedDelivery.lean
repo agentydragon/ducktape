@@ -9,8 +9,8 @@ namespace EsmSplit.Approaches.Operations.OrderedDelivery
 open CoreJS CoreJS.LinkedBehavior DisplayMove CallbackStartup
 
 variable {ps : List HostPromise} {entry : String} {input : GraphInput}
-    {initial state : GraphState} {existing : List String} {move : MoveOperation}
-    {rename : RenameOperation} {spec : CallbackStartup.Spec} {actual : Except String Program}
+    {initial state : GraphState} {existing : List String} {requests : List Operation}
+    {spec : CallbackStartup.Spec} {actual : Except String Program}
 
 /-- The names in the callback proof are those from the emitter's single
 renamed part. Both namespaces must resolve the configured alias, even when
@@ -34,10 +34,9 @@ def Pair (v : Validated state spec) (source output : Program) : Prop :=
 obtained by reinstalling the checked template registry in those same files. -/
 theorem integrated
     (initialized : GraphState.init ps entry input = .ok initial)
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    (accepted : applyAll (·.apply · existing) initial requests = .ok state)
     (v : Validated state spec) (read : state.Readback false actual) :
-    PlacementIntent.Verified initial.before input.widths
-      ([Operation.move move, .rename rename].flatMap Operation.moveOps) actual ∧
+    PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
     ∃ candidate, reinstall actual state.templates = .ok candidate ∧
       Pair v initial.installed candidate := by
   let e := v.evidence
@@ -50,29 +49,30 @@ theorem integrated
   rw [← (GraphState.applyAll_context accepted).1]
   exact ⟨v.observeBoth n, left, right⟩
 
-/-- Proof retained by the strict source-log path. No claim about a
-keep-going subset or a different log shape is needed here. -/
+/-- The atomic run, also obtained by replaying a pinned keep-going log. -/
 @[expose] def Accepted (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool) (state : GraphState) : Prop :=
   keepGoing = false → ∃ initial, GraphState.init ps entry input = .ok initial ∧
     applyAll (·.apply · existing) initial requests = .ok state
 
-def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
+/-- Both protocols compare the original program with the reinstalled output
+of the entire accepted log. Placement counts every move inside a batch.
+Only the keep-going pin check restricts the shape of the selected log. -/
+@[expose] def PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool)
-    (v : Validated state spec) (actual : Except String Program) : Prop :=
-  keepGoing = false → ∀ move rename, requests = [.move move, .rename rename] →
+    (state : GraphState) (actual : Except String Program) (compare : Program → Program → Prop) : Prop :=
+  keepGoing = false →
     ∃ initial, GraphState.init ps entry input = .ok initial ∧
       applyAll (·.apply · existing) initial requests = .ok state ∧
       PlacementIntent.Verified initial.before input.widths (requests.flatMap Operation.moveOps) actual ∧
       ∃ candidate, reinstall actual state.templates = .ok candidate ∧
-        Pair v initial.installed candidate
+        compare initial.installed candidate
 
-theorem Accepted.published {requests keepGoing}
+theorem Accepted.published {keepGoing}
     (log : Accepted ps entry input requests existing keepGoing state)
     (v : Validated state spec) (read : state.Readback false actual) :
-    PublishedLog ps entry input requests existing keepGoing v actual := by
-  intro strict move rename shape
-  subst requests
+    PublishedLog ps entry input requests existing keepGoing state actual (Pair v) := by
+  intro strict
   obtain ⟨initial, initialized, accepted⟩ := log strict
   exact ⟨initial, initialized, accepted, integrated initialized accepted v read⟩
 
@@ -95,7 +95,7 @@ def pin (requests : List Operation) (refused : List LogRefusal) (ids : List Nat)
     | _ => throw "accepted callback log must be one move followed by one rename"
   else throw "callback accepted IDs differ from the checked operation log"
 
-variable {requests : List Operation} {refused : List LogRefusal} {ids : List Nat}
+variable {refused : List LogRefusal} {ids : List Nat}
 
 /-- The actual leveled keep-going fold, including its refusal records.
 The CLI's selected operations replay strictly on the very same input. -/

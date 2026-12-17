@@ -376,9 +376,8 @@ private theorem normalRuns {w : World} {first : Bool}
 site derived from the linked syntax. No result or argument value is baked
 into the checker. -/
 theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog {w : World} {first : Bool}
-    {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
-    {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
+    {initial : GraphState} {requests : List Operation} {existing : List String}
+    (accepted : applyAll (·.apply · existing) initial requests = .ok state)
     (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
     (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
     let d : Display := [(e.checked.scalar, e.checked.printed)]

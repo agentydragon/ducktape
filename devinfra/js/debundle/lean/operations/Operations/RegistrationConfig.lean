@@ -105,9 +105,9 @@ theorem Checked.readback (v : Checked state config) {actual} (read : state.Readb
 def Checked.PublishedLog (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (keepGoing : Bool)
     (v : Checked state config) (actual : Except String Program) : Prop :=
-  match v with
-  | .one _ single => OrderedDelivery.PublishedLog ps entry input requests existing keepGoing single actual
-  | .pair _ _ witness => SecondSite.PublishedLog ps entry input requests existing keepGoing witness actual
+  OrderedDelivery.PublishedLog ps entry input requests existing keepGoing state actual (match v with
+    | .one _ single => OrderedDelivery.Pair single
+    | .pair _ _ witness => witness.Comparison)
 
 theorem Checked.published {ps entry input requests existing keepGoing actual}
     (log : OrderedDelivery.Accepted ps entry input requests existing keepGoing state)
@@ -118,8 +118,7 @@ theorem Checked.published {ps entry input requests existing keepGoing actual}
   | pair _ _ pair => exact SecondSite.published log pair read
 
 /-- The same readback witnesses the strict replay, placement and callback
-comparison. The shape witness makes the strict publication theorem
-applicable even when some of the original requests were refused. -/
+comparison. Replay uses exactly the pinned positions, omitting refusals. -/
 def Checked.Replayed (ps : List HostPromise) (entry : String) (input : GraphInput)
     (requests : List Operation) (existing : List String) (refused : List LogRefusal) (ids : List Nat)
     (v : Checked state config) (actual : Except String Program) : Prop :=
