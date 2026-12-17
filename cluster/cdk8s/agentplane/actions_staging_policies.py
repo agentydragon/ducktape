@@ -112,12 +112,6 @@ ASSIGNABLE_EGRESS_RULES = {
 }
 
 
-# CLEANUP(added 2026-12-17): Delete this twin of the `cluster-diagnostics` egress set once the
-#   `policy` database's PolicyBinding `public-coder-ducktape-ssd-8-cluster-diagnostics` no longer
-#   names it (check: `policy_object` rows of kind PolicyBinding mentioning it).
-LEGACY_CLUSTER_DIAGNOSTICS_SET = "cluster-diagnostics-identity"
-
-
 # The Action PolicySets created below that the launch presets bind, named because a
 # preset refers to them by name. They live here rather than in the preset's own module so the
 # name and the object that answers to it are declared in one place: staging's presets import

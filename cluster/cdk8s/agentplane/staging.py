@@ -98,7 +98,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
     CLAUDE_AI,
     HAKU_AGENT,
-    LEGACY_CLUSTER_DIAGNOSTICS_SET,
     add_staging_action_policies,
     caller_role_sets,
 )
@@ -1246,17 +1245,12 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             ),
         )
         if name in ASSIGNABLE_EGRESS_RULES:
-            for policy_name in (
-                (name, LEGACY_CLUSTER_DIAGNOSTICS_SET)
-                if name == agent_access_profiles.CLUSTER_DIAGNOSTICS_POLICY
-                else (name,)
-            ):
-                PolicySet(
-                    chart,
-                    f"policy-set-{policy_name}",
-                    metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                    spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
-                )
+            PolicySet(
+                chart,
+                f"policy-set-{name}",
+                metadata=ApiObjectMetadata(name=name, namespace=env.namespace),
+                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+            )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,
         "kubernetes-role-set-claude-ai-static",
