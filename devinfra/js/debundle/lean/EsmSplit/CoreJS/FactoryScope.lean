@@ -133,6 +133,32 @@ def FactoryBinding.forReceiver? (ready : State World.probe) (units : List Linked
     guard (factory.cell.region != 0 && factory.addr.region != 0)
     return ⟨factory, ⟨atLink⟩⟩
 
+namespace PrefixProjection
+
+def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
+  match factory with
+  | none => True
+  | some f => f.Holds s
+
+def FactoryAway (factory : Option FactoryBinding) (r : Nat) : Prop :=
+  match factory with
+  | none => True
+  | some f => f.cell.region ≠ r ∧ f.addr.region ≠ r
+
+instance (factory : Option FactoryBinding) (r : Nat) : Decidable (FactoryAway factory r) := by
+  cases factory <;> unfold FactoryAway <;> infer_instance
+
+/-- The factory stays live across a local allocation only when the write
+misses both the descriptor cell and the heap row holding the closure. -/
+theorem FactoryAt.transferExcept {factory : Option FactoryBinding} {r : Nat} {s t : State w}
+    (known : FactoryAt factory s) (away : FactoryAway factory r)
+    (rows : ∀ q, q ≠ r → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]?) : FactoryAt factory t := by
+  cases factory with
+  | none => trivial
+  | some f => exact f.transfer known (rows _ away.1).2 (rows _ away.2).1
+
+end PrefixProjection
+
 end CoreJS
 
 end

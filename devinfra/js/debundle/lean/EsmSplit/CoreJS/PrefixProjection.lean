@@ -1241,26 +1241,6 @@ private theorem localRecord_created {id : Nat} {env : Env} {s t : State w} {c : 
 private def ClassBindingsAt (bases : List Addr) (s : State w) : Prop :=
   ∀ c ∈ bases, ClassBinding c s
 
-def FactoryAt (factory : Option FactoryBinding) (s : State w) : Prop :=
-  match factory with
-  | none => True
-  | some f => f.Holds s
-
-private def FactoryAway (factory : Option FactoryBinding) (r : Nat) : Prop :=
-  match factory with
-  | none => True
-  | some f => f.cell.region ≠ r ∧ f.addr.region ≠ r
-
-private instance (factory : Option FactoryBinding) (r : Nat) : Decidable (FactoryAway factory r) := by
-  cases factory <;> unfold FactoryAway <;> infer_instance
-
-private theorem FactoryAt.transferExcept {factory : Option FactoryBinding} {r : Nat} {s t : State w}
-    (known : FactoryAt factory s) (away : FactoryAway factory r)
-    (rows : ∀ q, q ≠ r → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]?) : FactoryAt factory t := by
-  cases factory with
-  | none => trivial
-  | some f => exact f.transfer known (rows _ away.1).2 (rows _ away.2).1
-
 /-- The watched record can have incoming pointers from excluded regions.
 Only the regions reachable by an executing unit need a frame. -/
 private inductive Watch where
