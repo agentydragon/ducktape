@@ -1,6 +1,7 @@
 module
 
 public import Operations.ImplicitSource
+public import Operations.MachineArgumentSource
 
 public section
 
@@ -22,17 +23,6 @@ theorem split_args (env : Env) (pre rest : List Expr) (n : Nat) :
     cases spread : e.argument.1 <;>
       simp only [List.cons_append, List.length_cons, Nat.add_succ, evalArgs, ih,
         spread, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind, List.append_assoc]
-
-structure Site where
-  callee : Expr
-  pre : List Expr
-  op : BinOp
-  left : Expr
-  right : Expr
-  rest : List Expr
-
-@[expose] def Site.expr (c : Site) : Expr :=
-  .call c.callee (c.pre ++ .binary c.op c.left c.right :: c.rest)
 
 /-- The call and the selected argument-list step each consume a tick.
 The binary expression uses the remaining tick before its operands. -/

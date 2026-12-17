@@ -504,6 +504,14 @@ also preserves the getter's effects.
 [ImplicitSource](Operations/ImplicitSource.lean) checks agreement with
 recursive evaluation separately.
 
+[MachineArgumentSource](Operations/MachineArgumentSource.lean) selects a
+binary conversion by its complete argument stack. Each earlier argument
+leaves one frame, even if a spread supplied several values. The machine
+uses the verified reader for that conversion step and resumes with the
+saved callee and remaining budget. The [test](argument_source_test.mjs)
+changes the callee binding and receiver before conversion, then checks
+the effects of a return or a throw at each stage on both installations.
+
 ## 2026-12-17: converting a fresh function argument
 
 For `const result = wrap(function () { ... })` with `return fn + ""`,

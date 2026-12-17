@@ -9721,6 +9721,7 @@ test_runner(
         ":operations_argument_source",
         ":operations_implicit_source",
         ":operations_source_replay_world",
+        "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
@@ -9741,11 +9742,45 @@ js_test(
 )
 
 lean_library(
+    name = "operations_machine_argument_source",
+    testonly = True,
+    srcs = ["Operations/MachineArgumentSource.lean"],
+    module_system = True,
+    deps = [":operations_live_closure_source"],
+)
+
+lean_proof_test(
+    name = "machine_argument_source_axioms_test",
+    modules = ["Operations.MachineArgumentSource"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ArgumentSource.conversion",
+        "EsmSplit.Approaches.Operations.ArgumentSource.machine_stock",
+        "EsmSplit.Approaches.Operations.ArgumentSource.prior_count",
+        "EsmSplit.Approaches.Operations.ArgumentSource.seek_stock",
+    ],
+    deps = [":operations_machine_argument_source"],
+)
+
+assert_no_deps(
+    name = "machine_argument_source_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_argument_source$",
+        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_argument_source"],
+)
+
+lean_library(
     name = "operations_argument_source",
     testonly = True,
     srcs = ["Operations/ArgumentSource.lean"],
     module_system = True,
-    deps = [":operations_implicit_source"],
+    deps = [
+        ":operations_implicit_source",
+        ":operations_machine_argument_source",
+    ],
 )
 
 lean_proof_test(
