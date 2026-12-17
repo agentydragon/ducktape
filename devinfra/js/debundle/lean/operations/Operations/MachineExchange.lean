@@ -300,10 +300,12 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
       | some ⟨some old, true⟩ =>
         return ⟨c, v, by
           intro t same
+          have assign := SharedPrefix.assignBudget (s := {t with region := id+1})
+            linked (same.trans live) lit (n+8)
+          rw [ite_eq_right (show ¬n+8 < 8 by omega)] at assign
+          -- The literal condition takes three transitions before entering the assignment.
           exact inRegion_of (id := id) (s := t)
-            (u := ({t with region := id+1} : State w).assign c v)
-            (by simpa only [ite_eq_right (show ¬n+8 < 8 by omega)] using
-              SharedPrefix.assignBudget (s := {t with region := id+1}) linked (same.trans live) lit (n+8))⟩
+            (u := ({t with region := id+1} : State w).assign c v) assign⟩
       | _ => none
     | _, _ => none
   | _, _ => none
