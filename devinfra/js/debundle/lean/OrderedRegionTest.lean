@@ -1,9 +1,8 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.OrderedRegion
 import EsmSplit.CoreJS.StateMatch
-
-public section
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.OrderedRegion
 
@@ -31,7 +30,7 @@ private def spec : EsmSplit.ModuleAssignment :=
     order := ["part1.mjs", "part2.mjs"]
     sequential := true }
 
-private def test : IO Unit := do
+public def main : IO Unit := do
   let plan := EsmSplit.mkPlan bundle spec
   unless decide (EsmSplit.Valid bundle spec plan) do
     throw (IO.userError "plan invalid")
@@ -58,13 +57,11 @@ private def test : IO Unit := do
       entry.body.map Prod.fst == [3, 4] do
     throw (IO.userError "unit IDs or owners changed")
   let .throw error originalState :=
-    runProgram World.probe [] 64 original | throw (IO.userError "original did not throw")
+    Machine.runProgram World.probe [] 64 original | throw (IO.userError "original did not throw")
   let .throw error' outputState :=
-    runProgram World.probe [] 64 output | throw (IO.userError "split did not throw")
-  letI : DecidableEq World.probe.σ := by
-      change DecidableEq Unit; infer_instance
-    unless decide (error = error') && (StateMatch.state originalState outputState).isSome do
-      throw (IO.userError "throw or partial state changed")
+    Machine.runProgram World.probe [] 64 output | throw (IO.userError "split did not throw")
+  unless decide (error = error') && (StateMatch.probe originalState outputState).isSome do
+    throw (IO.userError "throw or partial state changed")
   let .ok (.num value) _ :=
     readCell ⟨4, 0⟩ originalState | throw (IO.userError "closure did not initialize the result")
   unless value == -7 do
@@ -72,8 +69,3 @@ private def test : IO Unit := do
   let reversed : EsmSplit.ModuleAssignment := { spec with order := ["part2.mjs", "part1.mjs"] }
   unless !decide (OrderKept statements (EsmSplit.mkPlan bundle reversed)) do
     throw (IO.userError "inverted authored order unexpectedly preserved source order")
-
-def main : IO Unit :=
-  test
-
-end

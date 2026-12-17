@@ -32,7 +32,8 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
   unless field.value == v do throw (IO.userError "wrong own value")
   let .ok () inherited := createData objectProto (.str "prototypeKey") (.num 11) mid
     | throw (IO.userError "could not install inherited control")
-  let .ok (.num observed) _ := evalExpr 16 record.env (.get (.var owner) (.str "prototypeKey")) inherited
+  let get := Expr.get (.var owner) (.str "prototypeKey")
+  let .ok (.val (.num observed)) _ := Machine.run 16 (.expr record.env get, []) inherited
     | throw (IO.userError "ordinary lookup missed the inherited key")
   unless observed == 11 && (ReachedRecord.field? inherited addr record.env owner "prototypeKey").isNone do
     throw (IO.userError "read an inherited value as own")

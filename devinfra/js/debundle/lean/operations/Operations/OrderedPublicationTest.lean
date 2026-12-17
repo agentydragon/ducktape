@@ -2,7 +2,6 @@ module
 
 import Operations.MachinePublication
 import Operations.MachineReplyPrefix
-import Operations.OrderedPublication
 import Operations.MachineOuterPublication
 import EsmSplit.CoreJS.Machine
 import NativeJs.Input
@@ -56,15 +55,7 @@ private def repeatedCalls : IO Unit := do
         (List.mem_of_find?_eq_some found) resolved unique Machine.call 64 twice
       let .ok (.ok [.num 1, .num 2]) _ := MachineOuter.client before m.name Machine.call 64 twice
         | throw (IO.userError "machine client lost a live binding or object identity")
-      have transfer := GraphState.orderedClient ordered (before := before)
-        (List.mem_of_find?_eq_some found) resolved unique Machine.call 64 twice
-      let run := fun p => runPublicClient p m.name [] Machine.call 64 twice
-      match done : run state.installed with
-      | .ok outcome final =>
-        have _candidate := (transfer outcome final).mp done
-        unless outcome matches .ok [.num 1, .num 2] do throw (IO.userError "wrong client reads")
-      | _ => throw (IO.userError "client stopped")
-      let .ok (.ok [.num 1, .num 2]) _ := run state.layout.installed
+      let .ok (.ok [.num 1, .num 2]) _ := MachineOuter.client pair.after m.name Machine.call 64 twice
         | throw (IO.userError "client lost a live binding or object identity")
       -- Both copies of the malformed namespace have the same rows. Which
       -- cell answers to "now" depends on whether the duplicate comes first.
@@ -75,14 +66,14 @@ private def repeatedCalls : IO Unit := do
       let some a := exports World.probe (ambiguous true) | throw (IO.userError "missing first table")
       let some b := exports World.probe (ambiguous false) | throw (IO.userError "missing second table")
       unless decide (a.Perm b) && !decide (a.map Prod.fst).Nodup do throw (IO.userError "wrong control")
-      let .ok (.ok [.num 0, .num 0]) _ := run (ambiguous true) | throw (IO.userError "expected stale reads")
-      let .ok (.ok [.num 1, .num 2]) _ := run (ambiguous false) | throw (IO.userError "expected live reads")
+      let stale ← IO.ofExcept (checkLink (ambiguous true))
+      let live ← IO.ofExcept (checkLink (ambiguous false))
+      let .ok (.ok [.num 0, .num 0]) _ := MachineOuter.client stale m.name Machine.call 64 twice
+        | throw (IO.userError "expected stale reads")
+      let .ok (.ok [.num 1, .num 2]) _ := MachineOuter.client live m.name Machine.call 64 twice
+        | throw (IO.userError "expected live reads")
 
 open MachinePublication (dispatch)
-
-private def run (raises : Bool) (p : Program) :=
-  attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
-    (initialState World.probe p.regions [])
 
 private def checkCells {w : World} (names : EntryExports.Bindings) (p : Program)
     (s : State w) (raises : Bool) : IO Unit := do
@@ -154,8 +145,6 @@ private def checkPublication (chain : Bool) : IO Unit := do
         let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check (state.orderedLinks ordered) pair)
         have machine := (MachineOuter.publication accepted verified ordered ready).2.2 before original
           (List.mem_of_find?_eq_some found) names resolved
-        have observations := (GraphState.orderedPublication accepted verified ordered).2.2 before original
-          (List.mem_of_find?_eq_some found) names resolved
         -- Normal startup leaves both cells holding 4. A later throw distinguishes them.
         if names.lookup "live" == names.lookup "result" then throw (IO.userError "aliased live and result")
         let world := (HostPromise.premisesFor state.promises).startupWorld deployment.world
@@ -172,9 +161,11 @@ private def checkPublication (chain : Bool) : IO Unit := do
           throw (IO.userError "accepted the wrong callback route")
         let log := if chain then #["saved", "called"] else #["called"]
         for raises in [false, true] do
+          let expected := fun (exit : Except Val Unit) =>
+            if raises then exit matches .error (.num 4) else exit matches .ok ()
           match ran : attempt (MachineOuter.run (dispatch raises) 64 (unitsOf before.linked)) before.ready with
           | .ok outcome final =>
-            unless final.out == log do throw (IO.userError "wrong outer dispatch order")
+            unless final.out == log && expected outcome do throw (IO.userError "wrong source effects or exit")
             checkCells names state.installed final raises
             have _published : ∃ after : CheckedLink state.layout.installed World.probe [], ∃ exported,
                 names.Perm exported ∧ MachineOuter.Ending after exported (dispatch raises) 64 outcome
@@ -182,23 +173,14 @@ private def checkPublication (chain : Bool) : IO Unit := do
               obtain ⟨after, exported, _, perm, same⟩ := machine
               exact ⟨after, exported, perm, (same _ _ _ _ _ _).mp ⟨final, ran, rfl, rfl, fun _ _ => rfl⟩⟩
           | _ => throw (IO.userError "ordered machine did not reach an ending")
-          match done : run raises state.installed with
-          | .ok outcome final =>
-            have _transfer : ∃ exported, names.Perm exported ∧
-                PublicEnding state.layout.installed exported [] (dispatch raises) 64 outcome final.out final.world
-                  (fun a => readCell a final) := by
-              obtain ⟨_, exported, _, perm, same⟩ := observations
-              exact ⟨exported, perm, (same _ _ _ _ _ _).mp ⟨final, done, rfl, rfl, fun _ _ => rfl⟩⟩
-            for p in [state.installed, startup.candidate] do
-              have _outcomes := cert.outcomes raises
-              let t := cert.state raises
-              unless t.out == log do throw (IO.userError "wrong machine event order")
-              checkCells names p t raises
-              let .ok exit s := run raises p | throw (IO.userError "unexpected stop")
-              unless s.out == log && (if raises then exit matches .error (.num 4) else exit matches .ok ()) do
-                throw (IO.userError "wrong effects or exit")
-              checkCells names p s raises
-          | _ => throw (IO.userError "missing original ending")
+          have _outcomes := cert.outcomes raises
+          let t := cert.state raises
+          unless t.out == log do throw (IO.userError "wrong machine event order")
+          for p in [state.installed, startup.candidate] do checkCells names p t raises
+          let .ok exit s := attempt (MachineOuter.run (dispatch raises) 64 (unitsOf other.linked)) other.ready
+            | throw (IO.userError "candidate stopped")
+          unless s.out == log && expected exit do throw (IO.userError "wrong candidate effects or exit")
+          checkCells names startup.candidate s raises
 
 def main : IO Unit := do
   repeatedCalls

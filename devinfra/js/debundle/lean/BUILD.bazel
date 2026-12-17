@@ -5268,6 +5268,7 @@ executable_test(
     src = "OrderedRegionTest.lean",
     module_system = True,
     deps = [
+        ":corejs_machine",
         ":corejs_state_match",
         ":ordered_region",
     ],
@@ -5730,6 +5731,7 @@ executable_test(
     deps = [
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
+        ":corejs_machine",
         ":corejs_order_preserving_split",
         ":corejs_state_match",
     ],

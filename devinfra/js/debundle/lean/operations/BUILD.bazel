@@ -5873,7 +5873,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_publication"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_publication",
+        "//devinfra/js/debundle/lean/operations:operations_ordered_publication_test_runner_modules",
+    ],
 )
 
 lean_proof_test(
@@ -5937,7 +5940,6 @@ executable_test(
         ":operations_machine_outer_publication",
         ":operations_machine_publication",
         ":operations_machine_reply_prefix",
-        ":operations_ordered_publication",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
