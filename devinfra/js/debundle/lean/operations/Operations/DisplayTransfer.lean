@@ -1,7 +1,7 @@
 module
 
 public import Operations.DisplayRegistration
-public import EsmSplit.CoreJS.Schedule
+import EsmSplit.CoreJS.OrderedRows
 import EsmSplit.CoreJS.OrderedRunComparison
 
 @[expose] public section
@@ -109,7 +109,8 @@ theorem Registration.start (r : Registration c) (w : World) (d : Display) (n : N
     runProgram w d (n + 2) state.installed = r.remaining w d n := by
   rw [run_after_link _ (c.link.forWorld w d)]
   change runUnits (n + 2) (unitsOf c.link.linked) (linkState w d c.link.ready) = _
-  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, runUnits_append, M.bind_apply]
+  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix,
+    OrderedRows.append (runUnits (n+2)) (execStmt (n+2)) (fun _ _ => rfl) rfl, M.bind_apply]
   have pre := initializeCells_run c.startup w d n
   unfold through at pre
   rw [pre]

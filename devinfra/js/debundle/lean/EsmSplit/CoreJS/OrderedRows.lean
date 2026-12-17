@@ -14,6 +14,14 @@ variable {w : World} (run : List LinkedUnit → M w Unit) (exec : Env → Stmt �
 
 include cons
 
+/-- Split a linked schedule without assuming any step succeeds.
+An abrupt prefix propagates; only its normal state reaches the suffix. -/
+theorem append (nil : run [] = pure ()) (pre tail : List LinkedUnit) :
+    run (pre ++ tail) = (run pre >>= fun _ => run tail) := by
+  induction pre with
+  | nil => rw [List.nil_append, nil, pure_bind]
+  | cons u us ih => rw [List.cons_append, cons, cons u us, ih, bind_assoc]
+
 /-- At a budget where every inert statement returns, a root run can skip
 those rows. A successful active row restores the root for the suffix. -/
 theorem filterInert (idle : ∀ u : LinkedUnit, u.stmt.inert = true → exec u.env u.stmt = pure .normal)

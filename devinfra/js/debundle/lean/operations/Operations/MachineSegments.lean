@@ -15,12 +15,8 @@ variable {w : World}
 
 theorem append (fuel : Nat) (pre tail : List LinkedUnit) :
     (Machine.runUnits fuel (pre ++ tail) : M w Unit) =
-      (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) := by
-  induction pre with
-  | nil => rfl
-  | cons u us ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    simp only [List.cons_append, Machine.runUnits, ih, bind_assoc]
+      (Machine.runUnits fuel pre >>= fun _ => Machine.runUnits fuel tail) :=
+  OrderedRows.append (Machine.runUnits fuel) (Machine.execStmt fuel) (fun _ _ => rfl) rfl pre tail
 
 /-- The same linked prefix may stop or leave a pending reaction. Only
 compare the suffixes in the state actually reached at this fuel. -/

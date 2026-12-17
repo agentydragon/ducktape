@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.KeyLookup
 public import EsmSplit.CoreJS.LinkAllocation
 public import EsmSplit.CoreJS.Scope
-public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.SplitProgram
 
 @[expose] public section
