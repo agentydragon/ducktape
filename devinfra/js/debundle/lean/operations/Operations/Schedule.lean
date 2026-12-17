@@ -96,6 +96,36 @@ def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b :=
   checked.placement.links
 
+/-- The full schedules must agree at the link boundary, including when there are
+no executable rows left after filtering inert declarations. -/
+private def checkLinkBoundary (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair) :
+    Except ExactProjectedSwap.ExchangeRefusal (PLift (
+      (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty ∧
+      pair.before.ready.region = 0 ∧ SameExports a b)) := do
+  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty)) |
+    throw { reason := "one linked schedule is empty" }
+  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
+    throw { reason := "hoisted linker did not leave the root allocation region" }
+  if exports : exportsMatchFrom pair.before pair.after = true then
+    return ⟨by rwa [rows.before.all_eq, rows.after.all_eq], root, pair.sameExports exports⟩
+  else
+    throw { reason := "entry exports do not resolve to the same live cells" }
+
+/-- Compare active statements and their captured cells once, retaining the
+optional machine evidence even for callers that only require layout evidence. -/
+def checkOrderedPlacement (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair)
+    (ready : pair.before.ready = pair.after.ready) (diagnoseDifference : Bool) :
+    Except ExactProjectedSwap.ExchangeRefusal (OrderedPlacement a b) := do
+  let some ⟨same⟩ := sameUnits? rows.before.units rows.after.units | do
+    let difference := if diagnoseDifference then firstLinkedScheduleDifference rows.before.units rows.after.units else none
+    let reason := "move changes executable source order or captures"
+    throw { reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+            scheduleDifference := difference }
+  let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
+  have links : HoistedFunctionLink.OrderedLinks a b := .checked pair ready root fullEmpty (by
+    rwa [← rows.before.active_eq, ← rows.after.active_eq] at same) exported
+  return ⟨links, OrderedMachine.certify links rows⟩
+
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
@@ -110,61 +140,30 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
   let first := rows.before.units
   let second := rows.after.units
-  -- Equal IDs give the empty exchange script. Keep the capture proof that
-  -- replay would otherwise specialize to equality of evaluator runs.
-  let order : Sum (PLift (SameUnits first second)) (PLift (allowInitializerSwap = true ∧
-      ∀ w, HostPromise.Worlds promises w → ∀ display n,
-      runUnits n first (linkState w display pair.before.ready) =
-        runUnits n second (linkState w display pair.before.ready))) ←
-    if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
-      let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-      pure (.inr ⟨swap.1, runs⟩)
-    else
-      let some ⟨same⟩ := sameUnits? first second | do
-        -- With exchanges enabled, the pivot fallback diagnoses its own final
-        -- comparison. A strict check stops here, on the executable units.
-        let difference := if allowInitializerSwap then none else firstLinkedScheduleDifference first second
-        let reason := "move changes executable source order or captures"
-        throw ({ reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-                 scheduleDifference := difference } : ExactProjectedSwap.ExchangeRefusal)
-      pure (.inl ⟨same⟩)
-  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty)) |
-    throw ({ reason := "one linked schedule is empty" } : ExactProjectedSwap.ExchangeRefusal)
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
-    throw ({ reason := "hoisted linker did not leave the root allocation region" } : ExactProjectedSwap.ExchangeRefusal)
-  if exports : exportsMatchFrom pair.before pair.after = true then
-    have exported := pair.sameExports exports
-    have fullEmpty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty := by
-      rwa [rows.before.all_eq, rows.after.all_eq]
-    match order with
-    | .inl ⟨same⟩ =>
-      have links : HoistedFunctionLink.OrderedLinks source candidate := .checked pair ready root fullEmpty (by
-        unfold first second at same
-        rw [← rows.before.active_eq, ← rows.after.active_eq] at same
-        exact same) exported
-      return .ordered ⟨links, OrderedMachine.certify links rows⟩
-    | .inr ⟨allowed, runs⟩ =>
-      return .exchanged allowed ⟨.allOutcomes, exported, by
-        intro w hw display fuel
-        let before := pair.before.forWorld w display
-        let after := pair.after.forWorld w display
-        have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
-        have rootFor : before.ready.region = 0 := root
-        let a := unitsOf pair.before.linked
-        let b := unitsOf pair.after.linked
-        rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
-        change runUnits fuel a before.ready = runUnits fuel b before.ready
-        cases fuel with
-        | zero => rw [runUnits_zero, runUnits_zero, fullEmpty]
-        | succ fuel =>
-          rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
-            HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-          have ran := runs w hw display (fuel + 1)
-          unfold first second at ran
-          rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-          exact ran⟩ none plan.get
+  if swap : allowInitializerSwap = true ∧ !(first.isEqv second fun u v => u.id == v.id) then
+    let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
+    let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
+    return .exchanged swap.1 ⟨.allOutcomes, exported, by
+      intro w hw display fuel
+      let before := pair.before.forWorld w display
+      let after := pair.after.forWorld w display
+      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
+      have rootFor : before.ready.region = 0 := root
+      let a := unitsOf pair.before.linked
+      let b := unitsOf pair.after.linked
+      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
+      change runUnits fuel a before.ready = runUnits fuel b before.ready
+      cases fuel with
+      | zero => rw [runUnits_zero, runUnits_zero, fullEmpty]
+      | succ fuel =>
+        rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
+          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
+        have ran := runs w hw display (fuel + 1)
+        unfold first second at ran
+        rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
+        exact ran⟩ none plan.get
   else
-    throw ({ reason := "entry exports do not resolve to the same live cells" } : ExactProjectedSwap.ExchangeRefusal)
+    return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/

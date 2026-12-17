@@ -76,8 +76,36 @@ private def tinyBounds : IO Unit := do
   let .unknown .. := Machine.runProgram World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
 
+/-- An extra import changes the scope, but only the cell read by the declaration
+matters. Redirecting that import to an equal-valued cell must still fail. -/
+private def bareRead : IO Unit := do
+  let provider : Module := ⟨"provider", [],
+    [(0, .decl .const "a" (.num 7)), (1, .decl .const "b" (.num 7))], [("a", "a"), ("b", "b")]⟩
+  let program (source : Name) (extra : List (Name × Name)) : Program :=
+    ⟨"entry", [provider, ⟨"entry", [⟨"provider", (source, "picked") :: extra⟩],
+      [(2, .decl .const "snapshot" (.var "picked"))], [("snapshot", "snapshot")]⟩]⟩
+  let left ← IO.ofExcept (checkLink (program "a" []))
+  let added := [("b", "unused")]
+  let right ← IO.ofExcept (checkLink (program "a" added))
+  let shadow ← IO.ofExcept (checkLink (program "b" added))
+  let readEnv (us : List LinkedUnit) := (us.find? (·.id == 2)).map (·.env)
+  let some original := readEnv (OrderedMachine.active left) | throw (IO.userError "missing reader")
+  let some wider := readEnv (OrderedMachine.active right) | throw (IO.userError "missing candidate reader")
+  unless original.vars.lookup "unused" == none && (wider.vars.lookup "unused").isSome do
+    throw (IO.userError "candidate did not gain the unrelated binding")
+  unless (transferSchedule [] left right 64).isSome do
+    throw (IO.userError "bare pair with an unrelated import failed to transfer")
+  let us := OrderedMachine.active left
+  let vs := OrderedMachine.active shadow
+  unless us.map (·.id) == vs.map (·.id) do throw (IO.userError "shadow changed the unit order")
+  let some (.scopeBinding _ 2 "picked") := firstLinkedScheduleDifference us vs
+    | throw (IO.userError "expected the read of picked to change cells")
+  if (transferSchedule [] left shadow 64).isSome then
+    throw (IO.userError "bare pair accepted the shadowing cell")
+
 public def main (args : List String) : IO Unit := do
   tinyBounds
+  bareRead
   let file :: flags := args | throw (IO.userError "expected an entry file")
   let parsed ← IO.ofExcept (NativeJs.resolveSource (← IO.FS.readFile file))
   let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
