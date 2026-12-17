@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.InterleavedCallbacks
+import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.SyntaxMatch
 
 public section
@@ -45,24 +46,29 @@ private def saved? {w : World} (s : State w) (cell : Addr) (f : Writer) : Option
   | none => none
 
 private def check (cut raised propagate swapped : Bool) : IO Unit := do
-  let p := Program.single [
+  let setup : List Stmt := [
     .decl .let_ "live" (.bool false),
     .funDecl (writer "first" true false), .funDecl (writer "second" false raised),
     .decl .const "alias" (.var "first"),
     .decl .const "a" (.call (.host "save") [.var "first"]),
-    .decl .const "b" (.call (.host "save") [.var (if swapped then "alias" else "second")]),
+    .decl .const "b" (.call (.host "save") [.var (if swapped then "alias" else "second")])]
+  let p := Program.single (setup ++ [
     .decl .const "result" (.call (.host "register") [.var "alias"]),
-    .decl .const "after" (.var "live")]
+    .decl .const "after" (.var "live")])
   let w := host cut propagate
   let linked := (← IO.ofExcept (checkLink p)).forWorld w []
   let [(_, env)] := linked.linked | throw (IO.userError "missing module")
-  let [init, alias, one, two, (id, .decl .const x (.call callee args), scope), tail] := executableUnits linked
-    | throw (IO.userError "expected two saves and a registration")
-  let .ok pending s := suspend callFn 22 [init, alias, one, two] id scope x callee args [tail] linked.ready
+  let units := unitsOf linked.linked
+  let [(id, .decl .const "result" (.call (.host "register") [.var "alias"]), scope), _] := units.drop setup.length
+    | throw (IO.userError "expected registration and suffix after two saves")
+  let .ok () before := Machine.runUnits 64 (units.take setup.length) linked.ready
     | throw (IO.userError "registration was not reached")
-  let (.host "register", [.obj first]) := (pending.callee, pending.args)
-    | throw (IO.userError "wrong registration operands")
-  let some (.obj second) := linkedValue s env "second" | throw (IO.userError "missing second writer")
+  let s := { before with region := id + 1 }
+  let .ok (.obj first) _ := readVar scope "alias" s | throw (IO.userError "missing registration alias")
+  let value (u : State w) (name : Name) : Option Val := do
+    let addr ← env.vars.lookup name
+    (← u.cellAt addr).value
+  let some (.obj second) := value s "second" | throw (IO.userError "missing second writer")
   let some cell := env.vars.lookup "live" | throw (IO.userError "missing shared cell")
   let some result := env.vars.lookup "result" | throw (IO.userError "missing result cell")
   let some after := env.vars.lookup "after" | throw (IO.userError "missing suffix cell")
@@ -75,26 +81,30 @@ private def check (cut raised propagate swapped : Bool) : IO Unit := do
     swapped, !swapped && raised⟩
   let some ⟨left⟩ := saved? s cell a | throw (IO.userError "wrong first closure")
   let some ⟨right⟩ := saved? s cell b | throw (IO.userError "wrong second closure")
+  if (saved? s cell { b with bit := !b.bit }).isSome then
+    throw (IO.userError "accepted a writer with the same reply but a different write")
   match live : s.cellAt cell with
   | some ⟨some (.bool false), true⟩ =>
     have asked : Requests w a b (.host "register" (.prim .undef) [.handle i] false) s.world.state [a, b] := by
       rw [saved.down]
       exact .call (.inl rfl) rfl (.call (.inr rfl) rfl .stop)
-    have _history := deliveries left right live asked 14
-    pure ()
+    if route : hostFallback s "register" first then
+      have _history := ordered (a := a) (b := b) route left right live asked 0
+      pure ()
+    else throw (IO.userError "registration bypassed the host")
   | _ => throw (IO.userError "writer cell is not live")
-  unless first != second && linkedValue s env "first" == some (.obj first) && (i == j) == swapped do
+  unless first != second && value s "first" == some (.obj first) && (i == j) == swapped do
     throw (IO.userError "alias or canonical slot changed")
   let abrupt := b.raised && propagate
   let last := if cut || abrupt then swapped else true
-  let t ← match runProgram w [] 24 p with
+  let t ← match Machine.runProgram w [] 64 p with
     | .throw (.str "written") t =>
       unless abrupt && t.cellAt result == some ⟨none, false⟩ && t.cellAt after == some ⟨none, false⟩ do
         throw (IO.userError "propagation resumed the initializer or suffix")
       pure t
     | .ok () t =>
-      unless !abrupt && linkedValue t env "result" == some (.str "written") &&
-          linkedValue t env "after" == some (.bool last) do
+      unless !abrupt && value t "result" == some (.str "written") &&
+          value t "after" == some (.bool last) do
         throw (IO.userError "wrong completion or suffix observation")
       pure t
     | _ => throw (IO.userError "unexpected registration outcome")
@@ -102,7 +112,7 @@ private def check (cut raised propagate swapped : Bool) : IO Unit := do
   let expected := if cut || abrupt then [false, b.raised] else [false, b.raised, false]
   unless log.saved == [i, j] && log.reports == expected && t.world.handed.size == (if swapped then 1 else 2) &&
       t.world.handed[i]? == some first && t.world.handed[j]? == some b.addr &&
-      linkedValue t env "live" == some (.bool last) do
+      value t "live" == some (.bool last) do
     throw (IO.userError "lost the delivery history, identity or shared write")
 
 def main : IO Unit := do

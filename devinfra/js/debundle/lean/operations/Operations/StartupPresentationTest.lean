@@ -74,7 +74,7 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       return (SourceEvidenceReplay.agree (.ok () witness.state) stale).map fun _ => ()
     let expected := "function fetchValue() { /* 🌱 A */ return initial + \"seed\"; }"
     for program in [p.initial.installed, p.final.layout.installed] do
-      let .unknown .. := runProgram World.probe p.final.startupDisplay fuel program |
+      let .unknown .. := Machine.runProgram World.probe p.final.startupDisplay fuel program |
         throw (IO.userError "stock unexpectedly answered the call")
       for (field, value) in [("text", expected), ("branch", "final"), ("custom", "override"),
           ("answer", "7seed"), ("label", "fetchValue")] do

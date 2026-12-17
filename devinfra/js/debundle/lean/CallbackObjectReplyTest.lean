@@ -1,10 +1,11 @@
 module
 
 import EsmSplit.CoreJS.CallbackObjectReply
+import EsmSplit.CoreJS.LinkWorld
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink CoreJS.RetainedCallback CoreJS.CallbackObjectReply
+open CoreJS CoreJS.LinkedBehavior CoreJS.RetainedCallback CoreJS.CallbackObjectReply
 
 private def check (alias raised propagate : Bool) : IO Unit := do
   let value := if alias then Expr.var "send" else .obj []
@@ -13,16 +14,16 @@ private def check (alias raised propagate : Bool) : IO Unit := do
     .funDecl (.mk (.fixed "send") .normal false [] [exit]),
     .decl .const "result" (.call (.host "register") [.var "send"])]
   let linked := (← IO.ofExcept (checkLink program)).forWorld (host propagate) []
-  let [(id, .decl .const x (.call f args), env)] := executableUnits linked
+  let [fn, (id, .decl .const x (.call (.host "register") [.var "send"]), env)] := unitsOf linked.linked
     | throw (IO.userError "expected a direct registration")
-  let .ok pending s := suspend callFn 22 [] id env x f args [] linked.ready
+  let .ok () before := Machine.runUnits 64 [fn] linked.ready
     | throw (IO.userError "registration was not reached")
-  let (.host "register", [.obj a]) := (pending.callee, pending.args)
-    | throw (IO.userError "wrong call operands")
+  let s := { before with region := id + 1 }
+  let .ok (.obj a) _ := readVar env "send" s | throw (IO.userError "missing callback")
   let some result := env.vars.lookup x | throw (IO.userError "missing result cell")
   let .ok (.handle k) handed := toW (.obj a) s | throw (IO.userError "callback was not handed over")
   if held : handed.world.handed[k]? = some a then
-    let actual := callFn 20 (.obj a) .undef [] (withHostState handed (some k))
+    let actual := Machine.call 20 (.obj a) .undef [] (withHostState handed (some k))
     let certify (b : Addr) (t : State (host propagate)) (threw : Bool)
         (called : actual = if threw then Res.throw (.obj b) t else .ok (.obj b) t) : IO Addr := do
       unless raised == threw do throw (IO.userError "callback changed completion kind")
@@ -38,9 +39,9 @@ private def check (alias raised propagate : Bool) : IO Unit := do
       | .ok (.obj b) t => certify b t false called
       | .throw (.obj b) t => certify b t true called
       | _ => throw (IO.userError "expected an object reply")
-    let final ← match runProgram (host propagate) [] 24 program with
+    let final ← match Machine.runProgram (host propagate) [] 64 program with
       | .ok () u =>
-        unless !(raised && propagate) && linkedValue u env x == some (.obj b) do
+        unless !(raised && propagate) && u.cellAt result == some ⟨some (.obj b), false⟩ do
           throw (IO.userError "changed the returned or caught object")
         pure u
       | .throw (.obj e) u =>

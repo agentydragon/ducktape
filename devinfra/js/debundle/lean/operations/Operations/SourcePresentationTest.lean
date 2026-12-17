@@ -26,13 +26,16 @@ private def exercise {p tree} (r : Replay p tree 200) (rename : Bool) : IO Unit 
   let s := r.staged.state
   let some other := r.staged.address? "other" | throw (IO.userError "no sibling")
   let receiver := Val.obj v.addr
-  let .ok method state := getProp (callFn 20) receiver (.str "toString") s
+  let .ok method state := getProp (Machine.call 20) receiver (.str "toString") s
     | throw (IO.userError "intrinsic lookup failed")
   unless method == .obj functionToString do throw (IO.userError "wrong method")
   let invoke := SourcePresentation.dispatch v 20 method
   let .ok (.str text) _ := invoke receiver [] state | throw (IO.userError "dispatch stopped")
   unless text.toString? == some v.text do throw (IO.userError "wrong presentation")
   unless invoke (.obj other) [] state matches .unknown _ _ do throw (IO.userError "accepted sibling")
+  -- A sibling cannot borrow the verified text, but can still be called normally.
+  unless SourcePresentation.dispatch v 20 (.obj other) receiver [] state matches .ok (.num 7) _ do
+    throw (IO.userError "ordinary sibling call did not return 7")
   unless SourcePresentation.dispatch v 0 method receiver [] state matches .fuel do
     throw (IO.userError "answered at zero fuel")
   if rename then
@@ -42,7 +45,7 @@ private def exercise {p tree} (r : Replay p tree 200) (rename : Bool) : IO Unit 
   let .ok () replaced := modifyObj v.addr (fun _ => obj) s | throw (IO.userError "replacement failed")
   unless keyAt? replaced v.addr != some v.key && (invoke receiver [] replaced matches .unknown _ _) do
     throw (IO.userError "accepted wrong site at the same address")
-  let .ok (.str shown) _ := getProp (callFn 20) receiver (.str "name") s
+  let .ok (.str shown) _ := getProp (Machine.call 20) receiver (.str "name") s
     | throw (IO.userError "name lookup failed")
   unless shown.toString? == some (if rename then "fetchValue" else "read") do
     throw (IO.userError "stale function name")

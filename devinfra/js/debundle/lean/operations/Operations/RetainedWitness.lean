@@ -50,7 +50,7 @@ theorem runs {rest : List LinkedUnit} {s handed next : State host} {o : Obj} {p 
     (hit : Reaches source [] callFn (n + 3) id ((site id a result).withRest callFn (n + 1) rest) s)
     (route : hostFallback s "register" a) (allocated : s.objAt a = some o)
     (sent : toW (.obj a) s = .ok (.handle k) handed)
-    (called : invoke (n + 1) k (withHostState handed (some k)) =
+    (called : startupRequest (n + 1) (.call (.handle k) (.prim .undef) []) (withHostState handed (some k)) =
       if raised then .throw p.val next else .ok (.value (.prim p)) next) :
     let both := fun outcome => runProgram host [] (n + 5) source = outcome ∧
       runProgram host [] (n + 5) candidate = outcome
@@ -64,7 +64,6 @@ theorem runs {rest : List LinkedUnit} {s handed next : State host} {o : Obj} {p 
     links.retainedReplies (site := site id a result) (rest := rest) (n := n + 1) hit rfl rfl route allocated
   rw [sent] at actual
   cases actual
-  unfold invoke at called
   cases raised
   · refine (normal p.val next ?_).2.2.2
     refine .call (entered := withHostState handed (some k)) (receiver := .prim .undef)

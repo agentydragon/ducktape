@@ -8,30 +8,40 @@ namespace CoreJS.HoistedFunctionLink
 
 variable {w : World} {k n m : Nat} {msg pending : Told} {s t : State w} {events : List (Told × Request)}
 
+variable {issue : Nat → Request → M w Told}
+
 /-- Pause just before the next host decision. Every event in the prefix
 has already called the handed slot and reported its value or exception.
 The remaining fuel, outgoing message and entire successor state are explicit. -/
-inductive CallbackPrefix (k : Nat) :
+inductive CallbackPrefixFor (issue : Nat → Request → M w Told) (k : Nat) :
     Nat → Told → State w → List (Told × Request) → Nat → Told → State w → Prop where
-  | here {n : Nat} {msg : Told} {s : State w} : CallbackPrefix k n msg s [] n msg s
+  | here {n : Nat} {msg : Told} {s : State w} : CallbackPrefixFor issue k n msg s [] n msg s
   | call {n msg s receiver args entered result next event sent rest m pending t}
       (ask : talk msg s = .ok (.call (.handle k) receiver args) entered)
-      (called : attempt (perform (callFn n) (construct n) hostCode []
+      (called : attempt (issue n
         (.call (.handle k) receiver args)) entered = .ok result next)
       (reported : toldOf result next = .ok event sent)
-      (more : CallbackPrefix k n event sent rest m pending t) :
-      CallbackPrefix k (n + 1) msg s ((msg, .call (.handle k) receiver args) :: rest) m pending t
+      (more : CallbackPrefixFor issue k n event sent rest m pending t) :
+      CallbackPrefixFor issue k (n + 1) msg s ((msg, .call (.handle k) receiver args) :: rest) m pending t
+
+abbrev CallbackPrefix := CallbackPrefixFor (w := w) machineRequest
+
+theorem CallbackPrefixFor.remaining (steps : CallbackPrefixFor issue k n msg s events m pending t)
+    (resume : Nat → Told → M w Val)
+    (step : ∀ n msg, resume (n + 1) msg =
+      conversationStep (fun run => run) attempt (issue n) (resume n) msg) :
+    resume n msg s = resume m pending t := by
+  induction steps with
+  | here => rfl
+  | call ask called reported _ ih =>
+    rw [step]
+    simp only [conversationStep, M.bind_apply, ask, called, reported, ih]
 
 namespace CallbackPrefix
 
 theorem residual (steps : CallbackPrefix k n msg s events m pending t) :
-    converse n hostCode [] msg s = converse m hostCode [] pending t := by
-  induction steps with
-  | here => rfl
-  | call ask called reported _ ih =>
-    rw [converse]
-    unfold construct at called
-    simp only [conversationStep, M.bind_apply, ask, called, reported, ih]
+    Machine.converse n hostCode [] msg s = Machine.converse m hostCode [] pending t := by
+  exact steps.remaining (fun i => Machine.converse i hostCode []) (fun _ _ => rfl)
 
 theorem finish {tail : List (Told × Request)}
     (steps : CallbackPrefix k n msg s events m pending t) (ending : Visible k m pending t tail) :
@@ -71,7 +81,7 @@ def again : World where
   talk := fun _ st => (.call (.handle 0) (.prim .undef) [], st)
 
 theorem noReply {s t : State again} {reply : Except Val Val} :
-    ¬ RetainedReply 0 n msg s reply t := by
+    ¬ MachineReply 0 n msg s reply t := by
   intro steps
   induction steps with
   | done answer _ | threw answer _ => cases answer
@@ -84,18 +94,19 @@ theorem ongoing :
       ∀ count, let initial := Told.host "register" (.prim .undef) [.handle 0] false
         let ask := Request.call (.handle 0) (.prim .undef) []
         let value := Told.value (.prim (.bool false))
-        CallbackPrefix 0 (count + 5) initial s
-          ((initial, ask) :: List.replicate count (value, ask)) 4 value s := by
-  obtain ⟨s, sent, seen⟩ := eval_hoist again
+        CallbackPrefix 0 (count + 8) initial s
+          ((initial, ask) :: List.replicate count (value, ask)) 7 value s := by
+  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host again (moved := original)
+    ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   refine ⟨s, sent, ?_⟩
   let ask := Request.call (.handle 0) (.prim .undef) []
   let value := Told.value (.prim (.bool false))
-  have call (i : Nat) : attempt (perform (callFn (i + 4)) (construct (i + 4)) hostCode [] ask) s =
+  have call (i : Nat) : attempt (machineRequest (i + 7) ask) s =
       .ok (.ok value) s := by
-    have run : invoke (i + 4) 0 s = .ok value s := (seen s.world.state i).1
-    unfold invoke at run
-    simp only [attempt, ask, run]
-  have repeats (i : Nat) : CallbackPrefix 0 (i + 4) value s (List.replicate i (value, ask)) 4 value s := by
+    have run : invokeMachine (i + 7) 0 s = .ok value s := (seen s.world.state i).1
+    unfold invokeMachine at run
+    simp only [machineRequest, attempt, ask, run]
+  have repeats (i : Nat) : CallbackPrefix 0 (i + 7) value s (List.replicate i (value, ask)) 7 value s := by
     induction i with
     | zero => exact .here
     | succ i ih =>
@@ -104,23 +115,6 @@ theorem ongoing :
   exact fun count => .call rfl (call count) rfl (repeats count)
 
 end CallbackPrefix
-
-/-- A finite prefix takes both ordered schedules to the same outgoing
-message, state and continuation. The residual conversation is still open. -/
-theorem OrderedLinks.callbackPrefix {source candidate : Program} {display : Display} {id : Nat}
-    {c : OpenCall w} {name : String} {a : Addr} {handed : State w}
-    (links : OrderedLinks source candidate) (hit : Reaches source display callFn (n + 1) id c s)
-    (callee : c.callee = .host name) (args : c.args = [.obj a]) (route : hostFallback s name a)
-    (sent : toW (.obj a) s = .ok (.handle k) handed)
-    (steps : CallbackPrefix k n (.host name (.prim .undef) [.handle k] false) handed events m pending t) :
-    Reaches candidate display callFn (n + 1) id c s ∧
-      let remaining := (converse m hostCode [] pending >>= c.resume) t
-      runProgram w display (n + 3) source = remaining ∧ runProgram w display (n + 3) candidate = remaining := by
-  obtain ⟨_, _, actual, _, before, after⟩ := links.hostDispatch hit callee args route
-  rw [sent] at actual
-  cases actual
-  refine ⟨links.openCall hit, ?_⟩
-  simp only [before, after, M.bind_apply, steps.residual, and_self]
 
 end CoreJS.HoistedFunctionLink
 

@@ -5004,6 +5004,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_eval_fuel",
         "//devinfra/js/debundle/lean:corejs_invocation_frame",
         "//devinfra/js/debundle/lean:corejs_split",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 

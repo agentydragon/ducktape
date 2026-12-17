@@ -1182,23 +1182,6 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "corejs_eval_retained_callback",
-    srcs = ["EsmSplit/CoreJS/EvalRetainedCallback.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_eval",
-        ":corejs_retained_callback",
-    ],
-)
-
-lean_proof_test(
-    name = "corejs_eval_retained_callback_axioms_test",
-    modules = ["EsmSplit.CoreJS.EvalRetainedCallback"],
-    required_theorems = ["CoreJS.RetainedCallback.eval_hoist"],
-    deps = [":corejs_eval_retained_callback"],
-)
-
-lean_library(
     name = "corejs_nested_callback",
     srcs = ["EsmSplit/CoreJS/NestedCallback.lean"],
     module_system = True,
@@ -1311,13 +1294,23 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_retained_callback_test"],
 )
 
+assert_no_deps(
+    name = "corejs_machine_callbacks_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_callback_choices_test",
+        "//devinfra/js/debundle/lean:corejs_callback_object_reply_test",
+        "//devinfra/js/debundle/lean:corejs_interleaved_callbacks_test",
+    ],
+)
+
 lean_library(
     name = "corejs_host_dispatch_client",
     srcs = ["EsmSplit/CoreJS/HostDispatchClient.lean"],
     module_system = True,
     deps = [
         ":corejs_callback_handle",
-        ":corejs_eval_retained_callback",
+        ":corejs_callback_prefix",
         ":corejs_host_dispatch",
         ":corejs_throwing_registration",
     ],
@@ -1328,10 +1321,11 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.HostDispatchClient"],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OpenCall.invoke_isArray",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.visibleCallback",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.callbackPrefix",
         "CoreJS.HoistedFunctionLink.OrderedLinks.registerReader",
         "CoreJS.HoistedFunctionLink.OrderedLinks.retainedReplies",
         "CoreJS.HoistedFunctionLink.RetainedReply.converse",
-        "CoreJS.HoistedFunctionLink.RetainedReply.sameReturn",
     ],
     deps = [":corejs_host_dispatch_client"],
 )
@@ -1341,8 +1335,12 @@ executable_test(
     src = "HostDispatchClientTest.lean",
     module_system = True,
     deps = [
-        ":corejs_host_dispatch_client",
+        ":corejs_external_call",
+        ":corejs_link_world",
+        ":corejs_split",
         ":corejs_syntax_match",
+        ":corejs_throwing_registration",
+        ":split",
     ],
 )
 
@@ -1350,7 +1348,10 @@ lean_library(
     name = "corejs_interleaved_callbacks",
     srcs = ["EsmSplit/CoreJS/InterleavedCallbacks.lean"],
     module_system = True,
-    deps = [":corejs_callback_prefix"],
+    deps = [
+        ":corejs_callback_prefix",
+        ":corejs_external_call",
+    ],
 )
 
 lean_proof_test(
@@ -1372,6 +1373,7 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_interleaved_callbacks",
+        ":corejs_link_world",
         ":corejs_syntax_match",
     ],
 )
@@ -1392,7 +1394,6 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.CallbackPrefix.ongoing",
         "CoreJS.HoistedFunctionLink.CallbackPrefix.residual",
         "CoreJS.HoistedFunctionLink.CallbackPrefix.unique",
-        "CoreJS.HoistedFunctionLink.OrderedLinks.callbackPrefix",
     ],
     deps = [":corejs_callback_prefix"],
 )
@@ -1401,17 +1402,22 @@ lean_library(
     name = "corejs_visible_callback",
     srcs = ["EsmSplit/CoreJS/VisibleCallback.lean"],
     module_system = True,
-    deps = [":corejs_host_dispatch_client"],
+    deps = [
+        ":corejs_callback_handle",
+        ":corejs_throwing_registration",
+    ],
 )
 
 lean_proof_test(
     name = "corejs_visible_callback_axioms_test",
     modules = ["EsmSplit.CoreJS.VisibleCallback"],
     required_theorems = [
-        "CoreJS.HoistedFunctionLink.OrderedLinks.visibleCallback",
-        "CoreJS.HoistedFunctionLink.RetainedReply.visible",
+        "CoreJS.HoistedFunctionLink.MachineReply.converse",
+        "CoreJS.HoistedFunctionLink.MachineReply.sameReturn",
+        "CoreJS.HoistedFunctionLink.ReplyFor.finish",
+        "CoreJS.HoistedFunctionLink.ReplyFor.visible",
         "CoreJS.HoistedFunctionLink.Visible.extraDelivery",
-        "CoreJS.HoistedFunctionLink.Visible.unique",
+        "CoreJS.HoistedFunctionLink.VisibleFor.unique",
     ],
     deps = [":corejs_visible_callback"],
 )
@@ -1434,14 +1440,17 @@ executable_test(
     name = "corejs_callback_object_reply_test",
     src = "CallbackObjectReplyTest.lean",
     module_system = True,
-    deps = [":corejs_callback_object_reply"],
+    deps = [
+        ":corejs_callback_object_reply",
+        ":corejs_link_world",
+    ],
 )
 
 lean_library(
     name = "corejs_callback_choices",
     srcs = ["EsmSplit/CoreJS/CallbackChoices.lean"],
     module_system = True,
-    deps = [":corejs_host_dispatch_client"],
+    deps = [":corejs_visible_callback"],
 )
 
 lean_proof_test(
@@ -1455,7 +1464,10 @@ executable_test(
     name = "corejs_callback_choices_test",
     src = "CallbackChoicesTest.lean",
     module_system = True,
-    deps = [":corejs_callback_choices"],
+    deps = [
+        ":corejs_callback_choices",
+        ":corejs_link_world",
+    ],
 )
 
 lean_library(

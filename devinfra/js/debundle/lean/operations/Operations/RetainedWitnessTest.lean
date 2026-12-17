@@ -45,7 +45,7 @@ private def witness (source candidate : Program)
             match allocated : s.objAt a, sent : toW (.obj a) s with
             | some o, .ok (.handle k) handed =>
               unless o.code matches some (.closure ..) do throw (IO.userError "expected a closure")
-              match called : invoke 20 k (withHostState handed (some k)) with
+              match called : startupRequest 20 (.call (.handle k) (.prim .undef) []) (withHostState handed (some k)) with
               | .ok (.value (.prim p)) next =>
                 have resume := runs (n := 19) (p := p) (raised := false) accepted hit route allocated sent called
                 match suffix : runUnits 24 rest { next.assign result p.val with region := 0 } with
