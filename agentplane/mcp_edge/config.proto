@@ -29,8 +29,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.oauth_action_caller"
-    message: "OAuth needs exactly one Action caller credential: the MCP edge's SVID or a bearer token file"
-    expression: "!has(this.oauth_file) && !has(this.oauth) || (has(this.actions_tls.client_uri) ? this.actions_tls.client_uri == 'spiffe://agentplane/mcp-edge' && !has(this.actions_token_file) : this.actions_token_file.matches('\\\\S'))"
+    message: "OAuth needs actions_tls with the MCP edge's SVID"
+    expression: "!has(this.oauth_file) && !has(this.oauth) || this.actions_tls.client_uri == 'spiffe://agentplane/mcp-edge'"
   };
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
@@ -82,8 +82,8 @@ message Settings {
   google.protobuf.Duration docs_timeout = 17 [(buf.validate.field).duration.gt = {}];
   // Where Identities come from: PolicyService.WatchIdentities.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
-  // The edge's projected token when it uses bearer authentication to Action Service.
-  string actions_token_file = 8;
+  reserved 8;
+  reserved actions_token_file;
   // Provider-owned OAuth settings projected from its Secret; decoded as an `OAuth` message.
   string oauth_file = 9;
   string host = 10 [

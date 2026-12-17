@@ -189,7 +189,7 @@ func mountOAuth(ctx context.Context, routes *http.ServeMux, c config, db *sql.DB
 		},
 		Logger: slog.Default(),
 	}
-	connection, err := client.Dial(c.settings.GetActionsTarget(), c.settings.GetActionsTokenFile(), 30*time.Second, peertls.ClientTLSFromConfig(c.settings.GetActionsTls()))
+	connection, err := client.Dial(c.settings.GetActionsTarget(), 30*time.Second, peertls.ClientTLSFromConfig(c.settings.GetActionsTls()))
 	if err != nil {
 		return nil, err
 	}

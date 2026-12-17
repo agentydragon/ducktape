@@ -27,10 +27,18 @@ const identityClaimsOffSettings = `identity_claims:
   sync_period_seconds: 60
 `
 
+// actionsSVIDSettings is the edge's Action Service caller identity, which OAuth requires.
+const actionsSVIDSettings = `actions_tls:
+  ca_file: /etc/agentplane/ca/ca.crt
+  server_uri: spiffe://agentplane/actions
+  cert_file: /var/run/secrets/agentplane-mcp/tls.crt
+  key_file: /var/run/secrets/agentplane-mcp/tls.key
+  client_uri: spiffe://agentplane/mcp-edge
+`
+
 const settingsWithoutPolicyService = `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout_seconds: 10
-actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
   listen: 0.0.0.0:8443
   cert_file: /etc/agentplane/tls/tls.crt
@@ -39,7 +47,7 @@ operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
-` + identityClaimsOffSettings
+` + identityClaimsOffSettings + actionsSVIDSettings
 
 const testSettings = settingsWithoutPolicyService + policyServiceSettings
 
@@ -95,7 +103,6 @@ func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout_seconds: 10
-actions_token_file: /run/agentplane/action-token/token
 operator_oidc:
   issuer: https://operator.example
   audience: edge
@@ -223,7 +230,7 @@ func TestStaticEnvironmentDoesNotOverrideFileSettings(t *testing.T) {
 	}
 }
 
-func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
+func TestOAuthSettingsComeFromFileAndValidateWithTheEdgeSVID(t *testing.T) {
 	settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings))
 	t.Setenv(settingPrefix+"OAUTH_FILE", filepath.Join(t.TempDir(), "ignored.yaml"))
 	t.Setenv(settingPrefix+"OAUTH__UPSTREAM_SUBJECT", "overridden")
@@ -270,38 +277,24 @@ func TestOAuthFileAndInlineSettingsAreMutuallyExclusive(t *testing.T) {
 	}
 }
 
-func TestOAuthRequiresExactlyOneActionCallerCredential(t *testing.T) {
-	base := strings.Replace(testSettings, "actions_token_file: /run/agentplane/action-token/token\n", "", 1)
+func TestOAuthRequiresTheEdgeSVIDAsActionCaller(t *testing.T) {
+	base := strings.Replace(testSettings, actionsSVIDSettings, "", 1)
 	oauthFile := oauthFileSetting(t, testOAuthSettings)
 	serverTLS := `actions_tls:
   ca_file: /etc/agentplane/ca/ca.crt
   server_uri: spiffe://agentplane/actions
 `
-	svid := `actions_tls:
-  ca_file: /etc/agentplane/ca/ca.crt
-  server_uri: spiffe://agentplane/actions
-  cert_file: /var/run/secrets/agentplane-mcp/tls.crt
-  key_file: /var/run/secrets/agentplane-mcp/tls.key
-  client_uri: spiffe://agentplane/mcp-edge
-`
 
 	t.Run("service SVID with typed delegation", func(t *testing.T) {
-		settingsFile(t, base+svid+oauthFile)
+		settingsFile(t, base+actionsSVIDSettings+oauthFile)
 		if _, err := loadConfig(); err != nil {
 			t.Fatalf("accepted exact MCP edge SVID configuration: %v", err)
 		}
 	})
-	t.Run("server TLS with projected bearer", func(t *testing.T) {
-		settingsFile(t, testSettings+serverTLS+oauthFile)
-		if _, err := loadConfig(); err != nil {
-			t.Fatalf("accepted verified server TLS with the projected token: %v", err)
-		}
-	})
 	for name, settings := range map[string]string{
-		"missing caller credential":               base + oauthFile,
-		"server TLS without caller credential":    base + serverTLS + oauthFile,
-		"mixed token and service SVID":            testSettings + svid + oauthFile,
-		"wrong service identity cannot fall back": base + strings.Replace(svid, "spiffe://agentplane/mcp-edge", "spiffe://agentplane/app", 1) + oauthFile,
+		"missing caller credential":            base + oauthFile,
+		"server TLS without caller credential": base + serverTLS + oauthFile,
+		"wrong service identity":               base + strings.Replace(actionsSVIDSettings, "spiffe://agentplane/mcp-edge", "spiffe://agentplane/app", 1) + oauthFile,
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsFile(t, settings)
