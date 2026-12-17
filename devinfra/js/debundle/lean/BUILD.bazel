@@ -3698,7 +3698,6 @@ lean_library(
         ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
-        ":corejs_inert_exchange",
         ":corejs_kept_pivot",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
