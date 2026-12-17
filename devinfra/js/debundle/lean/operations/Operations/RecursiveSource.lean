@@ -1,9 +1,95 @@
 module
 
 public import Operations.LiveClosureSource
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.Split
 
 public section
+
+/-! The recursive comparison runner and its stock substitution proof.
+The machine dispatcher and its source checks do not require this runner. -/
+namespace EsmSplit.Approaches.Operations.LiveClosureSource
+
+open CoreJS ModuleFiles
+
+variable {plan : CallableReceiver.Plan} {tree : Readback}
+
+/-- A call at the root of an expression. Reuse ordinary subexpression
+evaluation, getter dispatch, and argument order even in recursive use. -/
+@[expose] def callSite {W : World} (call : Call W) (n : Nat) (env : Env) : Expr → M W Val
+  | .call f args => directExprCall call (evalExpr n env f) (evalArgs n env args)
+  | .callMethod o k args => do
+    let base ← evalExpr n env o
+    let key ← evalExpr n env k
+    let callee ← getProp (callFn n) base key
+    call callee base (← evalArgs n env args)
+  | e => evalExpr (n + 1) env e
+
+theorem callSite_stock {W : World} (n : Nat) (env : Env) (e : Expr) :
+    callSite (W := W) (callFn n) n env e = evalExpr (n + 1) env e := by
+  cases e <;> rfl
+
+/-- Extend only the final call in a top-level const initializer. -/
+@[expose] def rhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
+  | n + 1, env, e => callSite (call n) n env e
+  | 0, env, e => evalExpr 0 env e
+
+@[expose] def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
+  | n + 1, env, .decl .const name e => do
+    initVar env name (← rhs call n env e)
+    pure .normal
+  | n, env, stmt => execStmt n env stmt
+
+@[expose] def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
+  | [] => pure ()
+  | (id, stmt, env) :: rest => do
+    let _ ← inRegion id (step call fuel env stmt)
+    units call fuel rest
+
+@[expose] def run {W : World} (call : Nat → Call W) (display : Display) (n : Nat) (p : Program) :
+    Res W Unit :=
+  (do units call n (unitsOf (← link p))) (initialState W p.regions display)
+
+/-- Substituting the stock dispatcher recovers the ordinary evaluator at
+every fuel, including throws, model stops and resource exhaustion. -/
+theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
+    run callFn display n p = runProgram W display n p := by
+  have hr : rhs (W := W) callFn = evalExpr := by
+    funext fuel env e
+    cases fuel <;> cases e <;> rfl
+  have hs : step (W := W) callFn = execStmt := by
+    funext fuel env stmt
+    cases fuel <;> cases stmt <;> try rfl
+    case decl k x e =>
+      cases k <;> simp only [step, hr, execStmt]
+  have hu : units (W := W) callFn n = runUnits n := by
+    funext us
+    induction us with
+    | nil => rfl
+    | cons u us ih =>
+      obtain ⟨id, stmt, env⟩ := u
+      simp only [units, runUnits, runUnit, hs, ih]
+  simp only [run, hu, runProgram]
+
+variable (view : View plan tree)
+
+/-- The opt-in runner is paired: both programs get the same authenticated
+view and final presentation. The second must come from physical readback. -/
+def replay (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) : Except String (Res World.probe Unit × Res World.probe Unit) := do
+  let candidate ← reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates
+  let start := run (invoke view) plan.final.startupDisplay n
+  return (start plan.initial.installed, start candidate)
+
+theorem replay_installed (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) :
+    replay view n invoke =
+      .ok (run (invoke view) plan.final.startupDisplay n plan.initial.installed,
+           run (invoke view) plan.final.startupDisplay n plan.final.layout.installed) := by
+  unfold replay
+  rw [view.gate.physical.installed]
+  rfl
+
+end EsmSplit.Approaches.Operations.LiveClosureSource
 
 namespace EsmSplit.Approaches.Operations.RecursiveSource
 

@@ -1,5 +1,6 @@
 module
 
+import Operations.CallableOrigin
 import Operations.LiveClosureSource
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -19,6 +20,38 @@ private def split (a : String) (renames : List Operation := []) : Except String 
     "export const custom = { toString: () => 'override' }; export const plain = {};"
   let ops : List Operation := [.move ⟨entry, target, [0, 1], .exact []⟩]
   CallableReceiver.prepare [(entry, source)] entry (ops ++ renames)
+
+private def changedHeap {p tree} (j : LiveClosureSource.View p tree) (state : State World.probe)
+    (y plain : Addr) (edited : Bool) : IO Unit := do
+  let intrinsic := LiveClosureSource.dispatch j 20 (.obj functionToString)
+  let missing : Addr := ⟨state.heap.size, 0⟩
+  let .unknown (.model "model: no object at the address") _ := intrinsic (.obj missing) [] state
+    | throw (IO.userError "missing receiver lost its heap stop")
+  let .ok () wrong := modifyObj functionToString (fun o =>
+      { o with code := some (.host IntrinsicName.functionCall) }) state
+    | throw (IO.userError "failed to replace the intrinsic")
+  let .unknown (.model "unverified Function.prototype.toString") _ := intrinsic (.obj missing) [] wrong
+    | throw (IO.userError "inspected a missing receiver before the changed method")
+  if edited then
+    let .unknown (.model "stale callable display") _ := intrinsic (.obj missing) [] { wrong with display := [] }
+      | throw (IO.userError "inspected a changed method before the display")
+  -- Keep the original code so only the proxy check can stop the read.
+  for addr in [functionToString, y] do
+    let .ok () proxy := modifyObj addr (fun o => { o with kind := .proxy ⟨y, plain, true⟩ }) state
+      | throw (IO.userError "failed to install proxy")
+    let .unknown (.model "unsupported Proxy internal method") _ := intrinsic (.obj y) [] proxy
+      | throw (IO.userError "read through a proxy")
+    if addr == y && (CallableReceiver.keyAt? proxy y).isSome then
+      throw (IO.userError "replay accepted a proxy receiver")
+  let some receiver := state.objAt y | throw (IO.userError "missing ordinary function")
+  let some (.closure (.mk name .normal self params body (some key)) env fields) := receiver.code
+    | throw (IO.userError "expected a numbered ordinary function")
+  let arrow := Func.mk name .arrow self params body (some key)
+  let .ok () forged := modifyObj y (fun o => { o with code := some (.closure arrow env fields) }) state
+    | throw (IO.userError "failed to change the function kind")
+  unless (CallableReceiver.keyAt? forged y).isNone do throw (IO.userError "replay accepted an arrow site")
+  let .unknown (.model "unverified ordinary callable source") _ := intrinsic (.obj y) [] forged
+    | throw (IO.userError "answered an arrow with an ordinary site")
 
 private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Program)
     (edited : List String) : IO Unit := do
@@ -41,6 +74,7 @@ private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Prog
     | throw (IO.userError "answered a nonclosure")
   let .fuel := LiveClosureSource.dispatch j 0 (.obj functionToString) (.obj y) [] state
     | throw (IO.userError "answered without fuel")
+  changedHeap j state y plain (!edited.isEmpty)
   -- Change only the live heap after lookup, retaining both addresses.
   let .ok () stale := modifyObj functionToString (fun o => { o with code := none }) state
     | throw (IO.userError "failed to change method")
@@ -59,6 +93,10 @@ private def answers {p tree} (j : LiveClosureSource.View p tree) (program : Prog
     let .ok method state := getProp (Machine.call 20) receiver (.str "toString") run.state
       | throw (IO.userError "lookup failed")
     unless method == .obj functionToString do throw (IO.userError "wrong intrinsic")
+    let .ok key _ := CallableOrigin.lookup addr state | throw (IO.userError s!"no live site for {name}")
+    unless CallableReceiver.keyAt? state addr == some key do throw (IO.userError "replay and call sites differ")
+    unless (j.input.entries.lookup key).isNone == edited.contains name do
+      throw (IO.userError s!"wrong source authorization for {name}")
     let result := LiveClosureSource.dispatch j 20 method receiver [] state
     if edited.contains name then
       let .unknown (.model "unverified ordinary callable source") _ := result
