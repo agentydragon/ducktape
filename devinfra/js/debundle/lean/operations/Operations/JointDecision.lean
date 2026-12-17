@@ -1,7 +1,7 @@
 module
 
 public import Operations.ConstantCallPlacement
-public import Operations.MachineRegExp
+public import Operations.MachineRegExpDispatch
 public import Operations.MachineStringAppendPlacement
 public import Operations.RecordRotation
 public import Operations.MachineCapture
@@ -56,14 +56,12 @@ def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : 
       (runs : MachineFamily.PrefixRuns (HostPromise.Worlds ps) work.pair.before.ready work.left work.right) := do
     let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary runs
     return (⟨saved, rows⟩ : Placement (HostPromise.Worlds ps) work)
-  if let some ⟨swap⟩ := MachineRegExp.directSwap? ps work.pair.before.ready work.left work.right plan then
-    return ← finish (.regexp swap) swap.machine
-  if let some ⟨swap⟩ := MachineRegExp.factorySwap? ps work.pair.before.ready work.left work.right plan then
-    return ← finish (.factory swap) swap.machine
-  if let some ⟨swap⟩ := MachineRegExp.directReader? ps work.pair.before.ready work.left work.right plan then
-    return ← finish (.directReader swap) swap.machine
-  let ⟨swap⟩ ← MachineRegExp.factoryReader? ps work.pair.before.ready work.left work.right plan
-  finish (.factoryReader swap) swap.machine
+  let hit ← MachineRegExp.dispatch? ps work.pair.before.ready work.left work.right plan
+  match hit with
+  | .direct swap => finish (.regexp swap) swap.machine
+  | .factory swap => finish (.factory swap) swap.machine
+  | .directReader swap => finish (.directReader swap) swap.machine
+  | .factoryReader swap => finish (.factoryReader swap) swap.machine
 
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
