@@ -438,7 +438,7 @@ completed rollout. Do not switch existing watches in place.
    the app can read the Session's watches. Use `--session` for another owned Session;
    list pagination now uses the last version as `--after`.
 4. Once existing clients can resubscribe, set `subscription_cutover_before` to the fixed
-   RFC3339 cutover instant. Dispatcher sends one inbox event to each still-open Session
+   cutover instant (an aware `datetime`). Dispatcher sends one inbox event to each still-open Session
    created before it. Reusing the same cutoff and event key is safe. Remove the setting
    after rollout. Old entries remain readable; changes in the gap may require a fresh
    source read.
