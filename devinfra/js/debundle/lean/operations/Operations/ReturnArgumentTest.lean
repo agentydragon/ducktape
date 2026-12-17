@@ -1,6 +1,7 @@
 module
 
 import Operations.FreshSource
+import Operations.ImplicitSource
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
@@ -59,17 +60,16 @@ private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {
     | throw (IO.userError "could not install inherited getter")
   let some _ := SourceStartupOrigin.returns? (FreshSource.lookup e key) changed .undef changed
     | throw (IO.userError "pure getter changed the lookup result or state")
-  if (FreshSource.stable? e.addr changed key).isSome then
+  if (ImplicitSource.read? e.addr changed key).isSome then
     throw (IO.userError "certified a getter from its return value")
 
 private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
     (installed : program = p.initial.installed ∨ program = cert.candidate) : IO String := do
   let some e := FreshSource.entry? cert program installed 113 2
     | throw (IO.userError "missing fresh argument")
-  let some observed := FreshSource.observe? e | throw (IO.userError "missing ordinary conversion")
-  let some ⟨checked⟩ := FreshSource.independent? observed.property
+  let some observed := FreshSource.independent? e
     | throw (IO.userError "expected getter-independent lookup")
-  have _same := checked.result
+  have _same := observed.property.result
   let .ok (.str text) after := e.machineConversion
     | throw (IO.userError "machine conversion stopped")
   unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
