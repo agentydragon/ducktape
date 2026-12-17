@@ -191,6 +191,8 @@ spec:
         # Read-only since the GitLab cutover (2026-12-12): GitLab is authoritative, and this copy stopped
         # at 743a38d2. Archived rather than deleted to keep the history and PRs browsable.
         archived = true
+        # Forgejo Actions are off server-wide (cluster/cdk8s/forgejo/app.py); the server reports false.
+        has_actions = false
       }
 
       # Block force-pushes (and branch deletion) on main. Forgejo rejects force-push
