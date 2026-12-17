@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineInitializer
-public import Operations.OrderedMachine
+public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.Reachability
 

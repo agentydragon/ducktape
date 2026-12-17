@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineFamily
+public import Operations.MachinePrefix
 
 @[expose] public section
 
@@ -57,6 +58,13 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
       | some ⟨_, .behavioral _ _ plan⟩ => plan
       | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count rows then
+      if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
+          MachineDenseSpread.closedSpread rows.after.units then
+        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready
+            (rows.before.units.take count) (rows.after.units.take count) then
+          return ⟨by
+            rw [← rows.before.active_eq, ← rows.after.active_eq] at same
+            exact checked.before (fun w d => same w d (n+8)) w d⟩
       if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n
           (rows.before.units.take count) (rows.after.units.take count) plan then
         return ⟨by
