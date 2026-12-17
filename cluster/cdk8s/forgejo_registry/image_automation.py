@@ -37,7 +37,6 @@ IMAGES = (
     "agentplane-environment-vm",
     "agentplane-sandbox-build",
     "environment-tools",
-    "public-coder-agent",
     # keep-sorted end
 )
 
