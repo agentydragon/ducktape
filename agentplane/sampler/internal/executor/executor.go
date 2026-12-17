@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +22,7 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
@@ -56,10 +56,12 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	)
 	if gateway := settings.ExecutorGateway(); gateway != nil {
 		// Keep this transport for OpenSession and every operation on its handles.
-		target, tls := gateway.GetTarget(), peertls.ClientTLSFromConfig(gateway.GetTls())
-		if slices.Contains(settings.GetRuntimeGatewayCanaryUids(), request.GetExecutor().GetTarget().GetUid()) {
-			target = "runtime-gateway:8082"
-			tls.ServerURI = peertls.RuntimeProxyURI
+		target, tls, selectErr := environmentruntimeclient.SelectProxy(
+			request.GetExecutor().GetTarget().GetUid(), settings.GetRuntimeGatewayCanaryUids(),
+			gateway.GetTarget(), peertls.ClientTLSFromConfig(gateway.GetTls()),
+		)
+		if selectErr != nil {
+			return nil, nil, selectErr
 		}
 		connection, err = bearer.Dial(target, settings.RPCTimeout(), tls)
 		if err != nil {

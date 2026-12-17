@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from cdk8s import ApiObjectMetadata, Duration, SizeRoundingBehavior
 from cdk8s_plus_34 import (
+    ConfigMap,
     Container,
     ContainerPort,
     ContainerResources,
@@ -19,10 +20,12 @@ from cdk8s_plus_34 import (
     Deployment,
     EnvValue,
     ImagePullPolicy,
+    PathMapping,
     PodSecurityContextProps,
     Probe,
     Secret,
     ServiceAccount,
+    Volume,
     k8s,
 )
 from constructs import Construct
@@ -51,6 +54,20 @@ class ServiceWorkload:
     account: ServiceAccount
     deployment: Deployment
     container: Container
+
+    def mount_runtime_canary(self, name: str) -> None:
+        """Project the operator's optional single UID without restarting active streams."""
+        scope = self.deployment
+        selector = ConfigMap.from_config_map_name(scope, "runtime-canary", name)
+        volume = Volume.from_config_map(
+            scope,
+            "runtime-canary-volume",
+            selector,
+            optional=True,
+            items={"environment-uid": PathMapping(path="environment-uid")},
+        )
+        self.container.mount("/etc/agentplane-runtime-canary", volume, read_only=True)
+        scope.metadata.add_annotation("configmaps.exclude.reloader.stakater.com/reload", name)
 
 
 def add_service_workload(

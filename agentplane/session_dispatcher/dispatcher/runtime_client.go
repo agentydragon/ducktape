@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
@@ -52,15 +51,9 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	address, tls := r.target(), r.GatewayTLS
-	if slices.Contains(r.CanaryUIDs, sandbox.UID) {
-		if tls == nil {
-			return harnessHostTarget{}, errors.New("Runtime gateway requires Sessions TLS")
-		}
-		pinned := *tls
-		pinned.ServerURI = peertls.RuntimeProxyURI
-		tls = &pinned
-		address = "runtime-gateway:8082"
+	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.CanaryUIDs, r.target(), r.GatewayTLS)
+	if err != nil {
+		return harnessHostTarget{}, err
 	}
 	return harnessHostTarget{
 		address: address, tls: tls,
