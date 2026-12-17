@@ -52,10 +52,17 @@ Both target the same redundancy. The stream finds it at any offset; the chunk st
 | Kopia, `DYNAMIC-128K-BUZHASH` (its smallest), `zstd-better-compression` |     85,980,110 |     11.4× |
 | Kopia, `DYNAMIC-4M-BUZHASH` (default), `zstd-better-compression`        |    369,814,293 |      2.6× |
 
-**Production:** the first 12 days (2026-06-05…06-16) took 8.58 GB raw → 754 MB deduplicated (11.4×; Borg `info`, 2026-12-16).
+**Production** (repository `langfuse/langfuse-archive`):
 
-- Early June repeats itself less than this December sample. Each day is also deduplicated against all earlier days, so the ratio over the whole archive can differ from the sample.
-- Plan capacity at ~10–15× until more of the backlog is in.
+| Archives                                          |      Raw |   Stored | Ratio | Source                                                                                       |
+| ------------------------------------------------- | -------: | -------: | ----: | -------------------------------------------------------------------------------------------- |
+| OTel 2026-06-05…06-16                             |  8.58 GB |   754 MB | 11.4× | `borg info`, 2026-12-16: dedup 8.58 → 2.81 GB unique (3.1×), then `zstd,10` → 0.75 GB (3.7×) |
+| `langfuse-trace-legacy` (retired `trace/` prefix) | 68.24 GB |  2.32 GB |   29× | `borg info`, 2026-12-17                                                                      |
+| OTel 2026-06-17…07-17                             |  15.6 GB | +0.50 GB |  ~31× | archiver log bytes vs repository `du -sb` growth, 2026-12-17                                 |
+| Whole repository, 2026-12-17 16:34 UTC            |  92.4 GB |  4.18 GB |  ~22× | `du -sb` (includes index/hints)                                                              |
+
+- Borg deduplicates first (chunk ID = hash of plaintext), then compresses each new chunk. Its `info` columns: "compressed" = all chunks compressed, no dedup; "deduplicated" = compressed unique chunks = on disk.
+- Early June repeats less than later months; each day is also deduplicated against all earlier days. Plan capacity at ~20× (all of `events/otel/`, ~1.7 TB on 2026-12-17, → ~85 GB).
 
 ## Decisions
 
@@ -117,10 +124,13 @@ There is no S3 lifecycle rule. Deleting a day older than the live window require
   - An OOM kill or node loss still leaves a stale lock, because each pod has a new hostname.
   - A shared `BORG_HOST_ID` would not help: it would let overlapping pods delete each other's live locks, and reused process IDs make a dead lock look alive.
   - Clear a stale lock with `borg break-lock` once no archiver pod runs.
-- **Throughput:**
-  - Reading one object at a time was ~5 MB/s at ~0.25 CPU, bound by ~80 ms per SeaweedFS GET.
-  - The archiver now keeps 16 GETs in flight (#25088); that speedup is not yet measured.
-  - Memory stayed under 200 MiB.
+- **Throughput** (16 GETs in flight, #25088), bound by SeaweedFS HDD reads, not CPU (~0.15 CPU, <600 MiB):
+  - `trace/` prefix, 2026-12-17: 240,569 objects / 68.2 GB in 2 h 54 min (~23 objects/s, ~6.5 MB/s).
+  - OTel days: ~11 objects/s for small June objects (<1 MB/s); ~6 MB/s for July/August days (fewer, larger objects).
+  - ~2.5 min per day regardless of size (a 49-object day took 2¾ min); presumably Borg start-up and cache sync per archive, not profiled.
+- **HDD contention** (node-exporter, 10-min rates, 2026-12-17 ~16:00 UTC): both HDDs of each SeaweedFS HDD node run at ~95–100% busy, 300–600 IOPS. Largest consumers: Langfuse ClickHouse replicas (`clickhouse/data-piraeus-hdd-chi-clickhouse-default-0-{1,3}-0`, ~140–175 IOPS each, mostly writes) and Attic (`nix-cache/attic-local-storage` on `ovh-ns102453`, ~250 small reads/s). The SeaweedFS volumes themselves do 10–25 IOPS; the Borg PVC ~5. More GETs in flight would mostly slow ClickHouse.
+- **Deleting triggers SeaweedFS vacuum, which can knock volume servers off the master.** 2026-12-17 17:07 UTC, after the first deletion run had deleted 2026-06-05…08-05: the master began compacting `langfuse` volume 252 (16.8 GB, 6.1 GB deleted) on both replicas (`ovh-ns102453`, `ovh-ns103656`). From 17:12 all three HDD volume servers missed heartbeats and re-registered repeatedly (8 unregisters in 15 min; none in the 7 h before). Meanwhile every bucket got `volume N not found` / `No writable volumes` (`langfuse`, `gitlab-registry`, `pr-visuals`), and the archiver died on a GET `InternalError` after 4 retries (nothing deleted for the failed day). Deletions done before the failure stand. Mitigation candidates: smaller batches per run, run off-peak, raise the vacuum garbage threshold, or move ClickHouse/Attic off these HDDs.
+- **Gotcha: the bucket-size metric undercounts.** `SeaweedFS_s3_bucket_size_bytes{bucket="langfuse"}` read 1,134 GB while `fs.du` of `events/otel/<project>/2026/{07..12}` summed to 1.70 TB (2026-12-17). `fs.du` matched the archiver's byte count for `trace/` exactly; trust it. The metric still shows deletions as drops.
 
 ## Restore drill
 
@@ -135,11 +145,3 @@ env -u LLM_ARCHIVE_BUCKET /llm_archive/cli_bin || true   # builds the venv, then
 B=/llm_archive/cli_bin.runfiles/_main/third_party/borg/borg_bin R=/var/lib/llm-archive/repository
 $B check --verify-data $R && python3 /drill/demo_restore_drill.py $B $R
 ```
-
-## Open
-
-- **Enable deletion and the schedule** (`LLM_ARCHIVE_DELETE_SOURCE=true`, `suspend: false`). The first run deletes the ~330 GB stored that is older than 90 days.
-- **Grow the PVC** before the backlog fills it: ~130 GB expected for the backlog at 11×, plus ~3 GB/day.
-- **Check that SeaweedFS vacuum** frees what gets deleted.
-- **Archive the legacy `events/<project>/trace/` prefix** once, after confirming nothing still writes to it.
-- **Offsite copy to atlas.**
