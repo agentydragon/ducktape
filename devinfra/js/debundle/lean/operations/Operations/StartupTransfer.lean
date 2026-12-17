@@ -88,25 +88,35 @@ def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
   let ⟨same⟩ ← scheduleBefore? ps l r n none .empty
   return ⟨MachineCheckpoint.transfer same⟩
 
-/-- Extend the pre-drain equality through exactly the same queued jobs. -/
+/-- The schedule establishes equality before the FIFO drain. Callers can
+derive full run equality with `MachineCheckpoint.transfer`. -/
 def checkMachineTransfer (hw : HostPromise.Worlds ps w)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (layout : Option (CheckedSchedule ps p q) := none) :
-    Except String (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) := do
-  let ⟨same⟩ ← (checkBeforeJobs hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
-  return ⟨MachineCheckpoint.transfer same⟩
+    Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
+  (checkBeforeJobs hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
+
+/-- Keep the reference world's identity while transferring the checked
+schedule. The CLI packages this witness existentially for readback. -/
+def checkStartupAt
+    (completed : StartupCompletes ps p d w referenceFuel)
+    (layout : CheckedSchedule ps p q)
+    (_exactLevel : layout.proof.strength = .allOutcomes) :
+    Except String (PLift (StartupAt ps p q d w referenceFuel)) := do
+  let l := layout.pair.before.forWorld w d
+  let r := layout.pair.after.forWorld w d
+  let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
+  return ⟨completed.transfer same⟩
 
 /-- A strict publication also requires an exact placement and a
 completed reference run in the admitted world. -/
 def checkStartup
     (completed : StartupCompletes ps p d w referenceFuel)
     (layout : CheckedSchedule ps p q)
-    (_exactLevel : layout.proof.strength = .allOutcomes) :
+    (exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (MatchedStartup ps p q d)) := do
-  let l := layout.pair.before.forWorld w d
-  let r := layout.pair.after.forWorld w d
-  let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)
-  return ⟨completed.transfer same⟩
+  let ⟨startup⟩ ← checkStartupAt completed layout exactLevel
+  return ⟨⟨w, referenceFuel, startup⟩⟩
 
 /-- Check a supplied admitted world, including the jobs it schedules. -/
 def checkWorldStartup (p q : Program) (d : Display)
@@ -118,7 +128,7 @@ def checkWorldStartup (p q : Program) (d : Display)
   match hit : Machine.runProgram w d referenceFuel p with
   | .ok () final =>
     have completed : StartupCompletes ps p d w referenceFuel := ⟨hw, final, hit⟩
-    return ⟨completed.transfer same⟩
+    return ⟨⟨w, referenceFuel, completed.transfer same⟩⟩
   | _ => throw "machine startup did not complete normally"
 
 end EsmSplit.Approaches.Operations

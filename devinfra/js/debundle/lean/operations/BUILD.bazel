@@ -3584,6 +3584,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.scheduleBefore?",
         "EsmSplit.Approaches.Operations.checkBeforeJobs",
         "EsmSplit.Approaches.Operations.checkMachineTransfer",
+        "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
@@ -3626,11 +3627,10 @@ lean_proof_test(
 
 lean_library(
     name = "operations_installed_reader",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/InstalledReader.lean"],
     module_system = True,
     deps = [
-        ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_checkpoint",
         ":operations_machine_projection",
@@ -3647,8 +3647,10 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.InstalledReader.Delivery.reads",
         "EsmSplit.Approaches.Operations.InstalledReader.deliver",
         "EsmSplit.Approaches.Operations.InstalledReader.check",
+        "EsmSplit.Approaches.Operations.InstalledReader.Run.delivery",
         "EsmSplit.Approaches.Operations.InstalledReader.Run.completed",
         "EsmSplit.Approaches.Operations.InstalledReader.Run.transfer",
+        "EsmSplit.Approaches.Operations.InstalledReader.staged",
     ],
     deps = [":operations_installed_reader"],
 )
@@ -3658,9 +3660,9 @@ executable_test(
     src = "Operations/InstalledReaderTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_realization",
         ":operations_installed_reader",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -3838,6 +3840,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DeploymentStartup.readback",
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.observe",
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.startup",
         "EsmSplit.Approaches.Operations.GraphState.checkReadback",
         "EsmSplit.Approaches.Operations.GraphState.readback",
         "EsmSplit.Approaches.Operations.StartupCompletes.transfer",
