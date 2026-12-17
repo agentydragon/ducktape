@@ -551,7 +551,7 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
 	}()
 	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -752,7 +752,7 @@ func (s *Store) settleFailure(ctx context.Context, tx *sql.Tx, conversation *Con
 			return err
 		}
 	}
-	if err := s.updateConversation(ctx, tx, conversation); err != nil {
+	if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
 		return err
 	}
 	return persistSession(ctx, tx, session)

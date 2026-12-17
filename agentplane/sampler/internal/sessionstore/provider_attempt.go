@@ -421,18 +421,18 @@ func scanProviderRecoveryFrontier(ctx context.Context, tx *sql.Tx, owner Owner, 
 func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, sessionID string) (*ProviderAttempt, error) {
 	var attempt *ProviderAttempt
 	err := s.transaction(ctx, "sampler.current_provider_attempt", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
 		if conversation.Pending == nil || (conversation.Pending.Kind != PendingIntentSampling && conversation.Pending.Kind != PendingIntentCompaction) {
 			return nil
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockProviderSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID {
+		if session == nil {
 			return protocol.ErrPrecondition
 		}
 		attempt, err = scanCurrentProviderAttempt(ctx, tx, owner, conversation.Pending)
@@ -459,16 +459,13 @@ func (s *Store) ProviderCall(ctx context.Context, intentID string) (stepID strin
 func (s *Store) ProviderRecoveryFrontier(ctx context.Context, owner Owner, sessionID string) (*ProviderAttempt, error) {
 	var attempt *ProviderAttempt
 	err := s.transaction(ctx, "sampler.provider_recovery_frontier", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
-		if err != nil {
+		session, err := lockProviderSession(ctx, tx, owner, sessionID)
+		if err != nil || session == nil {
 			return err
-		}
-		if session.ConversationID != owner.ConversationID {
-			return nil
 		}
 		var activeCommand sql.NullString
 		if session.ActiveCommand != nil {
@@ -488,7 +485,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		return err
 	}
 	return s.transaction(ctx, "sampler.abandon_provider_attempt", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -599,7 +596,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			}
 		}
 		conversation.Pending = nil
-		return s.updateConversation(ctx, tx, conversation)
+		return persistConversationStatus(ctx, tx, conversation)
 	})
 }
 

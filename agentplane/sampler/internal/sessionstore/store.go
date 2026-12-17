@@ -154,29 +154,39 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 }
 
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
-	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
-		source := "empty"
-		if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
-			source = snapshot.source
-			if conversation.reuseNativeContexts(snapshot.conversation) {
-				samplermetrics.TurnCheckpointLookup(ctx, source, true)
-				return nil
-			}
-		}
-		samplermetrics.TurnCheckpointLookup(ctx, source, false)
-	}
+	return loadConversationContexts(ctx, tx, conversation, true)
+}
+
+// Executor recovery first checks the original transcript for pending calls.
+// It only needs the compacted context when a notice can be appended immediately.
+func loadConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Conversation, includeActive bool) error {
 	store := newContentDB(ctx, tx)
-	conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
-	conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
-	var err error
-	conversation.Transcript, err = conversation.loadNativeContext(store, conversation.API, conversation.transcriptContextID, conversation.transcriptControl)
-	if err != nil {
+	if conversation.Transcript == nil {
+		if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
+			source := "empty"
+			if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
+				source = snapshot.source
+				if conversation.reuseNativeContexts(snapshot.conversation) {
+					samplermetrics.TurnCheckpointLookup(ctx, source, true)
+					return nil
+				}
+			}
+			samplermetrics.TurnCheckpointLookup(ctx, source, false)
+		}
+		conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
+		conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
+		var err error
+		conversation.Transcript, err = conversation.loadNativeContext(store, conversation.API, conversation.transcriptContextID, conversation.transcriptControl)
+		if err != nil {
+			return err
+		}
+	}
+	if includeActive && conversation.ActiveContext == nil && len(conversation.activeControl) > 0 {
+		var err error
+		conversation.ActiveContext, err = conversation.loadNativeContext(store, conversation.API, conversation.activeContextID, conversation.activeControl)
 		return err
 	}
-	if len(conversation.activeControl) > 0 {
-		conversation.ActiveContext, err = conversation.loadNativeContext(store, conversation.API, conversation.activeContextID, conversation.activeControl)
-	}
-	return err
+	return nil
 }
 
 func nullableString(value *string) any {
@@ -347,15 +357,7 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 	return &conversation, nil
 }
 
-func lockSession(ctx context.Context, tx *sql.Tx, sessionID string) (*Conversation, *Session, error) {
-	return lockSessionState(ctx, tx, sessionID, true)
-}
-
 func lockSessionHeader(ctx context.Context, tx *sql.Tx, sessionID string) (*Conversation, *Session, error) {
-	return lockSessionState(ctx, tx, sessionID, false)
-}
-
-func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadItems bool) (*Conversation, *Session, error) {
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, nil, err
 	}
@@ -366,11 +368,6 @@ func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadIte
 	}
 	if err != nil {
 		return nil, nil, err
-	}
-	if loadItems {
-		if err := loadConversationItems(ctx, tx, conversation); err != nil {
-			return nil, nil, err
-		}
 	}
 	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID))
@@ -390,6 +387,14 @@ func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conv
 		return nil, protocol.ErrMissing
 	}
 	return session, err
+}
+
+// lockOwnedSession takes the conversation lease fence before locking its Session row.
+func lockOwnedSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string) (*Session, error) {
+	if err := fenceOwner(ctx, tx, owner); err != nil {
+		return nil, err
+	}
+	return lockSessionForConversation(ctx, tx, sessionID, owner.ConversationID)
 }
 
 func scanSession(row rowScanner) (*Session, error) {

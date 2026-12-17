@@ -32,12 +32,21 @@ func (s *Store) Begin(ctx context.Context, owner Owner, request IntentPayload, p
 	id := uuid.NewString()
 	var prepared *ProviderRequest
 	err := s.transaction(ctx, "sampler.begin", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		lock := lockOwnerHeader
+		if request.ProviderRequest != nil {
+			lock = lockOwnerWithContextRefs
+		}
+		conversation, err := lock(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
 		if err := checkIntentStart(ctx, tx, owner, conversation); err != nil {
 			return err
+		}
+		if request.ProviderRequest != nil {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
 		if err != nil {
@@ -113,7 +122,7 @@ func (s *Store) publishIntent(ctx context.Context, tx *sql.Tx, conversation *Con
 		return err
 	}
 	conversation.Pending = &PendingIntent{ID: id, Kind: request.Kind}
-	if err := s.updateConversation(ctx, tx, conversation); err != nil {
+	if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
 		return err
 	}
 	sources, err := s.recordEvidenceWithSources(ctx, tx, conversation, session, id, IntentKind(request.Kind).progressKind(), eventpb.ExecutionProgress_PHASE_DISPATCH, request.dispatchEvidence(id))
@@ -242,7 +251,7 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.reject", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -273,6 +282,9 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		// Keep the pending intent for recovery while other effects may still be live.
 		outputs := []map[string]any{}
 		if !unresolved && !liveCell && !liveProcess {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
 			outputs, err = settlePendingCalls(conversation, func(call protocol.ToolInvocation) string { return "Not dispatched because the turn failed." })
 			if err != nil {
 				return err
@@ -290,7 +302,7 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		}
 
 		conversation.Stopped = true
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)

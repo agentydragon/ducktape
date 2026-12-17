@@ -29,7 +29,7 @@ func appendAPBTestJournalThrough(t *testing.T, store *Store, id string, through 
 	t.Helper()
 	shareable := []byte(strings.Repeat("shared event evidence ", 28))
 	if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, id)
+		_, session, err := lockSessionHeader(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -218,7 +218,7 @@ func TestCompactJournalRestartRescansCommittedBatchesFromBeginning(t *testing.T)
 
 func appendOneJournalEvent(ctx context.Context, store *Store, sessionID string) error {
 	return store.transaction(ctx, "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, sessionID)
+		_, session, err := lockSessionHeader(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}

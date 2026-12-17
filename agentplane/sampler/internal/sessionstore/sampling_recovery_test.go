@@ -102,7 +102,7 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, `ALTER TABLE sampler_event_block RENAME TO sampler_event_block_sampling_recovery_scan_disabled`); err != nil {
 			return err
 		}
-		_, lockedSession, err := lockSession(ctx, tx, session.ID)
+		_, lockedSession, err := lockSessionHeader(ctx, tx, session.ID)
 		if err != nil {
 			return err
 		}
@@ -229,7 +229,7 @@ func TestInterruptSettlementCleansSamplingRecoveryProjection(t *testing.T) {
 func appendUnrelatedSamplingStartedItem(t *testing.T, store *Store, sessionID string) error {
 	t.Helper()
 	return store.transaction(t.Context(), "test.append_unrelated_sampling_item", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, sessionID)
+		_, session, err := lockSessionHeader(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -254,7 +254,7 @@ func readSamplingReconciliation(t *testing.T, store *Store, sessionID, intentID 
 	t.Helper()
 	var report *eventpb.Event
 	if err := store.transaction(t.Context(), "test.read_sampling_reconciliation", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, sessionID)
+		_, session, err := lockSessionHeader(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}

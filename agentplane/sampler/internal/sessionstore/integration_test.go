@@ -1015,16 +1015,21 @@ func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
 	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_content SET payload=$2 WHERE id=(
-        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
-        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
-		t.Fatal(err)
-	}
+	corruptTranscriptContent(t, store, owner)
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
 		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
 	}
 	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
 		t.Fatal("host loss must load the retained transcript before modifying it")
+	}
+}
+
+func corruptTranscriptContent(t *testing.T, store *Store, owner Owner) {
+	t.Helper()
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_content SET payload=$2 WHERE id=(
+        SELECT c.content_id FROM sampler_context c JOIN sampler_conversation v ON v.transcript_context_id=c.id
+        WHERE v.id=$1)`, owner.ConversationID, []byte("unreadable")); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -1342,6 +1347,55 @@ func TestHostSetupRejectsExpiredLease(t *testing.T) {
 	}
 	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); !errors.As(err, new(*LostOwnershipError)) {
 		t.Errorf("host stamp: got %v, want lost ownership", err)
+	}
+	if err := store.PreparedWorkspace(ctx, owner, session.ID); !errors.As(err, new(*LostOwnershipError)) {
+		t.Errorf("prepared workspace: got %v, want lost ownership", err)
+	}
+}
+
+func TestHostSetupUsesOnlyTheOwnedSession(t *testing.T) {
+	store := newTestStore(t)
+	ctx := t.Context()
+	session := openSessionForStore(t, store, "exit 1")
+	owner := claim(t, store, session)
+	other := openSessionForStore(t, store, "exit 1")
+	if err := store.PreparedWorkspace(ctx, owner, other.ID); !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("foreign Session workspace preparation: %v", err)
+	}
+	if started, err := store.StartSetup(ctx, owner, other.ID); started || !errors.Is(err, protocol.ErrMissing) {
+		t.Fatalf("foreign Session setup started=%v err=%v", started, err)
+	}
+	if err := store.AppendInput(ctx, owner, "retained input"); err != nil {
+		t.Fatal(err)
+	}
+	corruptTranscriptContent(t, store, owner)
+	if err := store.PreparedWorkspace(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if started, err := store.StartSetup(ctx, owner, session.ID); err != nil || !started {
+		t.Fatalf("own Session setup started=%v err=%v", started, err)
+	}
+	if err := store.SetupOutput(ctx, owner, session.ID, "stdout", []byte("setup output")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishSetup(ctx, owner, session.ID, new(1)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetSession(ctx, session.ID, "")
+	if err != nil || !got.WorkspacePrepared || !got.Blocked || got.SetupState != sessionpb.SetupState_SETUP_STATE_FAILED {
+		t.Fatalf("own Session after setup failure: %+v err=%v", got, err)
+	}
+	got, err = store.GetSession(ctx, other.ID, "")
+	if err != nil || got.WorkspacePrepared || got.SetupStarted || got.Cursor != other.Cursor {
+		t.Fatalf("foreign Session changed during setup: %+v err=%v", got, err)
+	}
+	events, err := store.Events(ctx, session.ID, session.Cursor, 8)
+	if err != nil || len(events) != 4 ||
+		events[0].GetEvent().GetExecutionProgress().GetPhase() != eventpb.ExecutionProgress_PHASE_PREPARED ||
+		events[1].GetEvent().GetSetupStarted() == nil ||
+		string(events[2].GetEvent().GetSetupOutput().GetStdout()) != "setup output" ||
+		events[3].GetEvent().GetSetupFinished().GetExitCode() != 1 {
+		t.Fatalf("unexpected setup events: %v err=%v", events, err)
 	}
 }
 

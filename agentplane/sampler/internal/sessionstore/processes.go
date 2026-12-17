@@ -426,7 +426,11 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 		return err
 	}
 	return s.transaction(ctx, "sampler.acknowledge_interrupt", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		lock := lockOwnerHeader
+		if cleanupComplete {
+			lock = lockOwnerWithContextRefs
+		}
+		conversation, err := lock(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -502,6 +506,9 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			conversation.Pending = &PendingIntent{ID: id, Kind: PendingIntentInterrupt}
 		}
 		if cleanupComplete {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
 			if _, err := settlePendingCalls(conversation, func(call protocol.ToolInvocation) string {
 				if call.CallID == activeCall {
 					return "Interrupted by user. Partial effects may have occurred."
@@ -547,7 +554,7 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 			}
 		}
 		conversation.Stopped = true
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return s.recordEvidence(ctx, tx, conversation, session, requestIDs[0], eventpb.ExecutionProgress_KIND_INTERRUPT, eventpb.ExecutionProgress_PHASE_RESULT, result)

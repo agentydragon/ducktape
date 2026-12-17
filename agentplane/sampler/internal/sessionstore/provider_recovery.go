@@ -16,6 +16,23 @@ type ProviderFinishReadback struct {
 	ResultStatus string
 }
 
+// lockProviderSession distinguishes a missing Session from a different conversation's
+// Session (nil with no error). The caller holds the owner fence. A foreign row never locks.
+func lockProviderSession(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string) (*Session, error) {
+	session, err := lockSessionForConversation(ctx, tx, sessionID, owner.ConversationID)
+	if !errors.Is(err, protocol.ErrMissing) {
+		return session, err
+	}
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_session WHERE id=$1)`, sessionID).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, nil
+	}
+	return nil, protocol.ErrMissing
+}
+
 // ReadProviderFinish reads the exact provider intent under the current owner fence after an
 // ambiguous Finish result. Open permits persistence-only retry using the already received result;
 // Completed confirms the transaction committed. Other states remain unresolved to the caller.
@@ -70,11 +87,11 @@ func (s *Store) beginProviderAfterHostLoss(ctx context.Context, owner Owner, ses
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockProviderSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID {
+		if session == nil {
 			return protocol.ErrPrecondition
 		}
 		if err := requireResumableProviderCommand(ctx, tx, session); err != nil {

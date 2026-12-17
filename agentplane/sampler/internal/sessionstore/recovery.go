@@ -417,7 +417,7 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 	}
 	var recovered *Session
 	err := s.transaction(ctx, "sampler.recover_session", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, session, err := lockSession(ctx, tx, id)
+		conversation, session, err := lockSessionHeader(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -524,13 +524,16 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 		if err != nil {
 			return err
 		}
+		if pendingSampling && (len(unresolved) != 1 || unresolved[0].kind != IntentSampling || liveCell || liveProcess) {
+			return protocol.ErrPrecondition
+		}
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return err
+		}
 		var reconciliation *eventpb.Event
 		if pendingSampling {
 			// Provider output enters model context atomically at Finish. Do not infer that
 			// it completed, or that an unrelated live effect is safe.
-			if len(unresolved) != 1 || unresolved[0].kind != IntentSampling || liveCell || liveProcess {
-				return protocol.ErrPrecondition
-			}
 			calls, err := conversation.Transcript.PendingCalls()
 			if err != nil {
 				return err
@@ -652,7 +655,7 @@ func (s *Store) RetireLostExecutorSession(ctx context.Context, owner Owner, sess
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.retire_lost_executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -688,7 +691,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.rebind_executor_incarnation", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -723,9 +726,7 @@ func (s *Store) rebindExecutorIncarnation(ctx context.Context, owner Owner, sand
 			return err
 		}
 		if replacementSessionID != "" {
-			conversation.ExecutorSession = &replacementSessionID
-			conversation.ExecutorShell = shell
-			return s.updateConversation(ctx, tx, conversation)
+			return persistExecutorSession(ctx, tx, conversation.ID, &replacementSessionID, shell)
 		}
 		return nil
 	})
@@ -773,10 +774,11 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 			return err
 		}
 	}
-	conversation.ExecutorSession = nil
-	conversation.ExecutorShell = nil
 	// The session can be retired while the model's outer exec call is still pending.
 	// Queue the notice against that call so it follows the tool result.
+	if err := loadConversationContexts(ctx, tx, conversation, false); err != nil {
+		return err
+	}
 	pendingCalls, err := conversation.Transcript.PendingCalls()
 	if err != nil {
 		return err
@@ -802,13 +804,20 @@ func (s *Store) retireExecutorSession(ctx context.Context, tx *sql.Tx, conversat
 			if err := queueNotification(ctx, tx, conversation.ID, "", "", notice); err != nil {
 				return err
 			}
-		} else if err := conversation.apply(func(state protocol.Context) error {
-			return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
-		}); err != nil {
-			return err
+		} else {
+			if err := loadConversationItems(ctx, tx, conversation); err != nil {
+				return err
+			}
+			if err := conversation.apply(func(state protocol.Context) error {
+				return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
+			}); err != nil {
+				return err
+			}
+			conversation.ExecutorSession, conversation.ExecutorShell = nil, nil
+			return s.updateConversation(ctx, tx, conversation)
 		}
 	}
-	return s.updateConversation(ctx, tx, conversation)
+	return persistExecutorSession(ctx, tx, conversation.ID, nil, nil)
 }
 
 func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) error {
