@@ -4,7 +4,7 @@ import Operations.MachinePrefix
 
 open CoreJS EsmSplit.Approaches.Operations
 
-def main : IO Unit := do
+public def main : IO Unit := do
   let p := Program.single [
     .decl .let_ "text" (.str "a"),
     .expr (.assignOp (.var "text") .add (.str "😀")),
