@@ -868,7 +868,7 @@ private def testVarSeedMachineMove : IO Unit := do
     let .ok (.num 7) _ := readCell cell final
       | throw (IO.userError "the var seed move changed the alias value")
 
-  let program (seedValue : Nat) (exchange : Bool) : Program := Id.run do
+  let program (seedValue : Float) (exchange : Bool) : Program := Id.run do
     let seed := (0, .decl .var "seed" (.num seedValue))
     let alias := (1, .decl .const "alias" (.var "seed"))
     let marker := (2, .decl .const "marker" (.num 2))
