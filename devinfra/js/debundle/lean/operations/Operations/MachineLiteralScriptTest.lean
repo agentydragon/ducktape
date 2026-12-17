@@ -1,0 +1,65 @@
+module
+
+import Operations.MachineLiteralScript
+import Operations.ExchangeTransfer
+import Operations.Schedule
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def program (rows : List (Nat × Stmt)) : Program :=
+  ⟨"main", [⟨"main", [], rows, [("out", "out")]⟩]⟩
+
+public def main : IO Unit := do
+  let scope := (0, Stmt.decl .const "seed" (.num 7))
+  let plain := (1, Stmt.expr (.num 1))
+  let comma := (2, Stmt.expr (.seq (.num 0) (.num 1)))
+  let decl := (3, Stmt.decl .const "x" (.var "seed"))
+  let suffix := (4, Stmt.decl .const "out" (.var "x"))
+  let p := program [scope, plain, comma, decl, suffix]
+  let q := program [scope, decl, plain, comma, suffix]
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let .exchanged _ verdict _ route ← IO.ofExcept (checkLinkedMove [] pair true)
+    | throw (IO.userError "schedule was not admitted")
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
+  unless plan.get == some [2, 1] do throw (IO.userError "wrong insertion script")
+  let ready := pair.before.ready
+  let us := unitsOf pair.before.linked
+  let vs := unitsOf pair.after.linked
+  let some _ := MachineLiteralScript.prepared? work plan | throw (IO.userError "missing prepared proof")
+  for wrong in [none, some [], some [2], some [1, 2], some [2, 0]] do
+    if (MachineLiteralScript.prepared? work (Thunk.mk fun _ => wrong)).isSome then
+      throw (IO.userError "accepted a missing or stale script")
+  IO.println s!"strength: all={verdict.strength == .allOutcomes}, upToStop={verdict.strength == .upToStop}"
+  match route with
+  | .script w k =>
+    IO.println s!"script: before8={(MachineRoute.before? [] pair.before pair.after 0 (some (.script w k))).isSome}"
+  | .machine _ => IO.println "route: machine"
+  | .conditional .. => IO.println "route: conditional"
+  | .initial .. => throw (IO.userError "unexpected initial route")
+  let [seed, a, b, x, out] := us | throw (IO.userError "missing original rows")
+  let observe (rows : List LinkedUnit) : IO Unit := do
+    for n in [:7] do
+      let .fuel := Machine.runUnits n rows ready | throw (IO.userError "completed below seven")
+    let .ok () s := Machine.runUnits 7 rows ready | throw (IO.userError "exhausted at seven")
+    let .ok (.num 7) _ := readVar out.env "out" s | throw (IO.userError "suffix missed the original write")
+    unless s.region == 0 do throw (IO.userError "region not reset after suffix")
+  observe us
+  observe vs
+  let [seed', x', a', b', out'] := vs | throw (IO.userError "missing target rows")
+  let some alias := out'.env.vars.lookup "seed" | throw (IO.userError "missing seed")
+  let changed : LinkedUnit := (out'.id, out'.stmt, {out'.env with vars := [("x", alias)] ++ out'.env.vars})
+  if (MachineLiteralScript.check? ready us [seed', x', a', b', changed] 5 plan.get).isSome then
+    throw (IO.userError "accepted the target's changed suffix capture")
+  -- Move the seed's initialization to the suffix so the same declaration throws.
+  let left := [a, b, x, seed, out]
+  let right := [x, a, b, seed, out]
+  let script := some [1, 0]
+  let .fuel := Machine.runUnits 6 left ready | throw (IO.userError "expected the comma to exhaust")
+  for (n, rows) in [(6, right), (7, left), (7, right)] do
+    let .throw (.error .reference _) s := Machine.runUnits n rows ready | throw (IO.userError "expected TDZ")
+    unless s.region == x.id+1 && s.cells == ready.cells do throw (IO.userError "wrong throw state")
+  if (MachineLiteralScript.check? ready left right 4 script).isSome then
+    throw (IO.userError "accepted an exposed TDZ at six ticks")
+  unless (MachineLiteralScript.check? ready left right 5 script).isSome do
+    throw (IO.userError "refused the identical throw at seven ticks")
