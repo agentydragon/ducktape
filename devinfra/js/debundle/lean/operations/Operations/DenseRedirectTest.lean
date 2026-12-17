@@ -4,20 +4,22 @@ import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-/-- Swap a marker and a copy. Only the import that supplies "input" changes. -/
-private def program (xs ys : List Expr) (early reuse : Bool) : Program :=
+/-- Swap a marker and a copy, redirecting the import that supplies "input". -/
+private def program (xs ys : List Expr) (early reuse : Bool)
+    (sources : List Name := ["input"]) (other : Name := "x") : Program :=
   let tables : CoreJS.Module := ⟨"tables", [],
     [(0, .decl .const "x" (.arr xs)), (1, .decl .const "y" (.arr ys))],
     [("x", "x"), ("y", "y")]⟩
   let marker := (2, Stmt.decl .const "marker" (.num 7))
-  let copy := (3, Stmt.decl .const "copy" (.arr [.spreadArg (.var "input")]))
+  let args := sources.map fun src => Expr.spreadArg (.var src)
+  let copy := (3, Stmt.decl .const "copy" (.arr args))
   let name := if early then "y" else "x"
   let body := if early then [copy, marker] else [marker, copy]
   let again := (4, Stmt.decl .const "again" (.arr [.spreadArg (.var "copy")]))
   let body := if reuse then body ++ [again] else body
-  ⟨"main", [tables, ⟨"main", [⟨"tables", [(name, "input")]⟩], body, [("copy", "copy")]⟩]⟩
+  ⟨"main", [tables, ⟨"main", [⟨"tables", [(name, "input"), (other, "other")]⟩], body, [("copy", "copy")]⟩]⟩
 
-private def check (a b : Program) (allowed : Bool) : IO Unit := do
+private def check (a b : Program) (allowed : Bool) (joint := true) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
@@ -32,7 +34,8 @@ private def check (a b : Program) (allowed : Bool) : IO Unit := do
     let published := checkLinkedMove ps pair true
     let proved := published.toOption.any fun r => r.proof.strength == .allOutcomes
     let expected := allowed && native
-    unless proved == expected && old.isSome == expected && placed.isSome == expected && shared.isSome == expected do
+    unless proved == expected && old.isSome == expected && placed.isSome == expected &&
+        shared.isSome == (expected && joint) do
       throw (IO.userError (s!"expected={expected}, legacy={old.isSome}, placed={placed.isSome}, " ++
         s!"shared={shared.isSome}, published={proved}"))
     if (DenseDecision.joint? ps work (some [1]) ⟨exported, empty⟩).isSome then
@@ -49,3 +52,20 @@ public def main : IO Unit := do
       let expected := allowed && !(xs.isEmpty && reuse)
       check late early expected
       check early late expected
+  for sources in [["input", "other"], ["other", "input"]] do
+    for (ys, allowed) in [(a, true), ([.str "b"], false)] do
+      let early := program a ys true true sources
+      let late := program a ys false true sources
+      check late early allowed
+      check early late allowed
+  -- Two equal redirects still exceed the one-binding exception.
+  let both := ["input", "other"]
+  check (program a a false false both) (program a a true false both "y") true false
+  -- A single changed operand still needs the fallback: [...other] reads
+  -- x and [...input] reads y. The two arrays contain the same string.
+  -- A separate rule could compare the two reached snapshots before
+  -- accepting the rename, keeping the original traces and destinations.
+  let late := program a a false false ["other"]
+  let early := program a a true false ["input"]
+  check late early true false
+  check early late true false
