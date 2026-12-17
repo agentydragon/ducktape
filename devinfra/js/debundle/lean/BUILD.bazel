@@ -3575,11 +3575,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_abrupt_observation",
+    srcs = ["EsmSplit/CoreJS/AbruptObservation.lean"],
+    module_system = True,
+    deps = [":corejs_host_observation"],
+)
+
+lean_library(
     name = "corejs_throw_equivalent",
     srcs = ["EsmSplit/CoreJS/ThrowEquivalent.lean"],
     module_system = True,
     deps = [
-        ":corejs_host_observation",
+        ":corejs_abrupt_observation",
         ":corejs_linked_behavior",
         ":corejs_opaque_frame",
         ":corejs_reachability",
@@ -5458,9 +5465,10 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_callback_handle",
-        ":corejs_class_origin",
+        ":corejs_frame",
+        ":corejs_host_observation",
         ":corejs_runtime_ecmascript_object_define_properties",
-        ":corejs_throw_equivalent",
+        ":corejs_runtime_host_interaction",
     ],
 )
 

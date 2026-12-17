@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.AbruptObservation
 public import EsmSplit.CoreJS.LinkedBehavior
-public import EsmSplit.CoreJS.HostObservation
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Schedule
@@ -35,15 +35,14 @@ variable {W : World}
 view does not root, so a throw with pending jobs is not observed. -/
 def ThrowsAt (n : Nat) (units : List LinkedUnit) (s : State W) (v : Val) (out : Array String)
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ t, runUnits n units s = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
+  (runUnits n units s).ThrowsWith v out world view
 
 /-- The program ends with the uncaught `v`, after the output `out`, in `world`,
 with no pending job and the reachable heap `view`, under presentation `display`. An uncaught
 engine error is a stop (`StopsWith`), not a throw. -/
 def ThrowsWith (w : World) (display : Display) (P : Program) (v : Val) (out : Array String) (world : Host w)
     (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  v.engineError = false ∧
-    ∃ n t, runProgram w display n P = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
+  v.engineError = false ∧ ∃ n, (runProgram w display n P).ThrowsWith v out world view
 
 /-- Both programs can end with the same uncaught exceptions, as the host sees them. A throw with
 pending jobs is not observed (`ThrowsWith`). -/
@@ -71,7 +70,7 @@ theorem stopsWith_iff {w : World} {display : Display} {P : Program} {out : Array
           View t .undef = view) ∨
         ∃ kind msg n t, runProgram w display n P = .throw (.error kind msg) t ∧ t.out = out ∧
           t.world = world ∧ t.jobs = #[] ∧ View t (.error kind msg) = view := by
-  simp only [StopsWith, Res.StopsWith]
+  simp only [StopsWith, Res.stopsWith_iff, Res.UnknownWith, Res.ThrowsWith]
   constructor
   · rintro ⟨n, ⟨why, t, h⟩ | ⟨kind, msg, t, h⟩⟩
     · exact .inl ⟨n, why, t, h⟩
@@ -186,18 +185,6 @@ theorem Strength.Holds.mono {s : Strength} {worlds worlds' : World → Prop} {a 
   · exact ⟨⟨fun w hw => h.1.1 w (sub w hw), fun w hw => h.1.2 w (sub w hw)⟩, h.2.mono sub⟩
   · exact ⟨fun w hw => h.1 w (sub w hw), fun w hw => h.2 w (sub w hw)⟩
 
-/-- An observation that excludes normal completion of the first computation can
-only hold there, or in the continuation after it completes. -/
-theorem bind_abrupt {m rest : M W Unit} (P : Res W Unit → Prop)
-    (ok_false : ∀ t, ¬ P (.ok () t)) (s : State W) :
-    P ((m >>= fun _ => rest) s) ↔ P (m s) ∨ ∃ t, m s = .ok () t ∧ P (rest t) := by
-  cases h : m s with
-  | ok x t => cases x; simp [M.bind_apply, h, ok_false]
-  | throw v t => simp [M.bind_apply, h]
-  | unknown why t => simp [M.bind_apply, h]
-  | fuel => simp [M.bind_apply, h]
-  | violated promise => simp [M.bind_apply, h]
-
 /-- A run of `a ++ b` throws in `a`, or completes `a` and throws in `b`. -/
 theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val}
     {out : Array String} {world : Host W} {view : HeapNode → Option (Obj ⊕ Binding)} :
@@ -206,12 +193,7 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
         ∃ t, runUnits n a s = .ok () t ∧ ThrowsAt n b t v out world view := by
   unfold ThrowsAt
   rw [runUnits_append]
-  let observes : Res W Unit → Prop := fun result =>
-    ∃ t, result = .throw v t ∧ t.out = out ∧ t.world = world ∧ t.jobs = #[] ∧ View t v = view
-  have ok_false : ∀ t, ¬ observes (.ok () t) := by
-    intro t
-    simp [observes]
-  simpa [observes] using (bind_abrupt (m := runUnits n a) (rest := runUnits n b) observes ok_false s)
+  exact M.then_abrupt_iff (fun r => r.ThrowsWith v out world view) (by simp [Res.ThrowsWith]) s
 
 /-- Crossed units that ignore a replaced region carry the replacement through every outcome. -/
 theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Array Binding}
@@ -354,8 +336,7 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
 heap `view`. -/
 def StopsAt (n : Nat) (units : List LinkedUnit) (s : State W) (out : Array String)
     (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) : Prop :=
-  ∃ why t, runUnits n units s = .unknown why t ∧ t.out = out ∧ t.world = world ∧
-    View t .undef = view
+  (runUnits n units s).UnknownWith out world view
 
 /-- A run of `a ++ b` stops in `a`, or completes `a` and stops in `b`. -/
 theorem stopsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W}
@@ -364,12 +345,7 @@ theorem stopsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W}
       StopsAt n a s out world view ∨ ∃ t, runUnits n a s = .ok () t ∧ StopsAt n b t out world view := by
   unfold StopsAt
   rw [runUnits_append]
-  let observes : Res W Unit → Prop := fun result =>
-    ∃ why t, result = .unknown why t ∧ t.out = out ∧ t.world = world ∧ View t .undef = view
-  have ok_false : ∀ t, ¬ observes (.ok () t) := by
-    intro t
-    simp [observes]
-  simpa [observes] using (bind_abrupt (m := runUnits n a) (rest := runUnits n b) observes ok_false s)
+  exact M.then_abrupt_iff (fun r => r.UnknownWith out world view) (by simp [Res.UnknownWith]) s
 
 /-- A unit that completes normally by replacing its region, moved across units
 that ignore that region, stops with the same effects: a crossed unit that

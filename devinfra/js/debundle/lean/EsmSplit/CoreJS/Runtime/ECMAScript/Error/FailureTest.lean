@@ -22,9 +22,17 @@ private def checkFailure {α : Type} (name : String) (run : M realm α) : IO Uni
   let some err := final.objAt first | throw <| IO.userError s!"{name}: lost first error"
   unless first == ⟨1, 0⟩ && second == ⟨1, 1⟩ && err.proto == some (errorFamilyProto false (some .type)) do
     throw <| IO.userError s!"{name}: wrong region, allocation count or prototype"
+  -- Rethrow the first error after inspecting the second equal-message error.
+  -- Reading a missing own property completes; reading an unobserved one stops first.
+  let inspectThenRethrow (key : String) : M realm Unit := do
+    let _ ← readOwnProperty second (.str key)
+    throwVal (.obj first)
+  let .ok (.error (.obj caught)) _ := attempt (inspectThenRethrow "absent") final
+    | throw <| IO.userError s!"{name}: lost the rethrow"
+  unless caught == first do throw <| IO.userError s!"{name}: rethrow changed identity"
   for key in ["message", "stack"] do
-    let .unknown (.model _) _ := attempt (readOwnProperty first (.str key)) final
-      | throw <| IO.userError s!"{name}: exposed {key}"
+    let .unknown (.model _) _ := attempt (inspectThenRethrow key) final
+      | throw <| IO.userError s!"{name}: rethrow crossed an unobserved {key}"
 
 def main : IO Unit := do
   let key := Val.host "opaque"
