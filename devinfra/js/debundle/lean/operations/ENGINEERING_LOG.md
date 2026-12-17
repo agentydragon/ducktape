@@ -531,10 +531,11 @@ also preserves the getter's effects.
 recursive evaluation separately.
 
 [MachineArgumentSource](Operations/MachineArgumentSource.lean) selects a
-binary conversion by its complete argument stack. Each earlier argument
-leaves one frame, even if a spread supplied several values. The machine
-uses the verified reader for that conversion step and resumes with the
-saved callee and remaining budget. The [test](argument_source_test.mjs)
+binary conversion by the frames below it. The [root expression](implicit_source_test.mjs)
+has no enclosing frames. In a call, each earlier argument leaves one
+frame, even if a spread supplied several values. The machine uses the
+verified reader for that conversion step and resumes with the saved
+callee and remaining budget. The [argument test](argument_source_test.mjs)
 changes the callee binding and receiver before conversion, then checks
 the effects of a return or a throw at each stage on both installations.
 
