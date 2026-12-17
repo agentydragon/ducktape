@@ -38,9 +38,11 @@ structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
   tail : MachineExchange.Ordered ((active pair.before).drop count) ((active pair.after).drop count)
 
 def schedule (pair : CheckedProbePair p q) (count : Nat)
-    (rows : ScheduleRows pair) :
+    (rows : ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
+      StateMatch.probe pair.before.ready pair.after.ready) :
     Except String (PLift (Schedule pair count)) := do
-  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready
+  let some ⟨ready⟩ := initial
     | throw "changed link state"
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0))
     | throw "non-root region"
@@ -52,6 +54,22 @@ def schedule (pair : CheckedProbePair p q) (count : Nat)
   let ⟨tail⟩ ← MachineExchange.checkOrdered (us.drop count) (vs.drop count)
   return ⟨ready, root, by rwa [rows.before.active_eq, rows.after.active_eq],
     by rwa [rows.before.active_eq, rows.after.active_eq]⟩
+
+/-- Keep the linked rows and the last displacement with a deferred suffix
+check. Placement and startup may use different prefix rules, but neither
+the suffix nor the initial heap comparison depends on the startup world. -/
+structure Prepared (p q : Program) where
+  pair : CheckedProbePair p q
+  rows : ScheduleRows pair
+  count : Nat
+  initial : Option (PLift (pair.before.ready = pair.after.ready))
+  suffix : Thunk (Except String (PLift (Schedule pair count)))
+
+def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
+      StateMatch.probe pair.before.ready pair.after.ready) : Prepared p q :=
+  let count := exchangeCount rows.before.units rows.after.units
+  ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial⟩
 
 theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)
@@ -106,15 +124,17 @@ theorem Checked.run (c : Checked p q) (w : World) (d : Display) (fuel : Nat) :
 
 /-- Only the displaced prefix needs a specialized proof. Check the link,
 original first tick and ordered suffix once for either prefix rule. -/
-def checkWith (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+def checkWith (work : Prepared p q)
     (verify : ∀ us vs : List LinkedUnit, Except String (PLift (∀ w d n,
-      Machine.runUnits (n+2) us (linkState w d pair.before.ready) =
-      Machine.runUnits (n+2) vs (linkState w d pair.before.ready)))) :
+      Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
+      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready)))) :
     Except String (Checked p q) := do
+  let pair := work.pair
+  let rows := work.rows
+  let count := work.count
   let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
     | throw "changed public cells"
-  let count := exchangeCount rows.before.units rows.after.units
-  let ⟨checked⟩ ← schedule pair count rows
+  let ⟨checked⟩ ← work.suffix.get
   let left := rows.before.full
   let right := rows.after.full
   let .isTrue empty := (inferInstance : Decidable (left.isEmpty = right.isEmpty))
@@ -129,12 +149,13 @@ def checkWith (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
 
 /-- Only spreads need native iteration. The prefix check itself
 validates each lexical read and allocation in the reached state. -/
-def checkPair (pair : CheckedProbePair p q) (rows : ScheduleRows pair) (ps : List HostPromise) :
+def checkPair (work : Prepared p q) (ps : List HostPromise) :
     Except String (Checked p q) :=
-  checkWith pair rows fun us vs => do
+  checkWith work fun us vs => do
+    let rows := work.rows
     let nativeSpread := ps.contains .nativeArrayIteration &&
       MachineDenseSpread.closedSpread rows.before.units && MachineDenseSpread.closedSpread rows.after.units
-    let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready us vs nativeSpread
+    let some ⟨same⟩ := MachinePrefix.compare? work.pair.before.ready us vs nativeSpread
       | throw "incompatible machine prefix budgets"
     return ⟨fun w d n => same w d (n+2)⟩
 

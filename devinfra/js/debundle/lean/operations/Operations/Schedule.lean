@@ -37,7 +37,8 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
 Otherwise keep the script for a separate check at the startup bound. -/
 inductive ExchangePlan (source candidate : Program) where
   | machine (checked : MachineFamily.Checked source candidate)
-  | script (steps : Option (List Nat))
+  | script (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
+  | initial
 
 inductive MoveProof (promises : List HostPromise) (source candidate : Program) where
   | ordered (saved : OrderedPlacement source candidate)
@@ -98,12 +99,14 @@ theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionL
 /-- Retain independent machine evidence only for exact exchanges. The
 evaluator proof still discharges the published baseline guarantee. -/
 private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
-    (rows : OrderedMachine.ScheduleRows pair) (level : Strength)
+    (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
+    (level : Strength)
     (script : Thunk (Option (List Nat))) : ExchangePlan p q := Id.run do
+  let work := MachineFamily.prepare pair rows initial
   if level == .allOutcomes then
-    if let .ok checked := MachineFamily.checkPair pair rows ps then
+    if let .ok checked := MachineFamily.checkPair work ps then
       return .machine checked
-  return .script script.get
+  return .script work script.get
 
 /-- Check that both actual links start with the same captured hoisted
 functions and export cells. Once those are installed, only the non-inert
@@ -140,7 +143,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         have ran := runs w hw display (fuel + 1)
         unfold first second at ran
         rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran⟩ none (exchangePlan promises pair rows .allOutcomes plan)
+        exact ran⟩ none (exchangePlan promises pair rows initial .allOutcomes plan)
   else
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
@@ -294,7 +297,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
               return { checked, refusals, units := ids.eraseDups.map locate } })
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
-        (exchangePlan promises pair rows strength plan)
+        (exchangePlan promises pair rows initial.get strength plan)
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

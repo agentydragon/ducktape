@@ -189,8 +189,10 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               if alias then
                 -- The async call precedes the swap. The saved script needs the state
                 -- reached with this activation pending, even at the full startup budget.
-                let .behavioral _ _ (.script (some plan)) := next.layout.proof
+                let .behavioral _ _ (.script work (some plan)) := next.layout.proof
                   | throw (IO.userError "expected a saved exchange script")
+                unless work.count == 4 && work.suffix.get.isOk do
+                  throw (IO.userError "expected the checked suffix after the displaced alias")
                 let us := OrderedMachine.active src.linked
                 let vs := OrderedMachine.active staged.target.linked
                 let [start, seed, spare, late] := us.take 4

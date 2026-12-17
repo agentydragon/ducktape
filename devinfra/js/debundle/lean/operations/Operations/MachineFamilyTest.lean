@@ -103,7 +103,7 @@ private def checkPlacement : IO Unit := do
   let source := program [idle, text, number, ending]
   let target := program [number, idle, text, ending]
   let pair ← IO.ofExcept (checkProbePair source target)
-  let checked ← IO.ofExcept (checkPair pair (OrderedMachine.scheduleRows pair) [])
+  let checked ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8] do
     have _same := small checked World.probe [] fuel
     match beforeJobs World.probe [] fuel target with
@@ -112,15 +112,15 @@ private def checkPlacement : IO Unit := do
     | _ => throw (IO.userError "unexpected scalar placement result")
   let changed := program [number, idle, text, (3, .throw (.str "changed"))]
   let bad ← IO.ofExcept (checkProbePair source changed)
-  if (checkPair bad (OrderedMachine.scheduleRows bad) []).isOk then
+  if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
     throw (IO.userError "accepted a changed suffix")
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
   let dense ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))
-  let rows := OrderedMachine.scheduleRows dense
-  if (checkPair dense rows []).isOk then
+  let work := prepare dense (OrderedMachine.scheduleRows dense)
+  if (checkPair work []).isOk then
     throw (IO.userError "accepted a spread without native iteration")
-  discard <| IO.ofExcept (checkPair dense rows [.nativeArrayIteration])
+  discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
 
 public def main (args : List String) : IO Unit := do
   checkPlacement
