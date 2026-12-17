@@ -1,5 +1,6 @@
 module
 
+public import Operations.MixedSeedPivot
 public import Operations.LinkedPivotRead
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.CellAssignment
@@ -11,7 +12,7 @@ namespace EsmSplit.Approaches.Operations.SeedReadPivot
 open CoreJS CoreJS.LinkedBehavior
 
 abbrev reached (s : State World.probe) (c : Addr) (v : Float) : State World.probe :=
-  {s.assign c (.num v) with region := 0}
+  MixedSeedPivot.reached s c v
 
 /-- The three full installed rows, including the scopes used by the seed and
 read. The certificate retains the budget computed at the initialized seed. -/
@@ -29,10 +30,14 @@ inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit →
       Rows s [(seed, .decl .const x (.num v), writer), (peer, .expr (.var y), reader),
         (id, .decl .const name (.regexp data), env)] vs
 
+inductive Window (s : State World.probe) (us vs : List LinkedUnit) : Prop where
+  | single (hit : Rows s us vs)
+  | mixed (hit : MixedSeedPivot.Rows s us vs)
+
 structure Checked (pair : CheckedProbePair p q) : Prop where
   initial : pair.before.ready = pair.after.ready
   exports : SameExports p q
-  rows : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked)
+  rows : Window pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked)
 
 private def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
     (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
@@ -58,9 +63,13 @@ checks whether initializer swaps are allowed and whether a throw advances. -/
 def check? (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
     (incoming : Thunk (Option (IncomingRegions work.pair.before.ready))) :
     Option (PLift (Checked work.pair)) := do
-  guard (steps == some [1])
   let ⟨initial⟩ ← work.initial
-  let ⟨rows⟩ ← rows? work.pair.before.ready incoming work.rows.before.full work.rows.after.full
+  let us := work.rows.before.full
+  let vs := work.rows.after.full
+  let ⟨rows⟩ : PLift (Window work.pair.before.ready us vs) ← match steps with
+    | some [1] => (rows? work.pair.before.ready incoming us vs).map fun h => ⟨.single h.down⟩
+    | some plan => (MixedSeedPivot.rows? work.pair.before.ready incoming plan us vs).map fun h => ⟨.mixed h.down⟩
+    | _ => none
   if exports : exportsMatchFrom work.pair.before work.pair.after then
     return ⟨initial, work.pair.sameExports exports,
       work.rows.before.all_eq.symm ▸ work.rows.after.all_eq.symm ▸ rows⟩
@@ -87,6 +96,11 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
     rw [M.bind_apply, put] at run
     by_cases low : n < 2 <;> simp only [low, ↓reduceIte] at run <;> cases run
     rfl
+
+theorem Window.machine (h : Window s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
+  cases h with
+  | single hit => exact hit.machine
+  | mixed hit => exact hit.machine
 
 end EsmSplit.Approaches.Operations.SeedReadPivot
 end

@@ -4355,6 +4355,70 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_mixed_seed_pivot",
+    testonly = False,
+    srcs = ["Operations/MixedSeedPivot.lean"],
+    module_system = True,
+    deps = [
+        ":operations_linked_pivot_placement",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+    ],
+)
+
+lean_library(
+    name = "operations_seed_read_run",
+    srcs = ["Operations/SeedReadRun.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_captured_run",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+    ],
+)
+
+lean_library(
+    name = "operations_mixed_seed_pivot_audit",
+    srcs = ["Operations/MixedSeedPivotAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_mixed_seed_pivot",
+        ":operations_seed_read_run",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+executable_test(
+    name = "mixed_seed_pivot_test",
+    src = "Operations/MixedSeedPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_schedule",
+        ":operations_seed_read_pivot_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "mixed_seed_pivot_audit_axioms_test",
+    modules = ["Operations.MixedSeedPivotAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Rows.above",
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Rows.holds",
+    ],
+    deps = [":operations_mixed_seed_pivot_audit"],
+)
+
+lean_proof_test(
+    name = "mixed_seed_pivot_axioms_test",
+    modules = ["Operations.MixedSeedPivot"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.Rows.machine",
+        "EsmSplit.Approaches.Operations.MixedSeedPivot.rows?",
+    ],
+    deps = [":operations_mixed_seed_pivot"],
+)
+
+lean_library(
     name = "operations_seed_read_pivot",
     testonly = False,
     srcs = ["Operations/SeedReadPivot.lean"],
@@ -4362,6 +4426,7 @@ lean_library(
     deps = [
         ":operations_linked_pivot_read",
         ":operations_machine_schedule",
+        ":operations_mixed_seed_pivot",
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
     ],
 )
@@ -4371,6 +4436,7 @@ lean_library(
     srcs = ["Operations/SeedReadPivotAudit.lean"],
     module_system = True,
     deps = [
+        ":operations_mixed_seed_pivot_audit",
         ":operations_seed_read_pivot",
         "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",

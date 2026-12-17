@@ -17,9 +17,20 @@ private def check (mixed : Bool) : IO Unit := do
   let p := program (seed :: reads ++ [pivot])
   let q := program (seed :: pivot :: reads)
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ result _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ result (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "missing actual exchange")
+  if mixed then
+    let .seed _ := result | throw (IO.userError "two-read window fell back to the legacy checker")
+    let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
+      | throw (IO.userError "two-read window was refused by the linked checker")
+    unless baseline.strength == result.strength do throw (IO.userError "changed the two-read verdict")
   let .script work steps := plan | throw (IO.userError "padded read already has a family")
+  if mixed then
+    let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+      | throw (IO.userError "two-read fixture no longer needs weak placement")
+    unless raw.reason == first.get.reason do throw (IO.userError "two-read window lost the first refusal")
+    if (SeedReadPivot.check? work (some [3,2,1]) (Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready)).isSome then
+      throw (IO.userError "three-step script accepted a two-read window")
   unless result.strength == .upToStop && (plan.checkedFor? pair).isNone &&
       steps == some (if mixed then [2,1] else [1]) do
     throw (IO.userError "unexpected padded read script")
