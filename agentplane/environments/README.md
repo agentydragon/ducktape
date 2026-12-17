@@ -19,6 +19,8 @@ that configuration before rolling back to an image that cannot decode it.
 the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentService nor the proxy
 and Executor, and starts no direct Runtime watches.
 
+The standalone shadow-observation process is documented in [Runtime Gateway](runtimegateway/SPEC.md). It watches Runtime assignments and reports authenticated observations through EnvironmentService, without changing binding authority or client routes. Its image is `agentplane-runtime-gateway`.
+
 Reconciles each Sandbox, a row of the Environments database, into retained state and optional workspace
 PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.
 Contract: [`SPEC.md`](SPEC.md). Requesters write Sandbox desired state through EnvironmentService; this

@@ -26,6 +26,8 @@ registration reads still serve Sandbox provisioning and the Environment identity
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
+The standalone [Runtime Gateway](../environments/runtimegateway/SPEC.md) runs beside Environments in shadow mode. It watches assignments and reports authenticated observations for comparison with the same controller-published Environment, workload and boot IDs. Its listener serves health only; no client route switches in this stage.
+
 Managed Sandbox CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
 EnvironmentService route presents the Sandbox SVID through central CONNECT to
 `environments:8082`. Managed Session calls use the separately configured
@@ -33,7 +35,7 @@ EnvironmentService route presents the Sandbox SVID through central CONNECT to
 
 Clients verify `spiffe://agentplane/session-dispatcher` for Sessions and
 `spiffe://agentplane/sandbox-controller` for Environments. OpenTelemetry retains the service names
-`runner-gateway` and `sandbox-controller`. The controller's metrics scrape targets the
+`runner-gateway` and `sandbox-controller`; the shadow observer uses `runtime-gateway`. The controller's metrics scrape targets the
 `environments` Service on port `8080`.
 
 ```mermaid
@@ -47,6 +49,7 @@ flowchart LR
         direction TB
         gw["Sessions TLS RPC :8080<br/>Dispatcher"]
         sandboxctl["Environments TLS RPC :8082<br/>EnvironmentService, Runtime proxy, HarnessHost and Executor"]
+        runtimeGateway["Runtime Gateway TLS RPC<br/>health and shadow observation"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
@@ -169,6 +172,9 @@ flowchart LR
     gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| vmruntime
+    runtimeGateway -->|RuntimeProxy SVID mTLS: assignment watch and observation reports| sandboxctl
+    runtimeGateway -->|authenticated WatchState observations; no client forwarding| runtime
+    runtimeGateway -->|authenticated WatchState observations; no client forwarding| vmruntime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| vmruntime
     runner -->|local Codex JSON-RPC over WebSocket, isolated mode| podexec
@@ -234,6 +240,7 @@ flowchart LR
     click edge href "../mcp_edge/api/connection/connection_service.proto" "Connection API"
     click policy href "../policy_controller/internal/controller/controller.go" "Policy Controller"
     click sandboxctl href "../environments/internal/controller/controller.go" "Sandbox Controller"
+    click runtimeGateway href "../environments/runtimegateway/SPEC.md" "Runtime Gateway shadow observer"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
     click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
     click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
@@ -567,6 +574,9 @@ flowchart LR
     end
     history[History ingress]
     sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
+    runtimeGateway[Standalone Runtime Gateway: health and shadow observations]
+    runtimeGateway -->|RuntimeProxy SVID: WatchRuntimeAssignments and ReportRuntimeObservations| sandboxctl
+    runtimeGateway -->|authenticated WatchState for the assigned endpoint| runtime
     policy_api[PolicyService]
     sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
     sandboxctl[Environments :8082: EnvironmentService and Runtime proxy]
