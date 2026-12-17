@@ -163,6 +163,37 @@ func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 	}
 }
 
+// The runtime prepares the compaction body before the Store's lock; the cache-diagnostics previous
+// message ID comes from the transcript read under it.
+func TestAnthropicCompactionTakesPreviousMessageFromLockedTranscript(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	native := json.RawMessage(`{"role":"user","content":[{"type":"text","text":"fixture compacted context"}]}`)
+	body := anthropic.Request{Model: "fixture-model", MaxTokens: 1024, Messages: []json.RawMessage{native}, Diagnostics: &anthropic.Diagnostics{}}
+	snapshot := Snapshot{API: protocol.APIStyleAnthropicMessages, Continuation: anthropicContinuation{
+		samplingPreviousID: "msg_fixture_active", compactionPreviousID: "msg_fixture_transcript",
+	}}
+	recipe, err := Prepare(memory, snapshot, Preparation{
+		Model: &samplerconfig.Model{Api: proto.String("anthropic_messages")}, Compaction: true, PreparedCompaction: AnthropicCompaction(body),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := Render(memory, protocol.APIStyleAnthropicMessages, recipe.ProfileID, recipe.History.(Complete).IDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored anthropic.Request
+	if err := json.Unmarshal(wire, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if restored.Diagnostics == nil || restored.Diagnostics.PreviousMessageID == nil || *restored.Diagnostics.PreviousMessageID != "msg_fixture_transcript" {
+		t.Fatalf("diagnostics = %s", wire)
+	}
+	if body.Diagnostics.PreviousMessageID != nil {
+		t.Fatal("preparation mutated the compaction input")
+	}
+}
+
 func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	config := &samplerconfig.Model{

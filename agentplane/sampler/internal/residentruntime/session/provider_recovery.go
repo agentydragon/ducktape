@@ -268,7 +268,7 @@ func (r *Driver) waitProviderRecovery(ctx context.Context, owner sessionstore.Ow
 	}
 }
 
-func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, adapter protocolAdapter,
+func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, session *sessionstore.Session, intentID string, sampler providerSampler,
 	wire []byte, extraHeaders map[string]string, compact bool,
 ) (*sampleResult, error) {
 	connection, err := r.settings.Connection(session.Model)
@@ -296,7 +296,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		hooks.ReadBufferBytes = int(*n)
 	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
-	result, err := adapter.Sample(providerCtx, client, connection, wire, evidence,
+	result, err := sampler.Sample(providerCtx, client, connection, wire, evidence,
 		providerAttribution{SessionID: session.ID, Identity: identity}, compact, hooks)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
