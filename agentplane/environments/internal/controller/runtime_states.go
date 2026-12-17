@@ -9,7 +9,7 @@ import (
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
-	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -18,9 +18,17 @@ import (
 
 const runtimeStateTimeout = 30 * time.Second
 
-// RuntimeWatcher observes facts for one Pod incarnation.
+// RuntimeTarget pins one authorized watch. The Runtime supplies its boot ID
+// over the authenticated connection; it cannot be inferred from the address.
+type RuntimeTarget struct {
+	Namespace, Name                string
+	EnvironmentUID, IncarnationUID string
+	Address, CredentialID          string
+}
+
+// RuntimeWatcher observes facts for one accepted incarnation.
 type RuntimeWatcher interface {
-	Watch(context.Context, *sandboxapi.Sandbox, *corev1.Pod, string, func(*environmentruntimepb.WatchStateResponse) error) error
+	Watch(context.Context, RuntimeTarget, func(*environmentruntimepb.WatchStateResponse) error) error
 }
 
 // RuntimeSnapshot is immutable after publication. LastSeen uses the controller's clock.
@@ -39,12 +47,10 @@ func (s RuntimeSnapshot) fresh(now time.Time) bool {
 }
 
 type runtimeObservation struct {
-	sandbox      *sandboxapi.Sandbox
-	pod          *corev1.Pod
-	credentialID string
-	cancel       context.CancelFunc
-	snapshot     RuntimeSnapshot
-	generation   uint64
+	target     RuntimeTarget
+	cancel     context.CancelFunc
+	snapshot   RuntimeSnapshot
+	generation uint64
 }
 
 // RuntimeStates is a leader-only manager runnable. The initial Sandbox list causes
@@ -89,29 +95,28 @@ func (s *RuntimeStates) Start(ctx context.Context) error {
 
 // Track is called only with the workload incarnation whose credential was accepted.
 // Replacing the active pointer fences callbacks even when a cancelled Recv returns late.
-func (s *RuntimeStates) Track(sandbox *sandboxapi.Sandbox, pod *corev1.Pod, credentialID string) {
+func (s *RuntimeStates) Track(target RuntimeTarget) {
 	if s.Watcher == nil {
 		return
 	}
-	key := client.ObjectKeyFromObject(sandbox)
+	key := types.NamespacedName{Namespace: target.Namespace, Name: target.Name}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	current := s.active[key]
-	if current != nil && pod != nil && current.sandbox.UID == sandbox.UID && current.pod.UID == pod.UID &&
-		current.pod.Status.PodIP == pod.Status.PodIP && current.credentialID == credentialID {
+	if current != nil && current.target == target {
 		return
 	}
 	if current != nil {
 		current.cancel()
 		delete(s.active, key)
 	}
-	if pod == nil || pod.Status.PodIP == "" || (s.ctx != nil && s.ctx.Err() != nil) {
+	if target.Address == "" || (s.ctx != nil && s.ctx.Err() != nil) {
 		return
 	}
-	observation := &runtimeObservation{sandbox: sandbox.DeepCopy(), pod: pod.DeepCopy(), credentialID: credentialID, cancel: func() {}}
+	observation := &runtimeObservation{target: target, cancel: func() {}}
 	// Address and credential changes reset connection/idle evidence, but cannot
 	// undo a terminal bootstrap result for the same Sandbox incarnation.
-	if current != nil && current.sandbox.UID == sandbox.UID && current.pod.UID == pod.UID &&
+	if current != nil && current.target.EnvironmentUID == target.EnvironmentUID && current.target.IncarnationUID == target.IncarnationUID &&
 		(current.snapshot.Facts.Bootstrap == BootstrapFailed || current.snapshot.Facts.Bootstrap == BootstrapInterrupted) {
 		observation.snapshot.Facts.Bootstrap = current.snapshot.Facts.Bootstrap
 	}
@@ -147,7 +152,8 @@ func (s *RuntimeStates) Snapshot(sandbox *sandboxapi.Sandbox, podUID string) Run
 	return current.snapshot
 }
 
-func (s *RuntimeStates) notify(ctx context.Context, sandbox *sandboxapi.Sandbox) {
+func (s *RuntimeStates) notify(ctx context.Context, target RuntimeTarget) {
+	sandbox := &sandboxapi.Sandbox{ObjectMeta: metav1.ObjectMeta{Namespace: target.Namespace, Name: target.Name, UID: types.UID(target.EnvironmentUID)}}
 	select {
 	case s.Events <- event.GenericEvent{Object: sandbox}:
 	case <-ctx.Done():
@@ -162,8 +168,8 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 		generation := s.nextGeneration
 		observation.generation = generation
 		s.mu.Unlock()
-		err := s.Watcher.Watch(ctx, observation.sandbox, observation.pod, observation.credentialID, func(response *environmentruntimepb.WatchStateResponse) error {
-			if response.GetSandboxUid() != string(observation.sandbox.UID) || response.GetIncarnationUid() != string(observation.pod.UID) ||
+		err := s.Watcher.Watch(ctx, observation.target, func(response *environmentruntimepb.WatchStateResponse) error {
+			if response.GetSandboxUid() != observation.target.EnvironmentUID || response.GetIncarnationUid() != observation.target.IncarnationUID ||
 				response.GetEnvironmentRuntimeBootId() == "" || response.GetFacts() == nil {
 				return fmt.Errorf("Runtime state has invalid incarnation or facts")
 			}
@@ -182,13 +188,13 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 				facts.Bootstrap = previous.Facts.Bootstrap
 			}
 			observation.snapshot = RuntimeSnapshot{
-				SandboxUID: observation.sandbox.UID, PodUID: string(observation.pod.UID),
+				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
 				BootID: response.EnvironmentRuntimeBootId, LastSeen: s.Now(), Connected: true, Facts: facts, Generation: generation,
 			}
 			changed := !previous.Connected || previous.BootID != response.EnvironmentRuntimeBootId || !reflect.DeepEqual(previous.Facts, facts)
 			s.mu.Unlock()
 			if changed {
-				s.notify(ctx, observation.sandbox)
+				s.notify(ctx, observation.target)
 			}
 			return nil
 		})
@@ -203,7 +209,7 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 			return
 		}
 		ctrl.LoggerFrom(ctx).Error(err, "Runtime state watch lost", "sandbox", key)
-		s.notify(ctx, observation.sandbox)
+		s.notify(ctx, observation.target)
 		timer := time.NewTimer(time.Second)
 		select {
 		case <-ctx.Done():
