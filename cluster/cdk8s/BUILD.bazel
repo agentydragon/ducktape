@@ -1762,7 +1762,6 @@ py_library(
         "//cluster/cdk8s:gateway",
         "//cluster/cdk8s/activitywatch:app",
         "//cluster/cdk8s/agentplane:binding_delegation",
-        "//cluster/cdk8s/agentplane:db_backups",
         "//cluster/cdk8s/agentplane:gaffer_archive",
         "//cluster/cdk8s/agentplane:generation",
         "//cluster/cdk8s/agentplane:staging",

@@ -1157,7 +1157,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
         env,
         db=DbProps(
             instances=2,
-            wal_archive=True,
+            # Backups off: during the Sampler/History journal repack staging writes ~170 GiB/day of
+            # WAL, and even a 1-day recovery window kept filling the OVH HDD pools (2026-12-17).
+            # TODO: restore `wal_archive=True` and `agentplane/db_backups.py` (git history) once
+            #   staging WAL is back near ~15 GiB/day or the backups have room.
+            wal_archive=False,
             profile=cluster.OVH_PIRAEUS_SSD,
             size="256Gi",
             resources=cluster.resource_requests(cpu_millis=2000, memory_mib=1536),

@@ -72,8 +72,8 @@ def _role_credentials(
 @dataclass(frozen=True)
 class DbProps:
     instances: int
-    # Archive WAL and take base backups into the environment's SeaweedFS bucket
-    # (agentplane/db_backups.py) through the barman-cloud plugin.
+    # Archive WAL to the ObjectStore named after the Cluster (`cnpg.backup.CnpgBackup`, which
+    # also takes base backups) through the barman-cloud plugin.
     wal_archive: bool
     # Node selector, storage class, and control-plane tolerance are selected together.
     profile: ClusterPlacement

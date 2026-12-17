@@ -85,7 +85,6 @@ from cluster.cdk8s import (
 from cluster.cdk8s.activitywatch import app as activitywatch_app
 from cluster.cdk8s.agentplane import (
     binding_delegation,
-    db_backups as agentplane_staging_db_backups,
     gaffer_archive,
     generation as agentplane_generation,
     staging,
@@ -1340,17 +1339,6 @@ def generate_manifests(root: Path) -> None:
         depends_on=flux.flux_kustomization_depends_on_many(cnpg_kustomization, seaweedfs_operator_kustomization),
         description="Creates the Authentik CNPG backup schedule and its SeaweedFS storage.",
     )
-    agentplane_staging_db_backups_artifact = artifact(
-        "agentplane-staging-db-backups", agentplane_staging_db_backups.OUTPUT_DIR
-    )
-    flux.flux_kustomization(
-        flux_chart,
-        agentplane_staging_db_backups.NAME,
-        write_directory(root, agentplane_staging_db_backups_artifact, agentplane_staging_db_backups.chart),
-        timeout="15m",
-        depends_on=flux.flux_kustomization_depends_on_many(cnpg_kustomization, seaweedfs_operator_kustomization),
-        description="Creates the agentplane staging CNPG backup schedule and its SeaweedFS storage.",
-    )
     loki_app = App()
     loki_chart = loki.chart(loki_app)
     monitoring_loki_artifact = artifact("monitoring-loki", loki.OUTPUT_DIR)
@@ -2488,7 +2476,6 @@ def generate_manifests(root: Path) -> None:
             agentplane_staging_artifact,
             archive_artifact,
             agentplane_staging_delivery_artifact,
-            agentplane_staging_db_backups_artifact,
             monitoring_stack_artifact,
             buildbuddy_executor_artifact,
             buildbuddy_kvm_worker_artifact,
