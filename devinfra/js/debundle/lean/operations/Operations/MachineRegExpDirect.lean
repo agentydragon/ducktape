@@ -4,6 +4,7 @@ public import Operations.MachineConstruction
 public import Operations.MachineCapture
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
+import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -141,6 +142,22 @@ private def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : St
 def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (Direct ps s u) :=
   directWith? ps (nativeRead ps) s u
+
+/-- An earlier write to RegExp rules out the native constructor at
+every reached state, even if another observation table names it. -/
+theorem direct_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (s : State World.probe)
+    (id : Nat) (x : Name) (text : JSString) (env : Env) :
+    direct? (HostPromise.withoutReads written ps).1 s
+      (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) = none := by
+  have missing : (nativeRead (HostPromise.withoutReads written ps).1).get = none :=
+    HostPromise.observedBinding_after_write ps "RegExp" IntrinsicName.regExp hit
+  unfold direct?
+  rw [directWith?]
+  split
+  · rfl
+  · rw [missing]
+    rfl
 
 /-- One native constructor and one literal, in either order. -/
 inductive Writes (ps : List HostPromise) (s : State World.probe) :
