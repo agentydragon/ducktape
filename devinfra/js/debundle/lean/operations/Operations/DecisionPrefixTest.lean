@@ -44,6 +44,25 @@ private def exercise (dispatch : Dispatch spec 241) (p : Program) (d : Display) 
     throw (IO.userError "wrong incoming value or different identities at delivery")
   return a.history
 
+-- Keep the FIFO, handler address and all other heap rows fixed. The
+-- observer must still report the live value when fulfillment resumes it.
+private def checkObserver (grant refuse : History spec) : IO Unit := do
+  let s := grant.decision.atCall
+  let t := refuse.decision.atCall
+  let handler := grant.ids.handler
+  let some (.awaitContinuation [.exprStmt, .stmtsRest env body] promise false) :=
+      (s.objAt handler).bind Obj.code | throw (IO.userError "missing paused observer")
+  let [.expr (.call callee [.var _])] := body | throw (IO.userError "missing live report")
+  unless (StateMatch.state s t).isSome do throw (IO.userError "same pending observer failed to match")
+  let matchesChange (rest : List Stmt) (rejected : Bool) :=
+    let code := Code.awaitContinuation [.exprStmt, .stmtsRest env rest] promise rejected
+    let heap := s.heap.modify handler.region (·.modify handler.index fun o => {o with code := some code})
+    (StateMatch.state {s with heap} t).isSome
+  if matchesChange [.expr (.call callee [.num 0])] false then
+    throw (IO.userError "accepted a stale report instead of a live read")
+  if matchesChange body true then
+    throw (IO.userError "accepted a rejection handler in the fulfillment job")
+
 public def main (args : List String) : IO Unit := do
   let [source, early, dormant] := args | throw (IO.userError "expected the fixture and both mutations")
   let ⟨external⟩ ← IO.ofExcept (PublicIdentity.requireFact (worldFunction spec.decideName = none) "primitive")
@@ -65,15 +84,15 @@ public def main (args : List String) : IO Unit := do
   let changed := (← split early).layout.installed
   let grant ← exercise dispatch p d .grant 0
   let deny ← exercise dispatch changed d .deny 1
-  unless (stateEq grant.returned deny.returned).isSome do
+  unless (StateMatch.state grant.returned deny.returned).isSome do
     throw (IO.userError "the overwritten write should be invisible after reentry")
   reject .deny changed
   -- Refusal skips the entire altered suffix. The choice still has to be
   -- made with the same continuation in hand.
   let skipped := (← split dormant).layout.installed
   let refuse ← exercise dispatch skipped d .refuse 0
-  unless (stateEq grant.decision.atCall refuse.decision.atCall).isSome &&
-      (stateEq grant.returned refuse.returned).isSome &&
+  checkObserver grant refuse
+  unless (StateMatch.state grant.returned refuse.returned).isSome &&
       (SyntaxMatch.listEq ReplyTree.unitEq grant.decision.rest refuse.decision.rest).isNone do
     throw (IO.userError "expected only the suspended suffix to differ at the decision")
   reject .refuse skipped

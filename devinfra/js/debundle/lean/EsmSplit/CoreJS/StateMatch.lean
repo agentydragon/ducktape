@@ -44,6 +44,15 @@ def codeMatch : MatchEq Code
     let ⟨p⟩ ← scalarEq promise promise'
     let ⟨r⟩ ← scalarEq rejected rejected'
     return ⟨body ▸ e ▸ t ▸ p ▸ r ▸ rfl⟩
+  -- A standalone await resumes at the remaining statements. Other saved
+  -- frame shapes still fall through to none.
+  | .awaitContinuation [.exprStmt, .stmtsRest env rest] promise rejected,
+    .awaitContinuation [.exprStmt, .stmtsRest env' rest'] promise' rejected' => do
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨body⟩ ← listEq SyntaxMatch.stmtEq rest rest'
+    let ⟨p⟩ ← scalarEq promise promise'
+    let ⟨r⟩ ← scalarEq rejected rejected'
+    return ⟨e ▸ body ▸ p ▸ r ▸ rfl⟩
   | .opaque code part cells ctor, .opaque code' part' cells' ctor' => do
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'

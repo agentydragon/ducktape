@@ -64,34 +64,9 @@ structure History (s : Spec) where
   decision : Point s
   returned : Snapshot s
 
-/-- The general code matcher does not handle saved machine frames.
-Compare both handlers allocated by the observer's await, including their
-environments and remaining statements. Other frame shapes fail closed. -/
-def codeEq : SyntaxMatch.MatchEq Code
-  | .awaitContinuation [.exprStmt, .stmtsRest e us] p r,
-    .awaitContinuation [.exprStmt, .stmtsRest f vs] q t => do
-    let ⟨env⟩ ← SyntaxMatch.scalarEq e f
-    let ⟨body⟩ ← SyntaxMatch.listEq SyntaxMatch.stmtEq us vs
-    let ⟨promise⟩ ← SyntaxMatch.scalarEq p q
-    let ⟨kind⟩ ← SyntaxMatch.scalarEq r t
-    return ⟨env ▸ body ▸ promise ▸ kind ▸ rfl⟩
-  | a, b => StateMatch.codeMatch a b
-
-def objectEq : SyntaxMatch.MatchEq Obj := fun a b => do
-  let ⟨code⟩ ← SyntaxMatch.optionEq codeEq a.code b.code
-  let ⟨rest⟩ ← StateMatch.objMatch {a with code := none} {b with code := none}
-  return ⟨congr (congrArg (fun (o : Obj) c => {o with code := c}) rest) code⟩
-
-def stateEq : SyntaxMatch.MatchEq (Snapshot s) := by
-  letI : DecidableEq (world s .grant).σ := inferInstanceAs (DecidableEq Phase)
-  exact fun a b => do
-    let ⟨heap⟩ ← StateMatch.arrayMatch (StateMatch.arrayMatch objectEq) a.heap b.heap
-    let ⟨rest⟩ ← StateMatch.state {a with heap := #[]} {b with heap := #[]}
-    return ⟨congr (congrArg (fun (x : Snapshot s) h => {x with heap := h}) rest) heap⟩
-
 def pointEq : SyntaxMatch.MatchEq (Point s)
   | ⟨a, i, us⟩, ⟨b, j, vs⟩ => do
-    let ⟨state⟩ ← stateEq a b
+    let ⟨state⟩ ← StateMatch.state a b
     let ⟨dest⟩ ← SyntaxMatch.scalarEq i j
     let ⟨rest⟩ ← SyntaxMatch.listEq ReplyTree.unitEq us vs
     return ⟨state ▸ dest ▸ rest ▸ rfl⟩
@@ -100,9 +75,9 @@ def historyEq : SyntaxMatch.MatchEq (History s)
   | ⟨i, a, b, c, e⟩, ⟨j, f, g, h, u⟩ => do
     let ⟨ids⟩ ← SyntaxMatch.scalarEq i j
     let ⟨first⟩ ← pointEq a f
-    let ⟨registered⟩ ← stateEq b g
+    let ⟨registered⟩ ← StateMatch.state b g
     let ⟨second⟩ ← pointEq c h
-    let ⟨returned⟩ ← stateEq e u
+    let ⟨returned⟩ ← StateMatch.state e u
     return ⟨ids ▸ first ▸ registered ▸ second ▸ returned ▸ rfl⟩
 
 /-- Both the exported writer and the paused observer still capture the
