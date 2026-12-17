@@ -1,7 +1,6 @@
 module
 
 public import Operations.MachineCheckpoint
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 @[expose] public section
 
