@@ -1,5 +1,6 @@
 """Langfuse's raw-event archiver (`llm_archive`): a suspended CronJob, its Borg repository volume, its
-S3 identity and egress policy, plus a one-off Job archiving a retired prefix (`_trace_legacy`). Trigger a run by hand: `kubectl -n langfuse create job --from=cronjob/<NAME>`.
+S3 identity and egress policy, plus a one-off Job archiving a retired prefix into the same repository
+(`_trace_legacy`). Trigger a run by hand: `kubectl -n langfuse create job --from=cronjob/<NAME>`.
 
 Rendered into the `langfuse` unit; the bucket grants `IDENTITY` read-write (SeaweedFS's `Write`
 covers delete).
@@ -30,6 +31,8 @@ IDENTITY = NAME
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/llm-archive:unset"
 _DATA = PurePosixPath("/var/lib/llm-archive")
 _UID = 1000
+_TRACE_LEGACY = "langfuse-trace-legacy"
+_TRACE_LEGACY_PREFIX = "events/langfuse-litellm-project/trace/"
 
 
 def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
@@ -44,13 +47,29 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         secret=credentials.name,
         key_fields=s3.AWS_ENV_KEY_FIELDS,
     )
-    volume = _volume(
+    volume = k8s.KubePersistentVolumeClaim(
         scope,
         "archive-volume",
-        namespace=namespace,
-        name=NAME,
-        size="400Gi",
-        description="Borg repository of archived Langfuse raw events, and Borg's cache.",
+        metadata=k8s.ObjectMeta(
+            name=NAME,
+            namespace=namespace,
+            annotations={
+                "description": (
+                    "Borg repository of archived Langfuse raw events, and Borg's cache. Archives "
+                    "`langfuse-otel-YYYY-MM-DD`: one UTC day of OTel raw events each. Archive "
+                    f"`{_TRACE_LEGACY}`: the trace-create events Langfuse wrote under "
+                    f"`{_TRACE_LEGACY_PREFIX}` from 2026-06-05 to 2026-10-22 (240k files, 68 GB), "
+                    "deleted from the bucket after archiving; they repeat data in the OTel events. "
+                    "Keys are the S3 keys; each archive's `llm-archive-manifest.jsonl` lists each "
+                    "object's size, ETag and LastModified."
+                )
+            },
+        ),
+        spec=k8s.PersistentVolumeClaimSpec(
+            access_modes=["ReadWriteOnce"],
+            storage_class_name=piraeus_storage.HDD_REPLICATED,
+            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string("400Gi")}),
+        ),
     )
     settings = {
         "s3_endpoint_url": S3_HTTP_URL,
@@ -100,7 +119,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
     )
     pod_policy.harden(job)
     pod_policy.place(job, node_scheduling.HIL_OVH)
-    _trace_legacy(scope, namespace=namespace, bucket=bucket, pods=pods, credentials=credentials)
+    _trace_legacy(scope, namespace=namespace, bucket=bucket, pods=pods, credentials=credentials, volume=volume)
     NetworkPolicy(
         scope,
         "archive-network-policy",
@@ -111,38 +130,29 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
     )
 
 
-_TRACE_LEGACY = "langfuse-trace-legacy"
-
-
-def _trace_legacy(scope: Construct, *, namespace: str, bucket: str, pods: Pods, credentials: SecretRef) -> None:
+def _trace_legacy(
+    scope: Construct,
+    *,
+    namespace: str,
+    bucket: str,
+    pods: Pods,
+    credentials: SecretRef,
+    volume: k8s.KubePersistentVolumeClaim,
+) -> None:
     """One-off: Langfuse wrote trace-create events to `events/<project>/trace/<traceId>/` until
     2026-10-22. They have no day folders, so the CronJob cannot take them; this Job archives the
-    whole prefix once into its own repository and deletes it from the bucket."""
-    volume = _volume(
-        scope,
-        "trace-legacy-volume",
-        namespace=namespace,
-        name=f"{_TRACE_LEGACY}-archive",
-        size="50Gi",
-        description=(
-            f"Borg repository with one archive, `{_TRACE_LEGACY}`: the trace-create events Langfuse wrote to "
-            f"bucket `{bucket}` under `events/langfuse-litellm-project/trace/` from 2026-06-05 to 2026-10-22 "
-            "(240k files, 68 GB), archived and then deleted from the bucket by Job "
-            f"`{_TRACE_LEGACY}-archive`. They repeat data held in the OTel raw events (PVC `langfuse-archive`); "
-            "kept as a safety copy. Keys are the S3 keys; `llm-archive-manifest.jsonl` lists each object's "
-            f"size, ETag and LastModified. Restore: `borg extract <repository>::{_TRACE_LEGACY}`."
-        ),
-    )
+    whole prefix once into the CronJob's repository and deletes it from the bucket. Borg locks the
+    repository, and the volume is ReadWriteOnce: don't trigger the CronJob while this runs."""
     settings = {
         "s3_endpoint_url": S3_HTTP_URL,
         "bucket": bucket,
-        "prefix": "events/langfuse-litellm-project/trace/",
+        "prefix": _TRACE_LEGACY_PREFIX,
         "archive": _TRACE_LEGACY,
         "repository": str(_DATA / "repository"),
         "delete_source": "true",
     }
-    # CLEANUP(added 2026-12-17): remove this Job (keep the volume) once it has completed and
-    #   `borg list` on the volume shows `langfuse-trace-legacy`.
+    # CLEANUP(added 2026-12-17): remove this Job once it has completed and `borg list` on the
+    #   repository shows `langfuse-trace-legacy`.
     job = k8s.KubeJob(
         scope,
         "trace-legacy-job",
@@ -152,7 +162,7 @@ def _trace_legacy(scope: Construct, *, namespace: str, bucket: str, pods: Pods, 
             labels=pods.selector,
             annotations={
                 "description": (
-                    "One-off: archives Langfuse's retired trace-create events into a Borg repository, "
+                    f"One-off: archives Langfuse's retired trace-create events into PVC `{NAME}`'s Borg repository, "
                     "then deletes them from the bucket."
                 ),
                 # A Job's pod template is immutable: Flux recreates the Job when image automation
@@ -176,21 +186,6 @@ def _trace_legacy(scope: Construct, *, namespace: str, bucket: str, pods: Pods, 
     )
     pod_policy.harden(job)
     pod_policy.place(job, node_scheduling.HIL_OVH)
-
-
-def _volume(
-    scope: Construct, id: str, *, namespace: str, name: str, size: str, description: str
-) -> k8s.KubePersistentVolumeClaim:
-    return k8s.KubePersistentVolumeClaim(
-        scope,
-        id,
-        metadata=k8s.ObjectMeta(name=name, namespace=namespace, annotations={"description": description}),
-        spec=k8s.PersistentVolumeClaimSpec(
-            access_modes=["ReadWriteOnce"],
-            storage_class_name=piraeus_storage.HDD_REPLICATED,
-            resources=k8s.VolumeResourceRequirements(requests={"storage": k8s.Quantity.from_string(size)}),
-        ),
-    )
 
 
 def _pod_template(
