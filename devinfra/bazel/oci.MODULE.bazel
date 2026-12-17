@@ -340,19 +340,21 @@ apt.install(
 
 # The k3s fixture's VM guest boots real systemd, with the same runner unit as production.
 # Busybox supplies its initramfs and ACPI listener; the other tools prepare and exercise workspaces.
+VM_GUEST_PACKAGES = [
+    "acl",
+    "bash",
+    "busybox-static",
+    "dbus",
+    "e2fsprogs",
+    "git",
+    "systemd",
+    "udev",
+    "util-linux",
+]
+
 apt.install(
     dependency_set = "trixie_vm_guest",
-    packages = [
-        "acl",
-        "bash",
-        "busybox-static",
-        "dbus",
-        "e2fsprogs",
-        "git",
-        "systemd",
-        "udev",
-        "util-linux",
-    ],
+    packages = VM_GUEST_PACKAGES,
     suites = [
         "trixie",
         "trixie-security",
@@ -361,10 +363,12 @@ apt.install(
 )
 
 # Manual VM startup profiling supplies perf as a separate guest-root variant. Ordinary VM tests
-# retain their smaller root image and do not import a profiler they never execute.
+# retain their smaller root image and do not import a profiler they never execute. Resolve perf
+# with the guest packages: a perf-only set repeats their shared closure (libc, perl, ...) and
+# overlaying it on the guest root leaves the guest's dpkg status unaware of perf.
 apt.install(
-    dependency_set = "trixie_vm_perf",
-    packages = ["linux-perf"],
+    dependency_set = "trixie_vm_guest_perf",
+    packages = VM_GUEST_PACKAGES + ["linux-perf"],
     suites = [
         "trixie",
         "trixie-security",
@@ -436,7 +440,7 @@ apt.install(
         "trixie-updates",
     ],
 )
-use_repo(apt, "gnome_shell_test", "trixie_agentplane_firecracker", "trixie_authentik_rotation", "trixie_cpap_sync", "trixie_e2e", "trixie_erofs_utils", "trixie_fc_vm_pod", "trixie_firecracker_guest", "trixie_runner_tools", "trixie_vm_guest", "trixie_vm_perf", "trixie_wayback_cache", "wt_shell_test")
+use_repo(apt, "gnome_shell_test", "trixie_agentplane_firecracker", "trixie_authentik_rotation", "trixie_cpap_sync", "trixie_e2e", "trixie_erofs_utils", "trixie_fc_vm_pod", "trixie_firecracker_guest", "trixie_runner_tools", "trixie_vm_guest", "trixie_vm_guest_perf", "trixie_wayback_cache", "wt_shell_test")
 
 # CDviz collector, migration runner, and TimescaleDB test fixtures.
 oci.pull(

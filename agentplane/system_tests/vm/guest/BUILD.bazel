@@ -335,14 +335,15 @@ pkg_tar(
         ":root_tmpfiles",
         "//agentplane/system_tests/deployment:runner_claude_harness",
         "//agentplane/system_tests/deployment:runner_codex_harness",
-        "@trixie_vm_guest//:flat",
     ],
 )
 
 pkg_tar(
     name = "root_tar",
     deps = [
+        # do not sort: the first copy of a path wins
         ":root_tar_base",
+        "@trixie_vm_guest//:flat",
         ":root_var_links",
     ],
 )
@@ -362,17 +363,11 @@ erofs_image(
 )
 
 pkg_tar(
-    name = "root_profile_tar_base",
-    deps = [
-        ":root_tar",
-        "@trixie_vm_perf//:flat",
-    ],
-)
-
-pkg_tar(
     name = "root_profile_tar",
     deps = [
-        ":root_profile_tar_base",
+        # do not sort: the first copy of a path wins
+        ":root_tar_base",
+        "@trixie_vm_guest_perf//:flat",
         ":root_var_links",
     ],
 )
