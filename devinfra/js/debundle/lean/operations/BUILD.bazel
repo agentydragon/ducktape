@@ -3524,6 +3524,7 @@ lean_library(
         ":operations_machine_initializer",
         "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
@@ -3616,31 +3617,12 @@ lean_proof_test(
 )
 
 lean_library(
-    name = "operations_machine_callee",
-    testonly = False,
-    srcs = ["Operations/MachineCallee.lean"],
-    module_system = True,
-    deps = [":operations_machine_projection"],
-)
-
-lean_proof_test(
-    name = "operations_machine_callee_axioms_test",
-    modules = ["Operations.MachineCallee"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.MachineProjection.Reads.beforeArguments",
-        "EsmSplit.Approaches.Operations.MachineProjection.Reads.writableGlobal",
-        "EsmSplit.Approaches.Operations.MachineProjection.writableBeforeArguments",
-    ],
-    deps = [":operations_machine_callee"],
-)
-
-lean_library(
     name = "operations_machine_construction",
     testonly = False,
     srcs = ["Operations/MachineConstruction.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_callee",
+        ":operations_machine_projection",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_fresh_cell",
@@ -7479,14 +7461,15 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        ":operations_machine_callee",
         ":operations_machine_checkpoint",
         ":operations_machine_exchange",
+        ":operations_machine_projection",
         ":operations_machine_sites",
         ":operations_ordered_machine",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
+        "//devinfra/js/debundle/lean:corejs_writable_global",
     ],
 )
 

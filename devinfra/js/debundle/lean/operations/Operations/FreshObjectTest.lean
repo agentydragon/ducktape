@@ -21,6 +21,30 @@ private def run (w : World) (body : List Stmt) (prepare := true) : IO (Res w Uni
   let s := if prepare then FreshObject.ready l else l.ready
   return (machineTrace 256 0 (unitsOf l.linked) s).finish 256
 
+-- The RHS first overwrites the same property. On success, keep the
+-- allocation it returns. On a throw, only the inner write takes effect.
+private def nestedWrite {w : World} (s : State w) : IO Unit := do
+  let env : Env := ⟨[], .undef, none⟩
+  let target := Target.member (.prim .globalObject []) (.str "Object")
+  let outer (last : Expr) := Expr.assign target (.seq (.assign target (.num 7)) last)
+  let write := Machine.Control.expr env (outer (.obj []))
+  -- Two sets cost ten ticks each, plus the number, sequence, object and final return.
+  let .fuel := Machine.run 26 (write, []) s | throw (IO.userError "nested write completed early")
+  let .ok (.val (.obj result)) t := Machine.run 27 (write, []) s
+    | throw (IO.userError "nested write lost the result")
+  let .ok (.val (.obj fresh)) _ := Machine.run 8 (.expr env binding, []) t
+    | throw (IO.userError "lost outer write")
+  unless fresh == result && (s.objAt result).isNone && (t.objAt result).isSome do
+    throw (IO.userError "did not publish the RHS allocation")
+  let .ok (.val (.obj ctor)) _ := Machine.run 8 (.expr env inherited, []) t
+    | throw (IO.userError "constructor lookup failed")
+  unless ctor == FreshObject.ctor do throw (IO.userError "global write changed inherited constructor")
+  let .throw _ stopped := Machine.run 27 (.expr env (outer (.var "missing")), []) s
+    | throw (IO.userError "outer assignment swallowed a throw")
+  let .ok (.val (.num marker)) _ := Machine.run 8 (.expr env binding, []) stopped
+    | throw (IO.userError "abrupt RHS lost inner write")
+  unless marker == 7 do throw (IO.userError "abrupt RHS changed the stored value")
+
 public def main : IO Unit := do
   let w := referenceWorld []
   let witness := [save, Stmt.ite (.binary .strictEq inherited saved)
@@ -70,6 +94,7 @@ public def main : IO Unit := do
   -- The heritage link and spec constructor carry identical host code.
   -- A distinct heap new target must still supply its own prototype.
   let .ok () s ← run w [] | throw (IO.userError "empty link failed")
+  nestedWrite s
   let ctor := Val.obj FreshObject.ctor
   let link := Val.obj objectConstructorLink
   let .ok (.obj result) t := Machine.construct 32 ctor link [ctor] s

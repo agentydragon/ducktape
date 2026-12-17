@@ -16,7 +16,7 @@ boxing outside this model. -/
 
 namespace CoreJS.FreshObject
 
-open LinkedBehavior
+open LinkedBehavior Machine
 
 variable {w : World} {p : Program} {d : Display}
 
@@ -66,27 +66,37 @@ theorem inherited {s t : State w} {a : Addr} {root fn : Obj} {value : Val}
   simp only [getOrdinaryFromWith, M.bind_apply, lookup]
   rfl
 
-private theorem literalRead {s t : State w} {a : Addr} {value : Val} (env : Env) (n : Nat)
+private theorem literalRead {s t : State w} {a : Addr} {value : Val} (env : Env)
     (allocated : alloc literal s = .ok a t)
-    (read : getProp (callFn (n + 2)) (.obj a) (.str "constructor") t = .ok value t) :
-    evalExpr (n + 3) env (.get (.obj []) (.str "constructor")) s = .ok value t := by
-  have object : evalExpr (n + 2) env (.obj []) s = .ok (.obj a) t := by
-    rw [evalExpr, M.bind_apply, show alloc { proto := some objectProto, props := [] } s = _ from allocated]
+    (read : ∀ call, getProp call (.obj a) (.str "constructor") t = .ok value t) :
+    Evaluates s env (.get (.obj []) (.str "constructor")) 7 value t := by
+  have object : Evaluates s env (.obj []) 3 (.obj a) t := by
+    intro k n
+    change ((Next.over k <$> guarded (do
+      let addr ← alloc literal
+      pure (.props env addr [], [.objectDone addr]))) >>= run (n+2)) s = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, allocated]
     rfl
-  rw [evalExpr, readProperty, M.bind_apply, object]
-  exact read
+  exact object.member fun n => read (Machine.call n)
+
+private theorem sameConstructor {s mid t : State w} {env : Env} {a b : Expr} {i j : Nat}
+    (left : Evaluates s env a i (.obj ctor) mid) (right : Evaluates mid env b j (.obj ctor) t) :
+    Evaluates s env (.binary .strictEq a b) (i + j + 3) (.bool true) t := by
+  refine left.binary right fun _ => ?_
+  change Res.ok (Val.bool (ctor == ctor)) t = _
+  rw [beq_self_eq_true]
 
 /-- Read both ends of the actual link. The only heap premise is that
 region zero still contains the initial builtins. -/
 theorem initial (l : CheckedLink p w d) (heap : l.ready.heap[0]? = some builtins)
-    (env : Env) (n : Nat) (call : Call w) :
+    (env : Env) (call : Call w) :
     let s := ready l
     s.objAt objectProto = some (install objectPrototype) ∧
-    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str "Object")) s = .ok (.obj ctor) s ∧
+    Evaluates s env (.get (.prim .globalObject []) (.str "Object")) 7 (.obj ctor) s ∧
     getProp call (.obj objectProto) (.str "constructor") s = .ok (.obj ctor) s ∧
     ∀ a t, alloc literal s = .ok a t →
-      evalExpr (n + 4) env (.binary .strictEq (.get (.obj []) (.str "constructor"))
-        (.get (.prim .globalObject []) (.str "Object"))) s = .ok (.bool true) t := by
+      Evaluates s env (.binary .strictEq (.get (.obj []) (.str "constructor"))
+        (.get (.prim .globalObject []) (.str "Object"))) 17 (.bool true) t := by
   have reserved (a : Addr) (root : a.region = 0) (lt : a.index < handWritten.size) :
       l.ready.objAt a = handWritten[a.index]? := by
     rw [State.objAt, root, heap, Option.bind_some, builtins_getElem?_handWritten lt]
@@ -101,22 +111,21 @@ theorem initial (l : CheckedLink p w d) (heap : l.ready.heap[0]? = some builtins
   have fn : (ready l).objAt functionProto = some functionPrototype := by
     rw [other l functionProto (by decide), reserved functionProto rfl (by rw [handWritten_size]; decide)]
     rfl
-  refine ⟨root, WritableGlobal.read "Object" env n record rfl rfl,
+  refine ⟨root, WritableGlobal.read "Object" env record rfl rfl,
     getProp_ownData _ root rfl (w := true) (e := false) (c := true) rfl, ?_⟩
   intro a t allocated
-  have read := literalRead env n allocated (inherited (value := .obj ctor) allocated root rfl rfl fn _)
-  have global := WritableGlobal.read (value := .obj ctor) "Object" env n ((alloc_ok allocated).2.objs _ _ record) rfl rfl
-  rw [evalExpr, M.bind_apply, read]
-  simp only [M.bind_apply, global]
-  change Res.ok (Val.bool (ctor == ctor)) t = _
-  rw [beq_self_eq_true]
+  have left := literalRead env allocated (inherited (value := .obj ctor) allocated root rfl rfl fn)
+  have right := WritableGlobal.read (value := .obj ctor) "Object" env
+    ((alloc_ok allocated).2.objs _ _ record) rfl rfl
+  have compared := sameConstructor left right
+  exact compared
 
 /-- The global store can follow an effectful RHS. A fresh lookup sees the
 replacement, but a new literal still compares equal to the saved intrinsic
 as long as the RHS left that prototype link and binding intact. -/
 theorem afterReplacement {s mid : State w} {record root fn : Obj} {old v : Val} {cell : Addr}
-    (env : Env) (saved : Name) (rhs : Expr) (n : Nat)
-    (evaluated : evalExpr (n + 3) env rhs s = .ok v mid)
+    (env : Env) (saved : Name) (rhs : Expr) (cost : Nat)
+    (evaluated : Evaluates s env rhs cost v mid)
     (global : mid.objAt globalObject = some record) (ordinary : record.kind = .ordinary)
     (field : record.props.lookup (.str "Object") = some (.data old true false true))
     (unsealed : w.sealedBy globalObject = none)
@@ -125,31 +134,25 @@ theorem afterReplacement {s mid : State w} {record root fn : Obj} {old v : Val} 
     (proto : mid.objAt objectProto = some root) (plain : root.proxy = none)
     (link : root.props.lookup (.str "constructor") = some (.data (.obj ctor) true false true))
     (slot : mid.objAt functionProto = some fn) :
-    ∃ t, evalExpr (n + 4) env (.assign (.member (.prim .globalObject []) (.str "Object")) rhs) s =
-        .ok v t ∧
-      evalExpr (n + 3) env (.get (.prim .globalObject []) (.str "Object")) t = .ok v t ∧
+    ∃ t, Evaluates s env (.assign (.member (.prim .globalObject []) (.str "Object")) rhs)
+        (cost + 10) v t ∧
+      Evaluates t env (.get (.prim .globalObject []) (.str "Object")) 7 v t ∧
       ∀ a u, alloc literal t = .ok a u →
-        evalExpr (n + 4) env (.binary .strictEq (.get (.obj []) (.str "constructor")) (.var saved)) t =
-          .ok (.bool true) u := by
+        Evaluates t env (.binary .strictEq (.get (.obj []) (.str "constructor")) (.var saved))
+          11 (.bool true) u := by
   obtain ⟨t, store, fresh, cells, keep⟩ :=
-    WritableGlobal.overwrite "Object" env n rhs evaluated global
+    WritableGlobal.overwrite "Object" env cost rhs evaluated global
       (by simp [Obj.proxy, ordinary]) (by simp [Obj.array, ordinary])
       (by simp [Obj.integerView, ordinary]) field unsealed
   refine ⟨t, store, fresh, ?_⟩
   intro a u allocated
   have rootAt := (keep objectProto (by decide)).trans proto
   have fnAt := (keep functionProto (by decide)).trans slot
-  have read := inherited allocated rootAt plain link fnAt (callFn (n + 2))
-  have inheritedRead := literalRead env n allocated read
   have held : t.cellAt cell = mid.cellAt cell := by simp only [State.cellAt, cells]
-  have savedRead : evalExpr (n + 3) env (.var saved) u = .ok (.obj ctor) u := by
-    change readVar env saved u = _
-    simp only [readVar, binding, M.bind_apply, getState, (alloc_ok allocated).2.cells _ _ (held.trans captured)]
-    rfl
-  rw [evalExpr, M.bind_apply, inheritedRead]
-  simp only [M.bind_apply, savedRead]
-  change Res.ok (Val.bool (ctor == ctor)) u = _
-  rw [beq_self_eq_true]
+  have left := literalRead env allocated (inherited allocated rootAt plain link fnAt)
+  have right := WritableGlobal.savedValue binding ((alloc_ok allocated).2.cells _ _ (held.trans captured))
+  have compared := sameConstructor left right
+  exact compared
 
 end CoreJS.FreshObject
 

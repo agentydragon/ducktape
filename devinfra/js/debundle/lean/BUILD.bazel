@@ -1102,13 +1102,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_expression",
+    srcs = ["EsmSplit/CoreJS/MachineExpression.lean"],
+    module_system = True,
+    deps = [":corejs_machine"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_expression_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineExpression"],
+    required_theorems = [
+        "CoreJS.Machine.Evaluates.assignMember",
+        "CoreJS.Machine.Evaluates.beforeArguments",
+        "CoreJS.Machine.Evaluates.binary",
+        "CoreJS.Machine.Evaluates.binaryResult",
+        "CoreJS.Machine.Evaluates.member",
+        "CoreJS.Machine.Evaluates.named",
+        "CoreJS.Machine.Evaluates.operands",
+        "CoreJS.Machine.resumeValue",
+    ],
+    deps = [":corejs_machine_expression"],
+)
+
+lean_library(
     name = "corejs_writable_global",
     srcs = ["EsmSplit/CoreJS/WritableGlobal.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_frame",
         ":corejs_host_profile",
+        ":corejs_machine_expression",
         ":corejs_own_data_read",
         ":corejs_runtime_ecmascript_spec_realm_heap_map",
         ":corejs_runtime_global_reference",
@@ -1119,15 +1142,16 @@ lean_proof_test(
     name = "writable_global_axioms_test",
     modules = ["EsmSplit.CoreJS.WritableGlobal"],
     required_theorems = [
+        "CoreJS.WritableGlobal.beforeArguments",
         "CoreJS.WritableGlobal.initial",
         "CoreJS.WritableGlobal.initialIdentity",
-        "CoreJS.WritableGlobal.newBeforeArguments",
         "CoreJS.WritableGlobal.objectReference",
         "CoreJS.WritableGlobal.ordinaryInitial",
         "CoreJS.WritableGlobal.overwrite",
         "CoreJS.WritableGlobal.notWorldRequest",
         "CoreJS.WritableGlobal.read",
         "CoreJS.WritableGlobal.savedComparison",
+        "CoreJS.WritableGlobal.savedValue",
     ],
     deps = [":corejs_writable_global"],
 )
@@ -1153,6 +1177,16 @@ lean_proof_test(
         "CoreJS.FreshObject.other",
     ],
     deps = [":corejs_fresh_object"],
+)
+
+assert_no_deps(
+    name = "corejs_writable_global_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_fresh_object",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
+        "//devinfra/js/debundle/lean:corejs_writable_global",
+    ],
 )
 
 lean_library(

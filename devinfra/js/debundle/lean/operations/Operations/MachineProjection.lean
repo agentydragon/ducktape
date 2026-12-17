@@ -3,6 +3,7 @@ module
 public import Operations.MachineInitializer
 public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 
@@ -17,13 +18,7 @@ variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j :
 /-- A projection is relative to the reached store. It consumes exactly the
 expression's own transitions, preserving the state and the saved frames. -/
 @[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
-  ∀ k n, Machine.run (n + cost) (.expr env a, k) s = Machine.run n (.ret (.val v), k) s
-
-private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
-    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run n) s =
-      Machine.run n (.ret (.val v), k) s := by
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
-  rfl
+  Evaluates s env a cost v s
 
 theorem Reads.literal (hit : a.literalValue? = some v) : Reads s env a 1 v := by
   intro k n
@@ -40,19 +35,15 @@ theorem Reads.toString {text : JSString} (arg : Reads s env a i (.str text)) :
   rw [arg] <;> rfl
 
 theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads s env (.var name) 1 v :=
-  fun k n => resumeValue live k n
+  Evaluates.named live
 
 /-- GetValue (#sec-getvalue) for a literal String key. In particular the
 receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
 discarded on the strength of the receiver's spelling. -/
 theorem Reads.member {key : String} (base : Reads s env a i x)
     (get : ∀ n, getProp (Machine.call n) x (.str key) s = .ok v s) :
-    Reads s env (.get a (.str key)) (i + 4) v := by
-  intro k n
-  rw [show n + (i + 4) = n + 3 + i + 1 by omega]
-  change Machine.run (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
-  rw [base]
-  exact resumeValue (get n) k n
+    Reads s env (.get a (.str key)) (i + 4) v :=
+  Evaluates.member base get
 
 /-- The direct branch of [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
 and comparisons. Prove success for any call implementation. An object
@@ -72,14 +63,8 @@ def directBinary? (w : World) (op : BinOp) (x y : Val) :
 and returning through the two operand frames cost three transitions. -/
 theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
     (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
-    Reads s env (.binary op a b) (i + j + 3) v := by
-  intro k n
-  rw [show n + (i + j + 3) = n + 1 + j + 1 + i + 1 by omega]
-  change Machine.run (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
-  rw [left]
-  change Machine.run (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
-  rw [right]
-  exact resumeValue (operation n) k n
+    Reads s env (.binary op a b) (i + j + 3) v :=
+  Evaluates.binary left right operation
 
 /-- A stable ambient binding supplies its host identity directly only
 when the realm does not represent that identity by a heap object. -/

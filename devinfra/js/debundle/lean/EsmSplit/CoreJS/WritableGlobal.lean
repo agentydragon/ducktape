@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.HostProfile
@@ -11,6 +11,8 @@ public section
 
 namespace CoreJS.WritableGlobal
 
+open Machine
+
 variable {W : World}
 
 /-- A raw request cannot hand the ordinary global object record to the host. -/
@@ -19,36 +21,40 @@ theorem notWorldRequest (call : Call W) (construct : Val → List Val → M W Va
     perform call construct code cells (.prim .globalObject args) s =
       .unknown (.model "global object record requires identifier resolution") s := rfl
 
-/-- The live lookup emitted for an ambient writable name. -/
-theorem read {s : State W} {o : Obj} {value : Val} (key : String) (env : Env) (n : Nat)
+/-- [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a writable
+global. The current field can already hold a replacement. -/
+theorem read {s : State W} {o : Obj} {value : Val} (key : String) (env : Env)
     (record : s.objAt globalObject = some o) (ordinary : o.proxy = none)
     (field : o.props.lookup (.str key) = some (.data value true false true)) :
-    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s = .ok value s := by
-  exact getProp_ownData (callFn (n + 2)) record ordinary field
+    Evaluates s env (.get (.prim .globalObject []) (.str key)) 7 value s :=
+  Evaluates.member (i := 3) (x := .obj globalObject) (t := s) (fun _ _ => rfl)
+    (fun _ => getProp_ownData _ record ordinary field)
 
-private theorem savedValue {s : State W} {value : Val} {cell : Addr} {env : Env} {saved : Name}
-    (n : Nat) (binding : env.vars.lookup saved = some cell)
+theorem savedValue {s : State W} {value : Val} {cell : Addr} {env : Env} {saved : Name}
+    (binding : env.vars.lookup saved = some cell)
     (captured : s.cellAt cell = some ⟨some value, false⟩) :
-    evalExpr (n + 3) env (.var saved) s = .ok value s := by
-  change readVar env saved s = _
+    Evaluates s env (.var saved) 1 value s := by
+  apply Evaluates.named
   simp only [readVar, binding, M.bind_apply, getState, captured]
   rfl
 
-/-- [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew) obtains the constructor with GetValue before
-ArgumentListEvaluation. Neither the constructor nor newTarget is read
-again, even if an argument replaces the global. -/
-theorem newBeforeArguments {s : State W} {o : Obj} {value : Val} {cell : Addr}
-    (key : String) (env : Env) (n : Nat) (saved : Name) (args : List Expr)
-    (record : s.objAt globalObject = some o) (ordinary : o.proxy = none)
-    (field : o.props.lookup (.str key) = some (.data value true false true))
-    (binding : env.vars.lookup saved = some cell)
-    (captured : s.cellAt cell = some ⟨some value, false⟩) :
-    let result := (evalArgs (n + 3) env args >>= constructTarget (n + 3) value value) s
-    evalExpr (n + 4) env (.new (.get (.prim .globalObject []) (.str key)) args) s = result ∧
-    evalExpr (n + 4) env (.new (.var saved) args) s = result := by
-  constructor
-  · rw [evalExpr, M.bind_apply, read key env n record ordinary field]
-  · rw [evalExpr, M.bind_apply, savedValue n binding captured]
+/-- A saved alias and the live global have different lookup costs. If
+they agree at the call site, each leaves exactly the same fuel and frames
+for the arguments. Both forms keep writes, throws and suspension during
+argument evaluation. -/
+theorem beforeArguments {s : State W} {o : Obj} {v : Val} {key : String} {saved : Name} {env : Env}
+    (record : s.objAt globalObject = some o) (plain : o.proxy = none)
+    (field : o.props.lookup (.str key) = some (.data v true false true))
+    (alias : readVar env saved s = .ok v s)
+    (es : List Expr) (k : List Frame) (n : Nat) :
+    let live := Expr.get (.prim .globalObject []) (.str key)
+    run (n+9) (.expr env (.call live es), k) s =
+      run (n+3) (.expr env (.call (.var saved) es), k) s ∧
+    run (n+9) (.expr env (.new live es), k) s =
+      run (n+3) (.expr env (.new (.var saved) es), k) s := by
+  have current := (read key env record plain field).beforeArguments es k n
+  have captured := (Evaluates.named alias).beforeArguments es k n
+  exact ⟨current.1.trans captured.1.symm, current.2.trans captured.2.symm⟩
 
 /-- The initial Array binding shares the hand-written prototype's host
 constructor. Other enabled ordinary globals use their spec heap objects. -/
@@ -57,13 +63,13 @@ def ordinaryValue (key : String) : Val :=
 
 /-- Each ordinary name enabled by standalone lowering has its exact
 intrinsic value and writable descriptor in the initial heap. -/
-theorem ordinaryInitial (W : World) (env : Env) (regions n : Nat) (display : Display)
+theorem ordinaryInitial (W : World) (env : Env) (regions : Nat) (display : Display)
     (key : String) (enabled : key ∈ HostProfile.ordinaryBuiltins) :
     let s := initialState W regions display
     let value := ordinaryValue key
     (s.objAt globalObject).bind (fun o => o.props.lookup (.str key)) =
       some (.data value true false true) ∧
-    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s = .ok value s := by
+    Evaluates s env (.get (.prim .globalObject []) (.str key)) 7 value s := by
   have record : (initialState W regions display).objAt globalObject = some SpecRealm.globalObjectObj := by
     rw [SpecRealm.HeapMap.reservedSlot W regions display (a := globalObject) rfl (by decide)]
     rfl
@@ -71,7 +77,7 @@ theorem ordinaryInitial (W : World) (env : Env) (regions n : Nat) (display : Dis
       some (.data (ordinaryValue key) true false true) := by
     simp [HostProfile.ordinaryBuiltins] at enabled
     rcases enabled with rfl | rfl | rfl <;> rfl
-  exact ⟨by rw [record]; exact field, read key env n record rfl field⟩
+  exact ⟨by rw [record]; exact field, read key env record rfl field⟩
 
 /-- The pinned realm table gives each modeled integer-view binding its own
 writable global data property. -/
@@ -82,11 +88,11 @@ private theorem initialGlobalField (kind : IntegerViewKind) :
 
 /-- In the fresh heap a bare read and the prototype's constructor link
 resolve to the same object. The pinned global table supplies this descriptor. -/
-theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (kind : IntegerViewKind) :
+theorem initial (W : World) (env : Env) (regions : Nat) (display : Display) (kind : IntegerViewKind) :
     let s := initialState W regions display
     let ctor := integerViewConstructor kind
-    evalExpr (n + 3) env (.get (.prim .globalObject []) (.str kind.name)) s = .ok (.obj ctor) s ∧
-    getProp (callFn n) (.obj (integerViewProto kind)) (.str "constructor") s = .ok (.obj ctor) s ∧
+    Evaluates s env (.get (.prim .globalObject []) (.str kind.name)) 7 (.obj ctor) s ∧
+    (∀ call, getProp call (.obj (integerViewProto kind)) (.str "constructor") s = .ok (.obj ctor) s) ∧
     (s.objAt ctor).bind Obj.code = some (.host kind.identity.handle) ∧
     IntegerViewKind.ofHostHandle? kind.identity.handle = some kind ∧
     IntegerViewKind.ofHostHandle? kind.name = none := by
@@ -94,7 +100,7 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
     rw [SpecRealm.HeapMap.reservedSlot W regions display (a := globalObject) rfl (by decide)]
     rfl
   obtain ⟨ctor, proto⟩ := SpecRealm.HeapMap.integerViewSlots W regions display kind
-  refine ⟨read kind.name env n record rfl (initialGlobalField kind), getProp_ownData (callFn n) proto
+  refine ⟨read kind.name env record rfl (initialGlobalField kind), fun call => getProp_ownData call proto
     (w := true) (e := false) (c := true) ?_ ?_, ?_, ?_, ?_⟩
   · cases kind <;> rfl
   · cases kind <;> rfl
@@ -103,23 +109,27 @@ theorem initial (W : World) (env : Env) (regions n : Nat) (display : Display) (k
   · cases kind <;> rfl
   · cases kind <;> rfl
 
+private theorem compareConstructors (left right : IntegerViewKind) (call : Call W) (s : State W) :
+    applyBinary call .strictEq (.obj (integerViewConstructor left)) (.obj (integerViewConstructor right)) s =
+      .ok (.bool (left == right)) s := by
+  cases left <;> cases right <;> rfl
+
 /-- For every pair of modeled constructors, strict equality of the initial
 global reads and equality of the native dispatch handles both coincide with
 kind equality. In particular, sharing an element width cannot merge them. -/
-theorem initialIdentity (W : World) (env : Env) (regions n : Nat) (display : Display)
+theorem initialIdentity (W : World) (env : Env) (regions : Nat) (display : Display)
     (left right : IntegerViewKind) :
     let s := initialState W regions display
-    evalExpr (n + 4) env (.binary .strictEq
+    Evaluates s env (.binary .strictEq
       (.get (.prim .globalObject []) (.str left.name))
-      (.get (.prim .globalObject []) (.str right.name))) s =
-        .ok (.bool (left == right)) s ∧
+      (.get (.prim .globalObject []) (.str right.name))) 17 (.bool (left == right)) s ∧
     (left.identity.handle = right.identity.handle ↔ left = right) := by
-  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions n display left
-  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions n display right
+  obtain ⟨readLeft, _, _, handleLeft, _⟩ := initial W env regions display left
+  obtain ⟨readRight, _, _, handleRight, _⟩ := initial W env regions display right
   constructor
-  · rw [evalExpr, M.bind_apply, readLeft]
-    simp only [M.bind_apply, readRight]
-    cases left <;> cases right <;> rfl
+  · have compared := Evaluates.binary readLeft readRight
+      (fun n => compareConstructors left right (Machine.call n) (initialState W regions display))
+    exact compared
   · refine ⟨fun eq => ?_, congrArg (fun k : IntegerViewKind => k.identity.handle)⟩
     rw [eq, handleRight] at handleLeft
     exact Option.some.inj handleLeft.symm
@@ -141,17 +151,17 @@ private theorem lookupField {s : State W} {o : Obj} {old : Val} (key : String)
 object reference. No complete snapshot is assumed for other names. For
 PutValue, this condition is checked in the state after the RHS. -/
 theorem objectReference {s : State W} {o : Obj} {old : Val}
-    (key : String) (env : Env) (n : Nat) (v : Val)
+    (key : String) (env : Env) (call : Call W) (v : Val)
     (record : s.objAt globalObject = some o) (plain : o.proxy = none)
     (field : o.props.lookup (.str key) = some (.data old true false true)) :
-    readGlobal (callFn (n + 2)) key (.object globalObject) s =
-      evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) s ∧
-    writeGlobal (callFn (n + 2)) key (.object globalObject) v s =
-      setProp (callFn (n + 2)) (.obj globalObject) (.str key) v s := by
+    readGlobal call key (.object globalObject) s = .ok old s ∧
+    Evaluates s env (.get (.prim .globalObject []) (.str key)) 7 old s ∧
+    writeGlobal call key (.object globalObject) v s =
+      setProp call (.obj globalObject) (.str key) v s := by
   have found := lookupField key record plain field
-  constructor
+  refine ⟨?_, read key env record plain field, ?_⟩
   · rw [readGlobal, M.bind_apply, found]
-    rfl
+    exact getProp_ownData call record plain field
   · rw [writeGlobal, M.bind_apply, found]
     rfl
 
@@ -200,60 +210,55 @@ private theorem lookup_setOwn (props : List (PropertyKey × Property)) (key : Pr
     rw [step]
     simpa [List.lookup, back] using ih
 
-/-- The RHS may reenter the evaluator. Check the record in the resulting state,
-allowing earlier replacements. The store leaves every lexical cell (including
-saved references) and every other object (including the constructor) intact. -/
+/-- Check the descriptor after the RHS, allowing earlier replacements.
+The store leaves every lexical cell (including saved references) and every
+other object (including the constructor) intact. -/
 theorem overwrite {s mid : State W} {o : Obj} {old v : Val}
-    (key : String) (env : Env) (n : Nat) (rhs : Expr)
-    (evaluated : evalExpr (n + 3) env rhs s = .ok v mid)
+    (key : String) (env : Env) (cost : Nat) (rhs : Expr)
+    (evaluated : Evaluates s env rhs cost v mid)
     (record : mid.objAt globalObject = some o)
     (plain : o.proxy = none) (ordinary : o.array = false) (noView : o.integerView = none)
     (field : o.props.lookup (.str key) = some (.data old true false true))
     (unsealed : W.sealedBy globalObject = none) :
-    ∃ t, evalExpr (n + 4) env
-        (.assign (.member (.prim .globalObject []) (.str key)) rhs) s = .ok v t ∧
-      evalExpr (n + 3) env (.get (.prim .globalObject []) (.str key)) t = .ok v t ∧
+    ∃ t, Evaluates s env (.assign (.member (.prim .globalObject []) (.str key)) rhs) (cost + 10) v t ∧
+      Evaluates t env (.get (.prim .globalObject []) (.str key)) 7 v t ∧
       t.cells = mid.cells ∧
       ∀ a, a ≠ globalObject → t.objAt a = mid.objAt a := by
   let f := Obj.withWrite (replace key v)
   let t := {mid with heap := mid.heap.modify globalObject.region (·.modify globalObject.index f)}
   have write : modifyObj globalObject f mid = .ok () t := rfl
-  have put : setProp (callFn (n + 3)) (.obj globalObject) (.str key) v mid = .ok () t := by
+  have put (call : Call W) : setProp call (.obj globalObject) (.str key) v mid = .ok () t := by
     rw [store _ _ _ record plain ordinary noView field]
     have ne : globalObject ≠ objectProto := by decide
     simp [writeObj, unsealed, State.rootWriteViolation, ne, modifyObj, t, f]
-  refine ⟨t, ?_, read key env n (modifyObj_self record write) (by simp [f, replace, plain]) ?_,
+  refine ⟨t, ?_, read key env (modifyObj_self record write) (by simp [f, replace, plain]) ?_,
     rfl, objAt_modify _ _ _⟩
-  · change (evalExpr (n + 3) env rhs >>= fun value =>
-      setProp (callFn (n + 3)) (.obj globalObject) (.str key) value >>= fun _ => pure value) s = _
-    rw [M.bind_apply, evaluated]
-    simp only [M.bind_apply, put]
-    rfl
+  · rw [show cost + 10 = 3 + cost + 7 by omega]
+    exact Evaluates.assignMember (x := .obj globalObject) (i := 3) (fun _ _ => rfl) evaluated
+      (fun n => put (Machine.call n))
   · simp [f, replace, lookup_setOwn]
 
-/-- After [PutValue](https://tc39.es/ecma262/#sec-putvalue), strict equality compares the saved value with the
-actual RHS value. Use the evaluator's comparison, including its treatment
-of NaN, host identities and unsupported comparisons. -/
+/-- After [PutValue](https://tc39.es/ecma262/#sec-putvalue), compare the
+saved value with the actual RHS value. Keep the result of strict equality,
+including NaN, host identities and unsupported comparisons. -/
 theorem savedComparison {s mid : State W} {o : Obj} {old original replacement : Val} {cell : Addr}
-    (key : String) (env : Env) (n : Nat) (rhs : Expr) (saved : Name)
-    (evaluated : evalExpr (n + 3) env rhs s = .ok replacement mid)
+    (key : String) (env : Env) (cost : Nat) (rhs : Expr) (saved : Name)
+    (evaluated : Evaluates s env rhs cost replacement mid)
     (binding : env.vars.lookup saved = some cell)
     (captured : mid.cellAt cell = some ⟨some original, false⟩)
     (record : mid.objAt globalObject = some o)
     (plain : o.proxy = none) (ordinary : o.array = false) (noView : o.integerView = none)
     (field : o.props.lookup (.str key) = some (.data old true false true))
     (unsealed : W.sealedBy globalObject = none) :
-    ∃ t, evalExpr (n + 4) env
-        (.assign (.member (.prim .globalObject []) (.str key)) rhs) s = .ok replacement t ∧
-      evalExpr (n + 4) env (.binary .strictEq (.var saved)
-        (.get (.prim .globalObject []) (.str key))) t =
-          applyBinary (callFn (n + 3)) .strictEq original replacement t := by
+    ∃ t, Evaluates s env (.assign (.member (.prim .globalObject []) (.str key)) rhs)
+        (cost + 10) replacement t ∧
+      ∀ n, (run (n + 12) (.expr env (.binary .strictEq (.var saved)
+        (.get (.prim .globalObject []) (.str key))), []) >>= Ret.val?) t =
+          applyBinary (Machine.call (n+1)) .strictEq original replacement t := by
   obtain ⟨t, assigned, fresh, cells, _⟩ :=
-    overwrite key env n rhs evaluated record plain ordinary noView field unsealed
+    overwrite key env cost rhs evaluated record plain ordinary noView field unsealed
   have kept : t.cellAt cell = mid.cellAt cell := by simp only [State.cellAt, cells]
-  refine ⟨t, assigned, ?_⟩
-  rw [evalExpr, M.bind_apply, savedValue n binding (kept.trans captured)]
-  simp only [M.bind_apply, fresh]
+  exact ⟨t, assigned, (savedValue binding (kept.trans captured)).binaryResult fresh .strictEq⟩
 
 end CoreJS.WritableGlobal
 

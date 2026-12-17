@@ -140,6 +140,24 @@ assert.deepEqual(
 );
 assert.ok(failure.crossedUnits.some(({ id }) => id === 3));
 
+// The argument never returns. Preserve its write and thrown identity,
+// skip the next argument and leave both the saved and live bindings usable.
+for (const invoke of ["", "new "]) {
+  split(`const saved = Array;
+    const marker = {};
+    let calls = 0;
+    let later = 0;
+    function replacement() { calls++; return marker; }
+    function fail() { Array = replacement; throw marker; }
+    let caught;
+    try { ${invoke}Array(fail(), ++later); } catch (error) { caught = error; }
+    if (caught !== marker || calls !== 0 || later !== 0) throw "argument completion";
+    if (saved === Array || Array !== replacement || !saved.isArray(saved())) throw "stale read";
+    if (${invoke}Array() !== marker || calls !== 1) throw "lost write";
+    Array = saved;
+    export { saved, caught };`);
+}
+
 // Resolve the callee before its argument calls back into JS. Only a fresh
 // lookup after that call can see the replacement, even across a caught throw.
 for (const throws of [false, true]) {

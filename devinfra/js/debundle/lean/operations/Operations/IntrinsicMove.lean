@@ -2,13 +2,14 @@ module
 
 public import Operations.OrderedMachine
 public import Operations.GraphTrace
-public import Operations.MachineCallee
+public import Operations.MachineProjection
 public import Operations.MachineCheckpoint
 public import Operations.MachineExchange
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.OpenCall
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
+public import EsmSplit.CoreJS.WritableGlobal
 
 @[expose] public section
 
@@ -62,10 +63,10 @@ theorem globalStep {s : State w} (l : Lookups) {cell : Addr} {v : Val} (n : Nat)
     Machine.runUnits (n + 15) [l.global] s = write cell v s := by
   obtain ⟨o, obj, plain, data⟩ := field
   let t := {s with region := l.globalId + 1}
-  have read := MachineProjection.Reads.writableGlobal (s := t) (env := l.globalEnv) obj plain data
+  have read := WritableGlobal.read (s := t) l.kind.name l.globalEnv obj plain data
   have expr : Machine.execStmt (n+15) l.globalEnv l.global.2.1 t =
       (initVar l.globalEnv l.globalName v >>= fun _ => pure .normal) t :=
-    read.declaration .const l.globalName (n+4)
+    MachineProjection.Reads.declaration read .const l.globalName (n+4)
   simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply]
   erw [expr]
   simp only [initVar, dest, M.bind_apply]
