@@ -3930,8 +3930,8 @@ lean_library(
         ":operations_graph_trace",
         ":operations_reference",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_collections",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
     ],
 )
