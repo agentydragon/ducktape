@@ -54,7 +54,7 @@ func runCompactJournal(ctx context.Context, args []string) error {
 	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
 		EventBlockProfile: &historyconfig.EventBlockProfile{
 			TargetBytes: proto.Int32(int32(profile.TargetBytes)), TargetEntries: proto.Int32(int32(profile.TargetEntries)),
-			Codec: proto.String(profile.Codec), Level: proto.Int32(int32(profile.Level)),
+			Compression: historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD.Enum(), Level: proto.Int32(int32(profile.Level)),
 		},
 	}})
 	run := func(id string) error {
