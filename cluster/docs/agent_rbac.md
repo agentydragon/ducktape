@@ -162,7 +162,7 @@ The retained ServiceAccount's direct Kubernetes access includes:
 
 The `coinbase` PolicySet combines GET egress to `api.coinbase.com` with the `get` grant on
 the named Coinbase Secret for ServiceAccount subjects. The standing Identity bindings select
-`coinbase-identity` (pure GET egress) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account).
+`coinbase-identity` (pure GET egress) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account and also selects `cluster-diagnostics-identity` and `ovh-billing-identity`).
 Claude's account also carries `claude-ai-static`, the exact direct RoleBinding footprint listed
 above; its `coinbase` and `plaid-diagnostics` PolicySet grants remain separate. `haku-agent` acts
 as the Haku preset's account, so it holds that preset's role sets. Haku and finance-agent presets use their own account
