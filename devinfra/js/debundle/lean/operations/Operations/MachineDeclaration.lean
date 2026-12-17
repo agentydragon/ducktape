@@ -54,7 +54,7 @@ open CoreJS.Machine
 /-- Function creation produces its value in the expression tick. Keep
 the full allocated state for the subsequent write to the live binding. -/
 private theorem functionTwo {w : World} {s t : State w} {env : Env} {f : Func} {v : Val}
-    (made : makeFunc env f s = .ok v t) (x : Name) (n : Nat) :
+    (made : makeFunc env f f.display s = .ok v t) (x : Name) (n : Nat) :
     Machine.execStmt (n+2) env (.decl .var x (.func f)) s =
       (Machine.run n (.ret (.val v), [.declStmt env .var x]) >>= Ret.flow?) t := by
   change ((Next.over [.declStmt env .var x] <$> guarded (do
@@ -67,7 +67,7 @@ variables. Check the actual destination after creating the function. -/
 def varFunction? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl .var x (.func f), env) => do
     let some dest := (env.vars.lookup x).attach | none
-    match made : makeFunc env f {s with region := id+1} with
+    match made : makeFunc env f f.display {s with region := id+1} with
     | .ok v t =>
       match cell : t.cellAt dest.val with
       | some ⟨some old, true⟩ =>
