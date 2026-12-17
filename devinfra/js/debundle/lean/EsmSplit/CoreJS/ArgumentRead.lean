@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ArgumentEnvelope
 public import EsmSplit.CoreJS.Request.Frame
 
 @[expose] public section
@@ -22,14 +23,6 @@ theorem ArgumentRead.of_cell {env : Env} {x : Name} {a : Addr} {s : State W} {r 
   refine ⟨by simp only [readVar, addr, M.bind_apply, getState, cell]; rfl, fun H C => ?_⟩
   simp only [readVar, addr, M.bind_apply, getState, State.cellAt_put, ite_eq_right outside, cell]
   rfl
-
-/-- Everything outside the alias region is accessible except its source
-binding. Objects allocated alongside that binding may be passed to a call. -/
-def readArgumentAllowed (r : Nat) (source : Addr) (node : HeapNode) : Bool :=
-  node.addr.region != r && node != .cell source
-
-abbrev ArgumentEnvelope (r : Nat) (source : Addr) (node : HeapNode) : Prop :=
-  readArgumentAllowed r source node = true
 
 theorem ArgumentEnvelope.obj {r source} (a : Addr) (hr : a.region ≠ r) : ArgumentEnvelope r source (.obj a) := by
   simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, hr]
