@@ -8,13 +8,7 @@ from constructs import Construct
 from pydantic import AnyHttpUrl
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    APP_URI,
-    NOTIFICATIONS_URI,
-    POLICY_CONTROLLER_URI,
-    SESSION_DISPATCHER_URI,
-)
+from agentplane.net.peertls.config import APP_URI, NOTIFICATIONS_URI, POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI
 from agentplane.notification_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
@@ -58,7 +52,6 @@ class Notifications(Construct):
         env: Environment,
         *,
         database_url: EnvValue,
-        actions: ServiceRef,
         dispatcher: ServiceRef,
         callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
@@ -71,7 +64,6 @@ class Notifications(Construct):
         super().__init__(scope, id)
         self.env = env
         self.callers = callers
-        self.actions = actions
         self.dispatcher = dispatcher
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
@@ -119,11 +111,6 @@ class Notifications(Construct):
             database_max_open=16,
             database_max_idle=8,
             operator_reader_services=[APP_URI],
-            actions=config_pb2.Actions(
-                url=str(AnyHttpUrl(f"https://{actions.authority}")),
-                tls=workload_tls.service_client_tls(ACTIONS_URI, client_uri=NOTIFICATIONS_URI),
-                request_timeout_s=5,
-            ),
             session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
                 tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
@@ -190,7 +177,6 @@ class Notifications(Construct):
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),
-                self.actions.egress(),
                 self.dispatcher.egress(),
                 policy_controller.tls_service(env.namespace).egress(),
                 database.egress(env),

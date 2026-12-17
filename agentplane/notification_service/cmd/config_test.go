@@ -64,14 +64,6 @@ operator_reader_services: [spiffe://agentplane/app]
 source_workers: 6
 database_max_open: 20
 database_max_idle: 0
-actions:
-  tls:
-    ca_file: /test/ca.pem
-    server_uri: spiffe://agentplane/actions
-    cert_file: /test/notifications.crt
-    key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
-  url: https://test-actions.invalid:8080/
 session_dispatcher:
   tls:
     ca_file: /test/ca.pem
@@ -135,7 +127,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		github.GetWebhookQueueSize() != 16 || github.GetWebhookQueueWaitMs() != 175 || github.GetWebhookTimeoutMs() != 9000 ||
 		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
 		github.GetFactRetentionHours() != 85 || github.GetRawBodyRetentionHours() != 3 ||
-		s.GetActions().GetUrl() != "https://test-actions.invalid:8080/" || s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
+		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
 		s.GetRequestTimeoutS() != 15 || github.GetApiVersion() != "2022-11-28" {
 		t.Errorf("settings were not read: %v", s)
 	}
@@ -146,8 +138,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", github)
 	}
-	if s.GetActions().GetTls().GetServerUri() != peertls.ActionsURI || s.GetActions().GetTls().GetClientUri() != peertls.NotificationsURI ||
-		s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
+	if s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
 		s.GetRpc().GetTls() == nil || len(s.GetRpc().GetAuth()) != 1 {
 		t.Errorf("the peer or listener TLS and authentication settings were not read: %v", s)
 	}

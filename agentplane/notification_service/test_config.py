@@ -88,16 +88,6 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
     [
         pytest.param(_settings(database_max_idle=17), "settings.database_pool", id="idle pool above the default"),
         pytest.param(
-            _settings(actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI, ACTIONS_URI))),
-            "actions.caller",
-            id="another caller SVID",
-        ),
-        pytest.param(
-            _settings(actions=config_pb2.Actions(url="https://actions.test")),
-            "actions.caller",
-            id="no caller credential",
-        ),
-        pytest.param(
             _settings(
                 session_dispatcher=config_pb2.SessionDispatcher(
                     target="dispatcher.test:8080", tls=_svid(SANDBOX_CONTROLLER_URI)

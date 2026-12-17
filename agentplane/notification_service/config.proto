@@ -58,8 +58,8 @@ message Settings {
       lte: 1024
     }
   ];
-  // Ignored during the transition from configurations that required this peer.
-  Actions actions = 7 [deprecated = true];
+  reserved 7;
+  reserved actions;
   SessionDispatcher session_dispatcher = 8 [(buf.validate.field).required = true];
   // Exact service SVIDs admitted to read-only Session diagnostics; they do not assert an agent Identity.
   repeated string operator_reader_services = 9 [(buf.validate.field).repeated.unique = true];
@@ -95,43 +95,6 @@ message Settings {
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, runner_gateway;
-}
-
-// The Action Service's canonical request/event read API, reached over gRPC at the URL's host and port.
-message Actions {
-  option (buf.validate.message).cel = {
-    id: "actions.caller"
-    message: "actions.tls.client_uri must be spiffe://agentplane/notifications"
-    expression: "this.tls.client_uri == 'spiffe://agentplane/notifications'"
-  };
-  option (buf.validate.message).cel = {
-    id: "actions.server_uri"
-    message: "actions.tls.server_uri must be spiffe://agentplane/actions"
-    expression: "this.tls.server_uri == 'spiffe://agentplane/actions'"
-  };
-  option (buf.validate.message).cel = {
-    id: "actions.request_timeout.one_form"
-    message: "set request_timeout or request_timeout_s, not both"
-    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
-  };
-
-  agentplane.net.peertls.ClientTLS tls = 1 [(buf.validate.field).required = true];
-  // An http or https origin; URL rules live in the service's Go validation.
-  string url = 2 [(buf.validate.field).required = true];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
-  double request_timeout_s = 4 [
-    default = 5,
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
-  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
-
-  // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
-  reserved 3;
-  reserved token_file;
 }
 
 message SessionDispatcher {
