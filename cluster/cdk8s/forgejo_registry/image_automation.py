@@ -41,7 +41,6 @@ IMAGES = (
     "environment-tools",
     "public-coder-agent",
     "tana-mcp",
-    "website",
     # keep-sorted end
 )
 
@@ -111,6 +110,7 @@ GITLAB_IMAGES = (
     "tana-firebase-resigner",
     "tana-litellm-proxy",
     "vm-image-restart",
+    "website",
     # keep-sorted end
 )
 # Like GITLAB_IMAGES, but tracking `main` tags (gaffer-private publishes from its main branch).
