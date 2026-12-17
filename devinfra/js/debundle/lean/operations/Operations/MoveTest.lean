@@ -439,18 +439,15 @@ private def testDirectCallContinuation : IO Unit := do
   let reenter (fuel : Nat) : Call World.probe := fun f receiver args => do
     let (.obj _, .undef, [callback]) := (f, receiver, args) | unknown "unexpected call"
     Machine.call fuel callback .undef []
-  let run (dispatch : Nat → Call World.probe) (p : Program) : Res World.probe Unit :=
-    (do
-      let linked ← link p
-      DirectCallSchedule.run dispatch (n + 15) (unitsOf linked)) (initialState World.probe p.regions [])
-  for p in [before, kept, changed] do
+  for (p, expected) in [(before, true), (kept, true), (changed, false)] do
     let .unknown (.model "deferred function host: test host") _ := Machine.runProgram World.probe [] (n + 15) p
       | throw (IO.userError "expected the machine to stop at host")
-  for p in [before, kept] do
     let linked ← IO.ofExcept (checkLink p)
     let ⟨site, reached⟩ ← IO.ofExcept (MachineDirectCall.locate linked n 1)
     have _program := reached.program
     let atCall := site.atCall
+    let .throw .null immediate := site.resume (.throw .null atCall)
+      | throw (IO.userError "the suffix ran after an immediate throw")
     let result := reenter (MachineSites.Kind.dispatch .lexical n) site.callee .undef [site.argument] atCall
     let (reply, written) ← match result with
       | .ok v s => pure (v, s)
@@ -458,22 +455,18 @@ private def testDirectCallContinuation : IO Unit := do
       | _ => throw (IO.userError "the callback did not return its write")
     let .throw .null abrupt := site.resume (.throw .null written)
       | throw (IO.userError "an abrupt reply reached the suffix")
-    let .throw (.bool true) resumed := site.resume (.ok reply written)
+    let .throw (.bool thrown) resumed := site.resume (.ok reply written)
       | throw (IO.userError "a reentrant reply did not reach the suffix")
-    unless abrupt.cellAt site.result == some ⟨none, false⟩ &&
+    unless thrown == expected do throw (IO.userError "wrong suffix value after reentry")
+    unless immediate.cellAt site.result == some ⟨none, false⟩ &&
+        abrupt.cellAt site.result == some ⟨none, false⟩ &&
         resumed.cellAt site.result == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "only a returned reply should initialize the result")
-    let .throw (.bool true) state := run reenter p
-      | throw (IO.userError "the suffix did not throw the callback's reply")
     let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
     let .ok (.bool false) _ := readCell cell atCall | throw (IO.userError "callback ran before dispatch")
+    let .ok (.bool false) _ := readCell cell immediate | throw (IO.userError "immediate throw ran the callback")
     let .ok (.bool true) _ := readCell cell abrupt | throw (IO.userError "throw lost the live write")
     let .ok (.bool true) _ := readCell cell resumed | throw (IO.userError "resumption lost the live write")
-    let .ok (.bool true) _ := readCell cell state | throw (IO.userError "lost the callback's live write")
-  let .throw (.bool false) _ := run reenter changed
-    | throw (IO.userError "the changed suffix did not produce its distinct value")
-  let .throw .null _ := run (fun _ _ _ _ => throwVal .null) kept
-    | throw (IO.userError "the suffix ran after an abrupt dispatch")
 
 section
 
