@@ -142,10 +142,10 @@ func (p *testProvider) sign(key *rsa.PrivateKey, kid string, payload any) string
 func (p *testProvider) config(mode, loginProfile, targetProfile string) *appconfig.ActionFederation {
 	settings := &appconfig.ActionFederation{
 		Mode: proto.String(mode), ServiceUrl: proto.String("http://actions.test"),
-		LoginJwksUri: proto.String(p.issuer + "/jwks/login"), LoginTokenProfile: proto.String(loginProfile),
+		LoginJwksUri: proto.String(p.issuer + "/jwks/login"), LoginProfile: profileEnum(loginProfile),
 		Target: &operatorconfig.OperatorOidc{
 			Issuer: proto.String(p.issuer), Audience: proto.String("action-audience"),
-			JwksUri: proto.String(p.issuer + "/jwks/target"), TokenProfile: proto.String(targetProfile),
+			JwksUri: proto.String(p.issuer + "/jwks/target"), Profile: profileEnum(targetProfile),
 		},
 		Scope: proto.String("openid action"),
 	}
@@ -257,50 +257,27 @@ func TestDirectDexNeedsBothExplicitProfiles(t *testing.T) {
 	assertFederationError(t, err, "operator_federation_token_invalid", http.StatusForbidden)
 }
 
-// CLEANUP(added 2026-12-17): fold into TestDirectDexNeedsBothExplicitProfiles once the token_profile strings are reserved.
-func TestDirectDexReadsTheProfileEnums(t *testing.T) {
-	provider := newTestProvider(t)
-	loginToken := provider.sign(provider.login, "login-kid", claims(provider.issuer, testClientID, testSubject, false, time.Now().Add(time.Minute)))
-	row := loginRow(provider.issuer, loginToken, time.Now().Add(time.Minute), "")
-	login := provider.loginOIDC(30)
-	login.Issuer = provider.issuer
-	enumConfig := func(loginProfile operatorconfig.TokenProfile) *appconfig.ActionFederation {
-		settings := provider.config(modeDirect, profileDex, profileDex)
-		settings.LoginTokenProfile, settings.Target.TokenProfile = nil, nil
-		settings.LoginProfile = loginProfile.Enum()
-		settings.Target.Profile = operatorconfig.TokenProfile_TOKEN_PROFILE_DEX.Enum()
-		if err := protovalidate.Validate(settings); err != nil {
-			t.Fatal(err)
-		}
-		return settings
-	}
-
-	accepted := newClient(t, provider, enumConfig(operatorconfig.TokenProfile_TOKEN_PROFILE_DEX), login)
-	got, err := accepted.Exchange(context.Background(), row)
-	if err != nil || got != loginToken {
-		t.Fatalf("Dex direct exchange = (%q, %v), want login token", got, err)
-	}
-
-	rejected := newClient(t, provider, enumConfig(operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK), login)
-	_, err = rejected.Exchange(context.Background(), row)
-	assertFederationError(t, err, "operator_federation_token_invalid", http.StatusForbidden)
+// profileEnum is the TokenProfile setting naming the runtime profile.
+func profileEnum(profile string) *operatorconfig.TokenProfile {
+	return map[string]operatorconfig.TokenProfile{
+		profileAuthentik: operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK,
+		profileDex:       operatorconfig.TokenProfile_TOKEN_PROFILE_DEX,
+	}[profile].Enum()
 }
 
-func TestLoginProfileRefusesBothFormsAndUndefinedValues(t *testing.T) {
+func TestLoginProfileRefusesUndefinedValues(t *testing.T) {
 	provider := newTestProvider(t)
 	for _, tc := range []struct {
 		profile operatorconfig.TokenProfile
-		legacy  *string
 		rule    string
 	}{
-		{operatorconfig.TokenProfile_TOKEN_PROFILE_DEX, proto.String(profileDex), "message.oneof"},
-		{99, nil, "enum.defined_only"},
-		{operatorconfig.TokenProfile_TOKEN_PROFILE_UNSPECIFIED, nil, "enum.not_in"},
+		{99, "enum.defined_only"},
+		{operatorconfig.TokenProfile_TOKEN_PROFILE_UNSPECIFIED, "enum.not_in"},
 	} {
 		settings := provider.config(modeDirect, profileDex, profileDex)
-		settings.LoginProfile, settings.LoginTokenProfile = tc.profile.Enum(), tc.legacy
+		settings.LoginProfile = tc.profile.Enum()
 		if got := settingstest.RuleIDs(t, protovalidate.Validate(settings)); !slices.Equal(got, []string{tc.rule}) {
-			t.Errorf("login_profile %v with login_token_profile %v: violated rules %v, want [%s]", tc.profile, tc.legacy, got, tc.rule)
+			t.Errorf("login_profile %v: violated rules %v, want [%s]", tc.profile, got, tc.rule)
 		}
 	}
 }
@@ -374,10 +351,10 @@ func TestNewDefersLoginProviderDiscoveryUntilRefresh(t *testing.T) {
 	}
 	settings := &appconfig.ActionFederation{
 		Mode: proto.String(modeDirect), ServiceUrl: proto.String("http://actions.test"),
-		LoginJwksUri: proto.String(server.URL + "/jwks/login"), LoginTokenProfile: proto.String(profileAuthentik),
+		LoginJwksUri: proto.String(server.URL + "/jwks/login"), LoginProfile: profileEnum(profileAuthentik),
 		Target: &operatorconfig.OperatorOidc{
 			Issuer: proto.String(server.URL), Audience: proto.String(testClientID),
-			JwksUri: proto.String(server.URL + "/jwks/target"), TokenProfile: proto.String(profileAuthentik),
+			JwksUri: proto.String(server.URL + "/jwks/target"), Profile: profileEnum(profileAuthentik),
 		},
 		Scope: proto.String("openid action"),
 	}

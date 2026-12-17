@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"gopkg.in/yaml.v3"
@@ -106,7 +107,8 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		t.Fatalf("ThreadPreset cwd default = %q", thread.GetCwd())
 	}
 	federation := s.GetActionFederation()
-	if federation.GetLoginTokenProfile() != "authentik" || federation.GetTarget().GetTokenProfile() != "authentik" {
+	if operator.ProfileFromConfig(federation.GetLoginProfile()) != operator.ProfileAuthentik ||
+		operator.ProfileFromConfig(federation.GetTarget().GetProfile()) != operator.ProfileAuthentik {
 		t.Fatalf("federation profile defaults = %v", federation)
 	}
 	if c.Models.Harnesses["HARNESS_CLAUDE"][0] != "model-a" || *c.Models.Models[0].DefaultReasoningEffort != "low" {

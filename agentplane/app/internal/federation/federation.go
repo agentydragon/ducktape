@@ -109,7 +109,7 @@ func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOID
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	login, err := newTokenVerifier(ProviderConfig{
 		Issuer: loginOIDC.Issuer, Audience: loginOIDC.ClientID, JWKSURI: settings.GetLoginJwksUri(),
-		TokenProfile: string(operator.ProfileFromConfig(settings.GetLoginProfile(), settings.GetLoginTokenProfile())),
+		TokenProfile: string(operator.ProfileFromConfig(settings.GetLoginProfile())),
 	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid login token verifier settings: %w", err)
@@ -117,7 +117,7 @@ func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOID
 	target := settings.GetTarget()
 	targetVerifier, err := newTokenVerifier(ProviderConfig{
 		Issuer: target.GetIssuer(), Audience: target.GetAudience(), JWKSURI: target.GetJwksUri(),
-		TokenProfile: string(operator.ProfileFromConfig(target.GetProfile(), target.GetTokenProfile())),
+		TokenProfile: string(operator.ProfileFromConfig(target.GetProfile())),
 	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid target token verifier settings: %w", err)
@@ -432,7 +432,7 @@ func validateProvider(provider ProviderConfig) error {
 		return errors.New("jwks_uri must be HTTPS, or HTTP on loopback")
 	}
 	if provider.TokenProfile != profileAuthentik && provider.TokenProfile != profileDex {
-		return errors.New("token_profile must be authentik or dex")
+		return errors.New("profile must be authentik or dex")
 	}
 	return nil
 }
