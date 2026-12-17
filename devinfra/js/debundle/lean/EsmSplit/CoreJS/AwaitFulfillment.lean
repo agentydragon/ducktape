@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.MachineJob
 
 @[expose] public section
 
@@ -47,6 +47,53 @@ theorem resume_head {s : State W} {handler promise : Addr} {argument : Val} {lat
     resume fuel s = some (promise,
       Machine.run fuel (.ret (.val argument), frames) { s with jobs := later.toArray }) := by
   simp [resume, fifo, found, plain, saved, guard, pending]
+
+/-- A raw return leaves the outer promise to be resolved. The production
+job spends one more tick entering the handler, then runs that resolution
+in the returned state. No second resolver or later job runs in this step. -/
+theorem stepJob_return_iff {fuel : Nat} {s returned final : State W} {promise : Addr}
+    {value : Val} {job : Job} {result : Machine.ReactionResult W}
+    (body : resume fuel s = some (promise, .ok (.flow (.ret value)) returned)) :
+    Machine.stepJob (fuel + 1) s = .ok (some (job, result)) final ↔
+      s.jobs.toList.head? = some job ∧
+      ∃ answer, AsyncPrefix.complete (Machine.call fuel) promise (.ok value) returned = .ok answer final ∧
+        result = ⟨.ok answer, final, none⟩ := by
+  unfold resume at body
+  split at body <;> try contradiction
+  rename_i handler argument later fifo
+  simp only [bind, Option.bind_eq_some_iff] at body
+  obtain ⟨o, found, _, _, body⟩ := body
+  split at body <;> try contradiction
+  rename_i frames outer saved
+  split at body <;> try contradiction
+  obtain ⟨eq, ran⟩ := Prod.mk.inj (Option.some.inj body)
+  subst promise
+  let popped := { s with jobs := later.toArray }
+  have lookup : popped.objAt handler = some o := found
+  have cont : Machine.continuation? (.obj handler) popped = .ok (some (frames, outer, false)) popped := by
+    simp only [Machine.continuation?, M.bind_apply, getState, lookup, Option.bind_some, saved]
+    rfl
+  have invoked : Machine.call (fuel + 1) (.obj handler) .undef [argument] popped =
+      AsyncPrefix.complete (Machine.call fuel) outer (.ok value) returned := by
+    simp only [Machine.call, Machine.dispatch, M.bind_apply, cont]
+    change Machine.asyncActivation (Machine.call fuel) (Machine.run fuel) outer
+      (.ret (.val argument), frames) popped = _
+    change Machine.run fuel (.ret (.val argument), frames) popped = _ at ran
+    simp only [Machine.asyncActivation, M.bind_apply, attempt, ran]
+    rfl
+  rw [fifo, List.head?_cons, Option.some.injEq, ← invoked]
+  constructor
+  · intro step
+    obtain ⟨_, order, _⟩ := Machine.stepJob_some_iff.mp step
+    obtain ⟨rfl, _⟩ := List.cons.inj (fifo.symm.trans order)
+    obtain ⟨_, answer, poppedAt, call, rfl⟩ := Machine.stepJob_noCapability step
+    rw [← (List.cons.inj (fifo.symm.trans poppedAt)).2] at call
+    exact ⟨rfl, answer, call, rfl⟩
+  · rintro ⟨rfl, answer, call, rfl⟩
+    refine Machine.stepJob_some_iff.mpr ⟨later, fifo, ?_⟩
+    dsimp only [popped] at call
+    simp only [Machine.executeJob, M.bind_apply, attempt, getState, call]
+    rfl
 
 /-- A continuation that returns a variable observes the live binding.
 It leaves the entire remaining queue, heap and pending outer promise intact. -/
