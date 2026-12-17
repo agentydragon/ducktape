@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.ReadOnceWorld
 
 @[expose] public section
 
@@ -117,6 +118,13 @@ theorem initialize_tdz :
 theorem unit_resets_region :
     inRegion 4 (writeCell first (.bool true)) (store (some (.bool false))) =
       .ok () { store (some (.bool true)) with region := 0 } :=
+  rfl
+
+/-- A failed write keeps the active unit region, unlike successful execution. -/
+theorem unit_tdz_keeps_region :
+    inRegion 4 (writeCell first (.bool true)) (store none) =
+      .throw (.error .reference "cannot access a binding before initialization")
+        { store none with region := 5 } :=
   rfl
 
 end CoreJS.CellFootprintExamples

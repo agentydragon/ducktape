@@ -73,10 +73,21 @@ def inRegion {α : Type} (id : Nat) (m : M W α) : M W α := do
   modifyState fun s => { s with region := 0 }
   pure a
 
+theorem inRegion_result {α : Type} (id : Nat) (m : M W α) (s : State W) :
+    inRegion id m s =
+      match m { s with region := id + 1 } with
+      | .ok a t => .ok a { t with region := 0 }
+      | .throw v t => .throw v t
+      | .unknown why t => .unknown why t
+      | .fuel => .fuel
+      | .violated promise => .violated promise := by
+  simp only [inRegion, M.bind_apply, modifyState]
+  cases m { s with region := id + 1 } <;> rfl
+
 theorem inRegion_ok_state {α : Type} {id : Nat} {m : M W α} {s s' : State W} {f : α}
     (h : inRegion id m s = .ok f s') :
     ∃ u, m { s with region := id + 1 } = .ok f u ∧ s' = { u with region := 0 } := by
-  simp only [inRegion, M.bind_apply, modifyState] at h
+  rw [inRegion_result] at h
   cases step : m { s with region := id + 1 } with
   | ok a t =>
     rw [step] at h

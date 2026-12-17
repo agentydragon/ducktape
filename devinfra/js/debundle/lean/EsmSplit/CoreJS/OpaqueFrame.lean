@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.ReadOnceWorld
 
 @[expose] public section
 
@@ -364,17 +365,6 @@ theorem State.put_congr_view {s t : State W} {r : Nat} {H H' : Array Obj} {C C' 
   simp only [State.put]
   rw [hH, hC]
 
-theorem inRegion_result (id : Nat) (m : M W α) (s : State W) :
-    inRegion id m s =
-      match m { s with region := id + 1 } with
-      | .ok a t => .ok a { t with region := 0 }
-      | .throw v t => .throw v t
-      | .unknown why t => .unknown why t
-      | .fuel => .fuel
-      | .violated promise => .violated promise := by
-  simp only [inRegion, M.bind_apply, modifyState]
-  cases m { s with region := id + 1 } <;> rfl
-
 /-- The two observations needed for a swap, required only at its starting state. -/
 structure FramesAt (r : Nat) (R : Addr → Prop) (m : M W α) (s : State W) : Prop where
   replace : ∀ H C, m (s.put r H C) = (m s).put r H C
@@ -490,13 +480,6 @@ theorem decl_opaque_world_commute {n i j : Nat} {env : Env} {e : Expr} {R : Addr
   have hl := decl_local (W := W) he n env kind x hw hx
   have hf := opaque_world_frames (i + 1) R n env code decls funs free hrequests
   exact ⟨local_frame_units_commute hij hl hf, frame_local_units_commute hij hl hf⟩
-
-/-- A concrete conversation that reads the first supplied binding once, then finishes. Its private state changes. -/
-def readOnceWorld : World where
-  σ := Bool
-  init := false
-  step := fun _ _ _ state => (.ret .undef, state)
-  talk := fun _ seen => (if seen then .done (.prim .undef) else .readVar 0, true)
 
 /-- Every request this world can issue frames a different region, even when the read throws. -/
 theorem readOnceWorld_request_frames (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.region ≠ r)
