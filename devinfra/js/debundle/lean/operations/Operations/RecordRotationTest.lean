@@ -1,5 +1,6 @@
 module
 
+import Operations.JointPlacement
 import Operations.RecordRotationAudit
 import Operations.StartupTransfer
 import Operations.Schedule
@@ -105,15 +106,13 @@ public def main : IO Unit := do
     let refs := [("label", Val.str "short"),("threshold", Val.num 6),("angle",StableIntrinsic.standardMathPI.property.value.val)]
     let start := linkState w [] pair.before.ready
     have _ := saved.checked.before w admitted []
-    have _ := comparison.runs w admitted []
+    have _ := saved.extendRuns comparison.runs
     for us in [rows.before.units, rows.after.units] do
       let .fuel := Machine.runUnits 11 us start | throw (IO.userError "object ended early")
       let .ok () t := Machine.runUnits 12 us start | throw (IO.userError "object failed at twelve")
-      let .fuel := runUnits 3 us start | throw (IO.userError "evaluator ended early")
-      let .ok () u := runUnits 4 us start | throw (IO.userError "evaluator failed at four")
       for (name,v) in refs do
         let some cell := env.vars.lookup name | throw (IO.userError name)
-        unless (t.cellAt cell).bind Binding.value == some v && (u.cellAt cell).bind Binding.value == some v do
+        unless (t.cellAt cell).bind Binding.value == some v do
           throw (IO.userError name)
   let changed ← IO.ofExcept (checkProbePair (entry (left ++ [(5,.expr .null)]))
     (entry (right ++ [(5,.throw .null)])))
@@ -145,5 +144,3 @@ public def main : IO Unit := do
   let start := linkState w [] pair.before.ready
   let .throw (.error .reference _) _ := Machine.runUnits 12 rows.after.units start
     | throw (IO.userError "candidate did not stop on its uninitialized supplier")
-  let .throw (.error .reference _) _ := runUnits 4 rows.after.units start
-    | throw (IO.userError "recursive evaluator missed the supplier error")

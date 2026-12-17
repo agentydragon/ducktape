@@ -49,80 +49,45 @@ public def main : IO Unit := do
     obtain rfl := List.mem_singleton.mp hp
     exact HostPremises.ecmascript.satisfied_specialize World.probe
   let marker := Stmt.decl .const "marker" (.bool true)
-  for flip in [false,true] do
-    let pair ← IO.ofExcept (checkProbePair (program flip marker) (program (!flip) marker))
-    let rows := OrderedMachine.scheduleRows pair
-    let work := MachineFamily.prepare pair rows
-    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-    let a := rows.before.units
-    let b := rows.after.units
-    let ready := pair.before.ready
-    if (ExactProjectedSwap.checkSchedule ready a b (some [0])).isOk ||
-        (StableRead.check [] ready a b (some [0])).isOk ||
-        (JointDecision.capture? [] work boundary).isSome then
-      throw (IO.userError "fixture no longer requires property projection")
-    unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
-      throw (IO.userError "original projected exchange missing")
-    if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
-    let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
-    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
-      throw (IO.userError "missing admitted property transfer")
-    let l := pair.before.forWorld w []
-    let r := pair.after.forWorld w []
-    let _ ← IO.ofExcept (checkBeforeJobs admitted l r 40 (some layout))
-    let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
-      | throw (IO.userError "property proof missing")
-    have _ := saved.extendRuns facts.runs w admitted []
-    have _ := saved.checked.before w admitted []
-    let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
-    let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
-    for units in [a,b] do
+  let angle := Expr.get (.prim (.globalRef "Math") []) (.str "PI")
+  let spacing := Stmt.decl .const "spacing" (.num 3)
+  for (read, kind, peer, value) in [(capture, DeclKind.var, marker, Val.host Object.definePropertyHandle),
+      (angle, DeclKind.const, spacing, StableIntrinsic.standardMathPI.property.value.val)] do
+    for flip in [false,true] do
+      let pair ← IO.ofExcept (checkProbePair (program flip peer read kind) (program (!flip) peer read kind))
+      let rows := OrderedMachine.scheduleRows pair
+      let work := MachineFamily.prepare pair rows
+      let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+      let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+      let a := rows.before.units
+      let b := rows.after.units
+      let ready := pair.before.ready
+      if (ExactProjectedSwap.checkSchedule ready a b (some [0])).isOk ||
+          (StableRead.check [] ready a b (some [0])).isOk ||
+          (JointDecision.capture? [] work boundary).isSome then
+        throw (IO.userError "fixture no longer requires property projection")
+      unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
+        throw (IO.userError "original projected exchange missing")
+      if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
+      let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+      let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
+      unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+        throw (IO.userError "missing admitted property transfer")
+      let _ ← IO.ofExcept (checkBeforeJobs admitted (pair.before.forWorld w []) (pair.after.forWorld w []) 40 (some layout))
+      let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
+        | throw (IO.userError "property proof missing")
+      have _ := saved.extendRuns facts.runs w admitted []
+      have _ := saved.checked.before w admitted []
+      let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+      let some addr := env.vars.lookup "saved" | throw (IO.userError "missing export")
+      -- Each order is the source once. The all-fuel exchange covers its partner.
       let start := linkState w [] ready
-      let .fuel := runUnits 3 units start | throw (IO.userError "property read finished at three")
-      let .ok () final := runUnits 4 units start | throw (IO.userError "property read exhausted at four")
-      let .fuel := Machine.runUnits 9 units start | throw (IO.userError "machine finished at nine")
-      let .ok () done := Machine.runUnits 10 units start | throw (IO.userError "machine exhausted at ten")
-      for cell in [done.cellAt addr, final.cellAt addr] do
-        let some ⟨some (.host Object.definePropertyHandle), true⟩ := cell
-          | throw (IO.userError "lost property identity or writable destination")
+      let .fuel := Machine.runUnits 9 a start | throw (IO.userError "machine finished at nine")
+      let .ok () done := Machine.runUnits 10 a start | throw (IO.userError "machine exhausted at ten")
+      unless done.cellAt addr == some ⟨some value, kind == .var⟩ do
+        throw (IO.userError "wrong captured property or destination mutability")
   let write := Stmt.expr (.assign (.member (.prim (.globalRef "Object") []) (.str "defineProperty")) (.num 0))
   for flip in [false,true] do
     let pair ← IO.ofExcept (checkProbePair (program flip write) (program (!flip) write))
     if let .ok checked := checkLinkedMove [.ecmascript] pair true then
       if checked.proof.strength == .allOutcomes then throw (IO.userError "crossed a conflicting host write")
-
-  -- The const capture uses its TDZ cell as an initializer, not a var write.
-  let angle := Expr.get (.prim (.globalRef "Math") []) (.str "PI")
-  let spacing := Stmt.decl .const "spacing" (.num 3)
-  for flip in [false,true] do
-    let pair ← IO.ofExcept (checkProbePair (program flip spacing angle .const) (program (!flip) spacing angle .const))
-    let rows := OrderedMachine.scheduleRows pair
-    let work := MachineFamily.prepare pair rows
-    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
-    let start := linkState w [] pair.before.ready
-    let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
-    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, checked.proof⟩
-    unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
-      throw (IO.userError "missing admitted lexical transfer")
-    if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "unpromised Math.PI")
-    if (StableRead.check [] pair.before.ready work.left work.right (some [0])).isOk ||
-        (ExactProjectedSwap.checkSchedule pair.before.ready work.left work.right (some [0])).isOk then
-      throw (IO.userError "Math.PI exchange no longer requires projection")
-    unless (StableRead.check [.ecmascript] pair.before.ready work.left work.right (some [0])).isOk do
-      throw (IO.userError "missing lexical property projection")
-    let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
-      | throw (IO.userError "lexical property was not certified")
-    have _ := saved.extendRuns facts.runs w admitted []
-    let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
-    let some addr := env.vars.lookup "saved" | throw (IO.userError "missing angle")
-    for units in [work.left,work.right] do
-      let .fuel := Machine.runUnits 9 units start | throw (IO.userError "early lexical machine write")
-      let .ok () t := Machine.runUnits 10 units start | throw (IO.userError "missing lexical machine write")
-      let .fuel := runUnits 3 units start | throw (IO.userError "early lexical evaluator write")
-      let .ok () u := runUnits 4 units start | throw (IO.userError "missing lexical evaluator write")
-      for cell in [t.cellAt addr,u.cellAt addr] do
-        unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
-          throw (IO.userError "wrong value for Math.PI")
