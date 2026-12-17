@@ -134,9 +134,14 @@ theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val}
   match fuel with
   | 0 | 1 | 2 | 3 | 4 => rfl
   | k+5 =>
-    rw [show k+5 < 8 ↔ k < 3 by omega]
-    cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-      subst lit <;> exact finishPut linked live _ k
+    calc
+      _ = (if k < 3 then .fuel else .ok .normal (s.assign c v)) := by
+        cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+          subst lit <;> exact finishPut linked live _ k
+      _ = _ := by
+        by_cases low : k < 3
+        · rw [ite_eq_left low, ite_eq_left (show k+5 < 8 by omega)]
+        · rw [ite_eq_right low, ite_eq_right (show ¬k+5 < 8 by omega)]
 
 /-- Reading a live alias leaves the state intact for the declaration frame. -/
 theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}
