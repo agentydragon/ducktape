@@ -1,0 +1,20 @@
+// How long an Agentplane service settings file keeps a kind of stored data.
+edition = "2023";
+
+package agentplane.proto;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/proto/retention;retentionpb";
+
+message Retention {
+  message Indefinite {}
+
+  oneof period {
+    option (buf.validate.oneof).required = true;
+    // Keep data this long; zero keeps none. The using field may bound it further.
+    google.protobuf.Duration duration = 1 [(buf.validate.field).duration.gte = {}];
+    Indefinite indefinite = 2;
+  }
+}

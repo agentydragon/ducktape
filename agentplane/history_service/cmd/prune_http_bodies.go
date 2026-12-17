@@ -52,7 +52,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	}
 	sampler := config.settings.GetIngress().GetSamplerServiceActor()
 	if config.httpBodyRetention == nil || sampler == "" {
-		return errors.New("prune-http-bodies requires ingress.http_body_retention and ingress.sampler_service_actor")
+		return errors.New("prune-http-bodies requires ingress.retain_http_bodies (or the deprecated http_body_retention) and ingress.sampler_service_actor")
 	}
 	packers, err := eventPackers(config.settings.GetIngress())
 	if err != nil {

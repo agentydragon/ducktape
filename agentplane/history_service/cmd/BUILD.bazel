@@ -41,6 +41,7 @@ go_library(
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/wakeups",
         "//agentplane/proto:journal_stats_go_proto",
+        "//agentplane/proto:retention_go_proto",
         "//agentplane/protosettings",
         "//agentplane/watchhealth",
         "@com_github_google_uuid//:uuid",

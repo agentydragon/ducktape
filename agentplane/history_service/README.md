@@ -87,9 +87,10 @@ senders and flushes their pending entries on a heartbeat, transaction limit, sea
 
 For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
 History committed the retention decision through the acknowledged cursor. Set
-`ingress.http_body_retention` to `none`, `indefinite`, or a positive integer duration in seconds,
-minutes, hours or days such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely
-and leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
+`ingress.retain_http_bodies` to `{indefinite: {}}` or `{duration: 604800s}`; a zero duration keeps
+no body. The deprecated `ingress.http_body_retention` takes `none`, `indefinite`, or a positive
+integer duration such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely and
+leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
 
 History stores each new detached fragment as one standard zstd frame. The `payload_format`
 column identifies `zstd` or the older uncompressed `identity` representation. History preserves
@@ -176,11 +177,12 @@ the committed cursor and seal status for this journal even after the Identity re
 expires. A missing or mismatched binding yields no acknowledgement. The RPC cannot create a
 binding or reopen a seal. Normal `Push` authorization still checks live delegated Identities.
 
-`history-service prune-http-bodies` applies the deployed `ingress.http_body_retention` to legacy
+`history-service prune-http-bodies` applies the deployed HTTP body retention to legacy
 inline `provider_wire` / `received` fragments from `ingress.sampler_service_actor`. It reads
 `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` and `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. Both ingress
 settings must be explicit. A timed policy measures age from the original capture time using the
-database clock at run start. `none` clears every eligible inline body. `indefinite` keeps them.
+database clock at run start. A zero duration (`none`) clears every eligible inline body.
+`indefinite` keeps them.
 Missing or invalid capture timestamps and invalid digest references require manual review.
 
 Run a single-Session preview with the deployed settings and database secret. Check the counts and

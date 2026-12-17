@@ -11,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
@@ -152,6 +153,35 @@ func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t 
 	c, err := loadTestConfig(t, requiredFile)
 	if err != nil || c.httpBodyRetention != nil {
 		t.Fatalf("omitted http_body_retention = %v, error = %v", c.httpBodyRetention, err)
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the legacy column once http_body_retention is reserved.
+func TestHTTPBodyRetentionReadsEitherFormButNotBoth(t *testing.T) {
+	for _, tc := range []struct {
+		legacy, current string
+		want            storage.HTTPBodyRetentionPolicy
+	}{
+		{"none", "{duration: 0s}", storage.HTTPBodyRetentionPolicy{}},
+		{"indefinite", "{indefinite: {}}", storage.HTTPBodyRetentionPolicy{Retain: true}},
+		{"30m", "{duration: 1800s}", storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 30 * time.Minute}},
+		{"7d", "{duration: 604800s}", storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}},
+	} {
+		for _, form := range []string{"  http_body_retention: " + tc.legacy + "\n", "  retain_http_bodies: " + tc.current + "\n"} {
+			c, err := loadTestConfig(t, requiredFile+form)
+			if err != nil || c.httpBodyRetention == nil || *c.httpBodyRetention != tc.want {
+				t.Errorf("%q read as %v, %v; want %+v", form, c.httpBodyRetention, err, tc.want)
+			}
+		}
+	}
+	for form, rule := range map[string]string{
+		"  http_body_retention: none\n  retain_http_bodies: {duration: 0s}\n": "message.oneof",
+		"  retain_http_bodies: {}\n":                                          "required",
+		"  retain_http_bodies: {duration: -1s}\n":                             "duration.gte",
+	} {
+		if got := violatedRules(t, requiredFile+form); !slices.Equal(got, []string{rule}) {
+			t.Errorf("%q violated rules %v, want [%s]", form, got, rule)
+		}
 	}
 }
 

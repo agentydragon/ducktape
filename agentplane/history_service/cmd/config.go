@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -26,11 +27,11 @@ const (
 )
 
 // config is the settings file (config.proto) plus what the file does not hold: the database URL, which a Secret
-// supplies, and the parsed ingress.http_body_retention.
+// supplies, and the resolved HTTP body retention.
 type config struct {
 	settings    *historyconfig.Settings
 	databaseURL string
-	// httpBodyRetention is nil when the file omits ingress.http_body_retention.
+	// httpBodyRetention is nil when the file omits both ingress.retain_http_bodies and ingress.http_body_retention.
 	httpBodyRetention *storage.HTTPBodyRetentionPolicy
 }
 
@@ -56,7 +57,11 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	c := config{settings: settings, databaseURL: databaseURL}
-	if retention := settings.GetIngress().HttpBodyRetention; retention != nil {
+	if retention := settings.GetIngress().GetRetainHttpBodies(); retention != nil {
+		policy := httpBodyRetention(retention)
+		c.httpBodyRetention = &policy
+	} else if retention := settings.GetIngress().HttpBodyRetention; retention != nil {
+		// CLEANUP(added 2026-12-17): drop this legacy branch once http_body_retention is reserved.
 		// config.proto checks the shape; the parse also refuses a duration time.Duration cannot hold.
 		policy, err := storage.ParseHTTPBodyRetention(*retention)
 		if err != nil {
@@ -68,6 +73,17 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	return c, nil
+}
+
+// httpBodyRetention is the policy retain_http_bodies selects. A zero duration keeps no body, like the legacy `none`.
+func httpBodyRetention(retention *retentionpb.Retention) storage.HTTPBodyRetentionPolicy {
+	if retention.GetIndefinite() != nil {
+		return storage.HTTPBodyRetentionPolicy{Retain: true}
+	}
+	if duration := retention.GetDuration().AsDuration(); duration > 0 {
+		return storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: duration}
+	}
+	return storage.HTTPBodyRetentionPolicy{}
 }
 
 // validate checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
