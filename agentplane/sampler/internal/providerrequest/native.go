@@ -23,8 +23,8 @@ type Native interface {
 	// ProjectRecords projects the locked native context from record start for the model's route.
 	ProjectRecords(native protocol.Context, model *samplerconfig.Model, start int) ([]json.RawMessage, error)
 	// Continuation reads, under the conversation lock, what this API's builder needs from the
-	// native context, as an immutable value.
-	Continuation(protocol.Context) (Continuation, error)
+	// active native context and the append-only transcript, as an immutable value.
+	Continuation(active, transcript protocol.Context) (Continuation, error)
 	FreezePolicy() FreezePolicy
 	Dispatch(config *samplerconfig.Model, compaction bool) Dispatch
 	prepare(content.ReadWriter, Snapshot, Preparation) (Recipe, error)
@@ -151,15 +151,24 @@ func (chatNative) ProjectRecords(native protocol.Context, _ *samplerconfig.Model
 	return source.ProjectRecords(start)
 }
 
-func (responsesNative) Continuation(protocol.Context) (Continuation, error) { return nil, nil }
-func (chatNative) Continuation(protocol.Context) (Continuation, error)      { return nil, nil }
+func (responsesNative) Continuation(_, _ protocol.Context) (Continuation, error) { return nil, nil }
+func (chatNative) Continuation(_, _ protocol.Context) (Continuation, error)      { return nil, nil }
 
-func (anthropicNative) Continuation(native protocol.Context) (Continuation, error) {
-	source, ok := native.(*anthropic.Context)
+// Sampling takes its cache-diagnostics previous message ID from the active context; compaction takes
+// it from the transcript.
+func (anthropicNative) Continuation(active, transcript protocol.Context) (Continuation, error) {
+	activeSource, ok := active.(*anthropic.Context)
 	if !ok {
 		return nil, protocol.ErrInvalid
 	}
-	return anthropicContinuation{previousMessageID: anthropic.PreviousMessageID(source)}, nil
+	transcriptSource, ok := transcript.(*anthropic.Context)
+	if !ok {
+		return nil, protocol.ErrInvalid
+	}
+	return anthropicContinuation{
+		samplingPreviousID:   anthropic.PreviousMessageID(activeSource),
+		compactionPreviousID: anthropic.PreviousMessageID(transcriptSource),
+	}, nil
 }
 
 func (responsesNative) FreezePolicy() FreezePolicy { return FreezePolicy{FirstPrefix: true} }

@@ -49,7 +49,7 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 			snapshot.PreviousFirstID = refs[0]
 		}
 	}
-	if snapshot.Continuation, err = native.Continuation(conversation.Context()); err != nil {
+	if snapshot.Continuation, err = native.Continuation(conversation.Context(), conversation.Transcript); err != nil {
 		return ProviderRequest{}, err
 	}
 	recipe, err := providerrequest.Prepare(store, snapshot, preparation)

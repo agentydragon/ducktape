@@ -79,11 +79,11 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return &deferredProviderError{cause: err}
 	}
-	result, err := r.sampleProvider(ctx, owner, session, intentID, adapter, wire, extraHeaders, true)
+	result, err := r.sampleProvider(ctx, owner, session, intentID, plan.Sampler, wire, extraHeaders, true)
 	if err != nil {
 		return err
 	}
-	replacement, err := plan.Apply(result, intentID)
+	replacement, err := plan.Apply(intentID)
 	if err != nil {
 		return r.providerFailure(ctx, owner, session, intentID, err)
 	}
