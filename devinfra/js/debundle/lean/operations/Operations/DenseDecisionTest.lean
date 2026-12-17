@@ -1,0 +1,49 @@
+module
+
+import Operations.DenseAudit
+import EsmSplit.CoreJS.LinkedPivotCertificate
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def program (rows : List (Nat × Stmt)) : Program :=
+  ⟨"main", [⟨"main", [], rows, []⟩]⟩
+
+private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair (program src) (program dst))
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  let script := ExchangeScript.scriptFor rows.before.units rows.after.units
+  let ps := [HostPromise.nativeArrayIteration]
+  let ⟨_, boundary⟩ := (← IO.ofExcept (MachineFamily.checkedSuffix work none)).down
+  let result := DenseDecision.joint? ps work script boundary
+  unless result.isSome == expected do throw (IO.userError "wrong dense decision")
+  if let some (machine, ⟨checked⟩) := result then
+    have _checkpoint := machine.before
+    have _all := checked.holds
+    let some ⟨ready⟩ := work.initial | throw (IO.userError "missing common state")
+    unless (checkDenseExchange? ps pair.before pair.after ready script).isSome do
+      throw (IO.userError "admitted an exchange rejected by projection")
+    unless (MachineFamily.checkPair work ps).isOk do
+      throw (IO.userError "missing machine checkpoint")
+    if (DenseDecision.joint? [] work script boundary).isSome ||
+        (DenseDecision.joint? ps work (some [0]) boundary).isSome then
+      throw (IO.userError "accepted without native iteration or at the wrong position")
+
+public def main : IO Unit := do
+  let table := (0, Stmt.decl .const "table" (.arr [.str "a", .str "b"]))
+  let empty := (0, Stmt.decl .const "table" (.arr []))
+  let marker := (1, Stmt.decl .const "marker" (.num 7))
+  let discarded := (1, Stmt.expr (.arr [.str "keep"]))
+  let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
+  let long := (0, Stmt.decl .const "table" (.arr (List.replicate 8 (.str "item"))))
+  for producer in [empty, table, long] do
+    for peer in [marker, discarded] do
+      check [producer, peer, copy] [producer, copy, peer] true
+      check [producer, copy, peer] [producer, peer, copy] true
+  check [table, copy, marker] [copy, table, marker] false
+  let twin := (3, Stmt.decl .const "twin" (.arr [.str "a", .str "b"]))
+  let changed := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "twin")]))
+  check [table, twin, marker, copy] [table, twin, changed, marker] false
+  let inert := (3, Stmt.varDecl "unused")
+  check [inert, table, marker, copy] [inert, table, copy, marker] false
+  check [table, marker, copy, twin] [table, copy, marker, twin] false

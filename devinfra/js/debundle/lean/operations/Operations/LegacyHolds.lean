@@ -2,6 +2,8 @@ module
 
 public import Operations.ConstantCallAudit
 public import Operations.JointPlacement
+public import Operations.DenseAudit
+public import Operations.RegExpAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRunComparison
 
@@ -32,30 +34,39 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
     ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units := by
   apply placed.saved.extendRuns
   cases placed.rows with
+  | regexp rows => exact rows.runs
   | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact comparedRuns comparison
   | lexical left right empty =>
     intro w _ d n
     rw [LexicalExchange.lexicalRun left, LexicalExchange.lexicalRun right, empty]
 
+/-- Recover the program result at its original fuel, including the
+zero-fuel distinction between an empty schedule and inert declarations. -/
+theorem ExactRows.holds {worlds : World → Prop} {work : MachineFamily.Prepared a b}
+    (saved : ExactRows worlds work) : Strength.allOutcomes.Holds worlds a b := by
+  intro w hw display fuel
+  refine work.pair.run_of_active saved.ready work.pair.before.ready_root saved.boundary.empty w display
+    runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
+  · intro units s
+    cases units with
+    | nil => rfl
+    | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
+  · intro n
+    have ran := saved.runs w hw display (n+1)
+    rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
+    exact ran
+
 theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence ps a b level) :
     level.Holds (HostPromise.Worlds ps) a b := by
   cases evidence with
   | initial same => subst same; exact Strength.Holds.refl _ _ _
   | legacy holds => exact holds
+  | active saved => exact saved.holds
+  | dense checked admitted => exact checked.holds.mono admitted
   | @placed worlds work placed admitted =>
-    intro w hw display fuel
-    let schedule := placed.saved.prefixLift.schedule
-    refine work.pair.run_of_active schedule.ready schedule.root placed.saved.boundary.empty w display
-      runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
-    · intro units s
-      cases units with
-      | nil => rfl
-      | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-    · intro n
-      have ran := placed.runs w (admitted w hw) display (n+1)
-      rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
-      exact ran
+    let saved : ExactRows worlds work := ⟨placed.saved.prefixLift.schedule.ready, placed.saved.boundary, placed.runs⟩
+    exact saved.holds.mono admitted
 
 theorem MoveProof.holds (proof : MoveProof ps a b) :
     proof.strength.Holds (HostPromise.Worlds ps) a b := by

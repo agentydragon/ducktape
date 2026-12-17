@@ -32,7 +32,7 @@ private theorem nativeOfStable {v : World} {t : State v} (h : Stable peer s t) (
 spread of a live lexical array. GetIterator (#sec-getiterator) and the
 native iterator steps consume the machine's remaining iterator budget,
 even when the operand produces no elements. -/
-private theorem spreadHead (env : Env) (addr : Addr) (vs : List Val)
+theorem spreadHead (env : Env) (addr : Addr) (vs : List Val)
     (tail : List Expr) (k : List Frame) (n need : Nat)
     (values : iteratorValues n (Machine.call n) (.obj addr) s = if need ≤ n then .ok vs s else .fuel) :
     Machine.run (n+1) (.ret (.val (.obj addr)), .argHead env true tail :: k) s =
@@ -294,25 +294,46 @@ private def linked? {s : State World.probe} {u : LinkedUnit} (plan : ArrayStep u
 /-- Arrays and declarations use the same linked statement certificate. -/
 abbrev UnitBudget := MachineDeclaration.Budget
 
+theorem declared {env : Env} {x : Name} {c a : Addr} {vs : List Val}
+    (bound : env.vars.lookup x = some c) (made : alloc (arrayObject vs) s = .ok a t) (n : Nat) :
+    (Machine.run (n+2) (.ret (.vals vs), [.arrayDone, .declStmt env .const x]) >>= Ret.flow?) s =
+      if n = 0 then .fuel else .ok .normal (t.assign c (.obj a)) := by
+  rw [OrderedMachine.arrayValues, declare bound]
+  cases n <;> simp only [Nat.succ_ne_zero, ↓reduceIte, publish, M.bind_apply, made] <;> rfl
+
+theorem discarded {a : Addr} {vs : List Val}
+    (made : alloc (arrayObject vs) s = .ok a t) (n : Nat) :
+    (Machine.run (n+2) (.ret (.vals vs), [.arrayDone, .exprStmt]) >>= Ret.flow?) s =
+      if n = 0 then .fuel else .ok .normal t := by
+  rw [discard]
+  cases n <;> simp only [Nat.succ_ne_zero, ↓reduceIte, M.bind_apply, made] <;> rfl
+
+/-- Extend the successful allocation law down to every shorter run. -/
+theorem budgetOfRun {s next : State World.probe} {u : LinkedUnit} {frames need : Nat}
+    (run : ∀ n w d,
+      CoreJS.inRegion u.id (Machine.execStmt (n + frames + 5) u.env u.stmt) (linkState w d s) =
+        if 0 < n ∧ need ≤ n+2 then .ok .normal (linkState w d next) else .fuel)
+    (fuel : Nat) (w : World) (d : Display) :
+    CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
+      if fuel < frames + 3 + max 3 need then .fuel else .ok .normal (linkState w d next) := by
+  by_cases large : frames + 5 ≤ fuel
+  · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le large
+    rw [show frames + 5 + m = m + frames + 5 by omega, run]
+    by_cases h : 0 < m ∧ need ≤ m+2
+    · rw [ite_eq_left h, ite_eq_right (show ¬m + frames + 5 < (frames + 3 + max 3 need) by omega)]
+    · rw [ite_eq_right h, ite_eq_left (show m + frames + 5 < (frames + 3 + max 3 need) by omega)]
+  · have small := run 0 w d
+    rw [ite_eq_right (show ¬(0 < 0 ∧ need ≤ 0+2) by omega)] at small
+    rw [ite_eq_left (show fuel < (frames + 3 + max 3 need) by omega)]
+    exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
+
 /-- ArrayAccumulation takes two entry steps and an empty argument step
 in addition to the operand frames. Its remaining budget must cover both
 the iterator requirements and the three steps to publish and stop. -/
 def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s u) := do
   let plan ← arrayStep? u.id s u
   let ⟨next, run⟩ ← linked? plan
-  let threshold := plan.frames + 3 + max 3 plan.need
-  return ⟨threshold, next, by
-    intro fuel w _ d
-    by_cases large : plan.frames + 5 ≤ fuel
-    · obtain ⟨m, rfl⟩ := Nat.exists_eq_add_of_le large
-      rw [show plan.frames + 5 + m = m + plan.frames + 5 by omega, run]
-      by_cases h : 0 < m ∧ plan.need ≤ m+2
-      · rw [ite_eq_left h, ite_eq_right (show ¬m + plan.frames + 5 < threshold by unfold threshold; omega)]
-      · rw [ite_eq_right h, ite_eq_left (show m + plan.frames + 5 < threshold by unfold threshold; omega)]
-    · have small := run 0 w d
-      rw [ite_eq_right (show ¬(0 < 0 ∧ plan.need ≤ 0+2) by omega)] at small
-      rw [ite_eq_left (show fuel < threshold by unfold threshold; omega)]
-      exact Machine.Suspending.unitStep_fuel_of_le (by omega) small⟩
+  return ⟨plan.frames + 3 + max 3 plan.need, next, fun fuel w _ d => budgetOfRun run fuel w d⟩
 
 /-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
 syntax: string tables and scalar literals, with at least one declaration
