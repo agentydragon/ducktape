@@ -146,9 +146,9 @@ settings:
 ```yaml
 feature_gates:
   git_smart_http: true
-  github_api: false
-github_author_timeout_seconds: 5
-github_stack_pr_lookup_parallelism: 4
+github_api: # absent leaves githubApi rules off
+  author_timeout: 5s
+  stack_pr_lookup_parallelism: 4
 ```
 
 Rules in a bound PolicySet specify destinations and operations and reference an ordinary
@@ -206,9 +206,8 @@ unstack. Each must have the configured author and a matching head branch in the 
 Create and append require auto-merge disabled and newly attached PRs to be open; existing
 members of a stack being appended may also be closed or merged. Unstack removes
 PRs from the stack without deleting the PRs or branches. For stack writes, the proxy checks PRs
-using fresh REST reads. Set `github_stack_pr_lookup_parallelism` when enabling the GitHub API
-gate. It accepts integers from 1 (sequential) to 16 and limits the number of PR reads in flight
-per stack write. The membership lookup (for append and unstack) and PR checks share one lookup
+using fresh REST reads. `github_api.stack_pr_lookup_parallelism` is required. It accepts integers
+from 1 (sequential) to 16 and limits the number of PR reads in flight per stack write. The membership lookup (for append and unstack) and PR checks share one lookup
 deadline. Read access does not use the selector.
 GitHub's append and unstack APIs have no expected-membership precondition; avoid editing the
 same stack concurrently across identities.

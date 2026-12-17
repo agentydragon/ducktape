@@ -30,21 +30,45 @@ type config struct {
 	databaseURL    string
 	exemptNetworks []netip.Prefix
 	durations      durations
+	githubAPI      githubAPI
 }
 
-// durations are the settings' Duration-or-legacy-number fields, resolved once. Zero GitHub author timeout means unset;
-// zero PostgreSQL durations mean no postgres block.
+// durations are the settings' Duration-or-legacy-number fields, resolved once. Zero PostgreSQL durations mean no
+// postgres block.
 type durations struct {
-	githubAuthorTimeout, idleTimeout, readHeaderTimeout, decisionRetention time.Duration
-	postgresCancelTimeout, postgresSetupTimeout, postgresDrainGrace        time.Duration
+	idleTimeout, readHeaderTimeout, decisionRetention               time.Duration
+	postgresCancelTimeout, postgresSetupTimeout, postgresDrainGrace time.Duration
+}
+
+// githubAPI is the GitHub API gate. Zero authorTimeout means unset.
+type githubAPI struct {
+	enabled                  bool
+	authorTimeout            time.Duration
+	stackPRLookupParallelism int
+}
+
+// resolveGitHubAPI reads github_api or, until producers write it, the legacy feature_gates.github_api,
+// github_author_timeout(_seconds) and github_stack_pr_lookup_parallelism. The schema refuses mixing the two forms.
+func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
+	if api := s.GetGithubApi(); api != nil {
+		return githubAPI{
+			enabled:                  true,
+			authorTimeout:            api.GetAuthorTimeout().AsDuration(),
+			stackPRLookupParallelism: int(api.GetStackPrLookupParallelism()),
+		}
+	}
+	return githubAPI{
+		enabled:                  s.GetFeatureGates().GetGithubApi(),
+		authorTimeout:            protosettings.Duration(s.GetGithubAuthorTimeout(), s.GetGithubAuthorTimeoutSeconds(), time.Second),
+		stackPRLookupParallelism: int(s.GetGithubStackPrLookupParallelism()),
+	}
 }
 
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
 	return durations{
-		githubAuthorTimeout: protosettings.Duration(s.GetGithubAuthorTimeout(), s.GetGithubAuthorTimeoutSeconds(), time.Second),
-		idleTimeout:         protosettings.Duration(s.GetIdleTimeout(), s.GetIdleTimeoutSeconds(), time.Second),
-		readHeaderTimeout:   protosettings.Duration(s.GetReadHeaderTimeout(), s.GetReadHeaderTimeoutSeconds(), time.Second),
+		idleTimeout:       protosettings.Duration(s.GetIdleTimeout(), s.GetIdleTimeoutSeconds(), time.Second),
+		readHeaderTimeout: protosettings.Duration(s.GetReadHeaderTimeout(), s.GetReadHeaderTimeoutSeconds(), time.Second),
 		decisionRetention: cmp.Or(
 			protosettings.Duration(s.GetDecisionRetention(), s.GetDecisionRetentionDays(), 24*time.Hour), 7*24*time.Hour,
 		),
@@ -79,7 +103,10 @@ func loadConfig() (config, error) {
 		return config{}, fmt.Errorf("decode egress settings file: %w", err)
 	}
 	applyDefaults(settings)
-	c := config{settings: settings, databaseURL: os.Getenv(databaseURLEnv), durations: resolveDurations(settings)}
+	c := config{
+		settings: settings, databaseURL: os.Getenv(databaseURLEnv),
+		durations: resolveDurations(settings), githubAPI: resolveGitHubAPI(settings),
+	}
 	for _, network := range settings.GetExemptNetworks() {
 		// The schema's ip_prefix rule already holds; this only converts.
 		prefix, err := netip.ParsePrefix(network)

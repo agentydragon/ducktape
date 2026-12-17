@@ -44,6 +44,11 @@ message Settings {
     message: "github_stack_pr_lookup_parallelism is required when enabling the GitHub API gate"
     expression: "!this.feature_gates.github_api || has(this.github_stack_pr_lookup_parallelism)"
   };
+  option (buf.validate.message).cel = {
+    id: "settings.github_api_once"
+    message: "github_api replaces feature_gates.github_api, github_author_timeout(_seconds) and github_stack_pr_lookup_parallelism; set one form"
+    expression: "!has(this.github_api) || !this.feature_gates.github_api && !has(this.github_author_timeout) && !has(this.github_author_timeout_seconds) && !has(this.github_stack_pr_lookup_parallelism)"
+  };
 
   // The one namespace holding the PolicySet, PolicyBinding and EgressCredential objects this proxy enforces. One
   // deployment serves one set of egress policies; a caller's own namespace is unrelated to it.
@@ -70,17 +75,25 @@ message Settings {
   repeated string tls_passthrough_targets = 4;
   FeatureGates feature_gates = 5;
   Postgres postgres = 6;
-  // Deprecated: use github_author_timeout. CLEANUP(added 2026-12-16): remove after producers write github_author_timeout (contract PRs).
+  // Deprecated: use github_api.author_timeout. CLEANUP(added 2026-12-16): remove after producers write github_api (contract PRs).
   int32 github_author_timeout_seconds = 7 [
     deprecated = true,
     (buf.validate.field).int32.gt = 0
   ];
-  google.protobuf.Duration github_author_timeout = 26 [(buf.validate.field).duration.gt = {}];
-  // Maximum simultaneous PR detail reads per GitHub stack write.
-  int32 github_stack_pr_lookup_parallelism = 8 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 16
-  }];
+  // Deprecated: use github_api.author_timeout. CLEANUP(added 2026-12-17): reserve once producers write github_api.
+  google.protobuf.Duration github_author_timeout = 26 [
+    deprecated = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+  // Deprecated: use github_api.stack_pr_lookup_parallelism. CLEANUP(added 2026-12-17): reserve once producers write
+  // github_api.
+  int32 github_stack_pr_lookup_parallelism = 8 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 16
+    }
+  ];
   // The one forward listener, transport and accepted hop credentials. The listener's SPIFFE auth requires TLS.
   agentplane.identity.auth.listener.Listener forward = 9 [(buf.validate.field).required = true];
   // Deprecated: use idle_timeout. CLEANUP(added 2026-12-16): remove after producers write idle_timeout (contract PRs).
@@ -173,6 +186,8 @@ message Settings {
   repeated string exempt_networks = 24 [(buf.validate.field).repeated.items.string.ip_prefix = true];
   // PolicyService, which every Identity read goes to: workload authentication and the rules watch.
   agentplane.net.peertls.PolicyServicePeer policy_service = 25 [(buf.validate.field).required = true];
+  // Enables `githubApi` egress rules. Absent leaves them off.
+  GitHubAPI github_api = 31;
 
   // Retired; a file still carrying one gets the unknown-key warning. The database URL comes only from its Secret.
   reserved resolve_workloads_via_policy_service, database_url, listen_port;
@@ -180,7 +195,22 @@ message Settings {
 
 message FeatureGates {
   bool git_smart_http = 1;
-  bool github_api = 2;
+  // Deprecated: use Settings.github_api. CLEANUP(added 2026-12-17): reserve once producers write Settings.github_api.
+  bool github_api = 2 [deprecated = true];
+}
+
+message GitHubAPI {
+  // Bounds the proxy's own lookup of a PR's author. Absent refuses rules that edit or close the caller's own PRs or
+  // write stacks, since those need the lookup.
+  google.protobuf.Duration author_timeout = 1 [(buf.validate.field).duration.gt = {}];
+  // Maximum simultaneous PR detail reads per GitHub stack write.
+  int32 stack_pr_lookup_parallelism = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 16
+    }
+  ];
 }
 
 // Enables PostgreSQL egress with bounded sessions, cancellation workers and setup.

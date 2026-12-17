@@ -328,10 +328,10 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 		Upstream: upstream.NewResolver(c.exemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
 		TLSPassthroughTargets: c.settings.GetTlsPassthroughTargets(),
 		FeatureGates: proxy.FeatureGates{
-			GitSmartHTTP: c.settings.GetFeatureGates().GetGitSmartHttp(), GitHubAPI: c.settings.GetFeatureGates().GetGithubApi(),
+			GitSmartHTTP: c.settings.GetFeatureGates().GetGitSmartHttp(), GitHubAPI: c.githubAPI.enabled,
 		},
-		GitHubAuthorTimeout:            c.durations.githubAuthorTimeout,
-		GitHubStackPRLookupParallelism: int(c.settings.GetGithubStackPrLookupParallelism()),
+		GitHubAuthorTimeout:            c.githubAPI.authorTimeout,
+		GitHubStackPRLookupParallelism: c.githubAPI.stackPRLookupParallelism,
 		IdleTimeout:                    c.durations.idleTimeout,
 		ReadHeaderTimeout:              c.durations.readHeaderTimeout,
 	}

@@ -210,7 +210,7 @@ func TestDurationSettingsMatchLegacyNumbers(t *testing.T) {
 		"read_header_timeout_seconds: 19\n", "read_header_timeout: 19s\n",
 	).Replace(validSettings) + postgresDurations + "github_author_timeout: 4s\ndecision_retention: 172800s\n"
 	want := durations{
-		githubAuthorTimeout: 4 * time.Second, idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
+		idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
 		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,
 		postgresDrainGrace: 3 * time.Second,
 	}
@@ -219,12 +219,12 @@ func TestDurationSettingsMatchLegacyNumbers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if c.durations != want {
-			t.Fatalf("%s: durations %+v, want %+v", name, c.durations, want)
+		if c.durations != want || c.githubAPI.authorTimeout != 4*time.Second {
+			t.Fatalf("%s: durations %+v, GitHub author timeout %v; want %+v, 4s", name, c.durations, c.githubAPI.authorTimeout, want)
 		}
 	}
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
-	if err != nil || c.durations.decisionRetention != 7*24*time.Hour || c.durations.githubAuthorTimeout != 0 {
+	if err != nil || c.durations.decisionRetention != 7*24*time.Hour || c.githubAPI.authorTimeout != 0 {
 		t.Fatalf("defaults: %+v, %v", c.durations, err)
 	}
 }
@@ -325,6 +325,50 @@ func TestGitHubStackPRLookupParallelism(t *testing.T) {
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings+key+": 4\n"))
 	if err != nil || c.settings.GetGithubStackPrLookupParallelism() != 4 {
 		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.settings.GetGithubStackPrLookupParallelism(), err)
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the legacy forms once github_api's old fields are reserved.
+func TestGitHubAPIReadsEitherFormButNotBoth(t *testing.T) {
+	load := func(t *testing.T, contents string) (config, error) {
+		t.Helper()
+		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+contents))
+	}
+	const legacyGate = "feature_gates:\n  github_api: true\ngithub_stack_pr_lookup_parallelism: 3\n"
+	want := githubAPI{enabled: true, authorTimeout: 4 * time.Second, stackPRLookupParallelism: 3}
+	for _, contents := range []string{
+		legacyGate + "github_author_timeout_seconds: 4\n",
+		legacyGate + "github_author_timeout: 4s\n",
+		"github_api:\n  author_timeout: 4s\n  stack_pr_lookup_parallelism: 3\n",
+	} {
+		c, err := load(t, contents)
+		if err != nil || c.githubAPI != want {
+			t.Errorf("%q read as %+v, %v; want %+v", contents, c.githubAPI, err, want)
+		}
+	}
+	for contents, want := range map[string]githubAPI{
+		"":                    {},
+		"feature_gates: {}\n": {},
+		"github_api: {stack_pr_lookup_parallelism: 2}\n": {enabled: true, stackPRLookupParallelism: 2},
+	} {
+		if c, err := load(t, contents); err != nil || c.githubAPI != want {
+			t.Errorf("%q read as %+v, %v; want %+v", contents, c.githubAPI, err, want)
+		}
+	}
+	const current = "github_api: {stack_pr_lookup_parallelism: 2}\n"
+	for contents, rule := range map[string]string{
+		current + "feature_gates: {github_api: true}\n":     "settings.github_api_once",
+		current + "github_author_timeout: 4s\n":             "settings.github_api_once",
+		current + "github_author_timeout_seconds: 4\n":      "settings.github_api_once",
+		current + "github_stack_pr_lookup_parallelism: 2\n": "settings.github_api_once",
+		"github_api: {}\n": "required",
+		"github_api: {stack_pr_lookup_parallelism: 17}\n":                    "int32.gte_lte",
+		"github_api: {stack_pr_lookup_parallelism: 2, author_timeout: 0s}\n": "duration.gt",
+	} {
+		_, err := load(t, contents)
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
+			t.Errorf("%q violated rules %v, want [%s]", contents, got, rule)
+		}
 	}
 }
 

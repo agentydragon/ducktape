@@ -4,7 +4,7 @@ import protovalidate
 import pytest
 import pytest_bazel
 
-from agentplane.egress.config_pb2 import FeatureGates, Postgres, Settings
+from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI, Postgres, Settings
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import EGRESS_PROXY_URI, MCP_EDGE_URI, POLICY_CONTROLLER_URI
@@ -74,6 +74,14 @@ def test_github_api_gate_requires_lookup_parallelism() -> None:
     assert _rule_ids(settings) == {"settings.github_api_parallelism"}
     settings.github_stack_pr_lookup_parallelism = 4
     assert _rule_ids(settings) == set()
+
+
+def test_github_api_replaces_the_legacy_gate_fields() -> None:
+    settings = _settings()
+    settings.github_api.CopyFrom(GitHubAPI(stack_pr_lookup_parallelism=4))
+    assert _rule_ids(settings) == set()
+    settings.feature_gates.CopyFrom(FeatureGates(github_api=True))
+    assert _rule_ids(settings) == {"settings.github_api_once"}
 
 
 def test_postgres_cancel_workers_fit_capacity() -> None:
