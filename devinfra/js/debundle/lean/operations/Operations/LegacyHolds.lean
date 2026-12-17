@@ -79,7 +79,6 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
   | privateThrow hit => exact hit.holds ps
   | seed hit => exact hit.holds ps
   | linked certificate => exact certificate.holds
-  | legacy holds => exact holds
   | @replayed effective work ready boundary replay admitted =>
     let saved : ExactRows (HostPromise.Worlds effective) work := ⟨ready, boundary, replay.runs⟩
     exact saved.holds.mono admitted
