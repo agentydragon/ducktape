@@ -19,9 +19,13 @@ private def promised : IO Unit := do
   for (source, candidate) in [(p, q), (q, p)] do
     let links ← IO.ofExcept (checkProbePair source candidate)
     let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] links true)
-    let .behavioral .allOutcomes _ (.conditional proof _ _) := checked.proof
+    let .behavioral .allOutcomes holds (.conditional _ work steps) := checked.proof
       | throw (IO.userError "missing admitted-world schedule")
     let layout : CheckedSchedule [.ecmascript] source candidate := ⟨links, checked.proof⟩
+    let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost the admitted schedule")
+    let bounded : CheckedSchedule [.ecmascript] source candidate :=
+      ⟨links, .behavioral .allOutcomes holds (.script work steps)⟩
+    if bounded.checkedFor?.isSome then throw (IO.userError "treated a script as an all-fuel proof")
     let .script .. := layout.machineRoute | throw (IO.userError "unconditional route used a promise")
     let l := links.before.forWorld w []
     let r := links.after.forWorld w []
@@ -175,10 +179,23 @@ private def unchanged : IO Unit := do
     let link ← IO.ofExcept (checkLink p)
     let layout : CheckedSchedule [] p p :=
       ⟨⟨link, link⟩, .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ p) (.initial rfl)⟩
+    unless layout.checkedFor?.isSome == (localName == "marker") do
+      throw (IO.userError "unchanged schedule skipped export resolution")
     unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
       throw (IO.userError "wrong export check for an unchanged layout")
 
+private def ordered : IO Unit := do
+  let p := Program.single [.decl .const "x" (.num 1)]
+  let pair ← IO.ofExcept (checkProbePair p p)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
+  let .ordered saved := checked.proof | throw (IO.userError "expected an ordered layout")
+  let layout : CheckedSchedule [] p p := ⟨pair, checked.proof⟩
+  unless layout.checkedFor?.isSome do throw (IO.userError "lost ordered evidence")
+  let structural : CheckedSchedule [] p p := ⟨pair, .ordered {saved with machine := none}⟩
+  if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
+
 public def main : IO Unit := do
+  ordered
   unchanged
   promised
   fields

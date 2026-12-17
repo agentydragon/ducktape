@@ -13,6 +13,25 @@ open CoreJS CoreJS.LinkedBehavior OrderedMachine
 
 variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 
+/-- Identity gives every machine bound, but the entry's exports must
+still resolve before the layout can supply a family certificate. -/
+def MachineFamily.initialFor? (ps : List HostPromise) (pair : CheckedProbePair p q) (same : p = q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
+  if h : exportsMatchFrom pair.before pair.after = true then
+    some ⟨pair.sameExports h, fun w _ d fuel => congrArg (beforeJobs w d fuel) same⟩
+  else none
+
+/-- The saved machine evidence covers emptiness at zero. At one tick
+compare the full schedules before dropping any inert declaration. -/
+def MachineFamily.orderedFor? (ps : List HostPromise) (pair : CheckedProbePair p q)
+    (saved : OrderedPlacement p q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) := do
+  let some ⟨ev⟩ := saved.machine | none
+  if start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
+    return ⟨saved.links.sameExports, fun w _ d fuel =>
+      (ev.schedule pair 0 (.inr start)).before w d (Nat.zero_le fuel)⟩
+  else none
+
 /-- A reached-state script can mix literal, alias and constant-call exchanges.
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
