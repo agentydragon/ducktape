@@ -1,5 +1,6 @@
 module
 
+import Operations.Graph
 import Operations.MachineExchange
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import NativeJs.Input

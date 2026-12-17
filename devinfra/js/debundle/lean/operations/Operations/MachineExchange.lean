@@ -7,7 +7,7 @@ public import Operations.MachineReduction
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
-public import Operations.OrderedMachine
+public import Operations.OrderedExecution
 public import Operations.MachineWriter
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.CellFootprint

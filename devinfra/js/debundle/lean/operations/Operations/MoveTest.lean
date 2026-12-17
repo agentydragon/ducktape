@@ -285,6 +285,19 @@ private def testHostBranch : IO Unit := do
   unless bad.world.state == ["y", "x"] do
     throw (IO.userError "expected the same throw with a different host trace")
 
+private def testSpreadPlacement : IO Unit := do
+  let entry := fun rows => (⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩ : Program)
+  let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
+  let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
+  let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))
+  let pair ← IO.ofExcept (checkProbePair (entry [table, keep, copy]) (entry [table, copy, keep]))
+  let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
+  let .behavioral .allOutcomes _ (.machine _) := checked.proof
+    | throw (IO.userError "lost the exact spread checkpoint during placement")
+  if let .ok other := checkLinkedMove [] pair true then
+    if other.proof.strength == .allOutcomes then
+      throw (IO.userError "certified a spread exchange without native iteration")
+
 /-- A throw hides the extra private initialization only if it cannot
 observe that binding. Neither outcome permits an exact placement. -/
 private def testPrivatePivot : IO Unit := do
@@ -298,6 +311,8 @@ private def testPrivatePivot : IO Unit := do
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   unless checked.proof.strength != .allOutcomes && checked.allOutcomesFailure.isSome do
     throw (IO.userError "a weak pivot erased the exact exchange refusal")
+  if checked.proof matches .behavioral _ _ (.machine _) then
+    throw (IO.userError "retained an exact checkpoint for a private write across a throw")
   let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
   let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
   let .throw (.str "interrupted") a := Machine.runProgram World.probe [] 32 before
@@ -720,6 +735,7 @@ def test : IO Unit := do
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
+  testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation
   testPrivateCall false false

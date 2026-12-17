@@ -122,25 +122,29 @@ private theorem admitted (w : World) : HostPromise.Worlds [] w := by simp [HostP
 
 -- The Lean host supplies the register binding directly; the Node fixture
 -- imports a concrete implementation with a switch for the second reply.
-private def stage : IO (GraphInput × GraphState) := do
+-- The all-budget checker can swap literal declarations before registration.
+-- The separate reset case moves a redundant store across the host call.
+private def stage (literal : Bool) : IO (GraphInput × GraphState) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource (
+    (if literal then "const flag = true; " else "") ++
     "export let live = false; export function write(next) { live = next; return live; } " ++
     "function reader(next) { return write(next); } const saved = register; " ++
-    "var flag = undefined; export const result = saved(reader); export const seen = live;"))
+    (if literal then "" else "var flag = undefined; ") ++
+    "export const result = saved(reader); export const seen = live;"))
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
   let moves : List MoveOperation := [
-    ⟨entry, "writer.mjs", [0, 1], .exact []⟩,
-    ⟨entry, "callback.mjs", [2, 3, 5], .exact ["writer.mjs"]⟩]
+    ⟨entry, "writer.mjs", if literal then [1, 2] else [0, 1], .exact []⟩,
+    ⟨entry, "callback.mjs", if literal then [0, 3, 4, 5] else [2, 3, 5], .exact ["writer.mjs"]⟩]
   let batch := Operation.batch moves [(entry, ["writer.mjs", "callback.mjs"])]
   let moved ← IO.ofExcept ((initial.apply batch []).mapError (·.reason))
   return (input, moved)
 
 private def checkWrite (state : GraphState) {actual : Except String Program}
     (checked : state.Readback false actual) (strength : state.layout.strength = .allOutcomes)
-    (empty : state.promises = []) (fail : Bool) : IO Unit := do
+    (empty : state.promises = []) (literal fail : Bool) : IO Unit := do
   let world := host fail
   have allowed : HostPromise.Worlds state.promises world := empty.symm ▸ admitted world
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
@@ -155,21 +159,34 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       let .isTrue found := (inferInstance : Decidable (("live", live) ∈ cells))
         | throw (IO.userError "missing public cell")
       let display := state.startupDisplay
-      let verify (outcome : Except Val Unit) (final : State world)
-          (run : runProgram world display 100 state.installed = (match outcome with
-            | .ok () => .ok () final
-            | .error err => .throw err final)) : IO Unit := do
-        if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
-          have source : RegistrationWrite state.installed display 100 original.name "live" live
-              (.bool true) outcome final := ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
-          let _write := checked.certified.registrationWrite strength pair.after member allowed source
-          pure ()
-        else throw (IO.userError "missing live write")
-      match run : runProgram world display 100 state.installed with
-      | .ok () final => verify (.ok ()) final run
-      | .throw err final => verify (.error err) final run
-      | _ => throw (IO.userError "unexpected model stop")
-
+      let verify (execute : Display → Nat → Program → Res world Unit)
+          (transfer : ∀ outcome final,
+            RegistrationWriteWith execute state.installed display 100 original.name "live" live (.bool true) outcome final →
+            RegistrationWriteWith execute state.layout.installed display 100 original.name "live" live (.bool true) outcome final) :
+          IO Unit := do
+        let check (outcome : Except Val Unit) (final : State world)
+            (run : execute display 100 state.installed = (match outcome with
+              | .ok () => .ok () final
+              | .error err => .throw err final)) : IO Unit := do
+          if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
+            have _write := transfer outcome final ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
+            pure ()
+          else throw (IO.userError "missing live write")
+        match run : execute display 100 state.installed with
+        | .ok () final =>
+          if fail then throw (IO.userError "expected registration failure")
+          check (.ok ()) final run
+        | .throw (.str "failed") final =>
+          unless fail do throw (IO.userError "unexpected registration failure")
+          check (.error (.str "failed")) final run
+        | _ => throw (IO.userError "unexpected registration outcome")
+      verify (runProgram world) fun _ _ source =>
+        checked.certified.registrationWrite strength pair.after member allowed source
+      if literal then
+        let .behavioral .allOutcomes _ (.machine schedule) := state.layout.proof
+          | throw (IO.userError "literal exchange did not retain the machine schedule")
+        verify (Machine.runProgram world) fun _ _ source =>
+          checked.certified.machineRegistrationWrite schedule pair.after member source
 
 private def corrupt (input : GraphInput) (state : GraphState)
     (printed : EsmSplit.ModuleFiles.Readback) (file : String) (edit : String → String) : IO Unit := do
@@ -183,18 +200,21 @@ private def corrupt (input : GraphInput) (state : GraphState)
       (state.checkInstallation wrong).isOk then
     throw (IO.userError s!"accepted changed {file}")
 
-private def stagedCrossing : IO Unit := do
-  let (input, state) ← stage
+private def stagedCrossing (literal : Bool) : IO Unit := do
+  let (input, state) ← stage literal
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
-    | throw (IO.userError "the idempotent crossing lost exact placement")
+    | throw (IO.userError "the registration layout lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
     | throw (IO.userError "unexpected promises")
   let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-  let [live, writer, reader, saved, store, call, seen] := unitsOf pair.before.linked
-    | throw (IO.userError "unexpected source schedule")
-  unless (unitsOf pair.after.linked).map LinkedUnit.id ==
-      [live, writer, reader, saved, call, store, seen].map LinkedUnit.id do
-    throw (IO.userError "expected just the registration crossing")
+  let expected ← match literal, unitsOf pair.before.linked with
+    | true, [flag, live, writer, reader, saved, call, seen] =>
+      pure [live, writer, flag, reader, saved, call, seen]
+    | false, [live, writer, reader, saved, store, call, seen] =>
+      pure [live, writer, reader, saved, call, store, seen]
+    | _, _ => throw (IO.userError "unexpected source schedule")
+  unless (unitsOf pair.after.linked).map LinkedUnit.id == expected.map LinkedUnit.id do
+    throw (IO.userError "unexpected registration crossing")
   let checked := state.checked
   let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
@@ -227,7 +247,7 @@ private def stagedCrossing : IO Unit := do
       let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
-        checkWrite state checkedFiles strength empty fail
+        checkWrite state checkedFiles strength empty literal fail
         observe state.installed fail
         observe state.layout.installed fail
       pure (.ok ())
@@ -267,7 +287,8 @@ private def composed : IO Unit := do
 public def main : IO Unit := do
   localThrow
   composed
-  stagedCrossing
+  stagedCrossing false
+  stagedCrossing true
   let decl := "const flag = true;"
   let (p, q) ← exchange decl "next"
   let pair ← IO.ofExcept (checkProbePair p q)
