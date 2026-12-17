@@ -76,6 +76,17 @@ lean_library(
 )
 
 lean_library(
+    name = "file_plan",
+    srcs = ["EsmSplit/FilePlan.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    deps = [
+        ":plan",
+        ":split",
+    ],
+)
+
+lean_library(
     name = "module_path",
     srcs = ["EsmSplit/ModulePath.lean"],
     module_system = True,

@@ -2174,6 +2174,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:file_plan",
     ],
 )
 
