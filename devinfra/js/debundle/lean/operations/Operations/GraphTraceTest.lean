@@ -6,6 +6,7 @@ import Operations.DeploymentStartup
 import Operations.Graph
 import Operations.GraphReadbackTrace
 import Operations.GraphTrace
+import Operations.MachineDirectCall
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
@@ -374,7 +375,7 @@ private def orderedGraphTest : IO Unit := do
         have links := GraphState.apply_orderedLinks accepted ordered
         have _replies := links.terminalReplies found [] (w := World.probe) callFn 96
         let output := moved.layout.installed
-        let .ok () final := runProgram World.probe [] 100 output
+        let .ok () final := Machine.runProgram World.probe [] 100 output
           | throw (IO.userError "the moved callback did not complete")
         let .ok (.num 7) _ := readCell site.result final
           | throw (IO.userError "the reply missed the original result cell")
@@ -391,6 +392,8 @@ private def orderedGraphTest : IO Unit := do
           throw (IO.userError "accepted a different callback capture")
       else throw (IO.userError "the graph move lost its ordered links")
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 open CoreJS.HoistedFunctionLink in
 /-- The second argument is unavailable at link time. Use the first reply
 to reach the call on the source, then transfer it through the checked move. -/
@@ -402,8 +405,15 @@ private def reachedCallTest : IO Unit := do
   let op := Operation.move ⟨graph.entry, "provider.mjs", [0, 1, 2], .exact []⟩
   let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
   let output := moved.layout.installed
-  let checked ← IO.ofExcept ((checkMoveSchedule [] graph.installed output).mapError (·.reason))
+  let pair : CheckedProbePair graph.installed output := ⟨original.link, ← IO.ofExcept moved.layout.link⟩
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
   let links := checked.orderedLinks
+  -- Run save on each installed link before comparing the operands of invoke.
+  -- The lexical cut uses a per-statement budget of 85 + 15.
+  let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 1)
+  have _same : Machine.runProgram World.probe [] 100 graph.installed =
+      Machine.runProgram World.probe [] 100 output :=
+    MachineCheckpoint.transfer (left.before.trans right.before.symm)
   match units : executableUnits original.link with
   | [first, second] =>
     if (directInitializer? original.link.ready second).isSome then
@@ -426,9 +436,11 @@ private def reachedCallTest : IO Unit := do
                 (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
               transferred.runProgram
             unless site.argument == save.argument do throw (IO.userError "lost saved callback")
-            let .ok () final := runProgram World.probe [] 100 output
+            unless cut.callee == site.callee && cut.argument == site.argument && cut.result == site.result do
+              throw (IO.userError "the machine reached a different callback or destination")
+            let .ok () final := Machine.runProgram World.probe [] 100 output
               | throw (IO.userError "moved callback did not finish")
-            let .ok (.num 7) _ := readCell site.result final
+            let .ok (.num 7) _ := readCell cut.result final
               | throw (IO.userError "missing callback result")
         | _ => throw (IO.userError "saving callback did not return")
     else throw (IO.userError "link did not finish at the root")
@@ -439,8 +451,13 @@ private def reachedCallTest : IO Unit := do
     if m.name != graph.entry then m else
       { m with imports := [⟨"provider.mjs", [("save", "save"), ("read", "read"), ("save", "invoke")]⟩] } }
   let some [("result", cell)] := exports World.probe wrong | throw (IO.userError "missing result")
-  let .ok () final := runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
-  let .ok (.obj _) _ := readCell cell final | throw (IO.userError "expected the callback itself")
+  let .ok () final := Machine.runProgram World.probe [] 100 wrong | throw (IO.userError "control did not finish")
+  let .ok (.obj fn) _ := readCell cell final | throw (IO.userError "expected the callback itself")
+  unless cell == cut.result && cut.argument == .obj fn do
+    throw (IO.userError "the control changed the saved callback or result cell")
+  let changed : CheckedProbePair graph.installed wrong := ⟨original.link, ← IO.ofExcept (checkLink wrong)⟩
+  let .error "different direct call" := MachineDirectCall.shared changed World.probe [] 85 1
+    | throw (IO.userError "expected a different callee after saving the callback")
   if (checkMoveSchedule [] graph.installed wrong).isOk then
     throw (IO.userError "accepted a retargeted second callee")
 
@@ -477,7 +494,7 @@ private def terminalExportTest : IO Unit := do
     for (p, expected) in [(output, site.result), (wrong, callback)] do
       let some names := exports World.probe p | throw (IO.userError "the entry did not link")
       unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
-      let .ok () final := runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
+      let .ok () final := Machine.runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
       let .ok value _ := readCell expected final | throw (IO.userError "uninitialized export")
       unless value == site.argument do throw (IO.userError "expected the same callback value")
     let .error refusal := checkMoveSchedule [] graph.installed wrong true
