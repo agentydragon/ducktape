@@ -52,9 +52,10 @@ The same YAML also split the complete published ESM from Marked 18.3.0 into
 split entries exported the same 18 names and rendered the same block and
 inline Markdown. The ownership comparison above covers 18.4.0 only.
 
-Four selectors initially failed on 18.3.0. Three helpers had different
-signatures. Instead of counting parameters, the selectors now find their
-calls in `image`, `fences` and `reflink`. For example, the renderer passes
-the result of `imageTextTokens` to `this.parser.parseInline`. The fourth
-selector finds the paragraph builder by its `list` and `html` substitutions,
-since the argument at its call site changed.
+The Tokenizer, Renderer and Instance specs opt into `private_helpers`.
+Each requires a class anchor. An unclaimed, uniquely declared local function
+follows that owner when all its other readers already belong to the owner.
+Shared, exported and reassigned functions stay out. The helper keeps its
+source name. This avoids matching its signature or requiring a separate
+helper when the implementation is inline. The paragraph builder still
+uses its `list` and `html` substitutions to identify the call.
