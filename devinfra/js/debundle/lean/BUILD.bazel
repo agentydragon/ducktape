@@ -4146,9 +4146,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/NativeSourceCall.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_runtime_ecmascript_function_native_source",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_native_source_call_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_native_source_call"],
 )
 
 lean_proof_test(
@@ -4158,8 +4164,8 @@ lean_proof_test(
         "EsmSplit.CoreJS.Runtime.ECMAScript.Function.NativeSource",
     ],
     required_theorems = [
-        "CoreJS.NativeSource.callFn_measured",
-        "CoreJS.NativeSource.callFn_toString",
+        "CoreJS.NativeSource.call_measured",
+        "CoreJS.NativeSource.call_toString",
         "CoreJS.NativeSource.dispatch",
         "CoreJS.NativeSource.recognizes_iff",
         "CoreJS.NativeSource.talk_frame",

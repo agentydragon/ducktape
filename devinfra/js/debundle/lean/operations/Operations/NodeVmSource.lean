@@ -43,7 +43,7 @@ theorem nodeVm_source_then_request {ps : List HostPromise} {facts : HostPremises
     (other : ∀ next ∈ o.sources, msg ≠ .host IntrinsicName.functionPrototypeToString
       (.host next.identity) [] false) :
     (do
-      let result ← callFn (n + 2) (.obj functionToString) (.host r.identity) []
+      let result ← Machine.call (n + 2) (.obj functionToString) (.host r.identity) []
       let reply ← talk msg
       pure (result, reply) : M _ (Val × Request)) s =
     let (reply, state) := (referenceWorld ps none true).talk msg s.world.state
@@ -56,9 +56,9 @@ theorem nodeVm_source_then_request {ps : List HostPromise} {facts : HostPremises
     obtain ⟨next, mem, request⟩ := NativeSource.dispatch (observed := o.sources) (base := o.install base)
       (facts := facts) (s := s.world.state) changed
     exact other next mem request
-  have read : callFn (n + 2) (.obj functionToString) (.host r.identity) [] s =
+  have read : Machine.call (n + 2) (.obj functionToString) (.host r.identity) [] s =
       .ok (.str r.source) s :=
-    NativeSource.callFn_measured (base := o.install base) (facts := facts) measured found ordinary code n
+    NativeSource.call_measured (base := o.install base) (facts := facts) measured found ordinary code n
   simp only [M.bind_apply, read, talk_apply, keep]
   rfl
 
