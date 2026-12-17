@@ -68,19 +68,13 @@ func prepareProviderRequest(ctx context.Context, tx *sql.Tx, conversation *Conve
 		metadata.ContextID, err = store.StoreContext(metadata.API, history.IDs)
 	case providerrequest.Projection:
 		metadata.ProjectionKey = history.Key
-		var project func(int) ([]json.RawMessage, error)
-		switch metadata.API {
-		case protocol.APIStyleResponses:
-			source := conversation.Context().(*responses.Context)
-			project = func(start int) ([]json.RawMessage, error) {
-				return source.ProjectRecords(start, samplersettings.Dialect(preparation.Model), samplersettings.ExecEncoding(preparation.Model))
-			}
-		case protocol.APIStyleAnthropicMessages:
-			project = conversation.Context().(*anthropic.Context).ProjectRecords
-		case protocol.APIStyleChatCompletions:
-			project = conversation.Context().(*chatcompletions.Context).ProjectRecords
-		default:
-			return ProviderRequest{}, protocol.ErrInvalid
+		var native providerrequest.Native
+		if native, err = providerrequest.For(metadata.API); err != nil {
+			return ProviderRequest{}, err
+		}
+		source := conversation.Context()
+		project := func(start int) ([]json.RawMessage, error) {
+			return native.ProjectRecords(source, preparation.Model, start)
 		}
 		metadata.SourceContextID, metadata.ContextID, err = conversation.projectHistory(ctx, tx, store, history.Key, project)
 	default:
