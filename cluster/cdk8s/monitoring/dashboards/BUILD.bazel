@@ -81,6 +81,12 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard_visual_test(
+    name = "ovh_network_health_dashboard_visual_test",
+    dashboard = ":ovh-network-health.json",
+    fixture_data = ":visual_fixtures/ovh-network-health.json",
+)
+
+grafana_dashboard_visual_test(
     name = "rugged_power_dashboard_visual_test",
     dashboard = ":rugged-power.json",
     fixture_data = ":visual_fixtures/rugged-power.json",
@@ -158,6 +164,16 @@ grafana_dashboard(
 grafana_dashboard(
     name = "node_memory",
     srcs = ["node_memory.py"],
+    deps = [
+        ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "ovh_network_health",
+    srcs = ["ovh_network_health.py"],
     deps = [
         ":foundation",
         "//cluster/cdk8s/monitoring:pod_nodes",

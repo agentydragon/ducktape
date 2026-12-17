@@ -13,7 +13,7 @@ import (
 )
 
 // createClaim records layout with the claim, before its identity is persisted on the Sandbox.
-func (r *Reconciler) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string, spec corev1.PersistentVolumeClaimSpec, annotation string, record any) (*corev1.PersistentVolumeClaim, error) {
+func (r *KubernetesBackend) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string, spec corev1.PersistentVolumeClaimSpec, annotation string, record any) (*corev1.PersistentVolumeClaim, error) {
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return nil, err
@@ -26,11 +26,11 @@ func (r *Reconciler) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbo
 		},
 		Spec: *spec.DeepCopy(),
 	}
-	return volumebacking.CreateClaim(ctx, r.Objects, r.Client, pvc)
+	return volumebacking.CreateClaim(ctx, r.uncached, r.client, pvc)
 }
 
-func (r *Reconciler) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {
-	return volumebacking.ReadClaim(ctx, r.Objects, client.ObjectKey{Namespace: sandbox.Namespace, Name: name})
+func (r *KubernetesBackend) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {
+	return volumebacking.ReadClaim(ctx, r.uncached, client.ObjectKey{Namespace: sandbox.Namespace, Name: name})
 }
 
 func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) *unready {

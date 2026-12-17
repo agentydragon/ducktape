@@ -28,7 +28,7 @@ func layoutMismatch(message string) *unready {
 
 func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
-	pvc, err := r.claim(ctx, sandbox, workspaceClaimName(sandbox))
+	pvc, err := r.Kube.claim(ctx, sandbox, workspaceClaimName(sandbox))
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +59,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 		if binding != nil {
 			return layoutMismatch("the recorded workspace claim is missing"), nil
 		}
-		pvc, err = r.createClaim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
+		pvc, err = r.Kube.createClaim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
 		if err != nil {
 			return nil, err
 		}

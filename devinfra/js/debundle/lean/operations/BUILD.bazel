@@ -1968,13 +1968,25 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_joint_placement",
+    testonly = False,
+    srcs = ["Operations/JointPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_stable_read",
     testonly = False,
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
+        ":operations_joint_placement",
         ":operations_lexical_exchange",
-        ":operations_machine_intrinsic_budget",
+        ":operations_machine_capture",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
@@ -1987,6 +1999,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.comparedRuns",
+        "EsmSplit.Approaches.Operations.StableRead.jointCapture?",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
@@ -2027,7 +2041,10 @@ lean_library(
 lean_proof_test(
     name = "operations_machine_capture_axioms_test",
     modules = ["Operations.MachineCapture"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineCapture.compare?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCapture.compare?",
+        "EsmSplit.Approaches.Operations.MachineCapture.compared?",
+    ],
     deps = [":operations_machine_capture"],
 )
 
@@ -2037,7 +2054,7 @@ lean_library(
     srcs = ["Operations/ConstantCallPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_schedule",
+        ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
 )
@@ -3835,6 +3852,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWith",
+        "EsmSplit.Approaches.Operations.MachineFamily.checkedLift",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWithFor",
         "EsmSplit.Approaches.Operations.MachineFamily.checkPair",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
@@ -3914,6 +3932,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
+        "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",
         "EsmSplit.Approaches.Operations.transferUnits",
@@ -3972,6 +3991,24 @@ executable_test(
         ":operations_machine_startup_evidence",
         ":operations_reference",
     ],
+)
+
+lean_library(
+    name = "operations_staged_layout",
+    testonly = True,
+    srcs = ["Operations/StagedLayout.lean"],
+    module_system = True,
+    deps = [":operations_machine_startup"],
+)
+
+lean_proof_test(
+    name = "operations_staged_layout_axioms_test",
+    modules = ["Operations.StagedLayout"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStartup.Staged.exactLayout",
+        "EsmSplit.Approaches.Operations.SuspendExchange.exactLayout",
+    ],
+    deps = [":operations_staged_layout"],
 )
 
 lean_proof_test(
