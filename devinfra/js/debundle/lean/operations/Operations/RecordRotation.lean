@@ -134,7 +134,8 @@ theorem Comparison.machine {ps s us vs} (c : Comparison ps s us vs) :
     intro w hw d n
     rw [← ordered.runs w n, MachinePrefix.runCons _ _ (built.machine w d (n+2)),
       MachinePrefix.runCons _ _ (built.machine w d (n+2))]
-    by_cases low : n+2 < 12
+    have positive := built.nonempty
+    by_cases low : n+2 < ReachedRecord.width u * 6 + 6
     · simp only [low, ↓reduceIte]
     · simp only [low, ↓reduceIte, source.machine w hw d (n+2) (by omega), target.machine w hw d (n+2) (by omega)]
 
