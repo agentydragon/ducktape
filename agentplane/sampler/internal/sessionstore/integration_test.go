@@ -1312,6 +1312,9 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	if err := store.BindInitialExecutorSession(ctx, owner, "fixture-sandbox-uid", "fixture-original", "fixture-retained", nil); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.PreparedWorkspace(ctx, owner, session.ID); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.AppendInput(ctx, owner, "first input"); err != nil {
 		t.Fatal(err)
 	}
@@ -1352,6 +1355,10 @@ func TestExecutorRebindQueuesNoticeDuringFrozenCompaction(t *testing.T) {
 	}
 	if id, found, err := store.ExecutorSession(ctx, owner); err != nil || !found || id != "fixture-opened" {
 		t.Fatalf("replacement executor session=%q found=%v err=%v", id, found, err)
+	}
+	rebound, err := store.GetSession(ctx, session.ID, "")
+	if err != nil || rebound.WorkspacePrepared {
+		t.Fatalf("workspace state after executor rebind=%+v err=%v", rebound, err)
 	}
 }
 
