@@ -67,15 +67,20 @@ theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s en
   rw [right]
   exact resumeValue (operation n) k n
 
+/-- A stable ambient binding supplies its host identity directly only
+when the realm does not represent that identity by a heap object. -/
+theorem Reads.stableBinding {binding identity : String}
+    (read : w.StableRead (.binding binding) (.identity identity))
+    (plain : modeledRealmAddr? (.host identity) = none) :
+    Reads s env (.prim (.globalRef binding) []) 3 (.host identity) :=
+  fun k n => resumeValue (m := readObservedRef (.binding binding))
+    (congrFun (read.readObservedRef_eq_pure plain) s) k n
+
 theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
     Reads s env d.readExpr 7 d.property.value.val := by
   obtain ⟨route, owner, value⟩ := direct
-  refine Reads.member (i := 3) (x := .host d.binding.identity.handle) ?_ ?_
-  · intro k n
-    exact resumeValue (m := readObservedRef (.binding d.binding.name))
-      (congrFun (hw.1.readObservedRef_eq_pure owner) s) k n
-  · intro n
-    exact congrFun (StableIntrinsic.member_ok hw route value) s
+  exact Reads.member (Reads.stableBinding hw.1 owner)
+    fun _ => congrFun (StableIntrinsic.member_ok hw route value) s
 
 theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
     Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =

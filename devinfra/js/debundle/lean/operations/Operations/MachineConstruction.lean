@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCallee
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.RegExpFactory
@@ -8,7 +9,7 @@ public import EsmSplit.CoreJS.RegExpFactory
 
 namespace EsmSplit.Approaches.Operations.MachineConstruction
 
-open CoreJS CoreJS.Machine
+open CoreJS CoreJS.Machine MachineProjection
 
 variable {w : World} {text : JSString} {data : RegExpData}
 
@@ -22,11 +23,8 @@ theorem callee (read : w.StableRead (.binding binding) (.identity identity))
     (env : Env) (es : List Expr) (k : List Frame) (n : Nat) :
     (Machine.run (n+5) (.expr env (.new (.prim (.globalRef binding) []) es), k) : M w Ret) =
       Machine.run n (.args env es, .newArgs (.host identity) :: k) := by
-  let stack := Frame.newCallee env es :: k
-  change ((Next.over stack <$> guarded (do give (.val (← readObservedRef (.binding binding))))) >>=
-    Machine.run (n+1)) = _
-  rw [read.readObservedRef_eq_pure plain]
-  rfl
+  funext s
+  exact ((Reads.stableBinding (s := s) (env := env) read plain).beforeArguments es k n).2
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-argument-lists-runtime-semantics-argumentlistevaluation)
 at the reached state. The argument proof supplies the values and remaining
@@ -149,9 +147,11 @@ theorem callDecl {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     Machine.execStmt (n+27) env (.decl .var x (.call (.var f) [.str text])) s =
       store env x (allocate text data) s := by
   let k := [Frame.declStmt env .var x]
-  change ((Next.over (.callCallee env [.str text] :: k) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run (n+24) >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, live]
+  change (Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) >>= Ret.flow?) s = _
+  have start : Machine.run (n+26) (.expr env (.call (.var f) [.str text]), k) s =
+      Machine.run (n+23) (.args env [.str text], .callArgs (.obj a) .undef :: k) s :=
+    ((Reads.named live).beforeArguments [.str text] k (n+23)).1
+  rw [M.bind_apply, start, ← M.bind_apply]
   change ((Next.over k <$> guarded (do give (.val (← Machine.call (n+17) (.obj a) .undef [.str text])))) >>=
     Machine.run (n+17) >>= Ret.flow?) s = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,

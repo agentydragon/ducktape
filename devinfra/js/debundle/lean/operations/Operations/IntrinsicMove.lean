@@ -2,6 +2,7 @@ module
 
 public import Operations.OrderedMachine
 public import Operations.GraphTrace
+public import Operations.MachineCallee
 public import Operations.MachineCheckpoint
 public import Operations.MachineExchange
 public import Operations.MachineSites
@@ -55,21 +56,16 @@ def write (cell : Addr) (value : Val) : M w Unit := do
   setCell cell value
   modifyState fun s => { s with region := 0 }
 
-open CoreJS.Machine in
 theorem globalStep {s : State w} (l : Lookups) {cell : Addr} {v : Val} (n : Nat)
     (dest : l.globalEnv.vars.lookup l.globalName = some cell)
     (field : Own s globalObject l.kind.name v false) :
     Machine.runUnits (n + 15) [l.global] s = write cell v s := by
   obtain ⟨o, obj, plain, data⟩ := field
   let t := {s with region := l.globalId + 1}
-  have get := getProp_ownData (s := t) (Machine.call (n+7)) obj plain data
+  have read := MachineProjection.Reads.writableGlobal (s := t) (env := l.globalEnv) obj plain data
   have expr : Machine.execStmt (n+15) l.globalEnv l.global.2.1 t =
-      (initVar l.globalEnv l.globalName v >>= fun _ => pure .normal) t := by
-    let k := [Frame.declStmt l.globalEnv .const l.globalName]
-    change ((Next.over k <$> guarded (do give (.val (← getProp (Machine.call (n+7))
-      (.obj globalObject) (.str l.kind.name))))) >>= Machine.run (n+7) >>= Ret.flow?) t = _
-    simp only [M.bind_apply, MachineSites.read_ok get]
-    exact congrFun (MachineSites.finish l.globalEnv l.globalName v (n+4)) t
+      (initVar l.globalEnv l.globalName v >>= fun _ => pure .normal) t :=
+    read.declaration .const l.globalName (n+4)
   simp only [Machine.runUnits, CoreJS.inRegion, modifyState, M.bind_apply]
   erw [expr]
   simp only [initVar, dest, M.bind_apply]
