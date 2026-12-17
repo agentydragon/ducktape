@@ -13,31 +13,23 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def checkedLink (p : Program) (w : World) (d : Display) : IO (CheckedLink p w d) := do
-  match h : link p (initialState w p.regions d) with
-  | .ok linked ready => return ⟨linked, ready, h⟩
-  | _ => throw (IO.userError "machine fixture failed to link")
-
 open SuspendExchange in
-private structure Delivery {p : Program} {w : World} {d : Display}
-    (l : CheckedLink p w d) (entry : String) (reject : Bool) where
+private structure Delivery {ps p w d} (run : MachineStartup.Evidence ps p w d 256)
+    (entry : String) (reject : Bool) where
   cells : EntryExports.Bindings
-  resolved : EntryExports.resolve entry l.linked = .ok cells
-  paused : State w
-  hit : startup l 256 = .ok () paused
+  resolved : EntryExports.resolve entry run.linked.linked = .ok cells
   live : Addr
   result : Addr
   promise : Addr
-  saved : waiting paused result promise reject = true
+  saved : waiting run.evaluated result promise reject = true
   value : Val
   answer : Val
-  done : OrderedMachine.observed cells live result promise value answer
-    (Machine.drainJobs 256 256 paused) = true
+  done : OrderedMachine.observed cells live result promise value answer (.ok () run.final) = true
 
-private def checkRun {p : Program} {w : World} {d : Display}
-    (l : CheckedLink p w d) (entry : String) (reject : Bool) : IO (Delivery l entry reject) := do
-  let ⟨cells, resolved⟩ ← show IO {cs // EntryExports.resolve entry l.linked = .ok cs} from do
-    match h : EntryExports.resolve entry l.linked with
+private def checkRun {ps p w d} (run : MachineStartup.Evidence ps p w d 256)
+    (entry : String) (reject : Bool) : IO (Delivery run entry reject) := do
+  let ⟨cells, resolved⟩ ← show IO {cs // EntryExports.resolve entry run.linked.linked = .ok cs} from do
+    match h : EntryExports.resolve entry run.linked.linked with
     | .ok cs => return ⟨cs, h⟩
     | .error why => throw (IO.userError why)
   let cell (name : String) : IO Addr := do
@@ -46,10 +38,8 @@ private def checkRun {p : Program} {w : World} {d : Display}
   let live ← cell "live"
   let result ← cell "result"
   let late ← cell "late"
-  let ⟨paused, hit⟩ ← show IO {s // SuspendExchange.startup l 256 = .ok () s} from do
-    match h : SuspendExchange.startup l 256 with
-    | .ok () s => return ⟨s, h⟩
-    | _ => throw (IO.userError "machine stopped before draining jobs")
+  let paused := run.evaluated
+  let final := run.final
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing async promise")
   let .ok (.num 1) _ := readCell live paused | throw (IO.userError "missing pre-await write")
   let .ok (.num 40) _ := readCell late paused | throw (IO.userError "late initializer did not run")
@@ -62,13 +52,9 @@ private def checkRun {p : Program} {w : World} {d : Display}
   let answer := Val.num (expected + 1)
   let observe := fun (a id : Addr) (out : Res w Unit) =>
     OrderedMachine.observed cells a result id (.num expected) answer out
-  let .isTrue success := (inferInstance : Decidable
-      (observe live promise (Machine.drainJobs 256 256 paused) = true))
+  let full : Res w Unit := .ok () final
+  let .isTrue success := (inferInstance : Decidable (observe live promise full = true))
     | throw (IO.userError "the saved continuation did not complete the named delivery")
-  let full := Machine.runProgram w d 256 p
-  unless observe live promise full do
-    throw (IO.userError "the machine did not complete the named delivery")
-  let .ok () final := full | throw (IO.userError "missing final state")
   let twin ← cell "twin"
   let decoy ← cell "decoy"
   let .ok (.obj other) _ := readCell decoy final | throw (IO.userError "missing decoy promise")
@@ -93,7 +79,7 @@ private def checkRun {p : Program} {w : World} {d : Display}
     throw (IO.userError "the missing continuation settled the async promise")
   if [small, noJobs, lost].any (observe live promise) then
     throw (IO.userError "a budget stop or missing continuation counted as completion")
-  return ⟨cells, resolved, paused, hit, live, result, promise, saved, .num expected, answer, success⟩
+  return ⟨cells, resolved, live, result, promise, saved, .num expected, answer, success⟩
 
 private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
   let callPrefix := layout == "call"
@@ -185,7 +171,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")
             | some m =>
-              let run ← checkRun src.linked m.name reject
+              let run ← checkRun src m.name reject
               if alias then
                 -- The async call precedes the swap. The saved script needs the state
                 -- reached with this activation pending, even at the full startup budget.
@@ -208,7 +194,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                   | throw (IO.userError "expected the static prefix to refuse the suspended call")
               have transfer := SuspendExchange.staged initialized log strength decoded
                 src.linked staged.target.linked staged.beforeDrain
-                (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
+                (List.mem_of_find?_eq_some h) run.resolved src.units run.saved (by rw [src.drained]; exact run.done)
               match installed : reinstall actual next.templates with
               | .error why => throw (IO.userError why)
               | .ok candidate =>
@@ -222,22 +208,24 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           else
             let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
               | throw (IO.userError "missing ordered links")
-            let left ← checkedLink graph.installed world next.startupDisplay
-            let right ← checkedLink next.layout.installed world next.startupDisplay
-            let .ordered saved := next.layout.proof | throw (IO.userError "missing ordered placement")
-            let some ⟨ev⟩ := saved.machine | throw (IO.userError "unsupported change to a machine scope")
-            have transfer := OrderedMachine.staged initialized log ordered decoded left right ev 248
+            have transfer := OrderedMachine.stagedEvidence initialized log ordered decoded
+              src.linked staged.target.linked (staged.ordered ordered)
             match installed : reinstall actual next.templates with
             | .error why => throw (IO.userError why)
             | .ok candidate =>
               have same := Except.ok.inj (installed.symm.trans transfer.1)
               unless (candidate.find templateProviderName).isSome do
                 throw (IO.userError "missing template provider")
-              let output ← checkedLink candidate world next.startupDisplay
-              have _sameRuns : Machine.runProgram world next.startupDisplay 256 graph.installed =
-                  Machine.runProgram world next.startupDisplay 256 candidate := by
-                rw [same]; exact transfer.2.2.2.1
-              discard <| checkRun left "entry.mjs" reject
+              -- The saved scopes cover other bounds too. One tick needs
+              -- a separate comparison of the first unfiltered rows.
+              have _sameRuns (n : Nat) :
+                  Machine.runProgram world next.startupDisplay (n+2) graph.installed =
+                  Machine.runProgram world next.startupDisplay (n+2) candidate := by
+                rw [same]
+                exact transfer.2.2.2.1.run src.linked staged.target.linked (n+2) (by omega)
+              discard <| checkRun src "entry.mjs" reject
+              -- Run the reinstalled program independently of the transferred state.
+              let output ← IO.ofExcept (MachineStartup.produce [.ecmascript] candidate next.startupDisplay 256 observed)
               discard <| checkRun output "entry.mjs" reject
               pure (.ok ())
         IO.ofExcept result

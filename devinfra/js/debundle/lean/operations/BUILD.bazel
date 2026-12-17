@@ -3943,6 +3943,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineStartup.carry",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.beforeDrain",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.both",
+        "EsmSplit.Approaches.Operations.MachineStartup.ordered_of_transfer",
         "EsmSplit.Approaches.Operations.MachineStartup.stage",
     ],
     deps = [
