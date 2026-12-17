@@ -1968,13 +1968,25 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_joint_placement",
+    testonly = False,
+    srcs = ["Operations/JointPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_schedule",
+    ],
+)
+
+lean_library(
     name = "operations_stable_read",
     testonly = False,
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
+        ":operations_joint_placement",
         ":operations_lexical_exchange",
-        ":operations_machine_intrinsic_budget",
+        ":operations_machine_capture",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
@@ -1987,6 +1999,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
+        "EsmSplit.Approaches.Operations.StableRead.comparedRuns",
+        "EsmSplit.Approaches.Operations.StableRead.jointCapture?",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
@@ -2027,8 +2041,29 @@ lean_library(
 lean_proof_test(
     name = "operations_machine_capture_axioms_test",
     modules = ["Operations.MachineCapture"],
-    required_theorems = ["EsmSplit.Approaches.Operations.MachineCapture.compare?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCapture.compare?",
+        "EsmSplit.Approaches.Operations.MachineCapture.compared?",
+    ],
     deps = [":operations_machine_capture"],
+)
+
+lean_library(
+    name = "operations_constant_call_placement",
+    testonly = False,
+    srcs = ["Operations/ConstantCallPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_joint_placement",
+        "//devinfra/js/debundle/lean:corejs_constant_call_swap",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_constant_call_placement_axioms_test",
+    modules = ["Operations.ConstantCallPlacement"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ConstantCallPlacement.check?"],
+    deps = [":operations_constant_call_placement"],
 )
 
 lean_library(
@@ -2037,6 +2072,7 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_constant_call_placement",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
@@ -2048,10 +2084,11 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
         "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
 
@@ -2157,12 +2194,16 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
+        "//devinfra/js/debundle/lean:file_plan",
     ],
 )
 
 assert_no_deps(
     name = "operations_graph_no_open_call_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_open_call$"],
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_main",
@@ -3116,6 +3157,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_schedule_laws",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
@@ -3692,6 +3734,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.writeLive",
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
+        "EsmSplit.Approaches.Operations.SharedPrefix.constantBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",
@@ -3826,6 +3869,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWith",
+        "EsmSplit.Approaches.Operations.MachineFamily.checkedLift",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWithFor",
         "EsmSplit.Approaches.Operations.MachineFamily.checkPair",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
@@ -4083,8 +4127,8 @@ lean_library(
     deps = [
         ":operations_deployment_startup",
         ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_open_call",
     ],
 )
 

@@ -76,6 +76,17 @@ lean_library(
 )
 
 lean_library(
+    name = "file_plan",
+    srcs = ["EsmSplit/FilePlan.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    deps = [
+        ":plan",
+        ":split",
+    ],
+)
+
+lean_library(
     name = "module_path",
     srcs = ["EsmSplit/ModulePath.lean"],
     module_system = True,
@@ -920,7 +931,10 @@ lean_library(
     name = "corejs_schedule",
     srcs = ["EsmSplit/CoreJS/Schedule.lean"],
     module_system = True,
-    deps = [":corejs_scope"],
+    deps = [
+        ":corejs_schedule_laws",
+        ":corejs_scope",
+    ],
 )
 
 lean_library(
@@ -1866,6 +1880,23 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkWorld.lean"],
     module_system = True,
     deps = [":corejs_checked_link"],
+)
+
+lean_library(
+    name = "corejs_linked_run",
+    srcs = ["EsmSplit/CoreJS/LinkedRun.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_link_world",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_linked_run_axioms_test",
+    modules = ["EsmSplit.CoreJS.LinkedRun"],
+    required_theorems = ["CoreJS.LinkedBehavior.CheckedProbePair.run_of_active"],
+    deps = [":corejs_linked_run"],
 )
 
 lean_library(
@@ -3641,12 +3672,12 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
+        ":corejs_ordered_run",
         ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
-        ":hoisted_function_link",
     ],
 )
 
@@ -3849,14 +3880,52 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_schedule_laws",
+    srcs = ["EsmSplit/CoreJS/ScheduleLaws.lean"],
+    module_system = True,
+    deps = [":corejs_unit_agreement"],
+)
+
+lean_library(
+    name = "corejs_ordered_run",
+    srcs = ["EsmSplit/CoreJS/OrderedRun.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_linked_run",
+        ":corejs_ordered_links",
+        ":corejs_schedule",
+        ":corejs_schedule_laws",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_ordered_run_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.OrderedRun",
+        "EsmSplit.CoreJS.ScheduleLaws",
+    ],
+    required_theorems = [
+        "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
+        "CoreJS.HoistedFunctionLink.runUnits_same_active",
+        "CoreJS.ScheduleLaws.filterIdle",
+        "CoreJS.ScheduleLaws.sameRows",
+    ],
+    deps = [
+        ":corejs_ordered_run",
+        ":corejs_schedule_laws",
+    ],
+)
+
+lean_library(
     name = "hoisted_function_link",
     srcs = ["EsmSplit/CoreJS/HoistedFunctionLink.lean"],
     module_system = True,
     deps = [
-        ":corejs_direct_call_schedule",
         ":corejs_linked_behavior",
         ":corejs_move",
         ":corejs_ordered_links",
+        ":corejs_ordered_run",
         ":corejs_split",
         ":ordered_region",
         ":split",
@@ -3867,7 +3936,11 @@ lean_library(
     name = "corejs_open_call",
     srcs = ["EsmSplit/CoreJS/OpenCall.lean"],
     module_system = True,
-    deps = [":hoisted_function_link"],
+    deps = [
+        ":corejs_direct_call_schedule",
+        ":corejs_linked_run",
+        ":hoisted_function_link",
+    ],
 )
 
 executable_test(
@@ -4042,7 +4115,10 @@ lean_proof_test(
 lean_proof_test(
     name = "hoisted_function_link_axioms_test",
     allow_empty = True,
-    modules = ["EsmSplit.CoreJS.HoistedFunctionLink"],
+    modules = [
+        "EsmSplit.CoreJS.HoistedFunctionLink",
+        "EsmSplit.CoreJS.OpenCall",
+    ],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
         "CoreJS.HoistedFunctionLink.OrderedLinks.equalRuns",
@@ -4053,7 +4129,10 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
         "CoreJS.HoistedFunctionLink.runUnits_same_active",
     ],
-    deps = [":hoisted_function_link"],
+    deps = [
+        ":corejs_open_call",
+        ":hoisted_function_link",
+    ],
 )
 
 lean_library(
