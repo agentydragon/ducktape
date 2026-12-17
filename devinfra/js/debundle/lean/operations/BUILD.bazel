@@ -476,6 +476,19 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "pending_callee_test",
+    src = "Operations/PendingCalleeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_host_observation",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_literal_host_crossing",
     testonly = True,
