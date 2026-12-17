@@ -1,16 +1,15 @@
 module
 
 public import EsmSplit.ESTree.Decode
-public import EsmSplit.CoreJS.Eval
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.CheckedLink
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.Scope
 public import Lean.Data.Json
+public import Operations.MachineScopeCheck
 
 public section
 
-open CoreJS Lean
+open CoreJS Lean EsmSplit.Approaches.Operations
 
 private def observe (program : Program) : M World.probe Json := do
   let modules ← link program
@@ -66,7 +65,7 @@ private def observeMemoCall (program : Program) : Except String Json := do
     let units := unitsOf linked
     let some unit := units.getLast? | unknown "missing saved call"
     let .expr (.callMethod ..) := unit.stmt | unknown "expected saved member call"
-    runUnits fuel (units.take (units.length - 1))
+    Machine.runUnits fuel (units.take (units.length - 1))
     let closed : Env := ⟨[], .undef, none⟩
     let logText (text : String) := Stmt.expr (.prim .log [.str text])
     let method ← makeFunc closed (.mk (.fixed "replacement") .method false ["callback"] [
@@ -83,11 +82,18 @@ private def observeMemoCall (program : Program) : Except String Json := do
   let .ok (stmt, env, ordinal) state :=
     setup (initialState World.probe program.regions []) | throw "could not prepare the saved call"
   let captured := env.capture stmt.free
-  have _sameCall : (execStmt fuel captured stmt : M World.probe Flow) = execStmt fuel env stmt :=
-    capture_faithful fuel env stmt stmt.free (fun _ h => h)
+  let .isTrue bindings := (inferInstance : Decidable
+      (∀ x ∈ stmt.free, captured.vars.lookup x = env.vars.lookup x))
+    | throw "captured scope changed a free binding"
+  let .isTrue supported := (inferInstance : Decidable (MachineScope.supported stmt = true))
+    | throw "unsupported saved member call scope"
+  have _sameCall : (Machine.execStmt fuel captured stmt : M World.probe Flow) =
+      Machine.execStmt fuel env stmt :=
+    MachineScope.statement (stmt := stmt) (e := captured) (e' := env)
+      ⟨rfl, rfl, bindings⟩ supported (fuel - 2)
   let start := { state with region := ordinal + 1 }
-  let .throw (.str "stop") after := execStmt fuel env stmt start | throw "replacement did not throw"
-  unless execStmt fuel captured stmt start matches .throw (.str "stop") _ do
+  let .throw (.str "stop") after := Machine.execStmt fuel env stmt start | throw "replacement did not throw"
+  unless Machine.execStmt fuel captured stmt start matches .throw (.str "stop") _ do
     throw "captured scope changed the outcome"
   let heap := (after.heap[ordinal + 1]?).getD #[]
   let some promise := heap.find? (fun obj => obj.promise.isSome) | throw "missing actual memo promise"
