@@ -5,13 +5,13 @@ public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.ReachedStringEval
-public import EsmSplit.CoreJS.StringAppendPrefix
+public import EsmSplit.CoreJS.AppendExchange
 
 public section
 
-namespace CoreJS.StringAppendSwap
+namespace CoreJS.AppendExchange
 
-open LinkedBehavior
+open LinkedBehavior StringAppendSwap
 
 variable {w : World} {c : Addr} {v : Option Val}
 
@@ -120,33 +120,19 @@ private theorem direct {ready : State World.probe} {env : Env} {x : Name} {a : S
         (State.assign_put s c value away H C).symm
       exact same
 
-/-- Check only the original closure and its reached prefix. Region zero
-cannot own a projected local binding. -/
-def check? (ready : State World.probe) (pre : List LinkedUnit)
-    (peer? : (u : LinkedUnit) → Option (PLift (UniformUnit (fun w d => linkState w d ready) u))) :
-    (u v : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [u, v]) (pre ++ [v, u])))
-  | (id, .expr (.assignOp (.var x) .add (.str (.text b))), env), pivot => do
-    guard (pivot.stmt matches .decl _ _ (.func _))
-    match linked : env.vars.lookup x with
-    | none => none
-    | some c =>
-      guard (c.region != 0)
-      if ok : localPivotOk pivot = true ∧ c.region ≠ pivot.id + 1 then
-        match initial : ready.cellAt c with
-        | some ⟨old, true⟩ =>
-          let ⟨some (.str (.text a)), ⟨tracked⟩⟩ ← track localPivotOk c old pre | none
-          let ⟨uniform⟩ ← peer? pivot
-          return ⟨by
-            intro w display n
-            exact tracked.congr (runUnits n) (unitStep n) (fun _ _ => rfl)
-              (fun h d v ran => keep h d v ran) (fun h v ran => initialized h v ran)
-              (P := Reached n (linkState w display ready)) (fun u _ _ _ h ran => reachedStep u h ran)
-              (fun _ seen live => direct (id := id) b ok.1 ok.2 uniform seen ⟨linked, live⟩)
-              ⟨[], rfl⟩ initial⟩
-        | _ => none
-      else none
-  | _, _ => none
+/-- Interpret the linked crossing at the recursive replay boundary. -/
+theorem replay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot)
+    (peer : AppendExchange.Closure ready pivot → UniformUnit (fun w d => linkState w d ready) pivot) :
+    EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) := by
+  cases cert with
+  | append linked _ locality away initial tracked closure =>
+    intro w display n
+    exact tracked.congr (runUnits n) (unitStep n) (fun _ _ => rfl)
+      (fun h d v ran => keep h d v ran) (fun h v ran => initialized h v ran)
+      (P := Reached n (linkState w display ready)) (fun u _ _ _ h ran => reachedStep u h ran)
+      (fun _ seen live => direct _ locality away (peer closure) seen ⟨linked, live⟩)
+      ⟨[], rfl⟩ initial
 
-end CoreJS.StringAppendSwap
+end CoreJS.AppendExchange
 
 end

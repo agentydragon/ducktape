@@ -248,7 +248,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
         (.script work plan.get)
-  if let some ⟨rows⟩ := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
+  if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
       return .exchanged swap (.retained (.found saved rows)) none (.script work plan.get)

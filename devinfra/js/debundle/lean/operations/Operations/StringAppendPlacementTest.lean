@@ -14,6 +14,29 @@ private def split (moved retained : List (Nat × Stmt)) : Program :=
   let names := [("read", "read"), ("helper", "helper")]
   ⟨"entry", [⟨"entry", [⟨"helpers", names⟩], retained, exports⟩, ⟨"helpers", [], moved, names⟩]⟩
 
+/-- Exercise the linked startup consumer with its real boundary. A TDZ row
+can prove an adjacent machine equality, but cannot supply two normal traces. -/
+private def linkedCut (source target : Program) (blocked : Bool) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair source target)
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
+  let some [index] := plan.get | throw (IO.userError "expected one scheduled crossing")
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair work.rows).mapError (·.reason))
+  let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+  unless (AppendExchangeMachine.checkAt? pair.before.ready work.left work.right index).isSome do
+    throw (IO.userError "lost the machine witness at the linked append")
+  let admitted := (JointDecision.append? work plan boundary).isSome
+  let proof := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
+  let cut := proof.any fun c => match c.proof with
+    | .cut .. => true
+    | .rows .. => false
+  unless admitted == !blocked && cut == !blocked && proof.isSome == !blocked do
+    throw (IO.userError s!"linked append: blocked={blocked} admitted={admitted} cut={cut}")
+  if blocked then
+    for units in [work.left, work.right] do
+      let .throw _ _ := Machine.runUnits 16 units pair.before.ready |
+        throw (IO.userError "the shared declaration did not throw")
+
 public def main : IO Unit := do
   let reader := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "helper")])
   let constant := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.num 7)])
@@ -22,6 +45,10 @@ public def main : IO Unit := do
   let append : Nat × Stmt := (2, .expr (.assignOp (.var "trace") .add (.str " end")))
   let helper : Nat × Stmt := (3, .decl .const "helper" constant)
   let twin : Nat × Stmt := (4, .decl .const "twin" constant)
+  let tdz : Nat × Stmt := (capture.1, .decl .const "read" (.var "read"))
+  for (first, blocked) in [(capture, false), (tdz, true)] do
+    linkedCut (graph [first, seed, append, helper, twin])
+      (graph [first, seed, helper, append, twin]) blocked
   let p := graph [capture, seed, append, helper, twin]
   let q := split [capture, helper] [seed, append, twin]
   let pair ← IO.ofExcept (checkProbePair p q)
@@ -38,7 +65,7 @@ public def main : IO Unit := do
   -- production decision. Preserve that guarantee when selecting the new producer.
   let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
     | throw (IO.userError "the projected capture lost its original machine plan")
-  let some ⟨comparison⟩ := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
+  let some comparison := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
     | throw (IO.userError "expected the checked append placement")
   let s := linkState World.probe [] pair.before.ready
   for n in [:9] do
@@ -107,7 +134,7 @@ public def main : IO Unit := do
     unless bounded.isSome do throw (IO.userError s!"opaque script refused at {n+8}")
   let ow := MachineFamily.prepare op (OrderedMachine.scheduleRows op)
   let perm := Thunk.mk fun _ => ExchangeScript.scriptFor ow.rows.before.units ow.rows.after.units
-  let some ⟨proof⟩ := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
+  let some proof := MachineStringAppendPlacement.checkRetained? op.before.ready ow.left ow.right perm
     | throw (IO.userError "refused a common retained closure prefix")
   for units in [ow.left, ow.right] do
     for n in [:9] do

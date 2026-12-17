@@ -1,5 +1,6 @@
 module
 
+public import Operations.AppendExchangeMachine
 public import Operations.MachineRegion
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
@@ -165,22 +166,49 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
   | [] => 0
   | u :: us => max (rowDepth u) (depth us)
 
-structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop where
+abbrev MachineAt (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
+  ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
+
+/-- The choice made by the production checker carries the machine proof it
+actually uses. A single cut only needs the two short bounds from the rows. -/
+inductive MachineProof (s : State World.probe) (us vs : List LinkedUnit) : Type where
+  | cut (short : ∀ n, n < 2 → MachineAt s us vs n) (placed : ∀ n, MachineAt s us vs (n+2))
+  | rows (runs : ∀ n, MachineAt s us vs n)
+
+structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
   rows : ∃ next, Trace s us next ∧ Trace s vs next
   sameDepth : depth us = depth vs
-  machine : ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
+  proof : MachineProof s us vs
+
+theorem Comparison.machine {s us vs} (c : Comparison s us vs) (w d n) :
+    Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s) := by
+  cases c.proof with
+  | rows runs => exact runs n w d
+  | cut short placed =>
+    match n with
+    | 0 => exact short 0 (by decide) w d
+    | 1 => exact short 1 (by decide) w d
+    | k+2 => exact placed k w d
 
 private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
-    Option (PLift (Comparison s us vs)) := do
+    Option (Comparison s us vs) := do
   guard ((us.any fun u => u.stmt matches .opaque ..) == retained)
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
-  let out ← displaced? us false (← plan.get)
+  let script ← plan.get
+  let out ← displaced? us false script
   let .ok _ := MachineExchange.checkOrdered out vs | none
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
-  return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, cost, runs⟩⟩
+  let rows := And.intro before (same.symm ▸ after)
+  if let [index] := script then
+    if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
+      if low : 2 ≤ left.threshold ∧ 2 ≤ right.threshold then
+        return ⟨⟨left.next, rows⟩, cost, .cut (fun n hn w d => by
+          rw [left.run, right.run, ite_eq_left (Nat.lt_of_lt_of_le hn low.1),
+            ite_eq_left (Nat.lt_of_lt_of_le hn low.2)]) (fun n w d => placed w d n)⟩
+  return ⟨⟨left.next, rows⟩, cost, .rows (fun n w d => runs w d n)⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false
