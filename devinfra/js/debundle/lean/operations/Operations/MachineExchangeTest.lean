@@ -7,7 +7,8 @@ import NativeJs.Input
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def delivery {p : Program} {w : World} {d : Display}
-    (link : CheckedLink p w d) (units : List LinkedUnit) (before answer : Float) : IO Unit := do
+    (link : CheckedLink p w d) (units : List LinkedUnit) (before answer : Float)
+    (checkLiteralBudget : Bool := false) : IO Unit := do
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some live := cells.lookup "live" | throw (IO.userError "missing live")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
@@ -16,14 +17,24 @@ private def delivery {p : Program} {w : World} {d : Display}
   let .ok (.obj promise) _ := readCell result first | throw (IO.userError "missing async result")
   unless SuspendExchange.waiting first result promise false do
     throw (IO.userError "no pending activation before the exchange")
+  let resume (paused : State w) : IO Unit := do
+    unless SuspendExchange.waiting paused result promise false &&
+        (paused.cellAt live).bind Binding.value == some (.num before) do
+      throw (IO.userError "wrong pre-drain write or continuation")
+    unless OrderedMachine.observed cells live result promise (.num answer) (.num answer)
+        (Machine.drainJobs 256 256 paused) do
+      throw (IO.userError "wrong resumed write or promise settlement")
   let .ok () paused := Machine.runUnits 256 units link.ready
     | throw (IO.userError "failed to run the remaining initializers")
-  unless SuspendExchange.waiting paused result promise false &&
-      (paused.cellAt live).bind Binding.value == some (.num before) do
-    throw (IO.userError "wrong pre-drain write or continuation")
-  unless OrderedMachine.observed cells live result promise (.num answer) (.num answer)
-      (Machine.drainJobs 256 256 paused) do
-    throw (IO.userError "wrong resumed write or promise settlement")
+  resume paused
+  if checkLiteralBudget then
+    -- Starting the async call at three ticks would exhaust before the swap.
+    -- Isolate the first moved literal so the trailing alias cannot mask an early return.
+    let .fuel := Machine.runUnits 3 (units.tail.take 1) first
+      | throw (IO.userError "literal completed at three ticks")
+    let .ok () minimum := Machine.runUnits 4 units.tail first
+      | throw (IO.userError "literal suffix failed at four ticks per statement")
+    resume minimum
 
 private def deliveryAlias {p : Program} {w : World} {d : Display}
     (link : CheckedLink p w d) (units : List LinkedUnit) (answer : Float) : IO Unit := do
@@ -367,5 +378,5 @@ public def main (args : List String) : IO Unit := do
     let some _ := MachineExchange.checkStatic? us vs | throw (IO.userError "no direct machine proof")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "production schedule transfer failed")
-    delivery left us 0 42
-    delivery right vs 0 42
+    delivery left us 0 42 (checkLiteralBudget := true)
+    delivery right vs 0 42 (checkLiteralBudget := true)
