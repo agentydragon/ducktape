@@ -6885,12 +6885,63 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_isolation",
+    testonly = True,
+    srcs = ["Operations/SourceIsolation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
+        "//devinfra/js/debundle/lean:corejs_region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "source_isolation_axioms_test",
+    modules = ["Operations.SourceIsolation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_intrinsic",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write_of",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.intrinsic_frame",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame_of",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.privateCallWith?",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.privateIntrinsic?",
+    ],
+    deps = [":operations_source_isolation"],
+)
+
+executable_test(
+    name = "source_isolation_test",
+    src = "Operations/SourceIsolationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_isolation",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "source_isolation_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_source_isolation",
+        "//devinfra/js/debundle/lean/operations:source_isolation_test_runner",
+    ],
+)
+
+lean_library(
     name = "operations_source_evidence_replay",
     testonly = True,
     srcs = ["Operations/SourceEvidenceReplay.lean"],
     module_system = True,
     deps = [
         ":operations_recursive_source",
+        ":operations_source_isolation",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -6901,6 +6952,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.dispatch",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.normal",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.privateCall?",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame",
     ],
