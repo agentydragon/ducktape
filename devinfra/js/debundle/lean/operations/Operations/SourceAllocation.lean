@@ -1,7 +1,7 @@
 module
 
-public import Operations.SourceReplayWorld
-public import EsmSplit.CoreJS.ClassOrigin
+public import Operations.SourceInstallation
+public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.RetainedCallback
 public import EsmSplit.CoreJS.StateMatch
 import EsmSplit.CoreJS.MachineCall
@@ -56,8 +56,8 @@ def reader (display : DisplayName) (x : Name) (key : InputSliceCheck.Key) : Func
   .mk display .normal false [] [.ret (.var x)] (some key)
 
 open CoreJS.Machine in
-/-- Both implementations enter the stored closure before reading its
-binding. Compare the entire result, including throws and entry effects. -/
+/-- The machine enters the stored closure before reading its binding.
+The equation retains the whole result, including throws and entry effects. -/
 theorem Live.machine {display x key} (live : Live s a env (reader display x key)) (n : Nat) :
     Machine.call (n + 7) (.obj a) .undef [] s =
       (enterFunction (reader display x key) (captured env (reader display x key)) .undef [] >>=
@@ -73,28 +73,6 @@ theorem Live.machine {display x key} (live : Live s a env (reader display x key)
     exact RetainedCallback.returning (readVar inner x) inner n t
   change ((enterFunction f closed .undef [] >>= fun inner =>
     (Machine.run (n + 6) (.stmts inner f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
-  simp only [body] <;> rfl
-
-/-- The existing evaluator law holds at its own bound. No equal-fuel
-correspondence for arbitrary functions is assumed. -/
-theorem Live.transfer {display x key} (live : Live s a env (reader display x key)) (m n : Nat) :
-    Machine.call (m + 7) (.obj a) .undef [] s = callFn (n + 4) (.obj a) .undef [] s := by
-  rw [live.machine]
-  obtain ⟨o, found, plain, code⟩ := live
-  let closed := captured env (reader display x key)
-  rw [callFn_local found plain code rfl rfl (n + 3) .undef []]
-  have body (inner : Env) :
-      (execStmts (W := W) (n + 3) inner (reader display x key).body >>= Flow.functionResult) =
-        readVar inner x := by
-    funext t
-    change (((readVar inner x >>= fun y => pure (Flow.ret y)) >>= fun flow =>
-      match flow with
-      | .normal => execStmts (n + 2) inner []
-      | other => pure other) >>= Flow.functionResult) t = _
-    simp only [M.bind_apply]
-    cases readVar inner x t <;> rfl
-  change _ = ((enterFunction (reader display x key) closed .undef [] >>= fun inner =>
-    execStmts (n + 3) inner (reader display x key).body >>= Flow.functionResult) s)
   simp only [body] <;> rfl
 
 /-- The zero-argument reader returns its actual captured binding and
@@ -182,22 +160,18 @@ def allocate? (origin : Origin c) (start : State W) (fn : Addr) (arg : Val) :
 
 variable {origin : Origin c} {start : State W} {fn : Addr} {arg : Val}
 
-/-- A factory returns a function literal, so its body never calls the
-reader. The same entry and allocation witness both dispatch modes. -/
-theorem Allocation.dispatched (r : Allocation origin start fn arg)
-    (source : Option (View p tree)) (n : Nat) :
-    RecursiveSource.call source (n + 4) (.obj fn) .undef [arg] start = .ok (.obj r.addr) r.state := by
+open CoreJS.Machine in
+/-- Machine dispatch enters the actual factory closure. Its return
+allocates the witnessed child and its prototype in the caller's region. -/
+theorem Allocation.machine (r : Allocation origin start fn arg) (n : Nat) :
+    Machine.call (n + 7) (.obj fn) .undef [arg] start = .ok (.obj r.addr) r.state := by
   obtain ⟨o, found, plain, code⟩ := r.factoryCode
-  have entered := r.entry
-  unfold Shape.factory at entered
-  unfold RecursiveSource.call
-  rw [RecursiveSource.call_return callSite source found plain code [arg] n, M.bind_apply, entered]
-  exact r.expression
-
-theorem Allocation.call (r : Allocation origin start fn arg) :
-    callFn 4 (.obj fn) .undef [arg] start = .ok (.obj r.addr) r.state := by
-  rw [← RecursiveSource.call_stock (p := p) (tree := tree)]
-  exact r.dispatched none 0
+  rw [Machine.call_local found plain code rfl rfl (n + 6) .undef [arg]]
+  change ((enterFunction origin.d.factory r.closed .undef [arg] >>= fun inner =>
+    (Machine.run (n + 6) (.stmts inner origin.d.factory.body, []) >>= Ret.flow?) >>=
+      Flow.functionResult) start) = _
+  rw [M.bind_apply, r.entry]
+  exact (RetainedCallback.returning (makeFunc r.env origin.d.child) r.env n r.entered).trans r.expression
 
 theorem Allocation.live (r : Allocation origin start fn arg) :
     Live r.state r.addr r.env origin.d.child :=
@@ -208,7 +182,7 @@ The state may include subsequent allocations. -/
 def Allocation.check? {initial : State World.probe}
     (r : Allocation origin initial fn arg) (current : State World.probe) (receiver : Addr)
     (n : Nat) : Option (PLift (receiver = r.addr ∧ Live current receiver r.env origin.d.child ∧
-      RecursiveSource.call (some c.view) (n + 1) (.obj functionToString) (.obj receiver) [] current =
+      dispatch c.view (n + 1) (.obj functionToString) (.obj receiver) [] current =
         .ok (.str origin.text) current)) := do
   let ⟨addr⟩ ← SyntaxMatch.scalarEq receiver r.addr
   let ⟨same⟩ ← SyntaxMatch.optionEq StateMatch.objMatch (current.objAt receiver) (r.state.objAt r.addr)
@@ -223,7 +197,7 @@ def Allocation.check? {initial : State World.probe}
         obtain ⟨o, atAddr, ordinary, closure⟩ := r.live
         have atReceiver := same.trans atAddr
         refine ⟨⟨o, atReceiver, ordinary, closure⟩, ?_⟩
-        rw [RecursiveSource.intrinsic, dispatch_lookup c.view shown found plain code atReceiver
+        rw [dispatch_lookup c.view shown found plain code atReceiver
           ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
     else none
 
@@ -234,7 +208,7 @@ def Allocation.observe? {initial : State World.probe}
     (n : Nat) : Option (PLift (
       Live current receiver r.env origin.d.child ∧
       Machine.call (n + 7) (.obj receiver) .undef [] current = .ok arg current ∧
-      RecursiveSource.call (some c.view) (n + 4) (.obj functionToString) (.obj receiver) [] current =
+      dispatch c.view (n + 4) (.obj functionToString) (.obj receiver) [] current =
         .ok (.str origin.text) current)) := do
   let ⟨_, live, source⟩ ← r.check? current receiver (n + 3)
   let closed := captured r.env origin.d.child
@@ -250,6 +224,23 @@ def Allocation.observe? {initial : State World.probe}
         rw [scope, unchanged] at entry
         exact ⟨live, Live.call live entry binding value n, source⟩⟩
     | _ => none
+
+/-- Read the captured value and then the authenticated source of this
+allocation. The second call receives the first call's actual successor. -/
+def Allocation.readBoth {initial : State World.probe} (r : Allocation origin initial fn arg)
+    (n : Nat) : M World.probe (Val × Val) := do
+  let value ← Machine.call (n + 7) (.obj r.addr) .undef []
+  let text ← dispatch c.view (n + 4) (.obj functionToString) (.obj r.addr) []
+  return (value, text)
+
+theorem Allocation.readBoth_ok {initial current : State World.probe} {n : Nat}
+    (r : Allocation origin initial fn arg)
+    (value : Machine.call (n + 7) (.obj r.addr) .undef [] current = .ok arg current)
+    (text : dispatch c.view (n + 4) (.obj functionToString) (.obj r.addr) [] current =
+      .ok (.str origin.text) current) :
+    r.readBoth n current = .ok (arg, .str origin.text) current := by
+  simp only [Allocation.readBoth, M.bind_apply, value, text]
+  rfl
 
 /-- Even a second approved key cannot substitute for the allocated site's key. -/
 theorem Allocation.no_swap (r : Allocation origin start fn arg) {o g scope fields key}

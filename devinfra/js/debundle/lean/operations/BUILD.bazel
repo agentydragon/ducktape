@@ -6509,12 +6509,31 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_source_installation",
+    testonly = True,
+    srcs = ["Operations/SourceInstallation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
+        "//devinfra/js/debundle/lean:corejs_ordered_links",
+    ],
+)
+
+lean_proof_test(
+    name = "source_installation_axioms_test",
+    modules = ["Operations.SourceInstallation"],
+    required_theorems = ["EsmSplit.Approaches.Operations.SourceReplayWorld.check"],
+    deps = [":operations_source_installation"],
+)
+
+lean_library(
     name = "operations_source_replay_world",
     testonly = True,
     srcs = ["Operations/SourceReplayWorld.lean"],
     module_system = True,
     deps = [
         ":operations_recursive_source",
+        ":operations_source_installation",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
@@ -6523,7 +6542,6 @@ lean_proof_test(
     name = "source_replay_world_axioms_test",
     modules = ["Operations.SourceReplayWorld"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceReplayWorld.check",
         "EsmSplit.Approaches.Operations.SourceReplayWorld.ordered",
         "EsmSplit.Approaches.Operations.SourceReplayWorld.Certified.preserves",
     ],
@@ -6536,8 +6554,8 @@ lean_library(
     srcs = ["Operations/SourceAllocation.lean"],
     module_system = True,
     deps = [
-        ":operations_source_replay_world",
-        "//devinfra/js/debundle/lean:corejs_class_origin",
+        ":operations_source_installation",
+        "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:corejs_state_match",
@@ -6548,16 +6566,16 @@ lean_proof_test(
     name = "source_allocation_axioms_test",
     modules = ["Operations.SourceAllocation"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.call",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.check?",
-        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.dispatched",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.live",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.machine",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.no_swap",
         "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.observe?",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.readBoth_ok",
         "EsmSplit.Approaches.Operations.SourceAllocation.origin?",
         "EsmSplit.Approaches.Operations.SourceAllocation.allocate?",
         "EsmSplit.Approaches.Operations.SourceAllocation.Live.call",
-        "EsmSplit.Approaches.Operations.SourceAllocation.Live.transfer",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Live.machine",
         "EsmSplit.Approaches.Operations.SourceAllocation.Live.unique",
         "EsmSplit.Approaches.Operations.SourceAllocation.allocated",
     ],
@@ -6583,12 +6601,61 @@ lean_proof_test(
     deps = [":operations_source_link_origin"],
 )
 
+executable_test(
+    name = "machine_allocation_test",
+    src = "Operations/MachineAllocationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_source_link_origin",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "source_allocation_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_allocation$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_allocation_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_source_allocation",
+        "//devinfra/js/debundle/lean/operations:operations_source_link_origin",
+    ],
+)
+
+lean_library(
+    name = "operations_recursive_allocation",
+    testonly = True,
+    srcs = ["Operations/RecursiveAllocation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_recursive_source",
+        ":operations_source_allocation",
+    ],
+)
+
+lean_proof_test(
+    name = "recursive_allocation_axioms_test",
+    modules = ["Operations.RecursiveAllocation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.call",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Allocation.dispatched",
+        "EsmSplit.Approaches.Operations.SourceAllocation.Live.transfer",
+    ],
+    deps = [":operations_recursive_allocation"],
+)
+
 lean_library(
     name = "operations_source_read_frame",
     testonly = True,
     srcs = ["Operations/SourceReadFrame.lean"],
     module_system = True,
     deps = [
+        ":operations_recursive_source",
         ":operations_source_allocation",
         "//devinfra/js/debundle/lean:corejs_move_local",
     ],
@@ -6641,6 +6708,7 @@ lean_library(
     srcs = ["Operations/SourceStartupOrigin.lean"],
     module_system = True,
     deps = [
+        ":operations_recursive_allocation",
         ":operations_source_call_frame",
         ":operations_source_link_origin",
         ":operations_source_read_frame",

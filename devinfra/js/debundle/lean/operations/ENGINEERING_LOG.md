@@ -336,6 +336,23 @@ The live read still returns the verified text and replay refuses the
 different state. Replacing the intrinsic or the receiver's code instead
 stops both reads before the state comparison.
 
+## 2026-12-17: calling the factory that allocated a reader
+
+[SourceAllocation](Operations/SourceAllocation.lean) follows the
+machine call from the linked factory through parameter binding and
+allocation of the returned closure. The reader call and the source
+read use that same address, in sequence.
+[SourceStartupOrigin](Operations/SourceStartupOrigin.lean) uses this
+pair at the reached initializer. The recursive factory and reader
+comparisons have a [separate audit](Operations/RecursiveAllocation.lean).
+
+The [test](Operations/MachineAllocationTest.lean) runs both installations.
+Two calls to one factory return identical text but capture different
+values. Another factory returns different text with the same value.
+Changing only the captured cell keeps the source check valid and fails
+the combined check. The proof covers a single-parameter factory that
+returns a zero-argument reader of that parameter.
+
 ## 2026-12-17: the first machine tick
 
 [OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves
