@@ -21,21 +21,11 @@ data "forgejo_user" "agentydragon" {
   login = "agentydragon"
 }
 
-locals {
-  # Public keys are duplicated from ssh_keys/*-forgejo.pub because the Inline Workspace
-  # supplies only this module's HCL, so file() cannot read repo-root files.
-  public_keys = {
-    atlas  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG6/fkFmt/yOWY0s+PHulmGoTh8kll0WHoL8NXWluTn/"
-    iguana = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMZZ91cQfULMM/rcBcYGaJ4HSiGeD8/G140ElIToYvIV"
-    rugged = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILlk0/g/0s5plFxzC8V/G8IHlTmlX+0ZYqIPr5+Tglcp"
-    wyrm2  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKp26ICwuhnkiPNqhFjly2k/iW5vs7n5Rq27imnrpK/e"
-  }
-}
-
 resource "forgejo_ssh_key" "host" {
-  for_each = local.public_keys
+  for_each = var.public_keys
 
-  user  = data.forgejo_user.agentydragon.login
-  key   = each.value
+  user = data.forgejo_user.agentydragon.login
+  # Type and key data only: the registered keys carry no comment field.
+  key   = join(" ", slice(split(" ", trimspace(each.value)), 0, 2))
   title = "${each.key}-forgejo"
 }

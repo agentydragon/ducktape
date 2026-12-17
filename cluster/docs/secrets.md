@@ -12,8 +12,11 @@ Secrets are age-encrypted YAML files committed to git (`*.sops.yaml`). Flux
 decrypts them using the cluster age key (`sops-age-cluster-secrets` in `flux-system`).
 
 Files in `cluster/k8s/**/*.sops.yaml` contain app credentials, API keys, and
-infrastructure tokens. Files in `secrets/*.yaml` contain infrastructure secrets
-(Nebula CA, cluster age keypair, legacy auth keys).
+infrastructure tokens. `secrets/` holds what is read outside Flux: `nebula/` (mesh
+PKI), `shared/` (all workstation users, incl. the cluster age keypair), `hosts/`
+(per-host sops-nix), `home/<host>/` (per-user Home Manager), `ci/` (GitHub Actions)
+and single-purpose files at the top level. `ssh_keys/` holds SSH public keys and
+their SOPS-encrypted private halves.
 
 ## Age Keys
 
@@ -24,11 +27,11 @@ cluster-specific keys and their storage:
 
 Defined in `.sops.yaml` creation rules:
 
-| Key                              | Purpose                                       | Storage                                                                                        |
-| -------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Admin age key (`age1u858...`)    | Decrypt all secrets locally                   | Derived from `~/.ssh/id_ed25519` via ssh-to-age                                                |
-| Cluster age key (`age1nywe...`)  | Flux decrypts `k8s/**/*.sops.yaml` in-cluster | `secrets/shared/cluster-secrets-age.yaml` → deployed to `flux-system/sops-age-cluster-secrets` |
-| Host keys (wyrm2, rugged, atlas) | Per-host sops-nix secrets                     | Derived from host SSH keys                                                                     |
+| Key                             | Purpose                                       | Storage                                                                                        |
+| ------------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Admin age key (`age1u858...`)   | Decrypt all secrets locally                   | Derived from `~/.ssh/id_ed25519` via ssh-to-age                                                |
+| Cluster age key (`age1nywe...`) | Flux decrypts `k8s/**/*.sops.yaml` in-cluster | `secrets/shared/cluster-secrets-age.yaml` → deployed to `flux-system/sops-age-cluster-secrets` |
+| Host keys (`&<host>-host`)      | Per-host sops-nix secrets                     | Derived from host SSH keys                                                                     |
 
 ### Local SOPS key scope
 

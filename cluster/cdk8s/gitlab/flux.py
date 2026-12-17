@@ -3,12 +3,12 @@
 from cdk8s import App, Chart
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 from pydantic import BaseModel
-from python.runfiles import Runfiles
 
 from cluster.cdk8s import opentofu
 from cluster.cdk8s.cnpg.health import database_health
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.workstation_git_keys import read_public_keys
 
 GITOPS_NAME = "gitlab-gitops"
 GITOPS_DIR = f"{GENERATED_ROOT}/gitlab/gitops"
@@ -25,13 +25,7 @@ class Variables(BaseModel):
 
 def gitops_chart(app: App) -> Chart:
     chart = Chart(app, GITOPS_NAME, disable_resource_name_hashes=True)
-    runfiles_root = Runfiles.CreateOrRaise().root()
-    variables = Variables(
-        human_ssh_keys={
-            host: SshKey(key=(runfiles_root / f"ducktape/ssh_keys/{host}-forgejo.pub").read_text().strip())
-            for host in ("atlas", "iguana", "rugged", "wyrm2")
-        }
-    )
+    variables = Variables(human_ssh_keys={host: SshKey(key=key) for host, key in read_public_keys().items()})
     identity = opentofu.kubernetes_service_account(chart, KUBERNETES_IDENTITY)
     # Keep the Acceptance Secret grants until OpenTofu has removed the retired resources.
     for access_id, namespace, reads, writes in (

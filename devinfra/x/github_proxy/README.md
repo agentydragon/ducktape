@@ -27,6 +27,7 @@ bbr test //devinfra/x/github_proxy/central:tests //cluster/cdk8s/x/github_api_pr
 
 Reviving needs: re-add the generator to `cluster/cdk8s/generate_manifests.py`, regenerate the
 Flux and image-automation outputs, restore `image_targets.json` and
-`cluster/cdk8s/external_secrets/config.py` entries, mint new client credentials, and import
+`cluster/cdk8s/external_secrets/config.py` entries, mint new client credentials with
+per-host `.sops.yaml` rules (admin, `cluster-secrets`, that host's user key), and import
 the Nix module in `nix/home/home.nix`, and import `nix/recorder/github-api-recorder.nix` in a
 NixOS host with `ducktape.githubApiRecorder.enable = true`.
