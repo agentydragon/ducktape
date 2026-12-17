@@ -32,18 +32,16 @@ tests:
           - labels: cluster:talos_system_disk_device_info{node="test-worker",disk="sda",device_path="/dev/sda"}
             value: 1
       - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|ControlPlanePodSystemDiskWriterHigh|WorkerSystemDiskBusy",alertstate="firing"}
+        eval_time: 10m
+        exp_samples: []
+      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|ControlPlanePodSystemDiskWriterHigh|WorkerSystemDiskBusy",alertstate="firing"}
         eval_time: 24m
         exp_samples:
-          - labels: ALERTS{alertname="ControlPlanePodSystemDiskWriterHigh",alertstate="firing",node="test-control-plane",namespace="test-ns",pod="control-plane-writer",device_path="/dev/nvme1n1",severity="warning"}
-            value: 1
-      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|ControlPlanePodSystemDiskWriterHigh|WorkerSystemDiskBusy",alertstate="firing"}
-        eval_time: 26m
-        exp_samples:
-          - labels: ALERTS{alertname="ControlPlaneSystemDiskBusy",alertstate="firing",node="test-control-plane",disk="nvme1n1",device_path="/dev/nvme1n1",severity="warning"}
+          - labels: ALERTS{alertname="ControlPlaneSystemDiskBusy",alertstate="firing",node="test-control-plane",disk="nvme1n1",device="nvme1n1",namespace="monitoring",pod="prometheus-node-exporter-test-control-plane",device_path="/dev/nvme1n1",severity="warning"}
             value: 1
           - labels: ALERTS{alertname="ControlPlanePodSystemDiskWriterHigh",alertstate="firing",node="test-control-plane",namespace="test-ns",pod="control-plane-writer",device_path="/dev/nvme1n1",severity="warning"}
             value: 1
-          - labels: ALERTS{alertname="WorkerSystemDiskBusy",alertstate="firing",node="test-worker",disk="sda",device_path="/dev/sda",severity="warning"}
+          - labels: ALERTS{alertname="WorkerSystemDiskBusy",alertstate="firing",node="test-worker",disk="sda",device="sda",namespace="monitoring",pod="prometheus-node-exporter-test-worker",device_path="/dev/sda",severity="warning"}
             value: 1
 
   - name: sparse runtime counters alert only on repeated kubelet lifecycle failures
