@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveCardinalOpen }
 source_matches:
   - match: |
       CardinalOpen.prototype = { ANYTHING, lineEnd: function() {
@@ -6,9 +8,3 @@ source_matches:
     bindings: [CardinalOpen]
   - match: "CardinalOpen.prototype = EXPR;"
     claim_statement: true
-  - match: |
-      var curveCardinalOpen = (function custom(tension) {
-        AST_CONTAINS_BINDING(CardinalOpen);
-        return curve.tension = EXPR, curve;
-      })(ARGS);
-    bindings: [curveCardinalOpen]

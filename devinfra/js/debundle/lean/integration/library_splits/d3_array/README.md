@@ -30,21 +30,26 @@ with lowercase stems, plus `internmap/index`. Of 108 module bindings, 106
 get readable names. The bundle already spells `InternMap` and `InternSet`
 that way.
 
-The spec pins 74 local declarations by their public export names. `bin` and
+The spec pins 75 local declarations by their public export names. `bin` and
 `histogram` share a binding, as do `bisect` and `bisectRight`; each pair
 needs just one pin. The 24 structural selectors capture private bindings,
-including three that also select a public declaration (`InternMap`,
-`intersection` or `superset`) to identify a helper by its use.
+including two that also select a public declaration (`intersection` or
+`superset`) to identify a helper by its use.
 
 Comparing each public alias in the bundle through the CLI's binding claims
 to the [upstream index](https://github.com/d3/d3-array/blob/v3.2.5/src/index.js)
 gave matching owners for all 79 exports, covering 57 groups. The published
 bundle ships no source map. Private ownership is inferred from the tagged
 sources and call sites. Four groups have only private helpers: `array`,
-`constant`, `identity` and `number`. Two helpers have identical bodies;
-the [internmap](modules/main/internmap/index.yaml) constructor's default key
-and the [superset](modules/main/superset.yaml) membership loop distinguish
-them. Functions inlined by the publisher stay with their callers.
+`constant`, `identity` and `number`. Functions inlined by the publisher
+stay with their callers.
+
+The [internmap](modules/main/internmap/index.yaml) selectors pin both
+classes by export name, so a class declaration and a variable initialized
+with a class expression work alike. The private helpers form one contiguous
+declaration range. This distinguishes `keyOf` from the identical helper in
+[superset](modules/main/superset.yaml) by its position after the three
+cache operations.
 
 The `number` and `arrayLength` selectors identify callbacks by where they
 are used. The `slice` selector matches a property read whether the receiver

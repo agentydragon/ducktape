@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveNatural }
 source_matches:
   - match: "function controlPoints(x) { var DECLARATORS, a = new Array(EXPR), b = new Array(EXPR), c = new Array(EXPR); STMT_LIST; return [a,b]; }"
     bindings: [controlPoints]
@@ -5,5 +7,3 @@ source_matches:
     bindings: [Natural]
   - match: "Natural.prototype = EXPR;"
     claim_statement: true
-  - match: "function curveNatural(ctx) { return new Natural(ctx); }"
-    bindings: [curveNatural]

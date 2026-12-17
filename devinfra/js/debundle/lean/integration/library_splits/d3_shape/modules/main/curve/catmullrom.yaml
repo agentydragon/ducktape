@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveCatmullRom }
 source_matches:
   - match: "function catmullRomPoint(s,x,y) { STMT_LIST; if (s._l01_a > epsilon) STMT; STMT_LIST; }"
     bindings: [catmullRomPoint]
@@ -8,5 +10,3 @@ source_matches:
     bindings: [CatmullRom]
   - match: "CatmullRom.prototype = EXPR;"
     claim_statement: true
-  - match: "var curveCatmullRom = AST_CONTAINS_BINDING(CatmullRom);"
-    bindings: [curveCatmullRom]

@@ -1,4 +1,2 @@
-source_matches:
-  - match: |
-      var Lexer = class Self { ANYTHING; inlineQueue; ANYTHING; };
-    bindings: [Lexer]
+members:
+  - selector: { export: Lexer }

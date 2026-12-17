@@ -1,4 +1,2 @@
-source_matches:
-  - match: |
-      var Parser = class Self { ANYTHING; textRenderer; ANYTHING; };
-    bindings: [Parser]
+members:
+  - selector: { export: Parser }
