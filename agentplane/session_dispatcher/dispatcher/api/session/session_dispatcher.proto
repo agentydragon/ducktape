@@ -141,6 +141,8 @@ service SessionDispatcher {
   rpc CancelDispatch(CancelDispatchRequest) returns (CancelDispatchResponse) {
     option (google.api.http) = {post: "/v1/dispatches/{command_id}:cancel" body: "*"};
   }
+  // Report safe diagnostic fields for an accepted assignment.
+  rpc ReportProviderStatus(agentplane.notification_service.Subscription) returns (CaughtUp) {}
   // Provider service only. Each provider sees only its own assignments.
   rpc WatchProviderSubscriptions(WatchProviderSubscriptionsRequest) returns (stream ProviderSubscriptionChange) {}
   // Compatibility for older provider clients.
@@ -948,6 +950,7 @@ message ListSubscriptionsRequest {
   string session_id = 1;
   // Exclusive. Pages hold at most 128 current records in increasing version order.
   int64 after_version = 2;
+  bool include_provider_status = 3;
 }
 
 message ListSubscriptionsResponse {
@@ -957,6 +960,8 @@ message ListSubscriptionsResponse {
 message WatchSubscriptionsResponse {
   oneof frame {
     MailboxSubscription upsert = 1;
+    // Complete current diagnostics. Independent of the mutation cursor.
+    agentplane.notification_service.SubscriptionSnapshot provider_status = 3;
     CaughtUp caught_up = 2;
   }
 }

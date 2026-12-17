@@ -31,9 +31,8 @@ import {
   dispatcherSubscriptionState,
   followDispatcherSubscriptions,
   hasProviderStatus,
-  providerStatusIds,
 } from "./dispatcher_subscriptions";
-import { followNotificationWatch, followProviderSubscriptionStatus } from "./inbox_watch";
+import { followNotificationWatch } from "./inbox_watch";
 import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
 
 type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
@@ -42,11 +41,6 @@ const SUBSCRIPTIONS: Pick<CollectionConfig<Subscription, never>, "kind" | "key">
   kind: "Notification subscription",
   key: (subscription) => subscription.id,
 };
-const PROVIDER_STATUS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
-  kind: "Provider subscription status",
-  key: (subscription) => subscription.id,
-};
-
 function iso(value: Timestamp | undefined): string | undefined {
   return value ? (toJson(TimestampSchema, value) as string) : undefined;
 }
@@ -237,6 +231,7 @@ function InboxDetails({
   }));
   // Entries start after the cursor the Session had acknowledged when its status first arrived.
   const [entriesAfter, setEntriesAfter] = useState<bigint | null>(null);
+  const [providerStatus, setProviderStatus] = useState(new Map<string, Subscription>());
   const [dispatcherSubscriptions, setDispatcherSubscriptions] = useState<ReadonlyMap<string, MailboxSubscription>>(
     new Map()
   );
@@ -286,6 +281,7 @@ function InboxDetails({
     );
   }, [sessionId, entriesAfter]);
   useEffect(() => {
+    setProviderStatus(new Map());
     setDispatcherSubscriptions(new Map());
     setDispatcherNone(false);
     setDispatcherConnection({ phase: "connecting", since: Date.now() });
@@ -297,9 +293,11 @@ function InboxDetails({
       },
       () => {
         setDispatcherNone(true);
+        setProviderStatus(new Map());
         setDispatcherSubscriptions(new Map());
       },
-      setDispatcherConnection
+      setDispatcherConnection,
+      (rows) => setProviderStatus(new Map(rows.map((row) => [row.id, row])))
     );
   }, [sessionId]);
   // Re-render when the next Dispatcher watch expires; the Dispatcher sends no update then.
@@ -316,32 +314,11 @@ function InboxDetails({
     const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - now, MAX_TIMEOUT_MS));
     return () => window.clearTimeout(timer);
   }, [dispatcherSubscriptions, now]);
-  // A stable key: a version bump on a held row keeps the same watch.
-  const providerIds = providerStatusIds(dispatcherSubscriptions.values(), now).join(",");
-  const providerFollow = useMemo(
-    () =>
-      providerIds === ""
-        ? null
-        : (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
-            followProviderSubscriptionStatus(providerIds.split(","), handlers),
-    [providerIds]
-  );
-  const { items: providerItems, connection: providerConnection } = useWatchDeltaCollection(
-    PROVIDER_STATUS,
-    providerFollow,
-    false
-  );
-  const providerStatus = useMemo(
-    () => new Map((providerItems ?? []).map((subscription) => [subscription.id, subscription] as const)),
-    [providerItems]
-  );
   const connections = [
     statusConnection,
     subscriptionsConnection,
     ...(status ? [entriesConnection] : []),
     ...(dispatcherNone ? [] : [dispatcherConnection]),
-    // The provider watch reopens whenever the ID set changes; only a failed one is a disconnection.
-    ...(providerFollow !== null && providerConnection.phase === "reconnecting" ? [providerConnection] : []),
   ];
   const live = connections.filter((connection) => connection.phase === "live").length === connections.length;
   const reconnecting = connections.some((connection) => connection.phase === "reconnecting");
@@ -475,7 +452,6 @@ function InboxDetails({
                 Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
               </Text>
               {hasProviderStatus(state) &&
-                providerItems !== null &&
                 (health ? (
                   <SourceHealth sub={health} expiry={null} />
                 ) : (

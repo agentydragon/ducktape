@@ -454,6 +454,7 @@ function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
     watch(3, "rejected", { accepted: false, decisionCursor: "4" }),
     watch(4, "expired", { accepted: true, decisionCursor: "5", expiresAt: ago(HOUR) }),
     watch(5, "cancelled", { accepted: true, decisionCursor: "6", cancelled: true }),
+    { providerStatus: { subscriptions: [acceptedStatus()] } },
     { caughtUp: {} },
   ].map((frame) =>
     toJson(
@@ -465,8 +466,8 @@ function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
 
 // The provider's status for the requested Dispatcher subscriptions: the accepted watch has a GitHub access error; the
 // provider has not picked up the pending one, so it is absent.
-function providerStatusFrames(ids: readonly string[]): unknown[] {
-  const accepted = {
+function acceptedStatus() {
+  return {
     id: "00000000-0000-4000-8000-000000000001",
     source: { github: { repository: "test-owner/dispatcher-accepted", subject: { pullRequest: { number: 1 } } } },
     lastSuccessAt: ago(20 * 60000),
@@ -491,6 +492,9 @@ function providerStatusFrames(ids: readonly string[]): unknown[] {
       ],
     },
   };
+}
+function providerStatusFrames(ids: readonly string[]): unknown[] {
+  const accepted = acceptedStatus();
   const frame = { snapshot: { subscriptions: ids.includes(accepted.id) ? [accepted] : [] } };
   return [
     toJson(
