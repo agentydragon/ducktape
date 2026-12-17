@@ -1,6 +1,6 @@
 module
 
-import Operations.SourceLinkOrigin
+import Operations.MachineSourceFactory
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -31,24 +31,31 @@ private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program 
   let some left := SourceAllocation.origin? c 0 | throw (IO.userError "missing first origin")
   let some right := SourceAllocation.origin? c 1 | throw (IO.userError "missing second origin")
   unless left.text == first && right.text == second do throw (IO.userError "wrong raw source")
-  for (site, name, expected, receiver) in [(left, "a", Val.num 7, a), (left, "b", .num 9, b),
-      (right, "c", .num 7, other)] do
+  for (site, unit, name, expected, receiver) in [(left, 3, "a", Val.num 7, a), (left, 4, "b", .num 9, b),
+      (right, 5, "c", .num 7, other)] do
     let some h := SourceLinkOrigin.hoist? site program side | throw (IO.userError "missing factory")
+    let some r := MachineSourceFactory.creation? h 0 unit | throw (IO.userError "missing factory call")
+    have _resume := r.resume
+    let alloc := r.allocation
+    let start := { r.before with region := r.id + 1 }
+    let arg := r.arg
     let units := unitsOf h.linked.linked
-    let i := units.findIdx fun u => match u.stmt with
-      | .decl .const x _ => x == name
-      | _ => false
-    let some (id, .decl .const _ (.call (.var callee) [.num arg]), env) := units[i]?
-      | throw (IO.userError "wrong factory application")
-    let .ok () before := Machine.runUnits 200 (units.take i) h.linked.ready
-      | throw (IO.userError "prefix stopped")
-    let start := { before with region := id + 1 }
-    let some ⟨resolution⟩ := SourceLinkOrigin.resolve? h start env callee
-      | throw (IO.userError "wrong linked factory")
-    let some alloc := SourceAllocation.allocate? site start h.fn (.num arg)
-      | throw (IO.userError "allocation failed")
-    have _scope := resolution.scope alloc
-    have _factory := alloc.machine 0
+    let actual ← IO.ofExcept (MachineCallBoundary.findSegment 15 r.pre.length units h.linked.ready)
+    unless actual.id == unit && actual.request.dest == name && actual.request.spare + 3 == 7 &&
+        actual.request.callee == .obj h.fn && actual.request.args == [.num arg] &&
+        (StateMatch.probe actual.request.state start).isSome do
+      throw (IO.userError "wrong linked call, argument or budget")
+    let .fuel := Machine.execStmt 16 actual.env (.decl .const actual.dest (.call actual.callee actual.args)) start
+      | throw (IO.userError "declaration returned a tick early")
+    let .ok () saved := Machine.runUnits 17 (units.take (r.pre.length + 1)) h.linked.ready
+      | throw (IO.userError "declaration stopped")
+    unless (StateMatch.probe saved {r.saved with region := 0}).isSome do
+      throw (IO.userError "wrong post-initialization state")
+    let .ok () done := Machine.runUnits 17 r.rest saved | throw (IO.userError "suffix stopped")
+    unless (StateMatch.probe done run.evaluated).isSome do throw (IO.userError "resumed in the wrong state")
+    if (MachineSourceFactory.creation? h 0 6).isSome ||
+        (MachineSourceFactory.creation? h 0 (if unit == 5 then 3 else 5)).isSome then
+      throw (IO.userError "accepted a copy or another factory")
     let .fuel := Machine.call 6 (.obj h.fn) .undef [.num arg] start
       | throw (IO.userError "factory returned a tick early")
     let .ok (.obj addr) made := Machine.call 7 (.obj h.fn) .undef [.num arg] start
