@@ -2,7 +2,9 @@
 
 ## Agent messages
 
-Links in agent-written Markdown open in a new tab or window, leaving the thread open.
+Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
+Mermaid code fences render as diagrams with their source available; invalid diagrams retain their
+source. Incomplete fences remain readable while the response streams.
 
 ## Notification diagnostics
 

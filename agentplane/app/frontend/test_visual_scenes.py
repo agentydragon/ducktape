@@ -721,6 +721,72 @@ async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixt
     await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 
+@DESKTOP_AND_MOBILE
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=(
+            "**Dependencies**\n\n"
+            "```mermaid\n"
+            "flowchart LR\n"
+            "    A[Verify rollout] --> B[Inventory consumers]\n"
+            "    B --> C[Remove legacy executor]\n"
+            "```\n\n"
+            "**Attachment lifecycle**\n\n"
+            "```mermaid\n"
+            "stateDiagram-v2\n"
+            "    Attached --> Detaching: Request detachment\n"
+            "    Detaching --> Detached: History sealed\n"
+            "    Detached --> Attached: Restore\n"
+            "```\n"
+        ),
+    )
+    diagrams = view.page.locator(".ui-mermaid img")
+    await expect(diagrams).to_have_count(2)
+    await expect(diagrams.first).to_be_visible()
+    await expect(diagrams.last).to_be_visible()
+    await view.page.wait_for_function(
+        "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
+    )
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+    await view.page.locator(".ui-mermaid summary").first.click()
+    await expect(view.page.locator(".ui-mermaid .cm-content").first).to_contain_text("flowchart LR")
+
+
+async def test_session_mermaid_untrusted_link(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=('```mermaid\nflowchart LR\nA[Start] --> B[Done]\nclick A "javascript:alert(1)"\n```\n'),
+    )
+    diagram = view.page.locator(".ui-mermaid img")
+    await expect(diagram).to_be_visible()
+    assert await diagram.evaluate(
+        """img => {
+          const svg = decodeURIComponent(img.src.split(',').slice(1).join(','));
+          const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          return !doc.querySelector('a, script, foreignObject, image, [onclick]');
+        }"""
+    )
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+
+
+async def test_session_mermaid_error(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text="An invalid diagram:\n\n```mermaid\nflowchart LR\n  A -->\n```\n",
+    )
+    await expect(view.page.get_by_text("Could not render diagram.")).to_be_visible()
+    await expect(view.page.locator(".ui-mermaid .cm-content")).to_contain_text("flowchart LR")
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+
+
 async def test_session_standalone_reasoning(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
     text = "Weighing which path to try next."
     await app.mount_reasoning(width=routed_width(viewport), steps=[text])

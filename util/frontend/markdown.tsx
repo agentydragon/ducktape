@@ -4,6 +4,7 @@ import { Marked } from "marked";
 import { createElement, type JSX, type ReactNode, useMemo } from "react";
 
 import { CodeBlock, InlineCode, isRegisteredLanguage } from "./code_block";
+import { MermaidDiagram } from "./mermaid_diagram";
 
 import "./markdown.css";
 
@@ -22,12 +23,24 @@ const marked = new Marked({
   gfm: true,
   breaks: true,
   renderer: {
-    code({ text, lang }) {
+    code({ text, lang, raw }) {
       // marked's own default renderer normalizes a fence's token text to end with exactly one
       // newline before the closing tag; matched here since this override replaces that renderer.
       const code = `${text.replace(/\n$/, "")}\n`;
       const language = lang?.match(/^\S*/)?.[0];
-      const languageClass = language !== undefined && isRegisteredLanguage(language) ? ` language-${language}` : "";
+      const opening = raw.match(/^ {0,3}(`{3,}|~{3,})/u)?.[1];
+      const closing = raw
+        .trimEnd()
+        .split("\n")
+        .at(-1)
+        ?.match(/^ {0,3}(`+|~+)\s*$/u)?.[1];
+      const complete = opening && closing && opening[0] === closing[0] && closing.length >= opening.length;
+      const languageClass =
+        language === "mermaid" && complete
+          ? " language-mermaid"
+          : language !== undefined && isRegisteredLanguage(language)
+            ? ` language-${language}`
+            : "";
       return `<pre><code class="ui-code-fence${languageClass}">${escapeHtml(code)}</code></pre>`;
     },
   },
@@ -117,7 +130,7 @@ function appendStreamingCursor(content: DocumentFragment): void {
 
 const INLINE_CODE_PREVIEW_CHARACTERS = 600;
 
-function codeFence(node: Element, key: string, singleLine: boolean): ReactNode | null {
+function codeFence(node: Element, key: string, singleLine: boolean, diagrams: boolean): ReactNode | null {
   if (node.tagName !== "PRE") return null;
   const code = node.firstElementChild;
   if (code?.tagName !== "CODE" || !code.classList.contains("ui-code-fence")) return null;
@@ -152,6 +165,8 @@ function codeFence(node: Element, key: string, singleLine: boolean): ReactNode |
     });
   }
 
+  if (diagrams && language === "mermaid" && cursorOffset === null) return createElement(MermaidDiagram, { key, text });
+
   return createElement(CodeBlock, {
     key,
     text,
@@ -160,12 +175,18 @@ function codeFence(node: Element, key: string, singleLine: boolean): ReactNode |
   });
 }
 
-function toReactNode(node: ChildNode, key: string, singleLine: boolean, openLinksInNewTab: boolean): ReactNode {
+function toReactNode(
+  node: ChildNode,
+  key: string,
+  singleLine: boolean,
+  openLinksInNewTab: boolean,
+  diagrams: boolean
+): ReactNode {
   if (node.nodeType === Node.TEXT_NODE) return node.textContent;
   if (!(node instanceof Element)) return null;
   if (singleLine && (node.tagName === "BR" || node.tagName === "HR")) return " ";
 
-  const renderedCodeFence = codeFence(node, key, singleLine);
+  const renderedCodeFence = codeFence(node, key, singleLine, diagrams);
   if (renderedCodeFence !== null) return renderedCodeFence;
 
   const cursor = node.hasAttribute(STREAMING_CURSOR_MARKER);
@@ -175,7 +196,7 @@ function toReactNode(node: ChildNode, key: string, singleLine: boolean, openLink
       .map((attribute) => [attribute.name === "class" ? "className" : attribute.name, attribute.value])
   );
   const children = [...node.childNodes].map((child, index) =>
-    toReactNode(child, `${key}.${index}`, singleLine, openLinksInNewTab)
+    toReactNode(child, `${key}.${index}`, singleLine, openLinksInNewTab, diagrams)
   );
   if (singleLine && node.tagName === "BLOCKQUOTE") return createElement("span", { key }, "> ", ...children);
   if (singleLine && node.tagName === "LI") {
@@ -236,12 +257,14 @@ export function Markdown({
   streaming = false,
   singleLine = false,
   openLinksInNewTab = false,
+  diagrams = false,
   size = "md",
 }: {
   source: string;
   streaming?: boolean;
   singleLine?: boolean;
   openLinksInNewTab?: boolean;
+  diagrams?: boolean;
   size?: TextProps["size"];
 }): JSX.Element {
   const content = useMemo(() => {
@@ -259,9 +282,9 @@ export function Markdown({
     template.innerHTML = sanitized;
     if (streaming) appendStreamingCursor(template.content);
     return [...template.content.childNodes].map((node, index) =>
-      toReactNode(node, String(index), singleLine, openLinksInNewTab)
+      toReactNode(node, String(index), singleLine, openLinksInNewTab, diagrams)
     );
-  }, [source, singleLine, streaming, openLinksInNewTab]);
+  }, [source, singleLine, streaming, openLinksInNewTab, diagrams]);
   return (
     <Text component="div" size={size} className={`ui-markdown${singleLine ? " ui-markdown--single-line" : ""}`}>
       {content}

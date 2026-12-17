@@ -44,6 +44,7 @@ filegroup(
         "//:node_modules/happy-dom",
         "//:node_modules/jsdom",
         "//:node_modules/marked",
+        "//:node_modules/mermaid",
     ],
     visibility = [
         "//agentplane/app/frontend:__pkg__",
@@ -156,6 +157,7 @@ ts_library(
     name = "markdown",
     srcs = [
         "markdown.tsx",
+        "mermaid_diagram.tsx",
     ],
     tsconfig = ":tsconfig",
     visibility = [
@@ -170,6 +172,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/dompurify",
         "//:node_modules/marked",
+        "//:node_modules/mermaid",
         "//:node_modules/react",
     ],
 )

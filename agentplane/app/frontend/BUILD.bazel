@@ -152,6 +152,7 @@ spa_bundle(
     entry_point = "main.js",
     jsx = "automatic",
     public = glob(["public/**/*"]),
+    splitting = True,
     deps = [":main_lib"],
 )
 
