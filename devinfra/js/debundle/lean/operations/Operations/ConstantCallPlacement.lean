@@ -36,7 +36,7 @@ inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit �
       Exchange s (u :: us) (u :: vs)
   | ordered {s us out vs} (step : Exchange s us out) (rows : MachineExchange.Ordered out vs) : Exchange s us vs
 
-private structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop where
+structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop where
   exchange : Exchange ready us vs
   machine : ∀ w d n, Machine.runUnits (n+2) us (linkState w d ready) =
     Machine.runUnits (n+2) vs (linkState w d ready)
@@ -141,7 +141,9 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
     return ⟨row :: out, ⟨r.prepend rest⟩⟩
   | _ => none
 
-private def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
+/-- Check the displaced rows against the store established by their common
+prefix, before attaching the unchanged suffix and export boundary. -/
+def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
   -- Most moves contain no local call: do not resolve their prefix bindings.
   guard (us.any fun u => u.stmt matches .decl .const _ (.call (.var _) []))
   let ⟨out, ⟨step⟩⟩ ← saved? s us
