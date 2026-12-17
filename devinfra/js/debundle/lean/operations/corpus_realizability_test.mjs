@@ -116,7 +116,7 @@ test("a public mediator observes the initialized value from a cycle of private o
 });
 
 test("an import edge overrides priority until the ownership removes the inversion", async () => {
-  const safe = runSpec("registration_order");
+  const safe = runSpec("realizability_registration_order");
   assert.equal(safe.verdict.guarantee, "all-outcomes");
   assert.equal(safe.verdict.certificateStartup.candidateCertifiedNormal, true);
 
@@ -135,7 +135,7 @@ test("an import edge overrides priority until the ownership removes the inversio
   // With the same import priority, putting readLater beside the first write
   // makes first import second. ESM evaluates that dependency first, reversing
   // the writes; the strict schedule proof must refuse publication.
-  const refused = runSpec("registration_order", {
+  const refused = runSpec("realizability_registration_order", {
     config: "dependency_reverses_order.yaml",
     expected: 1,
   });
