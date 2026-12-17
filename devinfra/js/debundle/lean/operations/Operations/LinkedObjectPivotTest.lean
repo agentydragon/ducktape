@@ -99,7 +99,7 @@ public def main : IO Unit := do
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
     throw (IO.userError "changed the allocation placement guarantee")
   let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
-  let .ordinary _ := verdict | throw (IO.userError "expected the original singleton record fallback")
+  let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
   let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "singleton record was refused by the linked checker")
   let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
