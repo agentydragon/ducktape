@@ -5569,6 +5569,48 @@ lean_proof_test(
     deps = [":operations_machine_outer_publication"],
 )
 
+lean_library(
+    name = "operations_machine_outer_export_reads",
+    testonly = True,
+    srcs = ["Operations/MachineOuterExportReads.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_publication",
+        ":operations_trace_observation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_export_reads_axioms_test",
+    modules = ["Operations.MachineOuterExportReads"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Ready.runAt_eq",
+        "EsmSplit.Approaches.Operations.MachineOuter.applyKeepGoing_exportReads",
+        "EsmSplit.Approaches.Operations.MachineOuter.readExport_iff",
+        "EsmSplit.Approaches.Operations.MachineOuter.runAt_machine",
+    ],
+    deps = [":operations_machine_outer_export_reads"],
+)
+
+executable_test(
+    name = "machine_outer_export_reads_test",
+    src = "Operations/MachineOuterExportReadsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_export_reads",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_outer_export_reads_no_scheduler_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_export_reads_test_runner"],
+)
+
 executable_test(
     name = "operations_ordered_publication_test",
     src = "Operations/OrderedPublicationTest.lean",
