@@ -28,6 +28,39 @@ where
     | a :: as, b :: bs, i, cut => go as bs (i+1) (if a.id == b.id then cut else i+1)
     | _, _, _, cut => cut
 
+/-- The scan either keeps the previous cut or finds a displaced row
+in the part of the prefix it just scanned. -/
+private theorem scan_cut (us vs : List LinkedUnit) (i cut k : Nat)
+    (hit : exchangeCount.go us vs i cut = k) :
+    cut = k ∨ i < k ∧ (us.take (k-i)).map LinkedUnit.id ≠
+      (vs.take (k-i)).map LinkedUnit.id := by
+  induction us generalizing vs i cut with
+  | nil => exact .inl hit
+  | cons a us ih =>
+    cases vs with
+    | nil => exact .inl hit
+    | cons b vs =>
+      rw [exchangeCount.go] at hit
+      rcases ih vs (i+1) _ hit with last | ⟨later, changed⟩
+      · split at last
+        · exact .inl last
+        · rename_i different
+          right
+          refine ⟨by omega, ?_⟩
+          rw [show k-i = 1 by omega]
+          simpa using different
+      · right
+        refine ⟨by omega, ?_⟩
+        rw [show k-i = k-(i+1)+1 by omega]
+        intro equal
+        exact changed (List.cons.inj equal).2
+
+theorem exchangeCount_changed (us vs : List LinkedUnit) {k : Nat}
+    (hit : exchangeCount us vs = k) (positive : k ≠ 0) :
+    (us.take k).map LinkedUnit.id ≠ (vs.take k).map LinkedUnit.id := by
+  have changed := ((scan_cut us vs 0 0 k hit).resolve_left (Ne.symm positive)).2
+  simpa using changed
+
 /-- The reusable part of an exchange. The caller proves the prefix
 either statically for every bound or just at the requested bound. -/
 structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
@@ -40,7 +73,9 @@ structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
 def schedule (pair : CheckedProbePair p q) (count : Nat)
     (rows : ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
-      StateMatch.probe pair.before.ready pair.after.ready) :
+      StateMatch.probe pair.before.ready pair.after.ready)
+    (sameIds : Decidable ((rows.before.units.take count).map LinkedUnit.id =
+      (rows.after.units.take count).map LinkedUnit.id) := inferInstance) :
     Except String (PLift (Schedule pair count)) := do
   let some ⟨ready⟩ := initial
     | throw "changed link state"
@@ -48,8 +83,7 @@ def schedule (pair : CheckedProbePair p q) (count : Nat)
     | throw "non-root region"
   let us := rows.before.units
   let vs := rows.after.units
-  let .isFalse changed := (inferInstance : Decidable
-      ((us.take count).map LinkedUnit.id = (vs.take count).map LinkedUnit.id))
+  let .isFalse changed := sameIds
     | throw "expected an exchange"
   let ⟨tail⟩ ← MachineExchange.checkOrdered (us.drop count) (vs.drop count)
   return ⟨ready, root, by rwa [rows.before.active_eq, rows.after.active_eq],
@@ -69,7 +103,11 @@ def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
       StateMatch.probe pair.before.ready pair.after.ready) : Prepared p q :=
   let count := exchangeCount rows.before.units rows.after.units
-  ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial⟩
+  -- The scan already witnessed the last displacement. Only a caller
+  -- supplying an arbitrary cut needs to compare the prefix IDs again.
+  ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial
+    (if zero : count = 0 then .isTrue (by simp [zero])
+     else .isFalse (exchangeCount_changed _ _ rfl zero))⟩
 
 theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)
