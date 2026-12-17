@@ -4384,6 +4384,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_record_rotation",
+    testonly = False,
     srcs = ["Operations/RecordRotation.lean"],
     module_system = True,
     deps = [
@@ -4401,6 +4402,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_reached_record",
+    testonly = False,
     srcs = ["Operations/ReachedRecord.lean"],
     module_system = True,
     deps = [":operations_machine_object"],
