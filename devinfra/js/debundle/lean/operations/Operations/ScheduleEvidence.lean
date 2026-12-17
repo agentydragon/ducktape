@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.ProgramLink
 public import EsmSplit.CoreJS.StructuralRefusal
 
 public section
