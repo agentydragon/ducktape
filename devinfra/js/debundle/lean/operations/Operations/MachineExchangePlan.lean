@@ -13,8 +13,8 @@ Otherwise keep the script for a separate check at the startup bound. -/
 inductive ExchangePlan (promises : List HostPromise) (source candidate : Program) where
   | machine (checked : MachineFamily.Checked source candidate)
   | conditional (proof : MachineFamily.CheckedFor (HostPromise.Worlds promises) source candidate)
-      (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
-  | script (work : MachineFamily.Prepared source candidate) (steps : Option (List Nat))
+      (work : MachineFamily.Prepared source candidate) (steps : SuspendExchange.PrefixPlan)
+  | script (work : MachineFamily.Prepared source candidate) (steps : SuspendExchange.PrefixPlan)
   | initial (same : source = candidate)
 
 /-- A capture conflict strips some promises before checking the exchange.

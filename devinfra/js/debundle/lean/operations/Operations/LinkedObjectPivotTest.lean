@@ -31,8 +31,9 @@ private def deployment : IO Unit := do
   let graph ← IO.ofExcept (GraphState.init [] entry input)
   let request := Operation.move ⟨entry, "early.mjs", [0,3], .exact []⟩
   let moved ← IO.ofExcept ((graph.apply request []).mapError (·.reason))
-  let .behavioral .upToStop _ (.script _ (some [2,1])) := moved.layout.proof
+  let .behavioral .upToStop _ (.script _ saved) := moved.layout.proof
     | throw (IO.userError "expected the two-read deployment script")
+  unless saved.materialize == some [2,1] do throw (IO.userError "wrong two-read positions")
   let d : WindowDeployment := { window := {}, startup := {}, checkStartup := true, json := .null }
   let startup ← IO.ofExcept (moved.checkDeploymentStartup d)
   let world := (HostPromise.premisesFor moved.promises).startupWorld d.world
@@ -50,6 +51,7 @@ private def sequence : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict (some first) (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
+  let steps := steps.materialize
   let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
   let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "linked checker refused the object sequence")
@@ -99,6 +101,7 @@ public def main : IO Unit := do
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
     throw (IO.userError "changed the allocation placement guarantee")
   let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
+  let steps := steps.materialize
   let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))
   unless (atBound 0).isSome && (atBound 4).isSome do
     throw (IO.userError "missing bounded object transfer")

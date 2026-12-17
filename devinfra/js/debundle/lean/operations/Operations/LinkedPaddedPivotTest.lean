@@ -30,6 +30,7 @@ private def check (mixed : Bool) : IO Unit := do
     | throw (IO.userError "padded window was refused by the linked checker")
   unless baseline.strength == result.strength do throw (IO.userError "changed the padded verdict")
   let .script work steps := plan | throw (IO.userError "expected a saved padded script")
+  let steps := steps.materialize
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
     | throw (IO.userError "padded fixture no longer needs weak placement")
   unless raw.reason == first.get.reason do throw (IO.userError "lost the first padded refusal")

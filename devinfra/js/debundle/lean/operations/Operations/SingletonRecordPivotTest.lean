@@ -30,6 +30,7 @@ public def main : IO Unit := do
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
     throw (IO.userError "changed the allocation placement guarantee")
   let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
+  let steps := steps.materialize
   unless steps == some [1] do throw (IO.userError "expected the singleton record script")
   let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
   let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}

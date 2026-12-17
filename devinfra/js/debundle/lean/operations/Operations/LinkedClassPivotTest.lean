@@ -19,6 +19,7 @@ public def main : IO Unit := do
   let .exchanged _ result (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an actual class exchange")
   let .script work steps := plan | throw (IO.userError "class already has a family")
+  let steps := steps.materialize
   let .seed _ := result | throw (IO.userError "class fell back to the legacy checker")
   let .ok prior := checkLinkedSchedules [] pair.before pair.after {}
     | throw (IO.userError "class pivot was not an accepted linked schedule")
