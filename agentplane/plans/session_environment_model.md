@@ -259,9 +259,29 @@ visible at the Environment boundary:
    commit. Keep unverified Sessions pending with a reason. Retrying a partial
    move must never split H across hosts or replay uncertain work.
 
-A proposed `NativeHostState` (`ASSIGNED`, `RELEASING`, `UNASSIGNED`, `ACQUIRING`)
-would supersede `detached` for new readers. A suspended E1 is still `ASSIGNED`.
-Keep input eligibility separate. A central Session using E1 for tools does not follow H.
+### Derive store assignment from the Volume reservation
+
+**Recommendation.** Use the existing Volume with purpose `HarnessStore`. Expose its reserving
+Environment UID alongside each Session's recovery status. No separate HarnessStore resource or
+persisted placement enum is needed for this flow. Keep input eligibility separate. A central
+Session using E1 for tools does not follow H.
+
+- **Environments owns the reservation.** [Volume allocation](../environments/internal/recordstore/volumes.go)
+  reserves H in the Environment creation transaction. Suspension keeps it. The
+  [foreign key](../environments/internal/recordstore/migrations/00011_volumes.sql) clears it when
+  teardown removes E1's record. Today that means deleting E1 and creating E2 with H. Moving H
+  between two existing Environments would require a new operation.
+- **Dispatcher owns the usable Session route.** A reservation identifies the candidate host.
+  It cannot prove the old writer stopped or that E2 recovered a conversation. Reuse the
+  [per-Session handoff](../session_dispatcher/dispatcher/attach.go) and its generation fence.
+  Expose acquisition and release progress from lifecycle operations if useful.
+
+For example, E2 reserves H and restores A, but B lacks a journal acknowledgement. Route A to E2.
+Show B as blocked with its reason; E1 remains B's last host for provenance only. Discover B by
+store UID on retry, even though its last host differs from A's. If E2 disappears during a
+[pending handoff](../session_dispatcher/README.md#reattaching-a-native-session), reconcile the
+pinned destination and any History transfer before allowing another move. A free reservation
+alone cannot settle an interrupted handoff.
 
 <a id="objects"></a>
 
