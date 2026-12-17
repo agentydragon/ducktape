@@ -80,3 +80,26 @@ public def main : IO Unit := do
     throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
   if (checkLinkedMove [] unsafePair true).isOk then
     throw (IO.userError "schedule checker admitted the TDZ declaration")
+
+  let reversePair ← IO.ofExcept (checkProbePair q p)
+  let .exchanged _ reverseVerdict _ (.script revWork revSteps) ← IO.ofExcept (checkLinkedMove [] reversePair true)
+    | throw (IO.userError "expected the existing rightward script")
+  unless reverseVerdict.strength == .upToStop && revSteps == some [1, 2] do
+    throw (IO.userError "changed the rightward schedule strength or script")
+  if (MachineRoute.before? [] reversePair.before reversePair.after 0 (some (.script revWork revSteps))).isSome then
+    throw (IO.userError "existing route already proves the rightward checkpoint")
+  let some ⟨reverseRuns⟩ := MachineLiteralScript.prepared? revWork (Thunk.mk fun _ => revSteps)
+    | throw (IO.userError "refused the original rightward script")
+  let ⟨reverseLift⟩ ← IO.ofExcept (MachineFamily.checkedLift revWork none)
+  have _fullReverse := reverseLift.lift (fun _ => True) reverseRuns
+  if (MachineLiteralScript.prepared? revWork plan).isSome then
+    throw (IO.userError "accepted swap positions from the opposite orientation")
+  let unsafeReverse ← IO.ofExcept (checkProbePair unsafeQ unsafeP)
+  let unsafeRevWork := MachineFamily.prepare unsafeReverse (OrderedMachine.scheduleRows unsafeReverse)
+  let revTDZ := some [0, 1]
+  if (checkLinkedMove [] unsafeReverse true).isOk ||
+      (MachineLiteralScript.prepared? unsafeRevWork (Thunk.mk fun _ => revTDZ)).isSome ||
+      (MachineLiteralScript.check? ready right left 4 revTDZ).isSome then
+    throw (IO.userError "accepted the rightward six-tick TDZ discrepancy")
+  unless (MachineLiteralScript.check? ready right left 5 revTDZ).isSome do
+    throw (IO.userError "refused the identical rightward throw at seven ticks")
