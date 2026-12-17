@@ -689,7 +689,7 @@ any concrete kind. These YAML fields configure the new writer:
 ```yaml
 ingress:
   event_block_writes: true
-  event_block_profile: { target_bytes: 65536, target_entries: 32, codec: zstd, level: 3 }
+  event_block_profile: { target_bytes: 65536, target_entries: 32, compression: EVENT_BLOCK_COMPRESSION_ZSTD, level: 3 }
   event_block_target_bytes_by_kind: { BOUNDARY_RECORD: 2097152 }
 ```
 
