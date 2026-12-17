@@ -956,3 +956,60 @@ ${imports}`
   assert.match(locked.verdict.reason, /missing data\.mjs/);
   assert.equal(existsSync(locked.out), false);
 });
+
+test("an authored rename can reuse a vacated name unless a nested binding captures its use", async () => {
+  const root = path.join(tmp, "vacated-name");
+  const entry = path.join(root, "main.js");
+  const spec = path.join(root, "config.yaml");
+  const owners = path.join(root, "modules");
+  mkdirSync(owners, { recursive: true });
+  writeFileSync(path.join(root, "js-files.txt"), "main.js\n");
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: inline_in_entry}}
+import_order: {main: [owner]}
+`
+  );
+  function split(label, vacate, reader) {
+    writeFileSync(entry, `const x = 2; const z = 7; export function pick${reader}\n`);
+    writeFileSync(
+      path.join(owners, "owner.yaml"),
+      `members:
+  - {${vacate ? "name: y, " : ""}selector: {binding: {name: x}}}
+  - {name: x, selector: {binding: {name: z}}}
+  - {selector: {binding: {name: pick}}}
+`
+    );
+    return run(label, { entry, spec, owners, flags: ["--host-promise", "ecmascript", "--renames=on"] });
+  }
+
+  const reader = "(second) { return second ? z : x; }";
+  const good = split("vacated", true, reader);
+  certified(good);
+  assert.deepEqual(
+    good.verdict.renames.map(({ binding, to }) => [binding, to]),
+    [
+      ["x", "y"],
+      ["z", "x"],
+    ]
+  );
+  const owner = readFileSync(path.join(good.out, "main/owner.mjs"), "utf8");
+  assert.match(owner, /\bconst\s+y\s*=\s*2\b/);
+  assert.match(owner, /\bconst\s+x\s*=\s*7\b/);
+  for (const dir of [root, good.out]) {
+    const api = await load(dir, "main.js");
+    assert.deepEqual(Object.keys(api), ["pick"]);
+    assert.deepEqual([api.pick(false), api.pick(true)], [2, 7]);
+  }
+
+  for (const bad of [
+    split("still-occupied", false, reader),
+    split("would-capture", true, "(x) { return x ? z : 2; }"),
+  ]) {
+    assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+    assert.match(bad.verdict.reason, /`x` already names a binding/);
+    assert.equal(existsSync(bad.out), false);
+  }
+});

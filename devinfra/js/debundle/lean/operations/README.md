@@ -2444,8 +2444,11 @@ refuses a binding when:
 - an inline export publishes it, so its public name would change;
 - it appears in a shorthand property or pattern, whose key would change;
 - `to` is not a valid binding name or is a reserved word;
-- `to` names a module binding, import, global reference or another alias
-  in the same original module, or a nested binding in a source unit that
+- `to` is occupied by a module binding, import, global reference or alias
+  in the same original module. After `x → y`, a different binding `z`
+  can take the vacated `x` if it has not already been renamed. Restoring
+  `y → x` then fails because `z` now displays as `x`;
+- `to` names a nested binding in a source unit that
   declares or uses the identity being renamed. Moving a use to another file
   does not exempt it. An unrelated unit can have a parameter named `scale`
   when `a` becomes `scale`; sibling scopes in a single unit still conflict; or
