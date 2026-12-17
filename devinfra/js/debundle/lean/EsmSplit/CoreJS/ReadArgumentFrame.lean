@@ -2,9 +2,10 @@ module
 
 public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.EvaluatorFrame
+public import EsmSplit.CoreJS.LinkedStep
 public import EsmSplit.CoreJS.OpaqueFrame
-public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.StateImage
 
 @[expose] public section
 
