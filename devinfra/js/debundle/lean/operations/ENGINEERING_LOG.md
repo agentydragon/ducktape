@@ -248,6 +248,26 @@ landed separately from the old integration branch. Treat old commits
 as examples to compare against current behavior. Record a specific
 missing case in the [inventory](PROOF_INVENTORY.md) before porting code.
 
+## 2026-12-17: resolving a live source site
+
+[LiveClosureSource.read](Operations/LiveClosureSource.lean) checks the
+display, then asks [CallableOrigin.lookup](Operations/CallableOrigin.lean)
+for the receiver's site. The lookup checks the intrinsic first. Replacing
+it before a call on a missing receiver stops at the changed method.
+[CallableReceiver.lookup_iff](Operations/CallableReceiver.lean) proves
+that, given the intrinsic, replay and invocation agree on the key and
+the call leaves the state unchanged.
+
+A site alone cannot authorize text. The [source controls](Operations/SourceEvidenceTest.lean)
+resolve an edited closure on both installed programs, then require
+dispatch to refuse it. Its unchanged sibling still returns the original
+slice. A proxy or an arrow carrying the same site also fails.
+
+The heap lookup needs neither Eval nor Schedule. Graph placement still
+uses the schedule. [RecursiveSource](Operations/RecursiveSource.lean)
+owns the comparison with stock recursive evaluation, including the
+proof that substituting the stock dispatcher recovers every outcome.
+
 ## 2026-12-17: dispatch budgets for checked jobs
 
 [CallbackQueue.drain](Operations/CallbackQueue.lean) and

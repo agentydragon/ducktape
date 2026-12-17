@@ -1,5 +1,6 @@
 module
 
+public import Operations.CallableOrigin
 public import Operations.CallableSource
 public import Operations.GraphTrace
 public import EsmSplit.CoreJS.Machine
@@ -104,8 +105,7 @@ theorem Run.live {r : Run p d n} {name cell addr}
 def keyAt? {W : World} (s : State W) (a : Addr) : Option (Nat × Nat) := do
   let o ← s.objAt a
   let none := o.proxy | none
-  let some (.closure f ..) := o.code | none
-  if f.kind = .normal then f.sourceSite else none
+  CallableOrigin.site? o
 
 theorem keyAt_closure {W : World} {s : State W} {a k} (found : keyAt? s a = some k) :
     ∃ o f env fields, s.objAt a = some o ∧ o.proxy = none ∧
@@ -116,12 +116,25 @@ theorem keyAt_closure {W : World} {s : State W} {a k} (found : keyAt? s a = some
     cases hp : o.proxy with
     | some _ => simp [keyAt?, ho, hp] at found
     | none =>
-      cases hc : o.code with
-      | none => simp [keyAt?, ho, hp, hc] at found
-      | some code =>
-        cases code <;> simp [keyAt?, ho, hp, hc] at found
-        case closure f env fields =>
-          exact ⟨o, f, env, fields, rfl, hp, hc, found⟩
+      have site : CallableOrigin.site? o = some k := by simpa [keyAt?, ho, hp] using found
+      obtain ⟨f, env, fields, code, kind, origin⟩ := CallableOrigin.site_closure site
+      exact ⟨o, f, env, fields, rfl, hp, code, kind, origin⟩
+
+/-- Observing a receiver in a replay and resolving it during a call agree
+when the live method is still the intrinsic. Neither check consults text. -/
+theorem lookup_iff {W : World} {s t : State W} {a k} :
+    CallableOrigin.lookup a s = .ok k t ↔
+      t = s ∧ (∃ method, s.objAt functionToString = some method ∧ method.proxy = none ∧
+        method.code = some (.host IntrinsicName.functionPrototypeToString)) ∧ keyAt? s a = some k := by
+  constructor
+  · intro ok
+    obtain ⟨same, method, o, f, env, fields, found, plain, auth, live, ordinary, code, kind, site⟩ :=
+      CallableOrigin.lookup_ok ok
+    exact ⟨same, ⟨method, found, plain, auth⟩, by
+      simp [keyAt?, live, ordinary, CallableOrigin.site?, code, kind, site]⟩
+  · rintro ⟨rfl, ⟨method, found, plain, auth⟩, receiver⟩
+    obtain ⟨o, f, env, fields, live, ordinary, code, kind, site⟩ := keyAt_closure receiver
+    exact CallableOrigin.lookup_of_closure found plain auth live ordinary code kind site
 
 /-- Evaluate the actual reinstallation, retaining its equality to the checked
 layout. Probe executions are diagnostics, never startup certificates. -/

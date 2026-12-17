@@ -5598,11 +5598,45 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_callable_origin",
+    testonly = True,
+    srcs = ["Operations/CallableOrigin.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_intrinsic_name",
+        "//devinfra/js/debundle/lean:corejs_request_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "callable_origin_axioms_test",
+    modules = ["Operations.CallableOrigin"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.CallableOrigin.intrinsic_iff",
+        "EsmSplit.Approaches.Operations.CallableOrigin.lookup_frame",
+        "EsmSplit.Approaches.Operations.CallableOrigin.lookup_of_closure",
+        "EsmSplit.Approaches.Operations.CallableOrigin.lookup_ok",
+        "EsmSplit.Approaches.Operations.CallableOrigin.site_closure",
+    ],
+    deps = [":operations_callable_origin"],
+)
+
+assert_no_deps(
+    name = "callable_origin_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_callable_origin"],
+)
+
+lean_library(
     name = "operations_callable_receiver",
     testonly = True,
     srcs = ["Operations/CallableReceiver.lean"],
     module_system = True,
     deps = [
+        ":operations_callable_origin",
         ":operations_callable_source",
         ":operations_graph_trace",
         "//devinfra/js/debundle/lean:corejs_machine",
@@ -5619,6 +5653,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.CallableReceiver.Replay.normal",
         "EsmSplit.Approaches.Operations.CallableReceiver.Run.live",
         "EsmSplit.Approaches.Operations.CallableReceiver.keyAt_closure",
+        "EsmSplit.Approaches.Operations.CallableReceiver.lookup_iff",
     ],
     deps = [":operations_callable_receiver"],
 )
@@ -5838,10 +5873,10 @@ lean_library(
     srcs = ["Operations/LiveClosureSource.lean"],
     module_system = True,
     deps = [
+        ":operations_callable_origin",
         ":operations_input_slices",
-        "//devinfra/js/debundle/lean:corejs_eval_fuel",
-        "//devinfra/js/debundle/lean:corejs_invocation_frame",
-        "//devinfra/js/debundle/lean:corejs_split",
+        "//devinfra/js/debundle/lean:corejs_key_lookup",
+        "//devinfra/js/debundle/lean:corejs_request_call",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -5857,8 +5892,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_le",
         "EsmSplit.Approaches.Operations.LiveClosureSource.dispatch_lookup",
         "EsmSplit.Approaches.Operations.LiveClosureSource.read_frame",
-        "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
-        "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
     ],
     deps = [":operations_live_closure_source"],
 )
@@ -5868,9 +5901,21 @@ test_runner(
     src = "Operations/SourceEvidenceTest.lean",
     module_system = True,
     deps = [
+        ":operations_callable_origin",
         ":operations_live_closure_source",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+# Keep the stock evaluator comparison in the replay suite. The graph
+# checker still brings in the placement schedule transitively.
+assert_no_deps(
+    name = "live_closure_source_no_replay_test",
+    forbidden = ["//devinfra/js/debundle/lean/operations:operations_recursive_source$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_live_closure_source",
+        "//devinfra/js/debundle/lean/operations:source_evidence_test_runner",
     ],
 )
 
@@ -5905,7 +5950,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_live_closure_source",
+        "//devinfra/js/debundle/lean:corejs_eval_fuel",
         "//devinfra/js/debundle/lean:corejs_evaluator_frame",
+        "//devinfra/js/debundle/lean:corejs_split",
     ],
 )
 
@@ -5913,6 +5960,9 @@ lean_proof_test(
     name = "recursive_source_axioms_test",
     modules = ["Operations.RecursiveSource"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.LiveClosureSource.callSite_stock",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.replay_installed",
+        "EsmSplit.Approaches.Operations.LiveClosureSource.run_stock",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_frame",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_le",
         "EsmSplit.Approaches.Operations.RecursiveSource.call_return",

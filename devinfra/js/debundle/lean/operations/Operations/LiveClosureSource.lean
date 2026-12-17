@@ -1,9 +1,9 @@
 module
 
+public import Operations.CallableOrigin
 public import Operations.InputSlices
-public import EsmSplit.CoreJS.EvalFuel
-public import EsmSplit.CoreJS.InvocationFrame
-public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.KeyLookup
+public import EsmSplit.CoreJS.Request.Call
 public import EsmSplit.CoreJS.SuspendingFuel
 
 public section
@@ -32,15 +32,6 @@ theorem View.coverage (v : View plan tree) :
   obtain ⟨nonempty, whole, valid⟩ := InputSlices.coverage v.gate
   exact ⟨nonempty, whole, v.gate.bounded, valid⟩
 
-private def authentic (o : Obj) : Bool :=
-  match o.code with
-  | some (.host name) => name == IntrinsicName.functionPrototypeToString
-  | _ => false
-
-private def site? (o : Obj) : Option (Nat × Nat) := do
-  let some (.closure f _ _) := o.code | none
-  if f.kind = .normal then f.sourceSite else none
-
 private def current {W : World} : M W Display := fun s => .ok s.display s
 
 /-- [Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
@@ -48,12 +39,10 @@ for a verified ordinary closure only. This read is after evaluation of the
 receiver, method and arguments. No conversion to a host handle occurs. -/
 def read {W : World} (view : View plan tree) (addr : Addr) : M W Val := do
   if (← current) != plan.final.startupDisplay then unknown "stale callable display"
-  else if authentic (← getNonProxyObj functionToString) then
-    let receiver ← getNonProxyObj addr
-    let some text := (site? receiver).bind (fun key => view.input.entries.lookup key) |
-      unknown "unverified ordinary callable source"
+  else
+    let key ← CallableOrigin.lookup addr
+    let some text := view.input.entries.lookup key | unknown "unverified ordinary callable source"
     return .str text
-  else unknown "unverified Function.prototype.toString"
 
 /-- Opt in only at an actual call of the intrinsic object. An override
 uses the ordinary machine call even under the same property key. -/
@@ -71,8 +60,8 @@ variable (view : View plan tree)
 
 /-- Every successful intrinsic answer came from the current method and receiver,
 and returns both the exact authenticated text and the unmodified dispatch state. -/
-theorem dispatch_exact {n addr args s v t}
-    (ok : dispatch view (n + 1) (.obj functionToString) (.obj addr) args s = .ok v t) :
+theorem dispatch_exact {W : World} {n addr args v t} {s : State W}
+    (ok : dispatchWith view (n + 1) (.obj functionToString) (.obj addr) args s = .ok v t) :
     t = s ∧ ∃ method receiver f closed fields, ∃ (k : Nat × Nat)
       (e : CallableSource.Evidence plan.input plan.initial plan.final tree k.1 k.2),
       s.objAt functionToString = some method ∧ method.proxy = none ∧
@@ -80,48 +69,25 @@ theorem dispatch_exact {n addr args s v t}
       s.objAt addr = some receiver ∧ receiver.proxy = none ∧
       receiver.code = some (.closure f closed fields) ∧ f.kind = .normal ∧
       f.sourceSite = some k ∧ view.input.entries.lookup k = some e.text ∧ v = .str e.text := by
-  simp only [dispatch, dispatchWith, ↓reduceIte, read] at ok
+  simp only [dispatchWith, ↓reduceIte, read] at ok
   obtain ⟨d, s₀, hd, afterDisplay⟩ := bind_ok ok
   cases hd
   clear ok
   split at afterDisplay
   · contradiction
-  obtain ⟨method, s₁, hm, afterMethod⟩ := bind_ok afterDisplay
-  clear afterDisplay
-  obtain ⟨found, plain, same⟩ := getNonProxyObj_ok hm
-  subst s₁
-  have auth : method.code = some (.host IntrinsicName.functionPrototypeToString) := by
-    cases h : method.code with
-    | none => simp [authentic, h, unknown] at afterMethod
-    | some code =>
-      cases code <;> try simp [authentic, h, unknown] at afterMethod
-      case host name =>
-        by_cases he : name = IntrinsicName.functionPrototypeToString
-        · rw [he]
-        · simp [he, unknown] at afterMethod
-  simp only [authentic, auth, beq_self_eq_true, ↓reduceIte] at afterMethod
-  obtain ⟨receiver, s₂, hr, result⟩ := bind_ok afterMethod
-  clear afterMethod
-  obtain ⟨atAddr, ordinary, same⟩ := getNonProxyObj_ok hr
-  subst s₂
-  cases key : site? receiver with
-  | none => simp [key, unknown] at result
-  | some k =>
-    cases row : view.input.entries.lookup k with
-    | none => simp [key, row, unknown] at result
-    | some text =>
-      obtain ⟨src, dst, located, before, after⟩ :=
-        view.gate.toChecked.exact (unit := k.1) (part := k.2) (lookup_mem row)
-      let e : CallableSource.Evidence plan.input plan.initial plan.final tree k.1 k.2 :=
-        ⟨view.gate.physical.toChecked, src, dst, located, text, before, after⟩
-      simp [key, row, pure] at result
-      cases h : receiver.code with
-      | none => simp [site?, h] at key
-      | some code =>
-        cases code <;> simp [site?, h] at key
-        case closure f closed fields =>
-          exact ⟨result.2.symm, method, receiver, f, closed, fields, k, e, found, plain, auth, atAddr,
-            ordinary, h, key.1, key.2, row, result.1.symm⟩
+  obtain ⟨k, u, atSite, result⟩ := bind_ok afterDisplay
+  obtain ⟨rfl, method, receiver, f, closed, fields, found, plain, auth, live, ordinary, code, kind, site⟩ :=
+    CallableOrigin.lookup_ok atSite
+  cases row : view.input.entries.lookup k with
+  | none => simp [row, unknown] at result
+  | some text =>
+    obtain ⟨src, dst, located, before, after⟩ :=
+      view.gate.toChecked.exact (unit := k.1) (part := k.2) (lookup_mem row)
+    let e : CallableSource.Evidence plan.input plan.initial plan.final tree k.1 k.2 :=
+      ⟨view.gate.physical.toChecked, src, dst, located, text, before, after⟩
+    simp [row, pure] at result
+    exact ⟨result.2.symm, method, receiver, f, closed, fields, k, e, found, plain, auth, live,
+      ordinary, code, kind, site, row, result.1.symm⟩
 
 theorem read_frame {W : World} {G r R cells A addr} (away : Away r R A)
     (hc : SafeVal A (.obj functionToString)) (ht : SafeVal A (.obj addr)) :
@@ -133,12 +99,8 @@ theorem read_frame {W : World} {G r R cells A addr} (away : Away r R A)
   intro d _
   split
   · exact reachFrame_unknown _ _ _ _ _ _
-  apply (reachFrame_getNonProxyObj away (safeVal_obj.mp hc)).bind
-  intro method _
-  split
-  case isFalse => exact reachFrame_unknown _ _ _ _ _ _
-  apply (reachFrame_getNonProxyObj away (safeVal_obj.mp ht)).bind
-  intro receiver _
+  apply (CallableOrigin.lookup_frame away hc ht).bind
+  intro key _
   split
   · exact reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
   · exact reachFrame_unknown _ _ _ _ _ _
@@ -215,81 +177,9 @@ theorem dispatch_lookup {s : State World.probe} {method addr receiver f closed f
       match view.input.entries.lookup key with
       | some text => .ok (.str text) s
       | none => .unknown (.model "unverified ordinary callable source") s := by
+  have selected := CallableOrigin.lookup_of_closure found plain code live ordinary closure kind site
   cases row : view.input.entries.lookup key <;>
-    simp [dispatch, dispatchWith, read, current, shown, getNonProxyObj, M.bind_apply, found, plain, authentic, code,
-      live, ordinary, site?, closure, kind, site, row, pure, unknown]
-
-/-- A call at the root of an expression. Reuse ordinary subexpression
-evaluation, getter dispatch, and argument order even in recursive use. -/
-@[expose] def callSite {W : World} (call : Call W) (n : Nat) (env : Env) : Expr → M W Val
-  | .call f args => directExprCall call (evalExpr n env f) (evalArgs n env args)
-  | .callMethod o k args => do
-    let base ← evalExpr n env o
-    let key ← evalExpr n env k
-    let callee ← getProp (callFn n) base key
-    call callee base (← evalArgs n env args)
-  | e => evalExpr (n + 1) env e
-
-theorem callSite_stock {W : World} (n : Nat) (env : Env) (e : Expr) :
-    callSite (W := W) (callFn n) n env e = evalExpr (n + 1) env e := by
-  cases e <;> rfl
-
-/-- Extend only the final call in a top-level const initializer. -/
-@[expose] def rhs {W : World} (call : Nat → Call W) : Nat → Env → Expr → M W Val
-  | n + 1, env, e => callSite (call n) n env e
-  | 0, env, e => evalExpr 0 env e
-
-@[expose] def step {W : World} (call : Nat → Call W) : Nat → Env → CoreJS.Stmt → M W Flow
-  | n + 1, env, .decl .const name e => do
-    initVar env name (← rhs call n env e)
-    pure .normal
-  | n, env, stmt => execStmt n env stmt
-
-@[expose] def units {W : World} (call : Nat → Call W) (fuel : Nat) : List LinkedUnit → M W Unit
-  | [] => pure ()
-  | (id, stmt, env) :: rest => do
-    let _ ← inRegion id (step call fuel env stmt)
-    units call fuel rest
-
-@[expose] def run {W : World} (call : Nat → Call W) (display : Display) (n : Nat) (p : Program) :
-    Res W Unit :=
-  (do units call n (unitsOf (← link p))) (initialState W p.regions display)
-
-/-- Substituting the stock dispatcher recovers the ordinary evaluator at
-every fuel, including throws, model stops and resource exhaustion. -/
-theorem run_stock (W : World) (display : Display) (n : Nat) (p : Program) :
-    run callFn display n p = runProgram W display n p := by
-  have hr : rhs (W := W) callFn = evalExpr := by
-    funext fuel env e
-    cases fuel <;> cases e <;> rfl
-  have hs : step (W := W) callFn = execStmt := by
-    funext fuel env stmt
-    cases fuel <;> cases stmt <;> try rfl
-    case decl k x e =>
-      cases k <;> simp only [step, hr, execStmt]
-  have hu : units (W := W) callFn n = runUnits n := by
-    funext us
-    induction us with
-    | nil => rfl
-    | cons u us ih =>
-      obtain ⟨id, stmt, env⟩ := u
-      simp only [units, runUnits, runUnit, hs, ih]
-  simp only [run, hu, runProgram]
-
-/-- The opt-in runner is paired: both programs get the same authenticated
-view and final presentation. The second must come from physical readback. -/
-def replay (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) : Except String (Res World.probe Unit × Res World.probe Unit) := do
-  let candidate ← reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates
-  let start := run (invoke view) plan.final.startupDisplay n
-  return (start plan.initial.installed, start candidate)
-
-theorem replay_installed (n : Nat) (invoke : View plan tree → Nat → Call World.probe := dispatch) :
-    replay view n invoke =
-      .ok (run (invoke view) plan.final.startupDisplay n plan.initial.installed,
-           run (invoke view) plan.final.startupDisplay n plan.final.layout.installed) := by
-  unfold replay
-  rw [view.gate.physical.installed]
-  rfl
+    simp [dispatch, dispatchWith, read, current, shown, M.bind_apply, selected, row, pure, unknown]
 
 end EsmSplit.Approaches.Operations.LiveClosureSource
 
