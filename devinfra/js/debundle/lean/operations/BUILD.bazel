@@ -7337,9 +7337,17 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_dispatch_budget",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_interactive_schedule",
     ],
+)
+
+assert_no_deps(
+    name = "dispatch_budget_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:dispatch_budget_test_runner"],
 )
 
 lean_library(
