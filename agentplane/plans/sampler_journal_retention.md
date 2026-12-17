@@ -7,6 +7,12 @@ Keep the current event format and cursor. The preview must quantify the space el
 these rules before selecting a tail size or enabling deletion.
 [Storage ownership discussion](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 
+**Current operator hold, December 17, 2026.** Agentplane backups have been disabled and deleted
+for now. Do not re-enable them or delete Sampler journal entries. The backup-restore check in the
+[implementation gates](#implementation-and-validation-gates) cannot be satisfied from the removed
+backups. Keep the proof, reader-compatibility and deletion gates below; a read-only preview or
+History protection alone does not authorize reclamation.
+
 This trial preserves the full transcript and a recent journal tail. The
 [minimal deployment goal](service_and_storage_boundaries.md#minimal-sampler-retention)
 also requires identifying when Sampler can release both while preserving each hosted

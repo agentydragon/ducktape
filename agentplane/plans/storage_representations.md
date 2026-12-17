@@ -6,6 +6,12 @@ History and hosted harnesses. The broader content ownership and sharing work rem
 follow-up. The historical HTTP body migration and ongoing WAL investigation below are active work.
 This plan does not select a shared storage service or authorize a data reset.
 
+**Current operator direction, December 17, 2026.** Agentplane backups have been disabled and
+deleted for now. Do not re-enable them without new operator direction, and do not delete Sampler
+journal entries. Backup schedules, archive headroom and restore points described below are
+historical measurements or future validation requirements; they do not establish current backup
+coverage.
+
 Coordinate durable content ownership with the
 [authored-conversation design](task_dag.md#agent_authored_conversations_design--conversations-agents-act-on-through-tools).
 Keep harness-specific diagnostic activity separate from an optional authored conversation that an
@@ -244,6 +250,16 @@ Recheck the overlap. The [former writer procedure](../httpbody/maintenance/READM
 needs the [verified Sampler image](#sampler-audit-rollout) even for preview.
 Wait for the current Job to end and the [archive guard](#restore-archive-headroom) to clear
 before starting another Job.
+
+**December 17 staging follow-up.** The former-writer preview, apply and verification jobs are
+complete. The History-only apply reached 25.6% before the primary changed at 03:07 UTC; it had zero
+failures and 234 skipped ranges. A guarded History-only apply resumed at 06:09 UTC with initial
+readings of `archive OK`, zero replica lag and a 1 MiB/s scan rate. Those guard readings do not
+establish a current base backup or a restore point. Agentplane backups remain disabled and deleted;
+do not re-enable them. After any primary change or restart, save the previous Job results, confirm
+the old Job and Pod are stopped, recheck the primary and current guard readings, and create a fresh
+guarded Job. It rescans from the beginning while retaining already committed replacements. Review
+the fresh summary and all skipped ranges. This body cleanup does not authorize Sampler journal GC.
 
 Ordinary Sampler previews use the local checkpoint. Release only the prefix confirmed by live
 History, even if a restore moved History behind that checkpoint. Apply requires the receiver
@@ -650,6 +666,12 @@ time before adopting it. The replication slot retention limit is a separate cont
 
 #### Restore archive headroom
 
+**Current state, December 17.** Agentplane backups have been disabled and deleted. The measurements
+below are historical and do not establish current backup coverage, archive headroom or
+recoverability. Do not re-enable backups as part of this work. The separate cleanup Job guard can
+report safe current disk and replication readings without proving that a database backup can be
+restored.
+
 **Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../httpbody/maintenance/metrics.go)
 show two volume servers below the [bulk Job's 88 GiB threshold](../httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
 The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and each backing pool.
@@ -700,7 +722,8 @@ a cutoff, inventory bytes by object age across both layouts and check which obje
 support retries, replay and trace reads. Test retrieval on a disposable project after expiry.
 Keep exports and media outside any ingestion policy.
 
-Budget each disk through the next daily base backup. Include retained bases, live and
+If the operator changes direction on backups, budget each disk through the next daily base backup.
+Include retained bases, live and
 [rewrite WAL](#wal-during-historical-cleanup), compression, replica placement and temporary
 space for volume moves. Measure how much expiry and SeaweedFS vacuum return before the next
 backup. Check [thin-pool recovery](../../cluster/docs/piraeus.md#seaweedfs-hdd-space-reclamation)
@@ -717,6 +740,11 @@ when its guards pass.
 
 #### Verify archive recoverability
 
+**Current state, December 17.** The operator has disabled and deleted Agentplane backups. The
+dated checks below no longer establish a current recovery point or WAL continuity. This restore
+gate is unmet, and no Sampler journal entries may be deleted. Do not re-enable backups as part of
+this plan.
+
 **December 14 observations.** Barman exhausted its multipart upload retries on the base backup.
 SeaweedFS reported no writable or free volumes for the staging backup collection. The failed backup has
 metadata only. The PostgreSQL archiver last failed at 03:18 UTC. It archived 271 additional
@@ -730,15 +758,14 @@ from the start of that backup through 18:45 UTC on December 14. Those WAL object
 compressed, about 60% of the raw segment capacity. Object names and sizes establish continuity
 in the listing.
 
-**December 15 update.** Barman reported a successful base backup at 05:28 UTC. The archiver reported
-a failure at 10:33 UTC and a subsequent successful archive at 22:19 UTC. Recheck the latest
-base and WAL continuity. Time isolated restores at both ends of the intended recovery window
-and record the latest replayed timestamp and any gaps.
+**December 15 historical update.** Barman reported a successful base backup at 05:28 UTC. The archiver reported
+a failure at 10:33 UTC and a subsequent successful archive at 22:19 UTC. This observation predates
+the current backup disablement and is not restore evidence for the current state.
 
-Keep the [daily bases and one-day retention](../../cluster/cdk8s/agentplane/db_backups.py) while
-verifying restore and SeaweedFS disk headroom. Use measured base and compressed WAL sizes to
-revisit the three-day target. The [November inventory](../debug/2026_11_25_staging_storage.md) has
-a historical size breakdown.
+If the operator later changes direction on backups, establish fresh base and WAL continuity and
+time isolated restores at both ends of the intended recovery window before changing reclamation
+gates. The [November inventory](../debug/2026_11_25_staging_storage.md) has a historical size
+breakdown.
 
 #### Rollout checks
 
