@@ -1440,7 +1440,13 @@ The provisional parts are never installed or paired with a layout proof. -/
 def GraphState.inferredImports (state : GraphState) (existing : List String)
     (moves : List MoveOperation) : Except Refusal (List (String × List String)) := do
   let mut parts := state.parts
-  for source in (moves.map (·.source)).eraseDups do
+  let sources := (moves.map (·.source)).eraseDups
+  -- A provider's continuation must reach its importers before their own plans
+  -- fix their request lists. Keep any unreached source for normal validation.
+  let sources := match sources with
+    | _ :: _ :: _ => (((state.together parts).evalOrder.filter sources.contains) ++ sources).eraseDups
+    | _ => sources
+  for source in sources do
     let selected := moves.filter (·.source == source)
     let sorted := selected.mergeSort fun a b => a.units.headD 0 ≤ b.units.headD 0
     let (planned, _) ← state.planBatch parts existing sorted [] .preserve false
