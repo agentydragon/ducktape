@@ -112,7 +112,8 @@ private def failedCheckpoint (reply : Bool) : IO Unit := do
     let .isTrue conditions := (inferInstance : Decidable
       (stopped.jobs = #[] ∧ stopped.microtaskErrors ≠ #[]))
       | throw (IO.userError "expected a drained queue with a reported error")
-    unless reaction.completion == .error (.str "queued") && stopped.microtaskErrors == #[.str "queued"] &&
+    let .error (.str "queued") := reaction.completion | throw (IO.userError "task did not throw queued")
+    unless stopped.microtaskErrors == #[.str "queued"] &&
         stopped.cellAt result == some ⟨some (.bool reply), false⟩ do
       throw (IO.userError "throwing microtask lost the conditional write or the error")
     have failed := hit.reported step conditions.1 conditions.2
