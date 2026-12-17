@@ -347,6 +347,26 @@ private def testInitializerPlacement : IO Unit := do
   let result := fun rhs => (2, CoreJS.Stmt.decl .const "result" rhs)
   let source := fun rhs => placementEntry [seed, moved, result rhs]
   let target := fun rhs => placementEntry [seed, result rhs, moved]
+  -- Keep the unit IDs and the cut fixed. Changing the seed changes both
+  -- the declaration and the value read by the alias.
+  for n in [7, 8] do
+    let candidate := placementEntry [(0, .decl .const "seed" (.num n)), result (.var "seed"), moved]
+    let pair ← IO.ofExcept (checkProbePair (source (.var "seed")) candidate)
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
+      let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
+      return ⟨exported, empty⟩
+    let joint := StableRead.jointLexical? work boundary
+    unless joint.isSome == (n == 7) do throw (IO.userError "wrong lexical exchange")
+    if let some (machine, ⟨ran⟩) := joint then
+      for fuel in [0, 1, 2, 3, 4] do
+        have _before := machine.before World.probe [] fuel
+        have _same := ran World.probe [] fuel
+        match runUnits fuel rows.after.units (linkState World.probe [] pair.before.ready) with
+        | .fuel => unless fuel < 2 do throw (IO.userError "alias exhausted at two")
+        | .ok () _ => unless fuel ≥ 2 do throw (IO.userError "alias completed too early")
+        | _ => throw (IO.userError "unexpected alias outcome")
   for (rhs, fuel) in [(CoreJS.Expr.var "seed", 4), (.obj [], 6), (.arr [], 6),
       (.arr [.num 1, .num 2], 14)] do
     let pair ← IO.ofExcept (checkProbePair (source rhs) (target rhs))

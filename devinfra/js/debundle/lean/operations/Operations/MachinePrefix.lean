@@ -146,17 +146,24 @@ def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/
+def compareBudgets? {s : State World.probe} {us vs : List LinkedUnit}
+    (left : PrefixBudget s us) (right : PrefixBudget s vs) :
+    Option (PLift (left.next = right.next ∧ ∀ w d fuel, Machine.runUnits fuel us (linkState w d s) =
+      Machine.runUnits fuel vs (linkState w d s))) := do
+  if matchBudget : left.threshold = right.threshold then
+    let ⟨same⟩ ← StateMatch.probe left.next right.next
+    return ⟨same, by
+      intro w d fuel
+      rw [left.run, right.run, matchBudget, same]⟩
+  else none
+
 def compare? (s : State World.probe) (us vs : List LinkedUnit) (nativeSpread := true) :
     Option (PLift (∀ w d fuel, Machine.runUnits fuel us (linkState w d s) =
       Machine.runUnits fuel vs (linkState w d s))) := do
   let left ← prefixBudget? s us nativeSpread
   let right ← prefixBudget? s vs nativeSpread
-  if matchBudget : left.threshold = right.threshold then
-    let ⟨same⟩ ← StateMatch.probe left.next right.next
-    return ⟨by
-      intro w d fuel
-      rw [left.run, right.run, matchBudget, same]⟩
-  else none
+  let ⟨_, runs⟩ ← compareBudgets? left right
+  return ⟨runs⟩
 
 end EsmSplit.Approaches.Operations.MachinePrefix
 
