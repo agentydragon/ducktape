@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineSourceCallFrame
 import Operations.MachineSourceRead
 import Operations.SourceLinkOrigin
 import Operations.SourceMethod
@@ -13,9 +14,58 @@ private def raw := "function () { /* saved */ return value; }"
 private def fixture (write : Bool) : Except String CallableReceiver.Plan :=
   let source := "function make(value){return " ++ raw ++ ";} function marker(){} " ++
     "export const fresh = make(11); const alias = fresh; export const refs = [alias, fresh]; " ++
-    (if write then "alias.note = 1; " else "") ++ "export const via = fresh.toString();"
+    (if write then "alias.note = 1; " else "") ++ "export const via = fresh.toString(); " ++
+    "function keep(item) { return [item, arguments]; } function touch(item) { return item.note = 1; }"
   CallableReceiver.prepare [("entry.mjs", source)] "entry.mjs"
     [.move ⟨"entry.mjs", "factory.mjs", [0], .exact []⟩, .rename ⟨"entry.mjs", "marker", "shown"⟩]
+
+/-- Both helpers return normally. Only the one that restricts its writes to
+the caller's row can carry the original reader to a later source read. -/
+private def helpers {p tree} {c : SourceReplayWorld.Certified p tree} {site : SourceAllocation.Origin c}
+    {start : State World.probe} {fn arg} (a : SourceAllocation.Allocation site start fn arg) (env : Env) (name : CoreJS.Name)
+    (saved : State World.probe) (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
+    (region : Nat) : IO Unit := do
+  let s := { saved with region }
+  let .ok (.obj keep) _ := readVar env "keep" s | throw (IO.userError "missing helper")
+  let .ok (.obj touch) _ := readVar env "touch" s | throw (IO.userError "missing writer")
+  let some binding := env.vars.lookup name | throw (IO.userError "missing reader binding")
+  let some param := (SourceAllocation.captured a.env site.d.child).vars.lookup site.d.param
+    | throw (IO.userError "missing captured parameter")
+  let rows := SourceReadFrame.footprint binding a.addr param
+  let args := [Val.obj a.addr]
+  match called : Machine.call 100 (.obj keep) .undef args s with
+  | .ok (.obj result) after =>
+    let some ⟨_, _, capture, presented⟩ := SourceStartupOrigin.carriedWith? a env name saved initialized
+        env after 0 (fun protectedRows => do
+          let ⟨bounded⟩ ← SourceCallFrame.machineCall? protectedRows s keep args
+          return ⟨by
+            have kept := bounded 100 _ _ called
+            exact ⟨kept.cell, kept.obj, kept.display⟩⟩)
+      | throw (IO.userError "lost the reader across function entry and return")
+    have _both := a.readBoth_ok capture presented
+    let .ok first _ := getProp (Machine.call 10) (.obj result) (.str "0") after
+      | throw (IO.userError "missing returned argument")
+    let .ok (.obj supplied) _ := getProp (Machine.call 10) (.obj result) (.str "1") after
+      | throw (IO.userError "missing arguments object")
+    let .ok copy _ := getProp (Machine.call 10) (.obj supplied) (.str "0") after
+      | throw (IO.userError "missing arguments[0]")
+    unless first == .obj a.addr && copy == first && result.region == region && supplied.region == region &&
+        result != supplied && after.cellAt binding == s.cellAt binding && after.cellAt param == s.cellAt param &&
+        (SyntaxMatch.optionEq StateMatch.objMatch (after.objAt a.addr) (s.objAt a.addr)).isSome do
+      throw (IO.userError "wrong allocation, reader or capture")
+  | _ => throw (IO.userError "helper stopped")
+  if (SourceCallFrame.machineCall? (region :: rows) s keep args).isSome then
+    throw (IO.userError "accepted allocation in a protected row")
+  let .ok handler t := alloc { proto := none, props := [] } s | throw (IO.userError "missing handler")
+  let .ok () proxy := modifyObj keep (fun o => {o with kind := .proxy ⟨touch, handler, true⟩}) t
+    | throw (IO.userError "missing proxy")
+  for (state, callee) in [(s, touch), (proxy, keep)] do
+    let .ok (.num 1) wrote := Machine.call 100 (.obj callee) .undef args state
+      | throw (IO.userError "writer did not return")
+    let .ok (.num 1) _ := getProp (Machine.call 10) (.obj a.addr) (.str "note") wrote
+      | throw (IO.userError "writer did not reach the reader")
+    if (SourceCallFrame.machineCall? rows state callee args).isSome then
+      throw (IO.userError "accepted a write through the argument")
 
 private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program : Program)
     (side : program = p.initial.installed ∨ program = c.candidate) (write : Bool) : IO Unit := do
@@ -42,6 +92,7 @@ private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program 
     throw (IO.userError "wrong reader or intervening declarations")
   match initialized : initVar env name (.obj a.addr) a.state with
   | .ok () saved =>
+    helpers a env name saved initialized (read + 1)
     let .ok () actual := Machine.runUnits 100 (units.take (i + 1)) h.linked.ready
       | throw (IO.userError "machine creation stopped")
     unless (StateMatch.probe actual { saved with region := 0 }).isSome do
