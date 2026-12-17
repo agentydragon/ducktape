@@ -4,6 +4,7 @@ exports_files(
         "martianoff_rules_lean_module_system.patch",
         "martianoff_rules_lean_436.patch",
         "martianoff_rules_lean_proof_gates.patch",
+        "martianoff_rules_lean_warnings_as_errors.patch",
         "rules_tf_check_terraform_mirror.patch",
         "rules_tf_check_tofu_mirror.patch",
         "aspect_rules_lint_no_external_touch.patch",

@@ -74,7 +74,7 @@ private theorem Value.eval {ps s a env e v m} (f : Value ps s a env e v m)
     have read : readVar env x t = .ok (.num n) t := by
       have l : t.cellAt cell = _ := live
       simp only [readVar, bound, M.bind_apply, getState, l]; rfl
-    simp only [evalExpr, pure_bind, M.bind_apply, returned, read]; rfl
+    simp only [evalExpr, M.bind_apply, returned, read]; rfl
 
 private theorem Rows.eval {ps a s us next} (r : Rows ps a s us next)
     (w : World) (hw : HostPromise.Worlds ps w) (d : Display) (k : Nat) :
@@ -83,7 +83,7 @@ private theorem Rows.eval {ps a s us next} (r : Rows ps a s us next)
   | nil => rfl
   | @cons s id env x e dest v m us next bound value tail ih =>
     have step := value.eval w hw d id k
-    simp only [runUnits, runUnit, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
+    simp only [runUnits, runUnit, CoreJS.inRegion,
       modifyState, M.bind_apply, execStmt, step, initVar, bound]
     exact ih
 

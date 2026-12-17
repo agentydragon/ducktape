@@ -28,6 +28,10 @@ a multi-module library in `srcs` order and feeds each compile every earlier modu
 modules: splitting cut one edit's critical path 502 s → 144 s (#20549). Group only what cannot stand alone (e.g. a
 generated source). Missing deps fail the compile; extra deps only delay scheduling.
 
+A Lean warning fails the compile (`rules_lean`'s `warnings_as_errors` defaults to `True` via
+`patches/martianoff_rules_lean_warnings_as_errors.patch`). Fix the warning; set `warnings_as_errors = False` on
+a target only with a comment saying why.
+
 Name a target `corejs_<module>` for `EsmSplit/CoreJS/…`, else `<module>` (snake case). Under `CoreJS/Runtime/`,
 include the API path, e.g. `corejs_runtime_ecmascript_array_slice` and `corejs_runtime_web_window_premises`. Module names follow file paths
 (`rules_lean` and Lake), so moving a file renames its module.

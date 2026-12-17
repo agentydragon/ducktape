@@ -1,0 +1,12 @@
+--- a/lean/private/rules.bzl
++++ b/lean/private/rules.bzl
+@@ -264,7 +264,8 @@
+                   "non-module importers and proof checks read.",
+         ),
+         "warnings_as_errors": attr.bool(
+-            default = False,
++            # Ducktape: every Lean module is warning-clean; set False only with a stated reason.
++            default = True,
+             doc = "Fail the build on any Lean warning (an unused variable, a deprecated " +
+                   "lemma, `sorry`), like `lake build --wfail`. Passes " +
+                   "`-DwarningAsError=true` to `lean`.",

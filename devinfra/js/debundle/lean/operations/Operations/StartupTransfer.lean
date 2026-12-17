@@ -74,7 +74,7 @@ def ReferenceRun.strictSource (run : ReferenceRun ps p d w referenceFuel) (stren
 
 theorem ReferenceRun.strictSource_iff (run : ReferenceRun ps p d w referenceFuel) (strength : Strength) :
     (run.strictSource strength).isOk ↔ run.certificate.isOk ∧ strength = .allOutcomes := by
-  cases cert : run.certificate <;> cases strength <;> simp [strictSource, cert, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure, throw, MonadExceptOf.throw]
+  cases cert : run.certificate <;> cases strength <;> simp [strictSource, cert, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure, throw]
 
 /-- Keep the reference world's identity while transferring the checked
 schedule. The CLI packages this witness existentially for readback. -/

@@ -19,7 +19,7 @@ private theorem Marker.eval {m dest v} (f : Marker m dest v) (s : State World.pr
     match fuel with
     | 0 | 1 => rfl
     | n+2 =>
-      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, runUnit, CoreJS.inRegion,
+      simp only [LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
         execStmt, evalExpr_literalValue literal, pure_bind, modifyState, M.bind_apply,
         initVar, bound, show ¬n+2 < 2 by omega, ↓reduceIte]
       rfl

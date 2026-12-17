@@ -725,7 +725,7 @@ private theorem selfFallbackAgree {promises : List HostPromise} {ready : State W
   | succ n =>
     have same := FreshEnum.eval_selfFallback f fallback env self lk
       (s := { t with region := id + 1 }) cell n
-    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, runUnit, CoreJS.inRegion,
+    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
       execStmt, M.bind_apply, modifyState, same]
 
 /-- Only try a replacement for which the ordinary pivot checker already has
