@@ -19,19 +19,43 @@ abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUni
   ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
     Machine.runUnits (n+8) vs (linkState w d ready)
 
-/-- Cut after the last displaced executable unit. Unmatched units are
-still checked by the suffix proof. -/
-def exchangeCount (us vs : List LinkedUnit) : Nat :=
+/-- Extra units do not move the cut, but still rule out identical order. -/
+structure Alignment where
+  count : Nat
+  sameLength : Bool
+
+def Alignment.sameOrder (a : Alignment) : Bool := a.sameLength && a.count == 0
+
+def alignment (us vs : List LinkedUnit) : Alignment :=
   go us vs 0 0
 where
-  go : List LinkedUnit → List LinkedUnit → Nat → Nat → Nat
+  go : List LinkedUnit → List LinkedUnit → Nat → Nat → Alignment
     | a :: as, b :: bs, i, cut => go as bs (i+1) (if a.id == b.id then cut else i+1)
-    | _, _, _, cut => cut
+    | us, vs, _, cut => ⟨cut, us.isEmpty && vs.isEmpty⟩
+
+/-- The cut alone cannot select the ordered rule: a proper prefix of
+the other schedule has no displacement but still has unmatched rows. -/
+theorem alignment_sameOrder (us vs : List LinkedUnit) :
+    (alignment us vs).sameOrder = true ↔ us.map LinkedUnit.id = vs.map LinkedUnit.id := by
+  suffices scan : ∀ (as bs : List LinkedUnit) (i cut : Nat),
+      (alignment.go as bs i cut).sameOrder = true ↔
+        cut = 0 ∧ as.map LinkedUnit.id = bs.map LinkedUnit.id by
+    simpa [alignment] using scan us vs 0 0
+  intro as
+  induction as with
+  | nil => intro bs i cut; cases bs <;> simp [alignment.go, Alignment.sameOrder]
+  | cons a as ih =>
+    intro bs i cut
+    cases bs with
+    | nil => simp [alignment.go, Alignment.sameOrder]
+    | cons b bs =>
+      rw [alignment.go, ih]
+      by_cases same : a.id = b.id <;> simp [same]
 
 /-- The scan either keeps the previous cut or finds a displaced row
 in the part of the prefix it just scanned. -/
 private theorem scan_cut (us vs : List LinkedUnit) (i cut k : Nat)
-    (hit : exchangeCount.go us vs i cut = k) :
+    (hit : (alignment.go us vs i cut).count = k) :
     cut = k ∨ i < k ∧ (us.take (k-i)).map LinkedUnit.id ≠
       (vs.take (k-i)).map LinkedUnit.id := by
   induction us generalizing vs i cut with
@@ -40,7 +64,7 @@ private theorem scan_cut (us vs : List LinkedUnit) (i cut k : Nat)
     cases vs with
     | nil => exact .inl hit
     | cons b vs =>
-      rw [exchangeCount.go] at hit
+      rw [alignment.go] at hit
       rcases ih vs (i+1) _ hit with last | ⟨later, changed⟩
       · split at last
         · exact .inl last
@@ -56,7 +80,7 @@ private theorem scan_cut (us vs : List LinkedUnit) (i cut k : Nat)
         exact changed (List.cons.inj equal).2
 
 theorem exchangeCount_changed (us vs : List LinkedUnit) {k : Nat}
-    (hit : exchangeCount us vs = k) (positive : k ≠ 0) :
+    (hit : (alignment us vs).count = k) (positive : k ≠ 0) :
     (us.take k).map LinkedUnit.id ≠ (vs.take k).map LinkedUnit.id := by
   have changed := ((scan_cut us vs 0 0 k hit).resolve_left (Ne.symm positive)).2
   simpa using changed
@@ -98,16 +122,18 @@ structure Prepared (p q : Program) where
   count : Nat
   initial : Option (PLift (pair.before.ready = pair.after.ready))
   suffix : Thunk (Except String (PLift (Schedule pair count)))
+  sameOrder : Bool
 
 def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
       StateMatch.probe pair.before.ready pair.after.ready) : Prepared p q :=
-  let count := exchangeCount rows.before.units rows.after.units
+  let scan := alignment rows.before.units rows.after.units
+  let count := scan.count
   -- The scan already witnessed the last displacement. Only a caller
   -- supplying an arbitrary cut needs to compare the prefix IDs again.
   ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial
     (if zero : count = 0 then .isTrue (by simp [zero])
-     else .isFalse (exchangeCount_changed _ _ rfl zero))⟩
+     else .isFalse (exchangeCount_changed _ _ rfl zero)), scan.sameOrder⟩
 
 theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)

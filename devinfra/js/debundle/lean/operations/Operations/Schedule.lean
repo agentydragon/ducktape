@@ -283,14 +283,13 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   -- Do not plan exchanges for ordered moves. The exact proof, any
   -- diagnostic and the machine all use the same active-unit positions.
   let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-  -- Exact, dense and pivot attempts share the cut and its checked suffix.
-  -- An ordered placement needs neither.
+  -- When exchanges are allowed, one scan selects the route and finds
+  -- the cut. Ordered moves never force the suffix or exchange script.
   let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
   let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
-    if swap : allowInitializerSwap = true ∧
-        !(rows.before.units.isEqv rows.after.units fun u v => u.id == v.id) then
+    if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
       return ← checkExactExchange promises work.get plan ready swap.1
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
   match attempt with

@@ -86,7 +86,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     | none => do
       let pair ← (checkProbePair p q).toOption
       pure (MachineFamily.prepare pair (scheduleRows pair))
-  let ⟨pair, rows, count, startProof, suffix⟩ := work
+  let ⟨pair, rows, count, startProof, suffix, _⟩ := work
   let ⟨ready⟩ ← startProof
   if count == 0 then
     -- A bare pair has no saved ordered witness.

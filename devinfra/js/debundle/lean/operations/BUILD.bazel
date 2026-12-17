@@ -3954,6 +3954,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.exchangeCount_changed",
+        "EsmSplit.Approaches.Operations.MachineFamily.alignment_sameOrder",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWith",
         "EsmSplit.Approaches.Operations.MachineFamily.checkedLift",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWithFor",
