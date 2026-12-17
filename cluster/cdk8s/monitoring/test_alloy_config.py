@@ -7,6 +7,7 @@ import docker
 import pytest_bazel
 from python.runfiles import Runfiles
 
+from cluster.cdk8s.monitoring import ovh_dns_probes
 from devinfra.oci.oci import load_oci_image
 from third_party.containers import alloy_config
 
@@ -18,7 +19,10 @@ def test_log_collection_configs(tmp_path: Path, runfiles: Runfiles) -> None:
     with closing(docker.from_env()) as client:
         for files in configs:
             config = tmp_path / "config.alloy"
-            config.write_text("\n".join((root / name).read_text() for name in files))
+            contents = "\n".join((root / name).read_text() for name in files)
+            if "node.alloy" in files:
+                contents += "\n" + ovh_dns_probes.alloy_config()
+            config.write_text(contents)
             client.containers.run(
                 image,
                 ["validate", "/etc/alloy/config.alloy"],
