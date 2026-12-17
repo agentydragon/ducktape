@@ -5,6 +5,63 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: counting evaluator dependencies
+
+Direct imports of Eval fell from 72 to 7. Many modules still reach it
+through shared proofs. Across all Lean sources here, including tests,
+DirectCallSchedule gained dependents even as its [CLI count](PLAN.md#one-machine-and-one-schedule)
+fell. Track both before deleting an old scheduler.
+
+| CoreJS module      | Direct importers | All dependents | CLI dependents |
+| ------------------ | ---------------: | -------------: | -------------: |
+| Eval               |           72 → 7 |      377 → 288 |      145 → 100 |
+| Schedule           |            6 → 6 |      289 → 272 |       119 → 92 |
+| DirectCallSchedule |            4 → 3 |      148 → 169 |        32 → 26 |
+
+Run from `devinfra/js/debundle/lean` with both commits available.
+The last three columns of output match the table, one revision per line.
+The scan follows single-line source imports using the module roots in
+[lakefile.toml](../lakefile.toml). It counts each importer once per target
+and excludes the target itself. The CLI column intersects that set with
+the imports reachable from `Operations.Main`, including Main. Generated
+modules and implicit dependencies are outside this scan. Use Bazel
+dependency checks and compile the affected callers before retiring a path.
+
+```bash
+python - 2bb1c70425 70049b58d0 HEAD <<'PY'
+from collections import defaultdict
+from subprocess import check_output
+from sys import argv
+
+def walk(edges, root):
+    seen, todo = set(), [root]
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(edges[node])
+    return seen
+
+for rev in argv[1:]:
+    imports, users = defaultdict(set), defaultdict(set)
+    pattern = r"^((public|private|meta) )*import "
+    cmd = ["git", "grep", "-E", pattern, rev, "--", "*.lean"]
+    for line in check_output(cmd, text=True).splitlines():
+        _, path, statement = line.split(":", 2)
+        for prefix in ("operations/", "native_js/", "x/es_order/", "x/translation_validation/"):
+            path = path.removeprefix(prefix)
+        name = path.removesuffix(".lean").replace("/", ".")
+        dep = statement.split("import ")[1].split()[0]
+        imports[name].add(dep)
+        users[dep].add(name)
+    cli = walk(imports, "Operations.Main")
+    for name in ("Eval", "Schedule", "DirectCallSchedule"):
+        target = "EsmSplit.CoreJS." + name
+        affected = walk(users, target) - {target}
+        print(rev, name, len(users[target]), len(affected), len(affected & cli))
+PY
+```
+
 ## 2026-12-16: machine exchange without Eval
 
 At `ac3d0ce201`, the last dependency from

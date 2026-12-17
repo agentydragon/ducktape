@@ -91,7 +91,7 @@ relation. Equality of two stopped runs does not establish completion.
 Neither a successful replay on one input nor tests of later API calls
 establish equivalence for all clients.
 
-## Current priorities (2026-12-16)
+## Current priorities (2026-12-17)
 
 The CLI already checks the files it stages. The largest remaining proof
 gap is the step from initialization to subsequent interaction. Keep these
@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-exchange-without-eval)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -187,23 +187,36 @@ turn its TODO into a positive case and retain the unsafe near miss.
    A missing transfer rule must refuse the move; never promote a stop or
    a weaker placement to certified startup to recover coverage.
 
-**Remaining dependencies.** [Construction, exchange and scheduling](https://github.com/agentydragon/ducktape/pull/25596)
-have a build check against importing the recursive evaluator. Follow
-these paths from the CLI:
+**Deletion progress.** Count modules in the CLI import graph that
+depend directly or indirectly on each old CoreJS module. See the
+[reproduction and wider test counts](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies).
+Rows overlap. The goal for each is zero.
 
-- [Startup transfer](Operations/StartupTransfer.lean) gets the accepted
-  links, ordered evidence or exchange plan from `CheckedSchedule`. Pass
-  just those inputs to the machine proof before the job drain. Preserve
-  the difference between a missing ordered witness and a bare pair of
-  links. Keep the full layout proof and normal completion check at
-  publication.
+| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` |
+| ------------------ | -------------------: | -------------------: |
+| Eval               |                  145 |                  100 |
+| Schedule           |                  119 |                   92 |
+| DirectCallSchedule |                   32 |                   26 |
+
+**Remaining dependencies.** The [build check](BUILD.bazel)
+`operations_machine_schedule_no_eval_test` covers construction, exchange,
+machine schedules, suspended prefixes, machine families and the
+[pre-drain check](Operations/MachineBeforeJobs.lean).
+[Startup transfer](Operations/StartupTransfer.lean) projects the machine
+inputs from `CheckedSchedule`. The CLI still needs the layout proof.
+
+- [Schedule](Operations/Schedule.lean) uses the evaluator for ordered
+  links, exact exchanges and the linked pivot fallback. Track which
+  decisions save a machine proof for every bound and which only save a
+  script. Reuse the [pivot export evidence](https://github.com/agentydragon/ducktape/pull/25627)
+  for array spreads. For a stable property read, pass evidence that the
+  world satisfies the effective host promises. A filtered promise must
+  stay unavailable across a conflicting write.
 - [Graph](Operations/Graph.lean) uses [open calls](../EsmSplit/CoreJS/OpenCall.lean)
-  for proofs about arbitrary handlers. Move the executable observations
-  to the machine and check which proofs still require those handlers.
-  Follow the [display writer](Operations/DisplayWriter.lean) separately.
-- [Schedule](Operations/Schedule.lean) still proves behavior using the
-  evaluator. Replace both the exact and linked pivot paths. An import
-  check on machine exchange alone cannot establish this step.
+  for proofs about arbitrary handlers. Move executable observations to
+  the machine and preserve the quantified claims through the transition.
+  Check the [display registration](Operations/DisplayRegistration.lean)
+  path separately.
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
