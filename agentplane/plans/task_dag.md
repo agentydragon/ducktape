@@ -4764,6 +4764,23 @@ the log. Verify the History Service and Electric reconnect with no data movement
 
 ## 17. Two binaries and the Go layout
 
+### Control plane migration
+
+Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for its own
+mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
+rehearsal can overlap; the order below is for transferring authority.
+
+| Outcome          | State / prerequisite          | Exit evidence                                                                         |
+| ---------------- | ----------------------------- | ------------------------------------------------------------------------------------- |
+| `CP_CONTRACTS`   | Ready for design and fixtures | Old Runtime, fake backend, denied stale updates and drain instrumentation             |
+| `CP_GATEWAY`     | After `CP_CONTRACTS`          | Active streams finish, new traffic routes, observer takeover and rollback tested      |
+| `CP_PROVISIONER` | Switch after `CP_GATEWAY`     | Single reconciler adopts live workloads without replacement                           |
+| `CP_MANAGEMENT`  | Switch after `CP_PROVISIONER` | Combined binary serves both APIs with existing stores and no Kubernetes grants        |
+| `CP_DATABASE`    | Switch after `CP_MANAGEMENT`  | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery |
+| `CP_RETIRE`      | After `CP_DATABASE`           | Restore verified and unused compatibility paths retired                               |
+
+### Existing Go layout work
+
 The [two binaries](../docs/adr_two_binaries.md), Sessions and Environments, serve under their
 canonical names. The
 [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) holds the

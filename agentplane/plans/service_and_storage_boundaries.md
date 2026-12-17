@@ -820,7 +820,7 @@ cluster credentials.
 
 **Planning direction.** Today [two binaries](../docs/adr_two_binaries.md) use separate databases.
 Target three independently deployable components for this part of Agentplane. Keep the existing
-gateway function throughout the transition. Migration order and wire contracts remain open.
+gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). Wire contracts remain open.
 
 - **Control plane.** Combine Dispatcher and Environment management in one binary. Keep distinct
   Session and Environment APIs. Only this component accesses the shared PostgreSQL database for
