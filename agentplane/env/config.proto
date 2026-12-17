@@ -26,7 +26,7 @@ message Configuration {
   option (buf.validate.message).cel = {
     id: "configuration.svid_ingress_mtls"
     message: "SVID ingress requires Runtime mTLS credentials"
-    expression: "!has(this.ingress.svid) || this.control.security.mode == 'mtls'"
+    expression: "!has(this.ingress.svid) || this.control.security.mode == 'mtls' || has(this.control.security.mtls)"
   };
 
   int32 version = 1 [

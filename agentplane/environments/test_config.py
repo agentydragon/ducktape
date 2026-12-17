@@ -71,8 +71,19 @@ def _ca_only_gateway_tls(settings: config_pb2.Settings) -> None:
     )
 
 
+def _security_messages(settings: config_pb2.Settings) -> None:
+    settings.runner_security.CopyFrom(peertls_pb2.Security(insecure=peertls_pb2.Security.Insecure()))
+    settings.environment_service.runtime_proxy.runner_security.CopyFrom(peertls_pb2.Security(mtls=_FILES))
+
+
 @pytest.mark.parametrize(
-    "change", [pytest.param(lambda settings: None, id="svid caller"), _enabled_claims, _no_environment_service]
+    "change",
+    [
+        pytest.param(lambda settings: None, id="svid caller"),
+        _enabled_claims,
+        _no_environment_service,
+        _security_messages,
+    ],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
@@ -132,6 +143,16 @@ def _runtime_proxy_without_files(settings: config_pb2.Settings) -> None:
     )
 
 
+def _runtime_proxy_mtls_without_files(settings: config_pb2.Settings) -> None:
+    settings.environment_service.runtime_proxy.runner_security.CopyFrom(
+        peertls_pb2.Security(mtls=peertls_pb2.TLS(workload_api_socket="unix:///run/test/spire.sock"))
+    )
+
+
+def _mode_beside_insecure(settings: config_pb2.Settings) -> None:
+    settings.runner_security.insecure.SetInParent()
+
+
 def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_delegation.methods.append("/other.Service/Method")
 
@@ -163,6 +184,8 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _incomplete_tls_files,
         _files_and_socket,
         _runtime_proxy_without_files,
+        _runtime_proxy_mtls_without_files,
+        _mode_beside_insecure,
         _foreign_delegated_method,
         _connection_provenance,
         _unknown_service_caller,

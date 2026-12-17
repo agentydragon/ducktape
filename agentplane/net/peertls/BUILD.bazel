@@ -42,6 +42,7 @@ go_test(
     name = "peertls_test",
     srcs = [
         "client_tls_test.go",
+        "config_test.go",
         "credentials_test.go",
         "http_expiry_test.go",
         "http_server_expiry_test.go",
@@ -51,10 +52,13 @@ go_test(
     embed = [":peertls"],
     race = "on",
     deps = [
+        ":config_go_proto",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls/testing",
+        "//agentplane/protosettings/settingstest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/listenertest",
+        "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_spiffe_go_spiffe_v2//proto/spiffe/workload",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",

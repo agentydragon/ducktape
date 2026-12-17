@@ -68,16 +68,25 @@ message ServerTLSListener {
   string client_ca_file = 4 [(buf.validate.field).string.prefix = "/"];
 }
 
-// Transport authentication on a Runner control connection: mutual TLS with `tls`, or explicitly insecure without it.
+// Transport authentication on a Runner control connection: mutual TLS, or explicitly insecure.
 message Security {
   option (buf.validate.message).cel = {
     id: "security.tls"
     message: "mtls requires tls; insecure takes none"
     expression: "(this.mode == 'mtls') == has(this.tls)"
   };
+  option (buf.validate.message).cel = {
+    id: "security.one_form"
+    message: "set exactly one of mode (with tls) and transport (mtls or insecure)"
+    expression: "has(this.mode) != (has(this.mtls) || has(this.insecure))"
+  };
 
+  message Insecure {}
+
+  // Deprecated: use mtls or insecure. CLEANUP(added 2026-12-17): reserve mode and tls once producers write
+  // transport and no running Sandbox image predates this reader.
   string mode = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "mtls",
@@ -85,7 +94,13 @@ message Security {
       ]
     }
   ];
-  TLS tls = 2;
+  // Deprecated: use mtls. See mode.
+  TLS tls = 2 [deprecated = true];
+  // Named transport while the deprecated mode field holds the name; the oneof name is not on the wire.
+  oneof transport {
+    TLS mtls = 3;
+    Insecure insecure = 4;
+  }
 }
 
 // A certificate source: files, or one Workload API socket. The canonical-URI check on the socket lives in Go.
