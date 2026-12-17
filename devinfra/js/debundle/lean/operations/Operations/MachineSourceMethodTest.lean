@@ -17,7 +17,7 @@ private def fixture : Except String CallableReceiver.Plan :=
   CallableReceiver.prepare [("entry.mjs", source)] "entry.mjs"
     [.move ⟨"entry.mjs", "fn.mjs", [1], .exact []⟩, .rename ⟨"entry.mjs", "marker", "shown"⟩]
 
-private def getter (s : State World.probe) (env : Env) (name : Name) : IO (State World.probe) := do
+private def getter (s : State World.probe) (env : Env) (name : CoreJS.Name) : IO (State World.probe) := do
   let .ok (.obj fn) _ := readVar env name s | throw (IO.userError "missing getter")
   let .ok () changed := modifyObj functionProto (fun o =>
       {o with props := (.str "toString", .accessor (.obj fn) .undef false true) :: o.props}) s
