@@ -8,13 +8,10 @@ from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import urlparse
 
-import protovalidate
 import pytest
 import pytest_bazel
-import yaml
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
-from google.protobuf import json_format
 from more_itertools import one
 
 from agentplane.env.runtime.harness import Harness
@@ -132,12 +129,14 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
-    assert config["keep_http_bodies_after_export"] is False
-    assert config["http_body_gc_batch_size"] == 64
-    assert config["http_body_gc_interval_s"] == 60
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert config["omit_http_body_capture"] is True
+    assert not {
+        "keep_http_bodies_after_export",
+        "http_body_gc_batch_size",
+        "http_body_gc_interval_s",
+        "omit_http_body_capture",
+    }.intersection(config)
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
@@ -246,9 +245,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert history["ingress"]["commit_entry_limit"] == 512
     assert history["ingress"]["commit_byte_limit"] == 4 << 20
     assert history["ingress"]["frame_queue_limit"] == 16
-    assert history["ingress"]["http_body_retention"] == "none"
-    assert history["ingress"]["http_body_gc_batch_size"] == 1000
-    assert history["ingress"]["http_body_gc_interval_s"] == 60
+    assert not {"http_body_retention", "http_body_gc_batch_size", "http_body_gc_interval_s"}.intersection(
+        history["ingress"]
+    )
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
@@ -327,38 +326,6 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
     assert config["turn_timeout_seconds"] == 123
     assert config["provider_batch_events"] == 17
     assert config["provider_read_buffer_bytes"] == 8192
-
-
-@pytest.mark.parametrize("keep", [True, False, None])
-@pytest.mark.parametrize("retention", ["none", "7d", "indefinite"])
-def test_provider_http_body_retention(scratch_chart: Chart, keep: bool | None, retention: str) -> None:
-    sampler = staging.ENV.central_sampler
-    assert sampler is not None
-    env = replace(
-        staging.ENV,
-        central_sampler=replace(sampler, keep_http_bodies_after_export=keep),
-        history_http_body_retention=retention,
-    )
-    database_url = EnvValue.from_value("postgresql://test.invalid/fixture")
-    central_sampler_workload.CentralSampler(scratch_chart, "sampler", env, database_url=database_url)
-    history_service.HistoryService(
-        scratch_chart, "history", env, database_url=database_url, callers={}, delegation_actor=None
-    )
-    maps = {obj.name: obj.data for obj in scratch_chart.node.find_all() if isinstance(obj, ConfigMap)}
-    config = json.loads(maps["central-sampler-settings"]["settings.json"])
-    # Unset renders no key; config.proto's default reads it as keeping bodies.
-    assert config.get("keep_http_bodies_after_export") is keep
-    assert json_format.ParseDict(config, config_pb2.Settings()).keep_http_bodies_after_export is (keep is not False)
-    assert config.get("omit_http_body_capture", False) is (keep is False and retention == "none")
-    history = yaml.safe_load(maps["history-service-config"]["config.yaml"])
-    assert history["ingress"]["http_body_retention"] == retention
-
-
-@pytest.mark.parametrize("keep", [None, True])
-def test_omitting_capture_requires_an_explicit_release(keep: bool | None) -> None:
-    settings = config_pb2.Settings(omit_http_body_capture=True, keep_http_bodies_after_export=keep)
-    rules = {violation.proto.rule_id for violation in protovalidate.collect_violations(settings)}
-    assert "settings.omit_http_body_capture" in rules
 
 
 def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
