@@ -115,7 +115,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
       sourceSha256 := some digest }).mapError (·.reason))
-  let chunk : ChunkPlacement := ⟨"main", entry, placement⟩
+  let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
   let ⟨initial, initialized⟩ ← IO.ofExcept (DisplayMove.result (GraphState.init [] entry input))

@@ -1489,6 +1489,14 @@ units to that target. Imports and export lists stay in the entry. For example,
 a reader that uses private bindings can import them from `rest` without adding
 those names to the entry's public exports.
 
+If a named module must run between two groups of unclaimed units, set
+`split_intervals: true` alongside `kind: catchall_file`. List the target
+once in `import_order` and leave its YAML file out. The first contiguous
+run keeps the target name; later runs append `-part-<first ordinal>`.
+Operations refuses name collisions and any change to startup order.
+It never splits a named module. Use inferred imports throughout the batch
+and run without exclusions, sequential mode or keep-going.
+
 `inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
 an owner or skipping a refused move leaves its units in the original chunk.
 A catchall move faces the same location, linking and schedule checks as any

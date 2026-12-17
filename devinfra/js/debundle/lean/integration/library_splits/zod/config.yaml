@@ -5,7 +5,7 @@ inputs:
   root: devinfra/js/debundle/lean/integration/library_splits/real_bundles
   js_list_path: devinfra/js/debundle/lean/integration/library_splits/zod/js-files.txt
 unassigned_mode:
-  main: { kind: catchall_file, target: body }
+  main: { kind: catchall_file, target: body, split_intervals: true }
 import_order:
   main:
     [
@@ -28,6 +28,7 @@ import_order:
       v4/locales/be,
       v4/locales/index,
       body,
+      v4/classic/parse,
       v4/core/visit,
       v4/classic/deep-partial,
       v4/classic/in-out,

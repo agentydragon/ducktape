@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/) recovers seventeen upstream files and
-four additional namespace registrations. Of 1,070 executable units, 433
-have specific owners and 637 remain in the `body` catchall. The public
+[handwritten YAML](modules/main/) recovers eighteen upstream files and
+four additional namespace registrations. Of 1,070 executable units, 445
+have specific owners and 625 remain in the `body` catchall. The public
 entry retains the export list.
 
 ## Ownership on this pin
@@ -26,6 +26,7 @@ entry retains the export list.
 | `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
 | `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
 | `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
+| `v4/classic/parse`                              |    12 |    12 | Public parse, encode and decode functions                             |
 | `v4/core/visit`                                 |     2 |     2 | Schema visitor and recursion marker                                   |
 | `v4/classic/deep-partial`                       |     1 |     1 | Partial object and union traversal                                    |
 | `v4/classic/in-out`                             |     5 |     5 | Input and output functions and three private helpers                  |
@@ -80,19 +81,21 @@ The namespace object and registration account for the other two units.
 
 ## Startup from the public entry
 
-The [config](config.yaml) places `body` after `v4/locales/index`. The
-visitor module comes next, before `deepPartial`, the input and output helpers
-and the coercion functions. The CLI infers the imports. The 22 specific
-owners, catchall and public entry yield 24 modules.
+Registration installs getters without reading their targets. The
+[classic parse factories](modules/main/v4/classic/parse.yaml) take
+`$ZodRealError` immediately. Its constructor belongs to the catchall,
+as do later schemas that use the resulting functions. A single `body`
+module cannot run both before and after `v4/classic/parse`.
 
-Registration installs getters without reading their targets. In contrast,
-the parse factories take `$ZodRealError` immediately. The constructors
-must therefore run before those calls. Keep `installing`, `broke` and
-`breaker` with `defineLazyInternal`, which writes them.
+The [config](config.yaml) sets `split_intervals: true`. The CLI keeps
+the 23 named owners intact, splits the catchall into contiguous runs and
+infers imports from the public entry. The first run keeps the name `body`;
+later runs use `body-part-<first ordinal>`. Operations checks that the
+result has exactly the original startup order.
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/efa23d00-91ee-4aee-b38b-0bc42cf5e704)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/253cea33-e7ca-447d-8089-1650c0519f69)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
