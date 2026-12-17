@@ -4079,19 +4079,19 @@ data:
     attribution:
       baggage:
         - key: litellm.metadata.spend_logs_metadata.agentplane.namespace
-          source: namespace
+          claim: VERIFIED_CLAIM_NAMESPACE
         - key: litellm.metadata.spend_logs_metadata.agentplane.service_account
-          source: service_account
+          claim: VERIFIED_CLAIM_SERVICE_ACCOUNT
         - key: litellm.metadata.spend_logs_metadata.agentplane.pod_name
-          source: pod_name
+          claim: VERIFIED_CLAIM_POD_NAME
         - key: litellm.metadata.spend_logs_metadata.agentplane.pod_uid
-          source: pod_uid
+          claim: VERIFIED_CLAIM_POD_UID
         - key: litellm.metadata.spend_logs_metadata.agentplane.identity
-          source: identity
+          claim: VERIFIED_CLAIM_IDENTITY
         - key: litellm.metadata.spend_logs_metadata.agentplane.identity_uid
-          source: identity_uid
+          claim: VERIFIED_CLAIM_IDENTITY_UID
         - key: litellm.metadata.spend_logs_metadata.agentplane.session_id
-          source: session_id
+          claim: VERIFIED_CLAIM_SESSION_ID
         - key: litellm.metadata.spend_logs_metadata.agentplane.step_id
           claim: VERIFIED_CLAIM_STEP_ID
         - key: litellm.metadata.spend_logs_metadata.agentplane.attempt_id
@@ -4100,7 +4100,7 @@ data:
           claim: VERIFIED_CLAIM_ATTEMPT_NO
       headers:
         - key: x-litellm-session-id
-          source: session_id
+          claim: VERIFIED_CLAIM_SESSION_ID
       strip_headers:
         - x-litellm-trace-id
     codex_model_catalog_file: /etc/agentplane-llm-ingress-codex/codex_models.json

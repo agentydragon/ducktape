@@ -5,12 +5,12 @@ import pytest
 import pytest_bazel
 
 from agentplane.llm_ingress import config_pb2
-from agentplane.llm_ingress.models import VerifiedClaim, default_attribution
+from agentplane.llm_ingress.models import default_attribution
 
-_IDENTITY = config_pb2.Field(key="identity", source=VerifiedClaim.IDENTITY)
-_NAMESPACE = config_pb2.Field(key="namespace", source=VerifiedClaim.NAMESPACE)
+_IDENTITY = config_pb2.Field(key="identity", claim=config_pb2.VERIFIED_CLAIM_IDENTITY)
+_NAMESPACE = config_pb2.Field(key="namespace", claim=config_pb2.VERIFIED_CLAIM_NAMESPACE)
 _HEADER = config_pb2.JsonHeader(name="x-verified", fields=[_IDENTITY])
-_SESSION_HEADER = config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)
+_SESSION_HEADER = config_pb2.Field(key="x-litellm-session-id", claim=config_pb2.VERIFIED_CLAIM_SESSION_ID)
 
 
 @pytest.mark.parametrize(
@@ -70,12 +70,16 @@ def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
             config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["content-type"]), id="strip essential header"
         ),
         pytest.param(
-            config_pb2.Attribution(headers=[config_pb2.Field(key="session-id", source=VerifiedClaim.SESSION_ID)]),
+            config_pb2.Attribution(
+                headers=[config_pb2.Field(key="session-id", claim=config_pb2.VERIFIED_CLAIM_SESSION_ID)]
+            ),
             id="plain header without x- prefix",
         ),
         pytest.param(
             config_pb2.Attribution(
-                headers=[config_pb2.Field(key="x-litellm-spend-logs-metadata", source=VerifiedClaim.SESSION_ID)]
+                headers=[
+                    config_pb2.Field(key="x-litellm-spend-logs-metadata", claim=config_pb2.VERIFIED_CLAIM_SESSION_ID)
+                ]
             ),
             id="plain header with a reserved name",
         ),
@@ -95,7 +99,9 @@ def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
             id="duplicate header key",
         ),
         pytest.param(
-            config_pb2.Attribution(baggage=[config_pb2.Field(key="not a token", source=VerifiedClaim.IDENTITY)]),
+            config_pb2.Attribution(
+                baggage=[config_pb2.Field(key="not a token", claim=config_pb2.VERIFIED_CLAIM_IDENTITY)]
+            ),
             id="baggage key not a token",
         ),
         pytest.param(

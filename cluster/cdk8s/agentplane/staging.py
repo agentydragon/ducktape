@@ -44,7 +44,6 @@ from agentplane.egress.config_pb2 import FeatureGates
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
-from agentplane.llm_ingress.models import VerifiedClaim
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -714,18 +713,17 @@ LAYOUT = ManifestLayout(
 # The verified caller fields sent as W3C baggage under `litellm.metadata.spend_logs_metadata.`, which
 # LiteLLM's OTel exporter promotes onto the span (`baggage_metadata_keys` in cluster/cdk8s/litellm/config.py).
 _SPEND_LOGS_FIELDS = {
-    "agentplane.namespace": VerifiedClaim.NAMESPACE,
-    "agentplane.service_account": VerifiedClaim.SERVICE_ACCOUNT,
-    "agentplane.pod_name": VerifiedClaim.POD_NAME,
-    "agentplane.pod_uid": VerifiedClaim.POD_UID,
-    "agentplane.identity": VerifiedClaim.IDENTITY,
-    "agentplane.identity_uid": VerifiedClaim.IDENTITY_UID,
-    "agentplane.session_id": VerifiedClaim.SESSION_ID,
+    "agentplane.namespace": config_pb2.VERIFIED_CLAIM_NAMESPACE,
+    "agentplane.service_account": config_pb2.VERIFIED_CLAIM_SERVICE_ACCOUNT,
+    "agentplane.pod_name": config_pb2.VERIFIED_CLAIM_POD_NAME,
+    "agentplane.pod_uid": config_pb2.VERIFIED_CLAIM_POD_UID,
+    "agentplane.identity": config_pb2.VERIFIED_CLAIM_IDENTITY,
+    "agentplane.identity_uid": config_pb2.VERIFIED_CLAIM_IDENTITY_UID,
+    "agentplane.session_id": config_pb2.VERIFIED_CLAIM_SESSION_ID,
 }
 
 # What a delegated central-sampler call says about its provider call: the request shared by its retries,
-# this attempt and its number. They have no `source` string, only the `claim` enum. LiteLLM must list each
-# key in `baggage_metadata_keys` or its exporter drops it.
+# this attempt and its number. LiteLLM must list each key in `baggage_metadata_keys` or its exporter drops it.
 _PROVIDER_CALL_FIELDS = {
     "agentplane.step_id": config_pb2.VERIFIED_CLAIM_STEP_ID,
     "agentplane.attempt_id": config_pb2.VERIFIED_CLAIM_ATTEMPT_ID,
@@ -974,15 +972,15 @@ def environment() -> Environment:
                 # these fields in its spend logs again, add a `config_pb2.JsonHeader` named
                 # `x-litellm-spend-logs-metadata` here, with one `Field` per `_SPEND_LOGS_FIELDS` and `_PROVIDER_CALL_FIELDS` entry.
                 baggage=[
-                    config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
-                    for key, source in _SPEND_LOGS_FIELDS.items()
+                    config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", claim=claim)
+                    for key, claim in _SPEND_LOGS_FIELDS.items()
                 ]
                 + [
                     config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", claim=claim)
                     for key, claim in _PROVIDER_CALL_FIELDS.items()
                 ],
                 # LiteLLM's Langfuse exporter reports this header as the trace's Session.
-                headers=[config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)],
+                headers=[config_pb2.Field(key="x-litellm-session-id", claim=config_pb2.VERIFIED_CLAIM_SESSION_ID)],
                 # LiteLLM reads this header before `x-litellm-session-id`, so a caller's copy would pick the
                 # trace and Session. Codex's and Claude Code's own session headers stay: sandboxed harnesses
                 # use them for their Langfuse Session (open paths: agentplane/TODO.md).
