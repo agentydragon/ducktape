@@ -537,7 +537,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   annotations:
-    description: "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository. Suspended: runs only when triggered by hand."
+    description: "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, then deletes archived days older than 90 days from the bucket. Suspended: runs only when triggered by hand."
   labels:
     app.kubernetes.io/name: langfuse-archive
   name: langfuse-archive
@@ -572,7 +572,7 @@ spec:
                 - name: LLM_ARCHIVE_LIVE_WINDOW_DAYS
                   value: "90"
                 - name: LLM_ARCHIVE_DELETE_SOURCE
-                  value: "false"
+                  value: "true"
                 - name: BORG_BASE_DIR
                   value: /var/lib/llm-archive/borg-home
                 - name: USER

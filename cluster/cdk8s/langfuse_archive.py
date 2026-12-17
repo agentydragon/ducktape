@@ -76,7 +76,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         "label": "langfuse-otel",
         "repository": str(_DATA / "repository"),
         "live_window_days": "90",
-        "delete_source": "false",
+        "delete_source": "true",
     }
     job = k8s.KubeCronJob(
         scope,
@@ -87,7 +87,8 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
             labels=pods.selector,
             annotations={
                 "description": (
-                    "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository. "
+                    "Archives each finished UTC day of Langfuse raw OTel events into a Borg repository, "
+                    f"then deletes archived days older than {settings['live_window_days']} days from the bucket. "
                     "Suspended: runs only when triggered by hand."
                 )
             },
