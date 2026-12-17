@@ -711,8 +711,8 @@ LAYOUT = ManifestLayout(
 )
 
 
-# The verified caller fields LiteLLM records as each request's spend-log metadata, sent both as one JSON
-# header and as W3C baggage under `litellm.metadata.spend_logs_metadata.`.
+# The verified caller fields sent as W3C baggage under `litellm.metadata.spend_logs_metadata.`, which
+# LiteLLM's OTel exporter promotes onto the span (`baggage_metadata_keys` in cluster/cdk8s/litellm/config.py).
 _SPEND_LOGS_FIELDS = {
     "agentplane.namespace": VerifiedClaim.NAMESPACE,
     "agentplane.service_account": VerifiedClaim.SERVICE_ACCOUNT,
@@ -954,12 +954,9 @@ def environment() -> Environment:
             models=model_configs(STAGING_APP_MODELS),
             codex_routes=STAGING_APP_MODELS.codex,
             attribution=config_pb2.Attribution(
-                json_headers=[
-                    config_pb2.JsonHeader(
-                        name="x-litellm-spend-logs-metadata",
-                        fields=[config_pb2.Field(key=key, source=source) for key, source in _SPEND_LOGS_FIELDS.items()],
-                    )
-                ],
+                # LiteLLM spend logs are disabled (`disable_spend_logs`), so no JSON header is sent. To record
+                # these fields in its spend logs again, add a `config_pb2.JsonHeader` named
+                # `x-litellm-spend-logs-metadata` here, with one `Field` per `_SPEND_LOGS_FIELDS` entry.
                 baggage=[
                     config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
                     for key, source in _SPEND_LOGS_FIELDS.items()
