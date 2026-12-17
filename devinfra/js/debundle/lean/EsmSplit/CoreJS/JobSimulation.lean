@@ -102,6 +102,59 @@ theorem advance (h : Matches roots fuel (.ready (job :: rest) s) (.ready (job ::
     exact ⟨result.returned, b, by rw [same, settled], initial, returned, post, tail⟩
   all_goals cases layer
 
+/-- Stop at a successful cut of the expected list. The remaining
+acknowledgements still match, even if the next dispatch throws. -/
+theorem afterPrefix {pre : List Job}
+    (h : Matches roots fuel (.ready (pre ++ rest) s) (.ready (pre ++ rest) t))
+    (left : runJobPrefix fuel pre s = .ok () a) :
+    ∃ b, runJobPrefix fuel pre t = .ok () b ∧ Matches roots fuel (.ready rest a) (.ready rest b) := by
+  induction pre generalizing s t with
+  | nil =>
+    cases left
+    exact ⟨t, rfl, h⟩
+  | cons head tail ih =>
+    rw [runJobPrefix] at left
+    obtain ⟨_, _, first, more⟩ := Res.bindM_ok left
+    obtain ⟨_, _, right, _, _, _, remaining⟩ := advance h first
+    obtain ⟨b, ran, matched⟩ := ih remaining more
+    refine ⟨b, ?_, matched⟩
+    simp only [runJobPrefix, right, Res.bindM]
+    exact ran
+
+/-- Locate an escaping throw at the same dispatch on both machines.
+The real head may differ from the expectation. One more dispatch after
+the successful prefix suffices, regardless of unused expectations. -/
+theorem transfer_throw_at {pre : List Job} {x : State W} {v : Val}
+    (h : Matches roots fuel (.ready (pre ++ job :: rest) s) (.ready (pre ++ job :: rest) t))
+    (ran : runJobPrefix fuel pre s = .ok () x) (failed : stepJob fuel x = .throw v a) :
+    v.engineError = false ∧ ∃ y b actual later,
+      runJobPrefix fuel pre t = .ok () y ∧
+      x.jobs.toList = actual :: later ∧ y.jobs.toList = actual :: later ∧
+      stepJob fuel y = .throw v b ∧ Visible (v :: roots) a b ∧
+      ∀ extra, drainJobs fuel (extra + (pre.length + 1)) s = .throw v a ∧
+        drainJobs fuel (extra + (pre.length + 1)) t = .throw v b := by
+  obtain ⟨y, other, remaining⟩ := afterPrefix h ran
+  obtain ⟨_, initial, invoke⟩ := boundary remaining (by rw [next]) (by rw [next])
+  have layer := invoke 0
+  rw [At, next, (stepExpectedJob_throw_iff (job := job)).mpr failed, next] at layer
+  cases checked : stepExpectedJob fuel job y <;> rw [checked] at layer
+  case throw err b =>
+    cases layer with
+    | raised user seen =>
+      have right := stepExpectedJob_throw_iff.mp checked
+      obtain ⟨actual, later, fifo⟩ : ∃ actual later, x.jobs.toList = actual :: later := by
+        cases q : x.jobs.toList with
+        | nil => simp [stepJob, q] at failed
+        | cons head tail => exact ⟨head, tail, rfl⟩
+      refine ⟨user, y, b, actual, later, other, fifo, by rw [← initial.jobs, fifo],
+        right, seen, fun extra => ?_⟩
+      rw [Nat.add_comm pre.length 1, ← Nat.add_assoc, (runJobPrefix_sound ran).2,
+        (runJobPrefix_sound other).2]
+      constructor
+      · rw [drainJobs, M.bind_apply, failed]
+      · rw [drainJobs, M.bind_apply, right]
+  all_goals cases layer
+
 /-- Erase the intermediate acknowledgements. The resulting prefix outcomes
 still satisfy the terminal observation rule, including the extra root for
 a thrown value. A checker refusal cannot supply a terminal observation. -/
@@ -177,13 +230,12 @@ theorem transfer_throw {jobs : List Job} {v : Val}
     v.engineError = false ∧ ∃ b, Visible (v :: roots) a b ∧
       ∀ extra, drainJobs fuel (extra + jobs.length) s = .throw v a ∧
         drainJobs fuel (extra + jobs.length) t = .throw v b := by
-  have layer := terminal h
-  rw [left] at layer
-  generalize right : runJobPrefix fuel jobs t = result at layer
-  cases layer with
-  | raised user seen =>
-    exact ⟨user, _, seen, fun extra =>
-      ⟨drainJobs_of_runJobPrefix_throw left extra, drainJobs_of_runJobPrefix_throw right extra⟩⟩
+  obtain ⟨pre, expected, rest, mid, rfl, ran, failed⟩ := runJobPrefix_throw_iff.mp left
+  obtain ⟨user, _, b, _, _, _, _, _, _, seen, drains⟩ := transfer_throw_at h ran failed
+  refine ⟨user, b, seen, fun extra => ?_⟩
+  rw [List.length_append, List.length_cons,
+    show extra + (pre.length + (rest.length + 1)) = extra + rest.length + (pre.length + 1) by omega]
+  exact drains (extra + rest.length)
 
 theorem exhausted {jobs : List Job}
     (h : Matches roots fuel (.ready jobs s) (.ready jobs t))

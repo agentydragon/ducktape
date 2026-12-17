@@ -606,6 +606,7 @@ lean_proof_test(
     name = "corejs_job_prefix_axioms_test",
     modules = ["EsmSplit.CoreJS.JobPrefix"],
     required_theorems = [
+        "CoreJS.Machine.stepExpectedJob_throw_iff",
         "CoreJS.Machine.runJobPrefix_sound",
         "CoreJS.Machine.runJobPrefix_short",
         "CoreJS.Machine.runJobPrefix_throw_iff",
@@ -632,6 +633,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.JobSimulation"],
     required_theorems = [
         "CoreJS.Machine.JobSimulation.advance",
+        "CoreJS.Machine.JobSimulation.afterPrefix",
+        "CoreJS.Machine.JobSimulation.transfer_throw_at",
         "CoreJS.Machine.JobSimulation.terminal",
         "CoreJS.Machine.JobSimulation.transfer",
         "CoreJS.Machine.JobSimulation.checkpoint_iff",
