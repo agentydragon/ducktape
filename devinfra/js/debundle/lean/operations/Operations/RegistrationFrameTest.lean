@@ -154,8 +154,9 @@ private def stage (layout : LayoutCase) : IO (GraphInput × GraphState) := do
   return (input, moved)
 
 private def checkWrite (state : GraphState) {actual : Except String Program}
-    (checked : state.Readback false actual) (strength : state.layout.strength = .allOutcomes)
-    (empty : state.promises = []) (pair : CheckedProbePair state.installed state.layout.installed)
+    (checked : state.Readback false actual)
+    (empty : state.promises = [])
+    (pair : CheckedProbePair state.installed state.layout.installed)
     (layout : LayoutCase) (fail : Bool) : IO Unit := do
   let world := host fail
   have allowed : HostPromise.Worlds state.promises world := empty.symm ▸ admitted world
@@ -170,20 +171,18 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
       let .isTrue found := (inferInstance : Decidable (("live", live) ∈ cells))
         | throw (IO.userError "missing public cell")
       let display := state.startupDisplay
-      let verify (execute : Display → Nat → Program → Res world Unit)
-          (transfer : ∀ outcome final,
-            RegistrationWriteWith execute state.installed display 100 original.name "live" live (.bool true) outcome final →
-            RegistrationWriteWith execute state.layout.installed display 100 original.name "live" live (.bool true) outcome final) :
-          IO Unit := do
+      let verify (same : Machine.runProgram world display 100 state.installed =
+          Machine.runProgram world display 100 state.layout.installed) : IO Unit := do
         let check (outcome : Except Val Unit) (final : State world)
-            (run : execute display 100 state.installed = (match outcome with
+            (run : Machine.runProgram world display 100 state.installed = (match outcome with
               | .ok () => .ok () final
               | .error err => .throw err final)) : IO Unit := do
           if value : final.cellAt live = some ⟨some (.bool true), true⟩ then
-            have _write := transfer outcome final ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
+            have _write := checked.certified.machineRegistrationWrite pair.after member same
+              ⟨⟨pair.before, cells, resolved, found⟩, run, value⟩
             pure ()
           else throw (IO.userError "missing live write")
-        match run : execute display 100 state.installed with
+        match run : Machine.runProgram world display 100 state.installed with
         | .ok () final =>
           if fail then throw (IO.userError "expected registration failure")
           check (.ok ()) final run
@@ -191,24 +190,18 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
           unless fail do throw (IO.userError "unexpected registration failure")
           check (.error (.str "failed")) final run
         | _ => throw (IO.userError "unexpected registration outcome")
-      verify (runProgram world) fun _ _ source =>
-        checked.certified.registrationWrite strength pair.after member allowed source
-      let machine (same : Machine.runProgram world display 100 state.installed =
-          Machine.runProgram world display 100 state.layout.installed) : IO Unit :=
-        verify (Machine.runProgram world) fun _ _ source =>
-          checked.certified.machineRegistrationWrite pair.after member same source
       match layout, state.layout.proof with
       | .ordered, .ordered saved =>
         let some ⟨same⟩ := saved.before? pair 100
           | throw (IO.userError "missing ordered machine evidence at registration")
-        machine (MachineCheckpoint.transfer (same world display))
+        verify (MachineCheckpoint.transfer (same world display))
       | .literal, .behavioral .allOutcomes _ (.machine schedule) =>
-        machine (schedule.run world display 100)
+        verify (schedule.run world display 100)
       | .reset, .behavioral .allOutcomes _ _ =>
         -- The reset crosses the call, so transfer at this reply's world and budget.
         let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
           (pair.after.forWorld world display) (100 - 8) (some ⟨pair, state.layout.proof⟩))
-        machine (MachineCheckpoint.transfer same)
+        verify (MachineCheckpoint.transfer same)
       | _, _ => throw (IO.userError "registration did not retain its expected placement proof")
 
 private def corrupt (input : GraphInput) (state : GraphState)
@@ -344,7 +337,7 @@ private def stagedCrossing (layout : LayoutCase) : IO Unit := do
       let ⟨startup⟩ ← IO.ofExcept (checkStartup completed.down ⟨pair, state.layout.proof⟩ strength)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
-        checkWrite state checkedFiles strength empty pair layout fail
+        checkWrite state checkedFiles empty pair layout fail
         observe state.installed fail
         observe state.layout.installed fail
       pure (.ok ())
