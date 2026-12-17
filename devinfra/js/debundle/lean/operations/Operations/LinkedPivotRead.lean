@@ -11,7 +11,7 @@ namespace EsmSplit.Approaches.Operations.LinkedPivotRead
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.Machine
 
-private theorem discard {w : World} {s : State w} {env : Env} {x : Name} {c : Addr}
+theorem discard {w : World} {s : State w} {env : Env} {x : Name} {c : Addr}
     {v : Val} {mutable : Bool} (bound : env.vars.lookup x = some c)
     (live : s.cellAt c = some ⟨some v, mutable⟩) (id n : Nat) :
     CoreJS.inRegion id (Machine.execStmt n env (.expr (.var x))) s =

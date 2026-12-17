@@ -3969,6 +3969,32 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_read_sequence",
+    testonly = False,
+    srcs = ["Operations/MachineReadSequence.lean"],
+    module_system = True,
+    deps = [":operations_linked_pivot_read"],
+)
+
+lean_proof_test(
+    name = "machine_read_sequence_axioms_test",
+    modules = ["Operations.MachineReadSequence"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReadSequence.single",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
+    ],
+    deps = [":operations_machine_read_sequence"],
+)
+
+executable_test(
+    name = "machine_read_window_fuel_test",
+    src = "Operations/MachineReadWindowFuelTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+)
+
+lean_library(
     name = "operations_linked_pivot_read",
     testonly = False,
     srcs = ["Operations/LinkedPivotRead.lean"],
