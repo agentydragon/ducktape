@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HiddenRegion
+public import EsmSplit.CoreJS.LinkedPivot
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.ThrowEquivalent
 

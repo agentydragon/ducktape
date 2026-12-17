@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
 

@@ -1,17 +1,15 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivot
 public import EsmSplit.CoreJS.EvalFrame
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.IntrinsicInitializer
-public import EsmSplit.CoreJS.StringInitializer
 public import EsmSplit.CoreJS.LinkedPivotStructure
+public import EsmSplit.CoreJS.StringInitializer
 
 public section
 
-/-! Compare linked units and check the frame conditions
-for moving one allocating unit earlier. The evaluator supplies the generic
-framing theorem separately. -/
+/-! Interpret the structural pivot checks for the evaluator and admit additional
+initializers under their host promises. -/
 
 namespace CoreJS.LinkedBehavior
 
