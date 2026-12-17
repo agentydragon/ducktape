@@ -4,8 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { seededRandom } from "../seeded_random.mjs";
-import { stageMove, strictRefusal } from "./check_move.mjs";
-import { certify } from "./exchange_checks.mjs";
+import { certify, stageMove, strictRefusal } from "./check_move.mjs";
 
 // No ambient observations. Node loads independent files as a consumer, including
 // calls after startup that the CLI's synchronous certificate does not cover.

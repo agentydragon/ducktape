@@ -272,3 +272,31 @@ test("private helper discovery requires the named selector", () => {
   assert.equal(verdict.selectorFailure.outcomes[0].target_binding, "run");
   assert.equal(verdict.selectorFailure.outcomes[0].outcome.kind, "no_match");
 });
+
+test("a moved closure cannot import a private capture that stays in the entry", async () => {
+  const { entry, verdict } = runSpec("bindings_capture", { expected: 1 });
+  assert.equal((await import(entry)).result(5), 15);
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(
+    verdict.refusal.missingDependencies.map(({ readerModule, module, binding }) => [readerModule, module, binding]),
+    [["main/multiply.mjs", "entry.mjs", "scale"]]
+  );
+});
+
+for (const [entry, config, imports] of [
+  ["public.mjs", "config.yaml", [["../public.mjs", ["scale"]]]],
+  ["entry.mjs", "together.yaml", []],
+]) {
+  test(`the moved closure uses its capture from the requested owner in ${entry}`, async () => {
+    const { entry: source, ast, importOutput } = runSpec("bindings_capture", { entry, config });
+    const dependencies = ast("main/multiply.mjs").body.filter((s) => s.type === "ImportDeclaration");
+    assert.deepEqual(
+      dependencies.map((s) => [s.source.value, s.specifiers.map((spec) => spec.local.name)]),
+      imports
+    );
+    for (const api of [await import(source), await importOutput()]) {
+      assert.deepEqual([api.result.name, api.result(5)], ["mul", 15]);
+    }
+    assert.equal((await importOutput("main/multiply.mjs")).mul, (await importOutput()).result);
+  });
+}

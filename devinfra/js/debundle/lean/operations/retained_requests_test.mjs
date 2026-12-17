@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { certify } from "./exchange_checks.mjs";
+import { certify } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures/retained_requests");
 
