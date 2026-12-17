@@ -205,14 +205,12 @@ private def operand (s : State w) (env : Env) : (e : Expr) → Option (Projectio
     return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
 
 private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
-    Option (Projection s env e) :=
-  contract.entries.attach.findSome? fun ⟨d, mem⟩ => do
-    let ⟨same⟩ ← d.readMatch e
-    let ⟨direct⟩ ← d.directRead?
-    return ⟨[], d.property.value.val, 7, by
-      intro t _ _
-      rw [same]
-      exact Reads.intrinsic (contract.holds d mem) direct⟩
+    Option (Projection s env e) := do
+  let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? contract.entries e
+  return ⟨[], d.property.value.val, 7, by
+    intro t _ _
+    rw [same]
+    exact Reads.intrinsic (contract.holds d mem) direct⟩
 
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .get (.prim (.globalRef name) []) (.str key) =>

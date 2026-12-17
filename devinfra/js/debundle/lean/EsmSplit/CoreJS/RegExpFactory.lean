@@ -9,7 +9,6 @@ public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RegExpFactoryRuntime
-public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

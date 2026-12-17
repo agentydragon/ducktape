@@ -38,11 +38,10 @@ private def initializer? (ps : List HostPromise) (e : Expr) :
     | .ok data => do
       let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
       return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨.regexp read h⟩⟩
-  | .get (.prim (.globalRef binding) []) (.str key) =>
-    (HostPromise.intrinsics ps).attach.findSome? fun ⟨d, mem⟩ => do
-      let ⟨same⟩ ← d.readMatch (.get (.prim (.globalRef binding) []) (.str key))
-      let ⟨direct⟩ ← d.directRead?
-      return ⟨padded d.property.value, ⟨by rw [same]; exact .descriptor d mem direct⟩⟩
+  | .get (.prim (.globalRef binding) []) (.str key) => do
+    let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps)
+      (.get (.prim (.globalRef binding) []) (.str key))
+    return ⟨padded d.property.value, ⟨by rw [same]; exact .descriptor d mem direct⟩⟩
   | _ => none
 
 inductive ProjectedRow (ps : List HostPromise) : LinkedUnit → LinkedUnit → Prop where

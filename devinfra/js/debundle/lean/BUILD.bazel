@@ -3843,7 +3843,6 @@ lean_library(
         ":corejs_opaque_frame",
         ":corejs_ready_completion",
         ":corejs_regexp_factory_runtime",
-        ":corejs_stable_intrinsic",
     ],
 )
 
