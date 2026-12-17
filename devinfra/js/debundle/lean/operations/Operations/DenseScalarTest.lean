@@ -20,8 +20,16 @@ private def compare (a b : Program) (expected : Bool) : IO Unit := do
   let joint := DenseDecision.joint? ps work plan ⟨exported, empty⟩
   let legacy := checkDenseExchange? ps pair.before pair.after ready plan
   let published := checkLinkedMove ps pair true
-  IO.println s!"expected {expected}, caller {(dense ps).isSome}, joint {joint.isSome}, legacy {legacy.isSome}, machine {(MachineFamily.checkPair work ps).isOk}, published {published.isOk}, exact {published.toOption.any fun c => c.proof.strength == .allOutcomes}"
-  unless (dense ps).isSome == expected do throw (IO.userError "changed scalar admission")
+  -- Machine equality also holds for discarded scalars. It cannot
+  -- stand in for the original exchange or the production caller.
+  unless (MachineFamily.checkPair work ps).isOk do throw (IO.userError "lost machine comparison")
+  unless legacy.isSome == expected && joint.isSome == expected && (dense ps).isSome == expected do
+    throw (IO.userError "changed scalar admission")
+  unless published.isOk == expected &&
+      (published.toOption.any fun c => c.proof.strength == .allOutcomes) == expected do
+    throw (IO.userError "changed linked move")
+  if (checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => some [0])).isSome then
+    throw (IO.userError "accepted the wrong script")
   if (dense []).isSome then throw (IO.userError "accepted without native iteration")
 
 public def main : IO Unit := do
