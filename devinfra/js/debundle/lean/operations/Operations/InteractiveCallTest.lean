@@ -1,6 +1,7 @@
 module
 
 import Operations.InteractiveCall
+import Operations.MachineCallBoundary
 import Operations.StartupTransfer
 import Operations.GraphRealization
 import NativeJs.Input
@@ -31,12 +32,30 @@ private def graph (arg denial : String) : IO (GraphInput × GraphState) := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   return (input, ← IO.ofExcept (GraphState.init [] "entry.mjs" input))
 
+private def machineCall (g : GraphState) : IO (MachineCallBoundary.Cut g.installed host [] 98) := do
+  let link := (← IO.ofExcept g.originalLink).link.forWorld host []
+  let cut ← IO.ofExcept (MachineCallBoundary.findCall link 98 1)
+  unless cut.request.callee == .host "choose" && cut.request.args == [.num 2] do
+    throw (IO.userError "unexpected machine request")
+  let _program := cut.program
+  let ⟨_⟩ ← IO.ofExcept (checkEnd (Machine.runProgram host [] 100 g.installed)
+    (MachineSites.checkpoint 100 (cut.resume cut.request.dispatch)))
+  let .throw (.str "offline") _ := cut.resume (answer (.error (.str "offline")))
+    | throw (IO.userError "machine resumed the suffix after a host throw")
+  return cut
+
 private def comparePrograms : IO Unit := do
   let (_, a) ← graph "2" "value = 2;"
   let compareWith (arg denial : String) (spec : Protocol) : IO (Except String Unit) := do
     let (_, b) ← graph arg denial
     return (check a.installed b.installed host [] 98 1 1 spec).map fun _ => ()
   let (_, b) ← graph "1 + 1" "value = 2;"
+  let left ← machineCall a
+  let right ← machineCall b
+  unless right.request.spare < left.request.spare do
+    throw (IO.userError "computed argument did not consume machine fuel")
+  for reply in both.answers do
+    let ⟨_⟩ ← IO.ofExcept (checkEnd (left.resume (answer reply)) (right.resume (answer reply)))
   let accepted ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
   let _forward := accepted.equivalent
   let _reverse := accepted.equivalent.symm
