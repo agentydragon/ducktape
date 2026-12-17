@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	clienttesting "k8s.io/client-go/testing"
 	kubevirtv1 "kubevirt.io/api/core/v1"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -161,6 +163,37 @@ func newReconciler(t *testing.T, running bool, template *recordstore.Template, o
 
 func TestMain(m *testing.M) {
 	os.Exit(recordstoretesting.RunTests(func() int { return policyservicetesting.RunTests(m.Run) }))
+}
+
+func TestKubeVirtCacheWatchesAreOmittedWithoutServedPrerequisites(t *testing.T) {
+	withoutVM, err := CacheByObject(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasKind := func(byObject map[client.Object]cache.ByObject, kind client.Object) bool {
+		for object := range byObject {
+			if reflect.TypeOf(object) == reflect.TypeOf(kind) {
+				return true
+			}
+		}
+		return false
+	}
+	if hasKind(withoutVM, &kubevirtv1.VirtualMachine{}) {
+		t.Fatal("Pod-only or unavailable KubeVirt setup installed a VM watch")
+	}
+	if hasKind(withoutVM, &kubevirtv1.VirtualMachineInstance{}) {
+		t.Fatal("Pod-only or unavailable KubeVirt setup installed a VMI watch")
+	}
+	withVM, err := CacheByObject(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasKind(withVM, &kubevirtv1.VirtualMachine{}) {
+		t.Fatal("managed KubeVirt setup omitted the VM watch")
+	}
+	if !hasKind(withVM, &kubevirtv1.VirtualMachineInstance{}) {
+		t.Fatal("managed KubeVirt setup omitted the VMI watch")
+	}
 }
 
 // deleteIdentity deletes identity as Flux pruning would and returns once r's view no longer holds it.

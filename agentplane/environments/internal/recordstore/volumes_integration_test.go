@@ -143,7 +143,7 @@ func TestDefaultVolumesReservedWithSandbox(t *testing.T) {
 		t.Fatal(err)
 	}
 	box := testSandbox("defaults", "", testTemplate, "")
-	if err := s.create(ctx, box, true); err != nil {
+	if err := s.create(ctx, box, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, s, box)

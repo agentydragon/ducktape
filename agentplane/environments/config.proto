@@ -52,9 +52,29 @@ message Settings {
   ];
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
+  // Workload types retained for recovery are distinct from types accepted for new placements.
+  KubernetesWorkloads kubernetes_workloads = 12;
 
   reserved 10;
   reserved runner_gateway_token_file;
+}
+
+enum SandboxWorkloadType {
+  SANDBOX_WORKLOAD_TYPE_UNSPECIFIED = 0;
+  SANDBOX_WORKLOAD_TYPE_POD = 1;
+  SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM = 2;
+  SANDBOX_WORKLOAD_TYPE_FIRECRACKER = 3;
+}
+
+message KubernetesWorkloads {
+  option (buf.validate.message).cel = {
+    id: "kubernetes_workloads.types"
+    message: "POD must be managed and enabled; enabled types must be managed"
+    expression: "this.managed_workload_types.exists(workload, workload == 1) && this.enabled_workload_types.exists(workload, workload == 1) && this.managed_workload_types.all(workload, workload in [1, 2, 3]) && this.enabled_workload_types.all(workload, workload in [1, 2, 3]) && this.enabled_workload_types.all(workload, workload in this.managed_workload_types)"
+  };
+
+  repeated SandboxWorkloadType managed_workload_types = 1 [(buf.validate.field).repeated.unique = true];
+  repeated SandboxWorkloadType enabled_workload_types = 2 [(buf.validate.field).repeated.unique = true];
 }
 
 // Disabled makes no claim call and takes no limits; enabled takes both.

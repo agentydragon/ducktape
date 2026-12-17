@@ -1,0 +1,15 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "workloadtype",
+    srcs = ["workload_type.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/workloadtype",
+    visibility = ["//agentplane/environments:__subpackages__"],
+    deps = ["//agentplane/environments:config_go_proto"],
+)
+
+go_test(
+    name = "workloadtype_test",
+    srcs = ["workload_type_test.go"],
+    embed = [":workloadtype"],
+)

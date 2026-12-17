@@ -6,7 +6,10 @@ go_library(
     name = "lifecycle",
     srcs = ["engine.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/lifecycle",
-    deps = ["//agentplane/environments/internal/compute"],
+    deps = [
+        "//agentplane/environments/internal/compute",
+        "//agentplane/environments/workloadtype",
+    ],
 )
 
 go_test(

@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 const runnerGatewayTLSSettings = `runner_gateway_tls:
@@ -108,6 +110,39 @@ func TestLoadConfigRejectsMissingFile(t *testing.T) {
 	t.Setenv(configFileEnv, filepath.Join(t.TempDir(), "missing.yaml"))
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("started without the required settings file")
+	}
+}
+
+func TestWorkloadPolicyDefaultsToPodAndSeparatesRecoveryFromPlacement(t *testing.T) {
+	policy, err := workloadPolicyFromSettings(nil)
+	if err != nil || !policy.Manages(workloadtype.Pod) || !policy.Enables(workloadtype.Pod) || len(policy.Managed) != 1 {
+		t.Fatalf("default workload policy = %+v, %v; want Pod only", policy, err)
+	}
+	policy, err = workloadPolicyFromSettings(&environmentsconfig.KubernetesWorkloads{
+		ManagedWorkloadTypes: []environmentsconfig.SandboxWorkloadType{
+			environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_POD,
+			environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM,
+			environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_FIRECRACKER,
+		},
+		EnabledWorkloadTypes: []environmentsconfig.SandboxWorkloadType{
+			environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_POD,
+			environmentsconfig.SandboxWorkloadType_SANDBOX_WORKLOAD_TYPE_FIRECRACKER,
+		},
+	})
+	if err != nil || !policy.Manages(workloadtype.KubeVirtVM) || policy.Enables(workloadtype.KubeVirtVM) ||
+		!policy.Enables(workloadtype.Firecracker) {
+		t.Fatalf("retirement workload policy = %+v, %v", policy, err)
+	}
+}
+
+func TestKubeVirtReadinessRequiresBothVMResources(t *testing.T) {
+	if hasKubeVirtWorkloadResources(&metav1.APIResourceList{APIResources: []metav1.APIResource{{Name: "virtualmachines"}}}) {
+		t.Fatal("VM-only API discovery reported the KubeVirt workload ready")
+	}
+	if !hasKubeVirtWorkloadResources(&metav1.APIResourceList{APIResources: []metav1.APIResource{
+		{Name: "virtualmachines"}, {Name: "virtualmachineinstances"},
+	}}) {
+		t.Fatal("VM and VMI discovery did not report the KubeVirt workload ready")
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-logr/logr"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/kubernetes"
@@ -25,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -69,14 +71,20 @@ func run(c config) error {
 	if err := kubevirtv1.AddToScheme(scheme); err != nil {
 		return err
 	}
+	workloads, err := workloadPolicyFromSettings(s.GetKubernetesWorkloads())
+	if err != nil {
+		return fmt.Errorf("kubernetes_workloads: %w", err)
+	}
 	restConfig := ctrl.GetConfigOrDie()
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
-	kubeVirt, err := servesKubeVirt(restConfig)
-	if err != nil {
-		return err
-	}
-	if !kubeVirt {
-		ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
+	kubeVirt := false
+	if workloads.Manages(workloadtype.KubeVirtVM) {
+		readiness := kubeVirtPrerequisites(restConfig)
+		workloads.Readiness = map[workloadtype.Type]workloadtype.Readiness{workloadtype.KubeVirtVM: readiness}
+		kubeVirt = readiness.Available
+		if !readiness.Available {
+			ctrl.Log.WithName("sandbox-controller").Error(fmt.Errorf("%s", readiness.Message), "KubeVirt workload type is unavailable", "reason", readiness.Reason)
+		}
 	}
 	byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
 	if err != nil {
@@ -133,7 +141,7 @@ func run(c config) error {
 		return err
 	}
 	reconciler := &sandboxcontroller.Reconciler{
-		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
+		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt, workloads), Namespace: s.GetNamespace(),
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
 		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS},
@@ -148,7 +156,7 @@ func run(c config) error {
 	ready := healthz.Ping
 	if s.EnvironmentService != nil {
 		server, err := serving.New(
-			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records,
+			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records, workloads,
 		)
 		if err != nil {
 			return err
@@ -164,15 +172,32 @@ func run(c config) error {
 	return mgr.Start(ctx)
 }
 
-// servesKubeVirt is whether the cluster serves the VirtualMachine API this controller watches.
-func servesKubeVirt(config *rest.Config) (bool, error) {
+// kubeVirtPrerequisites checks the API resources required to recover VM assignments. It does not enable placement.
+func kubeVirtPrerequisites(config *rest.Config) workloadtype.Readiness {
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(config)
 	if err != nil {
-		return false, err
+		return workloadtype.Readiness{Reason: "KubeVirtDiscoveryFailed", Message: fmt.Sprintf("cannot discover KubeVirt APIs: %v", err)}
 	}
-	_, err = discoveryClient.ServerResourcesForGroupVersion(kubevirtv1.GroupVersion.String())
+	resources, err := discoveryClient.ServerResourcesForGroupVersion(kubevirtv1.GroupVersion.String())
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		return workloadtype.Readiness{Reason: "KubeVirtMissing", Message: "KubeVirt VM and VMI APIs are not served"}
 	}
-	return err == nil, err
+	if err != nil {
+		return workloadtype.Readiness{Reason: "KubeVirtDiscoveryFailed", Message: fmt.Sprintf("cannot discover KubeVirt APIs: %v", err)}
+	}
+	if !hasKubeVirtWorkloadResources(resources) {
+		return workloadtype.Readiness{Reason: "KubeVirtResourcesMissing", Message: "KubeVirt must serve both virtualmachines and virtualmachineinstances"}
+	}
+	return workloadtype.Readiness{Available: true}
+}
+
+func hasKubeVirtWorkloadResources(resources *metav1.APIResourceList) bool {
+	if resources == nil {
+		return false
+	}
+	have := map[string]bool{}
+	for _, resource := range resources.APIResources {
+		have[resource.Name] = true
+	}
+	return have["virtualmachines"] && have["virtualmachineinstances"]
 }

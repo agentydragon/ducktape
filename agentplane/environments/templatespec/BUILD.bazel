@@ -7,6 +7,7 @@ go_library(
     srcs = [
         "types.go",
         "validation.go",
+        "workload_type.go",
         ":deepcopy",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/templatespec",
@@ -15,6 +16,7 @@ go_library(
         "//agentplane/sandboxes/api:__pkg__",
     ],
     deps = [
+        "//agentplane/environments/workloadtype",
         "@io_k8s_api//core/v1:core",
         "@io_kubevirt_api//core/v1:core",
     ],

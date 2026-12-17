@@ -112,10 +112,27 @@ AGENTPLANE_ENVIRONMENTS_CONFIG_FILE=<settings.yaml> \
 ```
 
 At startup the controller discovers whether the cluster serves KubeVirt's API and only then watches
-VirtualMachines and VMIs. Without that API, VM Sandboxes report `Running=False` with reason
-`KubeVirtMissing`, and Pod Sandboxes are unaffected. It uses the
+VirtualMachines and VMIs. `KubeVirtMissing`, `KubeVirtResourcesMissing` and
+`KubeVirtDiscoveryFailed` are reported on VM Sandboxes when the APIs are unavailable; Pod Sandboxes
+are unaffected. The discovery result is taken at startup, so restart the controller after installing
+KubeVirt to enable its watches. It uses the
 in-cluster config or `KUBECONFIG`, serves metrics on `:8080` and `/healthz`/`/readyz`
 on `:8081`, and replicas elect a leader by a Lease in the namespace.
+
+### Workload types and retirement
+
+`kubernetes_workloads.managed_workload_types` lists the profiles this installation must be able to
+reconcile; `enabled_workload_types` separately controls new Environment placements. Pod is required
+in both. An omitted setting defaults to Pod only. The cdk8s `vm_sandboxes` and
+`firecracker_sandboxes` flags add those types to the managed list, render their templates, and retain
+their Kubernetes access. KubeVirt API discovery controls readiness and VM/VMI watches; it does not
+enable VM placement. Firecracker uses the existing Pod watch and permissions.
+
+To retire a type, first set `enabled_workload_types` to omit it while leaving its chart flag enabled.
+New Environment API creates then fail with `FailedPrecondition` and a workload-specific reason, while
+the controller keeps the profile, watches and grants needed to recover and drain existing assignments.
+After those assignments are drained, turn off the corresponding chart flag to remove its template,
+controller watch and KubeVirt grants. This keeps placement policy separate from recovery capability.
 
 With the required `record_store` block, every replica migrates the Environments PostgreSQL database (URL
 in `AGENTPLANE_ENVIRONMENTS_DATABASE_URL`) before the manager starts. Its `sandbox_record` rows are the

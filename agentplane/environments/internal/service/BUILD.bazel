@@ -32,6 +32,7 @@ go_library(
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/templatespec",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/environments/workloadtype",
         "//agentplane/grpc/streaming",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/requester",

@@ -4,13 +4,17 @@ package compute
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 )
 
 var (
-	ErrComputeUnavailable   = errors.New("required compute backend is unavailable")
-	ErrUnsupportedLifecycle = errors.New("compute backend does not satisfy lifecycle requirements")
+	ErrComputeUnavailable      = errors.New("required compute backend is unavailable")
+	ErrUnsupportedLifecycle    = errors.New("compute backend does not satisfy lifecycle requirements")
+	ErrWorkloadTypeUnavailable = errors.New("workload type is unavailable")
 )
 
 type ControlMode string
@@ -32,12 +36,16 @@ type Continuity struct {
 
 type Requirements struct {
 	Control       ControlMode
+	WorkloadType  workloadtype.Type
 	Continuity    Continuity
 	NeedsStorage  bool
 	StorageLayout string
 }
 
 type Capabilities struct {
+	WorkloadType         workloadtype.Type
+	UnavailableReason    string
+	UnavailableMessage   string
 	Managed              bool
 	Continuity           Continuity
 	StorageLayouts       []string
@@ -45,17 +53,42 @@ type Capabilities struct {
 	Readings             []string
 }
 
+type WorkloadTypeUnavailableError struct {
+	Type    workloadtype.Type
+	Reason  string
+	Message string
+}
+
+func (e *WorkloadTypeUnavailableError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return fmt.Sprintf("workload type %s is unavailable: %s", e.Type, e.Reason)
+}
+
+func (e *WorkloadTypeUnavailableError) Is(target error) bool {
+	return target == ErrWorkloadTypeUnavailable
+}
+
 // Validate checks the complete requested lifecycle before admission closes or an external effect begins.
 // Enrolled-only Environments are deliberately independent of compute and storage providers.
 func (r Requirements) Validate(capabilities *Capabilities) error {
 	if r.Control == ControlEnrolledOnly {
-		if r.Continuity != (Continuity{}) || r.NeedsStorage {
+		if r.WorkloadType != workloadtype.Unknown || r.Continuity != (Continuity{}) || r.NeedsStorage {
 			return ErrUnsupportedLifecycle
 		}
 		return nil
 	}
 	if r.Control != ControlManaged || capabilities == nil || !capabilities.Managed {
 		return ErrComputeUnavailable
+	}
+	if capabilities.UnavailableReason != "" {
+		return &WorkloadTypeUnavailableError{
+			Type: capabilities.WorkloadType, Reason: capabilities.UnavailableReason, Message: capabilities.UnavailableMessage,
+		}
+	}
+	if r.WorkloadType != workloadtype.Unknown && capabilities.WorkloadType != r.WorkloadType {
+		return fmt.Errorf("%w: profile workload type %q does not match requirement %q", ErrUnsupportedLifecycle, capabilities.WorkloadType, r.WorkloadType)
 	}
 	if (r.Continuity.WritableFilesystem && !capabilities.Continuity.WritableFilesystem) || (r.Continuity.LiveProcesses && !capabilities.Continuity.LiveProcesses) {
 		return ErrUnsupportedLifecycle

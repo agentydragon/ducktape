@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/google/uuid"
@@ -40,10 +43,10 @@ var (
 // the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
 // transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
-	return s.create(ctx, sandbox, false)
+	return s.create(ctx, sandbox, false, nil)
 }
 
-func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool) error {
+func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool, placement *workloadPlacement) error {
 	if err := validateIdentityPin(sandbox); err != nil {
 		return err
 	}
@@ -66,18 +69,52 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		}
 		var templateUID sql.NullString
 		identityName, identityUID := identityColumns(created)
-		err = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record
+		var insertErr error
+		if placement != nil {
+			var currentUID string
+			var encodedSpec []byte
+			err := tx.QueryRowContext(ctx, `SELECT uid::text, spec FROM environment_template WHERE name = $1 FOR SHARE`, created.Spec.Template).Scan(&currentUID, &encodedSpec)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrTemplateNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if currentUID != placement.templateUID {
+				return ErrTemplateReferenceChanged
+			}
+			var spec templatespec.SandboxTemplateSpec
+			if err := json.Unmarshal(encodedSpec, &spec); err != nil {
+				return fmt.Errorf("decode template %s while placing Sandbox: %w", created.Spec.Template, err)
+			}
+			workload, err := templatespec.WorkloadTypeOf(&spec)
+			if err != nil {
+				return fmt.Errorf("template %s is invalid: %w", created.Spec.Template, err)
+			}
+			if err := placement.policy.CheckPlacement(workload); err != nil {
+				return err
+			}
+			templateUID.String, templateUID.Valid = currentUID, true
+			insertErr = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record
+				(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
+				VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'), $5, NULLIF($6, ''), NULLIF($7, '')::uuid)
+				ON CONFLICT DO NOTHING RETURNING resource_version::text, template_uid::text`,
+				created.UID, created.Namespace, created.Name, object, currentUID, identityName, identityUID).
+				Scan(&created.ResourceVersion, &templateUID)
+		} else {
+			insertErr = tx.QueryRowContext(ctx, `INSERT INTO sandbox_record
 			(uid, namespace, name, object, resource_version, template_uid, acting_identity_name, acting_identity_uid)
 			VALUES ($1, $2, $3, $4, nextval('sandbox_record_version'),
 				(SELECT uid FROM environment_template WHERE name = $5 FOR KEY SHARE), NULLIF($6, ''), NULLIF($7, '')::uuid)
 			ON CONFLICT DO NOTHING RETURNING resource_version::text, template_uid::text`,
-			created.UID, created.Namespace, created.Name, object, created.Spec.Template, identityName, identityUID).
-			Scan(&created.ResourceVersion, &templateUID)
-		if errors.Is(err, sql.ErrNoRows) {
+				created.UID, created.Namespace, created.Name, object, created.Spec.Template, identityName, identityUID).
+				Scan(&created.ResourceVersion, &templateUID)
+		}
+		if errors.Is(insertErr, sql.ErrNoRows) {
 			return fmt.Errorf("create Sandbox %s/%s: %w", created.Namespace, created.Name, ErrNameTaken)
 		}
-		if err != nil {
-			return err
+		if insertErr != nil {
+			return insertErr
 		}
 		created.Spec.TemplateUID = templateUID.String
 		if err := attachVolumes(ctx, tx, created, defaults); err != nil {
@@ -86,6 +123,11 @@ func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, default
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
+}
+
+type workloadPlacement struct {
+	templateUID string
+	policy      workloadtype.Policy
 }
 
 // WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.

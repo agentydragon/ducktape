@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
@@ -62,6 +63,7 @@ type Service struct {
 	serviceLaunchers       sets.Set[string]
 	wakeExecutors          sets.Set[string]
 	templateWriters        sets.Set[string]
+	workloadPolicy         *workloadtype.Policy
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
 	hostResources          hostresources.Reader
@@ -104,6 +106,7 @@ func New(
 		serviceLaunchers:       options.ServiceLaunchers,
 		wakeExecutors:          options.WakeExecutors,
 		templateWriters:        options.TemplateWriters,
+		workloadPolicy:         options.WorkloadPolicy,
 		collectionAuthInterval: auth.DefaultRevalidationInterval,
 	}, nil
 }
@@ -129,6 +132,8 @@ type Options struct {
 	IndependentVolumeDefaults bool
 	// TemplateWriters may read and write templates.
 	TemplateWriters sets.Set[string]
+	// WorkloadPolicy gates new placements while existing assignments remain resumable.
+	WorkloadPolicy *workloadtype.Policy
 }
 
 // ResumeEnvironment rechecks lifecycle authority and requests desired running state.

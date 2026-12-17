@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -33,6 +34,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
@@ -231,6 +233,45 @@ func TestCreateRetryUsesItsPinnedReceiptAfterIdentityRemoval(t *testing.T) {
 	rebound.ActingIdentityUid = successor.UID
 	if _, err := access.Create(t.Context(), rebound); !isConflict(err) {
 		t.Fatalf("same-name successor adopted the original create receipt: %v", err)
+	}
+}
+
+func TestCreateRejectsDisabledTemplateWorkloadButRetainsManagedRecovery(t *testing.T) {
+	rows := newSandboxRows(t)
+	vmTemplate, err := rows.store.CreateTemplate(t.Context(), "vm", &templatespec.SandboxTemplateSpec{
+		VM:          &kubevirtv1.VirtualMachineSpec{},
+		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := workloadtype.Policy{
+		Managed: []workloadtype.Type{workloadtype.Pod, workloadtype.KubeVirtVM},
+		Enabled: []workloadtype.Type{workloadtype.Pod},
+		Readiness: map[workloadtype.Type]workloadtype.Readiness{
+			workloadtype.KubeVirtVM: {Available: true},
+		},
+	}
+	access, err := New(namespace, rows.records(), agentView(t), sandboxclaims.Disabled(),
+		Actor{ServiceSPIFFEID: "spiffe://agentplane/app"}, PlacementOptions{Templates: rows.store, Policy: policy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := &environmentpb.CreateEnvironmentRequest{Name: "disabled-vm", Template: vmTemplate.Name}
+	setCreateIdentityUID(t, access, request)
+	if _, err := access.Create(t.Context(), request); err == nil {
+		t.Fatal("Create accepted a disabled VM profile")
+	} else {
+		var placement *workloadtype.PlacementError
+		if !errors.As(err, &placement) || placement.Reason != "WorkloadTypeDisabled" {
+			t.Fatalf("Create error = %v, want WorkloadTypeDisabled", err)
+		}
+	}
+	if rows.exists(t, request.Name) {
+		t.Fatal("disabled placement created a Sandbox row")
+	}
+	if !policy.Manages(workloadtype.KubeVirtVM) || policy.Enables(workloadtype.KubeVirtVM) {
+		t.Fatalf("retirement policy must retain VM management while disabling placement: %+v", policy)
 	}
 }
 

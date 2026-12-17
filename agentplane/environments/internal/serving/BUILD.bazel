@@ -25,6 +25,7 @@ go_library(
         "//agentplane/environments/lifecycle",
         "//agentplane/environments/runtimeproxy",
         "//agentplane/environments/v1:environment_service_go_proto",
+        "//agentplane/environments/workloadtype",
         "//agentplane/grpc/graceful",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",

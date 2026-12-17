@@ -3,28 +3,35 @@ package sandboxcontroller
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/kubeobserve"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/lifecycle"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
 // controllerCompute adapts the Sandbox controller's scoped request to the generic lifecycle
 // contract. Kubernetes observations and every workload transition pass through KubernetesBackend.
 type controllerCompute struct {
-	reconciler     *Reconciler
-	sandbox        *sandboxapi.Sandbox
-	workload       workload
-	running        bool
-	gate           *unready
-	step           computeStep
-	needsRuntime   bool
-	blocked        *unready
-	credentialGate *unready
-	err            error
+	reconciler        *Reconciler
+	sandbox           *sandboxapi.Sandbox
+	workload          workload
+	running           bool
+	gate              *unready
+	step              computeStep
+	needsRuntime      bool
+	blocked           *unready
+	credentialGate    *unready
+	err               error
+	goal              compute.Goal
+	capabilityProfile compute.ProfileRevision
+	capability        *compute.Capabilities
 }
 
 type computeStep uint8
@@ -34,14 +41,66 @@ const (
 	computeStepWorkload
 )
 
-func (c *controllerCompute) Capabilities(context.Context, compute.ProfileRevision) (compute.Capabilities, error) {
-	return compute.Capabilities{
-		Managed:    true,
-		Continuity: checkpointContinuity(c.sandbox, c.workload),
-		StorageLayouts: []string{
-			string(templatespec.DirectoryTree), string(templatespec.RawDiskImage), string(templatespec.BlockFilesystem),
-		},
-	}, nil
+func (c *controllerCompute) Capabilities(ctx context.Context, profile compute.ProfileRevision) (compute.Capabilities, error) {
+	if c.capability != nil && c.capabilityProfile == profile {
+		return *c.capability, nil
+	}
+	capabilities, err := c.resolveCapabilities(ctx, profile)
+	if err != nil {
+		return compute.Capabilities{}, err
+	}
+	c.capabilityProfile = profile
+	c.capability = &capabilities
+	return capabilities, nil
+}
+
+func (c *controllerCompute) resolveCapabilities(ctx context.Context, profile compute.ProfileRevision) (compute.Capabilities, error) {
+	capabilities := compute.Capabilities{Managed: true}
+	if c.goal == compute.GoalRemoved {
+		if c.workload.vm != nil || c.workload.vmi != nil {
+			capabilities.WorkloadType = workloadtype.KubeVirtVM
+			readiness := c.reconciler.Kube.workloads.TypeReadiness(workloadtype.KubeVirtVM)
+			if !readiness.Available {
+				capabilities.UnavailableReason = readiness.Reason
+				capabilities.UnavailableMessage = readiness.Message
+			}
+		}
+		return capabilities, nil
+	}
+	if profile.UID == "" || profile.UID != c.sandbox.Spec.TemplateUID || profile.Revision != profile.UID {
+		capabilities.UnavailableReason = "TemplateRevisionMismatch"
+		capabilities.UnavailableMessage = "Sandbox profile revision does not match its pinned template UID"
+		return capabilities, nil
+	}
+	template, err := c.reconciler.Templates.TemplateByUID(ctx, profile.UID)
+	if errors.Is(err, recordstore.ErrTemplateNotFound) {
+		capabilities.UnavailableReason = "TemplateNotFound"
+		capabilities.UnavailableMessage = "the Sandbox's pinned template profile is no longer available"
+		return capabilities, nil
+	}
+	if err != nil {
+		return compute.Capabilities{}, err
+	}
+	workload, err := templatespec.WorkloadTypeOf(&template.Spec)
+	if err != nil {
+		capabilities.UnavailableReason = "TemplateInvalid"
+		capabilities.UnavailableMessage = fmt.Sprintf("template %s is invalid: %v", template.Name, err)
+		return capabilities, nil
+	}
+	capabilities.WorkloadType = workload
+	readiness := c.reconciler.Kube.workloads.TypeReadiness(workload)
+	if !readiness.Available {
+		capabilities.UnavailableReason = readiness.Reason
+		capabilities.UnavailableMessage = readiness.Message
+	}
+	if workload == workloadtype.Firecracker {
+		capabilities.Continuity = compute.Continuity{WritableFilesystem: true, LiveProcesses: true}
+	}
+	capabilities.StorageLayouts = append(capabilities.StorageLayouts, string(template.Spec.StateVolume.Layout.Type))
+	if volume := template.Spec.WorkspaceVolume; volume != nil && !slices.Contains(capabilities.StorageLayouts, string(volume.Layout.Type)) {
+		capabilities.StorageLayouts = append(capabilities.StorageLayouts, string(volume.Layout.Type))
+	}
+	return capabilities, nil
 }
 
 // Use the same snapshot for admission and convergence. An empty cache
@@ -107,8 +166,20 @@ func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workloa
 		return c.workload, &unready{reason: "TemplateNotFound", message: "Sandbox has no recorded UID for template " + sandbox.Spec.Template}, nil
 	}
 	c.running = goal == compute.GoalRunning
-	requirements := computeRequirements(sandbox, c.workload)
+	c.goal = goal
 	profile := compute.ProfileRevision{UID: sandbox.Spec.TemplateUID, Revision: sandbox.Spec.TemplateUID}
+	capabilities, err := c.Capabilities(ctx, profile)
+	if err != nil {
+		return c.workload, nil, err
+	}
+	requirements := computeRequirements(sandbox, c.workload)
+	requirements.WorkloadType = capabilities.WorkloadType
+	if goal == compute.GoalRemoved {
+		requirements.WorkloadType = workloadtype.Unknown
+		requirements.Continuity = compute.Continuity{}
+		requirements.NeedsStorage = false
+		requirements.StorageLayout = ""
+	}
 	intent := compute.Intent{
 		Assignment: compute.Assignment{EnvironmentUID: string(sandbox.UID), Installation: sandbox.Namespace, Epoch: string(sandbox.UID)},
 		Generation: uint64(max(sandbox.Generation, 0)), Goal: goal, Preserve: requirements.Continuity,
@@ -131,10 +202,20 @@ func (c *controllerCompute) run(ctx context.Context, goal compute.Goal) (workloa
 
 func (r *Reconciler) validateCompute(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
 	backend := &controllerCompute{reconciler: r, sandbox: sandbox, workload: w}
-	err := (lifecycle.Engine{Compute: backend}).Validate(ctx,
-		compute.ProfileRevision{UID: sandbox.Spec.TemplateUID, Revision: sandbox.Spec.TemplateUID}, computeRequirements(sandbox, w))
+	profile := compute.ProfileRevision{UID: sandbox.Spec.TemplateUID, Revision: sandbox.Spec.TemplateUID}
+	capabilities, err := backend.Capabilities(ctx, profile)
+	if err != nil {
+		return nil, err
+	}
+	requirements := computeRequirements(sandbox, w)
+	requirements.WorkloadType = capabilities.WorkloadType
+	err = (lifecycle.Engine{Compute: backend}).Validate(ctx, profile, requirements)
 	if errors.Is(err, compute.ErrUnsupportedLifecycle) {
 		return &unready{reason: "UnsupportedLifecycle", message: err.Error()}, nil
+	}
+	var unavailable *compute.WorkloadTypeUnavailableError
+	if errors.As(err, &unavailable) {
+		return &unready{reason: unavailable.Reason, message: unavailable.Error()}, nil
 	}
 	return nil, err
 }

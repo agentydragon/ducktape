@@ -11267,25 +11267,6 @@ rules:
       - patch
       - delete
   - apiGroups:
-      - kubevirt.io
-    resources:
-      - virtualmachines
-    verbs:
-      - get
-      - list
-      - watch
-      - create
-      - update
-      - delete
-  - apiGroups:
-      - kubevirt.io
-    resources:
-      - virtualmachineinstances
-    verbs:
-      - get
-      - list
-      - watch
-  - apiGroups:
       - ""
     resources:
       - configmaps
@@ -11322,6 +11303,25 @@ rules:
       - watch
       - create
       - patch
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachines
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - update
+      - delete
+  - apiGroups:
+      - kubevirt.io
+    resources:
+      - virtualmachineinstances
+    verbs:
+      - get
+      - list
+      - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -11878,6 +11878,15 @@ data:
     runner_gateway_target: environments.agentplane-staging.svc.cluster.local:8082
     record_store:
       database_max_connections: 4
+    kubernetes_workloads:
+      managed_workload_types:
+        - SANDBOX_WORKLOAD_TYPE_POD
+        - SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM
+        - SANDBOX_WORKLOAD_TYPE_FIRECRACKER
+      enabled_workload_types:
+        - SANDBOX_WORKLOAD_TYPE_POD
+        - SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM
+        - SANDBOX_WORKLOAD_TYPE_FIRECRACKER
 immutable: false
 ---
 apiVersion: cilium.io/v2

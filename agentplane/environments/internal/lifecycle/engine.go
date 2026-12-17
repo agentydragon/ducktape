@@ -60,6 +60,10 @@ func (e Engine) Reconcile(ctx context.Context, profile compute.ProfileRevision, 
 		if errors.Is(err, compute.ErrUnsupportedLifecycle) {
 			return compute.Progress{Kind: compute.ProgressBlocked, Reason: "UnsupportedLifecycle", Message: err.Error()}, nil
 		}
+		var unavailable *compute.WorkloadTypeUnavailableError
+		if errors.As(err, &unavailable) {
+			return compute.Progress{Kind: compute.ProgressBlocked, Reason: unavailable.Reason, Message: unavailable.Error()}, nil
+		}
 		return compute.Progress{}, err
 	}
 	state, err := e.Compute.Observe(ctx, intent.Assignment)
