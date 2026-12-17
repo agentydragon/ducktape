@@ -134,3 +134,14 @@
       for an intent. Langfuse shows only attempts that reached LiteLLM, so a cut-off attempt has no
       generation to open. Decide first whether a Langfuse metadata filter is enough or a native link
       needs the trace ID. Attribution contract: [LLM ingress README](llm_ingress/README.md).
+
+- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.112.1,
+      `proxy/litellm_pre_call_utils.py` `get_chain_id_from_headers`). The ingress sets `x-litellm-session-id` only for
+      delegated sampler calls and removes every caller's copy; `attribution.strip_headers` removes the headers a
+      deployment lists. Still open: (1) any header not listed. LiteLLM accepts any `x-<vendor>-session-id` whose value
+      looks like an ID, so a list cannot be complete; consider an allowlist of headers forwarded to LiteLLM instead
+      of a deny list. (2) The request body: `metadata.session_id` and the Anthropic `metadata.user_id` session marker
+      reach LiteLLM unchanged, because the ingress never rewrites bodies. (3) Workload callers have no verified
+      Session, so Codex's and Claude Code's own session headers stay unscrubbed in staging on purpose; decide
+      whether Langfuse Sessions should mean Agentplane Sessions only. Verified `agentplane.*` metadata is not
+      affected by any of these. Contract: [LLM ingress README](llm_ingress/README.md).

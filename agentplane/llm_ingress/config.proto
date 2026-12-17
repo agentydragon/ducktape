@@ -125,11 +125,25 @@ message Attribution {
     message: "attribution has duplicate header name"
     expression: "this.headers.all(field, this.headers.filter(other, other.key == field.key).size() == 1 && !this.json_headers.exists(json, json.name == field.key))"
   };
+  option (buf.validate.message).cel = {
+    id: "attribution.strip_header_name"
+    message: "attribution strip header name is invalid"
+    expression: "this.strip_headers.all(name, name.matches('^[!#$%&\\'*+.^_`|~0-9a-z-]+$') && !name.matches('^(authorization|host|content-length|content-type|content-encoding|transfer-encoding|connection|upgrade|traceparent|tracestate|baggage)$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_strip_headers"
+    message: "attribution strip headers repeat or duplicate an output header"
+    expression: "this.strip_headers.all(name, this.strip_headers.filter(other, other == name).size() == 1 && !this.headers.exists(field, field.key == name) && !this.json_headers.exists(json, json.name == name))"
+  };
   repeated JsonHeader json_headers = 1;
   repeated Field baggage = 2;
   // Each `key` is an `x-` header name; its value is the claim itself, not a JSON object. LiteLLM reads some of
   // these directly, such as `x-litellm-session-id`, which the Langfuse exporter reports as the trace's session.
   repeated Field headers = 3;
+  // Caller headers LiteLLM would read as request or session identity (for example `x-litellm-trace-id`), removed
+  // from every request before forwarding. The ingress already removes its own attribution headers; list only the
+  // others to scrub. Lowercase HTTP tokens; never a header the request cannot work without.
+  repeated string strip_headers = 4;
 }
 
 message JsonHeader {

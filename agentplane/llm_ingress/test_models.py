@@ -41,6 +41,10 @@ _SESSION_HEADER = config_pb2.Field(key="x-litellm-session-id", source=VerifiedCl
             ),
             id="provider call sources",
         ),
+        pytest.param(
+            config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["x-litellm-trace-id", "session-id"]),
+            id="strip headers",
+        ),
     ],
 )
 def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
@@ -51,6 +55,20 @@ def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
     "attribution",
     [
         pytest.param(config_pb2.Attribution(), id="no output"),
+        pytest.param(
+            config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["X-Litellm-Trace-Id"]),
+            id="strip header not lowercase",
+        ),
+        pytest.param(
+            config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["x-a", "x-a"]), id="strip header repeated"
+        ),
+        pytest.param(
+            config_pb2.Attribution(headers=[_SESSION_HEADER], strip_headers=["x-litellm-session-id"]),
+            id="strip header named like an output",
+        ),
+        pytest.param(
+            config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["content-type"]), id="strip essential header"
+        ),
         pytest.param(
             config_pb2.Attribution(headers=[config_pb2.Field(key="session-id", source=VerifiedClaim.SESSION_ID)]),
             id="plain header without x- prefix",
