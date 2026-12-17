@@ -591,8 +591,10 @@ and budget. If unavailable, prove transfer at the requested budget.
 A [saved script after suspension](Operations/OrderedMachineTest.lean)
 needs the reached state, including the pending activation.
 
-[Lexical exchanges](Operations/LexicalExchange.lean) use the machine
-prefix walk to track prior writes. A cell can be live on entry without
+[Lexical exchanges](Operations/StableRead.lean) retain the resolved writes,
+their separation and the machine prefix that supplied each input.
+[Replay](Operations/StableProjectionAudit.lean) derives the evaluator result
+from those facts in the proof audit. A cell can be live on entry without
 a preceding declaration. Keep the [self-read control](Operations/EffectBridgeTest.lean)
 and check both sides of the exchange for interfering writes.
 
