@@ -10,6 +10,7 @@ import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.NormalExport
 import Operations.RegistrationFrame
+import Operations.MachineLocalThrow
 import EsmSplit.CoreJS.ExactProjectedSwap
 import NativeJs.Input
 
@@ -66,6 +67,24 @@ private def localThrow : IO Unit := do
   | .error why => throw (IO.userError why)
   | .ok cells =>
     let some live := cells.lookup "live" | throw (IO.userError "missing live")
+    let machine ← IO.ofExcept (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit))
+      [] 86 call.1 proof.cell)
+    unless machine.err == .str "failed" do throw (IO.userError "caught the wrong writer exception")
+    let .isTrue away := (inferInstance : Decidable (live ≠ proof.cell)) | throw (IO.userError "public flag")
+    if write : machine.early.cellAt live = some ⟨some (.bool true), true⟩ then
+      have transferred := (machine.publicCell away).symm.trans write
+      match target : EntryExports.resolve q.entry pair.after.linked with
+      | .error why => throw (IO.userError why)
+      | .ok rows =>
+        for name in ["live", "alias"] do
+          let .isTrue found := (inferInstance : Decidable ((name, live) ∈ rows))
+            | throw (IO.userError "lost the public writer alias")
+          have _dst : MachineRegistrationWrite q [] 100 q.entry name live (.bool true) (.error machine.err) machine.late :=
+            ⟨⟨pair.after, rows, target, found⟩, machine.programs.2, transferred⟩
+          pure ()
+      if (@MachineLocalThrow.check p q pair World.probe (inferInstanceAs (DecidableEq Unit)) [] 86 call.1 live).isOk then
+        throw (IO.userError "treated a public write as the private flag difference")
+    else throw (IO.userError "throwing writer did not update live")
     match run : runProgram World.probe [] 100 p with
     | .throw (.str "failed") s =>
       if read : s.cellAt live = some ⟨some (.bool true), true⟩ then
@@ -82,6 +101,29 @@ private def localThrow : IO Unit := do
   unless failed (Machine.runProgram World.probe [] 100 p) == some (some (.bool true)) &&
       failed (Machine.runProgram World.probe [] 100 q) == some none do
     throw (IO.userError "expected different private states")
+
+-- The writer itself can queue work before throwing. A job that retains an
+-- ordinary cell remains observable; a captured private flag refuses the cut.
+private def queuedLocalThrow (captureFlag : Bool) : IO Unit := do
+  let queue := "(async () => { const held = live; await 0; return held; })(); "
+  let earlier := if captureFlag then "(async () => { await 0; return flag; })(); " else ""
+  let p ← splitWriter ("export let live = false; export function write(next) { live = next; " ++ queue ++
+    "throw 'failed'; } " ++ earlier ++ "const flag = true; write(true); export {live as alias};")
+  let some m := p.modules.find? (·.name == p.entry) | throw (IO.userError "no entry")
+  let call :: flag :: rev := m.body.reverse | throw (IO.userError "missing writer and flag")
+  let q := {p with modules := p.modules.map fun part => if part.name == p.entry then
+    {part with body := rev.reverse ++ [call, flag]} else part}
+  let links ← IO.ofExcept (checkProbePair p q)
+  let some unit := (unitsOf links.before.linked).find? (·.id == flag.1) | throw (IO.userError "missing flag")
+  let some hidden := unit.env.vars.lookup "flag" | throw (IO.userError "missing private binding")
+  let checked := @MachineLocalThrow.check p q links World.probe (inferInstanceAs (DecidableEq Unit)) [] 86 call.1 hidden
+  if captureFlag then
+    unless checked matches .error "writer exposes private storage on the original throw" do
+      throw (IO.userError "accepted a queued closure that captures the private flag")
+  else
+    let yes ← IO.ofExcept checked
+    unless yes.err == .str "failed" && yes.early.jobs.size == 1 && yes.late.jobs.size == 1 do
+      throw (IO.userError "lost the job enqueued by the throwing writer")
 
 private def exchange (decl rhs : String) : IO (Program × Program) := do
   let p ← exampleSplit decl rhs
@@ -372,6 +414,8 @@ private def composed : IO Unit := do
 
 public def main : IO Unit := do
   localThrow
+  queuedLocalThrow false
+  queuedLocalThrow true
   callbackReset
   composed
   stagedCrossing .ordered
