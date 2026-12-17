@@ -2,6 +2,7 @@ module
 
 public import Operations.Graph
 public import Operations.MachineDirectCall
+public import Operations.MachineTerminalCall
 
 public section
 
@@ -33,6 +34,28 @@ theorem GraphState.applyAll_machineTerminalExport {state next : GraphState} {ops
   intro reply
   rw [← same reply]
   cases reply <;> simp only [MachineSites.Cut.resume, last, Machine.runUnits, Res.bindM] <;> rfl
+
+open HoistedFunctionLink in
+/-- For a singleton lexical call the source check already determines both
+machine cuts. A return assigns the exported cell if still allocated and resets
+the region. Every other reply propagates before the job checkpoint. -/
+theorem GraphState.applyAll_checkedTerminalExport {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {linked : CheckedLink state.installed World.probe []} {site : TerminalCall}
+    (checked : terminalCall? linked = some site) {cells : EntryExports.Bindings} {name : Name}
+    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
+    (exported : (name, site.result) ∈ cells) (w : World) (d : Display) (n : Nat) :
+    (∃ published, exports w next.layout.installed = some published ∧ (name, site.result) ∈ published) ∧
+    (∃ f, let c := MachineTerminalCall.cut w d n linked.ready site f
+      MachineSites.Reached state.installed d c ∧ MachineSites.Reached next.layout.installed d c ∧
+      ∀ reply : Res w Val, c.resume reply = reply.bindM fun v t => .ok () {t.assign site.result v with region := 0}) ∧
+    Machine.runProgram w d (n+15) state.installed = Machine.runProgram w d (n+15) next.layout.installed := by
+  obtain ⟨f, left, right⟩ := MachineTerminalCall.both (applyAll_orderedLinks accepted ordered) checked w d n
+  refine ⟨applyAll_exportCell accepted ordered resolved exported w, ⟨f, left, right, ?_⟩,
+    MachineCheckpoint.transfer (left.before.trans right.before.symm)⟩
+  intro reply
+  cases reply <;> rfl
 
 end EsmSplit.Approaches.Operations
 

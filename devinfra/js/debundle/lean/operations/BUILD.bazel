@@ -7499,6 +7499,35 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_terminal_call",
+    testonly = False,
+    srcs = ["Operations/MachineTerminalCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_sites",
+        "//devinfra/js/debundle/lean:corejs_key_lookup",
+        "//devinfra/js/debundle/lean:corejs_terminal_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_terminal_call_axioms_test",
+    modules = ["Operations.MachineTerminalCall"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineTerminalCall.both"],
+    deps = [":operations_machine_terminal_call"],
+)
+
+assert_no_deps(
+    name = "machine_terminal_call_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_terminal_call"],
+)
+
+lean_library(
     name = "operations_machine_terminal_export",
     testonly = False,
     srcs = ["Operations/MachineTerminalExport.lean"],
@@ -7506,13 +7535,17 @@ lean_library(
     deps = [
         ":operations_graph",
         ":operations_machine_direct_call",
+        ":operations_machine_terminal_call",
     ],
 )
 
 lean_proof_test(
     name = "machine_terminal_export_axioms_test",
     modules = ["Operations.MachineTerminalExport"],
-    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.applyAll_machineTerminalExport"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_checkedTerminalExport",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_machineTerminalExport",
+    ],
     deps = [":operations_machine_terminal_export"],
 )
 

@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.DirectCallSchedule
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkedRun
+public import EsmSplit.CoreJS.TerminalCall
 
 @[expose] public section
 
@@ -148,13 +149,6 @@ theorem OrderedLinks.openCall (proof : OrderedLinks source candidate)
   rw [eq.2, ready] at root reached
   exact ⟨pair.after.forWorld w display, pre, env, x, f, args, rest, root, cut, reached⟩
 
-/-- One direct initializer `const x = f(arg)`, without its suffix. -/
-structure TerminalCall where
-  id : Nat
-  callee : Val
-  argument : Val
-  result : Addr
-
 def TerminalCall.pending (site : TerminalCall) : OpenCall w :=
   ⟨site.callee, [site.argument], fun value => do
     setCell site.result value
@@ -166,45 +160,8 @@ def TerminalCall.withRest (site : TerminalCall) (dispatch : Nat → Call w) (n :
     site.pending.resume v
     run dispatch (n + 4) rest⟩
 
-def linkedValue (s : State w) (env : Env) (name : Name) : Option Val := do
-  let cell ← env.vars.lookup name
-  (← s.cellAt cell).value
-
-/-- Resolve both operands in the current state, including writes by earlier calls. -/
-def directInitializer? (s : State w) (u : LinkedUnit) : Option TerminalCall :=
-  match u with
-  | (id, .decl .const x (.call (.var f) [.var arg]), env) =>
-    match linkedValue s env f, linkedValue s env arg, env.vars.lookup x with
-    | some callee, some value, some result =>
-      if s.cellAt result = some ⟨none, false⟩ then some ⟨id, callee, value, result⟩ else none
-    | _, _, _ => none
-  | _ => none
-
-/-- Check only syntax and linker data. In particular a missing or still
-uninitialized operand cannot pass by raising the same error on both sides. -/
-def terminalCall? (linked : CheckedLink source World.probe []) : Option TerminalCall :=
-  if linked.ready.region = 0 then
-    match executableUnits linked with
-    | [u] => directInitializer? linked.ready u
-    | _ => none
-  else none
-
 private theorem pure_apply {α : Type} (v : α) (s : State w) :
     (pure v : M w α) s = .ok v s := rfl
-
-theorem read_linked {s : State w} {env : Env} {x : Name} {v : Val}
-    (ready : linkedValue s env x = some v) : readVar env x s = .ok v s := by
-  unfold linkedValue at ready
-  cases found : env.vars.lookup x with
-  | none => simp [found] at ready
-  | some a =>
-    cases cell : s.cellAt a with
-    | none => simp [found, cell] at ready
-    | some binding =>
-      obtain ⟨value, mutable⟩ := binding
-      simp [found, cell] at ready
-      subst value
-      simp [readVar, found, M.bind_apply, getState, cell, pure_apply]
 
 variable {dispatch : Nat → Call w} {n : Nat} {u : LinkedUnit} {rest : List LinkedUnit}
   {s : State w} {site : TerminalCall}

@@ -512,19 +512,20 @@ private def terminalExportTest : IO Unit := do
     let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
       | throw (IO.userError "the last phase lost ordered evidence")
     let output := moved.layout.installed
-    let pair ← IO.ofExcept (checkProbePair graph.installed output)
-    let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
-    let .isTrue last := (inferInstance : Decidable (site.rest = []))
-      | throw (IO.userError "call had a trailing executable row")
+    let some ⟨site, checked⟩ := (terminalCall? original.link).attach
+      | throw (IO.userError "expected a single executable call")
     let .isTrue exported := (inferInstance : Decidable (("result", site.result) ∈ cells))
       | throw (IO.userError "the entry did not export the terminal call")
-    -- The handler may already have written to the state when it throws.
-    let written := { site.atCall with out := site.atCall.out.push "handler write" }
-    have _throw : ∃ rest, let target : MachineSites.Cut World.probe 85 .lexical := {site with rest}
-        MachineSites.Reached output [] target ∧ target.resume (.throw .null written) = .throw .null written := by
-      obtain ⟨_, _, rest, reached, replies⟩ :=
-        GraphState.applyAll_machineTerminalExport accepted ordered resolved exported left right last
-      exact ⟨rest, reached, replies (.throw .null written)⟩
+    -- One source check covers the actual target, even if a handler writes
+    -- before throwing. A return must bind its value in that same state.
+    let written := { original.link.ready with out := #["handler write"], region := site.id + 1 }
+    have _replies : ∃ f, let target := MachineTerminalCall.cut World.probe [] 85 original.link.ready site f
+        MachineSites.Reached output [] target ∧
+        target.resume (.throw .null written) = .throw .null written ∧
+        target.resume (.ok .null written) = .ok () {written.assign site.result .null with region := 0} := by
+      obtain ⟨_, ⟨f, _, reached, replies⟩, _⟩ :=
+        GraphState.applyAll_checkedTerminalExport accepted ordered checked resolved exported World.probe [] 85
+      exact ⟨f, reached, replies (.throw .null written), replies (.ok .null written)⟩
     let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
     unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [2] &&
         units output.entry == some [] do
@@ -535,6 +536,10 @@ private def terminalExportTest : IO Unit := do
           (name, if name == "result" then "callback" else localName) } }
     let some callback := cells.lookup "callback" | throw (IO.userError "missing exported callback")
     if callback == site.result then throw (IO.userError "expected distinct live cells")
+    let some bad := terminalCall? (← IO.ofExcept (checkLink wrong))
+      | throw (IO.userError "the wrong export also changed the call")
+    unless bad.result == site.result && bad.argument == site.argument && bad.callee == site.callee do
+      throw (IO.userError "the control changed the terminal request")
     for (p, expected) in [(output, site.result), (wrong, callback)] do
       let some names := exports World.probe p | throw (IO.userError "the entry did not link")
       unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
