@@ -3625,6 +3625,47 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_installed_reader",
+    testonly = False,
+    srcs = ["Operations/InstalledReader.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        ":operations_machine_checkpoint",
+        ":operations_machine_projection",
+        ":operations_public_identity",
+        "//devinfra/js/debundle/lean:corejs_machine_job",
+    ],
+)
+
+lean_proof_test(
+    name = "installed_reader_axioms_test",
+    modules = ["Operations.InstalledReader"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InstalledReader.Reader.call",
+        "EsmSplit.Approaches.Operations.InstalledReader.Delivery.reads",
+        "EsmSplit.Approaches.Operations.InstalledReader.deliver",
+        "EsmSplit.Approaches.Operations.InstalledReader.check",
+        "EsmSplit.Approaches.Operations.InstalledReader.Run.completed",
+        "EsmSplit.Approaches.Operations.InstalledReader.Run.transfer",
+    ],
+    deps = [":operations_installed_reader"],
+)
+
+executable_test(
+    name = "installed_reader_test",
+    src = "Operations/InstalledReaderTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_installed_reader",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_ordered_publication",
     testonly = False,
     srcs = ["Operations/OrderedPublication.lean"],
