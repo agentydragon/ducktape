@@ -16,7 +16,7 @@ structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.Modul
     (src : Evidence ps p w next.startupDisplay fuel) where
   decoded : GraphRealization.decode input next tree = .ok next.checked.program
   installed : reinstall (GraphRealization.decode input next tree) next.templates = .ok next.layout.installed
-  exactLayout : Strength.Holds .allOutcomes (HostPromise.Worlds ps) p next.layout.installed
+  strength : next.layout.strength = .allOutcomes
   target : Evidence ps next.layout.installed w next.startupDisplay fuel
   sameUnits : target.evaluated = src.evaluated
   sameFinal : target.final = src.final
@@ -72,9 +72,6 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
   have promises := (GraphState.applyKeepGoing_context log).2.trans (GraphState.init_promises initialized)
   have baseline := GraphState.applyKeepGoing_baseline log
-  have holds : Strength.Holds .allOutcomes (HostPromise.Worlds ps) state.installed next.layout.installed := by
-    rw [← baseline, ← promises, ← strength]
-    exact next.layout.holds
   let original ← state.originalLink
   let saved ← next.layout.link
   let schedule : CheckedSchedule ps state.installed next.layout.installed :=
@@ -83,7 +80,7 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
   match checked : checkBeforeJobs src.admitted src.linked target n (some schedule) with
   | .error why => throw why
   | .ok ⟨same⟩ =>
-    return ⟨decoded, installed, holds, carry src target same, rfl, rfl, by
+    return ⟨decoded, installed, strength, carry src target same, rfl, rfl, by
       intro ordered
       cases h : next.layout.proof with
       | behavioral => simp [h] at ordered
