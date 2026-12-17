@@ -71,6 +71,24 @@ public def main : IO Unit := do
   let ⟨i, _⟩ ← IO.ofExcept (linkedIds p view s)
   let verify := checkAt fuel view (.num 7) i
   unless verify { s with jobs := #[] } matches .error _ do throw (IO.userError "accepted lost observer")
+  -- The saved expression discards the value of await. Substituting a
+  -- different argument produces the same report but changes the job.
+  let changed := Job.reaction .fulfill none (some (.obj i.handler)) (.num 1)
+  let wrongHead := { s with jobs := #[changed] }
+  let .ok (some (actual, _)) reported := Machine.stepJob fuel wrongHead
+    | throw (IO.userError "substituted reaction did not run")
+  unless actual == changed && view.reported reported.world.state == some (i.slot, .num 7) do
+    throw (IO.userError "substituted argument changed the report")
+  unless verify wrongHead matches .error "wrong queue" do
+    throw (IO.userError "accepted a different reaction with the same report")
+  -- The expected reaction at the front does not justify draining a second job.
+  let extra := { s with jobs := #[job i.handler, changed] }
+  let .ok (some (first, result)) after := Machine.stepJob fuel extra
+    | throw (IO.userError "observer did not run with a queued successor")
+  unless first == job i.handler && result.returned.jobs == #[changed] && after.jobs == #[changed] do
+    throw (IO.userError "observer consumed or replaced the queued successor")
+  unless verify extra matches .error "wrong queue" do
+    throw (IO.userError "accepted an extra job at the observer checkpoint")
   let some cb := s.objAt i.callback | throw (IO.userError "missing callback")
   let duplicate := { s with world := { s.world with handed := #[i.callback, i.callback] } }
   if (checkPublic { i with slot := 1 } (.num 7) duplicate).isOk then

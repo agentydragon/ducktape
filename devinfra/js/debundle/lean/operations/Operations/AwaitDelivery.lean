@@ -92,14 +92,13 @@ theorem Delivered.held {view : Projection w} {value : Val}
     PublicIdentity.Held s i.slot i.callback ∧ PublicIdentity.Held t i.slot i.callback :=
   ⟨PublicIdentity.retained_held e.before.writer.keeps, PublicIdentity.retained_held e.after.writer.keeps⟩
 
-theorem invoke {handler : Addr} {r : Machine.ReactionResult w}
+theorem invoke {handler : Addr} {actual : Job} {r : Machine.ReactionResult w}
     (queue : s.jobs.toList = [job handler])
-    (ran : Machine.stepJob fuel s = .ok (some (job handler, r)) t) :
+    (ran : Machine.stepJob fuel s = .ok (some (actual, r)) t) :
     ∃ result, Machine.call fuel (.obj handler) .undef [.num 0]
       { s with jobs := #[] } = .ok result t := by
-  obtain ⟨later, v, fifo, called, _⟩ := Machine.stepJob_noCapability ran
-  rw [queue] at fifo
-  cases fifo
+  unfold job at queue
+  obtain ⟨_, v, called, _⟩ := (Machine.stepJob_noCapability_iff queue).mp ran
   exact ⟨v, called⟩
 
 def checkPublic (i : Ids) (value : Val) (s : State w) : Except String (PLift (Public i value s)) := do
@@ -124,9 +123,7 @@ def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : Stat
   | 0 => throw "empty job budget"
   | n + 1 =>
     match ran : Machine.stepJob (n + 1) s with
-    | .ok (some (j, r)) t =>
-      let .isTrue correct := (inferInstance : Decidable (j = job i.handler)) | throw "wrong reaction"
-      have step : Machine.stepJob (n + 1) s = .ok (some (job i.handler, r)) t := correct ▸ ran
+    | .ok (some (_, _)) t =>
       let ⟨post⟩ ← checkPublic i value t
       let .isTrue report := (inferInstance : Decidable
         (view.reported t.world.state = some (i.slot, value))) | throw "missing live report"
@@ -135,11 +132,11 @@ def checkAt (fuel : Nat) (view : Projection w) (value : Val) (i : Ids) (s : Stat
       let .isTrue empty := (inferInstance : Decidable (t.jobs = #[])) | throw "remaining jobs"
       let .isTrue clean := (inferInstance : Decidable (t.microtaskErrors = #[])) | throw "unhandled error"
       have drain : Machine.drainJobs (n + 1) (n + 1) s = .ok () t := by
-        rw [Machine.drainJobs_of_stepJob step, Machine.drainJobs_of_empty empty]
+        rw [Machine.drainJobs_of_stepJob ran, Machine.drainJobs_of_empty empty]
         exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
       return ⟨t, by
         rw [bound]
-        exact ⟨answer, pre, paused, pending, queue, invoke queue step, drain, post, report, settled, empty⟩⟩
+        exact ⟨answer, pre, paused, pending, queue, invoke queue ran, drain, post, report, settled, empty⟩⟩
     | _ => throw "observer did not run"
 
 
