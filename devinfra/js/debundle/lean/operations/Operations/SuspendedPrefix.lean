@@ -11,6 +11,30 @@ namespace EsmSplit.Approaches.Operations.SuspendExchange
 
 open CoreJS CoreJS.LinkedBehavior
 
+private abbrev ProbeExchange (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
+  Machine.runUnits (n+8) us (linkState World.probe [] ready) =
+    Machine.runUnits (n+8) vs (linkState World.probe [] ready)
+
+/-- A single nonstatic swap has only one reached prefix. Save that cut
+while checking the source. Longer scripts may change the prefix between
+swaps, so the general checker still follows their intermediate schedules. -/
+private def source? (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) (plan : Option (List Nat)) :
+    Option (MachinePrefix.ExchangeBudget ready us n × Thunk (Option (PLift (ProbeExchange ready n us vs)))) := do
+  if let some [i] := plan then
+    if let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? us i then
+      let (all, point) ← MachinePrefix.captureBudget? n ready pre (a :: b :: tail)
+      return (cut ▸ all, Thunk.mk fun _ => do
+        have reached := point.2 World.probe [] (n+6) (.inl (Nat.le_refl _))
+        simp only [show ¬n+6 < 2 by omega, false_and, ↓reduceIte] at reached
+        let ⟨swap⟩ ← MachineExchange.checkAtReached? .empty none n _ pre a b tail _ reached
+        let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ b :: a :: tail) vs).toOption
+        return ⟨by
+          change Machine.runUnits (n+8) us _ = _
+          rw [cut]
+          exact swap.trans (congrFun (ordered.runs World.probe (n+6)) _)⟩)
+  let all ← MachinePrefix.checkBudget? ready n us
+  return (all, Thunk.mk fun _ => MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan)
+
 /-- A static exchange works as soon as inert rows can be skipped.
 For reached reads, compare the post-states at the probe bound, then
 use each prefix's exhaustion threshold at every requested budget. -/
@@ -21,11 +45,11 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
       Machine.runUnits (k+2) vs (linkState w d ready))) := do
   if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let some ⟨_, left⟩ := MachinePrefix.checkBudget? ready n us | throw "unsupported source prefix"
+  let some (⟨_, left⟩, replay) := source? ready n us vs plan | throw "unsupported source prefix"
   let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"
-  let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
+  let some ⟨same⟩ := replay.get
     | throw "unsupported machine exchange"
   return ⟨by
     intro w d k bound

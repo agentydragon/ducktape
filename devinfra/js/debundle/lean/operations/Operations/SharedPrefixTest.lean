@@ -24,7 +24,13 @@ private def checkSavedCall : IO Unit := do
   let vs := [save, overwrite, marker, call]
   let .error "unsupported source prefix" := SuspendExchange.budgetPrefix ready 7 us vs
     | throw <| IO.userError "accepted the saved call below its exchange budget"
+  let some (_, point) := MachinePrefix.captureBudget? 8 ready [save, overwrite] [call, marker]
+    | throw (IO.userError "missing certified state at the saved call")
+  let .ok (.obj _) _ := readVar call.env "saved" point.val | throw (IO.userError "lost the saved closure")
+  let .ok (.num 0) _ := readVar call.env "make" point.val | throw (IO.userError "lost the replacement")
   discard <| IO.ofExcept (SuspendExchange.budgetPrefix ready 8 us vs)
+  if (SuspendExchange.budgetPrefix ready 8 us vs (some [0])).isOk then
+    throw (IO.userError "used the saved state at the wrong swap")
   let late := [overwrite, save, marker, call]
   let .error "unsupported target prefix" := SuspendExchange.budgetPrefix ready 8 us late
     | throw <| IO.userError "target copied the link-time closure after replacement"

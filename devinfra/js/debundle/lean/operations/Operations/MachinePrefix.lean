@@ -141,6 +141,19 @@ def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
     Option (ExchangeBudget s us n) :=
   fold? false s us (.exchange n)
 
+/-- Budget the original schedule and retain the state at its first swap.
+Each row is checked once; the two certificates share the prefix steps. -/
+def captureBudget? (n : Nat) (s : State World.probe) (pre tail : List LinkedUnit) :
+    Option (ExchangeBudget s (pre ++ tail) n × ExchangeBudget s pre n) := do
+  match pre with
+  | [] =>
+    let all ← checkBudget? s n tail
+    return (all, ⟨s, by intro w d k h; simp [Machine.runUnits]; rfl⟩)
+  | (id, stmt, env) :: rest =>
+    let ⟨mid, first⟩ ← SharedPrefix.exchangeStep? s n id env stmt
+    let (all, point) ← captureBudget? n mid rest tail
+    return (prependExchange first all, prependExchange first point)
+
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/
 def compareBudgets? {s : State World.probe} {us vs : List LinkedUnit}
