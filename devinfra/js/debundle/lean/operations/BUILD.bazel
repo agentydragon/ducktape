@@ -428,6 +428,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_family",
         ":operations_registration_frame",
     ],
 )
@@ -436,6 +437,7 @@ lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.machineRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
     ],
@@ -1974,6 +1976,7 @@ lean_library(
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_schedule",
         ":operations_ordered_execution",
         ":operations_schedule_evidence",
         ":operations_stable_read",
@@ -3395,7 +3398,7 @@ lean_library(
         ":operations_machine_reduction",
         ":operations_machine_region",
         ":operations_machine_writer",
-        ":operations_ordered_machine",
+        ":operations_ordered_execution",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
@@ -3503,7 +3506,9 @@ lean_library(
     deps = [
         ":operations_machine_checkpoint",
         ":operations_machine_exchange",
+        ":operations_machine_prefix",
         ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -3567,6 +3572,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
+        "EsmSplit.Approaches.Operations.MachineFamily.checkWith",
+        "EsmSplit.Approaches.Operations.MachineFamily.checkPair",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
     ],

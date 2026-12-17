@@ -43,6 +43,8 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
   if let some ⟨pair, .ordered saved⟩ := layout then
     let ⟨ev⟩ ← saved.machine
     return ordered pair ev
+  if let some ⟨_, .behavioral _ _ (.machine checked)⟩ := layout then
+    return ⟨checked.before w d (n+8)⟩
   let pair ← match layout with
     | some checked => some checked.pair
     | none => (checkProbePair p q).toOption
@@ -56,7 +58,7 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     return ordered pair ev
   else
     let plan := match layout with
-      | some ⟨_, .behavioral _ _ plan⟩ => plan
+      | some ⟨_, .behavioral _ _ (.script plan)⟩ => plan
       | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
     if let .ok ⟨checked⟩ := MachineFamily.schedule pair count rows then
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&

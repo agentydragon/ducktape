@@ -91,7 +91,39 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
       | _ => throw (IO.userError "expected normal reference run")
     let _ ← IO.ofExcept (checkStartup source ⟨pair, graph.layout.proof⟩ exactLevel)
 
+/-- Keep unit identities fixed when changing execution order. The suffix
+can throw even though both exchanged initializers complete normally. -/
+private def checkPlacement : IO Unit := do
+  let program := fun (body : List (Nat × Stmt)) =>
+    Program.mk "main" [⟨"main", [], body, []⟩]
+  let idle := (0, Stmt.varDecl "unused")
+  let text := (1, Stmt.expr (.str "marker"))
+  let number := (2, Stmt.expr (.num 7))
+  let ending := (3, Stmt.throw (.str "stop"))
+  let source := program [idle, text, number, ending]
+  let target := program [number, idle, text, ending]
+  let pair ← IO.ofExcept (checkProbePair source target)
+  let checked ← IO.ofExcept (checkPair pair (OrderedMachine.scheduleRows pair) [])
+  for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8] do
+    have _same := small checked World.probe [] fuel
+    match beforeJobs World.probe [] fuel target with
+    | .fuel => unless fuel < 4 do throw (IO.userError "late scalar exhaustion")
+    | .throw (.str "stop") _ => unless fuel ≥ 4 do throw (IO.userError "early suffix throw")
+    | _ => throw (IO.userError "unexpected scalar placement result")
+  let changed := program [number, idle, text, (3, .throw (.str "changed"))]
+  let bad ← IO.ofExcept (checkProbePair source changed)
+  if (checkPair bad (OrderedMachine.scheduleRows bad) []).isOk then
+    throw (IO.userError "accepted a changed suffix")
+  let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
+  let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
+  let dense ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))
+  let rows := OrderedMachine.scheduleRows dense
+  if (checkPair dense rows []).isOk then
+    throw (IO.userError "accepted a spread without native iteration")
+  discard <| IO.ofExcept (checkPair dense rows [.nativeArrayIteration])
+
 public def main (args : List String) : IO Unit := do
+  checkPlacement
   let [path] := args | throw (IO.userError "expected the denial fixture")
   let text ← IO.FS.readFile path
   let graph ← split text

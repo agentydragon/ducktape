@@ -20,7 +20,8 @@ abbrev Budget := BudgetFor (fun _ => True)
 /-- Both a discarded scalar and a lexical declaration enter the expression,
 produce the value, resume the statement frame and return. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl .const x e, env) => do
+  | (id, .decl kind x e, env) => do
+    let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
     let some v := e.literalValue?.attach | none
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
@@ -29,9 +30,9 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
       match fuel with
       | 0 | 1 => rfl
       | n + 2 =>
-        have run := SharedPrefix.lexical (s := linkState w d s) (id := id) (kind := .const)
-          (e := e) (v := v.val) (by decide) dest.property n
-          (congrFun (OrderedMachine.literalTwo v.property env .const x n) _)
+        have run := SharedPrefix.lexical (s := linkState w d s) (id := id) (kind := kind)
+          (e := e) (v := v.val) lexical dest.property n
+          (congrFun (OrderedMachine.literalTwo v.property env kind x n) _)
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
         exact run⟩
   | (id, .expr (.str _), env) | (id, .expr (.num _), env) =>

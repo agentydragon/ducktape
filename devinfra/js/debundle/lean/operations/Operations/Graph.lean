@@ -785,7 +785,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
            originalLink := original.map fun link =>
              ⟨link, Thunk.mk fun _ => IncomingRegions.prepare? link.ready⟩
            bindings := Thunk.mk fun _ => BindingCache.ofProgram before
-           layout := { installed, link := original, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed) none
+           layout := { installed, link := original, proof := .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ installed) (.script none)
                        publicExports := preservesPublicExports_refl before.modules installed } }
 
 private theorem GraphState.init_installed {ps entry input state}
