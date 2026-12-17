@@ -51,7 +51,6 @@ private theorem finishRun {w : World} {env inner closed : Env} {name : DisplayNa
     · rcases low k short with exhausted | done
       · rw [ite_eq_left (by omega)]
         simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, exhausted]
-        rfl
       · simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, done]
         match k with
         | 0 => rfl
@@ -100,8 +99,8 @@ private theorem classRun {w : World} {d : Display} {s : State w} {t u : State Wo
   by_cases low : n < ms.length * 4 + 1
   · rw [M.bind_apply, members.short w d _ n low, ite_eq_left (by omega)]
   obtain ⟨k, rfl⟩ : ∃ k, n = k + (ms.length * 4 + 1) := ⟨n - (ms.length * 4 + 1), by omega⟩
-  rw [M.bind_apply, members.run, ← M.bind_apply, finish,
-    show (k + (ms.length * 4 + 1) < ms.length * 4 + 4) ↔ k < 3 by omega]
+  rw [M.bind_apply, members.run, ← M.bind_apply, finish]
+  simp only [show (k + (ms.length * 4 + 1) < ms.length * 4 + 4) ↔ k < 3 by omega]
 
 /-- A class declaration uses two ticks to enter the class expression,
 four per member and four to finish the class and publish its binding. -/
