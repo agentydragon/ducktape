@@ -170,7 +170,7 @@ message RuntimeProxy {
   option (buf.validate.message).cel = {
     id: "runtime_proxy.file_credentials"
     message: "Runtime proxy runner_security requires file-backed client credentials"
-    expression: "this.runner_security.mode != 'mtls' || !has(this.runner_security.tls.workload_api_socket)"
+    expression: "!has(this.runner_security.tls.workload_api_socket) && !has(this.runner_security.mtls.workload_api_socket)"
   };
 
   agentplane.net.peertls.Security runner_security = 1 [(buf.validate.field).required = true];

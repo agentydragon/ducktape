@@ -57,6 +57,12 @@ func TestConfigurationRequiresExplicitControlSecurity(t *testing.T) {
 		{name: "insecure with credentials", security: map[string]any{"mode": "insecure", "tls": map[string]string{
 			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
 		}}},
+		{name: "insecure message", security: map[string]any{"insecure": map[string]any{}}, valid: true},
+		{name: "mtls message", security: map[string]any{"mtls": map[string]string{
+			"cert_file": "/run/test/tls.crt", "key_file": "/run/test/tls.key", "ca_file": "/run/test/ca.crt",
+		}}, valid: true},
+		{name: "mode beside insecure message", security: map[string]any{"mode": "insecure", "insecure": map[string]any{}}},
+		{name: "incomplete mtls message", security: map[string]any{"mtls": map[string]string{"cert_file": "/run/test/tls.crt"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
@@ -412,6 +418,12 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		}},
 		{"NUL in variable value", func(v map[string]any) {
 			v["environment_runtime_environment"] = map[string]any{"values": map[string]string{"TOOL_ROUTE": "a\x00b"}}
+		}},
+		{"SVID ingress with the insecure message", func(v map[string]any) {
+			v["control"].(map[string]any)["security"] = map[string]any{"insecure": map[string]any{}}
+			v["ingress"] = map[string]any{"target": "history.test:8081", "svid": map[string]string{
+				"server_uri": "spiffe://agentplane/history-ingress", "proxy_address": "127.0.0.1:18080",
+			}}
 		}},
 		{"SVID ingress without mTLS", func(v map[string]any) {
 			v["control"].(map[string]any)["security"] = map[string]any{"mode": "insecure"}
