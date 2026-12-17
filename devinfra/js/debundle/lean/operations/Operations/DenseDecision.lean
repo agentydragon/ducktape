@@ -218,13 +218,13 @@ private def step? (s : State World.probe) (tables : List Addr) :
 
 private def trace? (s : State World.probe) (tables : List Addr) :
     (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
-      PLift (Trace s us t n cost))
-  | [] => some ⟨s, 0, 0, ⟨.nil s⟩⟩
+      List Addr × PLift (Trace s us t n cost))
+  | [] => some ⟨s, 0, 0, tables, ⟨.nil s⟩⟩
   | u :: us => do
     guard (u.id+1 < s.heap.size && u.id+1 < s.cells.size)
     let ⟨mid, n, cost, next, ⟨first⟩⟩ ← step? s tables u
-    let ⟨last, m, price, ⟨rest⟩⟩ ← trace? mid next us
-    return ⟨last, max n m, max cost price, ⟨.cons first rest⟩⟩
+    let ⟨last, m, price, retained, ⟨rest⟩⟩ ← trace? mid next us
+    return ⟨last, max n m, max cost price, retained, ⟨.cons first rest⟩⟩
 
 private def copy (u : LinkedUnit) : Bool :=
   match u.stmt with
@@ -286,14 +286,20 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let vs := work.right
   let rotated ← rotation? us script
   let _ ← sameUnits? rotated vs
-  guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
-  let ⟨t, n, cost, ⟨left⟩⟩ ← trace? start [] us
-  let ⟨u, m, price, ⟨right⟩⟩ ← trace? start [] vs
+  let ⟨t, n, cost, before, ⟨left⟩⟩ ← trace? start [] us
+  let ⟨u, m, price, after, ⟨right⟩⟩ ← trace? start [] vs
   let .isTrue depth := (inferInstance : Decidable (n = m)) | none
   let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
   let ⟨same⟩ ← StateMatch.probe t u
+  -- Equal concrete states can retain different projection facts: a
+  -- spread that loses its shape clears only the tables preceding it.
+  -- Check a nonliteral common tail once, using facts valid on both sides.
+  let tail := work.rows.before.units.drop work.count
+  unless tail.all (literalTail start) do
+    let shared := before.filter (after.contains ·)
+    guard (trace? t shared tail).isSome
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩) (by
     intro w _ d fuel
     rw [left.machine, right.machine, same, budget])

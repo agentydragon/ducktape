@@ -96,6 +96,19 @@ public def main : IO Unit := do
   check [table, copy, reuse, marker] [table, copy, marker, reuse] true
   let wrong := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "table")]))
   check [table, copy, marker, reuse] [table, copy, wrong, marker] false
+  -- The unchanged consumer still needs a supplier retained at the
+  -- original depth, even though the exchange stops before it.
+  for (supplier, accepted) in [(table, true), (three, false)] do
+    let late := [supplier, twin, marker, combined, reuse]
+    let early := [supplier, twin, combined, marker, reuse]
+    check late early accepted (some accepted)
+    check early late accepted (some accepted)
+  check [table, marker, copy, reuse] [table, copy, marker, wrong] false
+  -- Only one ordering retains the fresh literal after an empty spread
+  -- invalidates the previous table environment.
+  let fromTwin := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "twin")]))
+  check [empty, twin, copy, fromTwin] [empty, copy, twin, fromTwin] false (some false)
+  check [empty, copy, twin, fromTwin] [empty, twin, copy, fromTwin] false (some false)
   let peer := (4, Stmt.decl .const "peer" (.str "second"))
   for first in [marker, discarded] do
     let late := [table, first, peer, copy]
