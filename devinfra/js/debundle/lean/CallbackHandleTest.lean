@@ -76,7 +76,7 @@ private def duplicateSlots : IO Unit := do
   let .ok a s := alloc empty start | throw (IO.userError "missing original object")
   let .ok b s := alloc empty s | throw (IO.userError "missing second object")
   let .ok c s := alloc empty s | throw (IO.userError "missing new object")
-  let seeded := { s with world := ⟨[], #[b, a, a]⟩ }
+  let seeded : State echo := { s with world := { s.world with handed := #[b, a, a] } }
   let .isTrue alias := (inferInstance : Decidable (seeded.world.handed[2]? = some a))
     | throw (IO.userError "missing duplicate slot")
   let ⟨first, reused, ⟨sent, info⟩⟩ := CallbackHandle.send seeded a
