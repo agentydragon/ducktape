@@ -74,9 +74,9 @@ func loadConfig() (config, error) {
 		return config{}, protosettings.Redact("MCP edge", err)
 	}
 	oauth := settings.GetOauth()
-	if settings.OauthFile != nil {
+	if source, ok := settings.GetOauthSource().(*mcpedgeconfig.Settings_OauthFile); ok {
 		oauth = new(mcpedgeconfig.OAuth)
-		if err := protosettings.Load(settings.GetOauthFile(), oauth); err != nil {
+		if err := protosettings.Load(source.OauthFile, oauth); err != nil {
 			return config{}, protosettings.Redact("MCP edge OAuth", err)
 		}
 	}
