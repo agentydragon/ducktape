@@ -87,7 +87,7 @@ private def savedAtHook : IO Unit := do
           obs.jobs = s.jobs ∧ obs.retained (.cell cell) = some (.inr ⟨some (.num 9), false⟩) := by
         intro seen
         have eq := ((read _).mp seen).2.2
-        contradiction
+        exact Bool.false_ne_true (congrArg CoreJS.Binding.mutable (Sum.inr.inj (Option.some.inj eq)))
       pure ()
     | _ => throw (IO.userError "expected a stop with a queued reader")
   check before .beforeDrain 2
