@@ -1,28 +1,30 @@
-"""Validate the complete new log pipelines with Alloy's own component schemas."""
+"""Validate the rendered node and journal ConfigMaps with Alloy's own component schemas."""
 
 from contextlib import closing
 from pathlib import Path
 
 import docker
 import pytest_bazel
-from python.runfiles import Runfiles
+from cdk8s import App
 
-from cluster.cdk8s.monitoring import ovh_dns_probes
+from cluster.cdk8s.monitoring import alloy
 from devinfra.oci.oci import load_oci_image
 from third_party.containers import alloy_config
 
 
-def test_log_collection_configs(tmp_path: Path, runfiles: Runfiles) -> None:
-    root = runfiles.root() / "ducktape/cluster/cdk8s/monitoring"
+def test_alloy_configs(tmp_path: Path, scratch_app: App) -> None:
+    configs = {
+        key: contents
+        for manifest in alloy.chart(scratch_app).to_json()
+        if manifest["kind"] == "ConfigMap"
+        for key, contents in manifest["data"].items()
+    }
+    assert 'prometheus.exporter.blackbox "ovh_dns"' in configs["node.alloy"]
     image = load_oci_image(alloy_config.LAYOUT_RLOCATION)
-    configs = (("node.alloy", "pod-logs.alloy"), ("journal.alloy",))
     with closing(docker.from_env()) as client:
-        for files in configs:
-            config = tmp_path / "config.alloy"
-            contents = "\n".join((root / name).read_text() for name in files)
-            if "node.alloy" in files:
-                contents += "\n" + ovh_dns_probes.alloy_config()
-            config.write_text(contents)
+        for key in ("node.alloy", "journal.alloy"):
+            config = tmp_path / key
+            config.write_text(configs[key])
             client.containers.run(
                 image,
                 ["validate", "/etc/alloy/config.alloy"],
