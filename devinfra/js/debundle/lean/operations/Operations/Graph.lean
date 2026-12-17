@@ -439,11 +439,12 @@ private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap⟩
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
-modules. `priority` orders a module's imports; `retain` says whether a module
-keeps the earlier requests it no longer uses; `exact` is a target whose import
-list is checked exactly. -/
+modules. `priority` orders a module's imports unless the caller defers ordering
+to `GraphState.settle`. `retain` keeps earlier requests the module no longer uses.
+`exact` is a target whose import list is checked exactly. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
-    (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
+    (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation)
+    (deferOrder := false) :
     Except String (List CoreJS.Module) := do
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
@@ -471,7 +472,8 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
-    let imports := EsmSplit.orderFileImports priority (·.source) named retained
+    let imports := if deferOrder then named ++ retained
+      else EsmSplit.orderFileImports priority (·.source) named retained
     if let some request := exact then
       if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd
@@ -517,12 +519,14 @@ private def GraphPart.move (part : GraphPart) (current : Program) (request : Mov
 
 /-- `requests`, each moving units out of the part's original module and
 declaring its import list, planned at once. Every other module of the part
-has a declared list (the caller checks), so each module's import order is
-its list at every step of `GraphPart.move`, nothing is retained, and the last
-step's placement is the one below: `move` applied in order gives these
-modules. Each request's selection was checked against the layout it would
-see (`GraphState.planDeclared?`). -/
-private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation) :
+has a declared list, so no move retains earlier requests. `GraphState.planDeclared?`
+checks each selection against the layout it would see in sequential moves.
+
+For checked batches, `settle` already groups imports in declared order. Skipping
+the stable sort preserves order within each provider and among missing providers,
+so the same missing dependency is reported first. Inferred batches still need
+the provisional order because `inferEdges` reads it before `settle`. -/
+private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation) (order : BatchOrder) :
     Except String GraphPart := do
   let current ← part.current
   let moved : Std.HashSet FileUnitOrdinal := requests.foldl (fun s r =>
@@ -536,6 +540,7 @@ private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation)
         requests.map fun r => (r.target, r.units) }
   let declared := requests.foldl (fun d r => d.insert r.target r.importOrder.order) part.declared
   let modules ← part.build spec (fun name => (declared[name]?).getD []) (fun _ => false) none
+    (deferOrder := decide (order = .checked))
   return { part with modules, declared }
 
 /-- Graph modules in reading order, each decoded at its offset in the
@@ -1293,7 +1298,7 @@ layout `GraphState.plan` would show it. `none` when the batch does not
 qualify or any check fails; `planAll` then plans move by move, which also
 names a refusal's move. -/
 private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPart)
-    (existing : List String) (moves : List MoveOperation) :
+    (existing : List String) (moves : List MoveOperation) (order : BatchOrder) :
     Option (Array GraphPart × List (List GraphUnitId)) := do
   let mut taken : Std.HashSet String := Std.HashSet.ofList
     ((state.together parts).modules.map (·.name))
@@ -1317,15 +1322,15 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
   let mut parts := parts
   for (index, requests) in byPart.toList do
     let part ← parts[index]?
-    parts := parts.set! index (← (part.moveAll requests.toList).toOption)
+    parts := parts.set! index (← (part.moveAll requests.toList order).toOption)
   return (parts, selected.toList)
 
 /-- Apply `moves` to `parts` in order without checking any layout. A planning
 refusal names the position (from 1) of its move. -/
 private def GraphState.planAll (state : GraphState) (parts : Array GraphPart) (existing : List String)
-    (moves : List MoveOperation) (retainRequests : Bool) :
+    (moves : List MoveOperation) (retainRequests : Bool) (order : BatchOrder) :
     Except (Nat × String) (Array GraphPart × List (List GraphUnitId)) := do
-  if let some planned := state.planDeclared? parts existing moves then
+  if let some planned := state.planDeclared? parts existing moves order then
     return planned
   let mut parts := parts
   let mut selected := #[]
@@ -1424,7 +1429,7 @@ private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) 
   let fromModule ← state.inferenceSource parts moves imports order
   let declared ← (declare parts imports).mapError Refusal.ofReason
   let requests := if fromModule.isSome then moves.map fun m => { m with importOrder := .declared [] } else moves
-  let (planned, selected) ← (state.planAll declared existing requests retainRequests).mapError fun (k, why) =>
+  let (planned, selected) ← (state.planAll declared existing requests retainRequests order).mapError fun (k, why) =>
     let kind := if order = .preserve then "phase" else "move"
     { reason := s!"{kind} {k}: {why}", implicated := some [k], planned := true : Refusal }
   let orders ← match fromModule with
@@ -1714,8 +1719,8 @@ private theorem declaredLoop_sources {α : Type} {xs : List α} {parts result : 
     obtain ⟨qs, rfl, kept⟩ := one x parts r h
     exact (ih (parts := qs) rest).trans kept
 
-private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves planned}
-    (done : state.planDeclared? parts existing moves = some planned) :
+private theorem GraphState.planDeclared_sources {state : GraphState} {parts existing moves order planned}
+    (done : state.planDeclared? parts existing moves order = some planned) :
     sourceRows planned.1 = sourceRows parts := by
   simp only [GraphState.planDeclared?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at done
   obtain ⟨_, _, _, loop, rfl⟩ := done
@@ -1748,8 +1753,8 @@ private theorem plannedLoop_sources {α β ε : Type} {xs : List α} {initial fi
       simp only [List.forIn_cons, h, bind, Except.bind] at done
       exact (ih done).trans kept
 
-private theorem GraphState.planAll_sources {state : GraphState} {parts existing moves retain planned}
-    (done : state.planAll parts existing moves retain = .ok planned) :
+private theorem GraphState.planAll_sources {state : GraphState} {parts existing moves retain order planned}
+    (done : state.planAll parts existing moves retain order = .ok planned) :
     sourceRows planned.1 = sourceRows parts := by
   simp only [GraphState.planAll, bind, Except.bind, pure, Except.pure] at done
   repeat' first | contradiction | split at done
