@@ -153,3 +153,22 @@
     opacity: 0;
   }
 }
+
+.ui-mermaid {
+  margin-block: 0.75em;
+}
+
+.ui-mermaid-image {
+  overflow-x: auto;
+}
+
+.ui-mermaid-image img {
+  display: block;
+  min-width: 400px;
+  max-width: none;
+  height: auto;
+}
+
+.ui-mermaid summary {
+  cursor: pointer;
+}
