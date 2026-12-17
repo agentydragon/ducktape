@@ -1,0 +1,39 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "provisioning",
+    srcs = ["server.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/provisioning",
+    visibility = ["//agentplane/environments:__subpackages__"],
+    deps = [
+        "//agentplane/environments/internal/recordstore",
+        "//agentplane/environments/provisioning/v1:provisioning_go_proto",
+        "//agentplane/identity/auth",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    size = "medium",
+    srcs = ["server_test.go"],
+    embed = [":provisioning"],
+    tags = ["requires_docker"],
+    deps = [
+        "//agentplane/environments/internal/recordstore/testing",
+        "//agentplane/environments/provisioning",
+        "//agentplane/environments/provisioning/v1:provisioning_go_proto",
+        "//agentplane/identity/auth",
+        "//agentplane/net/peertls",
+        "//agentplane/sandboxes/api",
+        "//agentplane/testing/grpcmethods",
+        "@com_github_google_uuid//:uuid",
+        "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
+        "@io_k8s_apimachinery//pkg/types",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_grpc//codes",
+        "@org_golang_google_grpc//status",
+    ],
+)

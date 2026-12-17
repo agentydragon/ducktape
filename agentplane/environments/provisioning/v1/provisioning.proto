@@ -13,6 +13,7 @@ service ProvisioningService {
 
 message WatchInventoryRequest {}
 
+// One stream carries successive full snapshots.
 // Each snapshot consists of zero or more items followed by one complete marker.
 // Replace the prior view only at that marker. A reconnect starts a fresh snapshot;
 // discard any partial one. Changes can coalesce. Absence never orders teardown.
