@@ -100,9 +100,12 @@ private def checkPlacement : IO Unit := do
   let idle := (0, Stmt.varDecl "unused")
   let text := (1, Stmt.expr (.str "marker"))
   let number := (2, Stmt.expr (.num 7))
-  let ending := (3, Stmt.throw (.str "stop"))
-  let source := program [idle, text, number, ending]
-  let target := program [number, idle, text, ending]
+  let flag := (3, Stmt.expr (.bool false))
+  let empty := (4, Stmt.expr .null)
+  let missing := (5, Stmt.expr .undef)
+  let ending := (6, Stmt.throw (.str "stop"))
+  let source := program [idle, text, flag, empty, missing, number, ending]
+  let target := program [number, idle, text, flag, empty, missing, ending]
   let pair ← IO.ofExcept (checkProbePair source target)
   let checked ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8] do
@@ -111,10 +114,16 @@ private def checkPlacement : IO Unit := do
     | .fuel => unless fuel < 4 do throw (IO.userError "late scalar exhaustion")
     | .throw (.str "stop") _ => unless fuel ≥ 4 do throw (IO.userError "early suffix throw")
     | _ => throw (IO.userError "unexpected scalar placement result")
-  let changed := program [number, idle, text, (3, .throw (.str "changed"))]
+  let changed := program [number, idle, text, flag, empty, missing, (6, .throw (.str "changed"))]
   let bad ← IO.ofExcept (checkProbePair source changed)
   if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
     throw (IO.userError "accepted a changed suffix")
+  -- Discarding a result does not erase a read in the temporal dead zone.
+  let read := (0, Stmt.expr (.var "x"))
+  let init := (1, Stmt.decl .const "x" .null)
+  let tdz ← IO.ofExcept (checkProbePair (program [read, init]) (program [init, read]))
+  if (checkPair (prepare tdz (OrderedMachine.scheduleRows tdz)) []).isOk then
+    throw (IO.userError "discarded a read before initialization")
   -- Without placement evidence the standalone checker must resolve the
   -- exported cell itself, even when both initializers write the same value.
   let a := (0, Stmt.decl .const "a" (.num 7))
