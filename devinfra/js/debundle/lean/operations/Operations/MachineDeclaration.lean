@@ -49,6 +49,33 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
       | 0 | 1 | 2 | 3 | _ + 4 => rfl⟩
   | _ => none
 
+/-- A literal `var` initializer updates its existing mutable binding. Unlike
+the exchange rule, this budget is for every fuel bound so it can compose with
+the ordinary paired schedule checker. -/
+def varLiteral? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
+  | (id, .decl .var x e, env) => do
+    let some dest := (env.vars.lookup x).attach | none
+    let some value := e.literalValue?.attach | none
+    match cell : s.cellAt dest.val with
+    | some ⟨some old, true⟩ =>
+      let next := {s.assign dest.val value.val with region := 0}
+      return ⟨4, next, by
+        intro fuel w _ d
+        match fuel with
+        | 0 | 1 => rfl
+        | n + 2 =>
+          have live : (linkState w d s).cellAt dest.val = some ⟨some old, true⟩ := by
+            simpa [linkState, State.cellAt] using cell
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
+            show n + 2 < 4 ↔ n < 2 by omega]
+          have same : linkState w d next =
+              {(linkState w d s).assign dest.val value.val with region := 0} := by
+            rfl
+          rw [same]
+          exact SharedPrefix.varLiteral dest.property live value.property n⟩
+    | _ => none
+  | _ => none
+
 open CoreJS.Machine
 
 /-- ObjectLiteral Evaluation allocates before evaluating the properties.
