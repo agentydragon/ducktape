@@ -116,6 +116,42 @@ theorem stepAssignLogicalTarget_reachFrame (away : Away r R A)
   · exact reachFrame_pure r R cells A _ (.inr (.inl ⟨v, hv, rfl⟩))
   · exact reachFrame_pure r R cells A _ (.inr (.inr ⟨he, href, rfl⟩))
 
+/-- A completed right operand invokes the saved write, including any
+setter effects. A successful write yields that same operand; a throw takes
+the caller stack without retrying the write. -/
+theorem stepAssignPut_reachFrame (away : Away r R A) (h : Hooks W)
+    (call : CallFramed G r R cells A h.call) (env : Env) (safe : Env.Safe A env)
+    (ref : Ref) (hr : RefSafe A ref) (v : Val) (hv : SafeVal A v) (stack : List Frame) :
+    ReachFrame G r R cells A (fun c => c = (.ret (.val v), stack) ∨
+      ∃ e, SafeVal A e ∧ c = (.raise e, stack))
+      (step h (.ret (.val v), .assignPut env ref :: stack)) := by
+  let write := resume h (.val v) (.assignPut env ref)
+  have put : ReachFrame G r R cells A (fun c => c = (.ret (.val v), [])) write := by
+    unfold write
+    apply (reachFrame_putRef away h.call call env safe ref hr v hv).bind
+    intro _ _
+    exact reachFrame_pure r R cells A _ rfl
+  have guard : ReachFrame G r R cells A (fun c => c = (.ret (.val v), []) ∨
+      ∃ e, SafeVal A e ∧ c = (.raise e, [])) (guarded write) := by
+    unfold guarded
+    apply put.request
+    intro result ok
+    cases result with
+    | ok c => exact reachFrame_pure r R cells A c (.inl ok)
+    | error e => exact reachFrame_pure r R cells A _ (.inr ⟨e, ok, rfl⟩)
+  simp only [step, map_eq_pure_bind]
+  apply guard.bind
+  rintro _ (rfl | ⟨e, he, rfl⟩)
+  · exact reachFrame_pure r R cells A _ (.inl rfl)
+  · exact reachFrame_pure r R cells A _ (.inr ⟨e, he, rfl⟩)
+
+/-- A throw from the operand bypasses the saved write entirely. The state,
+thrown value and remaining stack are unchanged. -/
+theorem stepAssignPut_raise (h : Hooks W) (env : Env) (ref : Ref) (v : Val)
+    (stack : List Frame) (s : State W) :
+    step h (.raise v, .assignPut env ref :: stack) s = .ok (.raise v, stack) s := by
+  rfl
+
 end CoreJS.Machine
 
 end
