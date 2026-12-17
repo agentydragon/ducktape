@@ -2850,6 +2850,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_frame",
         ":corejs_host_promise",
     ],
