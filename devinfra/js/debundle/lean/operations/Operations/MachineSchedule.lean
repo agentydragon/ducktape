@@ -126,7 +126,9 @@ structure Boundary (pair : CheckedProbePair p q) : Prop where
   exported : SameExports p q
   empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty
 
-private def checkedSuffix (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
+/-- Check the suffix in both paths. Without placement evidence, preserve
+the standalone order: public cells, suffix, then full-schedule emptiness. -/
+def checkedSuffix (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
     Except String (PLift (Schedule work.pair work.count ∧ Boundary work.pair)) := do
   let pair := work.pair
   let rows := work.rows
