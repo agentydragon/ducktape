@@ -48,7 +48,9 @@ theorem Checked.transfer (c : Checked state valueName callback mode none) (w : W
     let before := linkState w [] c.ready
     let after := linkState w d c.ready
     d.render c.scalar ≠ Display.render [] c.scalar ∧
-    (∃ published, exports w state.layout.installed = some published ∧ c.names.Perm published ∧
+    Published state.installed w [] c.names ∧
+    (∃ published, exports w state.layout.installed = some published ∧
+      Published state.layout.installed w d published ∧ c.names.Perm published ∧
       (valueName, c.cell) ∈ published ∧ (callback, c.fnCell) ∈ published) ∧
     runProgram w [] (n + 2) state.installed = .ok () before ∧
     runProgram w d (n + 2) state.layout.installed = .ok () after ∧
@@ -59,16 +61,11 @@ theorem Checked.transfer (c : Checked state valueName callback mode none) (w : W
       .ok () (linkState w display c.ready) := by
     rw [run_after_link _ (c.link.forWorld w display)]
     exact initializeCells_run c.startup w display n
-  have different : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render c.key = c.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr different]
-  refine ⟨?_, ?_, start [], (links.equalRuns w d (n + 2)).symm.trans (start d),
-    c.observe w n [] rfl, c.observe w n d stable⟩
-  · simpa [Display.render, d] using c.changed
-  · obtain ⟨names, published, source, output, perm⟩ := links.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    exact ⟨published, output, perm, perm.mem_iff.mp c.exported, perm.mem_iff.mp c.callable⟩
+  obtain ⟨source, published, output, dest, perm⟩ := c.publishedNames w d
+  exact ⟨c.rendered.1, source,
+    ⟨published, output, dest, perm, perm.mem_iff.mp c.exported, perm.mem_iff.mp c.callable⟩,
+    start [], (links.equalRuns w d (n + 2)).symm.trans (start d),
+    c.observe w n [] rfl, c.observe w n d c.rendered.2⟩
 
 /-- Start at the input to the actual operation log. The name-to-address
 pairs are those resolved at each run's display, including the callback
@@ -87,17 +84,9 @@ theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : 
     runProgram w d (n + 2) state.layout.installed = .ok () after ∧
     Observed c w n before ∧ Observed c w n after := by
   intro d before after
-  have links := GraphState.applyAll_orderedLinks accepted c.ordered
-  obtain ⟨distinct, ⟨published, found, _, value, fn⟩, start, finish, both⟩ := c.transfer w n
-  have original := (links.equalRuns w [] (n + 2)).trans
-    (((state.orderedLinks c.ordered).equalRuns w [] (n + 2)).symm.trans start)
-  refine ⟨distinct, ?_, original, finish, both⟩
-  obtain ⟨input, output, left, right, perm⟩ := links.sameExports w
-  rw [found] at right
-  cases right
-  obtain ⟨pair, _⟩ := links
-  exact ⟨input, published, published_of_exports pair.before [] left,
-    published_of_exports pair.after d found, perm, perm.mem_iff.mpr value, perm.mem_iff.mpr fn⟩
+  rw [← (GraphState.applyAll_context accepted).1]
+  obtain ⟨distinct, source, ⟨published, _, dest, perm, _⟩, runs⟩ := c.transfer w n
+  exact ⟨distinct, ⟨_, published, source, dest, perm, c.exported, c.callable⟩, runs⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 
@@ -159,20 +148,10 @@ theorem Registration.linked {c : Checked state valueName callback (.tdz late) (s
     runProgram w [] (n + 2) initial.installed = r.remaining w [] n ∧
     runProgram w d (n + 2) state.layout.installed = r.remaining w d n := by
   intro d
-  have links := GraphState.applyAll_orderedLinks accepted c.ordered
-  have layout := state.orderedLinks c.ordered
-  refine ⟨?_, ?_, (links.equalRuns w [] _).trans ((layout.equalRuns w [] _).symm.trans (r.start w [] n)),
-    (layout.equalRuns w d _).symm.trans (r.start w d n)⟩
-  · simpa [Display.render, d] using c.changed
-  · obtain ⟨original, published, left, right, perm⟩ := links.sameExports w
-    obtain ⟨names, output, source, dest, same⟩ := layout.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    rw [right] at dest
-    cases dest
-    obtain ⟨pair, _⟩ := links
-    exact ⟨original, published, published_of_exports pair.before [] left, published_of_exports pair.after d right,
-      perm, perm.mem_iff.mpr (same.mem_iff.mp c.exported), perm.mem_iff.mpr (same.mem_iff.mp c.callable)⟩
+  rw [← (GraphState.applyAll_context accepted).1]
+  obtain ⟨source, output, _, dest, perm⟩ := c.publishedNames w d
+  exact ⟨c.rendered.1, ⟨_, output, source, dest, perm, c.exported, c.callable⟩, r.start w [] n,
+    ((state.orderedLinks c.ordered).equalRuns w d _).symm.trans (r.start w d n)⟩
 
 /-- Match the public live cells and the actual host delivery at the late
 read, on each side of the accepted operation log. -/
@@ -188,13 +167,10 @@ theorem Registration.fromLog {initial : GraphState} {move : MoveOperation} {rena
     runProgram w d (n + 2) state.layout.installed = r.remaining w d n ∧
     ∀ st : w.σ, r.delivery w [] n st ∧ r.delivery w d n st := by
   intro d
-  have ne : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render c.key = c.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   obtain ⟨changed, published, src, dst⟩ := r.linked accepted w n
   exact ⟨changed, published, src, dst,
     fun st => ⟨⟨r.argument w [] n st, c.observeAt w n [] rfl _ st⟩,
-      ⟨r.argument w d n st, c.observeAt w n d stable _ st⟩⟩⟩
+      ⟨r.argument w d n st, c.observeAt w n d c.rendered.2 _ st⟩⟩⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 

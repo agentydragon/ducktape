@@ -215,20 +215,10 @@ theorem LateCopy.fromLog {initial : GraphState} {move : MoveOperation} {rename :
     copy.Twice h [] n ∧ copy.Twice h d n := by
   intro d
   rw [← (GraphState.applyAll_context accepted).1]
-  have ne : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render c.key = c.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
-  refine ⟨?_, ?_, copy.resume h [] route n,
+  obtain ⟨source, output, _, dest, perm⟩ := c.publishedNames w d
+  exact ⟨c.rendered.1, ⟨_, output, source, dest, perm, c.exported, c.callable⟩, copy.resume h [] route n,
     (CallbackStartup.copyLayoutRun copy (by simp) w d n).symm.trans (copy.resume h d route n),
-    copy.twice h [] rfl n, copy.twice h d stable n⟩
-  · simpa [Display.render, d] using c.changed
-  · have layout := state.orderedLinks c.ordered
-    obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    obtain ⟨pair, _⟩ := layout
-    exact ⟨_, output, ⟨c.link.forWorld w [], c.resolved⟩,
-      published_of_exports pair.after d dest, perm, c.exported, c.callable⟩
+    copy.twice h [] rfl n, copy.twice h d c.rendered.2 n⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 

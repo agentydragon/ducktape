@@ -231,6 +231,34 @@ theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bin
   cases h : EntryExports.resolve p.entry probe.linked <;> simp [h, Except.toOption] at found
   rw [found]
 
+variable {param : Option Name}
+
+/-- The emitter changes the spelling of the live scalar and leaves the
+registered function's observable name alone, for either writer arity. -/
+theorem Checked.rendered (c : Checked state valueName callback mode cut param) :
+    let d : Display := [(c.scalar, c.printed)]
+    d.render c.scalar ≠ Display.render [] c.scalar ∧ d.render c.key = c.key.spelling := by
+  intro d
+  have distinct : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
+  constructor
+  · simpa [Display.render, d] using c.changed
+  · simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr distinct]
+
+/-- Carry the full checked export table to the installed layout. The
+configured alias may differ from the name found by the graph scan.
+Neither the startup cut nor a successful call is needed to resolve it. -/
+theorem Checked.publishedNames (c : Checked state valueName callback mode cut param)
+    (w : World) (d : Display) :
+    Published state.installed w [] c.names ∧
+    ∃ output, exports w state.layout.installed = some output ∧
+      Published state.layout.installed w d output ∧ c.names.Perm output := by
+  have layout := state.orderedLinks c.ordered
+  obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
+  rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
+  cases source
+  obtain ⟨pair, _⟩ := layout
+  exact ⟨⟨c.link.forWorld w [], c.resolved⟩, output, dest, published_of_exports pair.after d dest, perm⟩
+
 end EsmSplit.Approaches.Operations.DisplayMove
 
 end

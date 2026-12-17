@@ -359,19 +359,6 @@ theorem layoutRun {tail : List LinkedUnit} (e : Evidence state tail)
       Machine.runProgram w d (startupFuel n) state.layout.installed :=
   copyLayoutRun e.snapshot suffix w d n
 
-/-- Keep the entire resolved table: the configured alias and the name
-found by the checker can identify the same cell. -/
-theorem publishedNames {tail : List LinkedUnit} (e : Evidence state tail) (w : World) (d : Display) :
-    Published state.installed w [] e.checked.names ∧
-    ∃ output, Published state.layout.installed w d output ∧ e.checked.names.Perm output := by
-  have layout := state.orderedLinks e.checked.ordered
-  obtain ⟨names, output, source, dest, perm⟩ := layout.sameExports w
-  rw [exports, link_from_probe e.checked.link w [], readExports, e.checked.resolved] at source
-  cases source
-  obtain ⟨pair, _⟩ := layout
-  exact ⟨⟨e.checked.link.forWorld w [], e.checked.resolved⟩, output,
-    published_of_exports pair.after d dest, perm⟩
-
 private theorem normalRuns {w : World} {first : Bool}
     (e : Evidence state) (h : Delivery e.site w [.prim (.bool first)])
     (route : hostFallback (e.site.atHost w [] h.registered) h.handle e.checked.fn) (n : Nat) :
@@ -380,14 +367,10 @@ private theorem normalRuns {w : World} {first : Bool}
     Machine.runProgram w d (startupFuel n) state.layout.installed = .ok () (e.derived.done h d) ∧
     e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
   intro d
-  have ne : e.checked.key ≠ e.checked.scalar :=
-    fun eq => e.checked.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render e.checked.key = e.checked.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   have runs (display : Display) : Machine.runProgram w display (startupFuel n) state.installed =
       .ok () (e.derived.done h display) := machineStartup h display route n
   exact ⟨runs [], (layoutRun e (by simp) w d n).symm.trans (runs d),
-    e.derived.observe h [] rfl n, e.derived.observe h d stable n⟩
+    e.derived.observe h [] rfl n, e.derived.observe h d e.checked.rendered.2 n⟩
 
 /-- A checked operation log, with both export names and the registration
 site derived from the linked syntax. No result or argument value is baked
@@ -410,10 +393,9 @@ theorem _root_.EsmSplit.Approaches.Operations.DisplayMove.Evidence.fromLog {w : 
     e.derived.Observations h [] n ∧ e.derived.Observations h d n := by
   intro d
   rw [← (GraphState.applyAll_context accepted).1]
-  refine ⟨?_, ?_, e.site.target, e.checked.capture, e.snapshot.fromLive, normalRuns e h route n⟩
-  · simpa [Display.render, d] using e.checked.changed
-  · obtain ⟨src, output, dest, perm⟩ := publishedNames e w d
-    exact ⟨_, output, src, dest, perm, e.checked.exported, e.checked.callable⟩
+  obtain ⟨src, output, _, dest, perm⟩ := e.checked.publishedNames w d
+  exact ⟨e.checked.rendered.1, ⟨_, output, src, dest, perm, e.checked.exported, e.checked.callable⟩,
+    e.site.target, e.checked.capture, e.snapshot.fromLive, normalRuns e h route n⟩
 
 /-- Both actual runs consume the registration, catching the first write's
 TDZ throw. The second delivery uses the resulting state and handle. -/
@@ -545,10 +527,6 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
     v.Run state.installed [] n bits ∧ v.Run state.layout.installed d n bits := by
   intro d
   let e := v.evidence
-  have ne : v.evidence.checked.key ≠ v.evidence.checked.scalar :=
-    fun eq => v.evidence.checked.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render v.evidence.checked.key = v.evidence.checked.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr ne]
   have run (p : Program) (display : Display)
       (same : display.render e.checked.key = e.checked.key.spelling)
       (start : Machine.runProgram (world spec) display (startupFuel n) p =
@@ -559,8 +537,7 @@ theorem Validated.sequence (v : Validated state spec) (n : Nat) (bits : List Boo
     rw [start]
     exact e.derived.sequence ready bits n
   obtain ⟨source, output, _⟩ := v.completed n
-  refine ⟨?_, run _ [] rfl source, run _ d stable output⟩
-  simpa [Display.render, d] using v.evidence.checked.changed
+  exact ⟨e.checked.rendered.1, run _ [] rfl source, run _ d e.checked.rendered.2 output⟩
 
 /-- Equal measured traces force equal argument lists, even when their
 last writes and all of their return values agree. -/
@@ -697,7 +674,7 @@ theorem Validated.observeBoth (v : Validated state spec) (n : Nat) (bits : List 
     exact ⟨⟨names, published, same.mem_iff.mp (lookup_mem v.argument),
       same.mem_iff.mp v.evidence.checked.exported⟩, start, final,
       v.delivered spec.first run steps ready, fun guard => v.abrupt guard run ready⟩
-  obtain ⟨source, _, output, perm⟩ := publishedNames v.evidence (world spec) d
+  obtain ⟨source, _, _, output, perm⟩ := v.evidence.checked.publishedNames (world spec) d
   obtain ⟨_, left, right⟩ := v.sequence n bits
   exact ⟨observe left source (.refl _), observe right output perm⟩
 

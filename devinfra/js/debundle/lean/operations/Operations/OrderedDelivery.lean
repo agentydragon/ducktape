@@ -43,12 +43,8 @@ theorem integrated
   let e := v.evidence
   let c := e.checked
   have placed := GraphState.applyAll_placement initialized accepted
-  have distinct : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  refine ⟨placed.readback read.decoded, _, read.installed, c.table, ?_, ?_,
+  refine ⟨placed.readback read.decoded, _, read.installed, c.table, c.rendered.1, c.rendered.2,
     e.site.target, c.capture, e.snapshot.fromLive, ?_⟩
-  · simpa [Display.render] using v.evidence.checked.changed
-  · unfold c e at distinct
-    simp [Display.render, List.lookup, beq_eq_false_iff_ne.mpr distinct]
   intro n
   obtain ⟨_, _, _, _, _, _, _, left, right⟩ := e.fromLog accepted v.delivery v.route n
   rw [← (GraphState.applyAll_context accepted).1]
