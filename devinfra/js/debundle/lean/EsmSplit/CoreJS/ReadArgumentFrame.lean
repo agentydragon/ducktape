@@ -82,20 +82,10 @@ def checkReadArgumentAt? (s : State W) (r : Nat) (source : Addr) (env : Env) :
       let A := fun node => readArgumentAllowed r source node = true
       FramesAt r (· = source) step s ∧ (step s).Accessible [] A (FlowSafe A)))
   | .expr (.call (.var fn) (.var x :: tail)) => do
-    guard (env.vars.lookup x == some source)
-    let allowed := readArgumentAllowed r source
-    if region : r ≠ 0 ∧ s.region ≠ r ∧ s.region ≠ source.region then
-      let ⟨f, ⟨callee⟩⟩ ← liveRead? r env s fn
-      let ⟨v, ⟨receiver⟩⟩ ← liveRead? r env s x
-      if checked : accessOk s [] allowed = true ∧ f.nodes.all allowed = true ∧
-          v.nodes.all allowed = true ∧ (env.capture (freeExprs tail)).nodes.all allowed = true then
-        have ⟨access, fsafe, vsafe, scope⟩ := checked
-        return ⟨fun n => readArgumentCall_frame env fn x tail callee receiver
-          (List.all_eq_true.mp fsafe) (List.all_eq_true.mp vsafe) (List.all_eq_true.mp scope)
-          ArgumentEnvelope.away (ArgumentEnvelope.fresh r source) (ArgumentEnvelope.intrinsic source region.1)
-          (accessOk_sound access) region.2 n⟩
-      else none
-    else none
+    let site ← argumentSite? s r source env fn x tail
+    return ⟨fun n => readArgumentCall_frame env fn x tail site.fnRead site.firstRead
+      site.fnSafe site.firstSafe site.tailSafe ArgumentEnvelope.away (ArgumentEnvelope.fresh r source)
+      (ArgumentEnvelope.intrinsic source site.region.1) site.access site.region.2 n⟩
   | _ => none
 
 /-- Check the outer binding read by a following alias against the actual call
