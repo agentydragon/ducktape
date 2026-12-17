@@ -685,10 +685,8 @@ js_test(
         "exchanged_export_read_test.mjs",
         "fixtures/certified_exchanged_export_read/changed_order/entry.mjs",
         "fixtures/certified_exchanged_export_read/changed_order/operations.json",
-        "fixtures/certified_exchanged_export_read/changed_order/prefix.mjs",
         "fixtures/certified_exchanged_export_read/entry.mjs",
         "fixtures/certified_exchanged_export_read/operations.json",
-        "fixtures/certified_exchanged_export_read/prefix.mjs",
         "fixtures/exchanged_export_read/entry.mjs",
         "fixtures/exchanged_export_read/operations.json",
         "fixtures/exchanged_export_read/prefix.mjs",
@@ -706,27 +704,22 @@ js_test(
     name = "import_cycles_test",
     data = [
         "fixtures/import_cycles/constructor/entry.mjs",
-        "fixtures/import_cycles/constructor/log.mjs",
         "fixtures/import_cycles/constructor/operations.json",
         "fixtures/import_cycles/cycle_root/entry.mjs",
-        "fixtures/import_cycles/cycle_root/log.mjs",
         "fixtures/import_cycles/cycle_root/operations.json",
         "fixtures/import_cycles/cycle_root/state.mjs",
         "fixtures/import_cycles/early_read/entry.mjs",
         "fixtures/import_cycles/early_read/operations.json",
         "fixtures/import_cycles/facade/entry.mjs",
-        "fixtures/import_cycles/facade/log.mjs",
         "fixtures/import_cycles/facade/operations.json",
         "fixtures/import_cycles/hoisted/entry.mjs",
-        "fixtures/import_cycles/hoisted/log.mjs",
         "fixtures/import_cycles/hoisted/odd.mjs",
         "fixtures/import_cycles/hoisted/operations.json",
         "fixtures/import_cycles/lazy_const/entry.mjs",
-        "fixtures/import_cycles/lazy_const/log.mjs",
         "fixtures/import_cycles/lazy_const/operations.json",
+        "fixtures/import_cycles/log.mjs",
         "fixtures/import_cycles/partial_facade/consumer.mjs",
         "fixtures/import_cycles/partial_facade/entry.mjs",
-        "fixtures/import_cycles/partial_facade/log.mjs",
         "fixtures/import_cycles/partial_facade/operations.json",
         "fixtures/import_cycles/snapshot/entry.mjs",
         "fixtures/import_cycles/snapshot/operations.json",
@@ -1799,11 +1792,44 @@ js_test(
     env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
 )
 
+_CLI_FIXTURE_DATA = _PARSE_DATA + [
+    "check_move.mjs",
+    "cli_fixture.mjs",
+    "fixtures/cli/deployment.json",
+    "//devinfra/js/debundle/lean:operations",
+]
+
+filegroup(
+    name = "cli_sources",
+    srcs = glob(["fixtures/cli/**/*.mjs"]),
+)
+
+[
+    js_test(
+        name = "corpus_" + group + "_test",
+        data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/" + group + "_*/**"]),
+        entry_point = "corpus_" + group + "_test.mjs",
+        env = _PARSE_ENV,
+    )
+    for group in [
+        "admission",
+        "bindings",
+        "emission",
+        "initialization",
+        "loaders",
+        "member",
+        "proxy",
+        "realizability",
+        "scopes",
+        "syntax",
+    ]
+]
+
 js_test(
     name = "selector_gate_test",
-    data = ["//devinfra/js/debundle/lean:operations"],
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/selector_gate/**"]),
     entry_point = "selector_gate_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = _PARSE_ENV,
 )
 
 js_test(
@@ -1828,19 +1854,17 @@ js_test(
 js_test(
     name = "selector_refusal_test",
     data = [
-        "fixtures/selector_refusal/ambiguous/config.yaml",
         "fixtures/selector_refusal/ambiguous/main.js",
         "fixtures/selector_refusal/ambiguous/modules/logic/logic.yaml",
-        "fixtures/selector_refusal/no_match/config.yaml",
+        "fixtures/selector_refusal/config.yaml",
         "fixtures/selector_refusal/no_match/main.js",
         "fixtures/selector_refusal/no_match/modules/logic/logic.yaml",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "selector_refusal_test.mjs",
     env = {
-        "AMBIGUOUS_CONFIG": "$(rootpath fixtures/selector_refusal/ambiguous/config.yaml)",
         "AMBIGUOUS_SOURCE": "$(rootpath fixtures/selector_refusal/ambiguous/main.js)",
-        "NO_MATCH_CONFIG": "$(rootpath fixtures/selector_refusal/no_match/config.yaml)",
+        "CONFIG": "$(rootpath fixtures/selector_refusal/config.yaml)",
         "NO_MATCH_SOURCE": "$(rootpath fixtures/selector_refusal/no_match/main.js)",
         "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
     },
@@ -1857,6 +1881,11 @@ js_library(
 eslint_test(
     name = "eslint_test",
     srcs = [":lint_sources"],
+)
+
+exports_files(
+    ["fixtures/cli/loaders_memo/entry.mjs"],
+    visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
 )
 
 filegroup(
@@ -2464,15 +2493,12 @@ test_runner(
 
 js_test(
     name = "ordered_alias_test",
-    data = [
-        ":ordered_alias_runner",
-        "//devinfra/js/debundle/lean:operations",
-    ],
+    data = _CLI_FIXTURE_DATA + [":ordered_alias_runner"] + glob(["fixtures/cli/ordered_alias/**"]),
     entry_point = "ordered_alias_test.mjs",
-    env = {
-        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
-        "ORDERED_ALIAS": "$(rootpath :ordered_alias_runner)",
-    },
+    env = dict(
+        _PARSE_ENV,
+        ORDERED_ALIAS = "$(rootpath :ordered_alias_runner)",
+    ),
 )
 
 test_runner(

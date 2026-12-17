@@ -1,9 +1,0 @@
-logical_modules:
-  static/app:
-    mod_a:
-      members:
-        - { name: dup, selector: { binding: { name: dup } } }
-import_order:
-  static/app: [mod_a]
-unassigned_mode:
-  static/app: { kind: catchall_file }

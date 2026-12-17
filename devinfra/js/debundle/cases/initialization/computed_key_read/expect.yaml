@@ -1,3 +1,0 @@
-spec.yaml:
-  accept:
-    stdout: "x1 k v\n"

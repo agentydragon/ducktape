@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runSpec } from "./cli_fixture.mjs";
+
+for (const [renames, name] of [
+  ["off", "a"],
+  ["on", "first"],
+]) {
+  test(`quoted aliases preserve both catchall functions with renames ${renames}`, async () => {
+    const { entry, importOutput } = runSpec("bindings_catchall", { flags: [`--renames=${renames}`] });
+    const rest = await importOutput("main/rest.mjs");
+    const api = await importOutput();
+    assert.deepEqual(Object.keys(api), Object.keys(await import(entry)));
+    assert.equal(api.a, rest[name]);
+    assert.equal(api.a, api.foo);
+    assert.equal(api.a, api["x-y"]);
+    assert.equal(api.b, rest.b);
+    assert.equal(api.b, api["y-z"]);
+    assert.deepEqual([api.a(), api.b()], [1, 2]);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(api.a, "name"), {
+      value: name,
+      writable: false,
+      enumerable: false,
+      configurable: true,
+    });
+  });
+}
+
+test("two providers can use the same display name without capturing an import or a parameter", async () => {
+  const { entry, importOutput } = runSpec("bindings_imports", {
+    chunks: ["provider=provider.mjs", "other=other.mjs"],
+    flags: ["--renames=on"],
+  });
+  const provider = await importOutput("provider.mjs");
+  const consumer = await importOutput("main/consumer.mjs");
+  const api = await importOutput();
+  assert.deepEqual(Object.keys(provider), ["h", "readable"]);
+  assert.equal(api.x, provider.h);
+  assert.equal(api.x, (await importOutput("provider/functions.mjs")).readable);
+  assert.equal(api.y, (await importOutput("other/functions.mjs")).readable);
+  assert.equal(api.other, provider.readable);
+  assert.equal(consumer.payload, api.readable);
+  assert.equal(consumer.call, api.call);
+  for (const mod of [await import(entry), api]) {
+    assert.deepEqual([mod.x(), mod.y(), mod.other(), mod.readable, mod.result, mod.call(5)], [7, 3, 4, 100, 14, 12]);
+  }
+});
+
+test("a relay must forward the original public binding after a provider rename", async () => {
+  // TODO: prove indirect export resolution follows the same live cell, then
+  // require the emitted relay's h to equal the provider's h and return 7.
+  const { entry, verdict } = runSpec("bindings_imports", {
+    entry: "relay.mjs",
+    config: "relay.yaml",
+    chunks: ["provider=provider.mjs"],
+    flags: ["--renames=on"],
+    expected: 1,
+  });
+  assert.equal((await import(entry)).h(), 7);
+  assert.match(verdict.reason, /unsupported re-export from another module/);
+});
+
+test("two declarators in one statement can have different owners", async () => {
+  const { importOutput } = runSpec("bindings_owners");
+  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10 });
+  assert.deepEqual({ ...(await importOutput("main/right.mjs")) }, { y: 20 });
+  assert.deepEqual({ ...(await importOutput()) }, { x: 10, y: 20 });
+});
+
+test("match individual declarators inside a packed export", () => {
+  // TODO: extend per-declarator candidate generation to exported declarations
+  // and check the same left/right owners as the name pins above.
+  const { verdict } = runSpec("bindings_owners", { config: "structural.yaml", expected: 1 });
+  assert.match(verdict.reason, /left.*noMatch/);
+});
+
+test("a single owner may take both bindings in a destructuring declaration", async () => {
+  const { importOutput } = runSpec("bindings_owners", { entry: "pattern.mjs", config: "one.yaml" });
+  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
+});
+
+for (const entry of ["pattern.mjs", "block.mjs"]) {
+  test(`two owners cannot divide one source unit in ${entry}`, async () => {
+    const result = runSpec("bindings_owners", { entry, expected: 1 });
+    assert.deepEqual({ ...(await import(result.entry)) }, { x: 10, y: 20 });
+    assert.match(result.verdict.reason, /source-unit ordinal .* has claims from left and right/);
+  });
+}
+
+test("guards settle through both a cross-module reference and a later alias in the same owner", async () => {
+  const { importOutput } = runSpec("bindings_guards", { flags: ["--renames=on"] });
+  const values = await importOutput("main/values.mjs");
+  const aliases = await importOutput("main/aliases.mjs");
+  const api = await importOutput();
+  assert.equal(aliases.firstAlias, values.first);
+  assert.equal(aliases.secondAlias, values.second);
+  assert.equal(api.d, values.first);
+  assert.equal(api.c, values.second);
+  assert.equal(api.e, aliases.score);
+  assert.equal(api.a, api.d);
+  assert.equal(api.b, api.c);
+  assert.deepEqual([aliases.firstAlias(), aliases.secondAlias(), api.e()], [1, 2, 12]);
+});
+
+for (const [reason, options] of [
+  ["missing", { config: "missing.yaml" }],
+  ["ambiguous", { entry: "ambiguous.mjs" }],
+]) {
+  test(`a ${reason} anchor blocks the dependent selector`, async () => {
+    const { entry, verdict } = runSpec("bindings_guards", { ...options, expected: 1 });
+    assert.equal((await import(entry)).e(), 12);
+    assert.match(verdict.reason, /AST_CONTAINS_BINDING anchors .*firstAlias.*did not settle/);
+  });
+}
+
+test("two owners import the same private helper while their local bindings stay separate", async () => {
+  const { entry, importOutput } = runSpec("bindings_locals");
+  const api = await importOutput();
+  assert.deepEqual({ ...(await importOutput("main/inner.mjs")) }, { inner: api.inner });
+  assert.deepEqual({ ...(await importOutput("main/outer.mjs")) }, { outer: api.outer });
+  for (const mod of [await import(entry), api]) {
+    assert.deepEqual(Object.keys(mod), ["inner", "outer", "set", "shadow", "t"]);
+    assert.deepEqual([mod.t, mod.shadow()], ["outer", "inner"]);
+    assert.deepEqual(mod.inner({ readable: "a" }), { readable: "aouter" });
+    assert.equal(mod.outer({ readable: "b" }), "bouterouter");
+  }
+  api.set("!");
+  assert.equal(api.t, "!");
+  assert.equal(api.shadow(), "inner");
+  assert.equal(api.outer({ readable: "b" }), "b!!");
+});
+
+test("two module functions with the same name fail before ownership selection", async () => {
+  const { entry, verdict } = runSpec("bindings_locals", { entry: "duplicate.mjs", expected: 1 });
+  await assert.rejects(import(entry), SyntaxError);
+  assert.match(verdict.reason, /duplicate binding in JavaScript scope: inner/);
+});
+
+test("the calls select different helpers even though both arrows have the same body shape", async () => {
+  const { importOutput, verdict } = runSpec("bindings_helpers", { flags: ["--renames=on"] });
+  assert.deepEqual(Object.fromEntries(verdict.renames.map(({ binding, owner }) => [binding, owner])), {
+    a: "beta",
+    b: "beta",
+    f: "beta",
+    c: "alpha",
+    d: "alpha",
+    g: "alpha",
+  });
+  const api = await importOutput();
+  assert.equal(api.g, (await importOutput("main/alpha.mjs")).alphaDecorator);
+  assert.equal(api.f, (await importOutput("main/beta.mjs")).betaDecorator);
+  assert.deepEqual([api.first, api.second], ["bA?", "aB!"]);
+});
+
+for (const config of ["config.yaml", "together.yaml"]) {
+  test(`a module var shadows the global for both readers in ${config}`, async () => {
+    const { entry, importOutput } = runSpec("bindings_hoist", { entry: "direct.mjs", config });
+    const api = await importOutput();
+    const readers = await importOutput("main/readers.mjs");
+    assert.equal(readers.lazy, api.lazy);
+    for (const mod of [await import(entry), api]) {
+      assert.equal(mod.eager, "primary-read");
+      assert.equal(mod.lazy(), "primary");
+    }
+    api.replace("changed");
+    assert.equal(readers.lazy(), "changed");
+    assert.equal(readers.eager, "primary-read");
+  });
+}
+
+test("leaving the private Math binding behind denies the readers their provider", () => {
+  const { verdict } = runSpec("bindings_hoist", { config: "inline.yaml", expected: 1 });
+  assert.equal(verdict.refusal.primaryCause, "unclaimed");
+  assert.deepEqual(
+    verdict.refusal.missingDependencies.map(({ readerModule, binding }) => [readerModule, binding]),
+    [["main/readers.mjs", "Math"]]
+  );
+});
+
+test("repeated var declarations in separate statements keep the last write to each cell", async () => {
+  const { importOutput } = runSpec("bindings_hoist", { entry: "repeated.mjs", config: "together.yaml" });
+  const api = await importOutput();
+  assert.deepEqual([api.eager, api.lazy()], ["second", "second"]);
+});
+
+for (const [entry, marker] of [
+  ["entry.mjs", "D"],
+  ["class.mjs", "C"],
+]) {
+  test(`extract the prefix of ${entry} without moving an effect ahead of the default export`, async () => {
+    const split = runSpec("bindings_default", { entry, exclude: ["main::end"] });
+    const api = await split.importOutput();
+    assert.equal(api.order, (await split.importOutput("main/start.mjs")).order);
+    for (const mod of [await import(split.entry), api]) {
+      assert.deepEqual(mod.order, ["S", marker, "Z"]);
+      assert.equal(mod.after, 3);
+      if (marker === "D") assert.equal(mod.default, 2);
+      else assert.equal(mod.default.name, "Boot");
+    }
+    const { verdict } = runSpec("bindings_default", { entry, expected: 1 });
+    assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units 1 and 2/);
+  });
+}
+
+// TODO: certify try/catch initialization and check the same positive layouts
+// as for the direct declarations above. Until then no files may be published.
+for (const [fixture, entry, config] of [
+  ["bindings_owners", "block.mjs", "one.yaml"],
+  ["bindings_hoist", "entry.mjs", "config.yaml"],
+  ["bindings_hoist", "entry.mjs", "together.yaml"],
+]) {
+  test(`opaque try initialization stops publication in ${fixture}/${config}`, () => {
+    const { verdict } = runSpec(fixture, { entry, config, expected: 1 });
+    assert.match(verdict.reason, /reference startup stopped at schedule position 0: opaque code/);
+  });
+}

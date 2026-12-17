@@ -1,5 +1,0 @@
-spec.yaml:
-  accept:
-    entry: static/app
-    stdout: "second\n"
-    check_all_js: true

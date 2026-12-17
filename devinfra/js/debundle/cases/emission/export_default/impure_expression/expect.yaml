@@ -1,4 +1,0 @@
-spec.yaml:
-  reject:
-    entry: static/app
-    cycle: { modules: [mod_z], sequenced: true }

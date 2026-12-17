@@ -1,9 +1,0 @@
-logical_modules:
-  static/app:
-    left_module:
-      members:
-        - { name: left, selector: { binding: { name: left } } }
-import_order:
-  static/app: [left_module, residual]
-unassigned_mode:
-  static/app: { kind: catchall_file }

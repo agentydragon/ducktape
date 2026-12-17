@@ -5,6 +5,39 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: CLI corpus
+
+The old Rust runner had 188 expectations in 168 directories. We grouped
+the behaviors by the obligation they exercise. The counts below describe
+the inputs to the migration, not a count of passing Lean tests.
+
+- Admission and callbacks (12 directories): parse, host assumptions,
+  deferred imports and callback timing. Realizability (25): module cycles,
+  temporal dead zones, catchalls and suspension. Initialization, collections
+  and purity (21): eager effects, iteration, accessors and proxy traps.
+- Emission (110): share sources across syntax, binding, member, scope,
+  loader and emission tests. Reuse existing controls for comment parsing,
+  repeated selectors, module URLs and exchange checks. Drop inferred
+  display spellings, layout-only snapshots and cases that ask for no split.
+  Replacing a worker's string argument with a URL object changes observable
+  behavior; that old expectation is unsafe.
+
+[The runner](cli_fixture.mjs) drives the production CLI from hand-authored
+files. The loader, parser, model and census tests reuse inputs. Removed the
+old corpus and its manifest. [Eight targets passed before interruption](https://app.buildbuddy.io/invocation/218b0920-0b9e-485e-a3d3-03247540697c);
+[the other eleven passed here](https://app.buildbuddy.io/invocation/46ca806a-9016-4ce0-89c6-c3e1b5c3e141).
+
+A rejection can hide the wrong failure. Use the ordered layout first to
+show that the [proxy initializer](corpus_proxy_test.mjs) runs. Grouping
+the first and third owners then changes computed key order. Grouping fresh
+independent targets still needs a proof of disjoint allocation. Likewise,
+[try initialization](corpus_bindings_test.mjs) stops on opaque code even
+with one owner. Keep the refusal and exercise live shared reads and writes
+with a direct declaration. In [emission](corpus_emission_test.mjs), moving
+a reader while leaving its private provider inline would add a public
+export. Moving the provider to a separate module preserves the public alias.
+Consumer calls check these examples independently of the startup guarantee.
+
 ## 2026-12-16: integration checkpoint
 
 **Landed on `devel` at `058a974d6e`.** Layout saves ordered machine

@@ -1,4 +1,0 @@
-spec.yaml:
-  reject:
-    entry: static/app
-    stderr_contains_all: ["failed to parse", static/app/app.js]

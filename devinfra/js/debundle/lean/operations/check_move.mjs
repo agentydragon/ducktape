@@ -26,13 +26,13 @@ function invoke(args, status) {
   assert.ifError(result.error);
   assert.equal(result.status, status, result.stdout + result.stderr);
   const verdict = JSON.parse(result.stdout);
-  assert.equal(verdict.status, status === 0 ? "accepted" : "rejected");
-  assert.equal(existsSync(args.at(-1)), status === 0);
+  assert.equal(verdict.status, ["accepted", "rejected", "partial"][status]);
+  assert.equal(existsSync(args.at(-1)), status !== 1);
   return verdict;
 }
 
-export function certifyStartup(args) {
-  const verdict = invoke(args, 0);
+export function certifyStartup(args, status = 0) {
+  const verdict = invoke(args, status);
   assert.equal(verdict.mode, "certified-startup");
   assert.equal(verdict.guarantee, "all-outcomes");
   assert.equal(verdict.reference.end, "normal");
