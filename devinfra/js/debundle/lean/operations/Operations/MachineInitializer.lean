@@ -14,12 +14,17 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
     {site : Option (Nat × Nat)} {self : Bool} {value : Float} {closed : Env}
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
-    (n : Nat) :
-    Machine.call (n+10) (.obj a) .undef [] s = .ok (.num value) s := by
-  simp only [Machine.call, dispatch, continuation?, getState, found, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-  rfl
+    (fuel : Nat) :
+    Machine.call fuel (.obj a) .undef [] s =
+      if fuel < 7 then .fuel else .ok (.num value) s := by
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    simp only [Machine.call, dispatch, continuation?, getState, found, Option.bind_some, code,
+      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
+      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    match n with
+    | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
 
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
@@ -45,6 +50,42 @@ theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
 
 /-- The suspending machine itself performs just this initialization, even
 with jobs pending. The proof inspects the live callee at the call site. -/
+theorem constantBudget {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
+    {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
+    (linked : env.vars.lookup f = some src)
+    (cell : s.cellAt src = some ⟨some (.obj a), mutable⟩)
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+    (x : Name) (fuel : Nat) :
+    Machine.execStmt fuel env (.decl .const x (.call (.var f) [])) s =
+      if fuel < 13 then .fuel else (initVar env x (.num value) >>= fun _ => pure .normal) s := by
+  have read : readVar env f s = .ok (.obj a) s := by
+    simp only [readVar, linked, M.bind_apply, getState, cell]
+    rfl
+  let stack := [Frame.declStmt env .const x]
+  match fuel with
+  | 0 | 1 | 2 => rfl
+  | n + 3 =>
+    change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
+      Machine.run n >>= Ret.flow?) s = _
+    simp only [M.bind_apply, value_ok read]
+    match n with
+    | 0 | 1 | 2 => rfl
+    | k + 3 =>
+      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k (.obj a) .undef [])))) >>=
+        Machine.run k >>= Ret.flow?) s = _
+      have called := constant found plain code k
+      by_cases low : k < 7
+      · rw [ite_eq_left low] at called
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
+          ite_eq_left (show k+3+3 < 13 by omega)]
+      · rw [ite_eq_right low] at called
+        simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < 13 by omega)]
+        have done := congrFun (finish (w := w) env .const x (.num value) (k-3)) s
+        rw [show k-3+3 = k by omega] at done
+        simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
+          Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
+
 theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
     {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
     (linked : env.vars.lookup f = some src)
@@ -54,20 +95,8 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
     (x : Name) (n : Nat) :
     Machine.execStmt (n+16) env (.decl .const x (.call (.var f) [])) s =
       (initVar env x (.num value) >>= fun _ => pure .normal) s := by
-  have read : readVar env f s = .ok (.obj a) s := by
-    simp only [readVar, linked, M.bind_apply, getState, cell]
-    rfl
-  have called := constant found plain code n
-  let stack := [Frame.declStmt env .const x]
-  change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run (n+13) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok read]
-  change ((Next.over stack <$> guarded (do give (.val (← Machine.call (n+10) (.obj a) .undef [])))) >>=
-    Machine.run (n+10) >>= Ret.flow?) s = _
-  simp only [M.bind_apply, value_ok called]
-  have done := congrFun (finish (w := w) env .const x (.num value) (n+7)) s
-  simp only [M.bind_apply] at done
-  exact done
+  simpa only [ite_eq_right (show ¬n+16 < 13 by omega)] using
+    constantBudget linked cell found plain code x (n+16)
 
 /-- Reading a live alias leaves the state intact for the declaration frame. -/
 theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}

@@ -2031,11 +2031,30 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_constant_call_placement",
+    testonly = False,
+    srcs = ["Operations/ConstantCallPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_constant_call_swap",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_constant_call_placement_axioms_test",
+    modules = ["Operations.ConstantCallPlacement"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ConstantCallPlacement.check?"],
+    deps = [":operations_constant_call_placement"],
+)
+
+lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_constant_call_placement",
         ":operations_machine_capture",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
@@ -3653,6 +3672,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
+        "EsmSplit.Approaches.Operations.SharedPrefix.constantBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",

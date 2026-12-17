@@ -339,6 +339,31 @@ private def testInitializerPlacement : IO Unit := do
   if (MachineFamily.checkPair (MachineFamily.prepare changed (OrderedMachine.scheduleRows changed)) []).isOk then
     throw (IO.userError "accepted a changed object")
 
+private def testConstantPlacement : IO Unit := do
+  let marker : Nat × CoreJS.Stmt := (1, .decl .const "marker" (.str "moved"))
+  let call : Nat × CoreJS.Stmt := (2, .decl .const "result" (.call (.var "make") []))
+  let program := fun rhs (rows : List (Nat × CoreJS.Stmt)) =>
+    placementEntry ((0, .funDecl (.mk (.fixed "make") .normal false [] [.ret rhs] none)) :: rows)
+  for (left, right) in [([call, marker], [marker, call]), ([marker, call], [call, marker])] do
+    let source := program (.num 1) left
+    let target := program (.num 1) right
+    let pair ← IO.ofExcept (checkProbePair source target)
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine proof) := checked.proof
+      | throw (IO.userError "constant call did not retain an all-fuel machine proof")
+    let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
+    let some result := env.vars.lookup "result" | throw (IO.userError "missing call result")
+    for fuel in [0, 1, 4, 12] do
+      have _ := proof.before World.probe [] fuel
+      let .fuel := beforeJobs World.probe [] fuel target | throw (IO.userError "constant call returned early")
+    let .ok () final := beforeJobs World.probe [] 13 target | throw (IO.userError "constant call failed at its bound")
+    unless (final.cellAt result).bind Binding.value == some (.num 1) do
+      throw (IO.userError "wrong constant result")
+    let changed ← IO.ofExcept (checkProbePair (program (.var "marker") left) (program (.var "marker") right))
+    if let .ok accepted := checkLinkedMove [] changed true then
+      if accepted.proof.strength == .allOutcomes then
+        throw (IO.userError "accepted a callee reading the displaced binding")
+
 private def testSpreadPlacement : IO Unit := do
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
@@ -825,6 +850,7 @@ def test : IO Unit := do
   testMovedOpenCall
   testHostBranch
   testInitializerPlacement
+  testConstantPlacement
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation
