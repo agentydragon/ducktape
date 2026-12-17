@@ -2342,7 +2342,6 @@ lean_library(
         ":operations_machine_capture",
         ":operations_stable_projection",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
     ],
 )
 
@@ -2351,7 +2350,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/StableProjectionAudit.lean"],
     module_system = True,
-    deps = [":operations_stable_read"],
+    deps = [
+        ":operations_stable_read",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
+    ],
 )
 
 lean_proof_test(
@@ -4292,6 +4294,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_stable_intrinsic_recognition",
     ],
 )
 
@@ -4928,6 +4931,13 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
+)
+
+executable_test(
+    name = "operations_machine_division_test",
+    src = "Operations/MachineDivisionTest.lean",
+    module_system = True,
+    deps = [":operations_machine_exchange"],
 )
 
 executable_test(
