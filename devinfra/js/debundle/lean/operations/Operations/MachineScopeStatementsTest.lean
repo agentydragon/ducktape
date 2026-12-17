@@ -1,6 +1,7 @@
 module
 
 import Operations.MachineScopeCheck
+import EsmSplit.CoreJS.UnitMatch
 
 open CoreJS EsmSplit.Approaches.Operations.MachineScope
 
@@ -15,7 +16,23 @@ private def expect (label : String) (stmt : Stmt) (expected : Float) : IO Unit :
     | throw (IO.userError s!"{label}: expected numeric result")
   unless expected == actual do throw (IO.userError s!"{label}: got {actual}")
 
+private def checkOpaque : IO Unit := do
+  let decls := [("result", DeclKind.var)]
+  let funs : List OpaqueHoist := [("helper", 0, .ordinary false)]
+  let vars : List (Name × Addr) := [("result", ⟨1, 0⟩), ("helper", ⟨1, 1⟩), ("input", ⟨1, 2⟩)]
+  let env : Env := ⟨vars, .undef, none⟩
+  for action in [OpaqueRun.world, .closures [("result", 0, false)]] do
+    let stmt := Stmt.opaque 7 decls funs ["input", "missing"] action
+    unless supported stmt do throw (IO.userError "opaque statement failed scope check")
+    let agrees := fun name =>
+      let other := { env with vars := (name, ⟨1, 3⟩) :: vars }
+      (LinkedBehavior.sameUnits? [(0, stmt, env)] [(0, stmt, other)]).isSome
+    unless agrees "unrelated" do throw (IO.userError "unrelated binding blocked opaque scope")
+    for name in ["result", "helper", "input", "missing"] do
+      if agrees name then throw (IO.userError s!"opaque scope ignored changed binding: {name}")
+
 public def main : IO Unit := do
+  checkOpaque
   let construct := Expr.new (.prim (.globalRef "RegExp") []) [.str "x", .str "g"]
   unless supported (.tryCatch (.block [save construct]) none
       (.block [save (.regexp ⟨"x", "g"⟩)])) do

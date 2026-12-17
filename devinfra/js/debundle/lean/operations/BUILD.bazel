@@ -2561,6 +2561,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.enterAt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.bounded",
+        "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.opaqueStmt",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.varDecl",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.block",
         "EsmSplit.Approaches.Operations.MachineScope.ScopedStmt.breakScope",
@@ -2660,7 +2661,10 @@ executable_test(
     name = "machine_scope_statements_test",
     src = "Operations/MachineScopeStatementsTest.lean",
     module_system = True,
-    deps = [":operations_machine_scope_check"],
+    deps = [
+        ":operations_machine_scope_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
+    ],
 )
 
 lean_library(
