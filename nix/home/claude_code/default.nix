@@ -268,7 +268,7 @@ in
           "**Protected IaC scopes**: IAM, RBAC, networking, quota, node-pool resources; anything tagged prod/production as a whole word/segment — cluster/terraform/main/*.tf (cilium, flux, home-nodes, infrastructure, nebula, ovh-nodes, proxmox-nodes/vms, talos-ccm, talos-machine-secrets), cluster/cdk8s/descheduler.py, cluster/docs/iam-policy-route53.json"
           "### User-specific"
           "**Primary use of Claude Code**: software development — personal infrastructure monorepo (Bazel/Nix/k8s/Rust/Python) plus props ML-eval-pipeline development, agent trace debugging, and Claude Code container reverse-engineering"
-          "**Trusted repo**: this repo, agentydragon/ducktape, working dir /home/agentydragon/code/ducktape, and its two remotes (github.com/agentydragon/ducktape [public — only this repo's own work should be pushed there] and git.allegedly.works/agentydragon/ducktape.git); confidential/secret material must never be committed to either regardless of visibility"
+          "**Trusted repo**: this repo, agentydragon/ducktape, working dir /home/agentydragon/code/ducktape, and its remote github.com/agentydragon/ducktape [public — only this repo's own work should be pushed there]; confidential/secret material must never be committed to it"
           "**Org-specific CLIs**: bb / bbr / bbapi (Bazel/BuildBuddy wrappers), direnv, kubectl (atlas cluster), talosctl, sops, nixos-rebuild, z-claude, aiquota, codex, ghreq"
           "routine under /home/agentydragon/code/ducktape/ prefix: Bazel builds/tests, gazelle BUILD regen, props critic/grader dev workflow, kubectl reads against the atlas cluster namespaces listed above, Forgejo/GitHub read operations"
         ];

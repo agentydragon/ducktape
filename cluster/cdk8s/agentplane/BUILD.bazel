@@ -229,7 +229,6 @@ py_library(
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/cert_manager:cluster_ca",
         "//cluster/cdk8s/cert_manager:interception_ca",
-        "//cluster/cdk8s/forgejo:app",
         "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/home_assistant:app",
         "//cluster/cdk8s/litellm:credentials",
