@@ -46,6 +46,7 @@ class RuntimeGateway(Construct):
             image=f"{image_automation.GITLAB_REGISTRY}/agentplane-runtime-gateway:unset",
             registry_secret_name=image_automation.GITLAB_PULL_SECRET,
             placement=node_scheduling.HIL_OVH,
+            telemetry_enabled=True,
             automount_service_account_token=False,
             read_only_root_filesystem=True,
             extra_ports=[Port(name="health", number=_HEALTH).container_port()],
