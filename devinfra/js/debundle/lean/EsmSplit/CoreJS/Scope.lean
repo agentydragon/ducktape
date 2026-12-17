@@ -647,25 +647,6 @@ theorem runUnit_agree {env env' : Env} {s : Stmt} (h : Agree s.free env env') (f
   unfold runUnit
   rw [(same fuel).stmt env env' s h]
 
-theorem lookup_filterMap (f : Name → Option Addr) (x : Name) :
-    ∀ (l : List Name),
-      (l.filterMap fun y => (f y).map (y, ·)).lookup x = if x ∈ l then f x else none
-  | [] => rfl
-  | y :: l => by
-    have ih := lookup_filterMap f x l
-    by_cases hxy : x = y
-    · subst hxy
-      cases hf : f x with
-      | none =>
-        simp only [List.filterMap_cons, hf, Option.map_none, List.mem_cons, true_or, ite_true]
-        rw [ih]
-        split <;> simp [hf]
-      | some a => simp [hf]
-    · have hne : (x == y) = false := by simpa using hxy
-      cases hf : f y with
-      | none => simp [hf, ih, hxy]
-      | some a => simp [hf, List.lookup_cons, hne, ih, hxy]
-
 /-- What a closure keeps is enough: code runs in the bindings a closure kept of a scope as it runs in the scope,
 when the kept names include its free names. -/
 theorem capture_faithful (n : Nat) (env : Env) (s : Stmt) (N : List Name)

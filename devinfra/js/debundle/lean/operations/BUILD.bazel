@@ -7438,7 +7438,6 @@ executable_test(
     deps = [
         ":operations_machine_direct_call",
         ":operations_private_registration_fixture",
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
