@@ -278,8 +278,9 @@ structure Evidence (state : GraphState) (tail : List LinkedUnit := []) where
 registration and a copy. Recheck the complete function and all captures
 against the linked graph, including the declaration owned by the rename. -/
 def deriveWithTail (state : GraphState) (extra : Nat) : Except String (Σ rest, Evidence state rest) := do
-  let link ← checkLink state.installed
-  let names ← EntryExports.resolve state.installed.entry link.linked
+  let entry ← resolveEntry state
+  let link := entry.link
+  let names := entry.names
   let units := unitsOf link.linked
   let k := units.length - (2 + extra)
   let (_, .expr (.call (.prim (.globalRef _) []) [.var arg]), env) ::
@@ -294,7 +295,8 @@ def deriveWithTail (state : GraphState) (extra : Nat) : Except String (Σ rest, 
   let some (.closure (.mk _ _ _ [param] body _) _ _) := obj.code
     | throw "expected a unary writer returning a binding"
   let .ret (.var late) :: rest := body.reverse | throw "expected a returned binding"
-  let checked ← check state valueName callback (.tdz late) (some k) (some param) (rest.length == 2)
+  let checked ← check state valueName callback (.tdz late) (some k) (some param)
+    (rest.length == 2) (some entry)
   let site ← registration checked
   let ⟨rest, snapshot⟩ ← splitCopy site
   let ⟨target⟩ ← verify (param ≠ checked.scalar.spelling) "shadowed write"

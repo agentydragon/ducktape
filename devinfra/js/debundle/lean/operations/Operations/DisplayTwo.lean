@@ -17,23 +17,6 @@ open CallbackStartup (startupFuel)
 
 variable {w : World}
 
-/-- The actual initializer runs in its own region and copies the surviving
-store. A second delivery must read through the separate late capture. -/
-theorem LateCopy.continueWith {tail} (copy : LateCopy r tail) (s : State w) (bit : Bool)
-    (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
-    Machine.runUnits (n + 8) r.rest s = Machine.runUnits (n + 8) tail {s.assign copy.delayed (.bool bit) with region := 0} := by
-  let inner := {s with region := copy.id + 1}
-  have read : readVar copy.env copy.source inner = .ok (.bool bit) inner := by
-    have here : inner.cellAt c.cell = some ⟨some (.bool bit), true⟩ := live
-    simp only [readVar, copy.fromLive, M.bind_apply, getState, here]
-    rfl
-  unfold inner at read
-  rw [copy.rest, Machine.runUnits]
-  simp only [CoreJS.inRegion, M.bind_apply, modifyState]
-  erw [SharedPrefix.aliasInitializer read .let_ copy.localName n]
-  simp only [initVar, copy.intoLate, M.bind_apply]
-  rfl
-
 theorem LateCopy.initialize (copy : LateCopy r) (s : State w) (bit : Bool)
     (live : s.cellAt c.cell = some ⟨some (.bool bit), true⟩) (n : Nat) :
     Machine.runUnits (n + 8) r.rest s = .ok () {s.assign copy.delayed (.bool bit) with region := 0} :=
@@ -114,40 +97,6 @@ theorem Delivery.live (h : Delivery r w) (d : Display) :
 
 def LateCopy.done (copy : LateCopy r) (h : Delivery r w) (d : Display) : State w :=
   {(h.written d).assign copy.delayed (.bool (!c.old)) with region := 0}
-
-/-- EvaluateCall (#sec-evaluatecall) on the checked link, immediately
-before the job checkpoint. Only a normal reply reaches the suffix. -/
-theorem Delivery.atCall {c : Checked state valueName callback (.tdz late) (some k) param}
-    {r : Registration c} {inputs : List WVal} {propagate : Bool}
-    (h : Delivery r w inputs propagate) (d : Display)
-    (route : hostFallback (r.atHost w d h.registered) h.handle c.fn) (n : Nat) :
-    beforeJobs w d (startupFuel n) state.installed =
-      ((Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-        >>= fun _ => do
-          modifyState fun t => {t with region := 0}
-          Machine.runUnits (startupFuel n) r.rest) (r.entered w d h.registered)) := by
-  let t := r.atHost w d h.registered
-  have saved : t.cellAt c.fnCell = some ⟨some (.obj c.fn), c.mutable⟩ := c.saved
-  have read : readVar r.env r.arg t = .ok (.obj c.fn) t := by
-    simp only [readVar, r.target, M.bind_apply, getState, saved]
-    rfl
-  have hand : toW (.obj c.fn) t = .ok (.handle 0) (r.entered w d h.registered) := by
-    have fresh : (r.atHost w d h.registered).world.handed = #[] := c.fresh
-    simp [toW, t, fresh, Registration.entered]
-    rfl
-  have pre := CallbackStartup.prefixRun c.startup w d (n + 36)
-  unfold through at pre
-  simp only [beforeJobs, M.bind_apply, link_from_probe c.link w d]
-  rw [← List.take_append_drop k (unitsOf c.link.linked), r.suffix, MachineExchange.append]
-  simp only [M.bind_apply]
-  erw [pre]
-  rw [Machine.runUnits]
-  have call := CallbackStartup.dispatchStmt (h.lookupHost d) read route hand n
-  simp only [CoreJS.inRegion, M.bind_apply, modifyState]
-  erw [call]
-  simp only [M.bind_apply]
-  cases Machine.converse (deliveryFuel n + 1) hostCode [] (.host h.handle (.prim .undef) [.handle 0] false)
-    (r.entered w d h.registered) <;> rfl
 
 /-- Resume the actual linked schedule through the host return and the late
 declaration, without replacing the captured store or re-linking. -/

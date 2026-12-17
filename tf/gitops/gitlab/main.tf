@@ -685,6 +685,7 @@ locals {
     "agents-infra",
     "airlock",
     "attendant",
+    "buildbuddy-executor",
     "claude-session-sync",
     "cli-proxy-api",
     "cpap-sync",

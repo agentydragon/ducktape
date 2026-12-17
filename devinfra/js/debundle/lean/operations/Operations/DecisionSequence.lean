@@ -86,11 +86,12 @@ theorem verified {left : CheckedLink p (host r) d} {right : CheckedLink q (host 
 
 /-- Resume only the source suffix. The schedule equality supplies the
 installed exit; the original pre-answer identities witness delivery. -/
-def branch (route : DecisionPrefix.Dispatch spec 241) (p q : Program) (d : Display) (r : Reply)
+def branch (route : DecisionPrefix.Dispatch spec 241)
+    (source : CheckedLink p World.probe []) (target : CheckedLink q World.probe []) (d : Display) (r : Reply)
     (same : beforeJobs (host r) d 256 p = beforeJobs (host r) d 256 q) :
     Except String (Σ h, PLift (Verified p q d r h)) := do
-  let left := (← checkLink p).forWorld (host r) d
-  let right := (← checkLink q).forWorld (host r) d
+  let left := source.forWorld (host r) d
+  let right := target.forWorld (host r) d
   let a ← inspect route left
   let b ← inspect route right
   let ⟨ids⟩ ← PublicIdentity.requireFact (a.ids = b.ids) "different installed identities"
@@ -115,7 +116,10 @@ def check {initial existing mode input sources excluded attempts}
     Except String (PLift (Checked initial.installed output plan.names.state.startupDisplay)) := do
   let ⟨external⟩ ← PublicIdentity.requireFact (worldFunction spec.decideName = none) "primitive decision"
   let route := DecisionPrefix.Dispatch.decide (s := spec) rfl external 241
-  let one (r : Reply) := branch route initial.installed output plan.names.state.startupDisplay r
+  let source := (← initial.originalLink).link
+  let installed ← plan.names.state.layout.link
+  let target : CheckedLink output World.probe [] := files.target.symm ▸ installed
+  let one (r : Reply) := branch route source target plan.names.state.startupDisplay r
     (SelectorBindings.transfer files (family.before (host r) _ 256)).1
   let ⟨h, ⟨all⟩⟩ ← ReplyTree.uniform historiesEq
     (Verified initial.installed output plan.names.state.startupDisplay) one [.grant, .deny, .refuse]
