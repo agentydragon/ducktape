@@ -118,25 +118,6 @@ py_library(
 )
 
 py_library(
-    name = "token_rotation",
-    srcs = ["token_rotation.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        ":namespace",
-        "//cluster/cdk8s:config_format",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:rotator_cron_job",
-        "//cluster/cdk8s:secret_ref",
-        "//cluster/cdk8s/forgejo:secret_copy",
-        "//cluster/cdk8s/forgejo_registry:image_automation",
-        "//cluster/rotators/forgejo_token_rotation:config",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-    ],
-)
-
-py_library(
     name = "claude",
     srcs = ["claude.py"],
     data = ["//tf/gitops/forgejo-claude:inline_source"],

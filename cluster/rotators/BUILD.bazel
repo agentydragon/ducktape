@@ -44,7 +44,6 @@ py_library(
     srcs = ["git_publish.py"],
     visibility = [
         "//cluster/rotators/authentik_jwt_rotation:__pkg__",
-        "//cluster/rotators/forgejo_token_rotation:__pkg__",
     ],
 )
 

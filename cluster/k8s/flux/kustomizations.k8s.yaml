@@ -4257,26 +4257,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: forgejo-token-rotation
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: cert-manager-environment
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agents/forgejo-token-rotation
-  prune: true
-  sourceRef:
-    kind: ExternalArtifact
-    name: forgejo-token-rotation
-    namespace: ducktape-flux
-  timeout: 2m
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: haku-ui-image-webhook
   namespace: ducktape-flux
 spec:

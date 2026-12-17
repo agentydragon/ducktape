@@ -133,11 +133,6 @@
       "test": "//cluster/rotators/authentik_jwt_rotation/...",
       "registries": ["gitlab"]
     },
-    "forgejo-token-rotation": {
-      "target": "//cluster/rotators/forgejo_token_rotation:image",
-      "test": "//cluster/rotators/forgejo_token_rotation/...",
-      "registries": ["gitlab"]
-    },
     "attic-jwt-rotation": {
       "target": "//cluster/rotators/attic_jwt_rotation:image",
       "registries": ["gitlab"]

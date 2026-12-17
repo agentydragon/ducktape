@@ -1,14 +1,11 @@
 """Locate or clone the augur-evidence checkout.
 
 The augur-evidence scraper maintains raw upstream data files in a private
-Forgejo repo. `AUGUR_EVIDENCE_DIR` (the same variable augur's fit pipeline
+GitLab repo (`datasets/augur-evidence`). `AUGUR_EVIDENCE_DIR` (the same variable augur's fit pipeline
 uses) points at an existing checkout and wins; otherwise a shallow clone is
 made once under `~/.cache/loom/augur-evidence` and reused as-is afterwards.
 HTTP Basic creds (`AUGUR_EVIDENCE_GIT_USERNAME`/`AUGUR_EVIDENCE_GIT_PASSWORD`)
-are needed only for that first clone — not when the cache already exists. In a
-Claude agent session they come from the `claude` Forgejo service account (which
-has read-only collaboration on the repo) — k8s Secret
-`claude-sandbox/claude-forgejo-credentials`.
+are needed only for that first clone — not when the cache already exists.
 
 HTTPS clones keep libgit2's certificate verification. When `SSL_CERT_FILE` is
 set, its CA bundle is configured through libgit2's supported trust API; otherwise
@@ -25,7 +22,7 @@ import pygit2
 
 logger = logging.getLogger(__name__)
 
-EVIDENCE_REPO_URL = "https://git.allegedly.works/augur-evidence/augur-evidence.git"
+EVIDENCE_REPO_URL = "https://gitlab.allegedly.works/datasets/augur-evidence.git"
 
 
 def ensure_checkout() -> Path:
@@ -41,11 +38,7 @@ def ensure_checkout() -> Path:
     if username is None or password is None:
         raise RuntimeError(
             "set AUGUR_EVIDENCE_DIR to an existing augur-evidence checkout, or set "
-            "AUGUR_EVIDENCE_GIT_USERNAME / AUGUR_EVIDENCE_GIT_PASSWORD. In a Claude agent "
-            "session the `claude` Forgejo account has read access:\n"
-            "  U=$(kubectl get secret -n claude-sandbox claude-forgejo-credentials -o jsonpath='{.data.username}' | base64 -d)\n"
-            "  P=$(kubectl get secret -n claude-sandbox claude-forgejo-credentials -o jsonpath='{.data.password}' | base64 -d)\n"
-            "  export AUGUR_EVIDENCE_GIT_USERNAME=$U AUGUR_EVIDENCE_GIT_PASSWORD=$P"
+            f"AUGUR_EVIDENCE_GIT_USERNAME / AUGUR_EVIDENCE_GIT_PASSWORD to read {EVIDENCE_REPO_URL}"
         )
     logger.info("cloning evidence repo to %s", checkout)
     # libgit2 does not read SSL_CERT_FILE itself. Its CA setting is process-wide;

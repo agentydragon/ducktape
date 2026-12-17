@@ -3,4 +3,3 @@ kind: Kustomization
 resources:
   - claude-sandbox-secrets.k8s.yaml
   - claude-web-age-key.sops.yaml
-  - claude-forgejo-tea.sops.yaml

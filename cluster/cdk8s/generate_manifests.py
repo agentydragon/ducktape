@@ -141,7 +141,6 @@ from cluster.cdk8s.forgejo import (
     flux_kustomizations as forgejo_flux_kustomizations,
     gitops_modules as forgejo_gitops_modules,
     namespace as forgejo_namespace,
-    token_rotation as forgejo_token_rotation,
 )
 from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation
 from cluster.cdk8s.gaffer_private_source import (
@@ -2142,26 +2141,6 @@ def generate_manifests(root: Path) -> None:
             cert_manager_environment_kustomization,
         ),
     )
-    forgejo_token_rotation_artifact = artifact(
-        "forgejo-token-rotation", forgejo_token_rotation.OUTPUT_DIR, forgejo_token_rotation.PINS_DIR
-    )
-    flux.flux_kustomization(
-        flux_chart,
-        forgejo_token_rotation.NAME,
-        write_directory(
-            root,
-            forgejo_token_rotation_artifact,
-            forgejo_token_rotation.chart,
-            include_copied_components=True,
-            config_map_generator=[forgejo_token_rotation.CONFIG_MAP],
-        ),
-        retry_interval=None,
-        wait=None,
-        timeout="2m",
-        depends_on=flux.flux_kustomization_depends_on_many(
-            external_secrets_operator_kustomization, cert_manager_environment_kustomization
-        ),
-    )
     haku_ui_image_webhook_artifact = artifact("haku-ui-image-webhook", haku_ui_image_webhook.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -2438,7 +2417,6 @@ def generate_manifests(root: Path) -> None:
             nvidia_device_plugin_artifact,
             nvidia_runtimeclass_artifact,
             claude_sandbox_secrets_artifact,
-            forgejo_token_rotation_artifact,
             ha_mcp_artifact,
             kubectl_passthrough_mcp_artifact,
             loki_read_proxy_artifact,

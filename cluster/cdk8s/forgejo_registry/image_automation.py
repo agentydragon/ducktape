@@ -69,7 +69,6 @@ GITLAB_IMAGES = (
     "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",
     "environment-tools",
-    "forgejo-token-rotation",
     "github-graphql-rate-exporter",
     "google-mcp",
     "grocy-mcp-oidc-server",

@@ -283,8 +283,8 @@ apt.install(
     ],
 )
 
-# git on debian:trixie-slim for the authentik-jwt-rotation and forgejo-token-rotation
-# CronJobs, which clone, commit and push with the git CLI.
+# git on debian:trixie-slim for the authentik-jwt-rotation CronJob, which clones, commits and
+# pushes with the git CLI.
 apt.install(
     dependency_set = "trixie_authentik_rotation",
     packages = ["git"],
