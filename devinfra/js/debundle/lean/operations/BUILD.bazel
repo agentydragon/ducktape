@@ -2339,6 +2339,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineRegExp.compare?",
         "EsmSplit.Approaches.Operations.MachineRegExp.resolveFactory_after_write",
+        "EsmSplit.Approaches.Operations.MachineRegExp.factorySwap_after_write",
+        "EsmSplit.Approaches.Operations.MachineRegExp.factoryReader_after_write",
     ],
     deps = [":operations_machine_regexp"],
 )

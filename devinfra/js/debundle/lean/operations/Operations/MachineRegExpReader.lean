@@ -83,6 +83,14 @@ def readerSwap? (ps : List HostPromise) (M : Middle) (resolve : NativeRead ps �
       rfl⟩⟩
   | _, _, _ => none
 
+/-- A failed middle check at every reached state rules out the exchange,
+independently of what the reader captured. -/
+theorem readerSwap_missing (ps : List HostPromise) (M : Middle) (resolve : NativeRead ps → Resolve ps M)
+    (s : State World.probe) (reader middle pivot a b c : LinkedUnit) (plan : Thunk (Option (List Nat)))
+    (missing : ∀ t, resolve (nativeRead ps) (some (reader.id+1)) (some (pivot.id+1)) t middle = none) :
+    readerSwap? ps M resolve s [reader,middle,pivot] [a,b,c] plan = none := by
+  simp [readerSwap?, missing]
+
 abbrev DirectReader (ps : List HostPromise) :=
   ReaderSwap ps (fun r u t => Write ps r u true t)
 
