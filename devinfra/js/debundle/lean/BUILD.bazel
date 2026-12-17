@@ -5577,7 +5577,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.afterPrefix",
         "CoreJS.HoistedFunctionLink.OrderedLinks.openCall",
         "CoreJS.HoistedFunctionLink.OrderedLinks.prefixReplies",
-        "CoreJS.HoistedFunctionLink.OrderedLinks.successfulReplyPrefix",
+        "CoreJS.HoistedFunctionLink.OrderedLinks.replyCheckpoints",
         "CoreJS.HoistedFunctionLink.OrderedLinks.twoPrefixReplies",
         "CoreJS.HoistedFunctionLink.OrderedLinks.terminalReplies",
         "CoreJS.HoistedFunctionLink.Reaches.run",

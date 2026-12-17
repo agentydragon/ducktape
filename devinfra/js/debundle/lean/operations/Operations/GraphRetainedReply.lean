@@ -61,21 +61,13 @@ theorem GraphState.applyAll_twoPrefixReplies {state next : GraphState} {ops : Li
       callFn n u₂ rest s site₁ := by
   exact (GraphState.applyAll_orderedLinks accepted ordered).twoPrefixReplies before checked₁
 
-/-- Strict graph operations transfer every response contract along a finite
-prefix of successful request resumptions and completed evaluator units. -/
-theorem GraphState.applyAll_successfulReplyPrefix {state next : GraphState} {ops : List Operation}
+/-- Transfer every reached request and final cursor through the ordered layout. -/
+theorem GraphState.applyAll_replyCheckpoints {state next : GraphState} {ops : List Operation}
     {existing : List String} {w : World} {display : Display} {n : Nat}
-    {units rest : List LinkedUnit} {s finalState : State w}
-    {checkpoints : List (CoreJS.HoistedFunctionLink.ReplyCheckpoint state.installed display callFn n)}
     (accepted : applyAll (·.apply · existing) state ops = .ok next)
-    (ordered : (next.layout.proof matches .ordered _) = true)
-    (trace : CoreJS.HoistedFunctionLink.SuccessfulReplyPrefix state.installed display callFn n
-      units s rest finalState checkpoints) :
-    (∀ checkpoint, checkpoint ∈ checkpoints →
-      CoreJS.HoistedFunctionLink.ReplyCheckpointContract state.installed next.layout.installed
-        display callFn n checkpoint) ∧
-    CoreJS.HoistedFunctionLink.AfterPrefix next.layout.installed display callFn n rest finalState := by
-  exact (GraphState.applyAll_orderedLinks accepted ordered).successfulReplyPrefix trace
+    (ordered : (next.layout.proof matches .ordered _) = true) :
+    ReplyCheckpointTransfer state.installed next.layout.installed display (callFn : Nat → Call w) n :=
+  (GraphState.applyAll_orderedLinks accepted ordered).replyCheckpoints
 
 /-- Keep-going transfers the same universal reply contract over precisely its
 accepted subset. Refused requests contribute no operation to the final layout;

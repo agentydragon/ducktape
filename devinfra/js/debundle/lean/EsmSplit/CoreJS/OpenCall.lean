@@ -312,50 +312,18 @@ abbrev ReplyCheckpointContract (source candidate : Program) (display : Display)
     both (run dispatch (n + 4) checkpoint.rest after)) ∧
   (∀ e next, reply = .throw e next → both (.throw e next))
 
-/-- A finite successful prefix of direct initializer requests, with any number
-of completed evaluator units between them. Each request records its actual
-cursor and reply; the untouched tail is left for its caller. -/
-inductive SuccessfulReplyPrefix (p : Program) (display : Display)
-    (dispatch : Nat → Call w) (n : Nat) :
-    List LinkedUnit → State w → List LinkedUnit → State w →
-      List (ReplyCheckpoint p display dispatch n) → Prop where
-  | stop {units s} (cursor : AfterPrefix p display dispatch n units s) :
-      SuccessfulReplyPrefix p display dispatch n units s units s []
-  | runUnit {u rest s next finalUnits finalState checkpoints}
-      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
-      (ordinary : directInitializer? s u = none)
-      (ran : run dispatch (n + 4) [u] s = .ok () next)
-      (tail : SuccessfulReplyPrefix p display dispatch n rest next finalUnits finalState checkpoints) :
-      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState checkpoints
-  | reply {u rest s site v next after finalUnits finalState checkpoints}
-      (cursor : AfterPrefix p display dispatch n (u :: rest) s)
-      (checked : directInitializer? s u = some site)
-      (response : dispatch (n + 2) site.callee .undef [site.argument]
-        { s with region := site.id + 1 } = .ok v next)
-      (resumed : site.pending.resume v next = .ok () after)
-      (tail : SuccessfulReplyPrefix p display dispatch n rest after finalUnits finalState checkpoints) :
-      SuccessfulReplyPrefix p display dispatch n (u :: rest) s finalUnits finalState
-        (⟨u, rest, s, site, cursor, checked⟩ :: checkpoints)
+/-- Transfer each reached request and any reached final cursor independently.
+The cursor records the actual state after all intervening units and replies. -/
+abbrev ReplyCheckpointTransfer (source candidate : Program) (display : Display)
+    (dispatch : Nat → Call w) (n : Nat) : Prop :=
+  (∀ checkpoint, ReplyCheckpointContract source candidate display dispatch n checkpoint) ∧
+  ∀ rest finalState, AfterPrefix source display dispatch n rest finalState →
+    AfterPrefix candidate display dispatch n rest finalState
 
-/-- Ordered links preserve the response contract at every request in an
-arbitrary finite successful prefix. The prefix may interleave ordinary
-evaluator units; each later checkpoint therefore uses the state left by all
-earlier callbacks and units. -/
-theorem OrderedLinks.successfulReplyPrefix (proof : OrderedLinks source candidate)
-    (trace : SuccessfulReplyPrefix source display dispatch n units s rest finalState checkpoints) :
-    (∀ checkpoint, checkpoint ∈ checkpoints →
-      ReplyCheckpointContract source candidate display dispatch n checkpoint) ∧
-    AfterPrefix candidate display dispatch n rest finalState := by
-  induction trace with
-  | stop cursor => exact ⟨by simp, proof.afterPrefix cursor⟩
-  | runUnit _ _ _ _ ih => exact ih
-  | @reply u rest s site v next after finalUnits finalState checkpoints cursor checked response resumed tail ih =>
-    have current := proof.prefixReplies cursor checked
-    refine ⟨?_, ih.2⟩
-    intro checkpoint member
-    cases member with
-    | head => exact current
-    | tail _ member => exact ih.1 checkpoint member
+theorem OrderedLinks.replyCheckpoints (proof : OrderedLinks source candidate) :
+    ReplyCheckpointTransfer source candidate display dispatch n :=
+  ⟨fun checkpoint => proof.prefixReplies checkpoint.before checkpoint.checked,
+    fun _ _ cursor => proof.afterPrefix cursor⟩
 
 /-- Outcomes and next cursors for two consecutive direct initializer requests.
 The second request's state is the first reply's resumed state. -/
