@@ -185,10 +185,9 @@ if (library === "zod") {
   assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
   assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
 
-  // Keep the registration units in their current owners and order, then check
-  // the nearby layout that evaluates util before core/index. Unit 9 can throw
-  // before the earlier root registration at unit 3, so the reversed layout
-  // must stay unpublished.
+  // Keep registration units in their current owners. The global import_order
+  // only sets a priority and can be repaired; pin the derived entry imports
+  // to make this nearby core/core-util order change explicit.
   const ownerTarget = (unit) => verdict.moves.find(({ units }) => units.includes(unit))?.target;
   assert.deepEqual([3, 7, 8, 9].map(ownerTarget), [
     "main/index.mjs",
@@ -197,21 +196,25 @@ if (library === "zod") {
     "main/v4/core/util.mjs",
   ]);
 
-  const reversedSpec = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order");
-  cpSync(spec, reversedSpec, { recursive: true, dereference: true });
-  const configPath = path.join(reversedSpec, "config.yaml");
+  const changedOwners = verdict.moves.map(({ owner }) => owner);
+  const core = changedOwners.indexOf("v4/core/core");
+  const util = changedOwners.indexOf("v4/core/util");
+  assert.ok(core >= 0 && util >= 0, "core and util are entry imports");
+  [changedOwners[core], changedOwners[util]] = [changedOwners[util], changedOwners[core]];
+  const changedSpec = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order");
+  cpSync(spec, changedSpec, { recursive: true, dereference: true });
+  const configPath = path.join(changedSpec, "config.yaml");
   const config = readFileSync(configPath, "utf8");
-  const orderedOwners = "      v4/core/index,\n      v4/core/util,";
-  assert.ok(config.includes(orderedOwners), "expected the current core registration owner order");
-  writeFileSync(configPath, config.replace(orderedOwners, "      v4/core/util,\n      v4/core/index,"));
-  const reversedOutput = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order-output");
-  const reversed = runSplit(flags, reversedSpec, input, reversedOutput);
-  assert.equal(reversed.status, "rejected");
+  const explicitChunkImports = changedOwners.map((owner) => `{ module: ${owner} }`).join(", ");
+  writeFileSync(configPath, `${config}\nchunk_imports:\n  main: [${explicitChunkImports}]\n`);
+  const changedOutput = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order-output");
+  const changed = runSplit(flags, changedSpec, input, changedOutput);
+  assert.equal(changed.status, "rejected");
   assert.match(
-    reversed.reason,
+    changed.reason,
     /operation 1: move changes executable source order: cannot exchange units 7 and 8; unit 9 may throw ahead of units it follows in the source, including unit 3/
   );
-  assert.equal(existsSync(reversedOutput), false);
+  assert.equal(existsSync(changedOutput), false);
 
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
