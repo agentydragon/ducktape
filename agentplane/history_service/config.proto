@@ -8,6 +8,7 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
+import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -124,6 +125,7 @@ message Ingress {
     expression: "!this.allow_sampler_protection || has(this.sampler_service_actor)"
   };
   option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
+  option (buf.validate.message).oneof = {fields: ["http_body_retention", "retain_http_bodies"]};
 
   int32 commit_entry_limit = 1 [
     (buf.validate.field).required = true,
@@ -166,10 +168,16 @@ message Ingress {
   // Remove an item's streamed delta entries from stored history once its retained completion provably holds their
   // concatenation. Turn off to keep every entry for debugging.
   bool settle_deltas = 10 [default = true];
-  // Retention for separate central Sampler HTTP bodies: none, indefinite, or a positive integer duration in seconds,
-  // minutes, hours or days. The current policy covers all surviving detached bodies from capture time. Omission keeps
-  // legacy non-digest records inline and retains new digest-bearing bodies indefinitely.
-  string http_body_retention = 11 [(buf.validate.field).string.pattern = "^(none|indefinite|[1-9][0-9]*[smhd])$"];
+  // Deprecated: use retain_http_bodies; `none` is a zero duration. CLEANUP(added 2026-12-17): reserve once producers
+  // write retain_http_bodies.
+  string http_body_retention = 11 [
+    deprecated = true,
+    (buf.validate.field).string.pattern = "^(none|indefinite|[1-9][0-9]*[smhd])$"
+  ];
+  // Retention for separate central Sampler HTTP bodies; a zero duration keeps none. The current policy covers all
+  // surviving detached bodies from capture time. Omission keeps legacy non-digest records inline and retains new
+  // digest-bearing bodies indefinitely.
+  agentplane.proto.Retention retain_http_bodies = 15;
   // Maximum expired HTTP bodies deleted per transaction. Defaults to fold_page_size.
   int32 http_body_gc_batch_size = 12 [(buf.validate.field).int32 = {
     gte: 1
