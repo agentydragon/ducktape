@@ -103,15 +103,15 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-integration-checkpoint)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-checkpoint)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
 1. **Reconcile outstanding work.** Use the [CLI corpus](#cli-corpus-migration)
    to check each recovered capability. Audit the old integration
-   branch by capability before retiring it. Port the clock proof in
-   [#24754](https://github.com/agentydragon/ducktape/pull/24754) to the machine
-   and check both a later input and exhaustion.
+   branch by capability before retiring it. Check reads, writes and
+   saved continuations on both sides of a proposed exchange, including
+   the paths where a call throws or suspends.
 2. **Remove the recursive evaluator and duplicate scheduling.** This is the
    critical path. Follow [one machine and one schedule](#one-machine-and-one-schedule)
    through deletion, including proofs and test runners.
@@ -203,11 +203,21 @@ getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
 The machine [always suspends at await](https://github.com/agentydragon/ducktape/pull/25371).
-Use the [first transition](https://github.com/agentydragon/ducktape/pull/25392)
-on the full rows to cover small budgets, including pairs with identical
-first actions. Require machine evidence at every bound for ordered
-and exchanged placement. Preserve a separate normal startup witness.
-Finally move the remaining preview pivot proofs onto the same machine.
+[MachineFamily](Operations/MachineFamily.lean) now carries `SameScheduleFrom 0`.
+[Ordered execution](Operations/OrderedExecution.lean) can start at zero
+when `sameStart` succeeds, or at two without it. Preserve that distinction.
+
+- For a pair without saved evidence and zero exchanges, share the ordered
+  decision with placement. Keep the full schedule emptiness check even
+  when both filtered schedules are empty. Preserve the refusal when a
+  read resolves to the wrong cell despite identical unit IDs.
+- For changed order, cover dense spreads under the live iterator contract.
+  Check the ordinary initializer suite before removing the old pivot
+  fallback. Treat an unproved conversion or iterator lookup as a refusal.
+- Require machine evidence at every bound in the placement result itself.
+  Keep a separate normal startup witness and queue drain before publication.
+  Move the remaining preview pivot proofs onto the same machine.
+
 A throw may expose different private state after a reorder: compare
 the thrown value, retained roots and pending jobs before claiming an
 observational equivalence. Do not promote it to an exact placement.
