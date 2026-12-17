@@ -30,7 +30,13 @@ test("standalone selectors keep both duplicate claims refused, and publish the s
 
 test("two public names follow a captured write, but the startup snapshot cannot precede it", async () => {
   const live = "selector_gate/live";
-  const { entry, out, verdict } = runSpec(live);
+  const { entry, out, verdict, ast } = runSpec(live);
+  // The entry may change its order, but post must keep its authored list.
+  const requests = ast("main/post.mjs").body.filter((s) => s.type === "ImportDeclaration");
+  assert.deepEqual(
+    requests.map((s) => s.source.value),
+    ["./state.mjs"]
+  );
   assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "main/post.mjs", "main/report.mjs", "main/state.mjs"]);
 
   // Calls after startup exercise the public entry independently of the startup certificate.
