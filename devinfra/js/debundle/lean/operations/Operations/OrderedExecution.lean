@@ -457,8 +457,8 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
   rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)] at ok
   have units (world : World) (display : Display) (n : Nat) :
       Machine.runUnits (n+2) (unitsOf pair.before.linked) (linkState world display pair.before.ready) =
-      Machine.runUnits (n+2) (unitsOf pair.after.linked) (linkState world display pair.after.ready) := by
-    rw [← ready, filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
+      Machine.runUnits (n+2) (unitsOf pair.after.linked) (linkState world display pair.before.ready) := by
+    rw [filter_inert n (unitsOf pair.before.linked) (linkState world display pair.before.ready) root,
       filter_inert n (unitsOf pair.after.linked) (linkState world display pair.before.ready) root, runTwo (w := world) same ok n]
   constructor
   intro world display left right n bound
