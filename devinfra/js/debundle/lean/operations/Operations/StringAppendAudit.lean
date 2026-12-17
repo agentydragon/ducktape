@@ -1,7 +1,8 @@
 module
 
 public import Operations.MachineStringAppendPlacement
-public import Operations.LexicalExchange
+public import Operations.LexicalWriteAudit
+public import EsmSplit.CoreJS.ReachedStringEval
 
 public section
 
@@ -12,11 +13,11 @@ open CoreJS CoreJS.LinkedBehavior
 /-- At depth three the evaluator reads and writes the same live binding
 as the eight-tick machine. The literal addition needs no conversion call. -/
 private theorem appendEval {env : Env} {x : Name} {c : Addr} {a b : String} {s : State w}
-    (bound : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩)
+    (reached : ReachedString s env x c a)
     (k : Nat) :
     execStmt (k+3) env (.expr (.assignOp (.var x) .add (.str (.text b)))) s =
       .ok .normal (s.assign c (.str (.text (a ++ b)))) := by
-  have value := StringAppendSwap.appendValue bound live b k
+  have value := reached.eval b k
   simp only [execStmt, M.bind_apply, value]
   rfl
 
@@ -55,14 +56,14 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
       rfl
   | append write =>
     cases write with
-    | @append id env x c a b bound live =>
+    | @append id env x c a b reached =>
       match n with
       | 0 | 1 | 2 => rfl
       | k+3 =>
         change _ = if k+3 < 3 then .fuel else _
         rw [ite_eq_right (show ¬k+3 < 3 by omega)]
         change CoreJS.inRegion id (execStmt (k+3) env _) (linkState w d s) = _
-        rw [inRegion_result, appendEval (s := {linkState w d s with region := id+1}) bound live]
+        rw [inRegion_result, appendEval (reached.atState {linkState w d s with region := id+1} rfl)]
         rfl
 
 private theorem Trace.run {s us t} (trace : Trace s us t) (w : World) (d : Display) (n : Nat) :
