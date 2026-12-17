@@ -133,6 +133,14 @@ assignment and workload changes. Before dialing, the endpoint must agree with th
 independently verified workload address, incarnation and credential. New calls also
 require a synchronized watch, the generation from the current Sandbox read, and the
 authenticated serving boot. Draining permits controller operations and continuation of
-held execution sessions. Loss of the watch closes admission while preserving existing
-observers and streams. A completed withdrawal stops the observer. No automatic fallback
-to the workload alone occurs during a watch outage.
+held execution sessions. RuntimeProxy receives periodic complete snapshots at the report
+interval; the proxy expires synchronization after the report timeout without a complete
+refresh, including when a watch silently stops delivering frames. Disconnects and control
+plane failover therefore close admission until a fresh complete snapshot arrives. An
+unsynchronized canary cannot start a new observer. Resync with an unchanged destination
+reuses the current observer and does not replay or redial held streams. A completed
+withdrawal stops the observer. No automatic fallback to the workload alone occurs during
+a watch outage. To roll back a canary, remove its UID from
+`environment_service.runtime_proxy.assignment_canary_uids` and roll the proxy; new calls
+then use ordinary workload discovery while admitted streams continue on their existing
+connection.

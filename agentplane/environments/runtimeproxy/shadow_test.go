@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -320,7 +321,7 @@ func TestAssignmentCanaryRequiresCompleteMatchingSnapshot(t *testing.T) {
 		t.Fatal("snapshot did not enqueue the canary")
 	}
 	replay(func() { check(true, true, true) }, chunk(), assignmentComplete())
-	check(true, false, false)
+	check(false, false, false)
 	row.Generation++
 	row.Admission = sandboxapi.RuntimeDraining
 	replay(func() { check(true, false, true) }, chunk(), assignmentComplete())
@@ -340,4 +341,149 @@ func TestAssignmentCanaryRequiresCompleteMatchingSnapshot(t *testing.T) {
 	replay(func() { check(false, false, false) }, assignmentComplete())
 	g.config.AssignmentCanaryUIDs = []string{"other"}
 	check(true, true, true)
+}
+
+func TestAssignmentCanaryWatchExpiryResyncAndRollback(t *testing.T) {
+	f := newSandboxFixture(t)
+	g := f.newServer(t)
+	sb := f.sandbox
+	uid := string(sb.UID)
+	d, err := g.runtimeDestination(t.Context(), sb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, err := net.SplitHostPort(d.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const boot = "accepted"
+	row := &sandboxapi.RuntimeAssignment{
+		Generation: 1, IncarnationUID: d.podUID, Host: host, Port: sandboxapi.EnvironmentRuntimeServicePort,
+		ExpectedPeerURI: d.peerURI, AcceptedBootID: boot, Admission: sandboxapi.RuntimeServing,
+	}
+	view := sandboxView{identity: d.identity, assignment: row}
+	c := &runtimeConnection{destination: d, identity: d.identity, podUID: d.podUID, bootID: boot, ended: make(chan struct{})}
+	g.connections.accept(c)
+	g.config.AssignmentCanaryUIDs = []string{uid}
+	assignment := &environmentpb.RuntimeAssignment{
+		EnvironmentUid: uid, EnvironmentName: sb.Name, Generation: uint64(row.Generation),
+		IncarnationUid: row.IncarnationUID, Host: row.Host, Port: uint32(row.Port),
+		ExpectedPeerUri: row.ExpectedPeerURI, AcceptedBootId: row.AcceptedBootID, Admission: row.Admission,
+	}
+
+	// Keep each stream open after its complete snapshot. A timeout must invalidate only discovery
+	// synchronization; it must not end the authenticated connection that already serves streams.
+	startWatch := func(timeout time.Duration) (quiet <-chan struct{}, done <-chan error, release func(), recvDone <-chan struct{}) {
+		t.Helper()
+		frames := []*environmentpb.WatchRuntimeAssignmentsResponse{
+			{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{assignment}}}},
+			assignmentComplete(),
+		}
+		quietCh := make(chan struct{})
+		quiet = quietCh
+		releaseCh := make(chan struct{})
+		var releaseOnce sync.Once
+		release = func() { releaseOnce.Do(func() { close(releaseCh) }) }
+		recvDoneCh := make(chan struct{})
+		recvDone = recvDoneCh
+		var quietOnce sync.Once
+		next := 0
+		recv := func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+			if next < len(frames) {
+				frame := frames[next]
+				next++
+				return frame, nil
+			}
+			quietOnce.Do(func() { close(quietCh) })
+			<-releaseCh
+			close(recvDoneCh)
+			return nil, io.EOF
+		}
+		doneCh := make(chan error, 1)
+		done = doneCh
+		go func() { doneCh <- g.Inventory().FollowWithTimeout(timeout, recv) }()
+		return quiet, done, release, recvDone
+	}
+
+	quiet, done, release, recvDone := startWatch(80 * time.Millisecond)
+	defer release()
+	select {
+	case <-quiet:
+	case <-time.After(time.Second):
+		t.Fatal("watch did not apply its initial complete snapshot")
+	}
+	if d2, err := g.discoveryDestination(t.Context(), sb); err != nil || !d2.equal(d) || !g.assignmentAdmits(view, c, false) {
+		t.Fatalf("complete assignment did not admit the current destination: %v, %v", d2, err)
+	}
+	if got, err := g.connections.holder(uid); err != nil || got != c {
+		t.Fatalf("initial connection changed: holder=%p, err=%v", got, err)
+	}
+	select {
+	case err := <-done:
+		if status.Code(err) != codes.DeadlineExceeded {
+			t.Fatalf("silent watch result = %v, want deadline exceeded", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("silent watch did not expire")
+	}
+	release()
+	select {
+	case <-recvDone:
+	case <-time.After(time.Second):
+		t.Fatal("timed-out receive did not stop after stream close")
+	}
+	if _, err := g.discoveryDestination(t.Context(), sb); status.Code(err) != codes.Unavailable {
+		t.Fatalf("unsynchronized canary discovery = %v", err)
+	}
+	if g.assignmentAdmits(view, c, false) {
+		t.Fatal("unsynchronized canary admitted a new call")
+	}
+	if got, err := g.connections.holder(uid); err != nil || got != c {
+		t.Fatalf("watch expiry interrupted the admitted connection: holder=%p, err=%v", got, err)
+	}
+	select {
+	case <-c.ended:
+		t.Fatal("watch expiry ended the admitted connection")
+	default:
+	}
+
+	// Removing the canary UID is the explicit rollback: even with its inventory unsynchronized,
+	// new calls return to workload discovery and reuse the existing connection.
+	g.config.AssignmentCanaryUIDs = []string{"another-environment"}
+	if legacy, err := g.discoveryDestination(t.Context(), sb); err != nil || !legacy.equal(d) || !g.assignmentAdmits(view, c, false) {
+		t.Fatalf("legacy rollback did not restore discovery/admission: %v, %v", legacy, err)
+	}
+	if got, err := g.connections.holder(uid); err != nil || got != c {
+		t.Fatalf("rollback replaced the admitted connection: holder=%p, err=%v", got, err)
+	}
+
+	// A replacement control-plane watch starts with a full snapshot before canary admission resumes.
+	g.config.AssignmentCanaryUIDs = []string{uid}
+	quiet, done, release, recvDone = startWatch(time.Second)
+	defer release()
+	select {
+	case <-quiet:
+	case <-time.After(time.Second):
+		t.Fatal("replacement watch did not apply a complete snapshot")
+	}
+	if d2, err := g.discoveryDestination(t.Context(), sb); err != nil || !d2.equal(d) || !g.assignmentAdmits(view, c, false) {
+		t.Fatalf("resynchronized assignment did not reopen admission: %v, %v", d2, err)
+	}
+	if got, err := g.connections.holder(uid); err != nil || got != c {
+		t.Fatalf("resync dialed or replayed the connection: holder=%p, err=%v", got, err)
+	}
+	release()
+	select {
+	case <-recvDone:
+	case <-time.After(time.Second):
+		t.Fatal("replacement receive did not stop")
+	}
+	select {
+	case err := <-done:
+		if err != io.EOF {
+			t.Fatalf("replacement watch result = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("replacement watch did not stop")
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -87,6 +88,34 @@ func TestWatchRuntimeAssignmentsSendsInitialAndChangedSnapshots(t *testing.T) {
 	updated := receiveRuntimeAssignmentSnapshot(t, stream)
 	if len(updated) != 1 || updated[0].GetGeneration() != 2 || updated[0].GetIncarnationUid() != "" || updated[0].GetAdmission() != sandboxapi.RuntimeDraining {
 		t.Fatalf("updated snapshot = %v", updated)
+	}
+}
+
+func TestWatchRuntimeAssignmentsRefreshesQuietProxyInventory(t *testing.T) {
+	sandbox := sandboxObject(sandboxUID)
+	sandbox.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod-1", Admission: sandboxapi.RuntimeServing}
+	objects := readerWithObjects(t, sandbox)
+	policy := newPolicy(t)
+	service := newService(t, policy, objects, runtimeconfig.Catalog{}, Options{
+		Claims: sandboxclaims.Disabled(),
+		ReportTiming: recordstore.ReportTiming{
+			Interval: 20 * time.Millisecond, Timeout: 100 * time.Millisecond, Retention: time.Second,
+		},
+	})
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, fixtureMethods(t), func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	ctx, cancel := context.WithTimeout(serviceContext(t, peertls.RuntimeProxyURI), time.Second)
+	defer cancel()
+	stream, err := rpc.WatchRuntimeAssignments(ctx, &emptypb.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for sample := 0; sample < 2; sample++ {
+		items := receiveRuntimeAssignmentSnapshot(t, stream)
+		if len(items) != 1 || items[0].GetEnvironmentUid() != sandboxUID || items[0].GetGeneration() != 1 {
+			t.Fatalf("quiet proxy snapshot %d = %v", sample, items)
+		}
 	}
 }
 

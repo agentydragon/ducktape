@@ -64,15 +64,31 @@ type ShadowInventory struct {
 }
 
 func (s *ShadowInventory) Follow(recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
+	return s.FollowWithTimeout(30*time.Second, recv)
+}
+
+// FollowWithTimeout expires synchronization when a watch stops delivering frames or a replacement snapshot never
+// completes. The caller closes the stream after this returns, unblocking the receive started for the timed-out frame.
+func (s *ShadowInventory) FollowWithTimeout(timeout time.Duration, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
+	if timeout <= 0 {
+		return status.Error(codes.InvalidArgument, "Runtime assignment watch timeout must be positive")
+	}
 	defer func() { s.mu.Lock(); s.synced = false; s.mu.Unlock() }()
 	staged := map[string]*environmentpb.RuntimeAssignment{}
+	var snapshotStarted time.Time
 	for {
-		frame, err := recv()
+		frame, err := receiveAssignmentFrame(timeout, recv)
 		if err != nil {
 			return err
 		}
+		if !snapshotStarted.IsZero() && time.Since(snapshotStarted) >= timeout {
+			return status.Error(codes.DeadlineExceeded, "Runtime assignment snapshot did not complete in time")
+		}
 		switch {
 		case frame.GetSnapshot() != nil:
+			if snapshotStarted.IsZero() {
+				snapshotStarted = time.Now()
+			}
 			for _, a := range frame.GetSnapshot().Assignments {
 				if a.GetEnvironmentUid() == "" || a.Generation == 0 || staged[a.EnvironmentUid] != nil {
 					return status.Error(codes.InvalidArgument, "invalid assignment snapshot")
@@ -85,6 +101,7 @@ func (s *ShadowInventory) Follow(recv func() (*environmentpb.WatchRuntimeAssignm
 			s.assignments = staged
 			s.synced = true
 			s.mu.Unlock()
+			snapshotStarted = time.Time{}
 			if s.changed != nil {
 				for uid, a := range previous {
 					if staged[uid].GetEnvironmentName() != a.EnvironmentName {
@@ -99,6 +116,26 @@ func (s *ShadowInventory) Follow(recv func() (*environmentpb.WatchRuntimeAssignm
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected assignment frame")
 		}
+	}
+}
+
+func receiveAssignmentFrame(timeout time.Duration, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+	type result struct {
+		frame *environmentpb.WatchRuntimeAssignmentsResponse
+		err   error
+	}
+	received := make(chan result, 1)
+	go func() {
+		frame, err := recv()
+		received <- result{frame: frame, err: err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case result := <-received:
+		return result.frame, result.err
+	case <-timer.C:
+		return nil, status.Error(codes.DeadlineExceeded, "Runtime assignment watch stopped delivering frames")
 	}
 }
 

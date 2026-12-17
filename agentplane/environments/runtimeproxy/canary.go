@@ -42,7 +42,10 @@ func (g *Server) discoveryDestination(ctx context.Context, sb *sandboxapi.Sandbo
 	if !g.canary(uid) {
 		return g.runtimeDestination(ctx, sb)
 	}
-	a, _ := g.assignment(uid)
+	a, synced := g.assignment(uid)
+	if !synced {
+		return runtimeDestination{}, status.Error(codes.Unavailable, "Runtime assignment watch is not synchronized")
+	}
 	if a.GetIncarnationUid() == "" {
 		return runtimeDestination{}, status.Error(codes.Unavailable, "Runtime assignment withdrawn")
 	}
