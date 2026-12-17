@@ -120,6 +120,21 @@ def hoist (unit : LinkedUnit) : M W Env := do
 def initializeValue (env : Env) : M W Flow :=
   inRegion 0 (Machine.execStmt 4 env CallbackInitialization.declaration)
 
+open Machine in
+/-- Reduce the four ticks once, before computing with a concrete heap.
+The declaration frame forwards the actual result of initializing the cell. -/
+theorem initializeValue_eq (env : Env) :
+    (initializeValue env : M W Flow) =
+      inRegion 0 (initVar env "value" (.bool false) >>= fun _ => pure .normal) := by
+  unfold initializeValue
+  apply congrArg (inRegion 0)
+  funext s
+  change (((Next.over [] <$> guarded (do
+    initVar env "value" (.bool false)
+    give (.flow .normal))) >>= Machine.run 1) >>= Ret.flow?) s = _
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+  cases initVar env "value" (.bool false) s <;> rfl
+
 def register (unit : LinkedUnit) : M W WVal := do
   let env ← hoist unit
   let _ ← initializeValue env
@@ -164,7 +179,9 @@ theorem registered_reader (W : World) :
       s.objAt ⟨2, 0⟩ = some o ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧ o.proxy = none ∧
       o.code = some (.closure reader ⟨[("value", ⟨1, 0⟩)], .undef, none⟩ []) ∧
       s.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩ := by
-  have ready : Registered (register original (initialState W 2 [])) := by cbv
+  have ready : Registered (register original (initialState W 2 [])) := by
+    simp only [register, initializeValue_eq]
+    cbv
   generalize h : register original (initialState W 2 []) = result at ready ⊢
   unfold Registered at ready
   split at ready
