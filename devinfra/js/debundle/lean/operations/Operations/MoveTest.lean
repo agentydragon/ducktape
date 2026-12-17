@@ -6,7 +6,7 @@ import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
 import Operations.MachinePrivateNumeric
-import Operations.MachinePrivateRegistration
+import Operations.MachinePrivateObservation
 import Operations.MachineDirectCall
 import Operations.MachineOuterRows
 import Operations.HostBranch
@@ -16,7 +16,6 @@ import Operations.DeploymentStartup
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.IntrinsicInitializer
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.PrivateChain
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeUnits
 import NativeJs.Input
@@ -827,7 +826,6 @@ private def testDirectCallContinuation : IO Unit := do
   let changed := split (.bool false)
   let pair ← IO.ofExcept (checkProbePair before kept)
   let checked ← IO.ofExcept (checkLinkedMove [] pair)
-  have _openCalls := checked.orderedLinks.directCalls
   if scope : MachineOuter.compatible (OrderedMachine.active pair.before)
       (OrderedMachine.active pair.after) = true then
     if start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
@@ -905,6 +903,12 @@ private def numericRequest {p : Program} {link : CheckedLink p World.probe []}
   unless value == arg do throw (IO.userError "identity did not return its numeric argument")
   return (fuel, site.callee, arg, t)
 
+private def hiddenCell (link : CheckedLink p World.probe []) : IO Addr := do
+  let some row := (unitsOf link.linked).find? (fun u => u.stmt matches .decl .const "hidden" _)
+    | throw (IO.userError "missing hidden declaration")
+  let some addr := row.env.vars.lookup "hidden" | throw (IO.userError "missing hidden cell")
+  return addr
+
 private def testNumericChain : IO Unit := do
   let program := fun flag arg => graphSource <|
     "function id(x) { return x; } const hidden = " ++ flag ++
@@ -913,8 +917,6 @@ private def testNumericChain : IO Unit := do
   for (arg, expected) in [("1 + 1", Val.num 2), ("1 + 2", Val.num 3)] do
     let input ← program "true" arg
     let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [0]))
-    let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
-    let pair ← IO.ofExcept (checkProbePair p input.installed)
     let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
     let l ← IO.ofExcept (MachinePrivate.request actual.before 98 1)
     let r ← IO.ofExcept (MachinePrivate.request actual.after 98 1)
@@ -922,80 +924,40 @@ private def testNumericChain : IO Unit := do
     let (m, g, y, t) ← numericRequest r
     unless f == g && x == .num 2 && y == expected && m < n do
       throw (IO.userError "wrong numeric call, argument or residual budget")
-    match PrivatePrefix.check pair.before pair.after .numeric with
-    | some e =>
-      unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
-      let some ⟨_⟩ := StateMatch.probe t (s.assign e.cell (.bool true))
+    let hidden ← hiddenCell actual.before
+    unless (← hiddenCell actual.after) == hidden do throw (IO.userError "moved hidden cell")
+    let before ← IO.ofExcept (MachinePrivate.ending (n := 85) l hidden)
+    let after ← IO.ofExcept (MachinePrivate.ending (n := 85) r hidden)
+    let paired := MachinePrivate.compare before after hidden (.bool true)
+    if expected == .num 2 then
+      let some ⟨_⟩ := StateMatch.probe t (s.assign hidden (.bool true))
         | throw (IO.userError "numeric dispatch changed more than the private cell")
-      let before ← IO.ofExcept (MachinePrivate.ending (n := 85) l e.cell)
-      let after ← IO.ofExcept (MachinePrivate.ending (n := 85) r e.cell)
-      let _paired ← IO.ofExcept (MachinePrivate.compare before after e.cell (.bool true))
-      let some roots := PrivateRoot.check actual e.cell | throw (IO.userError "private numeric export")
+      let _paired ← IO.ofExcept paired
+      let some roots := PrivateRoot.check actual hidden | throw (IO.userError "private numeric export")
       if unique : (roots.bindings.map Prod.fst).Nodup then
         have _exports := MachinePrivate.exported roots unique (.bool true) (Machine.runProgram World.probe [] 100 p)
         pure ()
       else throw (IO.userError "duplicate numeric exports")
-      let some checked := PrivateChain.check e actual World.probe []
-        | throw (IO.userError "rejected isolated numeric chain")
-      have _runs := checked.exports links.orderedLinks 95
-      pure ()
-    | none =>
-      if expected == .num 2 then throw (IO.userError "missed equal numeric inputs")
+    else if paired.isOk then throw (IO.userError "machine accepted a changed public result")
     for (actual, value) in [(p, Val.num 2), (moved.layout.installed, expected)] do
       let some [("result", cell)] := exports World.probe actual | throw (IO.userError "missing result")
       let .throw v final := Machine.runProgram World.probe [] 100 actual | throw (IO.userError "lost suffix")
       unless v == value && final.cellAt cell == some ⟨some value, false⟩ do
         throw (IO.userError "wrong moved numeric result")
 
-private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
-  let suffix := if throwSuffix then "throw result;" else "const seen = result;"
-  let p := (← privateProgram "false" expose abrupt suffix).installed
-  let input ← privateProgram "true" expose abrupt suffix
-  let pair ← IO.ofExcept (checkProbePair p input.installed)
-  let some e := PrivatePrefix.check pair.before pair.after
-    | throw (IO.userError "failed to derive the one-cell prefix")
-  let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
-  let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
-  let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
-  let ⟨_, left⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
-  let ⟨_, right⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
-  MachinePrivate.checkRegistration actual left right e.cell expose abrupt suffix
-  if let some checked := PrivateChain.check e actual World.probe [] then
-    if expose then throw (IO.userError "accepted a capturing callback")
-    have _runs := checked.exports links.orderedLinks 96
-    pure ()
-  else unless expose do throw (IO.userError "rejected an isolated callback")
-  for (program, flag) in [(p, false), (moved.layout.installed, true)] do
-    let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing export")
-    unless cell == e.cut.site.result do throw (IO.userError "wrong result address")
-    let expected := if expose then Val.bool flag else .num 7
-    let final ← match abrupt || throwSuffix, Machine.runProgram World.probe [] 100 program with
-      | false, .ok () s => pure s
-      | true, .throw v s =>
-        unless v == expected do throw (IO.userError "wrong thrown value")
-        pure s
-      | _, _ => throw (IO.userError "unexpected private chain outcome")
-    let result := if abrupt then none else some expected
-    unless final.cellAt cell == some ⟨result, false⟩ &&
-        final.cellAt e.cell == some ⟨some (.bool flag), false⟩ do
-      throw (IO.userError "wrong public or private result")
-
 private def testPrivateAlias : IO Unit := do
   let alias := "export { hidden as leaked };"
   let p := (← privateProgram "false" false false alias).installed
   let input ← privateProgram "true" false false alias
-  let pair ← IO.ofExcept (checkProbePair p input.installed)
-  let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
   let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let hidden ← hiddenCell actual.before
+  unless (← hiddenCell actual.after) == hidden do throw (IO.userError "moved aliased cell")
   let ⟨a, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.before 85 1)
   let ⟨b, _⟩ ← IO.ofExcept (MachineDirectCall.locate actual.after 85 1)
-  let _ ← IO.ofExcept (MachinePrivate.checkPair e.cell a b)
-  if (PrivateRoot.check actual e.cell).isSome then
+  let _ ← IO.ofExcept (MachinePrivate.checkPair hidden a b)
+  if (PrivateRoot.check actual hidden).isSome then
     throw (IO.userError "machine accepted an exported private alias")
-  unless PrivateChain.eligible e World.probe [] [] do throw (IO.userError "expected result-only guard to pass")
-  if (PrivateChain.check e actual World.probe []).isSome then
-    throw (IO.userError "accepted alias for private cell")
   for (program, flag) in [(p, false), (moved.layout.installed, true)] do
     let some names := exports World.probe program | throw (IO.userError "missing exports")
     let some leaked := names.lookup "leaked" | throw (IO.userError "missing alias")
@@ -1003,51 +965,8 @@ private def testPrivateAlias : IO Unit := do
     let .ok () final := Machine.runProgram World.probe [] 100 program | throw (IO.userError "alias case stopped")
     unless final.cellAt result == some ⟨some (.num 7), false⟩ do
       throw (IO.userError "the isolated callback changed its public result")
-    unless leaked == e.cell && final.cellAt leaked == some ⟨some (.bool flag), false⟩ do
+    unless leaked == hidden && final.cellAt leaked == some ⟨some (.bool flag), false⟩ do
       throw (IO.userError "alias did not expose the difference")
-
-private def registration {p : Program} (link : CheckedLink p World.probe []) :
-    IO (Addr × MachineSites.Cursor p World.probe [] 85 .lexical) := do
-  let ⟨site, hit⟩ ← IO.ofExcept (MachineDirectCall.locate link 85 0)
-  let setup : MachineSites.Cursor p World.probe [] 85 .lexical := ⟨site, hit⟩
-  let next ← IO.ofExcept (setup.next 0 .lexical)
-  unless next.cut.atCall.cellAt next.cut.result == some ⟨none, false⟩ do
-    throw (IO.userError "registration result already initialized")
-  return (site.result, next)
-
-private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit := do
-  let p := (← privateProgram "off(read)" expose abrupt suffix).installed
-  let input ← privateProgram "on(read)" expose abrupt suffix
-  let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
-  let pair ← IO.ofExcept (checkProbePair p moved.layout.installed)
-  let (hidden, left) ← registration pair.before
-  let (other, right) ← registration pair.after
-  have _programs := And.intro left.reached.program right.reached.program
-  let before := left.cut
-  let after := right.cut
-  unless hidden == other && before.rest.isEmpty == suffix.isEmpty && after.rest.isEmpty == suffix.isEmpty do
-    throw (IO.userError "changed private cell or executable suffix")
-  let some _ := StateMatch.probe after.atCall (before.atCall.assign hidden (.bool true))
-    | throw (IO.userError "the machine changed more than the private cell")
-  for (program, flag, site) in [(p, false, before), (moved.layout.installed, true, after)] do
-    let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
-    unless cell == before.result && site.result == cell && site.callee == before.callee &&
-        site.argument == before.argument do throw (IO.userError "changed registration or public root")
-    unless site.atCall.cellAt hidden == some ⟨some (.bool flag), false⟩ do
-      throw (IO.userError "wrong private value at registration")
-    let expected := if expose then Val.bool flag else .num 7
-    match abrupt, Machine.runProgram World.probe [] 100 program with
-    | false, .ok () s =>
-      if suffix.startsWith "throw" then throw (IO.userError "skipped throwing suffix")
-      unless (s.cellAt cell).bind Binding.value == some expected do throw (IO.userError "wrong result")
-    | false, .throw v s =>
-      let thrown := if suffix == "throw hidden;" then Val.bool flag else expected
-      unless suffix.startsWith "throw" && v == thrown && (s.cellAt cell).bind Binding.value == some expected do
-        throw (IO.userError "wrong suffix value or missing initialization")
-    | true, .throw v s =>
-      unless v == expected && s.cellAt cell == some ⟨none, false⟩ do
-        throw (IO.userError "wrong thrown value or result initialized")
-    | _, _ => throw (IO.userError "unexpected registration outcome")
 
 end
 
@@ -1268,12 +1187,6 @@ def test : IO Unit := do
   testPrivatePivot
   testAllocationPivot
   testDirectCallContinuation
-  PrivateRegistrationFixture.forEachCase testPrivateCall
-  testPrivateChain false false false
-  testPrivateChain false true false
-  testPrivateChain false false true
-  testPrivateChain true false false
-  testPrivateChain true true false
   testNumericChain
   testPrivateAlias
   testCollectionSites

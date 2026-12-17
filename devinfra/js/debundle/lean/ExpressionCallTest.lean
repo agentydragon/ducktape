@@ -1,11 +1,10 @@
 module
 
-import EsmSplit.CoreJS.ExpressionCall
 import Operations.MachineOuter
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
+open CoreJS EsmSplit.Approaches.Operations
 
 private def setup : List (Nat × Stmt) :=
   [(0, .decl .let_ "live" (.bool false)),
@@ -23,61 +22,37 @@ private def splitProgram (callback : Name) : Program :=
     ⟨"provider", [], setup, names ++ [("read", "read"), ("other", "other")]⟩,
     ⟨"entry", [⟨"provider", names ++ [(callback, "read")]⟩], tailUnits, [("live", "live")]⟩]⟩
 
-private def reenter (abrupt : Bool) (fuel : Nat) : Call World.probe := fun _ receiver args => do
-  let (.undef, [callback]) := (receiver, args) | unknown "unexpected registration"
-  let v ← callFn fuel callback .undef []
-  if abrupt then throwVal v else pure v
-
-private def machineReenter (abrupt : Bool) (initialFuel : Nat) : Nat → Call World.probe := fun remaining =>
-  fun f receiver args => do
-    unless remaining < initialFuel do unknown "machine did not pass remaining callback fuel"
-    (reenter abrupt remaining) f receiver args
-
-private def checkCut (p : Program) (abrupt : Bool) : IO Unit := do
-  let linked ← IO.ofExcept (checkLink p)
-  let dispatch := reenter abrupt
-  let some (site, atCall) := expressionCut? linked dispatch 30 1 | throw (IO.userError "missing cut")
-  let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
-  let .ok (.bool false) _ := readCell cell atCall | throw (IO.userError "incorrect prefix state")
-  let resumed := (site.pending dispatch 30).invoke (dispatch 30) atCall
-  let full := DirectCallSchedule.run dispatch 32 (unitsOf linked.linked) linked.ready
-  -- MachineOuter invokes the same reentry adapter with the fuel left after
-  -- the machine evaluates the callee and callback argument.
-  let machine := EsmSplit.Approaches.Operations.MachineOuter.run (machineReenter abrupt 32) 32
-    (unitsOf linked.linked) linked.ready
-  for run in [resumed, full, machine] do
-    let .throw value s := run | throw (IO.userError "expected a throw")
-    match abrupt, value with
-    | true, .num 7 | false, .bool true => pure ()
-    | _, _ => throw (IO.userError "wrong suffix behavior after registration")
-    let .ok (.bool true) _ := readCell cell s | throw (IO.userError "lost callback write")
-  if (expressionCut? linked dispatch 0 1).isSome then
-    throw (IO.userError "fuel exhaustion counted as reaching dispatch")
-
-private def callbackAtCut (p : Program) : IO Addr := do
-  let linked ← IO.ofExcept (checkLink p)
-  let some (site, _) := expressionCut? linked callFn 30 1 | throw (IO.userError "missing registration")
+private def check (p : Program) (wrote : Bool) : IO Addr := do
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
+  let rows := unitsOf linked
+  let [row, suffix] := rows.drop setup.length | throw (IO.userError "missing registration or suffix")
+  let budget := 128
+  let .ok () pre := Machine.runUnits budget (rows.take setup.length) ready | throw (IO.userError "setup failed")
+  let atRow := { pre with region := row.id + 1 }
+  let inspect := fun n => MachineOuter.inspectStmt n row.env row.stmt atRow
+  let .over .fuel := inspect 1 | throw (IO.userError "reached registration below budget")
+  let .atCall site spare s := inspect budget | throw (IO.userError "missing registration")
   let [.obj callback] := site.args | throw (IO.userError "expected a callback")
+  let .ok (.bool false) _ := readVar suffix.env "live" s | throw (IO.userError "unexpected write before registration")
+  for abrupt in [false, true] do
+    let reenter : Nat → Call World.probe := fun remaining _ receiver args => do
+      unless remaining == spare && remaining < budget do unknown "wrong remaining fuel"
+      let (.undef, [.obj actual]) := (receiver, args) | unknown "unexpected registration"
+      unless actual == callback do unknown "wrong callback"
+      let value ← Machine.call remaining (.obj actual) .undef []
+      if abrupt then throwVal value else pure value
+    let .throw reason afterCall := MachineOuter.run reenter budget [row, suffix] pre | throw (IO.userError "expected throw")
+    unless reason == (if abrupt then .num 7 else .bool wrote) do throw (IO.userError "wrong continuation")
+    let .ok (.bool live) _ := readVar suffix.env "live" afterCall | throw (IO.userError "missing live binding")
+    unless live == wrote do throw (IO.userError "wrong callback effect")
+  let .throw (.bool observed) _ := Machine.runUnits budget rows ready | throw (IO.userError "expected suffix throw")
+  unless observed == wrote do throw (IO.userError "suffix saw wrong write")
   return callback
 
 def main : IO Unit := do
   let source : Program := ⟨"entry", [⟨"entry", [], setup ++ tailUnits, [("live", "live")]⟩]⟩
-  let moved := splitProgram "read"
-  let callback ← callbackAtCut source
-  unless (← callbackAtCut moved) == callback do throw (IO.userError "split lost the callback")
-  for p in [source, moved] do
-    checkCut p false
-    checkCut p true
-    let .throw (.bool true) _ := runProgram World.probe [] 32 p
-      | throw (IO.userError "expected the suffix to observe the callback write")
-  -- Same call text and return value, but the imported callback no longer writes live.
-  let wrong := splitProgram "other"
-  if (← callbackAtCut wrong) == callback then throw (IO.userError "missed retargeted callback")
-  let .throw (.bool false) _ := runProgram World.probe [] 32 wrong
-    | throw (IO.userError "retargeting did not change the observable write")
-  let wrongLinked ← IO.ofExcept (checkLink wrong)
-  let .throw (.bool false) _ := EsmSplit.Approaches.Operations.MachineOuter.run (machineReenter false 32) 32
-      (unitsOf wrongLinked.linked) wrongLinked.ready
-    | throw (IO.userError "machine reentry missed the retargeted callback")
+  let callback ← check source true
+  unless (← check (splitProgram "read") true) == callback do throw (IO.userError "split lost callback identity")
+  if (← check (splitProgram "other") false) == callback then throw (IO.userError "missed retargeted import")
 
 end

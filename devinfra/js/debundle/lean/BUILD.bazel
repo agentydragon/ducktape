@@ -1065,10 +1065,7 @@ executable_test(
     name = "corejs_expression_call_test",
     src = "ExpressionCallTest.lean",
     module_system = True,
-    deps = [
-        ":corejs_expression_call",
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer",
-    ],
+    deps = ["//devinfra/js/debundle/lean/operations:operations_machine_outer"],
 )
 
 lean_proof_test(
@@ -5398,7 +5395,7 @@ executable_test(
     name = "corejs_equal_arguments_test",
     src = "EqualArgumentsTest.lean",
     module_system = True,
-    deps = [":corejs_equal_arguments"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
