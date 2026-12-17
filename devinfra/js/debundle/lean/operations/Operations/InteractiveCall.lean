@@ -90,19 +90,20 @@ A successful return additionally requires completion of the job drain. -/
 def Matching (n : Nat) (a b : Res w Unit) : Prop :=
   SameEnd a b ∧ SameEnd (MachineSites.checkpoint (n+2) a) (MachineSites.checkpoint (n+2) b)
 
-def branches [DecidableEq w.σ] (a : Cut p w d n) (b : Cut q w d n) : (rs : List Answer) →
-    Except String (PLift (∀ r ∈ rs, Matching n (a.finish r) (b.finish r)))
+def checkMatching [DecidableEq w.σ] (n : Nat) (left right : Res w Unit) :
+    Except String (PLift (Matching n left right)) := do
+  let ⟨now⟩ ← checkEnd left right
+  -- The queues and all their inputs are equal. Run the drain once;
+  -- even identical fuel stops and engine diagnostics must be rejected.
+  let ⟨done⟩ ← checkEnded (MachineSites.checkpoint (n+2) left)
+  return ⟨now, done, congrArg (MachineSites.checkpoint (n+2)) now.2⟩
+
+def checkAnswers {P : Answer → Prop} (one : (r : Answer) → Except String (PLift (P r))) :
+    (rs : List Answer) → Except String (PLift (∀ r ∈ rs, P r))
   | [] => .ok ⟨by simp⟩
   | r :: rs => do
-    let left := a.finish r
-    let right := b.finish r
-    let ⟨now⟩ ← checkEnd left right
-    -- The queues and all their inputs are equal. Run the drain once;
-    -- even identical fuel stops and engine diagnostics must be rejected.
-    let ⟨done⟩ ← checkEnded (MachineSites.checkpoint (n+2) left)
-    have checked : Matching n left right :=
-      ⟨now, done, congrArg (MachineSites.checkpoint (n+2)) now.2⟩
-    let ⟨later⟩ ← branches a b rs
+    let ⟨checked⟩ ← one r
+    let ⟨later⟩ ← checkAnswers one rs
     return ⟨fun _ h => (List.mem_cons.mp h).elim (fun eq => eq.symm ▸ checked) (later _)⟩
 
 structure Certificate (p q : Program) (w : World) (d : Display) (n : Nat) (spec : Protocol) where
@@ -128,7 +129,8 @@ def checkLinked (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d 
   match live : spec.answers with
   | [] => throw "empty protocol"
   | r :: _ =>
-    let ⟨complete⟩ ← branches a b spec.answers
+    let ⟨complete⟩ ← checkAnswers (P := fun r => Matching n (a.finish r) (b.finish r))
+      (fun r => checkMatching n (a.finish r) (b.finish r)) spec.answers
     return ⟨a, b, request, host, state, ⟨r, by rw [live]; simp⟩, complete⟩
 
 def check (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n i j : Nat)
