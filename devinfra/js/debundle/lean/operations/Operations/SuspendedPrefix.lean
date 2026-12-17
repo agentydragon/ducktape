@@ -24,8 +24,10 @@ private def source? (ready : State World.probe) (n : Nat) (us vs : List LinkedUn
     if let some ⟨pre, a, b, tail, cut⟩ := ExchangeScript.position? us i then
       let (all, point) ← MachinePrefix.captureBudget? n ready pre (a :: b :: tail)
       return (cut ▸ all, Thunk.mk fun _ => do
-        have reached := point.2 World.probe [] (n+6) (.inl (Nat.le_refl _))
-        simp only [show ¬n+6 < 2 by omega, false_and, ↓reduceIte] at reached
+        have reached : Machine.runUnits (n+8) pre (linkState World.probe [] ready) =
+            .ok () (linkState World.probe [] point.val) := by
+          simpa only [show ¬n+6 < 2 by omega, false_and, ↓reduceIte] using
+            point.2 World.probe [] (n+6) (.inl (Nat.le_refl _))
         let ⟨swap⟩ ← MachineExchange.checkAtReached? .empty none n _ pre a b tail _ reached
         let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ b :: a :: tail) vs).toOption
         return ⟨by
