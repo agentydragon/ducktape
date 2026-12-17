@@ -18,6 +18,7 @@ http {
         location = /main.css { proxy_pass {{ static_upstream }}; }
         location = /sw.js { proxy_pass {{ static_upstream }}; }
         location = /favicon.svg { proxy_pass {{ static_upstream }}; }
+        location /chunks/ { proxy_pass {{ static_upstream }}; }
         location / {
             proxy_pass {{ upstream }};
             proxy_http_version 1.1;

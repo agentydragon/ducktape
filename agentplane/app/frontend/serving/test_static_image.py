@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 import httpx
 import pytest_bazel
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -61,6 +63,15 @@ def test_static_image_serves_assets_without_revalidation() -> None:
             assert media_type in asset.headers["content-type"], path
             assert asset.headers["cache-control"] == "no-store", path
             assert "etag" not in asset.headers, path
+
+        # Every split chunk main.js imports is served under the prefix the Gateway routes here.
+        main_js = httpx.get(f"{base_url}/main.js", timeout=2).text
+        chunks = set(re.findall(r"\./(chunks/[\w-]+\.js)", main_js))
+        assert chunks
+        for chunk in chunks:
+            served = httpx.get(f"{base_url}/{chunk}", timeout=2)
+            assert served.status_code == 200, chunk
+            assert "javascript" in served.headers["content-type"], chunk
 
         missing = httpx.get(f"{base_url}/missing.js", timeout=2)
         assert missing.status_code == 404
