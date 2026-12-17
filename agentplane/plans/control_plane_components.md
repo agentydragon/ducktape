@@ -25,6 +25,8 @@ flowchart TB
     User --> S
     User --> E
     User --> Q
+    User -->|expected inventory and observed status| R
+    R -->|durable assignments| DB
     S -->|reserve or wake| E
     S -->|resolve exact route| R
     E --> DB
@@ -47,7 +49,8 @@ flowchart TB
   M -->|Prometheus instant query| MM[Mimir]
   Alloy[Node Alloy: kubelet and cAdvisor] --> MM
   L -->|request and bind credential| Policy[Policy and identity services]
-  R <-->|assignments and authenticated facts| G[Runtime gateway replicas]
+  G[Runtime gateway replicas] -->|watch assignments| R
+  G -->|report observations| R
   S -->|HarnessHost| G
   X[Sampler] -->|Executor| G
   G <-->|authenticated Runtime RPCs| RT[Managed guest or enrolled machine]
@@ -181,27 +184,20 @@ The backend emits a candidate address, incarnation and identity evidence. The co
 plane asks Policy to issue and accept the exact binding, including the VM/VMI/launcher
 chain where relevant. Only then may it publish a callable target. Keep credential bytes
 out of the target. Keep today's namespace/name peer URI until the registration migration
-has its own compatible rollout. Separate these interfaces:
+has its own compatible rollout. Delivery uses this in-process interface:
 
 ```go
 type Routes interface { // in-process authority, consulted by delivery
     Resolve(ctx context.Context, session SessionID) (VerifiedRoute, error)
     BeginStop(ctx context.Context, expected VerifiedRoute, mode StopMode) (StopPermit, error)
 }
-
-type GatewayReplica interface { // proposed authenticated gRPC client per replica
-    SetRoute(ctx context.Context, change RouteChange) error
-    Watch(ctx context.Context, cursor Cursor) (ObservationStream, error)
-}
 ```
 
-`RouteChange` carries the assignment, monotone route revision and either an accepted
-target or a withdrawal. Replay identical changes, reject stale/conflicting ones and keep
-withdrawal revisions. On restart require a full resync before routing. Each replica's
-stream begins with a snapshot, then reports its own reachability, authenticated boot ID,
-connection generation, facts and sample times. A disconnected stream invalidates freshness.
-Preserve separate leader lifecycle observations and replica-local forwarding decisions.
-Never send traffic to replica B on the strength of replica A's connection.
+The [Runtime inventory API](runtime_inventory.md) exposes expected assignments to gateways
+and operators through Get, List and Watch. Each gateway initiates discovery and separately
+reports its own authenticated observations. The control plane joins those facts with
+lifecycle state for diagnostics. Never send traffic to replica B on the strength of
+replica A's connection.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
 A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
@@ -275,7 +271,9 @@ writer throughout. Begin with the normal Pod path and compare outputs before wid
 | 8    | Introduce storage pins and attachment evidence at the boundary. Separate reservation policy from the PVC driver.                                    | Lost create, conflicting deletion, retained state, pending first consumer and transfer tests. Keep the row lock until the durable replacement is proven |
 | 9    | Move workload decisions and rendering into Kubernetes compute, first Pods, then VM/VMI and Firecracker. Connect `Reconcile` to the existing writer. | Recover creates and deletes by identity, preserve retained disks and checkpoint recovery. Verify credential rotation and late-writer fencing            |
 | 10   | Extract host attribution and guest sample lookup from the resource API. Can start after 6 and 8.                                                    | Compare detailed and batch results, warnings, query count and degraded sources                                                                          |
-| 11   | Introduce route authority and the replica interface behind the current proxy. Move the remaining Pod-specific binding inputs to the adapter.        | Old Runtime compatibility, stale boot rejection, reconnect, revocation, leader loss and stream drain rehearsal                                          |
+| 11a  | Publish [Runtime assignments](runtime_inventory.md) and the operator inventory.                                                                     | Expected targets remain inspectable with every gateway down                                                                                             |
+| 11b  | Shadow assignment discovery in the existing proxy and report per-replica observations.                                                              | Verify parity, stale boot rejection, withdrawal, reconnect and operator diagnostics                                                                     |
+| 11c  | Switch discovery inside the proxy before moving traffic to another deployment.                                                                      | Old Runtime compatibility, leader loss, revocation, rollback and drain rehearsal                                                                        |
 | 12   | Extract the gateway and combine management, then migrate records.                                                                                   | Follow the [rollout gates](control_plane_rollout.md#2-extract-the-runtime-gateway) separately for each live switch                                      |
 
 The first acceptance test for the boundary runs lifecycle against a fake compute driver

@@ -4770,16 +4770,18 @@ Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for 
 mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
 rehearsal can overlap; the order below is for transferring authority.
 
-| Outcome         | State / prerequisite                                  | Exit evidence                                                                                                                   |
-| --------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `CP_BACKEND`    | Initial extraction landed                             | [Steps 6–9](control_plane_components.md#implementation-order): typed observations, lifecycle policy, storage and compute parity |
-| `CP_READINGS`   | After observation and storage contracts               | Batch Mimir and guest sample attribution survives replacement and source outages                                                |
-| `CP_ROUTES`     | After backend contracts                               | Existing proxy exercises route fencing, reconnect and stop receipts                                                             |
-| `CP_GATEWAY`    | Switch after `CP_BACKEND`, `CP_READINGS`, `CP_ROUTES` | Active streams finish, new traffic routes, observer takeover and rollback tested                                                |
-| `CP_PREPARE`    | Before management switch                              | Combined binary passes admission tests and read-only comparisons                                                                |
-| `CP_MANAGEMENT` | After `CP_GATEWAY` and `CP_PREPARE`                   | Both APIs on existing stores; one reconciler adopts workloads without replacement                                               |
-| `CP_DATABASE`   | Switch after `CP_MANAGEMENT`                          | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                           |
-| `CP_RETIRE`     | After `CP_DATABASE`                                   | Restore verified and unused compatibility paths retired                                                                         |
+| Outcome           | State / prerequisite                                  | Exit evidence                                                                                                                   |
+| ----------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `CP_BACKEND`      | Initial extraction landed                             | [Steps 6–9](control_plane_components.md#implementation-order): typed observations, lifecycle policy, storage and compute parity |
+| `CP_READINGS`     | After observation and storage contracts               | Batch Mimir and guest sample attribution survives replacement and source outages                                                |
+| `CP_INVENTORY`    | After observation contract                            | [Runtime assignments](runtime_inventory.md) queryable and visible in the App during a gateway outage                            |
+| `CP_OBSERVATIONS` | After `CP_INVENTORY`                                  | Shadow discovery parity and per-replica connection diagnostics                                                                  |
+| `CP_ROUTES`       | After `CP_OBSERVATIONS` and backend contracts         | Existing proxy switches discovery with route fencing, reconnect, rollback and stop receipts                                     |
+| `CP_GATEWAY`      | Switch after `CP_BACKEND`, `CP_READINGS`, `CP_ROUTES` | Active streams finish, new traffic routes, observer takeover and rollback tested                                                |
+| `CP_PREPARE`      | Before management switch                              | Combined binary passes admission tests and read-only comparisons                                                                |
+| `CP_MANAGEMENT`   | After `CP_GATEWAY` and `CP_PREPARE`                   | Both APIs on existing stores; one reconciler adopts workloads without replacement                                               |
+| `CP_DATABASE`     | Switch after `CP_MANAGEMENT`                          | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                           |
+| `CP_RETIRE`       | After `CP_DATABASE`                                   | Restore verified and unused compatibility paths retired                                                                         |
 
 ### Existing Go layout work
 

@@ -859,8 +859,8 @@ Recheck ownership and UID pins before mutations and resynchronize after watch ga
 A failed read never proves removal. Move Kubernetes retries outside SQL transactions only after replacing the current Volume row lock with [durable allocation recovery](control_plane_components.md#storage-and-recovery).
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
-and incarnation changes. The gateway verifies the peer against that assignment and reports
-connectivity. Losing a connection proves neither shutdown nor safe takeover. Define
+and incarnation changes. Gateway replicas [watch assignments and report observations](runtime_inventory.md)
+independently. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
 replacement and revocation before supporting Runtime-initiated connections.
 
 #### Provisioning and connection direction are independent

@@ -37,8 +37,20 @@ behind the existing proxy before extracting a service.
 
 ## 2. Extract the Runtime gateway
 
-First test authenticated routing, revocation, reconnect and stale observations with an
-existing Runtime. Add per-endpoint drain metrics and traffic controls. Then start the
+First change discovery in the existing deployment. Follow the [Runtime inventory
+contract](runtime_inventory.md) and verify each stage independently:
+
+1. Publish Get, List and Watch for assignments. Populate them alongside lifecycle
+   changes. Show expected endpoints in the operator App even with no observations.
+2. Have each existing proxy replica watch in shadow mode. Compare its expected endpoint,
+   incarnation, peer and admission against the current inventory without opening duplicate
+   Runtime connections. Report observations from existing connections and expose differences
+   per replica in the App. Exercise a partial snapshot and withdrawal during reconnect.
+3. Switch discovery for canary targets after parity. Test assignment expiry, stale boots,
+   revocation, control-plane failover and fallback to current discovery. Keep each target
+   on one source at a time and preserve admitted streams. Retain the old path for rollback.
+
+Add per-endpoint drain metrics and traffic controls. Then start the
 gateway alongside Environments. Compare endpoint resolution and authenticated
 observations for the same Environment, workload and boot IDs. Initially retain the controller's
 [incarnation binding](../environments/README.md); an ordinary proxy watch cannot establish it.
