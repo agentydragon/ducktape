@@ -83,13 +83,21 @@ theorem CheckedLink.ready_root (l : CheckedLink p w d) : l.ready.region = 0 := b
   obtain ⟨_, _, ids, run⟩ := bind_ok run
   unfold checkIdentities at ids
   split at ids <;> cases ids
-  obtain ⟨_, _, declared, run⟩ := bind_ok run
-  obtain ⟨_, _, scopes, run⟩ := bind_ok run
-  simp only [lift] at scopes
-  split at scopes <;> cases scopes
-  obtain ⟨_, _, initialized, done⟩ := bind_ok run
-  cases done
-  exact initFunctions_root (declareTops_root rfl declared) initialized
+  obtain ⟨frames, allocated, declared, run⟩ := bind_ok run
+  obtain ⟨_, scoped, scopes, run⟩ := bind_ok run
+  have unchanged : scoped = allocated := by
+    cases found : p.scopes frames p.loaded with
+    | ok envs =>
+      simp only [found, lift, pure, Res.ok.injEq] at scopes
+      exact scopes.2.symm
+    | error err =>
+      cases err <;> simp [found, lift, unknown, throwErr, throwVal] at scopes
+  obtain ⟨_, final, initialized, done⟩ := bind_ok run
+  have ready : final = l.ready := (Res.ok.inj done).2
+  rw [← ready]
+  apply initFunctions_root _ initialized
+  rw [unchanged]
+  exact declareTops_root rfl declared
 
 /-- Match public names and live cells using previously checked linker output. -/
 def exportsMatchFrom {w : World} {display : Display} {source candidate : Program}
