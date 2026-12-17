@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineCheckpoint
 public import Operations.MachineSegments
+public import EsmSplit.CoreJS.CellAssignment
 
 @[expose] public section
 
