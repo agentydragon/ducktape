@@ -68,8 +68,39 @@ py_library(
 )
 
 py_library(
+    name = "talos_runtime",
+    srcs = ["talos_runtime.py"],
+)
+
+py_test(
+    name = "test_talos_runtime",
+    srcs = ["test_talos_runtime.py"],
+    data = [
+        "testdata/talos_runtime.yaml",
+        "@multitool//tools/promtool",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+    },
+    deps = [
+        ":stack",
+        ":talos_runtime",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:promtool",
+        "@pypi//cdk8s",
+        "@pypi//more_itertools",
+        "@pypi//prometheus_client",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "stack",
     srcs = ["stack.py"],
+    data = ["talos_runtime.py"],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":namespace",
@@ -81,7 +112,10 @@ py_library(
         "//cluster/cdk8s:piraeus_storage",
         "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
+        "@rules_python//python/runfiles",
     ],
 )
 
