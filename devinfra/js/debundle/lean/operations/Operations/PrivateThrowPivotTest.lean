@@ -1,0 +1,86 @@
+module
+
+import Operations.Schedule
+import EsmSplit.CoreJS.SuspendingEquivalence
+import EsmSplit.CoreJS.VisibleFrameCheck
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.LinkedBehavior.JobObservation
+open CoreJS.Machine.Suspending EsmSplit.Approaches.Operations
+
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
+private def program (advanced : Bool) (v : Expr) : Program :=
+  let stop := (0, Stmt.throw v)
+  let init := (1, Stmt.decl .const "hidden" (.bool true))
+  ⟨"entry", [⟨"entry", [], if advanced then [init, stop] else [stop, init], []⟩]⟩
+
+/-- Even the weakest machine comparison preserves a user throw. Changing
+fuel cannot turn a completed reference error into the Boolean throw. -/
+private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} {msg : String}
+    (source : Machine.runProgram World.probe [] i p = .throw (.error .reference msg) s)
+    (target : Machine.runProgram World.probe [] j q = .throw (.bool true) t) :
+    ¬ Equivalent .endings (HostPromise.Worlds []) p q := by
+  intro eq
+  have left : Machine.Suspending.Ends World.probe [] p (.throw (.error .reference msg) s) :=
+    ⟨i, source, by simp⟩
+  have right : Reaches World.probe [] q (.user (.bool true)) (snapshot t (.bool true)) :=
+    reaches_iff_run.mpr ⟨j, by rw [target]; exact ⟨rfl, rfl⟩⟩
+  have admit : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  have impossible := (reaches_iff left).mp ((eq.2 (.bool true) _ admit [] _).mpr right)
+  cases impossible.1
+
+/-- A common primitive throw exposes the same snapshot across both
+executions. Making the changed binding a public root breaks the frame. -/
+private def primitive : IO Unit := do
+  let p := program false (.str "interrupted")
+  let q := program true (.str "interrupted")
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+  if checked.proof matches .behavioral _ _ (.machine _) then
+    throw (IO.userError "published an exact machine placement across a private throw")
+  let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
+  let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
+  let allowed : HeapNode → Bool := fun
+    | .obj a => a.region == globalObject.region
+    | .cell _ => false
+  match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
+  | .throw v s, .throw u t =>
+    unless v == .str "interrupted" && s.cellAt c == some ⟨none, false⟩ &&
+        t.cellAt c == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "expected equal throw values and distinct private bindings")
+    let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
+    have same : snapshot s v = snapshot t v := frame.toVisibleFrame.snapshot_eq (frame.values v (by simp))
+    have source : Machine.Suspending.Ends World.probe [] p (.throw v s) := ⟨4, leftEq, by simp⟩
+    have target : Machine.Suspending.Ends World.probe [] q (.throw u t) := ⟨4, rightEq, by simp⟩
+    if eq : u = v then
+      have _observed (exit : Exit) (obs : Snapshot World.probe) :
+          Reaches World.probe [] p exit obs ↔ Reaches World.probe [] q exit obs := by
+        rw [reaches_iff source, reaches_iff target, eq]
+        simp only [Observes, same]
+      pure ()
+    else throw (IO.userError "changed the thrown value")
+    let publicCell : HeapNode → Bool := fun n => n == .cell c || allowed n
+    let .error "different visible cells" := VisibleFrame.check publicCell [c] [v] s t
+      | throw (IO.userError "exposing the changed binding did not distinguish the executions")
+  | _, _ => throw (IO.userError "missing primitive throw")
+
+public def main : IO Unit := do
+  primitive
+  let p := program false (.var "hidden")
+  let q := program true (.var "hidden")
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
+  let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
+  if (checkLinkedMove [] pair true).isOk then
+    throw (IO.userError "accepted a throw that reads the moved declaration")
+  for n in [:4] do
+    for prog in [p, q] do
+      let .fuel := Machine.runProgram World.probe [] n prog
+        | throw (IO.userError "premature private throw")
+  match src : Machine.runProgram World.probe [] 4 p, dst : Machine.runProgram World.probe [] 4 q with
+  | .throw (.error .reference msg) s, .throw (.bool true) t =>
+    have _refused := different src dst
+    unless msg == "cannot access 'hidden' before initialization" &&
+        s.cellAt c == some ⟨none, false⟩ && t.cellAt c == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "wrong TDZ diagnostic or binding")
+  | _, _ => throw (IO.userError "expected a reference error and a Boolean throw")
