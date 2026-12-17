@@ -298,7 +298,10 @@ test_runner(
     name = "array_constructor_test_runner",
     src = "ArrayConstructorTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
 )
 
 test_runner(
@@ -725,7 +728,8 @@ test_runner(
     src = "ArrayIncludesTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_includes",
     ],
 )
@@ -742,7 +746,8 @@ test_runner(
     src = "ArrayPushTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_push",
     ],
 )
@@ -759,7 +764,8 @@ test_runner(
     src = "ArrayFlatTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_flat",
     ],
 )
@@ -776,7 +782,8 @@ test_runner(
     src = "ArrayConcatTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_concat",
     ],
 )
@@ -813,7 +820,7 @@ test_runner(
     name = "concat_spreadability_test_runner",
     src = "ConcatSpreadabilityTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 js_test(

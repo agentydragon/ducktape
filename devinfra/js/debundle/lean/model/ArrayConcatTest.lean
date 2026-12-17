@@ -1,7 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Concat
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -31,8 +32,8 @@ private def concatWorldWithArrayIsArrayReadFailure : World :=
       | ref, state => concatWorld.hostRef ref state }
 
 private def concatScenario : M concatWorld (List Bool) := do
-  let eval := evalExpr 1000 ⟨[], .undef, none⟩
-  let call := callFn 1000
+  let eval := ModelTest.runValue 1000 ⟨[], .undef, none⟩
+  let call := Machine.call 1000
 
   let receiver ← eval (.arr [.num 1, .arr [.num 2, .num 3]])
   let nested ← getProp call receiver (.str "1")
@@ -86,16 +87,16 @@ private def throwingHookScenario : M concatWorld Bool := do
   let source ← alloc { proto := some objectProto, props := [] }
   defineOwn source (.symbol (.wellKnown .isConcatSpreadable))
     { get := some (.obj getter), configurable := some true }
-  let eval := evalExpr 500 ⟨[], .undef, none⟩
-  let call := callFn 500
+  let eval := ModelTest.runValue 500 ⟨[], .undef, none⟩
+  let call := Machine.call 500
   let receiver ← eval (.arr [])
   let method ← getProp call receiver (.str "concat")
   let result ← attempt (call method receiver [.obj source])
   pure (result matches .error (.str "concat hook"))
 
 private def publicArrayIsArrayNotRead : M concatWorldWithArrayIsArrayReadFailure Bool := do
-  let eval := evalExpr 500 ⟨[], .undef, none⟩
-  let call := callFn 500
+  let eval := ModelTest.runValue 500 ⟨[], .undef, none⟩
+  let call := Machine.call 500
   let child ← eval (.arr [.num 2])
   let receiver ← eval (.arr [.num 1])
   let method ← getProp call receiver (.str "concat")
@@ -104,16 +105,16 @@ private def publicArrayIsArrayNotRead : M concatWorldWithArrayIsArrayReadFailure
     (← getProp call result (.str "1")) == .num 2
 
 private def genericReceiver : M concatWorld Val := do
-  let eval := evalExpr 300 ⟨[], .undef, none⟩
-  let call := callFn 300
+  let eval := ModelTest.runValue 300 ⟨[], .undef, none⟩
+  let call := Machine.call 300
   let array ← eval (.arr [])
   let method ← getProp call array (.str "concat")
   let receiver ← eval (.obj [.init (.str "length") (.num 0)])
   call method receiver [.str "tail"]
 
 private def customConstructor : M concatWorld Val := do
-  let eval := evalExpr 300 ⟨[], .undef, none⟩
-  let call := callFn 300
+  let eval := ModelTest.runValue 300 ⟨[], .undef, none⟩
+  let call := Machine.call 300
   let receiver ← eval (.arr [.num 1])
   let constructor ← eval (.obj [])
   setProp call receiver (.str "constructor") constructor
@@ -121,8 +122,8 @@ private def customConstructor : M concatWorld Val := do
   call method receiver []
 
 private def fractionalSpreadableLength : M concatWorld Val := do
-  let eval := evalExpr 500 ⟨[], .undef, none⟩
-  let call := callFn 500
+  let eval := ModelTest.runValue 500 ⟨[], .undef, none⟩
+  let call := Machine.call 500
   let receiver ← eval (.arr [])
   let source ← eval (.obj [.init (.str "length") (.num 1.5), .init (.str "0") (.str "first")])
   setProp call source (.symbol (.wellKnown .isConcatSpreadable)) (.bool true)

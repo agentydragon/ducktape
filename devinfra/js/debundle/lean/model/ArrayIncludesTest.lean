@@ -1,7 +1,8 @@
 module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Includes
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -23,8 +24,8 @@ private def includesWorld : World where
     | _, [] => (.unknown "unexpected Array.includes conversation", [])
 
 private def includes (receiver : Val) (args : List Val) : M includesWorld Val := do
-  let method ← getProp (callFn 200) receiver (.str "includes")
-  callFn 200 method receiver args
+  let method ← getProp (Machine.call 200) receiver (.str "includes")
+  Machine.call 200 method receiver args
 
 private def boolResult : Val → M includesWorld Bool
   | .bool result => pure result
@@ -32,7 +33,7 @@ private def boolResult : Val → M includesWorld Bool
 
 private def traversalCases : M includesWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 1000 env
+  let eval := ModelTest.runValue 1000 env
   let nan := 0.0 / 0.0
   let nanArray ← eval (.arr [.num nan])
   let nanResult ← includes nanArray [.num nan]
@@ -49,7 +50,7 @@ private def traversalCases : M includesWorld (List Bool) := do
 
   let sameObject ← eval (.obj [])
   let otherObject ← eval (.obj [])
-  let objectArray ← construct 200 (.host "%Array%") [sameObject]
+  let objectArray ← Machine.construct 200 (.host "%Array%") (.host "%Array%") [sameObject]
   let sameHandle ← includes objectArray [sameObject]
   let differentHandle ← includes objectArray [otherObject]
 
@@ -62,14 +63,14 @@ private def traversalCases : M includesWorld (List Bool) := do
     { get := some (.obj getter), configurable := some true }
   let shortCircuit ← includes early [.str "match"]
 
-  let method ← getProp (callFn 200) sparse (.str "includes")
+  let method ← getProp (Machine.call 200) sparse (.str "includes")
   let generic ← eval (.obj [.init (.str "length") (.str "2.9"), .init (.str "1") (.str "last")])
-  let fromEnd ← callFn 200 method generic [.str "last", .num (-1), .num 42]
-  let omitted ← callFn 200 method generic []
-  let skipped ← callFn 200 method generic [.str "last", .num 2]
+  let fromEnd ← Machine.call 200 method generic [.str "last", .num (-1), .num 42]
+  let omitted ← Machine.call 200 method generic []
+  let skipped ← Machine.call 200 method generic [.str "last", .num 2]
   let empty ← eval (.obj [])
-  let emptyResult ← callFn 200 method empty [.undef, otherObject]
-  let stringResult ← callFn 200 method (.str "abc") [.str "b", .num 1]
+  let emptyResult ← Machine.call 200 method empty [.undef, otherObject]
+  let stringResult ← Machine.call 200 method (.str "abc") [.str "b", .num 1]
 
   pure [← boolResult nanResult, ← boolResult inheritedResult, ← boolResult inheritedUndefinedResult,
     ← boolResult missingResult, ← boolResult sameHandle, ← boolResult differentHandle,
@@ -77,7 +78,7 @@ private def traversalCases : M includesWorld (List Bool) := do
     ← boolResult emptyResult, ← boolResult stringResult]
 
 private def evaluate (expr : Expr) : Res includesWorld Val :=
-  evalExpr 500 ⟨[], .undef, none⟩ expr (initialState includesWorld 1 [])
+  ModelTest.runValue 500 ⟨[], .undef, none⟩ expr (initialState includesWorld 1 [])
 
 private def checkUnknown (result : Res includesWorld Val) (expected : String) : IO Unit := do
   let reason := match result with
