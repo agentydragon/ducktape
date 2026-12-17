@@ -544,6 +544,15 @@ private def testWriteBeforeCallPlacement : IO Unit := do
         (stopped.cellAt dst).bind Binding.value == (if first then some (.str "moved") else none) do
       throw (IO.userError "lost the state at the failed call")
 
+/-- The dense fallback also accepts these installed graphs. Check that the
+actual rows, not just the hand-built units, reach the joint decision. -/
+private def checkInstalledCopy {p q : Program} (pair : CheckedProbePair p q)
+    (rows : OrderedMachine.ScheduleRows pair) (plan : Option (List Nat)) : IO Unit := do
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  let work := MachineFamily.prepare pair rows
+  unless (DenseDecision.joint? [.nativeArrayIteration] work plan ⟨exported, empty⟩).isSome do
+    throw (IO.userError "installed dense copy missed the joint placement")
+
 private def testSpreadPlacement : IO Unit := do
   -- ArrayAccumulation copies a live producer. The generic pivot also
   -- accepts this layout, so check the direct rule on the installed pair.
@@ -558,6 +567,7 @@ private def testSpreadPlacement : IO Unit := do
   let initial := StateMatch.probe pair.before.ready pair.after.ready
   unless (checkDensePlacement? native pair rows initial plan).isSome do
     throw (IO.userError "missed the direct dense marker exchange")
+  checkInstalledCopy pair rows plan.get
   if (checkDensePlacement? [] pair rows initial plan).isSome then
     throw (IO.userError "used native iteration without its promise")
   let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
@@ -578,6 +588,7 @@ private def testSpreadPlacement : IO Unit := do
     let initial := StateMatch.probe pair.before.ready pair.after.ready
     unless (checkDensePlacement? native pair rows initial plan).isSome do
       throw (IO.userError "missed the discarded array exchange")
+    checkInstalledCopy pair rows plan.get
     if (checkDensePlacement? native pair rows initial (Thunk.mk fun _ => some [0])).isSome then
       throw (IO.userError "accepted a script moving the table instead of its copy")
     -- The same installed exchange finishes at different bounds in the two
