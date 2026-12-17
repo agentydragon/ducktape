@@ -48,7 +48,7 @@ def retention(scope: Construct, *, credentials: SecretRef) -> None:
             annotations={
                 "description": (
                     "Drops Langfuse ClickHouse event partitions (events_full, events_core) older than the "
-                    f"current month minus {_RETENTION_MONTHS} months. Dry run: only lists them."
+                    f"current month minus {_RETENTION_MONTHS} months."
                 )
             },
         ),
@@ -82,9 +82,7 @@ def retention(scope: Construct, *, credentials: SecretRef) -> None:
                                         credentials.key("username").env_var("CLICKHOUSE_USER"),
                                         credentials.key(client.PASSWORD_KEY).env_var("CLICKHOUSE_PASSWORD"),
                                         k8s.EnvVar(name="RETENTION_MONTHS", value=str(_RETENTION_MONTHS)),
-                                        # CLEANUP(added 2026-12-17): set "false" once a scheduled
-                                        #   dry run's log lists only the intended partitions.
-                                        k8s.EnvVar(name="DRY_RUN", value="true"),
+                                        k8s.EnvVar(name="DRY_RUN", value="false"),
                                         # clickhouse-client writes its history under $HOME.
                                         k8s.EnvVar(name="HOME", value="/tmp"),
                                     ],
