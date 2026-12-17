@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.HeapAccess
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
 
@@ -71,23 +71,11 @@ def Evidence.SameGraph (e : Evidence pair a) {w : World} (s : State w) (v : Val)
 theorem Evidence.graph (e : Evidence pair a) {w : World} {s : State w}
     (ok : e.closed s) (v : Val) : e.SameGraph s v := by
   have access := accessOk_sound ok
-  have stable : ∀ b, Reachable s e.roots (.cell b) → (s.assign a v).cellAt b = s.cellAt b := by
-    intro b reached
-    have diff : b.region ≠ a.region := bne_iff_ne.mp (access.reachable reached)
-    exact State.cellAt_assign_other s a v b fun h => diff (congrArg Addr.region h)
-  have back : Access e.roots (Reachable s e.roots) (s.assign a v) := by
-    apply (access_reachable s e.roots).transport (t := s.assign a v) (fun _ h => .handed h)
-    intro src dst reached edge
-    cases edge with
-    | obj found mem => exact .obj found mem
-    | cell found mem => exact .cell ((stable _ reached).symm.trans found) mem
-  have forward : Access e.roots (Reachable (s.assign a v) e.roots) s := by
-    apply (access_reachable (s.assign a v) e.roots).transport (t := s) (fun _ h => .handed h)
-    intro src dst reached edge
-    cases edge with
-    | obj found mem => exact .obj found mem
-    | cell found mem => exact .cell ((stable _ (back.reachable reached)).trans found) mem
-  exact ⟨fun _ => ⟨back.reachable, forward.reachable⟩, stable, fun _ _ => rfl⟩
+  have hidden : ¬Reachable s e.roots (.cell a) := by
+    intro reached
+    exact (bne_iff_ne.mp (access.reachable reached)) rfl
+  obtain ⟨paths, stable⟩ := Reachable.assign_unreachable hidden v
+  exact ⟨paths, stable, fun _ _ => rfl⟩
 
 end CoreJS.PrivateRoot
 

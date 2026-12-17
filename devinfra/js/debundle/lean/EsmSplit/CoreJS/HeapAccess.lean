@@ -167,6 +167,29 @@ theorem access_reachable (s : State W) (cells : List (Option Addr)) :
     Access cells (Reachable s cells) s :=
   ⟨fun _ h => .handed h, fun _ h => .supplied h, fun _ _ h e => .edge h e⟩
 
+/-- Writing any value, including an object reference, into an unreachable
+binding preserves both reachability and the contents of all reachable cells. -/
+theorem Reachable.assign_unreachable {cells : List (Option Addr)} {s : State W} {a : Addr}
+    (hidden : ¬Reachable s cells (.cell a)) (v : Val) :
+    (∀ node, Reachable (s.assign a v) cells node ↔ Reachable s cells node) ∧
+    (∀ b, Reachable s cells (.cell b) → (s.assign a v).cellAt b = s.cellAt b) := by
+  have stable : ∀ b, Reachable s cells (.cell b) → (s.assign a v).cellAt b = s.cellAt b := by
+    intro b reached
+    exact State.cellAt_assign_other s a v b fun h => hidden (h ▸ reached)
+  have back : Access cells (Reachable s cells) (s.assign a v) := by
+    apply (access_reachable s cells).transport (t := s.assign a v) (fun _ h => .handed h)
+    intro src dst reached edge
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell ((stable _ reached).symm.trans found) mem
+  have forward : Access cells (Reachable (s.assign a v) cells) s := by
+    apply (access_reachable (s.assign a v) cells).transport (t := s) (fun _ h => .handed h)
+    intro src dst reached edge
+    cases edge with
+    | obj found mem => exact .obj found mem
+    | cell found mem => exact .cell ((stable _ (back.reachable reached)).trans found) mem
+  exact ⟨fun _ => ⟨back.reachable, forward.reachable⟩, stable⟩
+
 theorem Access.value {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
     (h : Access cells A s) {a : Addr} {b : Binding} {v : Val} (ha : A (.cell a))
     (hb : s.cellAt a = some b) (hv : b.value = some v) : SafeVal A v := by

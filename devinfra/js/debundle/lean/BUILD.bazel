@@ -1670,6 +1670,7 @@ lean_proof_test(
         "CoreJS.Access.assign",
         "CoreJS.Access.world",
         "CoreJS.LinkedBehavior.Exposed.envelope",
+        "CoreJS.Reachable.assign_unreachable",
     ],
     deps = [":corejs_heap_access"],
 )
@@ -2780,9 +2781,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PrivateRoot.lean"],
     module_system = True,
     deps = [
+        ":corejs_heap_access",
         ":corejs_link_world",
-        ":corejs_reachability",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_private_root_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_private_root"],
 )
 
 executable_test(
