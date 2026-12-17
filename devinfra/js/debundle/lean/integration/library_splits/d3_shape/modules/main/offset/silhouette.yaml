@@ -1,12 +1,2 @@
-source_matches:
-  - match: |
-      function stackOffsetSilhouette(series, order) {
-        if (EXPR) {
-          for (var DECLARATORS; EXPR; EXPR) {
-            STMT_LIST;
-            first[j][1] += first[j][0] = -total / 2;
-          }
-          STMT_LIST;
-        }
-      }
-    bindings: [stackOffsetSilhouette]
+members:
+  - selector: { export: stackOffsetSilhouette }

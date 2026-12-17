@@ -1,12 +1,2 @@
-source_matches:
-  - match: |
-      function stackOffsetExpand(series, order) {
-        if (EXPR) {
-          for (var DECLARATORS; EXPR; EXPR) {
-            STMT_LIST;
-            if (EXPR) for (EXPR; EXPR; EXPR) series[i][j][1] /= total;
-          }
-          STMT_LIST;
-        }
-      }
-    bindings: [stackOffsetExpand]
+members:
+  - selector: { export: stackOffsetExpand }

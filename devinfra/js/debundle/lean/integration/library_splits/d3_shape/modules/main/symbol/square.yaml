@@ -1,3 +1,2 @@
-source_matches:
-  - match: "var symbolSquare = { draw: function(ctx, size) { STMT_LIST; ctx.rect(ARGS); } };"
-    bindings: [symbolSquare]
+members:
+  - selector: { export: symbolSquare }

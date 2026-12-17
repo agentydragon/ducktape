@@ -1,6 +1,2 @@
-source_matches:
-  - match: |
-      function stackOffsetWiggle(series, order) {
-        if (EXPR) { STMT_LIST; SEQ_EXPRS, stackOffsetNone(series, order); }
-      }
-    bindings: [stackOffsetWiggle]
+members:
+  - selector: { export: stackOffsetWiggle }

@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function area() { STMT_LIST; return SEQ_EXPRS, draw.x0 = EXPR, SEQ_EXPRS; }"
-    bindings: [area]
+members:
+  - selector: { export: area }

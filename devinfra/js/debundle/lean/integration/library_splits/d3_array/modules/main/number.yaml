@@ -1,3 +1,3 @@
 source_matches:
-  - match: "function number(value) { return null === value ? NaN : +value; }"
+  - match: "const center = bisector(number).center;"
     bindings: [number]

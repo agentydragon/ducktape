@@ -32,7 +32,7 @@ that way.
 
 The spec pins 74 local declarations by their public export names. `bin` and
 `histogram` share a binding, as do `bisect` and `bisectRight`; each pair
-needs just one pin. The 31 structural selectors capture private bindings,
+needs just one pin. The 28 structural selectors capture private bindings,
 including three that also select a public declaration (`InternMap`,
 `intersection` or `superset`) to identify a helper by its use.
 
@@ -45,3 +45,10 @@ sources and call sites. Four groups have only private helpers: `array`,
 the [internmap](modules/main/internmap/index.yaml) constructor's default key
 and the [superset](modules/main/superset.yaml) membership loop distinguish
 them. Functions inlined by the publisher stay with their callers.
+
+The `number` and `arrayLength` selectors identify callbacks by where they
+are used. The `slice` selector matches a property read whether the receiver
+is `Array.prototype` or a local alias. If the bundler introduces a separate
+receiver declaration, `residual` can initialize it before `array` reads it.
+The private helper rules keep functions with their sole owning group so
+that earlier consumers need not load that receiver early.

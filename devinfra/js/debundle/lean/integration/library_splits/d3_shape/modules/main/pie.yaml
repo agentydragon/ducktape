@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function pie() { STMT_LIST; return SEQ_EXPRS, layout.sortValues = EXPR, SEQ_EXPRS; }"
-    bindings: [pie]
+members:
+  - selector: { export: pie }

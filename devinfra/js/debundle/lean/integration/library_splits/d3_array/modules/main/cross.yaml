@@ -1,7 +1,14 @@
+private_helpers: true
 members:
   - selector: { export: cross }
 source_matches:
-  - match: "function arrayLength(values) { return 0 | values.length; }"
+  - match: |
+      function product(ANYTHING) {
+        STMT_LIST;
+        const DECLARATORS, lengths = EXPR.map(arrayLength), DECLARATORS;
+        if (EXPR || lengths.some(emptyLength)) STMT;
+        STMT_LIST;
+      }
     bindings: [arrayLength]
   - match: "function emptyLength(size) { return !(size > 0); }"
     bindings: [emptyLength]

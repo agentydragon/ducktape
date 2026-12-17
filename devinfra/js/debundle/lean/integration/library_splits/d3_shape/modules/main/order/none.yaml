@@ -1,7 +1,2 @@
-source_matches:
-  - match: |
-      function stackOrderNone(series) {
-        for (var n = series.length, order = new Array(n); --n >= 0;) order[n] = n;
-        return order;
-      }
-    bindings: [stackOrderNone]
+members:
+  - selector: { export: stackOrderNone }

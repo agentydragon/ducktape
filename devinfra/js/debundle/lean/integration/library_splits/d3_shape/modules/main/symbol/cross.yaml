@@ -1,3 +1,2 @@
-source_matches:
-  - match: "var symbolCross = { draw: function(ctx, size) { var r = Math.sqrt(size / 5) / 2; STMT_LIST; } };"
-    bindings: [symbolCross]
+members:
+  - selector: { export: symbolCross }
