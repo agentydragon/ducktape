@@ -7,6 +7,7 @@ def test_alert_merges_summary_and_description_into_annotations() -> None:
     rule = Rule.alert(
         "Example",
         "up == 0",
+        keep_firing_for="5m",
         summary="it's down",
         description="it has been down",
         annotations={"runbook_url": "https://example/runbook"},
@@ -16,6 +17,7 @@ def test_alert_merges_summary_and_description_into_annotations() -> None:
         "description": "it has been down",
         "runbook_url": "https://example/runbook",
     }
+    assert rule.keep_firing_for == "5m"
 
 
 if __name__ == "__main__":
