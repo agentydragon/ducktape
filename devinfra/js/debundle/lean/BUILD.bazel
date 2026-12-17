@@ -3414,11 +3414,22 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_initializer_closure",
+    srcs = ["EsmSplit/CoreJS/InitializerClosure.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_scope",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
     name = "corejs_initializer_call_body",
     srcs = ["EsmSplit/CoreJS/InitializerCallBody.lean"],
     module_system = True,
     deps = [
         ":corejs_hidden_region",
+        ":corejs_initializer_closure",
         ":corejs_linked_pivot_check",
         ":corejs_scope",
         ":corejs_syntax_match",

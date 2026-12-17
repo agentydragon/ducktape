@@ -1,6 +1,8 @@
 module
 
 import Operations.InitializerOutput
+import Operations.InitializerWrapperCut
+import Operations.Reference
 import EsmSplit.CoreJS.AbruptRegion
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
@@ -156,20 +158,22 @@ open CoreJS LinkedBehavior.JobObservation in
 private def queuedInitializer (early : Bool) : IO Unit := do
   let body := "{ const live = 42; return (async () => { await 0; return live; })(); }"
   let tail := if early then " throw 'early';" else ""
-  let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock (original.replace "42" body ++ tail)))
-  let output ← IO.ofExcept (check prior (caller ++ tail) (provider.replace "42" body))
+  let input := (original.replace "var result" "const result").replace "42" body ++ tail
+  let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
+  let output ← IO.ofExcept (check prior ((caller.replace "var result" "const result") ++ tail) (provider.replace "42" body))
   let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry output.beforeLink.linked)
   let some result := exports.lookup "result" | throw (IO.userError "missing result export")
-  let run := Machine.runProgram World.probe [] 256
+  let run := Machine.runProgram World.probe [] referenceFuel
+  let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output 2 (referenceFuel - 2))
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
-    let .throw (.str "early") after := run output.next.installed | throw (IO.userError "missing extracted throw")
+    let .throw (.str "early") after := rebuilt.val | throw (IO.userError "missing extracted throw")
     let live ← extractedCapture before after (output.helperId.toNat + 1)
     if (checkRetainedErasure after live.val.region).isOk then
       throw (IO.userError "accepted erasure of the captured binding's row")
   else
-    for p in [prior.installed, output.next.installed] do
-      let .ok () done := run p | throw (IO.userError "initializer did not finish")
+    for outcome in [run prior.installed, rebuilt.val] do
+      let .ok () done := outcome | throw (IO.userError "initializer did not finish")
       let some (.obj promise) := (done.cellAt result).bind Binding.value | throw (IO.userError "missing result promise")
       unless done.jobs.isEmpty && (done.objAt promise).bind Obj.promise == some (.fulfilled (.num 42)) do
         throw (IO.userError "job did not finish with its captured value")
