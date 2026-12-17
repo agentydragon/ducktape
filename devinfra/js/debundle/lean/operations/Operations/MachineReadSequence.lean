@@ -105,5 +105,23 @@ theorem crossLocal (n : Nat) (pre suffix : List LinkedUnit) {initial reached : S
     obtain ⟨⟨value, mutable, current⟩, root⟩ := keeps ok
     simpa only [root] using LinkedPivotRead.discard bound current id n
 
+/-- Discarding the leading number in a comma expression takes three steps.
+This preserves the saved continuation, even if the operand itself stops. -/
+theorem numberPad (env : Env) (k : Float) (e : Expr) (ks : List Machine.Frame) (n : Nat) :
+    (Machine.run (n + 3) (.expr env (.seq (.num k) e), ks) : M w Machine.Ret) =
+      Machine.run n (.expr env e, ks) := by rfl
+
+theorem paddedDiscard {s : State w} {env : Env} {x : Name} {c : Addr} {v : Val} {m : Bool}
+    (bound : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some v, m⟩) (k : Float) (id n : Nat) :
+    inRegion id (Machine.execStmt n env (.expr (.seq (.num k) (.var x)))) s =
+      if n < 7 then .fuel else .ok .normal {s with region := 0} := by
+  match n with
+  | 0 | 1 | 2 | 3 => rfl
+  | n+4 =>
+    change inRegion id (Machine.execStmt (n+1) env (.expr (.var x))) s = _
+    rw [LinkedPivotRead.discard bound live]
+    have h : n + 4 < 7 ↔ n + 1 < 4 := by omega
+    simp only [h]
+
 end EsmSplit.Approaches.Operations.MachineReadSequence
 end
