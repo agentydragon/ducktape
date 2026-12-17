@@ -22,3 +22,6 @@ public def main : IO Unit := do
   -- A key that is not a string literal may need user code to convert.
   require (symbol.evalValue? (.callMethod (.prim (.globalRef "Symbol") []) (.str "for") [.var "key"])).isNone
     "Symbol.for of a variable key is not pure"
+  require (d.evalValue? (.binary .div d.readExpr (.num 2))).isSome "missing numeric division"
+  require (method.evalValue? (.binary .div method.readExpr (.num 2))).isNone "method coerced to number"
+  require (d.evalValue? (.binary .div d.readExpr (.var "x"))).isNone "dynamic denominator admitted"
