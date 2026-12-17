@@ -556,7 +556,9 @@ spec:
         spec:
           automountServiceAccountToken: false
           containers:
-            - env:
+            - args:
+                - days
+              env:
                 - name: LLM_ARCHIVE_S3_ENDPOINT_URL
                   value: http://seaweedfs-s3.seaweedfs.svc:8333
                 - name: LLM_ARCHIVE_BUCKET
@@ -631,6 +633,114 @@ spec:
   schedule: 0 2 * * *
   successfulJobsHistoryLimit: 3
   suspend: true
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    description: "Borg repository with one archive, `langfuse-trace-legacy`: the trace-create events Langfuse wrote to bucket `langfuse` under `events/langfuse-litellm-project/trace/` from 2026-06-05 to 2026-10-22 (240k files, 68 GB), archived and then deleted from the bucket by Job `langfuse-trace-legacy-archive`. They repeat data held in the OTel raw events (PVC `langfuse-archive`); kept as a safety copy. Keys are the S3 keys; `llm-archive-manifest.jsonl` lists each object's size, ETag and LastModified. Restore: `borg extract <repository>::langfuse-trace-legacy`."
+  name: langfuse-trace-legacy-archive
+  namespace: langfuse
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: piraeus-hdd-2
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    description: "One-off: archives Langfuse's retired trace-create events into a Borg repository, then deletes them from the bucket."
+    kustomize.toolkit.fluxcd.io/force: enabled
+  labels:
+    app.kubernetes.io/name: langfuse-archive
+  name: langfuse-trace-legacy-archive
+  namespace: langfuse
+spec:
+  activeDeadlineSeconds: 172800
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: langfuse-archive
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - prefix
+          env:
+            - name: LLM_ARCHIVE_S3_ENDPOINT_URL
+              value: http://seaweedfs-s3.seaweedfs.svc:8333
+            - name: LLM_ARCHIVE_BUCKET
+              value: langfuse
+            - name: LLM_ARCHIVE_PREFIX
+              value: events/langfuse-litellm-project/trace/
+            - name: LLM_ARCHIVE_ARCHIVE
+              value: langfuse-trace-legacy
+            - name: LLM_ARCHIVE_REPOSITORY
+              value: /var/lib/llm-archive/repository
+            - name: LLM_ARCHIVE_DELETE_SOURCE
+              value: "true"
+            - name: BORG_BASE_DIR
+              value: /var/lib/llm-archive/borg-home
+            - name: USER
+              value: langfuse-archive
+            - name: TMPDIR
+              value: /tmp
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_ACCESS_KEY_ID
+                  name: langfuse-archive-s3-credentials
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: AWS_SECRET_ACCESS_KEY
+                  name: langfuse-archive-s3-credentials
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/llm-archive:unset
+          imagePullPolicy: IfNotPresent
+          name: archive
+          resources:
+            limits:
+              cpu: "2"
+              memory: 8Gi
+            requests:
+              cpu: 500m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: false
+          volumeMounts:
+            - mountPath: /var/lib/llm-archive
+              name: data
+            - mountPath: /tmp
+              name: tmp
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        topology.kubernetes.io/zone: hil-ovh
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 120
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: langfuse-trace-legacy-archive
+        - emptyDir:
+            sizeLimit: 2Gi
+          name: tmp
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

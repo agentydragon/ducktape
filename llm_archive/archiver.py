@@ -1,5 +1,6 @@
-"""Archive finished UTC day folders of raw LLM events into Borg, one archive per day, and delete
-archived days older than the live window from the bucket once they verify against the archive."""
+"""Archive raw LLM events from S3 into Borg and delete them from the bucket once they verify
+against the archive: finished UTC day folders one archive per day (`run`), or a retired prefix as
+one archive (`run_prefix`)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, ConfigDict
 
 from llm_archive.borg import BorgRepository
 from llm_archive.object_store import ObjectStore, StoredObject
-from llm_archive.settings import Settings
+from llm_archive.settings import PrefixSettings, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +90,9 @@ def _verify(borg: BorgRepository, name: str, expected: dict[str, int]) -> None:
         raise ArchiveMismatchError(f"{name=} differs from its source: {missing[:3]=} {extra[:3]=} {resized[:3]=}")
 
 
-def archive_day(*, store: ObjectStore, borg: BorgRepository, settings: Settings, day: date, now: datetime) -> None:
-    name = archive_name(settings.label, day)
-    objects = store.objects(day_prefix(settings.prefix, day))
+def archive_objects(
+    *, store: ObjectStore, borg: BorgRepository, name: str, objects: list[StoredObject], now: datetime
+) -> None:
     manifest = _manifest(objects)
     with borg.import_tar(name) as stream, tarfile.open(fileobj=stream, mode="w|", format=tarfile.PAX_FORMAT) as tar:
         for obj, body in zip(objects, store.read_in_order([obj.key for obj in objects]), strict=True):
@@ -104,14 +105,13 @@ def archive_day(*, store: ObjectStore, borg: BorgRepository, settings: Settings,
     logger.info("archived %s: %d objects, %d bytes", name, len(objects), sum(obj.size for obj in objects))
 
 
-def delete_day(*, store: ObjectStore, borg: BorgRepository, settings: Settings, day: date) -> None:
-    """Delete `day`'s objects from the bucket if every one of them is in its archive unchanged."""
-    name = archive_name(settings.label, day)
+def delete_archived(*, store: ObjectStore, borg: BorgRepository, name: str, prefix: str) -> None:
+    """Delete the objects under `prefix` if every one of them is in archive `name` unchanged."""
     raw_manifest = borg.read(name, MANIFEST_PATH)
     manifest = [ManifestEntry.model_validate_json(line) for line in raw_manifest.splitlines()]
     _verify(borg, name, {entry.key: entry.size for entry in manifest} | {MANIFEST_PATH: len(raw_manifest)})
     archived = {entry.key: (entry.size, entry.etag) for entry in manifest}
-    current = store.objects(day_prefix(settings.prefix, day))
+    current = store.objects(prefix)
     changed = [obj.key for obj in current if archived.get(obj.key) != (obj.size, obj.etag)]
     if changed:
         raise SourceChangedError(
@@ -128,9 +128,19 @@ def run(*, store: ObjectStore, borg: BorgRepository, settings: Settings, now: da
     delete_before = now.astimezone(UTC).date() - timedelta(days=settings.live_window_days)
     for day in list_days(store, settings.prefix):
         name = archive_name(settings.label, day)
+        prefix = day_prefix(settings.prefix, day)
         if name not in archived:
             if datetime.combine(day + timedelta(days=1), time(), UTC) + _SETTLE > now:
                 continue
-            archive_day(store=store, borg=borg, settings=settings, day=day, now=now)
+            archive_objects(store=store, borg=borg, name=name, objects=store.objects(prefix), now=now)
         if settings.delete_source and day < delete_before:
-            delete_day(store=store, borg=borg, settings=settings, day=day)
+            delete_archived(store=store, borg=borg, name=name, prefix=prefix)
+
+
+def run_prefix(*, store: ObjectStore, borg: BorgRepository, settings: PrefixSettings, now: datetime) -> None:
+    """Archive everything under the prefix into one archive unless it exists, then, if enabled,
+    delete what the archive holds. Rerunning resumes after whichever step finished."""
+    if settings.archive not in borg.archive_names():
+        archive_objects(store=store, borg=borg, name=settings.archive, objects=store.objects(settings.prefix), now=now)
+    if settings.delete_source:
+        delete_archived(store=store, borg=borg, name=settings.archive, prefix=settings.prefix)
