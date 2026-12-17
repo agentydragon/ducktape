@@ -1,23 +1,12 @@
 module
 
 import Operations.OrderedPublication
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
 public section
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
-
-/-- The original startup returns. A later choice of dispatch can throw
-after the initializer's callee writes an export and before its result is set. -/
-private def dispatch (raises : Bool) (fuel : Nat) : Call World.probe := fun callee receiver args => do
-  let result ← callFn fuel callee receiver args
-  modifyState fun s => { s with out := s.out.push "called" }
-  if raises then throwVal result else pure result
-
-private def run (raises : Bool) (p : Program) :=
-  attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
-    (initialState World.probe p.regions [])
 
 private def readPublic (lookup : Name → Option Addr) (name : Name) : M World.probe Val := do
   let some addr := lookup name | unknown s!"missing export {name}"
@@ -27,9 +16,9 @@ private def readPublic (lookup : Name → Option Addr) (name : Name) : M World.p
 object thrown by the first call. Read the mutable binding by its alias. -/
 private def twice (lookup : Name → Option Addr) : M World.probe (List Val) := do
   let bump ← readPublic lookup "bump"
-  let .error token ← attempt (callFn 64 bump .undef [.bool true]) | unknown "expected a throw"
+  let .error token ← attempt (Machine.call 64 bump .undef [.bool true]) | unknown "expected a throw"
   let first ← readPublic lookup "now"
-  let again ← callFn 64 bump .undef [.bool false]
+  let again ← Machine.call 64 bump .undef [.bool false]
   unless token == again && (token matches .obj _) do unknown "lost token identity"
   return [first, ← readPublic lookup "now"]
 
@@ -59,8 +48,8 @@ private def repeatedCalls : IO Unit := do
       let .isTrue unique := (inferInstance : Decidable (names.map Prod.fst).Nodup)
         | throw (IO.userError "ambiguous public names")
       have transfer := GraphState.orderedClient ordered (before := before)
-        (List.mem_of_find?_eq_some found) resolved unique callFn 64 twice
-      let run := fun p => runPublicClient p m.name [] callFn 64 twice
+        (List.mem_of_find?_eq_some found) resolved unique Machine.call 64 twice
+      let run := fun p => runPublicClient p m.name [] Machine.call 64 twice
       match done : run state.installed with
       | .ok outcome final =>
         have _candidate := (transfer outcome final).mp done
@@ -79,6 +68,17 @@ private def repeatedCalls : IO Unit := do
       unless decide (a.Perm b) && !decide (a.map Prod.fst).Nodup do throw (IO.userError "wrong control")
       let .ok (.ok [.num 0, .num 0]) _ := run (ambiguous true) | throw (IO.userError "expected stale reads")
       let .ok (.ok [.num 1, .num 2]) _ := run (ambiguous false) | throw (IO.userError "expected live reads")
+
+/-- The original startup returns. A later choice of dispatch can throw
+after the initializer's callee writes an export and before its result is set. -/
+private def dispatch (raises : Bool) (fuel : Nat) : Call World.probe := fun callee receiver args => do
+  let result ← Machine.call fuel callee receiver args
+  modifyState fun s => { s with out := s.out.push "called" }
+  if raises then throwVal result else pure result
+
+private def run (raises : Bool) (p : Program) :=
+  attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
+    (initialState World.probe p.regions [])
 
 def main : IO Unit := do
   repeatedCalls
