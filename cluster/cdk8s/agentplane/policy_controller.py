@@ -97,8 +97,20 @@ class PolicyController(Construct):
         provider = () if crossplane_provider_agentplane is None else (CROSSPLANE_PROVIDER_AGENTPLANE_URI,)
         settings = config_pb2.Settings(
             policy_namespace=namespace,
-            subject_namespaces=[namespace],
-            accounts_namespace=accounts_namespace,
+            kubernetes=config_pb2.Kubernetes(
+                subject_namespaces=[namespace],
+                accounts_namespace=accounts_namespace,
+                environment_service=config_pb2.EnvironmentServicePeer(
+                    target=environment_service.environments_service(namespace).authority,
+                    request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,
+                    tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
+                ),
+                workload_issuance=config_pb2.WorkloadIssuance(
+                    issuer=WORKLOAD_ISSUER.name,
+                    # policy_controller_rbac.py grants the issuer the same namespaces.
+                    namespaces=sorted(workload_namespaces),
+                ),
+            ),
             metrics_bind_address=f":{endpoint.port.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             grpc_tls=peertls_config_pb2.ServerTLSListener(
@@ -107,9 +119,6 @@ class PolicyController(Construct):
                 key_file=workload_tls.KEY_FILE,
                 client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
             ),
-            workload_issuer=WORKLOAD_ISSUER.name,
-            # policy_controller_rbac.py grants the issuer the same namespaces.
-            workload_namespaces=sorted(workload_namespaces),
             workload_reader_namespaces={
                 caller: struct_pb2.ListValue(
                     values=[struct_pb2.Value(string_value=name) for name in sorted(workload_reader_namespaces[caller])]
@@ -143,11 +152,6 @@ class PolicyController(Construct):
                 GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
                 MCP_EDGE_URI: config_pb2.CLAIM_OWNER_KIND_CONNECTION,
             },
-            environment_service=config_pb2.EnvironmentServicePeer(
-                target=environment_service.environments_service(namespace).authority,
-                request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
-            ),
             database_max_connections=_DATABASE_CONNECTIONS,
             binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
         )

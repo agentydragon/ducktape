@@ -54,7 +54,7 @@ def _reader_scopes(settings: config_pb2.Settings) -> dict[str, set[str]]:
 def test_service_account_access_is_read_only(
     settings: config_pb2.Settings, controller_permissions: set[Permission]
 ) -> None:
-    accounts_namespace = settings.accounts_namespace
+    accounts_namespace = settings.kubernetes.accounts_namespace
     assert accounts_namespace != STAGING_NAMESPACE
     assert accounts_namespace in _allowed(controller_permissions, "", "serviceaccounts", "get")
     assert not _allowed(controller_permissions, "", "serviceaccounts", "create", "delete", "patch", "update")
@@ -140,7 +140,7 @@ def test_staging_scopes_every_registration_writer(
     assert set(writers.sandbox_controller) == {STAGING_NAMESPACE}
     assert set(writers.actions) == {STAGING_NAMESPACE}
     # Every other namespace the issuer serves holds standing declarations.
-    assert set(writers.standing) == set(settings.workload_namespaces) - {STAGING_NAMESPACE}
+    assert set(writers.standing) == set(settings.kubernetes.workload_issuance.namespaces) - {STAGING_NAMESPACE}
     config = mounted_settings.environments(staging_manifests)
     assert config["policy_service"]["tls"]["client_uri"] == SANDBOX_CONTROLLER_URI
 

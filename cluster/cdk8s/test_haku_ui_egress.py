@@ -122,7 +122,7 @@ def test_each_haku_workload_has_a_standing_record_as_the_haku_ui_identity(resour
 
 
 def test_the_issuer_serves_every_standing_records_namespace(resources: list[dict[str, Any]]) -> None:
-    served = set(mounted_settings.policy_controller(resources)["workload_namespaces"])
+    served = set(mounted_settings.policy_controller(resources)["kubernetes"]["workload_issuance"]["namespaces"])
     assert NAMESPACE in served
     permissions = Rbac(resources).identity("ServiceAccount", "policy-controller", staging.ENV.namespace)
     required = {Permission(NAMESPACE, "cert-manager.io", "certificates", verb) for verb in ("create", "delete")}

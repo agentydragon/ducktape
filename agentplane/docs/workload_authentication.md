@@ -199,7 +199,7 @@ proof. The cluster has no CRL or OCSP.
 PolicyService exposes native gRPC `ResolveWorkloadCredential`. The
 `workload_reader_scopes` setting maps each verified service SPIFFE ID to its allowed workload
 namespaces, as `caller: {namespaces: [...]}`; the deprecated `workload_reader_namespaces` form is
-`caller: [...]`. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
+`caller: [...]`. Each scope contains at least one namespace from `kubernetes.workload_issuance.namespaces`. PolicyService
 parses the workload URI and checks the calling service's grant before reading the registration.
 Every reader must have an explicit namespace scope; there is no service-wide fallback.
 The verifier still verifies the presenting TLS peer and checks its own
