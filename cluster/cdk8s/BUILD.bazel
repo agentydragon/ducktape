@@ -2156,7 +2156,7 @@ py_library(
         ":pod_policy",
         ":probes",
         ":service_ref",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/gateway_api:http_route",
         "//cluster/cdk8s/providers/gateway_api:httproute",
         "@pypi//cdk8s",

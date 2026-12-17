@@ -714,6 +714,7 @@ locals {
     "study-casino",
     "tana-mcp",
     "thrive-scraper", # gaffer-private
+    "website",
   ])
 }
 
