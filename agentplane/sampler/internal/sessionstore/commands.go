@@ -546,8 +546,11 @@ func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, re
 	return nil
 }
 
-func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string, commandID *string, failure error) error {
-	err := s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
+func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string, commandID *string, failure error) (err error) {
+	defer func() {
+		recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
+	}()
+	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -565,8 +568,6 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		}
 		return s.settleFailure(ctx, tx, conversation, session, commandID, failure)
 	})
-	recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
-	return err
 }
 
 // blockingCause is shared by retained recovery prose and HarnessHost's typed status.
