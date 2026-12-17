@@ -678,7 +678,6 @@ private def testMovedOpenCall : IO Unit := do
     | _ => throw (IO.userError "expected a direct initializer between two executable units")
   else throw (IO.userError "link did not finish in the root region")
 
-open CoreJS.HoistedFunctionLink in
 /-- Move the functions, then the first of two identical calls. A handler
 that observes the first result cell distinguishes the opposite order. -/
 private def testMovedPrefix : IO Unit := do
