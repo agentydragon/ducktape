@@ -95,6 +95,40 @@ def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
       Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) :=
   (compared? ps s us vs).map fun h => ⟨h.down.machine⟩
 
+/-- A property read cannot be the literal marker. Hence either orientation
+of an accepted pair must carry the actual capture, even for two consts. -/
+theorem Comparison.capture {ps : List HostPromise} {s : State World.probe}
+    {us vs : List LinkedUnit} {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind}
+    {e rhs : Expr} (seen : Comparison ps s us vs) (notLiteral : e.literalValue? = none)
+    (order : let read : LinkedUnit := (i, .decl kind x e, env)
+             let marker : LinkedUnit := (j, .decl .const y rhs, scope)
+             us = [read, marker] ∨ us = [marker, read]) :
+    Nonempty (MachineIntrinsicBudget.Capture ps s i env x e kind) := by
+  obtain ⟨a, b, rows, first, _⟩ := seen.rows
+  dsimp only at order
+  rw [rows] at order
+  rcases order with h | h <;> cases h <;> rcases first with f | f <;> cases f
+  all_goals first | exact ⟨by assumption⟩ | simp_all
+
+/-- The startup comparison maps the saved result, so it cannot recover
+an observed member removed by a write to this receiver. -/
+theorem compare_after_member_write (ps : List HostPromise) {written : List HostRef}
+    {binding owner key : String} {w : World} (hw : HostPromise.Worlds ps w)
+    (receiver : w.StableRead (.binding binding) (.identity owner))
+    (observed : observedHostProperty owner key = true) (hit : HostRef.property owner key ∈ written)
+    (s : State World.probe) {us : List LinkedUnit} (vs : List LinkedUnit)
+    {i j : Nat} {env scope : Env} {x y : Name} {n : Float}
+    (order : let read : LinkedUnit := (i, .decl .var x (.get (.prim (.globalRef binding) []) (.str key)), env)
+             let marker : LinkedUnit := (j, .decl .const y (.num n), scope)
+             us = [read, marker] ∨ us = [marker, read]) :
+    compare? (HostPromise.withoutReads written ps).1 s us vs = none := by
+  unfold compare?
+  cases compared? (HostPromise.withoutReads written ps).1 s us vs with
+  | none => rfl
+  | some result =>
+    obtain ⟨capture⟩ := result.down.capture (e := .get (.prim (.globalRef binding) []) (.str key)) rfl order
+    exact (MachineIntrinsicBudget.noCapture_after_member_write ps hw receiver observed hit capture).elim
+
 end EsmSplit.Approaches.Operations.MachineCapture
 
 end
