@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkedBehavior
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.UnitAgreement
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Split
 public import EsmSplit.CoreJS.StatementSummary
