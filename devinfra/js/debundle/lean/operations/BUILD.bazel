@@ -6470,6 +6470,17 @@ lean_library(
     ],
 )
 
+# Linked pivot certificates use state images; neither recursive scheduler
+# belongs in the operations CLI's dependency closure.
+assert_no_deps(
+    name = "operations_main_no_recursive_schedules_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
+)
+
 # The CLI dispatches callbacks through ExternalCall. HostDispatch proves
 # the recursive evaluator's callFn laws for legacy clients.
 assert_no_deps(
