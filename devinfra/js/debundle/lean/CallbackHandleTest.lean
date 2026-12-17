@@ -1,13 +1,16 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
 
+private def performHost : Request → M World.probe Told :=
+  perform (Machine.call 8) (fun fn args => Machine.construct 8 fn fn args) hostCode []
+
 private def request (handle : WVal) : M World.probe Told :=
-  perform (callFn 4) (construct 4) hostCode [] (.call handle (.prim .undef) [])
+  performHost (.call handle (.prim .undef) [])
 
 /-- Both callbacks initially return false. After the write, substituting
 the newest valid handle for the saved one silently returns a stale answer. -/
@@ -37,7 +40,6 @@ private def objectIdentity : IO Unit := do
   unless a != b do throw (IO.userError "expected distinct allocations")
   let .ok (.handle first) s := toW (.obj a) s | throw (IO.userError "missing first handle")
   let key := WVal.prim (.str "changed")
-  let performHost := perform (W := World.probe) (callFn 8) (construct 8) hostCode []
   let write := fun k => performHost (.set (.handle k) key (.prim (.bool true)))
   let guessed := s.world.handed.size
   let .unknown (.model "the world names an object it was not handed") _ := write guessed s
