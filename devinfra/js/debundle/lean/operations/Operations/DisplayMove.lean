@@ -8,32 +8,6 @@ public import EsmSplit.CoreJS.SyntaxMatch
 
 @[expose] public section
 
-namespace EsmSplit.Approaches.Operations.DisplayWriter
-
-open CoreJS CoreJS.LinkedBehavior
-
-/-- The recursive placement and registration proofs still use the two-tick
-initializer law. The machine startup proof uses its own statement budget. -/
-theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells units s = some t) (w : World) (d : Display) (n : Nat) :
-    runUnits (n + 2) units (linkState w d s) = .ok () (linkState w d t) := by
-  induction units generalizing s with
-  | nil => cases checked; rfl
-  | cons u rest ih =>
-    obtain ⟨id, stmt, env⟩ := u
-    unfold initializeCells at checked
-    split at checked
-    · exact ih checked
-    · split at checked
-      · rename_i cell found
-        rw [runUnits]
-        simp only [runUnit, CoreJS.inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
-        exact ih checked
-      · contradiction
-    · contradiction
-
-end EsmSplit.Approaches.Operations.DisplayWriter
-
 namespace EsmSplit.Approaches.Operations.DisplayMove
 
 open CoreJS CoreJS.LinkedBehavior DisplayWriter
@@ -230,36 +204,6 @@ theorem Checked.observe (c : Checked state valueName callback mode cut) (w : Wor
     Observed c w n (linkState w d c.ready) :=
   c.observeAt w n d spelling c.ready.region w.init
 
-/-- Two different presentations and one linked namespace. Every world
-gets the same startup state except for its display. Calling the exported
-writer through either namespace changes the same live cell. -/
-theorem Checked.transfer (c : Checked state valueName callback mode none) (w : World) (n : Nat) :
-    let d : Display := [(c.scalar, c.printed)]
-    let before := linkState w [] c.ready
-    let after := linkState w d c.ready
-    d.render c.scalar ≠ Display.render [] c.scalar ∧
-    (∃ published, exports w state.layout.installed = some published ∧ c.names.Perm published ∧
-      (valueName, c.cell) ∈ published ∧ (callback, c.fnCell) ∈ published) ∧
-    runProgram w [] (n + 2) state.installed = .ok () before ∧
-    runProgram w d (n + 2) state.layout.installed = .ok () after ∧
-    Observed c w n before ∧ Observed c w n after := by
-  intro d before after
-  have links := state.orderedLinks c.ordered
-  have start (display : Display) : runProgram w display (n + 2) state.installed =
-      .ok () (linkState w display c.ready) := by
-    rw [run_after_link _ (c.link.forWorld w display)]
-    exact initializeCells_run c.startup w display n
-  have different : c.key ≠ c.scalar := fun eq => c.distinct (congrArg DisplayKey.spelling eq)
-  have stable : d.render c.key = c.key.spelling := by
-    simp [Display.render, d, List.lookup, beq_eq_false_iff_ne.mpr different]
-  refine ⟨?_, ?_, start [], (links.equalRuns w d (n + 2)).symm.trans (start d),
-    c.observe w n [] rfl, c.observe w n d stable⟩
-  · simpa [Display.render, d] using c.changed
-  · obtain ⟨names, published, source, output, perm⟩ := links.sameExports w
-    rw [exports, link_from_probe c.link w [], readExports, c.resolved] at source
-    cases source
-    exact ⟨published, output, perm, perm.mem_iff.mp c.exported, perm.mem_iff.mp c.callable⟩
-
 /-- Resolve the namespace under the actual presentation, not just the
 empty table used by the linker's export comparison. -/
 def Published (p : Program) (w : World) (d : Display) (names : EntryExports.Bindings) : Prop :=
@@ -273,35 +217,6 @@ theorem published_of_exports {p : Program} {w : World} {names : EntryExports.Bin
   change EntryExports.resolve p.entry probe.linked = .ok names
   cases h : EntryExports.resolve p.entry probe.linked <;> simp [h, Except.toOption] at found
   rw [found]
-
-/-- Start at the input to the actual operation log. The name-to-address
-pairs are those resolved at each run's display, including the callback
-and the changed cell. -/
-theorem Checked.fromLog {initial : GraphState} {move : MoveOperation} {rename : RenameOperation}
-    {existing : List String}
-    (accepted : applyAll (·.apply · existing) initial [.move move, .rename rename] = .ok state)
-    (c : Checked state valueName callback mode none) (w : World) (n : Nat) :
-    let d : Display := [(c.scalar, c.printed)]
-    let before := linkState w [] c.ready
-    let after := linkState w d c.ready
-    d.render c.scalar ≠ Display.render [] c.scalar ∧
-    (∃ input output, Published initial.installed w [] input ∧ Published state.layout.installed w d output ∧
-      input.Perm output ∧ (valueName, c.cell) ∈ input ∧ (callback, c.fnCell) ∈ input) ∧
-    runProgram w [] (n + 2) initial.installed = .ok () before ∧
-    runProgram w d (n + 2) state.layout.installed = .ok () after ∧
-    Observed c w n before ∧ Observed c w n after := by
-  intro d before after
-  have links := GraphState.applyAll_orderedLinks accepted c.ordered
-  obtain ⟨distinct, ⟨published, found, _, value, fn⟩, start, finish, both⟩ := c.transfer w n
-  have original := (links.equalRuns w [] (n + 2)).trans
-    (((state.orderedLinks c.ordered).equalRuns w [] (n + 2)).symm.trans start)
-  refine ⟨distinct, ?_, original, finish, both⟩
-  obtain ⟨input, output, left, right, perm⟩ := links.sameExports w
-  rw [found] at right
-  cases right
-  obtain ⟨pair, _⟩ := links
-  exact ⟨input, published, published_of_exports pair.before [] left,
-    published_of_exports pair.after d found, perm, perm.mem_iff.mpr value, perm.mem_iff.mpr fn⟩
 
 end EsmSplit.Approaches.Operations.DisplayMove
 
