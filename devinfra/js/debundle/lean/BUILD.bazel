@@ -6596,7 +6596,7 @@ lean_proof_test(
     name = "corejs_machine_continuation_frame_axioms_test",
     modules = ["EsmSplit.CoreJS.MachineContinuationFrame"],
     required_theorems = [
-        "CoreJS.Machine.callObject_frame",
+        "CoreJS.Machine.call_frame",
         "CoreJS.Machine.continuation_frame",
         "CoreJS.Machine.dispatch_frame",
         "CoreJS.Machine.suspendingLocalCall_frame",
