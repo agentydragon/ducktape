@@ -27,16 +27,13 @@ owner and rollback evidence for each switch before starting the next.
 
 ## 1. Isolate Kubernetes behavior inside Environments
 
-Start with read-only observations behind the existing endpoints. Compare Pod, VM, VMI,
-launcher and claim ownership, resource readings and teardown evidence against the current
-controller. Exercise watch gaps, replacement under the same name and stale Runtime boots.
-A missing launcher is not proof of a successful checkpoint.
-
-Next separate lifecycle decisions from Kubernetes mutations in Go. Keep one reconciler
-and the existing database. Test lost create and delete replies, Volume reservations across
-suspension, Pod recreation, halted VM restart and Firecracker thaw. Verify with a fake
-backend that an enrolled Runtime can disconnect without triggering compute creation.
-Keep the existing binary authoritative throughout this refactor.
+The first five implementation changes landed on devel. They isolate operations, but
+the controller still interprets native workload types. Follow the [component plan and
+interface sketches](control_plane_components.md) for the remaining steps. Start with
+read-only translation and parity checks; move lifecycle policy and then storage and
+compute behind those interfaces. Keep one live writer and the existing database.
+Require resource query parity, including Mimir outages, and test route authority
+behind the existing proxy before extracting a service.
 
 ## 2. Extract the Runtime gateway
 
