@@ -2069,7 +2069,6 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_ordinary_enum_admission",
         "//devinfra/js/debundle/lean:corejs_run_ahead",
         "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )
 

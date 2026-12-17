@@ -4,11 +4,11 @@ public import EsmSplit.CoreJS.ClassAliasWindow
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.HiddenRegion
-public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.KeptPivot
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrdinaryEnumMove
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.StateMatch

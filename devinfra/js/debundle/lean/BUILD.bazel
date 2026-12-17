@@ -3610,12 +3610,12 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
+        ":corejs_ordered_run",
         ":corejs_ordinary_enum_move",
         ":corejs_prefix_projection",
         ":corejs_state_match",
         ":corejs_structural_refusal",
         ":corejs_throw_pivot",
-        ":hoisted_function_link",
     ],
 )
 
@@ -3842,6 +3842,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
+        "CoreJS.HoistedFunctionLink.runUnits_same_active",
         "CoreJS.ScheduleLaws.filterIdle",
         "CoreJS.ScheduleLaws.sameRows",
     ],

@@ -52,6 +52,31 @@ theorem runUnits_filter_inert (fuel : Nat) (units : List LinkedUnit) (s : State 
     obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
     rfl
 
+private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffix : List LinkedUnit)
+    (s : State w) (region : Nat) :
+    runUnits fuel (unit :: suffix) { s with region } = runUnits fuel (unit :: suffix) s := by
+  obtain ⟨id, stmt, env⟩ := unit
+  rfl
+
+/-- Two nonempty schedules with the same active units have identical bounded
+runs. The first unit selects its own region; at zero fuel both schedules stop
+before any unit executes. -/
+theorem runUnits_same_active (fuel : Nat) {a b : List LinkedUnit} (s : State w)
+    (ha : a ≠ []) (hb : b ≠ [])
+    (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
+    runUnits fuel a s = runUnits fuel b s := by
+  cases a with
+  | nil => contradiction
+  | cons u us =>
+    cases b with
+    | nil => contradiction
+    | cons v vs =>
+      cases fuel with
+      | zero => rfl
+      | succ n =>
+        rw [← runUnits_nonempty_region (n + 1) u us s 0, ← runUnits_nonempty_region (n + 1) v vs s 0]
+        rw [runUnits_filter_inert n (u :: us) _ rfl, runUnits_filter_inert n (v :: vs) _ rfl, same]
+
 /-- The ordinary evaluator preserves the complete bounded result of ordered
 links, including the distinction between empty and inert-only schedules. -/
 theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLinks source candidate)

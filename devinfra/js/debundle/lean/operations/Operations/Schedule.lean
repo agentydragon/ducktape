@@ -8,7 +8,6 @@ public import Operations.ScheduleEvidence
 public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
 public import EsmSplit.CoreJS.LinkedRun

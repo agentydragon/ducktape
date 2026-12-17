@@ -39,32 +39,6 @@ def primitiveConstValue_decidable : (value : Expr) → Decidable (primitiveConst
     .prim .. | .unary .. | .binary .. | .logical .. | .cond .. | .seq .. =>
     isFalse (by simp [primitiveConstValue])
 
-private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffix : List LinkedUnit)
-    (s : State w) (region : Nat) :
-    runUnits fuel (unit :: suffix) { s with region } = runUnits fuel (unit :: suffix) s := by
-  obtain ⟨id, stmt, env⟩ := unit
-  unfold runUnits
-  simp only [M.bind_apply, runUnit_region]
-
-/-- Two nonempty schedules with the same active units have identical bounded
-runs. The first unit selects its own region; at zero fuel both schedules stop
-before any unit executes. -/
-theorem runUnits_same_active (fuel : Nat) {a b : List LinkedUnit} (s : State w)
-    (ha : a ≠ []) (hb : b ≠ [])
-    (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
-    runUnits fuel a s = runUnits fuel b s := by
-  cases a with
-  | nil => contradiction
-  | cons u us =>
-    cases b with
-    | nil => contradiction
-    | cons v vs =>
-      cases fuel with
-      | zero => rfl
-      | succ n =>
-        rw [← runUnits_nonempty_region (n + 1) u us s 0, ← runUnits_nonempty_region (n + 1) v vs s 0]
-        rw [runUnits_filter_inert n (u :: us) _ rfl, runUnits_filter_inert n (v :: vs) _ rfl, same]
-
 /-- An inert unit can swap with its neighbor without changing any modeled
 result, including throws, unknown results and fuel exhaustion. -/
 theorem runUnits_inert_adjacent (fuel : Nat) (pivot other : LinkedUnit) (suffix : List LinkedUnit)
