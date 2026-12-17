@@ -35,17 +35,21 @@ private theorem hidden {w : World} {s : State w} (empty : s.world.handed = #[]) 
   exact ite_eq_right absent
 
 private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
-    IO {s : State w // s.out = #[] ∧ s.world = ⟨w.init, #[]⟩ ∧ View s .undef = fun _ => none} := do
-  let .unknown (.unansweredHostRef (.binding "hook")) s := checkpointRun .completed w [] 128 p
-    | throw (IO.userError "expected the unanswered hook binding")
-  if quiet : s.out = #[] ∧ s.world.handed = #[] then
-    return ⟨s, quiet.1, by
-      change Host.mk s.world.state s.world.handed = _
-      rw [quiet.2, Subsingleton.elim s.world.state w.init], hidden quiet.2⟩
-  throw (IO.userError "unexpected output or handed object before hook")
+    IO {s : State w // checkpointRun .completed w [] 128 p = .unknown (.unansweredHostRef (.binding "hook")) s ∧
+      s.out = #[] ∧ s.world = ⟨w.init, #[]⟩ ∧ View s .undef = fun _ => none} := do
+  match run : checkpointRun .completed w [] 128 p with
+  | .unknown (.unansweredHostRef (.binding "hook")) s =>
+    if quiet : s.out = #[] ∧ s.world.handed = #[] then
+      return ⟨s, run, quiet.1, by
+        change Host.mk s.world.state s.world.handed = _
+        rw [quiet.2, Subsingleton.elim s.world.state w.init], hidden quiet.2⟩
+    throw (IO.userError "unexpected output or handed object before hook")
+  | _ => throw (IO.userError "expected the unanswered hook binding")
 
-private def retained {w : World} (s : State w) (cell : Addr) (v : Val) :
-    IO (PLift ((snapshot s .undef).retained (.cell cell) = some (.inr ⟨some v, true⟩))) := do
+private def retained {w : World} {p : Program} {s : State w} {why : UnknownReason} {fuel : Nat}
+    (run : checkpointRun .completed w [] fuel p = .unknown why s) (cell : Addr) (v : Val) :
+    IO (PLift (∀ n obs, Observes (Machine.runProgram w [] n p) .stop obs →
+      obs.retained (.cell cell) = some (.inr ⟨some v, true⟩))) := do
   match queue : s.jobs.toList with
   | [.reaction .fulfill none (some (.obj handler)) arg] =>
     match found : s.objAt handler with
@@ -55,9 +59,13 @@ private def retained {w : World} (s : State w) (cell : Addr) (v : Val) :
         if capture : HeapNode.cell cell ∈ frames.flatMap Frame.nodes then
           if live : s.cellAt cell = some ⟨some v, true⟩ then
             return ⟨by
-              obtain ⟨frame, paused, read⟩ := List.mem_flatMap.mp capture
-              exact snapshot_pendingCell (kind := .fulfill) (capability := none) (arg := arg)
-                (Array.mem_toList_iff.mp (by rw [queue]; simp)) found saved paused read live .undef⟩
+              have kept : Retained s (.cell cell) :=
+                .ofAwaitFrame (kind := .fulfill) (capability := none) (arg := arg)
+                  (Array.mem_toList_iff.mp (by rw [queue]; simp)) found saved capture
+              intro n obs seen
+              have read := (checkpointRun_retained (actual := .stop) (v := .undef) run ⟨rfl, rfl⟩
+                kept .stop obs.jobs (obs.retained (.cell cell))).mp ⟨n, obs, seen, rfl, rfl⟩
+              simpa [content, live] using read.2.2⟩
         throw (IO.userError "wrong saved binding")
       | _ => throw (IO.userError "expected a saved await continuation")
     | _ => throw (IO.userError "missing reaction handler")
@@ -75,8 +83,8 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
 private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w) [Subsingleton w.σ]
     (a b : Program) : IO Unit := do
   checkSpread hw a b
-  let ⟨s, left⟩ ← atHook w a
-  let ⟨t, right⟩ ← atHook w b
+  let ⟨s, _, left⟩ ← atHook w a
+  let ⟨t, _, right⟩ ← atHook w b
   let some ⟨cell, _⟩ := NormalExport.sharedAddress? w a b "prefixes"
     | throw (IO.userError "missing prefixes")
   unless (s.cellAt cell).isSome && NormalExport.value s cell == none &&
@@ -96,18 +104,20 @@ private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIterati
   let after ← program "live = 1; hook();"
   let some ⟨live, _⟩ := NormalExport.sharedAddress? w before after "live"
     | throw (IO.userError "missing live")
-  let ⟨u, first⟩ ← atHook w before
-  let ⟨v, second⟩ ← atHook w after
+  let ⟨u, beforeRun, first⟩ ← atHook w before
+  let ⟨v, afterRun, second⟩ ← atHook w after
   let .isTrue queue := (inferInstance : Decidable (u.jobs = v.jobs))
     | throw (IO.userError "different queues at hook")
-  let ⟨old⟩ ← retained u live .undef
-  let ⟨new⟩ ← retained v live (.num 1)
+  let ⟨old⟩ ← retained beforeRun live .undef
+  let ⟨new⟩ ← retained afterRun live (.num 1)
   have _sameRoots : u.out = v.out ∧ u.world = v.world ∧ u.jobs = v.jobs ∧ View u .undef = View v .undef :=
     ⟨first.1.trans second.1.symm, first.2.1.trans second.2.1.symm, queue, first.2.2.trans second.2.2.symm⟩
-  have _different : snapshot u .undef ≠ snapshot v .undef := by
-    intro eq
-    rw [eq, new] at old
-    cases Sum.inr.inj (Option.some.inj old)
+  -- Even at different budgets the programs cannot share a stop observation.
+  have _different : ¬ ∃ n m obs, Observes (Machine.runProgram w [] n before) .stop obs ∧
+      Observes (Machine.runProgram w [] m after) .stop obs := by
+    rintro ⟨n, m, obs, one, two⟩
+    have mismatch := (old n obs one).symm.trans (new m obs two)
+    simp at mismatch
   pure ()
 
 public def main (args : List String) : IO Unit := do
