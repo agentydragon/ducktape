@@ -47,11 +47,11 @@ inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit →
 
 /-- Both orders must reach the same store at exactly the same machine budget.
 Check the second read in the store after the marker. -/
-private def captureFirst? (allowMarker : DeclKind → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
+private def captureFirst? (allowPair : DeclKind → Expr → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (First ps s a b ∧ ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) [a,b] (linkState w d s) = Machine.runUnits (n+2) [b,a] (linkState w d s)))
   | (i, .decl kind x e, env), (j, .decl .const y rhs, scope) => do
-    guard (allowMarker kind rhs)
+    guard (allowPair kind e rhs)
     let ⟨_, literal⟩ ← rhs.literalValue?.attach
     let capture ← MachineIntrinsicBudget.capture? ps s i env x e kind
     let some dest := (scope.vars.lookup y).attach | none
@@ -72,22 +72,27 @@ structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
-def comparedWith? (allowMarker : DeclKind → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
+def comparedWith? (allowPair : DeclKind → Expr → Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
   | [a,b], vs => do
     let ⟨⟨seen, swapped⟩⟩ ← (show Option (PLift ((First ps s a b ∨ First ps s b a) ∧
         ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runUnits (n+2) [a,b] (linkState w d s) =
           Machine.runUnits (n+2) [b,a] (linkState w d s))) from do
-      if let some ⟨⟨first, ran⟩⟩ := captureFirst? allowMarker ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
-      let ⟨⟨back, ran⟩⟩ ← captureFirst? allowMarker ps s b a
+      if let some ⟨⟨first, ran⟩⟩ := captureFirst? allowPair ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
+      let ⟨⟨back, ran⟩⟩ ← captureFirst? allowPair ps s b a
       return ⟨⟨Or.inr back, fun w hw d n => (ran w hw d n).symm⟩⟩)
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
     return ⟨⟨⟨a, b, rfl, seen, ordered.same⟩, fun w hw d n =>
       (swapped w hw d n).trans (congrFun (ordered.runs w n) _)⟩⟩
   | _, _ => none
 
-/-- The original capture route admits a numeric marker. -/
-def compared? := comparedWith? (fun k e => k == .var && (e matches .num _))
+/-- Division carries an exact budget for either declaration kind and any
+literal marker. Keep the existing startup policy for direct property reads.
+The capture check still has to prove the initializer and marker shapes. -/
+def useConditional (kind : DeclKind) (e marker : Expr) : Bool :=
+  (e matches .binary .div ..) || (kind == .var && (marker matches .num _))
+
+def compared? := comparedWith? useConditional
 
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
