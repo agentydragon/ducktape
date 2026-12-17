@@ -4,7 +4,7 @@ sum by (node, operation_type) (
   increase(
     kubelet_runtime_operations_errors_total{
       job="kubelet",
-      operation_type=~"^(run_podsandbox|create_container|start_container|stop_container|remove_container|stop_podsandbox|remove_podsandbox)$"
+      operation_type=~"(run|stop|remove)_podsandbox|(create|start|stop|remove)_container"
     }[15m]
   )
 ) >= 20
