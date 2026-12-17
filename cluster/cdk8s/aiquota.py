@@ -54,8 +54,8 @@ from cluster.cdk8s.agentplane.egress_credentials import STAGING_CREDENTIALS_NAME
 from cluster.cdk8s.cli_proxy_api import cli_proxy_api as cli_proxy_api_app
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.probes import http_probe

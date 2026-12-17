@@ -46,7 +46,7 @@ from cluster.cdk8s import cilium, namespaces, pod_policy
 from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe

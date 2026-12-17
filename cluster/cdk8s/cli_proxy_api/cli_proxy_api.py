@@ -25,8 +25,8 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa

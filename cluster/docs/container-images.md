@@ -35,7 +35,7 @@ distribution. [Registry decision](https://github.com/agentydragon/ducktape/pull/
    The roster generates its `ImageRepository`, newest-tag `ImagePolicy`, and webhook Receiver entry. Use the
    existing repository-name override when the policy and registry names differ. For GHCR, define the repository and policy
    in the owning chart and add the repository to the GitHub Receiver. The `tf-runner` chart shows that path.
-   [GitLab roster](../cdk8s/forgejo_registry/image_automation.py) ·
+   [GitLab roster](../cdk8s/gitlab/image_automation.py) ·
    [GHCR chart example](../cdk8s/tofu_controller_release.py) · [GitHub Receiver](../cdk8s/flux_webhook.py)
 2. Pin the image in the workload's hand-written `image-pins/kustomization.yaml` under `cluster/k8s/`. A
    `newTag` field takes a **tag-only** marker such as `# {"$imagepolicy": "flux-system:airlock:tag"}`. The
@@ -57,7 +57,7 @@ Images live at `registry-gitlab.allegedly.works/agentydragon/ducktape/<name>`. W
 `GITLAB_REGISTRY` and pull with `GITLAB_PULL_SECRET` (`ducktape-images-gitlab`). `tf/gitops/gitlab` writes that
 Secret and the reflector copies it into each namespace in `ducktape_images_pull_namespaces`; add the workload's
 namespace there.
-[Roster](../cdk8s/forgejo_registry/image_automation.py) · [GitLab module](../../tf/gitops/gitlab/main.tf)
+[Roster](../cdk8s/gitlab/image_automation.py) · [GitLab module](../../tf/gitops/gitlab/main.tf)
 
 The archived Codex pod documents an earlier Forgejo consumer and its retired publication and image scan.
 [Codex pod deployment](../../x/codex_pod_image/deploy/README.md)

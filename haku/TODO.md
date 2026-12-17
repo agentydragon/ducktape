@@ -71,7 +71,7 @@ from that tool policy.
   `flux-system/agentplane-egress-sidecar`. The ImagePolicy must stay in `haku-sandbox`, because
   haku's ImageUpdateAutomation reads only policies in its own namespace. Its `imageRepositoryRef` can
   point at the ducktape repository once that grants `accessFrom` to `haku-sandbox` (cdk8s
-  `forgejo_registry/image_automation.py`). Then delete haku's copy. Gains: one scan instead of two,
+  `gitlab/image_automation.py`). Then delete haku's copy. Gains: one scan instead of two,
   and ducktape's GitLab registry Receiver wakes the scan, so haku sees new tags immediately rather
   than on the next poll. Cost: haku-state depends on that ducktape object's name.
 - **Tighten egress** — narrow the `haku-sandbox` CCNP `toEntities: cluster` to

@@ -27,7 +27,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.environment_guest import guest_config_data
 from cluster.cdk8s.agentplane.guest_contract import FIRECRACKER
 from cluster.cdk8s.config_format import json_config
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
 from cluster.cdk8s.settings_file import SettingsFile
 

@@ -20,8 +20,8 @@ from cdk8s_plus_34 import k8s
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs, write_kustomization
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.generation import write_charts
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.grocy import app as grocy  # `app` is the cdk8s App parameter here
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.provisioners.grocy_user_perms.provision import Policy

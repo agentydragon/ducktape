@@ -8,7 +8,7 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
 )
 
 from cluster.cdk8s import crossplane, public_web_pki
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 

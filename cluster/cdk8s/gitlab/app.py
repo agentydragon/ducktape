@@ -25,8 +25,8 @@ from flux_receiver_crds.io.fluxcd.toolkit.notification import (
 from cluster.cdk8s import node_scheduling, piraeus_storage
 from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.cnpg import cluster
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa

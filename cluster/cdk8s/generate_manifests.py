@@ -18,6 +18,7 @@ from cluster.cdk8s import (
     airlock,
     alloy_otlp_bearer,
     attendant,
+    budget_namespace,
     buildbuddy_executor,
     buildbuddy_kvm_worker,
     buildbuddy_provider,
@@ -130,8 +131,6 @@ from cluster.cdk8s.cnpg import operator
 from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
 from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
-from cluster.cdk8s.forgejo import budget_namespace as forgejo_budget_namespace
-from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation
 from cluster.cdk8s.gaffer_private_source import (
     flux_kustomizations as gaffer_private_source_flux_kustomizations,
     source as gaffer_private_source,
@@ -148,6 +147,7 @@ from cluster.cdk8s.gitlab import (
     bootstrap as gitlab_bootstrap,
     dependencies as gitlab_dependencies,
     flux as gitlab_flux,
+    image_automation as gitlab_image_automation,
 )
 from cluster.cdk8s.grocy import app as grocy_app, mcp as grocy_mcp, user_perms as grocy_user_perms
 from cluster.cdk8s.haku import (
@@ -773,10 +773,10 @@ def generate_manifests(root: Path) -> None:
         clickhouse_operator_kustomization,
         external_secrets_operator_kustomization,
     )
-    budget_namespace_artifact = artifact("budget-namespace", forgejo_budget_namespace.OUTPUT_DIR)
-    forgejo_budget_namespace.budget_namespace(
+    budget_namespace_artifact = artifact("budget-namespace", budget_namespace.OUTPUT_DIR)
+    budget_namespace.budget_namespace(
         flux_chart,
-        write_directory(root, budget_namespace_artifact, forgejo_budget_namespace.chart),
+        write_directory(root, budget_namespace_artifact, budget_namespace.chart),
         external_secrets_operator_kustomization,
     )
     external_secrets_config_artifact = artifact("external-secrets-config", external_secrets_config.OUTPUT_DIR)
@@ -1751,11 +1751,11 @@ def generate_manifests(root: Path) -> None:
         flux_image_automation_ghcr_kustomization,
     )
     flux_image_automation_forgejo_artifact = artifact(
-        "flux-image-automation-forgejo", forgejo_image_automation.OUTPUT_DIR
+        "flux-image-automation-forgejo", gitlab_image_automation.OUTPUT_DIR
     )
-    forgejo_image_automation_kustomization = forgejo_image_automation.flux_image_automation_forgejo(
+    forgejo_image_automation_kustomization = gitlab_image_automation.flux_image_automation_forgejo(
         flux_chart,
-        write_directory(root, flux_image_automation_forgejo_artifact, forgejo_image_automation.chart),
+        write_directory(root, flux_image_automation_forgejo_artifact, gitlab_image_automation.chart),
         flux_image_automation_ghcr_kustomization,
     )
     platform_sessions_remote_artifact = artifact(

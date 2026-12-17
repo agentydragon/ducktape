@@ -550,8 +550,8 @@ spec:
       name: cdviz
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/forgejo/budget-namespace/**"
-          to: "@artifact/cluster/generated/forgejo/budget-namespace/"
+        - from: "@repo/cluster/generated/budget-namespace/**"
+          to: "@artifact/cluster/generated/budget-namespace/"
       name: budget-namespace
       originRevision: "@repo"
     - copy:

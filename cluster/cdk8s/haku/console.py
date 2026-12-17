@@ -57,8 +57,8 @@ from cluster.cdk8s import (
 )
 from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.haku import console_config, database
 from cluster.cdk8s.haku.database import NAMESPACE
 from cluster.cdk8s.probes import http_probe

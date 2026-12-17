@@ -15,7 +15,7 @@ from constructs import Construct
 
 from cluster.cdk8s import cilium, node_scheduling, piraeus_storage, pod_policy
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3, S3_HTTP_URL

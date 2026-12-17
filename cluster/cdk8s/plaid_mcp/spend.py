@@ -11,8 +11,8 @@ from external_secrets_crds.io.external_secrets import (
 
 from cluster.cdk8s import cilium, external_creds, namespaces
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
+from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.plaid_mcp import db
 from cluster.cdk8s.plaid_mcp.secret_copy import copy_secret
 from cluster.cdk8s.pod_policy import harden
