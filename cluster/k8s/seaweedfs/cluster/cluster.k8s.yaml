@@ -524,7 +524,6 @@ spec:
           - key: kubernetes.io/metadata.name
             operator: In
             values:
-              - agentplane-staging
               - atuin
               - authentik
               - cdviz
@@ -555,7 +554,6 @@ spec:
           - key: kubernetes.io/metadata.name
             operator: In
             values:
-              - agentplane-staging
               - atuin
               - authentik
               - cdviz
@@ -586,7 +584,6 @@ spec:
           - key: kubernetes.io/metadata.name
             operator: In
             values:
-              - agentplane-staging
               - atuin
               - authentik
               - cdviz
