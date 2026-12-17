@@ -61,20 +61,29 @@ async function observe(file) {
     const name = retained.name;
     assert.equal(entry.current, true);
     assert.equal(entry.snapshot, true);
-    assert.equal(retained(false), true);
-    assert.equal(entry.current, false);
-    assert.equal(entry.snapshot, true);
-    assert.equal(entry.alias, retained);
-    return name;
+    const writes = [true, false, true].map((bit) => {
+      assert.equal(retained(bit), true);
+      assert.equal(entry.snapshot, true);
+      assert.equal(entry.alias, retained);
+      return entry.current;
+    });
+    return { name, writes };
   } finally {
     delete globalThis.listen;
   }
 }
 
 const { entry, out } = check("accepted", source);
-assert.equal(await observe(entry), "update");
-assert.equal(await observe(path.join(out, "entry.mjs")), "update");
+const expected = { name: "update", writes: [true, false, true] };
+assert.deepEqual(await observe(entry), expected);
+assert.deepEqual(await observe(path.join(out, "entry.mjs")), expected);
 assert.match(readFileSync(path.join(out, "cells.mjs"), "utf8"), /changed = bit/);
+
+// Startup, every return and the final export agree. Only the middle write differs.
+const constant = check("ignores-input", source.replace("flag = bit", "flag = true"), {
+  reason: /unexpected callback body/,
+});
+assert.deepEqual(await observe(constant.entry), { name: "update", writes: [true, true, true] });
 
 // A same-valued export is not a witness for the renamed cell.
 check("rebound", source.replace("flag as current", "spare as current"), { reason: /unpublished copy source/ });
@@ -102,10 +111,10 @@ check("observable-name", source, {
     );
   },
 });
-// Both deliveries still succeed if only the observable function name changes.
+// Changing only the observable function name preserves every write.
 const renamed = path.join(root, "renamed.mjs");
 writeFileSync(renamed, source.replaceAll("update", "changed"));
-assert.equal(await observe(renamed), "changed");
+assert.deepEqual(await observe(renamed), { ...expected, name: "changed" });
 
 // Registration completes normally before the two-module layout fails the
 // publication depth limit. Neither the certificate nor the directory survives.
