@@ -6752,6 +6752,13 @@ lean_library(
     deps = [":operations_machine_sites"],
 )
 
+executable_test(
+    name = "machine_outer_test",
+    src = "Operations/MachineOuterTest.lean",
+    module_system = True,
+    deps = [":operations_machine_outer"],
+)
+
 lean_proof_test(
     name = "machine_outer_axioms_test",
     modules = ["Operations.MachineOuter"],

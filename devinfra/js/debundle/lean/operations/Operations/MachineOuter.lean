@@ -11,16 +11,16 @@ open CoreJS CoreJS.Machine CoreJS.LinkedBehavior
 variable {w : World}
 
 inductive Use where
-  | initialize (env : Env) (x : Name)
+  | bindResult (env : Env) (x : Name)
   | discard
 
 def Use.frame : Use → Frame
-  | .initialize e x => .declStmt e .const x
+  | .bindResult e x => .declStmt e .const x
   | .discard => .exprStmt
 
 def Use.accept (use : Use) (v : Val) : M w Flow :=
   match use with
-  | .initialize e x => initVar e x v >>= fun _ => pure .normal
+  | .bindResult e x => initVar e x v >>= fun _ => pure .normal
   | .discard => pure .normal
 
 structure CallSite where
@@ -35,7 +35,7 @@ def CallSite.config (a : CallSite) : Config :=
 under the regular machine hooks before the outer call can be intercepted. -/
 def boundary : (c : Config) → Option { a : CallSite // c = a.config }
   | (.ret (.vals vs), [.callArgs f .undef, .declStmt e .const x]) =>
-    some ⟨⟨.initialize e x, f, vs⟩, rfl⟩
+    some ⟨⟨.bindResult e x, f, vs⟩, rfl⟩
   | (.ret (.vals vs), [.callArgs f .undef, .exprStmt]) =>
     some ⟨⟨.discard, f, vs⟩, rfl⟩
   | _ => none
@@ -51,7 +51,7 @@ theorem CallSite.resume_eq (a : CallSite) (n : Nat) (reply : M w Val) :
   cases a with
   | mk use f args =>
     cases use with
-    | initialize env x => exact MachineSites.applyCall env x reply n
+    | bindResult env x => exact MachineSites.applyCall env x reply n
     | discard =>
       funext s
       simp only [resume, Use.frame, Use.accept, map_eq_pure_bind, guarded, attempt, M.bind_apply]
