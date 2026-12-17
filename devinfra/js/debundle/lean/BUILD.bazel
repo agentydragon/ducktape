@@ -5976,7 +5976,7 @@ lean_library(
     testonly = True,
     srcs = ["ReachabilityExamples.lean"],
     module_system = True,
-    deps = [":corejs_request_frame"],
+    deps = [":corejs_request_eval_frame"],
 )
 
 lean_library(
