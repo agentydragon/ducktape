@@ -40,6 +40,8 @@ private def denseAdmission : IO Unit := do
     throw (IO.userError "accepted different exhaustion thresholds")
   let retained := ReferenceRun.ofWithExecution link ps World.probe
   discard <| IO.ofExcept retained.run.certificate
+  let .covered := retained.run.coverage [baseUnit.id, spreadUnit.id]
+    | throw (IO.userError "lost coverage in the sealed spread world")
   unless retained.startupExecution.isNone do
     throw (IO.userError "reused a dense-spread execution in the unsealed startup world")
   let (ordinary, _) ← select closed [] World.probe
@@ -55,8 +57,28 @@ private def denseAdmission : IO Unit := do
     let (seals, admitted) ← select units ps World.probe
     if admitted || !seals.isEmpty then throw (IO.userError "unexpected dense admission")
 
+/-- A queued reaction can stop after the selected unit completed.
+The same coverage claim must fail for a missing unit. -/
+private def drainCoverage : IO Unit := do
+  let p := Program.single [.expr (.call (.func (.mk (.fixed "read") .asyncFn false [] [
+    .expr (.prim .awaitValue [.null]), .expr (.prim (.globalRef "hook") [])])) [])]
+  let link ← IO.ofExcept (checkLink p)
+  let [unit] := unitsOf link.linked | throw (IO.userError "expected one scheduled unit")
+  let run := ReferenceRun.of link [] World.probe
+  let .drain (.unknown (.unansweredHostRef (.binding "hook"))) := run.ending
+    | throw (IO.userError "expected a stopped reaction")
+  if run.certificate.isOk then throw (IO.userError "certified a stopped drain")
+  let .unknown := run.coverage [unit.id, unit.id + 1]
+    | throw (IO.userError "claimed coverage for an absent unit")
+  match covered : run.coverage [unit.id] with
+  | .covered =>
+    have _completed := ((ReferenceRun.covered_iff link [] World.probe [] [unit.id]).mp covered).2.2
+    pure ()
+  | _ => throw (IO.userError "lost the completed unit before the drain")
+
 public def main : IO Unit := do
   denseAdmission
+  drainCoverage
   let positions := Std.HashMap.ofList [(7, 0), (12, 1), (20, 2)]
   let check (ending : Ending) (ids : List Nat) (expected : String) : IO Unit := do
     let actual := (Coverage.classify ending positions ids).label

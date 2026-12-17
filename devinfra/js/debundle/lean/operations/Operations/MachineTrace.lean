@@ -139,6 +139,20 @@ theorem traceStartup_drain_iff {p w d fuel} (link : CheckedLink p w d) (reason :
     split <;> rename_i drain <;> cases reason <;>
       simp [trace, drain, GraphTrace.thenRun, pure]
 
+/-- A diagnostic without a failing unit covers module evaluation,
+even if the following job checkpoint fails. -/
+theorem traceStartup_units_iff {p w d fuel} (link : CheckedLink p w d) :
+    (∃ paused, beforeJobs w d fuel p = .ok () paused) ↔
+      ∀ position unit reason, traceStartup link fuel ≠ .stopped position unit reason := by
+  rw [← machineTrace_beforeJobs link]
+  unfold traceStartup
+  split
+  · rename_i position _ unit reason trace
+    refine ⟨?_, fun h => False.elim (h position unit reason rfl)⟩
+    cases reason <;> simp [trace, GraphTrace.thenRun]
+  · rename_i _ _ trace
+    split <;> simp [trace, GraphTrace.thenRun, pure]
+
 end EsmSplit.Approaches.Operations
 
 end

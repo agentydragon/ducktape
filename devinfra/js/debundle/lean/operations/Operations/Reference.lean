@@ -245,7 +245,7 @@ def ReferenceRun.bounded {p : Program} (link : CheckedLink p World.probe []) (bu
 inductive Coverage where
   /-- An import-only check has no moved units to classify. -/
   | notApplicable
-  /-- The run did not stop. -/
+  /-- All selected units ran. The job drain can still fail. -/
   | covered
   /-- Every moved unit completes before the stop. -/
   | before
@@ -279,6 +279,49 @@ def Coverage.classify (ending : Ending) (positions : Std.HashMap Nat Nat) (ids :
 
 def ReferenceRun.coverage (run : ReferenceRun promises original display w fuel) (ids : List Nat) : Coverage :=
   Coverage.classify run.ending run.positions ids
+
+private theorem Coverage.classify_covered {ending positions ids} :
+    classify ending positions ids = .covered ↔
+      ids ≠ [] ∧ (ids.mapM positions.get?).isSome ∧ (ending = .normal ∨ ∃ stop, ending = .drain stop) := by
+  by_cases empty : ids = []
+  · simp [classify, empty]
+  cases found : ids.mapM positions.get? <;> cases ending <;> simp [classify, empty, found]
+  all_goals (repeat' split) <;> simp
+
+private theorem ReferenceRun.inWorld_covered {p ps w v d} (link : CheckedLink p World.probe [])
+    (selected : Except String (PLift (HostPromise.Worlds ps w))) (world : v = w) (ids : List Nat) :
+    let run : ReferenceRun ps p d v referenceFuel := world ▸ (inWorld link ps w selected d).1
+    run.coverage ids = .covered ↔
+      ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧
+        ∃ paused, beforeJobs v d referenceFuel p = .ok () paused := by
+  subst v
+  dsimp only
+  rw [coverage, Coverage.classify_covered, traceStartup_units_iff (link.forWorld w d)]
+  refine and_congr_right fun _ => and_congr_right fun _ => ?_
+  cases hit : traceStartup (link.forWorld w d) referenceFuel with
+  | normal => cases selected <;> simp [inWorld, hit]
+  | drain reason => cases reason <;> simp [inWorld, hit, Id.run]
+  | stopped position unit reason =>
+    cases reason <;> simp [inWorld, hit]
+    split <;> simp
+
+/-- The actual reference diagnostic reports coverage exactly for a
+nonempty selection of known units after successful module evaluation in
+the selected world. Admission and the drain remain separate obligations. -/
+theorem ReferenceRun.covered_iff {p} (link : CheckedLink p World.probe []) (ps : List HostPromise)
+    (base : World) (d : Display) (ids : List Nat) :
+    let run := ReferenceRun.of link ps base d
+    run.coverage ids = .covered ↔
+      ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧
+        ∃ paused, beforeJobs (select link ps base).1 d referenceFuel p = .ok () paused := by
+  unfold ReferenceRun.of ofWithExecution
+  split
+  · rename_i w admitted chosen
+    exact inWorld_covered (d := d) (ps := ps) (w := w) (v := (select link ps base).1)
+      link (.ok ⟨admitted⟩) (by simp [select, chosen]) ids
+  · rename_i admitted chosen
+    exact inWorld_covered (d := d) (v := (select link ps base).1) link admitted
+      (by simp [select, chosen]) ids
 
 private def unansweredRefJson : HostRef → Lean.Json
   | .binding name => .mkObj [("kind", .str "binding"), ("name", .str name)]
