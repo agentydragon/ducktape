@@ -327,7 +327,7 @@ private def testInitializerPlacement : IO Unit := do
   let linked ← IO.ofExcept (checkLink (target (.obj [])))
   let [_, object, _] := unitsOf linked.linked | throw (IO.userError "missing object row")
   let missing := {linked.ready with heap := linked.ready.heap.extract 0 (object.id+1)}
-  if (MachineDeclaration.emptyObject? missing object).isSome then
+  if (MachineDeclaration.literalObject? missing object).isSome then
     throw (IO.userError "accepted an absent allocation region")
   let .fuel := Machine.runUnits 1 [object] missing | throw (IO.userError "allocated too early")
   let .unknown (.model "model: no such region") _ := Machine.runUnits 2 [object] missing
@@ -405,6 +405,31 @@ private def testSpreadPlacement : IO Unit := do
   let wrong ← IO.ofExcept (checkProbePair (publish [table, keep, copy] "copy") (publish [table, copy, keep] "table"))
   if (checkLinkedMove [.nativeArrayIteration] wrong true).isOk then
     throw (IO.userError "accepted the producer's cell instead of the spread copy")
+
+private def testRegExpPlacement : IO Unit := do
+  let graph ← graphSource "const retained = /a/; const moved = \"marker\"; export { moved };"
+  let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
+  let original ← IO.ofExcept moved.originalLink
+  let saved ← IO.ofExcept moved.layout.link
+  let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
+    ⟨⟨original.link, saved⟩, moved.layout.proof⟩
+  let some ⟨proof⟩ := layout.checkedFor?
+    | throw (IO.userError "lost the machine proof for a regexp literal")
+  let .isTrue empty := (inferInstance : Decidable (moved.promises.isEmpty = true))
+    | throw (IO.userError "regexp literal required a host promise")
+  have admitted : HostPromise.Worlds moved.promises World.probe := by
+    simp [HostPromise.Worlds, List.isEmpty_iff.mp empty]
+  for fuel in [0, 1, 2, 3, 4] do
+    have _same := proof.before World.probe admitted [] fuel
+    match beforeJobs World.probe [] fuel moved.layout.installed with
+    | .fuel => unless fuel < 4 do throw (IO.userError "regexp allocation exhausted at four ticks")
+    | .ok () _ => unless fuel == 4 do throw (IO.userError "regexp allocation completed early")
+    | _ => throw (IO.userError "unexpected regexp outcome")
+  let [regex, _] := unitsOf original.link.linked | throw (IO.userError "missing regexp row")
+  let ready := original.link.ready
+  let missing := {ready with heap := ready.heap.extract 0 (regex.id+1)}
+  if (MachineDeclaration.literalObject? missing regex).isSome then
+    throw (IO.userError "certified regexp allocation without its region")
 
 private def testDiscardedArrayPrefix : IO Unit := do
   -- The exchange follows the allocation. Neither declaration uses its result.
@@ -922,6 +947,7 @@ def test : IO Unit := do
   testVarSeedMachineMove
   testDiscardedArrayPrefix
   testSpreadPlacement
+  testRegExpPlacement
   testPrivatePivot
   testDirectCallContinuation
   testPrivateCall false false
