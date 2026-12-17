@@ -13868,7 +13868,6 @@ data:
         - updates.push.services.mozilla.com
     session_dispatcher:
       target: sessions.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13878,7 +13877,6 @@ data:
         client_uri: spiffe://agentplane/actions
     history_service:
       target: history-service.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13888,7 +13886,6 @@ data:
         client_uri: spiffe://agentplane/actions
     session_delegation_dispatcher:
       target: sessions.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 40
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13898,7 +13895,6 @@ data:
         client_uri: spiffe://agentplane/actions
     session_service_dispatcher:
       target: sessions.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13908,7 +13904,6 @@ data:
         client_uri: spiffe://agentplane/actions
     session_service_history:
       target: history-service.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13918,7 +13913,6 @@ data:
         client_uri: spiffe://agentplane/actions
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
-      token_file: ""
       request_timeout_s: 40
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
@@ -13928,7 +13922,6 @@ data:
         client_uri: spiffe://agentplane/actions
     session_delegation_history:
       target: history-service.agentplane-staging.svc.cluster.local:8080
-      token_file: ""
       request_timeout_s: 40
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt

@@ -330,7 +330,6 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     ]:
         peer = staging_settings[peer_name]
         assert peer["target"] == target
-        assert peer["token_file"] == ""
         tls = peer["tls"]
         assert tls["server_uri"] == server_uri
         assert certificate["spec"]["uris"] == [tls["client_uri"]]

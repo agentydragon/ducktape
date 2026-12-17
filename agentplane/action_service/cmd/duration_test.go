@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,10 +11,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 )
 
-// durationTestPeer is an orchestration group and the bearer peers it calls, each with the given timeout entry.
+// durationTestPeer is an orchestration group and the peers it calls, each with the given timeout entry.
 func durationTestPeer(timeout string) string {
-	return orchestrationGroup + "session_dispatcher: {target: test-dispatcher:8080, token_file: /test/token, " + timeout + "}\n" +
-		"history_service: {target: test-history:8080, token_file: /test/token, " + timeout + "}\n"
+	return orchestrationGroup + durationPeer("session_dispatcher", "test-dispatcher:8080", timeout) +
+		durationPeer("history_service", "test-history:8080", timeout)
+}
+
+func durationPeer(field, target, timeout string) string {
+	return field + ": {target: " + target + ", " + timeout + ", tls: {ca_file: /test/ca.pem, server_uri: \"spiffe://agentplane/session-dispatcher\", " +
+		"cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: \"spiffe://agentplane/actions\"}}\n"
 }
 
 func durationTestPod(timeout string) string {
@@ -58,7 +64,7 @@ func TestDurationSettingsRefuseBothFormsAndOutOfRangeValues(t *testing.T) {
 		{"argument pattern budget both forms", "argument_pattern_budget_seconds: 1\nargument_pattern_budget: 1s\n", "settings.argument_pattern_budget.one_form"},
 		{"zero argument pattern budget", "argument_pattern_budget: 0s\n", "duration.gt"},
 		{"peer timeout both forms", durationTestPeer("request_timeout_s: 1, request_timeout: 1s"), "service_peer.request_timeout.one_form"},
-		{"peer without a timeout", "session_dispatcher: {target: test-dispatcher:8080, token_file: /test/token}\n", "service_peer.request_timeout.required"},
+		{"peer without a timeout", strings.Replace(durationPeer("session_dispatcher", "test-dispatcher:8080", "request_timeout_s: 1"), "request_timeout_s: 1, ", "", 1), "service_peer.request_timeout.required"},
 		{"zero peer timeout", durationTestPeer("request_timeout: 0s"), "duration.gt"},
 		{"pod max timeout both forms", durationTestPod("max_timeout_seconds: 30, max_timeout: 30s"), "executor.max_timeout.one_form"},
 		{"pod max timeout over an hour", durationTestPod("max_timeout: 3601s"), "duration.gte_lte"},

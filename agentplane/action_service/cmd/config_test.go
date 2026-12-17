@@ -397,23 +397,25 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 `
 	const dispatcher = `session_dispatcher:
   target: test-dispatcher:8080
-  token_file: /test/dispatcher-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 15
 `
 	const history = `history_service:
   target: test-history:8080
-  token_file: /test/history-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 10
 `
 	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (&actionconfig.ServicePeer{Target: new("test-dispatcher:8080"), TokenFile: new("/test/dispatcher-token"), RequestTimeoutS: new(15.0)}); !proto.Equal(c.settings.GetSessionDispatcher(), want) {
-		t.Errorf("session_dispatcher = %v, want %v", c.settings.GetSessionDispatcher(), want)
+	if peer := c.settings.GetSessionDispatcher(); peer.GetTarget() != "test-dispatcher:8080" || peer.GetRequestTimeoutS() != 15 ||
+		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
+		t.Errorf("session_dispatcher = %v", peer)
 	}
-	if want := (&actionconfig.ServicePeer{Target: new("test-history:8080"), TokenFile: new("/test/history-token"), RequestTimeoutS: new(10.0)}); !proto.Equal(c.settings.GetHistoryService(), want) {
-		t.Errorf("history_service = %v, want %v", c.settings.GetHistoryService(), want)
+	if peer := c.settings.GetHistoryService(); peer.GetTarget() != "test-history:8080" || peer.GetRequestTimeoutS() != 10 ||
+		peer.GetTls().GetServerUri() != peertls.HistoryIngressURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
+		t.Errorf("history_service = %v", peer)
 	}
 	for name, file := range map[string]string{
 		"an orchestration group without the Dispatcher": orchestration + history,
@@ -439,12 +441,12 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 `
 	const dispatcher = `session_delegation_dispatcher:
   target: test-dispatcher:8080
-  token_file: /test/delegated-dispatcher-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 40
 `
 	const history = `session_delegation_history:
   target: test-history:8080
-  token_file: /test/delegated-history-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 40
 `
 	const historyGroup = `action_groups:
@@ -468,7 +470,7 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 		"history missing its peer":                            historyGroup + dispatcher,
 		"unused History":                                      group + dispatcher + history,
 		"delegation peers without a delegation group":         dispatcher + history,
-		"delegate peer without a token file":                  group + strings.Replace(dispatcher, "  token_file: /test/delegated-dispatcher-token\n", "", 1),
+		"delegate peer without the Action Service SVID":       group + strings.Replace(dispatcher, `client_uri: "spiffe://agentplane/actions"`, "", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, requiredFile+file); err == nil {
@@ -497,20 +499,20 @@ action_groups:
 `
 	const orchestrationPeers = `session_dispatcher:
   target: test-dispatcher:8080
-  token_file: /test/dispatcher-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 15
 history_service:
   target: test-history:8080
-  token_file: /test/history-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 15
 `
 	const callerPeers = `session_delegation_dispatcher:
   target: test-dispatcher:8080
-  token_file: /test/delegated-dispatcher-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 40
 session_delegation_history:
   target: test-history:8080
-  token_file: /test/delegated-history-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 40
 `
 	c, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers+callerPeers)
@@ -582,7 +584,7 @@ action_groups:
 `
 	const delegatedPeer = `%s:
   target: test-peer:8080
-  token_file: /test/delegated-token
+  tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout_s: 10
 `
 	settingsFor := func(group, action string) string {
@@ -699,7 +701,7 @@ func TestMCPClientIDCanComeFromItsProjectedSecretFile(t *testing.T) {
 	}
 }
 
-func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
+func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 	const group = `action_groups:
   environments:
     title: Environments
@@ -721,7 +723,6 @@ func TestActionsPeersAcceptOwnSVIDInsteadOfToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, invalid := range map[string]string{
-		"mixed":      strings.Replace(source, "  target: peer:8443", "  token_file: /token\n  target: peer:8443", 1),
 		"wrong role": strings.Replace(source, "client_uri: spiffe://agentplane/actions", "client_uri: spiffe://agentplane/app", 1),
 		"partial":    strings.Replace(source, "    key_file: /svid/tls.key\n", "", 1),
 	} {

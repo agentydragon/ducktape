@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1/contract"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
@@ -105,12 +104,9 @@ func environmentError(doing string, err error) error {
 	return fmt.Errorf("%w: %s: %w", worker.ErrOutcomeUnknown, doing, err)
 }
 
-// dispatcherError is err from the Session Dispatcher as the attempt's outcome. A call the Dispatcher refused, or one
-// never sent, had no effect and is a refusal; any other failure leaves the outcome unknown.
+// dispatcherError is err from the Session Dispatcher as the attempt's outcome. A call the Dispatcher refused had no
+// effect and is a refusal; any other failure leaves the outcome unknown.
 func dispatcherError(err error) error {
-	if bearer.IsTokenFileError(err) {
-		return serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_DISPATCHER_UNREACHABLE, "the Session Dispatcher was not called: %v", err)
-	}
 	refused := status.Convert(err)
 	switch refused.Code() {
 	case codes.NotFound:
