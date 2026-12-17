@@ -14,27 +14,27 @@ abbrev reached (s : State World.probe) (c : Addr) (v : Float) : State World.prob
 /-- Retain the resolution of every read, the hoisted isolation window, and the
 budget of the allocating declaration at the state reached by the numeric write. -/
 inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit → Prop where
-  | swap {seed id : Nat} {writer env : Env} {x name : Name} {v : Float} {e : Expr}
+  | swap {seed id : Nat} {writer env : Env} {x name : Name} {v : Float} {kind : DeclKind} {e : Expr}
       {c : Addr} {b : Binding} {first : LinkedUnit} {rest vs : List LinkedUnit}
       (write : writer.vars.lookup x = some c) (cell : s.cellAt c = some b)
       (reads : ∀ u ∈ first :: rest, MachineMixedReads.Reads c u)
       (away : c.region ≠ id+1)
-      (owned : localPivotOk (id,.decl .const name e,env) = true)
+      (owned : localPivotOk (id,.decl kind name e,env) = true)
       (frame : CheckedPivot s [(seed,.decl .const x (.num v),writer)] (first :: rest)
-        (id,.decl .const name e,env))
-      (budget : MachineDeclaration.Budget (reached s c v) (id,.decl .const name e,env))
+        (id,.decl kind name e,env))
+      (budget : MachineDeclaration.Budget (reached s c v) (id,.decl kind name e,env))
       (operand : ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env e)
       (target : MachineExchange.Ordered
-        ((seed,.decl .const x (.num v),writer) :: (id,.decl .const name e,env) :: first :: rest) vs) :
-      Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++ [(id,.decl .const name e,env)]) vs
+        ((seed,.decl .const x (.num v),writer) :: (id,.decl kind name e,env) :: first :: rest) vs) :
+      Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++ [(id,.decl kind name e,env)]) vs
 
 private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s)))
     (seed : Nat) (x : Name) (v : Float) (writer : Env) (first : LinkedUnit) (rest : List LinkedUnit)
-    (id : Nat) (name : Name) (e : Expr) (env : Env) (vs : List LinkedUnit) :
+    (id : Nat) (kind : DeclKind) (name : Name) (e : Expr) (env : Env) (vs : List LinkedUnit) :
     Option (PLift (Rows s ((seed,.decl .const x (.num v),writer) :: (first :: rest) ++
-      [(id,.decl .const name e,env)]) vs)) := do
+      [(id,.decl kind name e,env)]) vs)) := do
     let a : LinkedUnit := (seed,.decl .const x (.num v),writer)
-    let p : LinkedUnit := (id,.decl .const name e,env)
+    let p : LinkedUnit := (id,.decl kind name e,env)
     let rs := first :: rest
     let ⟨c, write⟩ ← (writer.vars.lookup x).attach
     let ⟨_, cell⟩ ← (s.cellAt c).attach
@@ -42,7 +42,7 @@ private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingR
     if away : c.region ≠ id+1 then
       if owned : localPivotOk p then
         let ⟨frame⟩ ← (checkPivot s incoming [.ofUnit a] (PreparedUnit.ofUnits rs) p).toOption
-        let ⟨budget, operand⟩ ← LinkedPivotPlacement.allocation? (reached s c v) id env name .const e
+        let ⟨budget, operand⟩ ← LinkedPivotPlacement.allocation? (reached s c v) id env name kind e
         let ⟨target⟩ ← (MachineExchange.checkOrdered (a :: p :: rs) vs).toOption
         return ⟨.swap write cell reads away owned
           (by
@@ -58,21 +58,27 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
     List Nat → (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
   | [3,2,1], [(seed,.decl .const x (.num v),writer),first,middle,last,
       (id,.decl .const name (.regexp data),env)], vs =>
-    insert? s incoming seed x v writer first [middle,last] id name (.regexp data) env vs
+    insert? s incoming seed x v writer first [middle,last] id .const name (.regexp data) env vs
   | [2,1], [(seed,.decl .const x (.num v),writer),first,last,
       (id,.decl .const name (.regexp data),env)], vs =>
-    insert? s incoming seed x v writer first [last] id name (.regexp data) env vs
+    insert? s incoming seed x v writer first [last] id .const name (.regexp data) env vs
   | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.seq (.num k) (.var y)),reader),
       (id,.decl .const name (.regexp data),env)], vs =>
-    insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id name (.regexp data) env vs
+    insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id .const name (.regexp data) env vs
   | [2,1], [(seed,.decl .const x (.num v),writer),(i,.expr (.var y),r),(j,.expr (.var z),t),
       (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
-    insert? s incoming seed x v writer (i,.expr (.var y),r) [(j,.expr (.var z),t)] id name (.obj [.init (.str key) (.num k)]) env vs
+    insert? s incoming seed x v writer (i,.expr (.var y),r) [(j,.expr (.var z),t)] id .const name (.obj [.init (.str key) (.num k)]) env vs
+  | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.var y),reader),
+      (id,.decl .let_ name (.cls (.fixed label) false (.mk (.fixed ctor) .classCtor false [] [] none)
+        [.field true (.str key) (.num k)]),env)], vs => do
+    guard (name == label && ctor == label)
+    insert? s incoming seed x v writer (peer,.expr (.var y),reader) [] id .let_ name
+      (.cls (.fixed label) false (.mk (.fixed ctor) .classCtor false [] [] none) [.field true (.str key) (.num k)]) env vs
   | _, _, _ => none
 
 theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
   cases h with
-  | @swap seed id writer env x name v e c b first rest vs write cell reads away owned frame budget operand target =>
+  | @swap seed id writer env x name v kind e c b first rest vs write cell reads away owned frame budget operand target =>
     intro w _ d n
     apply Eq.trans _ (congrFun (target.runs w n) _)
     let mid := linkState w d (reached s c v)
@@ -92,7 +98,7 @@ theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => Tru
       rw [State.cellAt_assign_self, cell]
       rfl
     · exact away
-    · exact MachineRegion.declaration (operand w) (localPivotOk_decl owned).2.1 .const (n+2)
+    · exact MachineRegion.declaration (operand w) (localPivotOk_decl owned).2.1 kind (n+2)
     · intro _
       have ran := budget.run (n+2) w trivial d
       split at ran
