@@ -21,12 +21,6 @@ structure Head (env : Env) (proto c : Addr) (s : State World.probe) (m : ClassMe
     Machine.run (n+3) (.members env proto c (m :: ms), k) (linkState w d s) =
       Machine.run n (.members env proto c ms, .membersCons field :: k) (linkState w d next)
 
-private theorem stringKey {a : JSString} {key : String} (hit : a.toString? = some key) :
-    (toKey (.str a) : M w PropertyKey) = pure (.str key) := by
-  unfold toKey
-  simp only [toStr, pure_bind, hit]
-  rfl
-
 private def member (st : Bool) (a : JSString) (f : Func) : MethodKind → ClassMember
   | .method => .method st (.str a) f
   | .getter => .getter st (.str a) f

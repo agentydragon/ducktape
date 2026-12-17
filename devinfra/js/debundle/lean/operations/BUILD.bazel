@@ -3865,6 +3865,18 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_object",
+    testonly = False,
+    srcs = ["Operations/MachineObject.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_class_world",
+        ":operations_machine_declaration",
+        ":operations_machine_projection",
+    ],
+)
+
+lean_library(
     name = "operations_machine_prefix",
     testonly = False,
     srcs = ["Operations/MachinePrefix.lean"],
@@ -3873,6 +3885,7 @@ lean_library(
         ":operations_machine_base_class",
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
+        ":operations_machine_object",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
@@ -4055,6 +4068,7 @@ lean_proof_test(
         "Operations.MachineDeclaration",
         "Operations.MachineBaseClass",
         "Operations.MachineClassMembers",
+        "Operations.MachineObject",
         "Operations.MachineExchangePlan",
         "Operations.MachinePrefix",
         "Operations.OrderedPlacement",
@@ -4068,6 +4082,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDeclaration.baseClass?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.allocation?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.literalObject?",
+        "EsmSplit.Approaches.Operations.MachineObject.check?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
