@@ -382,8 +382,14 @@ def build_dashboard() -> dashboard.Dashboard:
                 description="Counts in the preceding five minutes for the selected query name. A failed exchange received no DNS reply; a rejected answer received a reply that failed the configured success check. These metrics do not expose response codes.",
                 position=dashboard.GridPos(h=8, w=12, x=12, y=97),
                 queries=(
-                    (dns_failed_exchanges, "{{node}} / {{server_type}} {{server}} / {{protocol}} / Failed exchange"),
-                    (dns_rejected_answers, "{{node}} / {{server_type}} {{server}} / {{protocol}} / Rejected answer"),
+                    (
+                        dns_failed_exchanges,
+                        "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{name}} / Failed exchange",
+                    ),
+                    (
+                        dns_rejected_answers,
+                        "{{node}} / {{server_type}} {{server}} / {{protocol}} / {{name}} / Rejected answer",
+                    ),
                 ),
                 unit="short",
             ),
