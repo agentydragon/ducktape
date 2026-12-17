@@ -4,7 +4,6 @@ import Operations.CheckpointSelection
 import Operations.IntrinsicMove
 import Operations.Rename
 import Operations.Reference
-import EsmSplit.CoreJS.EqualArguments
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeUnits
@@ -26,6 +25,17 @@ private def readOutput (next : GraphState) (dir : String) : IO ESTree.Files := d
     files := files.insert name (restoreProgram part.renames.restore (· == "handles.mjs") name read.program)
   return files
 
+/-- Take the two live lookups from the reached suffix. Keep both scopes,
+the unit identities and the untouched tail by construction. -/
+private def lookups? : (us : List LinkedUnit) →
+    Option (Σ l : Lookups, {rest : List LinkedUnit // us = l.global :: l.method :: rest ∧ l.kind = .uint8})
+  | (i, a, e) :: (j, b, d) :: rest => do
+    let l : Lookups := ⟨i, e, "fresh", .uint8, j, d, "freshNext", "target"⟩
+    let ⟨first⟩ ← SyntaxMatch.stmtEq a l.global.stmt
+    let ⟨second⟩ ← SyntaxMatch.stmtEq b l.method.stmt
+    return ⟨l, rest, by rw [first, second]; exact ⟨rfl, rfl⟩⟩
+  | _ => none
+
 private def probe (w : World) {p q : Program} {d : Display}
     (ordered : OrderedLinks p q) (suspends expectThrow : Bool) : IO Unit := do
   let n := 497 -- 512 ticks on both sides, including the full verification function
@@ -35,11 +45,7 @@ private def probe (w : World) {p q : Program} {d : Display}
   let .error _ := MachineCheckpoint.select (beforeJobs w d 0 p) none
     | throw (IO.userError "accepted exhaustion")
   let ⟨c, transfer⟩ ← IO.ofExcept (locate ordered source target n 4)
-  let first :: second :: rest := c.rest | throw (IO.userError "missing lookups")
-  let l : Lookups :=
-    ⟨first.id, first.env, "fresh", .uint8, second.id, second.env, "freshNext", "target"⟩
-  let some ⟨cut⟩ := SyntaxMatch.listEq EqualArguments.unitMatch c.rest (l.global :: l.method :: rest)
-    | throw (IO.userError "unexpected schedule")
+  let some ⟨l, rest, cut, kind⟩ := lookups? c.rest | throw (IO.userError "unexpected lookup schedule")
   let atCall := c.atCall
   let exports ← IO.ofExcept (EntryExports.resolve "entry.mjs" source.linked)
   let some pending := exports.lookup "pending" | throw (IO.userError "missing promise binding")
@@ -72,7 +78,7 @@ private def probe (w : World) {p q : Program} {d : Display}
     unless method != arrayIteratorNextValue do throw (IO.userError "stale method")
     let some ⟨glob⟩ := checkOwn after globalObject l.kind.name ctor false
       | throw (IO.userError "stale constructor")
-    let old := Val.obj (integerViewConstructor .uint8)
+    let old := Val.obj (integerViewConstructor l.kind)
     let some ⟨original⟩ := checkOwn atCall globalObject l.kind.name old false
       | throw (IO.userError "unexpected original constructor")
     -- The fresh initializer's captured environment omits the saved
@@ -80,8 +86,8 @@ private def probe (w : World) {p q : Program} {d : Display}
     let [(_, env)] := source.linked | throw (IO.userError "expected a single source scope")
     if saved : linkedValue atCall env "saved" = some old ∧
         linkedValue after env "saved" = some old then
-      have _flip := hoistGlobal (kind := .uint8) (new := integerViewConstructor .uint16)
-        n original glob saved.1 saved.2 (by decide)
+      have _flip := hoistGlobal (kind := l.kind) (new := integerViewConstructor .uint16)
+        n original glob saved.1 saved.2 (by rw [kind]; decide)
       pure ()
     else throw (IO.userError "saved constructor changed")
     let some ⟨next⟩ := checkOwn after iter "next" method true
