@@ -3129,9 +3129,6 @@ metadata:
   name: haku-gitlab-ci
   namespace: ducktape-flux
 spec:
-  dependsOn:
-    - name: external-secrets-operator
-      namespace: ducktape-flux
   healthChecks:
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
@@ -4260,9 +4257,6 @@ metadata:
   name: haku-ui-image-webhook
   namespace: ducktape-flux
 spec:
-  dependsOn:
-    - name: external-secrets-operator
-      namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/haku/ui-image-webhook
   prune: true

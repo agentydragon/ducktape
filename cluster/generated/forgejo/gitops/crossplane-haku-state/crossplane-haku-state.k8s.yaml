@@ -136,19 +136,12 @@ spec:
           name: tofu-state-db-credentials
           namespace: flux-system
     module: |
-      # Forgejo repo + service user for Haku, the personal background agent
-      # (see haku/README.md).
-      #
-      # Provisions a private `haku/haku-state` repo owned by a dedicated `haku`
-      # service user (full read/write on its own repo; scan runs commit+push items,
-      # intake, steering, and log as this user), plus a read-only grant for the
-      # `claude` agent account. A Kubernetes Secret carries the git credentials,
-      # consumed by in-cluster scan runs. The repo
-      # starts empty (auto_init only) — no seed.
-      #
-      # Every Kubernetes Secret here lands in the `forgejo` namespace. Each consumer
-      # namespace copies its Secret in through ESO (cluster/cdk8s/forgejo/secret_copy.py);
-      # the comment on each resource names the copy.
+      # CLEANUP(added 2026-12-17): Remove this root, its Crossplane Workspace and its Secret grants
+      #   (cluster/cdk8s/forgejo/crossplane_roots.py) once the Workspace reports ReconcileSuccess on the
+      #   revision that dropped Haku's Forgejo resources: that apply deletes the `haku` Forgejo user, the
+      #   archived Forgejo copy of haku-state (GitLab holds its full history), its webhook and the
+      #   haku-forgejo-git, haku-forgejo-registry-pull and forgejo-webhook-token Secrets. The provider and
+      #   the admin-password read stay until then, so the deletes can run.
 
       data "kubernetes_secret" "forgejo_admin" {
         metadata {
@@ -163,199 +156,6 @@ spec:
         password = data.kubernetes_secret.forgejo_admin.data["password"]
       }
 
-      resource "random_password" "haku" {
-        length  = 48
-        special = false
-        # Changing or removing this keeper rotates the live account password.
-        keepers = {
-          recovery = "2026-10-23-forgejo-secret-key"
-        }
-      }
-
-      resource "forgejo_user" "haku" {
-        login                = "haku"
-        email                = "haku@allegedly.works"
-        password             = random_password.haku.result
-        must_change_password = false
-        visibility           = "private"
-      }
-
-      resource "forgejo_repository" "state" {
-        owner          = forgejo_user.haku.login
-        name           = "haku-state"
-        description    = "Archived: haku-state moved to GitLab (gitlab.allegedly.works/haku/haku-state)."
-        private        = true
-        default_branch = "main"
-        # Initial commit so `main` exists for branch protection. No content seed.
-        auto_init = true
-        # Read-only since the GitLab cutover (2026-12-12): GitLab is authoritative, and this copy stopped
-        # at 743a38d2. Archived rather than deleted to keep the history and PRs browsable.
-        archived = true
-        # Forgejo Actions are off server-wide (cluster/cdk8s/forgejo/app.py); the server reports false.
-        has_actions = false
-      }
-
-      # Block force-pushes (and branch deletion) on main. Forgejo rejects force-push
-      # on any protected branch by default — there is no separate "force push" toggle
-      # — so protecting `main` is what disallows it. enable_push keeps the whole
-      # write plane direct-push (haku-ui WAL click-commits, scan-run content, anki
-      # srs/ reconciles, Flux's k8s/ image-tag pushes).
-      #
-      # Code changes land via PRs gated on the required contexts below. That routing
-      # is agent PROCEDURE, not server enforcement (operator, 2026-07-20): agents
-      # hold the haku credential for the content write plane, and Forgejo cannot
-      # scope one user's push rights by path — protected_file_patterns turned out to
-      # block PR merges too (only admin force_merge lands them, which also overrides
-      # RED checks), and a push whitelist admitting haku would gate nothing. The
-      # structural fix is evicting code trees from this repo entirely (tracked in
-      # haku-state memory/improvements). What IS server-enforced: any PR merge
-      # requires the listed contexts green — and PR branches get their own runs, so
-      # the cancelled-main-run race (the anki srs-checkout incident, 2026-07-19)
-      # cannot hide a red test behind a superseded push.
-      resource "forgejo_branch_protection" "state_main" {
-        repository_id       = forgejo_repository.state.id
-        branch_name         = "main"
-        enable_push         = true
-        enable_status_check = true
-        # Context format observed live: "<workflow> / <job> (<event>)".
-        # bazel-ci's `validate` and `image` are deliberately separate jobs (haku-state
-        # .forgejo/workflows/bazel-ci.yaml) so a data-only bad commit can never strand a
-        # code image build. Both are required here so a PR can't merge without either
-        # gate green — this list drifted out of sync with that split (2026-07-22, PR #37)
-        # until a stuck PR #38 (2026-07-24) surfaced it: the stale `bazel-ci / bazel`
-        # context could never be satisfied again, so no PR could auto-merge.
-        status_check_contexts = [
-          "bazel-ci / validate (pull_request)",
-          "bazel-ci / image (pull_request)",
-          "linkcheck / linkcheck (pull_request)",
-          "lint / lint (pull_request)",
-        ]
-      }
-
-      # Read-only access for the claude agent account (user provisioned by
-      # tf/gitops/forgejo-claude; until it exists this resource fails and the
-      # Terraform CR retries on its interval).
-      resource "forgejo_collaborator" "claude" {
-        repository_id = forgejo_repository.state.id
-        user          = "claude"
-        permission    = "read"
-      }
-
-      # Write credentials for the haku-state git consumers, copied into haku-sandbox
-      # (cluster/cdk8s/haku/workspaces.py). Reflector mirrors that copy into
-      # flux-system: basic auth for the haku-state GitRepository, which the
-      # haku-state-workloads Kustomization reconciles into haku-sandbox under a
-      # constrained SA (cluster/generated/haku/workloads). Read-only pull — Flux never
-      # pushes; the haku user is just the only principal on the repo.
-      # Agentplane staging reads only the password through ESO, with an exact-name source grant
-      # in cluster/cdk8s/agentplane/egress_staging_credentials.py; it is not a Reflector target.
-      # The haku-sandbox copy serves in-cluster scan runs / the self-hosted worker + the
-      # haku-ui backend (operator clicks/feedback → Forgejo writes).
-      resource "kubernetes_secret" "haku_forgejo_git_source" {
-        metadata {
-          name      = "haku-forgejo-git"
-          namespace = "forgejo"
-        }
-
-        data = {
-          username = forgejo_user.haku.login
-          password = random_password.haku.result
-          repo_url = "http://forgejo-http.forgejo:3000/${forgejo_user.haku.login}/${forgejo_repository.state.name}.git"
-        }
-      }
-
-      # dockerconfigjson for the private git.allegedly.works/haku/ui package, copied into
-      # haku-sandbox (cluster/cdk8s/haku/workspaces.py):
-      #   - the imagePullSecret Haku's UI Deployment uses to pull the image haku-state's GitLab CI builds
-      #     (kubelet pulls over HTTPS via the public host — node-level, not subject to the pod's
-      #     mitmproxy egress), and
-      #   - the auth Haku's own ImageRepository uses to scan the registry for new tags (the image
-      #     automation is reconciled into haku-sandbox; see haku/state_template/k8s/haku-ui-image-automation).
-      resource "kubernetes_secret" "haku_forgejo_registry_pull_source" {
-        metadata {
-          name      = "haku-forgejo-registry-pull"
-          namespace = "forgejo"
-        }
-
-        type = "kubernetes.io/dockerconfigjson"
-
-        data = {
-          ".dockerconfigjson" = jsonencode({
-            auths = {
-              "git.allegedly.works" = {
-                username = forgejo_user.haku.login
-                password = random_password.haku.result
-                auth     = base64encode("${forgejo_user.haku.login}:${random_password.haku.result}")
-              }
-            }
-          })
-        }
-      }
-
-      # Webhook token shared between the Forgejo package webhook and the Flux generic
-      # Receiver `haku-ui-forgejo`, which reads the copy in flux-system
-      # (cluster/cdk8s/haku/ui_image_webhook.py). The Receiver's
-      # webhook path is sha256(token + receiver-name + namespace), so the token must match
-      # on both ends. Don't rotate after creation — the path would change and orphan the
-      # Forgejo webhook URL.
-      resource "random_password" "forgejo_webhook_token" {
-        length  = 40
-        special = false
-      }
-
-      resource "kubernetes_secret" "forgejo_webhook_token_source" {
-        metadata {
-          name      = "forgejo-webhook-token"
-          namespace = "forgejo"
-        }
-
-        data = {
-          token = random_password.forgejo_webhook_token.result
-        }
-
-        lifecycle {
-          ignore_changes = [data]
-        }
-      }
-
-      # Fire a webhook on container-package publish (the CI image push) AND on git push, so Flux
-      # reconciles the whole haku-ui deploy chain immediately rather than stacking 5m polls: the
-      # `package` event catches the CI image landing (registry scan), the `push` event catches both
-      # ImageUpdateAutomation's tag-bump commit and ordinary haku-state pushes (GitRepository fetch →
-      # workloads apply). The receiver is `generic` and force-reconciles all its listed resources on
-      # any hit (see cluster/cdk8s/haku/ui_image_webhook.py), so both events share one hook
-      # URL. The generic receiver doesn't validate a signature, so the unguessable sha256(token) path
-      # is the secret — no `secret` in the webhook config.
-      #
-      # Targets the *public* Flux webhook host (`flux-webhook.allegedly.works`, the same HTTPRoute
-      # GitHub delivers to), NOT the in-cluster ClusterIP. Why: Forgejo blocks webhook delivery to
-      # private/loopback addresses by default (empty `[webhook] ALLOWED_HOST_LIST`, SSRF protection),
-      # so the original internal `http://webhook-receiver.flux-system/...` URL fired but was silently
-      # dropped — pickup stayed on the 5m poll (verified 2026-06-29: hook `updated_at` bumped on push,
-      # receiver logged zero hits). A public host is `external` → allowed by default, no Forgejo config
-      # change. The in-cluster→public hairpin is already exercised by Forgejo's OIDC to
-      # auth.allegedly.works; verified the public path triggers an off-cycle scan (HTTP 200 + receiver
-      # hit + immediate ImageRepository scan).
-      #
-      # ALSO REQUIRED: the webhook only fires while the `haku/ui` package is LINKED to this repo. It was
-      # created owner-scoped + unlinked (`repository: null`), so the repo-scoped `package` event never
-      # fired. Linked out-of-band via `POST /api/v1/packages/haku/container/ui/-/link/haku-state` (→201,
-      # durable across pushes). The OCI `org.opencontainers.image.source` label (haku-state ui/Dockerfile)
-      # is the would-be auto-linker but Forgejo 15 didn't honor it. Not codified here: the svalabs/forgejo
-      # provider has no package-link resource, and the package doesn't exist until the first CI push.
-      # TODO(link-as-code): a `data "http"` POST to the link endpoint, Basic auth as haku, would
-      #   self-heal it (404 pre-first-push → 201 after); idempotent.
-      resource "forgejo_repository_webhook" "haku_ui_image" {
-        repository_id = forgejo_repository.state.id
-        type          = "forgejo"
-        active        = true
-        events        = ["package", "push"]
-        config = {
-          content_type = "json"
-          url          = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.forgejo_webhook_token.result, "haku-ui-forgejo", "flux-system"]))}"
-        }
-      }
-
 
       terraform {
         required_version = ">= 1.0"
@@ -368,10 +168,6 @@ spec:
           kubernetes = {
             source  = "hashicorp/kubernetes"
             version = "~> 3.0"
-          }
-          random = {
-            source  = "hashicorp/random"
-            version = "~> 3.7"
           }
         }
       }

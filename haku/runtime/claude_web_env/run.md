@@ -13,8 +13,7 @@ at `memory/procedures/run.md`.
 - Your kubeconfig is materialized — you are group `haku` in the `haku-sandbox`
   namespace. Sanity check: `kubectl -n haku-sandbox get secret`.
 - Your **state repo is already cloned at `~/haku-state`** from
-  `gitlab.allegedly.works`, and `~/.netrc` is set for it and for `git.allegedly.works`
-  (Forgejo), so you can `git -C ~/haku-state pull/commit/push`
+  `gitlab.allegedly.works`, and `~/.netrc` is set for it, so you can `git -C ~/haku-state pull/commit/push`
   with no credentials to manage. (If `~/haku-state` is somehow missing, re-run
   `haku/runtime/claude_web_env/bootstrap.sh`.)
 - Your GitLab account (`haku-agent`, from `haku-sandbox/haku-gitlab`) is in `~/.netrc`
@@ -115,7 +114,7 @@ develop` (per the repo's `AGENTS.md` guidance for a missing devshell):
 
 This harness also carries the claude.ai account's connectors. **Agentplane staging** is the
 route to your sources and to approval-gated external actions — GitHub, Gmail, Calendar, Drive,
-Tasks, Tana, Grocy, Home Assistant, SSH, Kubernetes, Coinbase and the Forgejo data repos — as
+Tasks, Tana, Grocy, Home Assistant, SSH, Kubernetes, Coinbase and the GitLab data repos — as
 your state's `sources/agentplane.md` describes. **Haku** is haku-console: the Haku sandbox (the
 only place `haku-state` validation and anything needing your own `haku` identity runs — not a
 source-reading substitute, see `AGENTS.md` → _Where your commands run_) and grants. SSH and

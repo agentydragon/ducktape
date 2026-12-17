@@ -4,9 +4,8 @@
 # Single profile background command (after_env, so K8S_* exports are in scope):
 #   1. Materialize ~/.kube/config from the SOPS-encrypted haku JWT. This is the
 #      one and only place the kubeconfig is built — no second writer to race.
-#   2. Read haku-forgejo-git (Forgejo) and haku-gitlab (Haku's GitLab account)
-#      from haku-sandbox and write a ~/.netrc so git needs no inline credentials,
-#      plus glab's config and ~/.config/haku/gitlab.env (HAKU_GITLAB_USERNAME/TOKEN).
+#   2. Read haku-gitlab (Haku's GitLab account) from haku-sandbox and write a ~/.netrc so git
+#      needs no inline credentials, plus glab's config and ~/.config/haku/gitlab.env (HAKU_GITLAB_USERNAME/TOKEN).
 #   3. Read haku-mail-token and write himalaya's config with the current mail
 #      JWT embedded (the token rotates; each session materializes it fresh).
 #      The IMAP host is cluster-internal — from the web home read mail via
@@ -41,14 +40,11 @@ ns=haku-sandbox
 
 python3 "$CLAUDE_PROJECT_DIR/devinfra/k8s/kubeconfig.py" --write ~/.kube/config
 
-u=$(kubectl -n "$ns" get secret haku-forgejo-git -o jsonpath='{.data.username}' | base64 -d)
-p=$(kubectl -n "$ns" get secret haku-forgejo-git -o jsonpath='{.data.password}' | base64 -d)
 gu=$(kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.username}' | base64 -d)
 gp=$(kubectl -n "$ns" get secret haku-gitlab -o jsonpath='{.data.token}' | base64 -d)
 
 umask 077
-printf 'machine git.allegedly.works login %s password %s\nmachine gitlab.allegedly.works login %s password %s\n' \
-  "$u" "$p" "$gu" "$gp" >~/.netrc
+printf 'machine gitlab.allegedly.works login %s password %s\n' "$gu" "$gp" >~/.netrc
 
 # Haku's GitLab account: glab's config, and the variables haku-state scripts read. profile.yaml's
 # env_exports source the file, so commands after this script finishes see them.

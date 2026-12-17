@@ -147,7 +147,6 @@ py_library(
     deps = [
         ":namespace",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s/forgejo:secret_copy",
         "//cluster/cdk8s/providers/flux:notification",
         "//cluster/cdk8s/providers/flux:receiver",
         "@pypi//cdk8s",
@@ -176,7 +175,6 @@ py_library(
         "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s/forgejo:secret_copy",
         "//cluster/cdk8s/providers/external_secrets:external_secret",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "@pypi//cdk8s",

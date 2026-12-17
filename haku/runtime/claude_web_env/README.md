@@ -60,8 +60,8 @@ What it cannot do without a checkout:
 - `profile.yaml` — the claude-hook profile. Sets the `K8S_*` overrides (→ group
   `haku` / `haku-sandbox`) and runs `bootstrap.sh` as its background command.
 - `bootstrap.sh` — profile background command: materializes `~/.kube/config`
-  from the haku JWT, writes `~/.netrc` from the `haku-forgejo-git` and
-  `haku-gitlab` secrets, writes glab's config and `~/.config/haku/gitlab.env`
+  from the haku JWT, writes `~/.netrc` from the
+  `haku-gitlab` secret, writes glab's config and `~/.config/haku/gitlab.env`
   (sourced by `env_exports`) from `haku-gitlab`, and clones
   `haku-state` from GitLab into `~/haku-state`, repointing an older Forgejo checkout.
 - `run.md` — the web entrypoint: bootstrap recap + concrete paths, then defers

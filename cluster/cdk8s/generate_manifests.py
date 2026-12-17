@@ -1615,7 +1615,6 @@ def generate_manifests(root: Path) -> None:
         flux_chart,
         write_directory(root, haku_gitlab_ci_artifact, app=haku_gitlab_ci_app),
         runner_chart=haku_gitlab_ci_chart,
-        external_secrets_operator=external_secrets_operator_kustomization,
     )
     flux_annotations_app = App()
     flux_annotations_chart = flux_annotations.chart(flux_annotations_app)
@@ -2148,7 +2147,6 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, haku_ui_image_webhook_artifact, haku_ui_image_webhook.chart),
         retry_interval=None,
         wait=None,
-        depends_on=flux.flux_kustomization_depends_on_many(external_secrets_operator_kustomization),
     )
     haku_workloads_artifact = artifact("haku-workloads", haku_workloads.OUTPUT_DIR)
     haku_workloads.haku_workloads(flux_chart, write_directory(root, haku_workloads_artifact, haku_workloads.chart))

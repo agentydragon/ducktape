@@ -8,7 +8,6 @@ from external_secrets_crds.io.external_secrets import ExternalSecretSpecTargetCr
 
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo import secret_copy
 from cluster.cdk8s.haku.namespace import NAMESPACE
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
@@ -41,13 +40,6 @@ def _external_secrets(chart: Chart) -> None:
         data=[remote_data("coinbase-api-credentials", key) for key in ("api_key", "api_secret")],
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         target_name="haku-sandbox-coinbase-api-credentials",
-    )
-    # tf/gitops/haku-state's `haku` account: its Forgejo login and the pull secret for Haku's
-    # own UI image.
-    reader = secret_copy.reader(chart, NAMESPACE)
-    secret_copy.secret_copy(chart, "haku-forgejo-git", reader=reader)
-    secret_copy.secret_copy(
-        chart, "haku-forgejo-registry-pull", reader=reader, secret_type="kubernetes.io/dockerconfigjson"
     )
 
 

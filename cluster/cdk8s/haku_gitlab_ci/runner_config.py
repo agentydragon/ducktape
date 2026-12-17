@@ -31,12 +31,6 @@ class ConfigMapVolume(BaseModel):
     read_only: bool
 
 
-class SecretVolume(BaseModel):
-    name: str = Field(description="The Secret's name, which is also the Pod volume's name.")
-    mount_path: str
-    read_only: bool
-
-
 class EmptyDirVolume(BaseModel):
     name: str
     mount_path: str
@@ -44,7 +38,6 @@ class EmptyDirVolume(BaseModel):
 
 class Volumes(BaseModel):
     config_map: list[ConfigMapVolume]
-    secret: list[SecretVolume]
     empty_dir: list[EmptyDirVolume]
 
 

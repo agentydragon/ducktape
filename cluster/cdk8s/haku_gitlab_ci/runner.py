@@ -9,14 +9,7 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ServiceAccount
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling
-from cluster.cdk8s.flux import (
-    Kustomization,
-    RenderedDirectory,
-    flux_kustomization,
-    flux_kustomization_depends_on_many,
-    health_checks,
-)
-from cluster.cdk8s.forgejo import secret_copy
+from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, health_checks
 from cluster.cdk8s.gitlab.app import WEB
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner_config
 from cluster.cdk8s.helm import helm_release, https_helm_repository
@@ -36,15 +29,12 @@ _MANAGER = "haku-gitlab-runner"
 _JOB_ACCOUNT = "haku-gitlab-job"
 # Written by tf/gitops/gitlab and reflected here; the chart reads `runner-token`.
 _RUNNER_TOKEN_SECRET = "haku-gitlab-runner"
-# haku's Forgejo login, which jobs push the `haku/*` images to the Forgejo registry with.
-_FORGEJO_SECRET = "haku-forgejo-git"
 # The job Pods, which the egress relay admits.
 JOB_PODS = Pods.for_app(namespace=NAMESPACE, name=_JOB_ACCOUNT)
 _GITLAB_URL = f"http://{WEB.authority}"
 # Paths haku-state's CI scripts read.
 _CA_DIR = "/egress-proxy-ca"
 _CA_FILE = f"{_CA_DIR}/ca-certificates.crt"
-_FORGEJO_CREDENTIALS_DIR = "/run/secrets/haku-forgejo"
 # On an emptyDir: Bazel's output base, disk and repository caches live under ~/.cache.
 _HOME = "/home/ci"
 # Job images run as this UID, which most have no passwd entry for; Bazel needs $USER then.
@@ -58,7 +48,7 @@ _ENVIRONMENT = {
     "USER": "ci",
     "HTTP_PROXY": f"http://{_EGRESS.authority}",
     "HTTPS_PROXY": f"http://{_EGRESS.authority}",
-    # In-cluster GitLab, Forgejo (Git, registry) and oci-cache stay direct, as do the public
+    # In-cluster GitLab and oci-cache stay direct, as do the public
     # cluster Gateway names: those land on Cilium Gateway nodes, and through a proxy a DNS
     # round-robin can send the proxy Pod to its own node's Gateway, which Cilium answers with Envoy
     # "Access denied" for this policy-constrained identity. Wildcard and suffix forms, because
@@ -70,7 +60,6 @@ _ENVIRONMENT = {
         ("SSL_CERT_FILE", "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "REQUESTS_CA_BUNDLE", "NODE_EXTRA_CA_CERTS", "PIP_CERT"),
         _CA_FILE,
     ),
-    "HAKU_FORGEJO_CREDENTIALS": _FORGEJO_CREDENTIALS_DIR,
 }
 _NO_PRIVILEGE = runner_config.ContainerSecurityContext(
     allow_privilege_escalation=False, capabilities=runner_config.Capabilities(drop=["ALL"])
@@ -148,12 +137,6 @@ def _config() -> runner_config.Config:
                                 name=public_coder_egress.CA_BUNDLE_NAME, mount_path=_CA_DIR, read_only=True
                             )
                         ],
-                        # Every job gets it, as every haku-state Forgejo workflow gets its secrets.
-                        secret=[
-                            runner_config.SecretVolume(
-                                name=_FORGEJO_SECRET, mount_path=_FORGEJO_CREDENTIALS_DIR, read_only=True
-                            )
-                        ],
                         empty_dir=[runner_config.EmptyDirVolume(name="home", mount_path=_HOME)],
                     ),
                 ),
@@ -165,7 +148,7 @@ def _config() -> runner_config.Config:
 def _add_network_policies(chart: Chart) -> None:
     """All external egress goes through the relay to Agentplane egress, whose PolicySet
     haku-gitlab-ci-build-fetch admits the dependency hosts. Cluster-internal ports are GitLab's
-    workhorse (8181, clone and artifacts), Forgejo (3000), oci-cache (5000: Cilium matches a
+    workhorse (8181, clone and artifacts), oci-cache (5000: Cilium matches a
     `toEntities: cluster` rule against the backend targetPort, not the Service port 80) and the
     public Gateway names (80, 443)."""
     cilium.force_proxy_egress(
@@ -174,7 +157,7 @@ def _add_network_policies(chart: Chart) -> None:
         name=f"{NAME}-force-proxy-egress",
         namespaces=[NAMESPACE],
         proxy=_EGRESS,
-        cluster_ports=[80, 443, 3000, 5000, WEB.pod_port],
+        cluster_ports=[80, 443, 5000, WEB.pod_port],
         kube_apiserver=False,
     )
     # Additive: only the manager, which creates the job Pods, reaches the API server.
@@ -202,7 +185,6 @@ def chart(app: App) -> Chart:
     ServiceAccount(
         chart, "job-account", metadata=ApiObjectMetadata(name=_JOB_ACCOUNT, namespace=NAMESPACE), automount_token=False
     )
-    secret_copy.secret_copy(chart, _FORGEJO_SECRET, reader=secret_copy.reader(chart, NAMESPACE))
     helm_release(
         chart,
         _MANAGER,
@@ -253,15 +235,7 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def haku_gitlab_ci(
-    chart: Chart, directory: RenderedDirectory, *, runner_chart: Chart, external_secrets_operator: Kustomization
-) -> Kustomization:
+def haku_gitlab_ci(chart: Chart, directory: RenderedDirectory, *, runner_chart: Chart) -> Kustomization:
     return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        timeout="10m",
-        wait=None,
-        health_checks=health_checks(runner_chart, ["HelmRelease"]),
-        depends_on=flux_kustomization_depends_on_many(external_secrets_operator),
+        chart, NAME, directory, timeout="10m", wait=None, health_checks=health_checks(runner_chart, ["HelmRelease"])
     )
