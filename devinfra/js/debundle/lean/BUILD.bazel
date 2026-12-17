@@ -3031,6 +3031,8 @@ lean_proof_test(
         "CoreJS.Machine.resumeSuperGetKey_reachFrame",
         "CoreJS.Machine.resumeTargetSuperKey_reachFrame",
         "CoreJS.Machine.stepAssignLogicalTarget_reachFrame",
+        "CoreJS.Machine.stepAssignPut_raise",
+        "CoreJS.Machine.stepAssignPut_reachFrame",
         "CoreJS.reachFrame_getSuperProp",
         "CoreJS.reachFrame_makeSuperRef_of",
         "CoreJS.reachFrame_shortCircuits",
