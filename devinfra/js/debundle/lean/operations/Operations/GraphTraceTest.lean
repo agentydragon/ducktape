@@ -491,10 +491,6 @@ private def terminalExportTest : IO Unit := do
       obtain ⟨_, _, rest, reached, replies⟩ :=
         GraphState.applyAll_machineTerminalExport accepted ordered resolved exported left right last
       exact ⟨rest, reached, replies (.throw .null written)⟩
-    let .ok () paused := beforeJobs World.probe [] 100 output
-      | throw (IO.userError "terminal call did not return before the drain")
-    let .ok returned _ := readCell site.result paused | throw (IO.userError "terminal result was uninitialized")
-    unless returned == site.argument do throw (IO.userError "wrong terminal result at the checkpoint")
     let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
     unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [2] &&
         units output.entry == some [] do
@@ -508,6 +504,9 @@ private def terminalExportTest : IO Unit := do
     for (p, expected) in [(output, site.result), (wrong, callback)] do
       let some names := exports World.probe p | throw (IO.userError "the entry did not link")
       unless names.lookup "result" == some expected do throw (IO.userError "unexpected result address")
+      let .ok () paused := beforeJobs World.probe [] 100 p | throw (IO.userError "terminal call did not return")
+      let .ok returned _ := readCell expected paused | throw (IO.userError "uninitialized pre-drain export")
+      unless returned == site.argument do throw (IO.userError "wrong terminal result at the checkpoint")
       let .ok () final := Machine.runProgram World.probe [] 100 p | throw (IO.userError "the call did not finish")
       let .ok value _ := readCell expected final | throw (IO.userError "uninitialized export")
       unless value == site.argument do throw (IO.userError "expected the same callback value")
