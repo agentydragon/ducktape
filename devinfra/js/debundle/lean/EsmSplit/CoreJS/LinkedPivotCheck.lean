@@ -419,13 +419,6 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
         ⟨movedRegionSubject pivot, .windowScope unit access⟩
         (movedRegionAccessReason ordinal (some unit))
     | none => StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal none)
-  if (incoming.get).isNone then
-    if ok : pivotFrameOk ready pre crossed pivot = true then
-      return ⟨pivotFrameOk_sound ok⟩
-    else if accessOk ready [] (outsideRegion r) then
-      throw (offender ())
-    else
-      throw (exposed ())
   let some ⟨access⟩ := outsideAccess? ready incoming r | throw (exposed ())
   if scopes : (pre ++ crossed).all (unitEnvOk r) = true then
     return ⟨access, by simpa only [List.map_append] using isolatedUnits_of_check scopes⟩
