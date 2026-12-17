@@ -31,9 +31,8 @@ theorem localRowsIn {w : World} {id : Nat} {m : M w Flow} {R : Addr → Prop}
     (access : Access [] A s) (away : ∀ node, A node → node.addr.region ≠ id + 1)
     (run : CoreJS.inRegion id m s = .ok f t) :
     Access [] A t ∧ ∀ q, q ≠ id + 1 → t.heap[q]? = s.heap[q]? ∧ t.cells[q]? = s.cells[q]? := by
-  obtain ⟨v, hv, rfl⟩ := inRegion_ok_state run
-  obtain ⟨H, C, rfl, _⟩ := step _ _ f v (Sees.refl rfl) hv
-  refine ⟨Access.withRegion (Access.put_away (Access.withRegion access _) away H C) 0, ?_⟩
+  obtain ⟨H, C, rfl⟩ := step.inRegion_put run
+  refine ⟨Access.withRegion (Access.put_away access away H C) 0, ?_⟩
   intro q different
   simp [State.put, different.symm]
 

@@ -525,6 +525,15 @@ theorem Sees.symm {r : Nat} {R : Addr → Prop} {s t : State W} (h : Sees r R s 
 theorem Sees.refl {r : Nat} {R : Addr → Prop} {s : State W} (h : s.region = r) : Sees r R s s :=
   ⟨h, h, rfl, rfl, fun _ _ => rfl⟩
 
+/-- A successful local action under `inRegion` replaces only the unit's two rows
+and returns to region zero. -/
+theorem Local.inRegion_put {α : Type} {id : Nat} {m : M W α} {s t : State W} {v : α}
+    (localStep : Local (id + 1) R m) (ok : inRegion id m s = .ok v t) :
+    ∃ H C, t = { s.put (id + 1) H C with region := 0 } := by
+  obtain ⟨u, ran, rfl⟩ := inRegion_ok_state ok
+  obtain ⟨H, C, rfl, _⟩ := localStep _ _ _ _ (Sees.refl rfl) ran
+  exact ⟨H, C, rfl⟩
+
 /-- A state that another region's replacement made sees region `r` as before. -/
 theorem Sees.put_other {r q : Nat} {R : Addr → Prop} {s : State W} (hq : q ≠ r)
     (hR : ∀ c, R c → c.region ≠ q) (H : Array Obj) (C : Array Binding) (k : Nat) (hk : k = r) :

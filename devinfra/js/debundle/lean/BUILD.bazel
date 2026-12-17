@@ -1481,6 +1481,7 @@ lean_proof_test(
     name = "corejs_region_local_axioms_test",
     modules = ["EsmSplit.CoreJS.RegionLocal"],
     required_theorems = [
+        "CoreJS.Local.inRegion_put",
         "CoreJS.Sees.refl",
         "CoreJS.inRegion_of",
         "CoreJS.local_inRegion_commute",

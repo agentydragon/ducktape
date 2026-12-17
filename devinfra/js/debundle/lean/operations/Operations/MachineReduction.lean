@@ -30,14 +30,13 @@ variable {a b : LinkedUnit} {n : Nat}
 private theorem stableAfter {m : M w Flow} {R : Addr → Prop}
     (frame : Local (peer+1) R m) {f : Flow} (ok : CoreJS.inRegion peer m s = .ok f t) :
     Stable peer s t := by
-  obtain ⟨u, ran, rfl⟩ := inRegion_ok_state ok
-  obtain ⟨H, C, rfl, _⟩ := frame _ _ _ _ (Sees.refl rfl) ran
+  obtain ⟨H, C, rfl⟩ := frame.inRegion_put ok
   constructor
   · intro addr outside
-    exact (State.cellAt_put {s with region := peer+1} (peer+1) H C addr).trans
+    exact (State.cellAt_put s (peer+1) H C addr).trans
       (ite_eq_right outside)
   · intro addr outside
-    exact (State.objAt_put {s with region := peer+1} (peer+1) H C addr).trans
+    exact (State.objAt_put s (peer+1) H C addr).trans
       (ite_eq_right outside)
 
 private theorem Reduction.actual (red : Reduction peer s n a) (stable : Stable peer s t)
