@@ -3912,6 +3912,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.checkStartupAt",
         "EsmSplit.Approaches.Operations.checkStartup",
         "EsmSplit.Approaches.Operations.checkWorldStartup",
+        "EsmSplit.Approaches.Operations.checkLinkedStartup",
         "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",

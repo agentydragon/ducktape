@@ -83,6 +83,18 @@ def checkStartup
   let ⟨startup⟩ ← checkStartupAt completed layout exactLevel
   return ⟨⟨w, referenceFuel, startup⟩⟩
 
+/-- Run the source from the checked link. Only a normal return reaches
+the FIFO drain, and the drain itself must also complete normally. -/
+def checkLinkedStartup (hw : HostPromise.Worlds ps w) (source : CheckedLink p w d) :
+    Except String (PLift (StartupCompletes ps p d w referenceFuel)) := do
+  let evaluated := Machine.runUnits referenceFuel (unitsOf source.linked) source.ready
+  match run : evaluated.bindM (fun _ => Machine.drainJobs referenceFuel referenceFuel) with
+  | .ok () final =>
+    return ⟨hw, final, by
+      rw [MachineCheckpoint.finish]
+      simpa only [beforeJobs, M.bind_apply, source.equation, evaluated] using run⟩
+  | _ => throw "machine startup did not complete normally"
+
 /-- Use the accepted links and placement at the graph's final display.
 Return the same links for observations on the retained callbacks. -/
 def GraphState.checkSavedStartup (state : GraphState)
@@ -91,12 +103,8 @@ def GraphState.checkSavedStartup (state : GraphState)
       PLift (MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay)) := do
   let original ← state.originalLink
   let pair : CheckedProbePair state.installed state.layout.installed := ⟨original.link, ← state.layout.link⟩
-  match run : Machine.runProgram w state.startupDisplay referenceFuel state.installed with
-  | .ok () final =>
-    have completed : StartupCompletes state.promises state.installed state.startupDisplay w referenceFuel :=
-      ⟨hw, final, run⟩
-    return (pair, ← checkStartup completed ⟨pair, state.layout.proof⟩ strength)
-  | _ => throw "machine startup did not complete normally"
+  let ⟨completed⟩ ← checkLinkedStartup hw (pair.before.forWorld w state.startupDisplay)
+  return (pair, ← checkStartup completed ⟨pair, state.layout.proof⟩ strength)
 
 /-- Check a supplied admitted world, including the jobs it schedules. -/
 def checkWorldStartup (p q : Program) (d : Display)
@@ -105,11 +113,8 @@ def checkWorldStartup (p q : Program) (d : Display)
   let l := (← checkLink p).forWorld w d
   let r := (← checkLink q).forWorld w d
   let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8)
-  match hit : Machine.runProgram w d referenceFuel p with
-  | .ok () final =>
-    have completed : StartupCompletes ps p d w referenceFuel := ⟨hw, final, hit⟩
-    return ⟨⟨w, referenceFuel, completed.transfer same⟩⟩
-  | _ => throw "machine startup did not complete normally"
+  let ⟨completed⟩ ← checkLinkedStartup hw l
+  return ⟨⟨w, referenceFuel, completed.transfer same⟩⟩
 
 end EsmSplit.Approaches.Operations
 
