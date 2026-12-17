@@ -208,6 +208,7 @@ grafana_dashboard(
     deps = [
         ":foundation",
         "//cluster/cdk8s/monitoring:pod_nodes",
+        "//cluster/cdk8s/seaweedfs:health_promql",
         "@pypi//grafana_foundation_sdk",
     ],
 )

@@ -13,7 +13,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from python.runfiles import Runfiles
 
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
-from cluster.cdk8s.seaweedfs import namespace, public_s3
+from cluster.cdk8s.seaweedfs import health_promql, namespace, public_s3
 from cluster.cdk8s.seaweedfs.endpoints import FILER_LOG_PURGE, S3
 
 NAME = "seaweedfs-monitoring"
@@ -135,6 +135,10 @@ def chart(app: App) -> Chart:
                 group(
                     "seaweedfs-maintenance",
                     [
+                        Rule.record(
+                            health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING,
+                            health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H,
+                        ),
                         Rule.alert(
                             "SeaweedFSFilerLogPurgeOverdue",
                             # Allow a new CronJob its first scheduled run. A missing CronJob
@@ -149,7 +153,7 @@ def chart(app: App) -> Chart:
                                 "Verify filer connectivity and inspect /topics/.system/log before retrying. "
                                 "See cluster/docs/runbooks/seaweedfs_filer_logs.md."
                             ),
-                        )
+                        ),
                     ],
                 ),
                 group(
@@ -169,7 +173,7 @@ def chart(app: App) -> Chart:
                             labels={"severity": "warning"},
                             summary="SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB",
                             description=(
-                                "Three growth batches worth of tiny replicas persisted for an hour. Check volume.list "
+                                "At least 36 tiny replicas persisted for an hour. Check volume.list "
                                 "and volume-server outages before planning consolidation. Small replicas can contain "
                                 "live data. See Storage workload and collector details."
                             ),
@@ -206,6 +210,36 @@ def chart(app: App) -> Chart:
                                 "(`weed shell` reads commands on stdin)."
                             ),
                         )
+                    ],
+                ),
+                group(
+                    "seaweedfs-volume-health",
+                    [
+                        Rule.alert(
+                            "SeaweedFSMasterHeartbeatStreamErrorsHigh",
+                            f"{health_promql.MASTER_HEARTBEAT_STREAM_ERRORS_5M} > 10",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS master heartbeat stream errors are elevated",
+                            description=(
+                                "The SeaweedFS master heartbeat error counter increased by more than 10 in the "
+                                "trailing 5 minutes for 2 minutes. This records heartbeat stream errors; it does "
+                                "not prove that a volume server missed the master's 15-second timeout or left the "
+                                "topology. Check the master and volume-server logs, heartbeat traffic, and replica "
+                                "placement."
+                            ),
+                        ),
+                        Rule.alert(
+                            "SeaweedFSVolumeServerOOMKilled",
+                            f"{health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING} < 15 * 60",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS volume server {{ $labels.pod }} was OOMKilled recently",
+                            description=(
+                                "kube-state-metrics reports the latest volume-container termination for this pod "
+                                "as OOMKilled within the past 15 minutes. Check previous pod logs, events, memory "
+                                "usage and replica placement."
+                            ),
+                        ),
                     ],
                 ),
             ]

@@ -21,6 +21,18 @@ tests:
         values: 6x61
       - series: SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection="new",pod="a"}
         values: 48x61
+      - series: SeaweedFS_master_received_heartbeats{namespace="seaweedfs",pod="master-a",type="error"}
+        values: 0 0 3 6 9 12 15 18 21
+      - series: kube_pod_container_status_last_terminated_timestamp{namespace="seaweedfs",pod="volume-hdd-a",uid="uid-a",container="volume"}
+        values: 3500x1501
+      - series: kube_pod_container_status_last_terminated_reason{namespace="seaweedfs",pod="volume-hdd-a",uid="uid-a",container="volume",reason="OOMKilled"}
+        values: 1x1501
+      - series: kube_pod_container_status_last_terminated_timestamp{namespace="seaweedfs",pod="volume-hdd-b",uid="uid-b",container="volume"}
+        values: 2400x59 3540x1442
+      - series: kube_pod_container_status_last_terminated_reason{namespace="seaweedfs",pod="volume-hdd-b",uid="uid-b",container="volume",reason="OOMKilled"}
+        values: 1x59 0x1442
+      - series: kube_pod_container_status_last_terminated_reason{namespace="seaweedfs",pod="volume-hdd-b",uid="uid-b",container="volume",reason="Error"}
+        values: 0x59 1x1442
     promql_expr_test:
       - expr: seaweedfs:small_volume_replicas:lower_bound
         eval_time: 60m
@@ -29,6 +41,13 @@ tests:
             value: 36
           - labels: 'seaweedfs:small_volume_replicas:lower_bound{collection="new"}'
             value: 6
+      - expr: seaweedfs:volume_server_oom_last_24h_age_seconds
+        eval_time: 60m
+        exp_samples:
+          - labels: 'seaweedfs:volume_server_oom_last_24h_age_seconds{namespace="seaweedfs",pod="volume-hdd-a",uid="uid-a"}'
+            value: 100
+          - labels: 'seaweedfs:volume_server_oom_last_24h_age_seconds{namespace="seaweedfs",pod="volume-hdd-b",uid="uid-b"}'
+            value: 1200
     alert_rule_test:
       - eval_time: 59m
         alertname: SeaweedFSSparseVolumes
@@ -42,9 +61,40 @@ tests:
             exp_annotations:
               summary: SeaweedFS tiny has at least 36 replicas under 1 MiB
               description: >-
-                Three growth batches worth of tiny replicas persisted for an hour. Check volume.list
+                At least 36 tiny replicas persisted for an hour. Check volume.list
                 and volume-server outages before planning consolidation. Small replicas can contain
                 live data. See Storage workload and collector details.
       - eval_time: 61m
         alertname: SeaweedFSSparseVolumes
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: SeaweedFSMasterHeartbeatStreamErrorsHigh
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: SeaweedFSMasterHeartbeatStreamErrorsHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: SeaweedFS master heartbeat stream errors are elevated
+              description: >-
+                The SeaweedFS master heartbeat error counter increased by more than 10 in the trailing 5 minutes
+                for 2 minutes. This records heartbeat stream errors; it does not prove that a volume server missed
+                the master's 15-second timeout or left the topology. Check the master and volume-server logs,
+                heartbeat traffic, and replica placement.
+      - eval_time: 60m
+        alertname: SeaweedFSVolumeServerOOMKilled
+        exp_alerts:
+          - exp_labels:
+              namespace: seaweedfs
+              pod: volume-hdd-a
+              uid: uid-a
+              severity: warning
+            exp_annotations:
+              summary: SeaweedFS volume server volume-hdd-a was OOMKilled recently
+              description: >-
+                kube-state-metrics reports the latest volume-container termination for this pod as OOMKilled
+                within the past 15 minutes. Check previous pod logs, events, memory usage and replica placement.
+      - eval_time: 25h
+        alertname: SeaweedFSVolumeServerOOMKilled
         exp_alerts: []

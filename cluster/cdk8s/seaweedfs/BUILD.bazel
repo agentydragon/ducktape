@@ -90,6 +90,7 @@ py_library(
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":endpoints",
+        ":health_promql",
         ":public_s3",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
@@ -97,6 +98,12 @@ py_library(
         "@pypi//cdk8s",
         "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "health_promql",
+    srcs = ["health_promql.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
 )
 
 py_library(
