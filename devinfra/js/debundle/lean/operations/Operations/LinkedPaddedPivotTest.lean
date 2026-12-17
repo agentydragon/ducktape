@@ -35,6 +35,33 @@ private def check (mixed : Bool) : IO Unit := do
       | .ok () _ => unless n == 7 do throw (IO.userError "padded read finished early")
       | _ => throw (IO.userError "unexpected completion")
 
+/-- A spelling match at the interior read is insufficient. Keep the linked
+import environment while moving its row into the proposed insertion window. -/
+private def shadow : IO Unit := do
+  let read := Stmt.expr (.var "seed")
+  let data : RegExpData := ⟨"a",""⟩
+  let outer : Module := ⟨"outer", [], [(0,.decl .const "seed" (.num 7)), (1,read), (3,read),
+    (4,.decl .const "token" (.regexp data))], [("token","token")]⟩
+  let inner : Module := ⟨"inner", [⟨"outer",[("token","seed")]⟩],
+    [(2,.expr (.seq (.num 0) (.var "seed")))], []⟩
+  let p : Program := ⟨"inner",[inner,outer]⟩
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
+  let [seed,first,last,pivot,mid] := unitsOf linked | throw (IO.userError "missing linked import")
+  let src (u : LinkedUnit) := [seed,first,u,last,pivot]
+  let dst (u : LinkedUnit) := [seed,pivot,first,u,last]
+  let accepts (u : LinkedUnit) := (LinkedPivotPlacement.compare? ready (src u) (dst u) (some [3,2,1])).isSome
+  let live : LinkedUnit := (mid.id,mid.stmt,first.env)
+  unless !accepts mid && accepts live do throw (IO.userError "missed the padded import's captured cell")
+  let .throw (.error .reference _) stopped := Machine.runUnits 7 (src mid) ready
+    | throw (IO.userError "expected the padded import to throw")
+  unless stopped.region == mid.id+1 do throw (IO.userError "unexpected throw site")
+  for rows in [dst mid,src live,dst live] do
+    let .ok () t := Machine.runUnits 7 rows ready | throw (IO.userError "missing normal completion")
+    let .ok (.obj a) _ := readVar mid.env "seed" t | throw (IO.userError "missing exported token")
+    unless a.region == pivot.id+1 && (t.objAt a).bind Obj.regexp == some data do
+      throw (IO.userError "missing allocated RegExp")
+
 public def main : IO Unit := do
+  shadow
   check false
   check true
