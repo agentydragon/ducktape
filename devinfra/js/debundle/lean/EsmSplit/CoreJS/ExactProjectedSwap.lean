@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.ExchangeScript
+public import EsmSplit.CoreJS.ExchangeTrace
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -1457,55 +1458,47 @@ abbrev RuleFor (P : World → Prop) :=
 def liftRule (P : World → Prop) (rule : ExchangeRule) : RuleFor P :=
   fun ready pre a b => (rule ready pre a b).map fun ⟨step⟩ => ⟨fun w _ => step w⟩
 
-/-- Prove each step in its current prefix. Its untouched suffix receives the
-same bounded result, even if the prefix throws or exhausts fuel. -/
-private def replay {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (units : List LinkedUnit) :
-    List Nat →
-    Except ExchangeRefusal (Σ out : List LinkedUnit, Nat × PLift (RunsFor P ready units out))
-  | [] => .ok ⟨units, 0, ⟨fun _ _ _ _ => rfl⟩⟩
-  | index :: rest => do
-    match groupedVarCallExchange? ready units (index :: rest) with
-    | some grouped => do
-      let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready grouped.out grouped.remaining
-      return ⟨out, steps + 1, ⟨by
-        intro w hw display n
-        exact (grouped.runs w display n).trans (more w hw display n)⟩⟩
-    | none => do
-      match ExchangeScript.position? units index with
-      | some ⟨pre, a, b, tail, cut⟩ =>
-        match extra ready pre a b <|> liftRule P checkExchange ready pre a b with
-        | some ⟨step⟩ => do
-          let next := pre ++ b :: a :: tail
-          let ⟨out, steps, ⟨more⟩⟩ ← replay extra ready next rest
-          return ⟨out, steps + 1, ⟨by
-            intro w hw display n
-            refine Eq.trans ?_ (more w hw display n)
-            have split : units = (pre ++ [a, b]) ++ tail := by simpa using cut
-            have moved : next = (pre ++ [b, a]) ++ tail := by simp [next]
-            rw [split, moved]
-            rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
-            simp only [M.bind_apply, step w hw display n]⟩⟩
-        | none =>
-          throw { reason := s!"move changes executable source order: cannot exchange units {a.id} and {b.id}"
-                  units := [a.id, b.id] }
-      | _ => throw ("exchange index outside linked schedule" : ExchangeRefusal)
-termination_by indices => indices.length
-decreasing_by
-  · exact grouped.shorter
-  · simp_wf
+abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
+  ExchangeTrace (RunsFor P ready)
 
-/-- Check the complete requested schedule and its final lexical captures.
-The step count distinguishes a grouped proof from singleton fallback.
-Projected expressions are discarded after each proof. -/
+/-- Retain the checked steps. A grouped exchange counts once, and extra
+rules take precedence over ordinary adjacent exchanges. -/
+def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) := do
+  let some script := plan |
+    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
+  replay (Step := RunsFor P ready)
+    (fun units indices => (groupedVarCallExchange? ready units indices).map fun batch =>
+      ⟨batch.remaining, batch.out, batch.shorter, fun w _ => batch.runs w⟩)
+    (fun pre a b => extra ready pre a b <|> liftRule P checkExchange ready pre a b)
+    after before script
+
+/-- Audit an accepted trace at any display and fuel. A prefix that throws
+or exhausts fuel delivers the same result to both untouched tails. -/
+theorem TraceFor.runs {P : World → Prop} {ready : State World.probe} {before after : List LinkedUnit}
+    (trace : TraceFor P ready before after) : RunsFor P ready before after := by
+  intro w hw display n
+  induction trace with
+  | done same => exact congrFun (runUnits_same n same) _
+  | grouped step _ ih => exact (step w hw display n).trans ih
+  | @adjacent units target pos step _ ih =>
+    obtain ⟨pre, a, b, tail, cut⟩ := pos
+    refine Eq.trans ?_ ih
+    have left : units = (pre ++ [a, b]) ++ tail := by simpa using cut
+    have right : pre ++ b :: a :: tail = (pre ++ [b, a]) ++ tail := by simp
+    change runUnits n units _ = runUnits n (pre ++ b :: a :: tail) _
+    rw [left, right]
+    rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
+    change RunsFor P ready (pre ++ [a, b]) (pre ++ [b, a]) at step
+    simp only [M.bind_apply, step w hw display n]
+
+/-- Compatibility for callers that still request an immediate audit. -/
 def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (RunsFor P ready before after)) := do
-  let some script := plan |
-    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  let ⟨out, steps, ⟨runs⟩⟩ ← replay extra ready before script
-  let some ⟨same⟩ := sameUnits? out after |
-    throw ("move changes executable source order or captures" : ExchangeRefusal)
-  return (steps, ⟨fun w hw display n => (runs w hw display n).trans (congrFun (runUnits_same n same) _)⟩)
+  let (count, ⟨trace⟩) ← checkTraceFor extra ready before after plan
+  return (count, ⟨TraceFor.runs trace⟩)
 
 def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
