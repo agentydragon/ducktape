@@ -4,6 +4,7 @@ public import Operations.SourceReplayWorld
 public import EsmSplit.CoreJS.ClassOrigin
 public import EsmSplit.CoreJS.RetainedCallback
 public import EsmSplit.CoreJS.StateMatch
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -64,13 +65,7 @@ theorem Live.machine {display x key} (live : Live s a env (reader display x key)
   obtain ⟨o, found, plain, code⟩ := live
   let f := reader display x key
   let closed := captured env f
-  have dispatch : Machine.call (n + 7) (.obj a) .undef [] s =
-      suspendingLocalCall (Machine.call (n + 6)) (Machine.run (n + 6)) f closed .undef [] s := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, found, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch]
+  rw [Machine.call_local found plain code rfl rfl (n + 6) .undef []]
   have body (inner : Env) :
       ((Machine.run (W := W) (n + 6) (.stmts inner f.body, []) >>= Ret.flow?) >>=
         Flow.functionResult) = readVar inner x := by
@@ -87,13 +82,7 @@ theorem Live.transfer {display x key} (live : Live s a env (reader display x key
   rw [live.machine]
   obtain ⟨o, found, plain, code⟩ := live
   let closed := captured env (reader display x key)
-  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, found, plain]
-  have dispatch : callFn (n + 4) (.obj a) .undef [] s =
-      runLocalCall (callFn (n + 3)) (execStmts (n + 3)) (reader display x key) closed .undef [] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy,
-      State.proxyOf, pure, M.bind_apply, found, Option.bind_some, plain, get, code]
-    rfl
-  rw [dispatch]
+  rw [callFn_local found plain code rfl rfl (n + 3) .undef []]
   have body (inner : Env) :
       (execStmts (W := W) (n + 3) inner (reader display x key).body >>= Flow.functionResult) =
         readVar inner x := by

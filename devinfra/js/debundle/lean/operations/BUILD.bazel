@@ -2328,6 +2328,7 @@ lean_library(
     deps = [
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
     ],
@@ -2430,6 +2431,7 @@ lean_library(
     deps = [
         ":operations_callback_startup",
         ":operations_machine_checkpoint",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
     ],
 )
 
@@ -2459,6 +2461,7 @@ lean_library(
         ":operations_display_registration",
         "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
     ],
 )
 
@@ -3409,6 +3412,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
 )
@@ -3443,6 +3447,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_function_entry",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
     ],
 )
 
@@ -3468,7 +3473,10 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineLocalCall.lean"],
     module_system = True,
-    deps = [":operations_machine_region"],
+    deps = [
+        ":operations_machine_region",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+    ],
 )
 
 lean_proof_test(
@@ -3538,6 +3546,7 @@ lean_library(
         ":operations_machine_reduction",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
     ],
 )
@@ -4115,6 +4124,7 @@ lean_library(
         ":operations_machine_checkpoint",
         ":operations_machine_projection",
         ":operations_public_identity",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_machine_job",
     ],
 )
@@ -5563,6 +5573,7 @@ lean_library(
     deps = [
         ":operations_source_replay_world",
         "//devinfra/js/debundle/lean:corejs_class_origin",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],

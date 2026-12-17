@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CallbackPrefix
 public import EsmSplit.CoreJS.ExternalCall
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -51,12 +52,6 @@ theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = 
   let fn := writer f.name f.bit f.raised
   let inner := { closed with this := Val.undef }
   let next := s.assign cell (.bool f.bit)
-  have dispatch : Machine.call (n + 16) (.obj f.addr) .undef [] s =
-      suspendingLocalCall (Machine.call (n + 15)) (Machine.run (n + 15)) fn closed .undef [] s := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, held.2, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, ordinary,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
   have write : writeVar inner "live" (.bool f.bit) s = .ok () next := by
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
     rfl
@@ -74,7 +69,7 @@ theorem Saved.invoke {v : Val} (saved : Saved s cell f) (live : s.cellAt cell = 
     cases f.raised <;> rfl
   have called : Machine.call (n + 16) (.obj f.addr) .undef [] s =
       if f.raised then .throw (.str "written") next else .ok (.str "written") next := by
-    rw [dispatch]
+    rw [Machine.call_local held.2 ordinary code rfl rfl (n + 15) .undef []]
     change ((enterFunction fn closed .undef [] >>= fun env =>
       (Machine.run (n + 15) (.stmts env fn.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
     rw [M.bind_apply, entered]

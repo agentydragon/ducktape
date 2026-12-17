@@ -3,6 +3,7 @@ module
 public import Operations.DisplayRegistration
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -126,13 +127,7 @@ private theorem machineWriter (obj : s.objAt c.fn = some c.object)
         (writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site).body, [])
           >>= Ret.flow?) >>= Flow.functionResult) (frameValue s row arg) := by
   let f := writerFor c.key c.scalar.spelling c.old (.tdz late) (some param) c.guarded c.site
-  have dispatch : Machine.call (n + 1) (.obj c.fn) .undef [arg] s =
-      suspendingLocalCall (Machine.call n) (Machine.run n) f c.closed .undef [arg] s := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some, c.code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, c.plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch]
+  rw [Machine.call_local obj c.plain c.code rfl rfl n .undef [arg]]
   change ((enterFunction f c.closed .undef [arg] >>= fun env =>
     (Machine.run n (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
   rw [M.bind_apply, bindWriter (c := c) region]

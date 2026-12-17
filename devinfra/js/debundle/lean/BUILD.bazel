@@ -727,6 +727,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_machine_call",
+    srcs = ["EsmSplit/CoreJS/MachineCall.lean"],
+    module_system = True,
+    deps = [":corejs_machine"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_call_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineCall"],
+    required_theorems = ["CoreJS.Machine.call_local"],
+    deps = [":corejs_machine_call"],
+)
+
+executable_test(
+    name = "corejs_machine_call_test",
+    src = "EsmSplit/CoreJS/MachineCallTest.lean",
+    module_system = True,
+    deps = [":corejs_machine_call"],
+)
+
+lean_library(
     name = "corejs_machine_compose",
     srcs = ["EsmSplit/CoreJS/MachineCompose.lean"],
     module_system = True,
@@ -1203,6 +1224,7 @@ lean_library(
         ":corejs_callback_reader",
         ":corejs_cell_assignment",
         ":corejs_machine",
+        ":corejs_machine_call",
         ":corejs_scope_kernel",
     ],
 )
@@ -1229,6 +1251,7 @@ lean_library(
     deps = [
         ":corejs_callback_handle",
         ":corejs_external_call",
+        ":corejs_machine_call",
         ":corejs_retained_callback",
     ],
 )
@@ -1393,6 +1416,7 @@ lean_library(
     deps = [
         ":corejs_callback_prefix",
         ":corejs_external_call",
+        ":corejs_machine_call",
     ],
 )
 

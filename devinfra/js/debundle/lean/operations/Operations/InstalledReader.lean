@@ -5,6 +5,7 @@ public import Operations.MachineCheckpoint
 public import Operations.MachineProjection
 public import Operations.PublicIdentity
 public import EsmSplit.CoreJS.MachineJob
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -32,14 +33,7 @@ theorem Reader.call (reader : Reader s fn cell)
   have read : readVar closed x s = .ok v s := by
     simp only [readVar, bound, M.bind_apply, getState, live]
     rfl
-  have dispatch : Machine.call (n + 7) (.obj fn) .undef [] s =
-      ((Machine.run (n + 6) (.stmts closed [.ret (.var x)], []) >>= Ret.flow?) >>=
-        Flow.functionResult) s := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, hit, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch]
+  rw [Machine.call_local hit plain code rfl rfl (n + 6) .undef []]
   let rest : List Frame := [.retStmt, .stmtsRest closed []]
   change ((Machine.run (n + 3 + 1) (.expr closed (.var x), rest) >>= Ret.flow?) >>=
     Flow.functionResult) s = _

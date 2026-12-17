@@ -77,6 +77,25 @@ leave the second path intact. The [scan below](#2026-12-17-counting-evaluator-de
 at this commit counts 98 CLI dependents of Eval, 90 of Schedule and 25
 of DirectCallSchedule (285, 269 and 168 across all sources).
 
+## 2026-12-17: local closure dispatch
+
+[Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one
+tick to enter the closure at the actual callee address. It passes the
+receiver, arguments and stored environment to the suspending machine.
+[Constant initializers](Operations/MachineInitializer.lean),
+[writers](Operations/MachineWriter.lean) and
+[RegExp factories](Operations/MachineConstruction.lean) use that
+equation before proving the effects of their own bodies. The same
+step covers [installed readers](Operations/InstalledReader.lean) and
+[retained callbacks](../EsmSplit/CoreJS/RetainedCallback.lean).
+
+[MachineCallTest](../EsmSplit/CoreJS/MachineCallTest.lean) saves
+`g = f`, replaces `f` and updates a shared cell. The saved function
+uses the new cell value, its argument and the call receiver. The
+replacement returns zero at seven ticks and exhausts at six. An arrow
+keeps its lexical receiver. A proxy carrying the same ordinary code
+forwards to the arrow, a class call throws and a deferred body refuses.
+
 ## 2026-12-17: counting evaluator dependencies
 
 Direct imports of Eval fell from 72 to 7. Many modules still reach it
