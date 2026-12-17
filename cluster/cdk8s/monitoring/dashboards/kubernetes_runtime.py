@@ -12,6 +12,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
 
 _CRI = 'job="kubelet",node=~"$node",operation_type=~"$operation_type"'
 _RUNTIME_HISTOGRAM = "kubelet_runtime_operations_duration_seconds_bucket"
+# Kubelet uses exponential buckets (5 ms × 2.5¹¹ here). The le label must match exactly.
 _SLOW_BOUNDARY = "119.20928955078125"
 _RUNTIME_CGROUP = 'job="talos-runtime",node=~"$node",cgroup="podruntime/runtime"'
 _NON_LOOP_DEVICES = f'{_RUNTIME_CGROUP},device!~"7:.*"'
@@ -104,8 +105,8 @@ def build_dashboard() -> dashboard.Dashboard:
                     content=(
                         "CRI panels use kubelet `kubelet_runtime_operations_*` counters, split by `operation_type` "
                         "and filtered by the node and operation selectors. The slow-operation panels count calls "
-                        "above **119.209 seconds** in a rolling hour, computed from the `+Inf` and `le=119.20928955078125` "
-                        "histogram buckets. This is a count of slow calls, not a timeout or error count.\n\n"
+                        "taking longer than **about 2 minutes** over the past hour. The nearest kubelet histogram "
+                        "bucket ends at 119.2 seconds. Slow calls can succeed or fail.\n\n"
                         'The host row uses `job="talos-runtime"` cgroup metrics for `podruntime/runtime`. '
                         "I/O **full** is the stalled-time counter and **some** is the waiting-time counter. "
                         "The anonymous, file, and file-mapped "
@@ -141,9 +142,9 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _stat(
                 5,
-                "CRI calls over 119.2 s · rolling 1h",
+                "CRI calls over ≈2 min · rolling 1h",
                 _slow_operations(by_operation=False),
-                "Estimated calls longer than 119.209 seconds in the preceding hour. Uses the histogram's +Inf minus le=119.20928955078125 buckets.",
+                "Estimated calls above the kubelet bucket nearest two minutes in the preceding hour.",
                 x=18,
                 unit="short",
             ),
@@ -177,8 +178,8 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _timeseries(
                 10,
-                "CRI calls over 119.2 seconds · rolling 1h",
-                "Estimated calls longer than 119.209 seconds in each preceding hour, grouped by operation type. Computed as +Inf bucket increase minus the le=119.20928955078125 bucket increase.",
+                "CRI calls over ≈2 min · rolling 1h",
+                "Estimated calls above the kubelet bucket nearest two minutes in each preceding hour, grouped by operation type.",
                 ((slow_by_operation, "{{operation_type}}"),),
                 x=12,
                 y=18,
