@@ -155,24 +155,28 @@ private def extractedCapture (before after : State World.probe) (q : Nat) : IO {
   return ⟨live.val, same ▸ live.property⟩
 
 open CoreJS LinkedBehavior.JobObservation in
-private def queuedInitializer (early : Bool) : IO Unit := do
+private def queuedInitializer (isConst early : Bool) : IO Unit := do
   let body := "{ const live = 42; return (async () => { await 0; return live; })(); }"
   let tail := if early then " throw 'early';" else ""
-  let input := (original.replace "var result" "const result").replace "42" body ++ tail
+  let declaration := if isConst then "const result" else "var result"
+  let input := (original.replace "var result" declaration).replace "42" body ++ tail
   let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
-  let output ← IO.ofExcept (check prior ((caller.replace "var result" "const result") ++ tail) (provider.replace "42" body))
+  let output ← IO.ofExcept (check prior ((caller.replace "var result" declaration) ++ tail) (provider.replace "42" body))
   let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry output.beforeLink.linked)
   let some result := exports.lookup "result" | throw (IO.userError "missing result export")
   let run := Machine.runProgram World.probe [] referenceFuel
-  let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output 2 (referenceFuel - 2))
+  let extracted ← if isConst then do
+    let rebuilt ← IO.ofExcept (InitializerWrapperCut.check output 2 (referenceFuel - 2))
+    pure rebuilt.val
+  else pure (run output.next.installed)
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
-    let .throw (.str "early") after := rebuilt.val | throw (IO.userError "missing extracted throw")
+    let .throw (.str "early") after := extracted | throw (IO.userError "missing extracted throw")
     let live ← extractedCapture before after (output.helperId.toNat + 1)
     if (checkRetainedErasure after live.val.region).isOk then
       throw (IO.userError "accepted erasure of the captured binding's row")
   else
-    for outcome in [run prior.installed, rebuilt.val] do
+    for outcome in [run prior.installed, extracted] do
       let .ok () done := outcome | throw (IO.userError "initializer did not finish")
       let some (.obj promise) := (done.cellAt result).bind Binding.value | throw (IO.userError "missing result promise")
       unless done.jobs.isEmpty && (done.objAt promise).bind Obj.promise == some (.fulfilled (.num 42)) do
@@ -182,5 +186,6 @@ public def main : IO Unit := do
   oneExtraction
   twoExtractions false
   twoExtractions true
-  queuedInitializer true
-  queuedInitializer false
+  for isConst in [false, true] do
+    queuedInitializer isConst true
+    queuedInitializer isConst false
