@@ -5,7 +5,11 @@ import { runSpec } from "./cli_fixture.mjs";
 
 for (const entry of ["entry.mjs", "several.mjs"]) {
   test(`the record crosses only reads of the initialized root in ${entry}`, async () => {
-    const { verdict, importOutput } = runSpec("record_read_window", { entry, preview: { level: "up-to-stop" } });
+    const { verdict, importOutput } = runSpec("record_read_window", {
+      entry,
+      ecmascript: true,
+      preview: { level: "up-to-stop" },
+    });
     assert.deepEqual(verdict.modules.sort(), [entry, "main/values.mjs"].sort());
     assert.deepEqual((await importOutput()).marker, { tag: 1 });
   });
