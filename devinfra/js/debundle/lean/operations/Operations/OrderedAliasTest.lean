@@ -43,6 +43,23 @@ private def emptyAtZero : IO Unit := do
   unless refusal.reason.contains "one linked schedule is empty" do
     throw (IO.userError s!"expected the full-row refusal, got {refusal.reason}")
 
+-- An opaque module statement has an undefined receiver. At the machine
+-- API, a different receiver can stop conversion before the host is called.
+private def opaqueCutoff : IO Unit := do
+  let link ← IO.ofExcept (checkLink (Program.single [.opaque 0 [] [] [] .world]))
+  let [u] := unitsOf link.linked | throw (IO.userError "expected one opaque row")
+  let symbol : LinkedUnit := (u.id, u.stmt, { u.env with this := .symbol (.registered "receiver") })
+  unless OrderedMachine.pureStart [u] && !OrderedMachine.pureStart [symbol] do
+    throw (IO.userError "opaque first-tick classification ignored the receiver")
+  for row in [u, symbol] do
+    let .fuel := Machine.runUnits 0 [row] link.ready
+      | throw (IO.userError "inspected an opaque receiver at zero fuel")
+  let .fuel := Machine.runUnits 1 [u] link.ready
+    | throw (IO.userError "opaque module receiver did not exhaust the conversation budget")
+  let .unknown (.model "a registered symbol crosses the opaque host boundary") _ :=
+      Machine.runUnits 1 [symbol] link.ready
+    | throw (IO.userError "missed the symbol receiver stop at one tick")
+
 -- With only one tick an await statement can stop before the inert
 -- declaration would return. The same filtered schedule is not enough.
 private def tinyBounds : IO Unit := do
@@ -129,6 +146,7 @@ private def bareRead : IO Unit := do
 
 public def main (args : List String) : IO Unit := do
   emptyAtZero
+  opaqueCutoff
   tinyBounds
   bareRead
   let file :: flags := args | throw (IO.userError "expected an entry file")
