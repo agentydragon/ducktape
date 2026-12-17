@@ -7,12 +7,14 @@ go_library(
     srcs = [
         "config.go",
         "durations.go",
+        "log_level.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/app/internal/settings",
     deps = [
         "//agentplane/app:config_go_proto",
         "//agentplane/app:public_config_go_proto",
         "//agentplane/app/internal/auth",
+        "//agentplane/proto:log_level_go_proto",
         "//agentplane/protosettings",
         "//agentplane/sandboxes/runtimeconfig",
     ],
@@ -23,6 +25,7 @@ go_test(
     srcs = [
         "config_test.go",
         "durations_test.go",
+        "log_level_test.go",
     ],
     embed = [":settings"],
     deps = [
