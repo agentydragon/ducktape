@@ -1,7 +1,7 @@
 module
 
-import Operations.CallbackBinding
-import Operations.HostExchange
+import Operations.DisplayMove
+import Operations.HostExchangeWriter
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -86,23 +86,35 @@ private def refused (decl callback : String) : IO Unit := do
 
 -- Both schedules publish the same namespace, even in the bad pair. The
 -- twin agrees at the throw and only misses the subsequent retained write.
+open DisplayMove (inspectValue verify) in
 private def writerAfterThrow (redirect : Bool) : IO Unit := do
   let target := if redirect then "twin" else "live"
   let bindings := "export let live = false; let twin = false; export { " ++ target ++ " as alias }; "
   let (split, candidate) ← exampleGraph "const flag = true;" "live = true;" bindings
   let checked ← IO.ofExcept (checkInstalled split candidate (host true) 96 4)
   let c := checked.proof
-  let some fn := c.state.world.handed[0]? | throw (IO.userError "missing registration")
-  let some obj := c.state.objAt fn | throw (IO.userError "missing writer")
+  let ⟨some fn, held⟩ := inspectValue c.state.world.handed[0]? | throw (IO.userError "missing registration")
+  let ⟨some obj, found⟩ := inspectValue (c.state.objAt fn) | throw (IO.userError "missing writer")
   let some live := c.entries.lookup "live" | throw (IO.userError "missing live export")
   let k : CallbackDelivery.BindingSpec := ⟨fn, 0, "live", live, "live", "alias"⟩
-  unless k.captures obj do throw (IO.userError "writer lost its live capture")
+  let ⟨none, plain⟩ := inspectValue obj.proxy | throw (IO.userError "unexpected proxy")
+  let ⟨some (.closure (.mk (.binding key) .normal false []
+      [.expr (.assign (.var "live") (.bool true))] site) closed []), code⟩ := inspectValue obj.code
+    | throw (IO.userError "unexpected writer body")
+  let ⟨capture⟩ ← IO.ofExcept (verify (closed.vars.lookup k.lexical = some k.cell) "wrong capture")
+  match CallbackDelivery.aliases k c.entries, redirect with
+  | .ok ⟨same⟩, false =>
+    let ⟨unique⟩ ← IO.ofExcept (verify (c.entries.map Prod.fst).Nodup "duplicate export")
+    let ⟨initial⟩ ← IO.ofExcept (verify (c.state.cellAt live = some ⟨some (.bool false), true⟩) "wrong initial value")
+    have _both := c.writerAfterThrow (k := k) (key := key) (site := site) (old := false)
+      (show ("live" : String) ≠ "alias" by decide) unique same held found plain code capture initial rfl rfl
+      ["registered", "throw"] (.str "offline") 84
+    pure ()
+  | .error "different public cell", true => pure ()
+  | _, _ => throw (IO.userError "wrong writer alias verdict")
   for (program, flag) in [(split.installed, some (Val.bool true)), (checked.output, none)] do
     let some rows := exports (host true) program | throw (IO.userError "missing exports")
     let some alias := rows.lookup "alias" | throw (IO.userError "missing alias")
-    match CallbackDelivery.aliases k rows, redirect with
-    | .ok _, false | .error "different public cell", true => pure ()
-    | _, _ => throw (IO.userError "wrong writer alias verdict")
     let .throw (.str "offline") s := Machine.runProgram (host true) split.startupDisplay 100 program
       | throw (IO.userError "expected a throw after registration")
     unless s.world.state == ["registered", "throw"] && s.cellAt c.cell == some ⟨flag, false⟩ &&
