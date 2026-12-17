@@ -619,7 +619,11 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				transcript, err := conversation.Transcript.Records()
+				history, err := store.ReadTranscript(ctx, conversation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				transcript, err := history.Records()
 				if err != nil || !slices.ContainsFunc(transcript, func(item json.RawMessage) bool { return sameItem(item, records[0]) }) {
 					t.Fatalf("retained reasoning changed after switch: %s, %v", transcript, err)
 				}

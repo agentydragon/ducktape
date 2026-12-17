@@ -2,8 +2,6 @@ package sessionstore
 
 import (
 	"bytes"
-	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -359,17 +357,7 @@ func TestNativeContextCloneBranches(t *testing.T) {
 // Read the immutable archive explicitly, independent of the execution window.
 func fullTranscript(t *testing.T, store *Store, conversation *Conversation) protocol.Context {
 	t.Helper()
-	native, err := newNativeContext(conversation.API)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = store.transaction(t.Context(), "fixture.archive", func(ctx context.Context, tx *sql.Tx) error {
-		records, err := loadContextRecords(newContentDB(ctx, tx), conversation.API, conversation.transcriptContextID, transcriptBoundary{})
-		if err != nil {
-			return err
-		}
-		return native.AppendContextRecords(records)
-	})
+	native, err := store.ReadTranscript(t.Context(), conversation)
 	if err != nil {
 		t.Fatal(err)
 	}
