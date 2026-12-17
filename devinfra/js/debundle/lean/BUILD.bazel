@@ -2884,6 +2884,20 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_linked_pivot_structure",
+    srcs = ["EsmSplit/CoreJS/LinkedPivotStructure.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_reachability",
+        ":corejs_region_local",
+        ":corejs_request_allocation",
+        ":corejs_structural_refusal",
+        ":corejs_unit_match",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_check",
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     module_system = True,
@@ -2892,21 +2906,17 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot",
-        ":corejs_reachability",
-        ":corejs_region_local",
-        ":corejs_request_allocation",
+        ":corejs_linked_pivot_structure",
         ":corejs_string_initializer",
-        ":corejs_structural_refusal",
-        ":corejs_unit_match",
     ],
 )
 
 executable_test(
     name = "linked_pivot_check_test",
     src = "LinkedPivotCheckTest.lean",
-    meta_deps = [":corejs_linked_pivot_check"],
+    meta_deps = [":corejs_linked_pivot_structure"],
     module_system = True,
-    deps = [":corejs_linked_pivot_check"],
+    deps = [":corejs_linked_pivot_structure"],
 )
 
 lean_library(

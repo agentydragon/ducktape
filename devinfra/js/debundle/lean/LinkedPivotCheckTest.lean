@@ -1,7 +1,7 @@
 module
 
-import EsmSplit.CoreJS.LinkedPivotCheck
-meta import EsmSplit.CoreJS.LinkedPivotCheck
+import EsmSplit.CoreJS.LinkedPivotStructure
+meta import EsmSplit.CoreJS.LinkedPivotStructure
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -81,5 +81,24 @@ private def unindexedRefusal (parent : Option Addr) : Option (RegionWitness × S
 #guard unindexedRefusal none ==
   some (⟨.movedAllocation 2 [], .windowScope ⟨17, .wouldBeCrossed⟩ (.captures (.obj ⟨3, 0⟩) (some (.receiver ⟨3, 0⟩)))⟩,
     "unit 17 has access to the moved region of unit 2; unit 2 would move ahead of unit 17")
+
+-- The crossed statement resolves the same spelling in both schedules. Changing
+-- just the address to the pivot's destination must prevent the move.
+private def allocated : LinkedUnit :=
+  linkedUnit 2 (.decl .const "token" (.regexp ⟨"a", ""⟩)) [("token", ⟨3, 0⟩)]
+
+private def readScope (region : Nat) : PreparedUnit :=
+  PreparedUnit.ofUnit (linkedUnit 1 (.expr (.var "ref")) [("ref", ⟨region, 0⟩)])
+
+private def readWindow (region : Nat) :=
+  checkPivot (initialState World.probe 3 []) (Thunk.mk fun _ => none) [] [readScope region] allocated
+
+#guard localPivotOk allocated
+#guard (readWindow 2).isOk
+#guard (match readWindow 3 with
+  | .ok _ => none
+  | .error why => why.regionWitness?) ==
+    some ⟨.movedAllocation 2 [⟨"token", ⟨3, 0⟩⟩], .windowScope ⟨1, .wouldBeCrossed⟩
+      (.captures (.cell ⟨3, 0⟩) (some (.binding ⟨"ref", ⟨3, 0⟩⟩)))⟩
 
 public def main : IO Unit := pure ()
