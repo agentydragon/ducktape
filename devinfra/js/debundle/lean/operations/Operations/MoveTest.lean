@@ -266,14 +266,14 @@ private def testHostBranch : IO Unit := do
     throw (IO.userError "expected all-outcomes equality for the order-preserving split")
   for p in [before, kept] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
-    let .ok () normal := runProgram (branchWorld false) [] 32 p
+    let .ok () normal := Machine.runProgram (branchWorld false) [] 32 p
       | throw (IO.userError "absent x must reach the continuation")
     unless normal.world.state == ["x", "y"] &&
-        (normal.cellAt cell).bind Binding.value == some (.bool true) do
+        normal.cellAt cell == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "wrong probe order or result after absent x")
-    let .throw (.str "present") abrupt := runProgram (branchWorld true) [] 32 p
+    let .throw (.str "present") abrupt := Machine.runProgram (branchWorld true) [] 32 p
       | throw (IO.userError "present x must throw")
-    unless abrupt.world.state == ["x"] do
+    unless abrupt.world.state == ["x"] && abrupt.cellAt cell == some ⟨none, false⟩ do
       throw (IO.userError "the continuation ran despite the throw")
   let changed ← IO.ofExcept (checkProbePair before early)
   match checkLinkedMove [] changed (allowInitializerSwap := true) with
@@ -281,10 +281,11 @@ private def testHostBranch : IO Unit := do
   | .error why =>
     unless why.contains "unit 1 may throw ahead" do
       throw (IO.userError s!"unexpected refusal: {why}")
-  let .throw (.str "present") bad := runProgram (branchWorld true) [] 32 early
+  let some [("result", cell)] := exports World.probe early | throw (IO.userError "missing reordered result")
+  let .throw (.str "present") bad := Machine.runProgram (branchWorld true) [] 32 early
     | throw (IO.userError "the reordered program lost the throw")
-  unless bad.world.state == ["y", "x"] do
-    throw (IO.userError "expected the same throw with a different host trace")
+  unless bad.world.state == ["y", "x"] && bad.cellAt cell == some ⟨some (.bool true), false⟩ do
+    throw (IO.userError "expected the reordered initializer to run before the throw")
 
 private def placementEntry (rows : List (Nat × CoreJS.Stmt)) : Program :=
   ⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩
