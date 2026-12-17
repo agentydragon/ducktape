@@ -63,24 +63,6 @@ def Start.step (a : Start p w d n) : Cursor w n → Step w (Cursor w n) Event An
       (fun r => some (.done (s.finish r)))
   | .done result => .finish result
 
-/-- Match a complete request, not just its operation. The full state
-includes closures, retained host identities and jobs queued so far. -/
-structure AtRequest (spec : Protocol) (a b : Request) (s t : State w) : Prop where
-  same : a = b
-  host : a.callee = .host spec.operation
-  state : s = t
-  live : ∃ r, r ∈ spec.answers
-
-def checkRequest [DecidableEq w.σ] (spec : Protocol) (a b : Request) (s t : State w) :
-    Except String (PLift (AtRequest spec a b s t)) := do
-  let .isTrue same := (inferInstance : Decidable (a = b)) | throw "request changed"
-  let .isTrue host := (inferInstance : Decidable (a.callee = .host spec.operation))
-    | throw "unexpected callee"
-  let some ⟨state⟩ := StateMatch.state s t | throw "state at request changed"
-  match live : spec.answers with
-  | [] => throw "empty protocol"
-  | r :: _ => return ⟨same, host, state, ⟨r, by rw [live]; simp⟩⟩
-
 /-- Synchronous and drained outcomes must agree for every reachable leaf. -/
 inductive Related (spec : Protocol) : Cursor w n → Cursor w n → Prop where
   | done {a b : Res w Unit} (same : Matching n a b) : Related spec (.done a) (.done b)
