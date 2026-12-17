@@ -9,6 +9,12 @@ and message through the Dispatcher's Session mailbox, not through this service.
 - [Architecture](docs/architecture.md) covers source scheduling and storage.
 - [Staging GitHub acceptance](docs/staging_github_acceptance.md) records live delivery and its limits.
 
+The shared provider client watches Dispatcher assignments. Each connection starts
+with the current set, then sends changes and removals. On reconnect the client
+rebuilds the set. Local refreshes keep active follows alive and retry temporary
+failures. During rolling upgrades only, an older Dispatcher returning UNIMPLEMENTED
+falls back to paginated discovery.
+
 ## Running and deployment
 
 `:service_image` contains `notification-service`, which applies

@@ -5,6 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -18,6 +23,7 @@ import (
 // ProviderMethods is separate from Methods so it cannot inherit Identity delegation.
 func ProviderMethods(providerServices auth.Rule) auth.Methods {
 	return auth.Methods{
+		dispatcherpb.SessionDispatcher_WatchProviderSubscriptions_FullMethodName: providerServices,
 		dispatcherpb.SessionDispatcher_ListProviderSubscriptions_FullMethodName:  providerServices,
 		dispatcherpb.SessionDispatcher_DecideProviderSubscription_FullMethodName: providerServices,
 		dispatcherpb.SessionDispatcher_DeliverProviderObservation_FullMethodName: providerServices,
@@ -157,4 +163,82 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 		return nil, apiError(err)
 	}
 	return &dispatcherpb.DeliverProviderObservationResponse{Deliveries: deliveries}, nil
+}
+
+// WatchProviderSubscriptions subscribes before reading. A coalesced invalidation
+// during pagination causes another pass, including UUIDs behind the page cursor.
+func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.ProviderSubscriptionChange]) error {
+	ctx := stream.Context()
+	caller, err := s.providerCaller(ctx)
+	if err != nil {
+		return err
+	}
+	if err := authorizeProvider(caller, req.Provider); err != nil {
+		return err
+	}
+	if s.Hub == nil || s.WatchLease <= 0 {
+		return status.Error(codes.Unavailable, "provider watch unavailable")
+	}
+	changed, unsubscribe, err := s.Hub.SubscribeKey(store.ProviderNotifyChannel, req.Provider)
+	if err != nil {
+		return status.Error(codes.Unavailable, "provider watch unavailable")
+	}
+	defer unsubscribe()
+	lease, end := context.WithTimeout(ctx, s.WatchLease)
+	defer end()
+	send := func(frame *dispatcherpb.ProviderSubscriptionChange) error {
+		return streaming.SendWithin(lease, watchWriteTimeout, stream.Send, frame)
+	}
+	var previous map[string]*dispatcherpb.ProviderSubscription
+	for {
+		var expiry <-chan time.Time
+		if s.Hub.Connected() {
+			current := make(map[string]*dispatcherpb.ProviderSubscription)
+			var earliest time.Time
+			page := &dispatcherpb.ListProviderSubscriptionsRequest{Provider: req.Provider}
+			for {
+				rows, err := s.ListProviderSubscriptions(lease, page)
+				if err != nil {
+					return watchEnd(ctx, lease, err)
+				}
+				for _, row := range rows.Subscriptions {
+					current[row.SubscriptionId] = row
+					if until := row.ExpiresAt.AsTime(); earliest.IsZero() || until.Before(earliest) {
+						earliest = until
+					}
+					if !proto.Equal(previous[row.SubscriptionId], row) {
+						if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: row}}); err != nil {
+							return watchEnd(ctx, lease, err)
+						}
+					}
+				}
+				if rows.NextAfterId == "" {
+					break
+				}
+				page.AfterId = rows.NextAfterId
+			}
+			for id := range previous {
+				if current[id] == nil {
+					if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_RemovedId{RemovedId: id}}); err != nil {
+						return watchEnd(ctx, lease, err)
+					}
+				}
+			}
+			if previous == nil {
+				if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
+					return watchEnd(ctx, lease, err)
+				}
+			}
+			previous = current
+			if !earliest.IsZero() {
+				expiry = time.After(time.Until(earliest))
+			}
+		}
+		select {
+		case <-lease.Done():
+			return ctx.Err()
+		case <-changed:
+		case <-expiry:
+		}
+	}
 }
