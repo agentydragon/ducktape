@@ -21,14 +21,19 @@ private def check (mixed : Bool) : IO Unit := do
     | throw (IO.userError "missing actual exchange")
   if mixed then
     let .seed _ := result | throw (IO.userError "two-read window fell back to the legacy checker")
-    let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-      | throw (IO.userError "two-read window was refused by the linked checker")
-    unless baseline.strength == result.strength do throw (IO.userError "changed the two-read verdict")
-  let .script work steps := plan | throw (IO.userError "padded read already has a family")
+  else
+    let .seed _ := result | throw (IO.userError "padded-only read fell back to the legacy checker")
+    let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
+    let bad ← IO.ofExcept (checkProbePair (program [seed,redirected,pivot]) (program [seed,pivot,redirected]))
+    if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized token")
+  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
+    | throw (IO.userError "padded window was refused by the linked checker")
+  unless baseline.strength == result.strength do throw (IO.userError "changed the padded verdict")
+  let .script work steps := plan | throw (IO.userError "expected a saved padded script")
+  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+    | throw (IO.userError "padded fixture no longer needs weak placement")
+  unless raw.reason == first.get.reason do throw (IO.userError "lost the first padded refusal")
   if mixed then
-    let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
-      | throw (IO.userError "two-read fixture no longer needs weak placement")
-    unless raw.reason == first.get.reason do throw (IO.userError "two-read window lost the first refusal")
     if (SeedReadPivot.check? work (some [3,2,1]) (Thunk.mk fun _ => IncomingRegions.prepare? work.pair.before.ready)).isSome then
       throw (IO.userError "three-step script accepted a two-read window")
   unless result.strength == .upToStop && (plan.checkedFor? pair).isNone &&

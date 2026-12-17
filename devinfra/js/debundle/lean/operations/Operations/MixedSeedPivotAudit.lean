@@ -37,14 +37,14 @@ private theorem window (n : Nat) (ws suffix : List LinkedUnit)
 theorem Rows.above (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
     runUnits (n+3) us (linkState w d s) = runUnits (n+3) vs (linkState w d s) := by
   cases h with
-  | @swap seed id writer env x name v data c b first rest vs write cell reads away owned frame budget target =>
+  | @swap seed id writer env x name v e c b first rest vs write cell reads away owned frame budget operand target =>
     rw [← runUnits_same (n+3) target.same]
     let mid := linkState w d (reached s c v)
     have live : mid.cellAt c = some ⟨some (.num v), b.mutable⟩ := by
       change (s.assign c (.num v)).cellAt c = _
       rw [State.cellAt_assign_self, cell]
       rfl
-    let pivot : LinkedUnit := (id,.decl .const name (.regexp data),env)
+    let pivot : LinkedUnit := (id,.decl .const name e,env)
     have seedStep := SeedReadPivot.seedRun (s := linkState w d s) write seed (n+1) v
     simp only [List.cons_append, runUnits_cons_apply (n+3) (seed,.decl .const x (.num v),writer),
       unitStep, LinkedUnit.env, LinkedUnit.stmt, LinkedUnit.id, seedStep]
