@@ -3161,7 +3161,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",

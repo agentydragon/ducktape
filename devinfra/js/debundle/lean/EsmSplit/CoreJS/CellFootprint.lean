@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
@@ -38,18 +39,6 @@ theorem State.assign_same {w : World} {s : State w} {a : Addr} {old : Binding} {
   dsimp [updateBinding] at cellsSame
   cases s
   simp only [State.assign, cellsSame]
-
-/-- The complete binding record matters: assignment observes initialization and mutability as well as its value. -/
-def CellsAgree (cells : Addr → Prop) (s t : State W) : Prop :=
-  ∀ a, cells a → s.cellAt a = t.cellAt a
-
-theorem CellsAgree.refl (cells : Addr → Prop) (s : State W) : CellsAgree cells s s := fun _ _ => rfl
-
-theorem CellsAgree.symm {cells : Addr → Prop} {s t : State W} (h : CellsAgree cells s t) :
-    CellsAgree cells t s := fun a ha => (h a ha).symm
-
-theorem CellsAgree.mono {cells cells' : Addr → Prop} {s t : State W} (h : CellsAgree cells s t)
-    (hs : ∀ a, cells' a → cells a) : CellsAgree cells' s t := fun a ha => h a (hs a ha)
 
 theorem CellsAgree.assign {cells : Addr → Prop} {s t : State W} (h : CellsAgree cells s t)
     (a : Addr) (v : Val) : CellsAgree cells (s.assign a v) (t.assign a v) := by
