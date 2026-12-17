@@ -1,8 +1,8 @@
 module
 
+public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.OwnDataRead
-public import EsmSplit.CoreJS.HoistedFunctionLink
-public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
@@ -24,10 +24,13 @@ def initializeCells : List LinkedUnit → State World.probe → Option (State Wo
       | none => none
     | _ => none
 
-theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
-    (checked : initializeCells units s = some t) (w : World) (d : Display) (n : Nat) :
-    runUnits (n + 2) units (linkState w d s) = .ok () (linkState w d t) := by
-  induction units generalizing s with
+open CoreJS.Machine in
+/-- A checked prefix contains only hoisted declarations and Boolean lexical
+initializers. Each statement gets the same budget, regardless of prefix length. -/
+theorem initializeCells_machine {us : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells us s = some t) (w : World) (d : Display) (n : Nat) :
+    Machine.runUnits (n + 5) us (linkState w d s) = .ok () (linkState w d t) := by
+  induction us generalizing s with
   | nil => cases checked; rfl
   | cons u rest ih =>
     obtain ⟨id, stmt, env⟩ := u
@@ -36,8 +39,12 @@ theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
     · exact ih checked
     · split at checked
       · rename_i cell found
-        rw [runUnits]
-        simp only [runUnit, CoreJS.inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
+        have decl (x : Name) (b : Bool) :
+            (Machine.execStmt (n + 5) env (.decl .let_ x (.bool b)) : M w Flow) =
+              (initVar env x (.bool b) >>= fun _ => pure .normal) :=
+          SharedPrefix.finish env .let_ x (.bool b) n
+        rw [Machine.runUnits]
+        simp only [CoreJS.inRegion, M.bind_apply, decl, initVar, found, setCell, modifyState]
         exact ih checked
       · contradiction
     · contradiction

@@ -8,6 +8,32 @@ public import EsmSplit.CoreJS.SyntaxMatch
 
 @[expose] public section
 
+namespace EsmSplit.Approaches.Operations.DisplayWriter
+
+open CoreJS CoreJS.LinkedBehavior
+
+/-- The recursive placement and registration proofs still use the two-tick
+initializer law. The machine startup proof uses its own statement budget. -/
+theorem initializeCells_run {units : List LinkedUnit} {s t : State World.probe}
+    (checked : initializeCells units s = some t) (w : World) (d : Display) (n : Nat) :
+    runUnits (n + 2) units (linkState w d s) = .ok () (linkState w d t) := by
+  induction units generalizing s with
+  | nil => cases checked; rfl
+  | cons u rest ih =>
+    obtain ⟨id, stmt, env⟩ := u
+    unfold initializeCells at checked
+    split at checked
+    · exact ih checked
+    · split at checked
+      · rename_i cell found
+        rw [runUnits]
+        simp only [runUnit, CoreJS.inRegion, M.bind_apply, execStmt, evalExpr, initVar, found, setCell, modifyState]
+        exact ih checked
+      · contradiction
+    · contradiction
+
+end EsmSplit.Approaches.Operations.DisplayWriter
+
 namespace EsmSplit.Approaches.Operations.DisplayMove
 
 open CoreJS CoreJS.LinkedBehavior DisplayWriter

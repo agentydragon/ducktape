@@ -2209,18 +2209,24 @@ lean_library(
     srcs = ["Operations/DisplayWriter.lean"],
     module_system = True,
     deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_own_data_read",
-        "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
-        "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
+)
+
+assert_no_deps(
+    name = "operations_display_writer_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_display_writer"],
 )
 
 lean_proof_test(
     name = "display_writer_axioms_test",
     modules = ["Operations.DisplayWriter"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_machine",
         "EsmSplit.Approaches.Operations.DisplayWriter.invoke",
         "EsmSplit.Approaches.Operations.DisplayWriter.readName",
         "EsmSplit.Approaches.Operations.DisplayWriter.readNameWith",
@@ -2252,6 +2258,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.observeAt",
         "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
     ],
     deps = [":operations_display_move"],
 )
