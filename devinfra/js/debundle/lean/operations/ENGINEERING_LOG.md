@@ -5,6 +5,45 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: sharing placement evidence
+
+At `c00ce59319`, [ordered placement](Operations/OrderedPlacement.lean)
+has its own [dependency check](BUILD.bazel). The check covers that
+target only. [Schedule](Operations/Schedule.lean) still uses
+`saved.links.equalRuns` in `MoveProof.holds`. When exchanges are
+enabled, a capture mismatch can also take the path from a failed
+`checkExactMove` to `checkLinkedSchedules`. Follow both paths when
+replacing the evaluator. Matching unit IDs alone cannot justify a
+change of scope.
+
+[Prepared exchanges](Operations/MachineSchedule.lean) share the
+comparison of the linked heaps and the ordered suffix check between
+placement and [startup](Operations/StartupTransfer.lean). An exchange
+after suspension can still need a runtime check. The
+[alias test](Operations/OrderedMachineTest.lean) checks that four
+active rows precede the saved suffix and that the static prefix
+refuses. A bare pair has no saved evidence and must prepare its own
+schedule. Keep the first two fuel bounds separate from startup at
+`n + 8`.
+
+[One prefix walk](Operations/MachinePrefix.lean) can also record the
+addresses written so far. Check each read before adding its destination.
+In the [self-read test](Operations/EffectBridgeTest.lean), a live
+`seed` on entry lets the ordinary budget check read `seed`. The
+lexical check rejects `let seed = seed` as evidence of a prior write.
+Neither test replaces the check for a write crossed by the exchange.
+
+[Throw readback](Operations/GraphReadbackTrace.lean) now uses
+[`checkpointRun_retained`](Operations/TraceObservation.lean) to relate
+the actual exit, queue and contents of a retained cell or object across
+budgets. [Two suspended calls](Operations/PendingCalleeTest.lean) can
+share a method and queue but save different receivers. Changing only
+the saved receiver restores the visible frame match. These observations
+constrain placement proofs; the [CLI](Operations/Main.lean) still
+requires all outcomes and normal startup. The retained writer in
+[HostExchangeWriter](Operations/HostExchangeWriter.lean) remains a
+test client.
+
 ## 2026-12-16: machine placement
 
 At `351942ab35`, [reference execution](https://github.com/agentydragon/ducktape/pull/25481)
