@@ -113,6 +113,15 @@ theorem LiteralElements.evalArray {w : World} {es} (checked : LiteralElements es
   · obtain ⟨a, t, allocated, sizedT, _⟩ := total_alloc (build holes vs) s sized
     exact ⟨.obj a, t, by rw [M.bind_apply, allocated]; rfl, sizedT, (alloc_ok allocated).2⟩
 
+theorem LiteralElements.localExpr {w : World} {es} (checked : LiteralElements es)
+    (env : Env) (holes : Option (List Nat)) (r fuel : Nat) :
+    Local r (fun _ => False) (evalExpr (W := w) fuel env (arrayExpr holes es)) := by
+  obtain ⟨vs, run⟩ := checked.run (w := w) env holes fuel
+  rw [run]
+  split
+  · exact local_outOfFuel
+  · exact (local_alloc _).bind' fun _ => local_pure _
+
 theorem LiteralElements.localDecl {w : World} {es} (checked : LiteralElements es)
     (env : Env) (holes : Option (List Nat)) (r : Nat) (kind : DeclKind) (x : Name)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (fuel : Nat) :
@@ -120,12 +129,7 @@ theorem LiteralElements.localDecl {w : World} {es} (checked : LiteralElements es
   cases fuel with
   | zero => exact local_outOfFuel
   | succ fuel =>
-    obtain ⟨vs, run⟩ := checked.run (w := w) env holes fuel
-    have localExpr : Local r (fun _ => False) (evalExpr (W := w) fuel env (arrayExpr holes es)) := by
-      rw [run]
-      split
-      · exact local_outOfFuel
-      · exact (local_alloc _).bind' fun _ => local_pure _
+    have localExpr := checked.localExpr (w := w) env holes r fuel
     cases kind <;> unfold execStmt
     case var => exact localExpr.bind' fun v => (local_writeVar own v).bind' fun _ => local_pure _
     all_goals exact localExpr.bind' fun v => (local_initVar own v).bind' fun _ => local_pure _

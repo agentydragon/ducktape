@@ -1,6 +1,5 @@
 module
 
-public import Operations.ImplicitSource
 public import Operations.SourceLinkOrigin
 public import Operations.SourceReadFrame
 public import Operations.SourceCallFrame
@@ -129,14 +128,8 @@ theorem Startup.intrinsic (r : Startup h k) :
 At every supported budget the recursive call reaches that same expression. -/
 theorem Startup.dispatched (r : Startup h k) :
     invoke c (k + 4) (.obj h.fn) .undef [.num r.arg] r.make.inside =
-      .ok (.obj r.allocation.addr) r.allocation.state := by
-  obtain ⟨o, found, plain, code⟩ := r.allocation.factoryCode
-  have entered := r.allocation.entry
-  unfold Shape.factory at entered
-  unfold invoke RecursiveSource.call
-  rw [RecursiveSource.call_return callSite c.view found plain code [.num r.arg] k,
-    M.bind_apply, entered]
-  exact r.allocation.expression
+      .ok (.obj r.allocation.addr) r.allocation.state :=
+  r.allocation.dispatched (some c.view) k
 
 theorem Startup.created (r : Startup h k) :
     inRegion r.make.id (step (invoke c) (k + 6) r.make.env r.make.stmt) r.make.before =
@@ -187,7 +180,7 @@ def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn a
     (s : S) (env : Env) (name : Name) (k : Nat) : Prop :=
   readVar env name s = .ok (.obj a.addr) s ∧
   Live s a.addr a.env origin.d.child ∧
-  callFn (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
+  Machine.call (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
   invoke c (k + 4) (.obj functionToString) (.obj a.addr) [] s = .ok (.str origin.text) s
 
 /-- Reached call checks and syntax-only declaration checks both produce
@@ -242,7 +235,7 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
     have kept : Kept (footprint binding a.addr param) saved read.inside :=
       ⟨frame.cell, frame.obj, frame.display⟩
     have current := initial.carry kept
-    refine ⟨?_, current.live, current.call args target (k + 3), ?_⟩
+    refine ⟨?_, current.live, current.call args target k, ?_⟩
     · simp only [readVar, dest, M.bind_apply, getState, current.bound]
       rfl
     · obtain ⟨o, atAddr, ordinary, closure⟩ := current.live
@@ -251,25 +244,15 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
       rw [RecursiveSource.intrinsic, dispatch_lookup c.view (kept.display.trans shown)
         methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
 
-/-- A resolved ordinary descriptor supplies the method without running a
-getter. This holds for both machine and recursive call dispatch. -/
-theorem methodRead {s : S} {a : Addr} (call : Call World.probe)
-    (plain : proxyLookup s a (.str "toString") = none)
-    (law : ImplicitSource.Reads a s (.str "toString") (.obj functionToString)) :
-    getProp call (.obj a) (.str "toString") s = .ok (.obj functionToString) s := by
-  change getFrom call a (.obj a) (.str "toString") s = _
-  rw [getFrom_of_noProxy call _ plain]
-  exact law call
-
 /-- Retain the effectful check for proxies and getters. Only the ordinary
 path avoids comparing the complete state after a known inert read. -/
 def method? (call : Call World.probe) (a : Addr) (s : S) :
     Option (PLift (getProp call (.obj a) (.str "toString") s = .ok (.obj functionToString) s)) :=
-  match plain : proxyLookup s a (.str "toString"), ImplicitSource.read? a s (.str "toString") with
-  | none, some ⟨.obj addr, law⟩ =>
-    if h : addr = functionToString then some ⟨methodRead call plain (h ▸ law)⟩ else none
-  | none, some _ => none
-  | _, _ => returns? (getProp call (.obj a) (.str "toString")) s (.obj functionToString) s
+  match SourceCallFrame.ordinaryMethod? s a with
+  | some ⟨.obj addr, law⟩ =>
+    if h : addr = functionToString then some ⟨h ▸ law call⟩ else none
+  | some _ => none
+  | none => returns? (getProp call (.obj a) (.str "toString")) s (.obj functionToString) s
 
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/
@@ -290,13 +273,13 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
       | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
       | .revalidate => do
         let ⟨receiver⟩ ← returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
-        let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr (k + 3)
+        let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr k
         return ⟨receiver, live, capture, intrinsic⟩)
     let ⟨method⟩ ← method? (callFn (k + 4)) a.addr read.inside
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
       return ⟨make, factory, name, arg, creation, resolved, a, saved, initialized, read,
-        result, source, receiver, method, live, (live.transfer k (k + 3)).trans capture,
+        result, source, receiver, method, live, capture,
         by
           unfold invoke at intrinsic
           rw [RecursiveSource.intrinsic] at intrinsic

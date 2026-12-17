@@ -8,32 +8,12 @@ metadata:
   name: cpap-sync
 spec: {}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: cpap-sync
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: default
   namespace: cpap-sync
 imagePullSecrets:
-  - name: forgejo-images-creds
   - name: ducktape-images-gitlab
 ---
 apiVersion: batch/v1
@@ -282,7 +262,7 @@ spec:
         kubernetes.io/hostname: optiplex
       volumes:
         - containerDisk:
-            image: git.allegedly.works/ducktape-ci/cpap-gateway:unset
+            image: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway:unset
             imagePullPolicy: IfNotPresent
           name: rootdisk
         - name: cpap-secret

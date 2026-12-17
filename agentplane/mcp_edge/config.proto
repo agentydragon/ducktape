@@ -18,11 +18,6 @@ message Settings {
     expression: "(size(this.operator_services) > 0) == has(this.rpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
-    id: "settings.oauth_source"
-    message: "oauth_file and inline oauth settings are mutually exclusive"
-    expression: "!(has(this.oauth_file) && has(this.oauth))"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the MCP edge's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/mcp-edge'"
@@ -84,8 +79,12 @@ message Settings {
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
   reserved 8;
   reserved actions_token_file;
-  // Provider-owned OAuth settings projected from its Secret; decoded as an `OAuth` message.
-  string oauth_file = 9;
+  // Absent disables the OAuth facade.
+  oneof oauth_source {
+    // Provider-owned OAuth settings projected from its Secret; decoded as an `OAuth` message.
+    string oauth_file = 9;
+    OAuth oauth = 14;
+  }
   string host = 10 [
     default = "0.0.0.0",
     (buf.validate.field).string.min_len = 1
@@ -100,7 +99,6 @@ message Settings {
   ];
   agentplane.identity.operator.OperatorOidc operator_oidc = 12 [(buf.validate.field).required = true];
   IdentityClaims identity_claims = 13 [(buf.validate.field).required = true];
-  OAuth oauth = 14;
   // Deprecated: use max_wait. CLEANUP(added 2026-12-16): remove after producers write max_wait (contract PRs).
   double max_wait_seconds = 15 [
     default = 30,

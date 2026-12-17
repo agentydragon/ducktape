@@ -180,7 +180,7 @@ class GatewayStack:
 
 def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
     return delegation_pb2.ServiceDelegation(
-        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
         methods=tuple(f"{prefix}/{method}" for method in methods),
     )
 

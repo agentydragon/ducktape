@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.PrivatePrefix
 
 public section
@@ -29,7 +30,7 @@ private def testNumbers : IO Unit := do
   let some e := check l r .numeric | throw (IO.userError "missed equivalent numeric arguments")
   have _pair := e.pair World.probe [] 95
   for (program, flag) in [(p, false), (q, true)] do
-    let .throw (.num 2) t := runProgram World.probe [] 100 program
+    let .throw (.num 2) t := Machine.runProgram World.probe [] 100 program
       | throw (IO.userError "lost numeric result")
     unless (t.cellAt e.cell).bind Binding.value == some (.bool flag) do
       throw (IO.userError "wrong private initializer")
@@ -44,14 +45,14 @@ def main : IO Unit := do
   let some e := check l r | throw (IO.userError "did not match distinct literal prefixes")
   have _pair := e.pair World.probe [] 96
   for flag in [false, true] do
-    let .throw (.num 7) final := runProgram World.probe [] 100 (program (.bool flag))
+    let .throw (.num 7) final := Machine.runProgram World.probe [] 100 (program (.bool flag))
       | throw (IO.userError "lost callback or suffix")
     unless (final.cellAt e.cell).bind Binding.value == some (.bool flag) do
       throw (IO.userError "wrong private cell")
   let changed ← IO.ofExcept (checkLink (program (.bool true) "hidden"))
   if (check l changed).isSome then throw (IO.userError "accepted changed dispatch argument")
   let host := program (.prim (.globalRef "flag") [])
-  let .unknown (.unansweredHostRef (.binding "flag")) _ := runProgram World.probe [] 100 host
+  let .unknown (.unansweredHostRef (.binding "flag")) _ := Machine.runProgram World.probe [] 100 host
     | throw (IO.userError "expected an unanswered prefix read")
   if (check l (← IO.ofExcept (checkLink host))).isSome then
     throw (IO.userError "accepted an interacting prefix")

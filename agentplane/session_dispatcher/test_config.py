@@ -81,15 +81,11 @@ def _policy_service_caller(client_uri: str) -> Change:
     return apply
 
 
-def _delegation(*, connection_provenance: bool) -> Change:
+def _delegation() -> Change:
     def apply(settings: config_pb2.Settings) -> None:
         settings.dispatcher_service_delegation.CopyFrom(
             delegation_pb2.ServiceDelegation(
-                actors=[
-                    delegation_pb2.ServiceDelegator(
-                        spiffe_id="spiffe://agentplane/actions", connection_provenance=connection_provenance
-                    )
-                ],
+                actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")],
                 methods=["/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput"],
             )
         )
@@ -125,7 +121,7 @@ def _violations(change: Change) -> set[str]:
         pytest.param(_claims("enabled", interval=60, timeout=60), id="claims with timeout at the interval"),
         pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="Sessions SVID to Environments"),
         pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
-        pytest.param(_delegation(connection_provenance=False), id="Action-provenance delegation"),
+        pytest.param(_delegation(), id="Action-provenance delegation"),
         pytest.param(_set(mailbox_notice_quiet_seconds=0.0), id="no notice quiet period"),
         pytest.param(_subscription_limits(active_per_session=1, sessions_per_identity=1), id="subscriptions"),
     ],
@@ -181,7 +177,6 @@ def test_valid_settings(change: Change) -> None:
             "settings.policy_service_caller",
             id="PolicyService caller of another service",
         ),
-        pytest.param(_delegation(connection_provenance=True), "bool.const", id="connection-provenance delegation"),
         pytest.param(
             _set(environment_service_target="{sandbox}.test.invalid:8082"),
             "string.not_contains",

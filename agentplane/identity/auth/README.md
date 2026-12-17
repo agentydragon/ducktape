@@ -5,10 +5,10 @@ present the SVID of their `WorkloadCredential`. Kubernetes bearers authenticate 
 caller to Agentplane receivers. Operator OIDC and external MCP OAuth retain their separate edge
 contracts; Kubernetes API credentials authenticate only to Kubernetes.
 
-[`listener`](listener/config.go) and [`listener.py`](listener.py) define the shared listener
-configuration. Set `auth` to a one-entry list with `mode: spiffe` and an absolute `ca_file`, and set
-the listener's TLS certificate and key. The auth entry rejects unknown keys and values of the wrong
-type. Native RPC listeners may admit unauthenticated public health methods. Listener authentication
+[`listener`](listener/config.go) reads the shared listener configuration
+([`listener.proto`](listener.proto)). Set `spiffe.ca_file` to an absolute CA path and set the
+listener's TLS certificate and key. The deprecated one-entry `auth` list with `mode: spiffe` is
+still read until producers move. Native RPC listeners may admit unauthenticated public health methods. Listener authentication
 does not grant method authorization.
 
 ## Workload Identity proof

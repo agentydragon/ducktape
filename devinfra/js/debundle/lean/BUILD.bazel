@@ -1684,6 +1684,7 @@ lean_proof_test(
         "CoreJS.Access.assign",
         "CoreJS.Access.world",
         "CoreJS.LinkedBehavior.Exposed.envelope",
+        "CoreJS.Reachable.assign_unreachable",
     ],
     deps = [":corejs_heap_access"],
 )
@@ -2811,9 +2812,15 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/PrivateRoot.lean"],
     module_system = True,
     deps = [
+        ":corejs_heap_access",
         ":corejs_link_world",
-        ":corejs_reachability",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_private_root_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_private_root"],
 )
 
 executable_test(
@@ -2821,6 +2828,7 @@ executable_test(
     src = "PrivateRootTest.lean",
     module_system = True,
     deps = [
+        ":corejs_machine",
         ":corejs_private_call",
         ":corejs_private_prefix",
         ":corejs_private_root",
@@ -3273,6 +3281,7 @@ lean_proof_test(
         "CoreJS.ExactProjectedSwap.check",
         "CoreJS.ExactProjectedSwap.checkAliasPair",
         "CoreJS.ExactProjectedSwap.checkSchedule",
+        "CoreJS.ExactProjectedSwap.discardArray",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCall",
         "CoreJS.ExactProjectedSwap.swapVarUndefinedAcrossCalls",
     ],
@@ -3636,7 +3645,10 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.PrefixProjection",
     ],
-    required_theorems = ["CoreJS.LinkedBehavior.exactAtDepth"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.exactAtDepth",
+        "CoreJS.LinkedBehavior.checkDenseExchange?",
+    ],
     deps = [
         ":corejs_linked_pivot_certificate",
         ":corejs_prefix_projection",
@@ -3951,7 +3963,10 @@ executable_test(
     name = "corejs_private_prefix_test",
     src = "PrivatePrefixTest.lean",
     module_system = True,
-    deps = [":corejs_private_prefix"],
+    deps = [
+        ":corejs_machine",
+        ":corejs_private_prefix",
+    ],
 )
 
 lean_proof_test(
@@ -5658,6 +5673,13 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_show_val",
+    srcs = ["EsmSplit/CoreJS/ShowVal.lean"],
+    module_system = True,
+    deps = [":corejs_object_model"],
+)
+
+lean_library(
     name = "corejs_run",
     srcs = ["EsmSplit/CoreJS/Run.lean"],
     module_system = True,
@@ -5665,6 +5687,7 @@ lean_library(
         ":corejs_from_estree",
         ":corejs_machine",
         ":corejs_runtime_ecmascript_premises",
+        ":corejs_show_val",
         ":estree_units",
     ],
 )

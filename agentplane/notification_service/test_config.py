@@ -67,6 +67,14 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
             _settings(github=config_pb2.GitHub(retain_facts_indefinitely=True)), id="finite bodies, indefinite facts"
         ),
         pytest.param(
+            _settings(
+                github=config_pb2.GitHub(
+                    retention={"facts": {"indefinite": {}}, "raw_bodies": {"duration": {"seconds": 0}}}
+                )
+            ),
+            id="retention messages",
+        ),
+        pytest.param(
             _settings(github=config_pb2.GitHub(app_id=1, freshness_seconds=900, pr_repair_interval_seconds=900)),
             id="repair at freshness",
         ),
@@ -116,6 +124,18 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             _settings(github=config_pb2.GitHub(retain_facts_indefinitely=True, fact_retention_hours=7)),
             "github.fact_retention",
             id="indefinite facts with hours",
+        ),
+        pytest.param(
+            _settings(
+                github=config_pb2.GitHub(retention={"facts": {"indefinite": {}}}, retain_facts_indefinitely=True)
+            ),
+            "github.retention.one_form",
+            id="both fact retention forms",
+        ),
+        pytest.param(
+            _settings(github=config_pb2.GitHub(retention={"raw_bodies": {"indefinite": {}}})),
+            "github.raw_bodies_within_facts",
+            id="indefinite body message, finite facts",
         ),
         pytest.param(
             _settings(github=config_pb2.GitHub(app_id=1, pr_repair_interval_seconds=599)),

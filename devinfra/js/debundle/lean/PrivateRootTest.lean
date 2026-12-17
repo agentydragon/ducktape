@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.PrivateRoot
 import EsmSplit.CoreJS.PrivateCall
 import EsmSplit.CoreJS.PrivatePrefix
@@ -44,7 +45,7 @@ private def exercise (left right : Name) : IO Unit := do
   for (program, flag, localName) in [(p, false, left), (q, true, right)] do
     let some names := exports World.probe program | throw (IO.userError "missing exports")
     let some alias := names.lookup "alias" | throw (IO.userError "missing public alias")
-    let .ok () final := runProgram World.probe [] 100 program | throw (IO.userError "program stopped")
+    let .ok () final := Machine.runProgram World.probe [] 100 program | throw (IO.userError "program stopped")
     let expected := if localName == "hidden" then Val.bool flag else .num 7
     unless (final.cellAt alias).bind Binding.value == some expected do
       throw (IO.userError "wrong public observation")
@@ -71,14 +72,14 @@ private def testStored (capture : Bool) : IO Unit := do
   let some roots := PrivateRoot.check pair hidden | throw (IO.userError "expected identical export roots")
   let [("inspect", cell)] := roots.bindings | throw (IO.userError "missing public function")
   for (actual, flag) in [(p, false), (q, true)] do
-    let .ok () s := runProgram World.probe [] 100 actual | throw (IO.userError "program stopped")
+    let .ok () s := Machine.runProgram World.probe [] 100 actual | throw (IO.userError "program stopped")
     if closed : roots.closed s then
       if capture then throw (IO.userError "missed indirect capture")
       have _graph := roots.graph closed (.bool (!flag))
       pure ()
     else unless capture do throw (IO.userError "rejected safe function graph")
     let .ok fn _ := readCell cell s | throw (IO.userError "missing exported function")
-    let .ok v _ := callFn 100 fn .undef [] s | throw (IO.userError "exported function stopped")
+    let .ok v _ := Machine.call 100 fn .undef [] s | throw (IO.userError "exported function stopped")
     let expected := if capture then Val.bool flag else .num 7
     unless v == expected do throw (IO.userError "wrong indirect observation")
 

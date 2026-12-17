@@ -112,7 +112,7 @@ func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) 
 	})
 	loopDone := make(chan error, 1)
 	go func() {
-		supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{Target: proto.String(endpoint), Bearer: proto.String("ingress-token")}, runtime.fail)
+		supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{Target: proto.String(endpoint), Credential: &envconfig.Endpoint_Bearer{Bearer: "ingress-token"}}, runtime.fail)
 		if err != nil {
 			loopDone <- err
 			return

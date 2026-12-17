@@ -1391,6 +1391,55 @@ private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
       guard (mayProjectClosed a && mayProjectClosed b)
       check {} ready (pre ++ [a, b]) (pre ++ [b, a]))
 
+private theorem discardUniform {ready : State World.probe} {id : Nat} {env : Env} {es : List Expr}
+    (checked : LiteralElements es)
+    (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
+    Uniform ready (id, .expr (.arr es), env) := by
+  intro w fuel
+  cases fuel with
+  | zero => exact .inl (fun _ _ _ _ => rfl)
+  | succ n =>
+    by_cases short : n ≤ needAll es
+    · left
+      intro display pre s run
+      have eval := checked.evalArray env none n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [short, ite_true, arrayExpr] at eval
+      change runUnit (W := w) (n+1) env id (.expr (.arr es)) s = _
+      rw [runUnit, inRegion_result]
+      simp only [execStmt, M.bind_apply, eval]
+    · right
+      intro display pre s run _
+      have eval := checked.evalArray env none n _ (sizedAfterPrefix rows.1 rows.2 run)
+      simp only [short, ite_false, arrayExpr] at eval
+      obtain ⟨_, t, evaluated, _⟩ := eval
+      refine ⟨.normal, _, runUnit_of (u := t) ?_⟩
+      simp only [execStmt, M.bind_apply, evaluated]
+      rfl
+
+/-- A discarded array still allocates. Only cross a local declaration
+when the two allocations use distinct regions. -/
+private def discardFirst (ready : State World.probe) (pre : List LinkedUnit) :
+    (a b : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
+  | (id, .expr (.arr es), env), peer => do
+    let ⟨checked⟩ ← literalElements? es
+    let ⟨localPeer⟩ ← allocationLocal? peer
+    let ⟨done⟩ ← uniform? ready peer
+    if ok : id ≠ peer.id ∧ id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size then
+      return ⟨swapUniform pre (discardUniform (env := env) checked ok.2) done trivial ⟨trivial, trivial⟩ fun w n =>
+        local_units_commute (R1 := fun _ => False) (st1 := .expr (.arr es)) (e1 := env) ok.1 (by
+          cases n with
+          | zero => exact local_outOfFuel
+          | succ n => exact (checked.localExpr (w := w) env none (id+1) n).bind' fun _ => local_pure _)
+          (localPeer w n) nofun nofun⟩
+    else none
+  | _, _ => none
+
+/-- Orient the proof once, regardless of which row the move advances. -/
+def discardArray : ExchangeRule := fun ready pre a b =>
+  if a.stmt matches .expr (.arr _) then discardFirst ready pre a b
+  else (discardFirst ready pre b a).map fun ⟨same⟩ =>
+    ⟨fun w d n => (same w d n).symm⟩
+
 /-- Diagnostic replay assumes the earlier requested swaps even after a refusal.
 The result supplies no proof about the requested schedule. -/
 def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :

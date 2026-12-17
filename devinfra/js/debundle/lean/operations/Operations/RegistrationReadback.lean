@@ -1,7 +1,6 @@
 module
 
 public import Operations.GraphTrace
-public import Operations.MachineFamily
 public import Operations.RegistrationFrame
 
 @[expose] public section
@@ -92,17 +91,18 @@ theorem GraphState.CertifiedOutput.registrationWrite {state : GraphState}
       state.installed state.layout.installed := exactPlacement ▸ state.layout.holds
   exact transferWrite (execute := runProgram w) checked after member (runs w admitted display fuel) source
 
-/-- The all-budget machine schedule transfers the entire reply state, even
-on a throw. The readback supplies the original module's public binding. -/
+/-- Equality at the requested machine budget transfers the entire reply
+state, even on a throw. The readback supplies the original public binding. -/
 theorem GraphState.CertifiedOutput.machineRegistrationWrite {state : GraphState}
     {actual : Except String Program} {candidate : Program} (checked : state.CertifiedOutput actual candidate)
-    (schedule : MachineFamily.Checked state.installed state.layout.installed)
     (after : CheckedLink candidate World.probe [])
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {w : World} {display fuel name cell value outcome} {final : State w}
+    (same : Machine.runProgram w display fuel state.installed =
+      Machine.runProgram w display fuel state.layout.installed)
     (source : MachineRegistrationWrite state.installed display fuel original.name name cell value outcome final) :
     MachineRegistrationWrite candidate display fuel original.name name cell value outcome final :=
-  transferWrite (execute := Machine.runProgram w) checked after member (schedule.run w display fuel) source
+  transferWrite (execute := Machine.runProgram w) checked after member same source
 
 end EsmSplit.Approaches.Operations
 

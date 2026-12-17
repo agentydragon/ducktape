@@ -9,7 +9,7 @@ def test_repo_url_is_the_one_the_cluster_pulls() -> None:
     `registry-gitlab.allegedly.works/agentydragon/ducktape/<name>` in its manifests, and Flux ImagePolicy watches those repositories. Building the
     expectation from REGISTRY_PREFIX would restate the implementation instead."""
     assert repo_for("airlock", Registry.GHCR) == "ghcr.io/agentydragon/airlock"
-    assert repo_for("cpap-gateway", Registry.FORGEJO) == "git.allegedly.works/ducktape-ci/cpap-gateway"
+    assert repo_for("environment-tools", Registry.FORGEJO) == "git.allegedly.works/ducktape-ci/environment-tools"
     assert (
         repo_for("github-graphql-rate-exporter", Registry.GITLAB)
         == "registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter"

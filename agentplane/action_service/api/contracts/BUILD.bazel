@@ -24,6 +24,10 @@ proto_library(
 
 py_proto_library_with_mypy_stubs(
     name = "action_service_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
     deps = [
         ":action_service_proto",
         "@googleapis//google/rpc:code_proto",

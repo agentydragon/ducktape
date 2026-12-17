@@ -154,6 +154,8 @@ structure ReferenceRunResult {p : Program} (link : CheckedLink p World.probe [])
   run : ReferenceRun promises p display (ReferenceRun.select link promises base).1 fuel
   startupExecution : Option (ReferenceExecution promises p display
     ((HostPromise.premisesFor promises).startupWorld base) fuel)
+  ordinary : startupExecution.isSome = true →
+    (ReferenceRun.select link promises base).1 = (HostPromise.premisesFor promises).startupWorld base
 
 private def ReferenceRun.inWorld {p : Program} (link : CheckedLink p World.probe [])
     (promises : List HostPromise) (world : World)
@@ -198,14 +200,14 @@ def ReferenceRun.ofWithExecution {p : Program} (link : CheckedLink p World.probe
     let (run, _) := inWorld link promises world (.ok ⟨admitted⟩) display
     have selectedWorld : (select link promises base).1 = world := by
       simp [ReferenceRun.select, selected]
-    return ⟨selectedWorld ▸ run, none⟩
+    return ⟨selectedWorld ▸ run, none, by simp⟩
   | .ordinary admitted =>
     let premises := HostPromise.premisesFor promises
     let world := premises.startupWorld base
     let (run, execution) := inWorld link promises world admitted display
     have selectedWorld : (select link promises base).1 = world := by
       simp [ReferenceRun.select, selected, world, premises]
-    return ⟨selectedWorld ▸ run, execution⟩
+    return ⟨selectedWorld ▸ run, execution, fun _ => selectedWorld⟩
 
 /-- Run the linked units of `link` in the reference world, unit by unit. A
 completed diagnostic run supplies a certificate only if its world is admitted. -/
@@ -232,7 +234,8 @@ def ReferenceRun.boundedWithExecution {p : Program} (link : CheckedLink p World.
                       positions := units.zipIdx.foldl (fun m (u, i) => m.insert u.id i) {}
                       units := units.length
                       certificate := .error "reference startup exceeded its wall-clock budget" }
-             startupExecution := none }
+             startupExecution := none
+             ordinary := by simp }
 
 /-- `ReferenceRun.of` on a dedicated thread, given up after `budgetMs`.
 The compatibility wrapper discards the optional concrete completion. -/

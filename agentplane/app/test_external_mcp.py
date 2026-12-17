@@ -309,7 +309,6 @@ async def external_mcp(
                         "mode": "direct",
                         "service_url": f"https://{action_target}",
                         "login_jwks_uri": operator.jwks_uri,
-                        "login_token_profile": operator.token_profile,
                         "target": json_format.MessageToDict(operator, preserving_proto_field_name=True),
                         "scope": "openid",
                     },

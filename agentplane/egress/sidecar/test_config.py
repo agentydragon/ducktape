@@ -29,11 +29,16 @@ def _proxy() -> Proxy:
     )
 
 
-def _route(prefix: str = "/rules.Service/", **transport: str) -> PlatformRoute:
+def _route(
+    prefix: str = "/rules.Service/",
+    mode: str = "plaintext",
+    token_file: str | None = None,
+    server_uri: str | None = None,
+) -> PlatformRoute:
     return PlatformRoute(
         service_prefixes=[prefix],
         upstream="rules.test:8081",
-        transport=RouteTransport(**transport or {"mode": "plaintext"}),
+        transport=RouteTransport(mode=mode, token_file=token_file, server_uri=server_uri),
     )
 
 
@@ -131,6 +136,33 @@ def test_proxy_limits_are_required_positive(field: str, value: int | None) -> No
 def test_rejects_invalid_platform_route(route: PlatformRoute) -> None:
     settings = _settings()
     settings.platform_routes.routes["bad"].CopyFrom(route)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
+def test_route_transport_messages_are_valid() -> None:
+    settings = _settings()
+    settings.platform_routes.routes["telemetry"].transport.CopyFrom(
+        RouteTransport(plaintext=RouteTransport.Plaintext(token_file="/token"))
+    )
+    settings.platform_routes.routes["rules"].transport.CopyFrom(
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri="spiffe://agentplane/egress-proxy"))
+    )
+    protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [
+        RouteTransport(mode="plaintext", plaintext=RouteTransport.Plaintext()),
+        RouteTransport(plaintext=RouteTransport.Plaintext(), token_file="/token"),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect()),
+        RouteTransport(),
+    ],
+)
+def test_rejects_mixed_or_incomplete_route_transport(transport: RouteTransport) -> None:
+    settings = _settings()
+    settings.platform_routes.routes["rules"].transport.CopyFrom(transport)
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(settings)
 

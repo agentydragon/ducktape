@@ -125,32 +125,40 @@ private theorem admitted (w : World) : HostPromise.Worlds [] w := by simp [HostP
 
 -- The Lean host supplies the register binding directly; the Node fixture
 -- imports a concrete implementation with a switch for the second reply.
--- The all-budget checker can swap literal declarations before registration.
--- The separate reset case moves a redundant store across the host call.
-private def stage (literal : Bool) : IO (GraphInput × GraphState) := do
+private inductive LayoutCase where
+  | ordered
+  | literal
+  | reset
+  deriving BEq
+
+private def stage (layout : LayoutCase) : IO (GraphInput × GraphState) := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource (
-    (if literal then "const flag = true; " else "") ++
+    (if layout == .literal then "const flag = true; " else "") ++
     "export let live = false; export function write(next) { live = next; return live; } " ++
     "function reader(next) { return write(next); } const saved = register; " ++
-    (if literal then "" else "var flag = undefined; ") ++
+    (if layout == .reset then "var flag = undefined; " else "") ++
     "export const result = saved(reader); export const seen = live;"))
   let entry := "entry.mjs"
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
+  let (writer, callback) := match layout with
+    | .ordered => ([0, 1], [2, 3, 4])
+    | .literal => ([1, 2], [0, 3, 4, 5])
+    | .reset => ([0, 1], [2, 3, 5])
   let moves : List MoveOperation := [
-    ⟨entry, "writer.mjs", if literal then [1, 2] else [0, 1], .exact []⟩,
-    ⟨entry, "callback.mjs", if literal then [0, 3, 4, 5] else [2, 3, 5], .exact ["writer.mjs"]⟩]
+    ⟨entry, "writer.mjs", writer, .exact []⟩,
+    ⟨entry, "callback.mjs", callback, .exact ["writer.mjs"]⟩]
   let batch := Operation.batch moves [(entry, ["writer.mjs", "callback.mjs"])]
   let moved ← IO.ofExcept ((initial.apply batch []).mapError (·.reason))
   return (input, moved)
 
 private def checkWrite (state : GraphState) {actual : Except String Program}
     (checked : state.Readback false actual) (strength : state.layout.strength = .allOutcomes)
-    (empty : state.promises = []) (literal fail : Bool) : IO Unit := do
+    (empty : state.promises = []) (pair : CheckedProbePair state.installed state.layout.installed)
+    (layout : LayoutCase) (fail : Bool) : IO Unit := do
   let world := host fail
   have allowed : HostPromise.Worlds state.promises world := empty.symm ▸ admitted world
-  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
   match foundModule : state.before.modules.find? (·.name == state.entry) with
   | none => throw (IO.userError "missing original module")
   | some original =>
@@ -185,11 +193,19 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         | _ => throw (IO.userError "unexpected registration outcome")
       verify (runProgram world) fun _ _ source =>
         checked.certified.registrationWrite strength pair.after member allowed source
-      if literal then
-        let .behavioral .allOutcomes _ (.machine schedule) := state.layout.proof
-          | throw (IO.userError "literal exchange did not retain the machine schedule")
+      let machine (same : Machine.runProgram world display 100 state.installed =
+          Machine.runProgram world display 100 state.layout.installed) : IO Unit :=
         verify (Machine.runProgram world) fun _ _ source =>
-          checked.certified.machineRegistrationWrite schedule pair.after member source
+          checked.certified.machineRegistrationWrite pair.after member same source
+      match layout, state.layout.proof with
+      | .ordered, .ordered saved =>
+        let some ⟨same⟩ := saved.before? pair 100
+          | throw (IO.userError "missing ordered machine evidence at registration")
+        machine (MachineCheckpoint.transfer (same world display))
+      | .literal, .behavioral .allOutcomes _ (.machine schedule) =>
+        machine (schedule.run world display 100)
+      | .reset, _ => pure ()
+      | _, _ => throw (IO.userError "registration did not retain its expected placement proof")
 
 private def corrupt (input : GraphInput) (state : GraphState)
     (printed : EsmSplit.ModuleFiles.Readback) (file : String) (edit : String → String) : IO Unit := do
@@ -203,17 +219,20 @@ private def corrupt (input : GraphInput) (state : GraphState)
       (state.checkInstallation wrong).isOk then
     throw (IO.userError s!"accepted changed {file}")
 
-private def stagedCrossing (literal : Bool) : IO Unit := do
-  let (input, state) ← stage literal
+private def stagedCrossing (layout : LayoutCase) : IO Unit := do
+  let (input, state) ← stage layout
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
     | throw (IO.userError "the registration layout lost exact placement")
   let .isTrue empty := (inferInstance : Decidable (state.promises = []))
     | throw (IO.userError "unexpected promises")
-  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
-  let expected ← match literal, unitsOf pair.before.linked with
-    | true, [flag, live, writer, reader, saved, call, seen] =>
+  let original ← IO.ofExcept state.originalLink
+  let pair : CheckedProbePair state.installed state.layout.installed :=
+    ⟨original.link, ← IO.ofExcept state.layout.link⟩
+  let expected ← match layout, unitsOf pair.before.linked with
+    | .ordered, rows => pure rows
+    | .literal, [flag, live, writer, reader, saved, call, seen] =>
       pure [live, writer, flag, reader, saved, call, seen]
-    | false, [live, writer, reader, saved, store, call, seen] =>
+    | .reset, [live, writer, reader, saved, store, call, seen] =>
       pure [live, writer, reader, saved, call, store, seen]
     | _, _ => throw (IO.userError "unexpected source schedule")
   unless (unitsOf pair.after.linked).map LinkedUnit.id == expected.map LinkedUnit.id do
@@ -247,10 +266,15 @@ private def stagedCrossing (literal : Bool) : IO Unit := do
       corrupt input state printed "entry.mjs" fun text =>
         text.replace "export {live," "export {seen as live,"
       have allowed : HostPromise.Worlds state.promises (host false) := empty.symm ▸ admitted _
-      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup state.installed state.layout.installed state.startupDisplay allowed)
+      let completed : PLift (StartupCompletes state.promises state.installed state.startupDisplay
+          (host false) referenceFuel) ←
+        match run : Machine.runProgram (host false) state.startupDisplay referenceFuel state.installed with
+        | .ok () final => pure ⟨⟨allowed, final, run⟩⟩
+        | _ => throw (IO.userError "the registration source did not complete normally")
+      let ⟨startup⟩ ← IO.ofExcept (checkStartup completed.down ⟨pair, state.layout.proof⟩ strength)
       have checkedFiles := state.readback (placementOnly := false) decoded installed (fun _ => startup)
       for fail in [false, true] do
-        checkWrite state checkedFiles strength empty literal fail
+        checkWrite state checkedFiles strength empty pair layout fail
         observe state.installed fail
         observe state.layout.installed fail
       pure (.ok ())
@@ -284,8 +308,9 @@ private def composed : IO Unit := do
 public def main : IO Unit := do
   localThrow
   composed
-  stagedCrossing false
-  stagedCrossing true
+  stagedCrossing .ordered
+  stagedCrossing .reset
+  stagedCrossing .literal
   let decl := "const flag = true;"
   let (p, q) ← exchange decl "next"
   let pair ← IO.ofExcept (checkProbePair p q)
