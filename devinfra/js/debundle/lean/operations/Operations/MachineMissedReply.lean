@@ -125,6 +125,59 @@ structure Observation (w : World) (d : Display) (n : Nat) (p : Program)
     fun _ => Machine.drainJobs (n+8) (n+8)) atRead = .ok () final
   cell : final.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩
 
+/-- Prefix evidence common to both clean and failed checkpoints. -/
+structure Reached (w : World) (d : Display) (n : Nat) (p : Program)
+    (result : Addr) (chosen : Bool) (v : Val) where
+  link : CheckedLink p w d
+  pre : List LinkedUnit
+  id : Nat
+  env : Env
+  test : Name
+  binding : Name
+  target : Name
+  s : State w
+  raw : Val
+  units : unitsOf link.linked = pre ++ [(id, lastRead test binding target, env)]
+  ran : Machine.runUnits (n+8) pre link.ready = .ok () s
+  answer : readVar env test s = .ok raw s
+  truth : toBoolean raw w.hostObject = .ok chosen
+  value : readVar env binding s = .ok v s
+  address : env.vars.lookup target = some result
+  fresh : s.cellAt result = some ⟨none, false⟩
+
+namespace Reached
+
+variable (hit : Reached w d n p result chosen v)
+
+def written : State w := {hit.s.assign result (if chosen then v else .bool false) with region := 0}
+
+theorem before : beforeJobs w d (n+8) p = .ok () hit.written := by
+  simp only [beforeJobs, M.bind_apply, hit.link.equation, hit.units, MachineExchange.append, hit.ran]
+  exact lastUnit hit.id hit.answer hit.truth hit.value hit.address
+
+theorem cell : hit.written.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩ := by
+  change (hit.s.assign result _).cellAt result = _
+  rw [State.cellAt_assign_self, hit.fresh]
+  rfl
+
+def clean (empty : hit.s.jobs = #[]) (ok : hit.s.microtaskErrors = #[]) : Observation w d n p result chosen v :=
+  let done := finishClean (n := n) hit.id hit.answer hit.truth hit.value hit.address hit.fresh empty ok
+  ⟨hit.link, hit.pre, hit.id, hit.env, hit.test, hit.binding, hit.target, hit.s, hit.raw, hit.written,
+    hit.units, hit.ran, hit.answer, hit.truth, hit.value, hit.address, hit.fresh, done.1, done.2⟩
+
+/-- A last queued job has run from the state containing the conditional write.
+The host reports its accumulated errors after dispatch, preserving the stopped state. -/
+theorem reported {job : Job} {r : Machine.ReactionResult w} {stopped : State w}
+    (step : Machine.stepJob (n+8) hit.written = .ok (some (job, r)) stopped)
+    (empty : stopped.jobs = #[]) (dirty : stopped.microtaskErrors ≠ #[]) :
+    Machine.runProgram w d (n+8) p = .unknown "uncaught exception in queueMicrotask callback" stopped := by
+  rw [MachineCheckpoint.finish, hit.before]
+  change Machine.drainJobs (n+8) (n+7+1) hit.written = _
+  rw [Machine.drainJobs_of_stepJob step, Machine.drainJobs_of_empty empty]
+  simp [Machine.finishCheckpoint, Array.isEmpty_iff, dirty, unknown]
+
+end Reached
+
 theorem Observation.program (o : Observation w d n p result chosen v) :
     Machine.runProgram w d (n+8) p = .ok () o.final := by
   rw [MachineCheckpoint.finish]

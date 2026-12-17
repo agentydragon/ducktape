@@ -1992,6 +1992,9 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.observed_eq",
         "EsmSplit.Approaches.Operations.MachineMissedReply.Observation.program",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.before",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.cell",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.reported",
         "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
         "EsmSplit.Approaches.Operations.MachineMissedReply.lastUnit",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",

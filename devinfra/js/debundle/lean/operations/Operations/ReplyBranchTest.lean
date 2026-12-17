@@ -17,6 +17,8 @@ private def host (reply : Primitive) : World where
   step := fun _ _ _ st => (.unknown "unexpected primitive call", st)
   talk := fun
     | .host "register" _ [.handle k] false, none => (.call (.handle k) (.prim .undef) [], some k)
+    | .host "queueMicrotask" (.prim .undef) [job] false, st => (.enqueueMicrotask job, st)
+    | .value (.prim .undef), st => (.done (.prim .undef), st)
     | .value (.prim (.num 7)), some k => (.done (.prim reply), some k)
     | _, st => (.unknown "unexpected registration step", st)
 
@@ -43,8 +45,8 @@ private def split (binding : String) (body := entry) (extra : List (Name × Name
     ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
     ⟨"entry", [⟨"provider", ([("write", "write"), (binding, "live")] ++ extra)⟩], body, [("result", "result")]⟩]⟩
 
-private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
-    IO (Σ v : Bool, Observation (host reply) [] 24 p result useLive (.bool v)) := do
+private def reach (count : Nat) (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
+    IO (Σ v : Bool, Reached (host reply) [] 24 p result useLive (.bool v)) := do
   let world := host reply
   let some [("result", cell)] := exports world p | throw (IO.userError "missing result export")
   unless cell == result do throw (IO.userError "changed the exported cell")
@@ -53,9 +55,12 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
     | throw (IO.userError "missing provider")
   let some live := owner.vars.lookup "live" | throw (IO.userError "missing live cell")
   let some snapshot := owner.vars.lookup "snapshot" | throw (IO.userError "missing snapshot")
-  match units : unitsOf linked.linked with
-  | [a, b, c, d, (id, .decl .const x (.cond (.var test) (.var binding) (.bool false)), env)] =>
-    match ran : Machine.runUnits 32 [a, b, c, d] linked.ready with
+  let us := unitsOf linked.linked
+  let pre := us.take count
+  match tail : us.drop count with
+  | [(id, .decl .const x (.cond (.var test) (.var binding) (.bool false)), env)] =>
+    have units := (List.take_append_drop count us).symm.trans (congrArg (pre ++ ·) tail)
+    match ran : Machine.runUnits 32 pre linked.ready with
     | .ok () s =>
       unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
           s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
@@ -72,20 +77,48 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
           let .isTrue h := (inferInstance : Decidable
             (branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩))
             | throw (IO.userError "wrong target binding")
-          let .isTrue drained := (inferInstance : Decidable (s.jobs = #[] ∧ s.microtaskErrors = #[]))
-            | throw (IO.userError "callback left jobs or checkpoint errors")
           have answered : readVar env test s = .ok raw s := by rw [answer, left]
           have picked : toBoolean raw world.hostObject = .ok useLive := by rw [truth, h.1]
           have operand : readVar env binding s = .ok (.bool value) s := by rw [read, right]
           let final := {s.assign result (if useLive then .bool value else .bool false) with region := 0}
-          have done := finishClean (n := 24) id answered picked operand h.2.1 h.2.2 drained.1 drained.2
           unless final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
             throw (IO.userError "changed provider cell after the conditional read")
-          return ⟨value, ⟨linked, [a, b, c, d], id, env, test, binding, x, s, raw, final, units,
-            ran, answered, picked, operand, h.2.1, h.2.2, done.1, done.2⟩⟩
+          return ⟨value, ⟨linked, pre, id, env, test, binding, x, s, raw, units,
+            ran, answered, picked, operand, h.2.1, h.2.2⟩⟩
       | _, _ => throw (IO.userError "missing conditional operand")
     | _ => throw (IO.userError "registration did not finish")
   | _ => throw (IO.userError "unexpected schedule")
+
+private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
+    IO (Σ v : Bool, Observation (host reply) [] 24 p result useLive (.bool v)) := do
+  let ⟨v, hit⟩ ← reach 4 p reply useLive result
+  let .isTrue drained := (inferInstance : Decidable (hit.s.jobs = #[] ∧ hit.s.microtaskErrors = #[]))
+    | throw (IO.userError "callback left jobs or checkpoint errors")
+  return ⟨v, hit.clean drained.1 drained.2⟩
+
+/-- The final declaration runs before the queued function throws. A checkpoint stop
+keeps the write for inspection but does not count as a successful observation. -/
+private def failedCheckpoint (reply : Bool) : IO Unit := do
+  let task := Expr.func (.mk (.fixed "") .normal false [] [.throw (.str "queued")])
+  let body := entry.take 1 ++ [(5, Stmt.expr (.call (.host "queueMicrotask") [task]))] ++ entry.drop 1
+  let p := split "live" body
+  let some [("result", result)] := exports World.probe p | throw (IO.userError "missing dirty result export")
+  let ⟨v, hit⟩ ← reach 5 p (.bool reply) reply result
+  unless v && hit.s.microtaskErrors.isEmpty do throw (IO.userError "unexpected state before conditional write")
+  have _module := hit.before
+  have _cell := hit.cell
+  match step : Machine.stepJob 32 hit.written with
+  | .ok (some (.microtask _, reaction)) stopped =>
+    let .isTrue conditions := (inferInstance : Decidable
+      (stopped.jobs = #[] ∧ stopped.microtaskErrors ≠ #[]))
+      | throw (IO.userError "expected a drained queue with a reported error")
+    unless reaction.completion == .error (.str "queued") && stopped.microtaskErrors == #[.str "queued"] &&
+        stopped.cellAt result == some ⟨some (.bool reply), false⟩ do
+      throw (IO.userError "throwing microtask lost the conditional write or the error")
+    have failed := hit.reported step conditions.1 conditions.2
+    have _noResult : observed result (Machine.runProgram (host (.bool reply)) [] 32 p) = none := by rw [failed]; rfl
+    pure ()
+  | _ => throw (IO.userError "expected one throwing microtask at the checkpoint")
 
 /-- Both layouts read the same live cell on a truthy reply. A suspension inside
 that branch could retain the additional import, so structural agreement alone
@@ -102,6 +135,8 @@ private def unsupportedScope : IO Unit := do
 
 def main : IO Unit := do
   unsupportedScope
+  failedCheckpoint true
+  failedCheckpoint false
   let kept := split "live"
   let changed := split "snapshot"
   let some [("result", result)] := exports World.probe source | throw (IO.userError "missing source export")
