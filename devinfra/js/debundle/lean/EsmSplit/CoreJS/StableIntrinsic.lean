@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPremises
 public import EsmSplit.CoreJS.Eval
-public import EsmSplit.CoreJS.StableIntrinsicDescriptor
+public import EsmSplit.CoreJS.StableIntrinsicRecognition
 
 @[expose] public section
 
@@ -58,63 +58,52 @@ theorem evalRegistry_ok {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
   rw [member_ok hw route value, pure_bind, registry]
   exact hostCall_symbolFor (.host d.binding.identity.handle) text
 
-/-- Use existing evaluator semantics for division, after both operands have
-been proved Numbers. No rewriting of the initializer or coercion is allowed. -/
-def evalValue? (d : StableIntrinsic) (e : Expr) :
-    Option
-      (PLift
-        ((∀ w,
-          d.Satisfied w →
-            ∀ fuel env,
-              (evalExpr fuel env e : M w Val) = outOfFuel ∨
-                ∃ value : Val, evalExpr (W := w) fuel env e = pure value) ∧
-          ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
-            ∃ value : Val, evalExpr (W := w) fuel env e = pure value)) :=
-  do
-  let ⟨direct⟩ ← d.directRead?
-  if registry : d.property.value = .identity IntrinsicName.symbolFor then
-    if let some ⟨text, eq⟩ := d.registryMatch e then
-      return ⟨⟨fun w hw fuel env => by
-          rw [eq]
-          match fuel with
-          | 0 | 1 | 2 => exact Or.inl rfl
-          | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw direct registry text env n⟩,
-        fun w hw fuel env h => by
-          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-          exact eq ▸ ⟨_, evalRegistry_ok hw direct registry text env n⟩⟩⟩
-  if let some ⟨eq⟩ := d.readMatch e then
-    return ⟨⟨fun w hw fuel env => eq ▸ (evalRead hw direct env fuel).imp_right (fun h => ⟨_, h⟩),
+abbrev Evaluates (d : StableIntrinsic) (e : Expr) : Prop :=
+  (∀ w, d.Satisfied w → ∀ fuel env, (evalExpr fuel env e : M w Val) = outOfFuel ∨
+    ∃ value : Val, evalExpr (W := w) fuel env e = pure value) ∧
+  ∀ w, d.Satisfied w → ∀ fuel env, 4 ≤ fuel →
+    ∃ value : Val, evalExpr (W := w) fuel env e = pure value
+
+/-- The recursive evaluator supplies its own bound for a structural match.
+Number division uses the original operands and evaluator semantics. -/
+theorem ValueShape.evaluate {d : StableIntrinsic} {e : Expr} (shape : ValueShape d e) :
+    Evaluates d e := by
+  cases shape with
+  | registry direct registry text =>
+    exact ⟨fun w hw fuel env => by
+        match fuel with
+        | 0 | 1 | 2 => exact Or.inl rfl
+        | n + 3 => exact Or.inr ⟨_, evalRegistry_ok hw direct registry text env n⟩,
       fun w hw fuel env h => by
         obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
-        exact eq ▸ ⟨_, evalRead_ok hw direct env n⟩⟩⟩
-  match he : e with
-  | .binary .div left (.num denominator) =>
-    match kind : d.property.value with
-    | .identity _ | .undef =>
-      none
-    | .number bits =>
-      let ⟨eq⟩ ← d.readMatch left
-      return ⟨⟨by
-          intro w hw fuel env
-          rw [he, eq]
-          cases fuel with
+        exact ⟨_, evalRegistry_ok hw direct registry text env n⟩⟩
+  | read direct =>
+    exact ⟨fun w hw fuel env => (evalRead hw direct env fuel).imp_right (fun h => ⟨_, h⟩),
+      fun w hw fuel env h => by
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 3 := ⟨fuel - 3, by omega⟩
+        exact ⟨_, evalRead_ok hw direct env n⟩⟩
+  | divide direct kind denominator =>
+    exact ⟨by
+        intro w hw fuel env
+        cases fuel with
+        | zero => exact Or.inl rfl
+        | succ n =>
+          cases n with
           | zero => exact Or.inl rfl
           | succ n =>
-            cases n with
-            | zero => exact Or.inl rfl
-            | succ n =>
-              rw [evalExpr]
-              rcases evalRead hw direct env (n + 1) with out | number
-              · rw [out]; exact Or.inl rfl
-              · rw [number, kind]; exact Or.inr ⟨_, rfl⟩,
-        by
-          intro w hw fuel env h
-          rw [he, eq]
-          obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 4 := ⟨fuel - 4, by omega⟩
-          rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw direct env n, kind]
-          exact ⟨_, rfl⟩⟩⟩
-  | _ =>
-    none
+            rw [evalExpr]
+            rcases evalRead hw direct env (n + 1) with out | number
+            · rw [out]; exact Or.inl rfl
+            · rw [number, kind]; exact Or.inr ⟨_, rfl⟩,
+      by
+        intro w hw fuel env h
+        obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 4 := ⟨fuel - 4, by omega⟩
+        rw [show n + 4 = (n + 3) + 1 from rfl, evalExpr, evalRead_ok hw direct env n, kind]
+        exact ⟨_, rfl⟩⟩
+
+def evalValue? (d : StableIntrinsic) (e : Expr) : Option (PLift (Evaluates d e)) := do
+  let ⟨shape⟩ ← d.recognize? e
+  return ⟨shape.evaluate⟩
 
 end StableIntrinsic
 
