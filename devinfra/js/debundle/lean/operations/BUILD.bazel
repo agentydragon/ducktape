@@ -5807,13 +5807,35 @@ lean_proof_test(
     deps = [":operations_host_exchange"],
 )
 
+lean_library(
+    name = "operations_host_exchange_writer",
+    testonly = True,
+    srcs = ["Operations/HostExchangeWriter.lean"],
+    module_system = True,
+    deps = [
+        ":operations_callback_binding",
+        ":operations_display_writer",
+        ":operations_host_exchange",
+    ],
+)
+
+lean_proof_test(
+    name = "host_exchange_writer_axioms_test",
+    modules = ["Operations.HostExchangeWriter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.aliases",
+        "EsmSplit.Approaches.Operations.HostExchange.Certificate.writerAfterThrow",
+    ],
+    deps = [":operations_host_exchange_writer"],
+)
+
 executable_test(
     name = "host_exchange_test",
     src = "Operations/HostExchangeTest.lean",
     module_system = True,
     deps = [
-        ":operations_callback_binding",
-        ":operations_host_exchange",
+        ":operations_display_move",
+        ":operations_host_exchange_writer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
