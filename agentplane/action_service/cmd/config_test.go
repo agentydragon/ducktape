@@ -325,7 +325,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
   issuer: https://issuer.test.example/
   audience: test-actions-audience
   jwks_uri: https://issuer.test.example/jwks/
-  token_profile: never-print-this
+  profile: never-print-this
 `,
 		"action group":                       requiredFile + strings.Replace(testActionGroups, "server_id: test-group", "server_id: never-print-this", 1),
 		"action group field of another type": requiredFile + strings.Replace(testActionGroups, "available: true", "available: never-print-this", 1),

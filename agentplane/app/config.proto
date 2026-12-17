@@ -304,7 +304,6 @@ message Settings {
 
 // Operator-action federation: how a login token becomes an Action Service token.
 message ActionFederation {
-  option (buf.validate.message).oneof = {fields: ["login_profile", "login_token_profile"]};
   option (buf.validate.message).oneof = {
     fields: [
       "mode",
@@ -337,18 +336,6 @@ message ActionFederation {
     defined_only: true
     not_in: [0]
   }];
-  // Deprecated: use login_profile.
-  // CLEANUP(added 2026-12-17): reserve once the producers write login_profile (step 2 of the TokenProfile enum roll).
-  string login_token_profile = 3 [
-    deprecated = true,
-    default = "authentik",
-    (buf.validate.field).string = {
-      in: [
-        "authentik",
-        "dex"
-      ]
-    }
-  ];
   agentplane.identity.operator.OperatorOidc target = 4 [(buf.validate.field).required = true];
   string scope = 5 [
     (buf.validate.field).required = true,
@@ -373,6 +360,10 @@ message ActionFederation {
   ];
   // Deprecated: use exchange.token_endpoint.
   string token_endpoint = 7 [deprecated = true];
+
+  // Retired string form of login_profile.
+  reserved 3;
+  reserved login_token_profile;
 }
 
 // The Sandbox Controller's EnvironmentService, reached with the app SVID.

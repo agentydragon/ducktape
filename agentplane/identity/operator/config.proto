@@ -10,8 +10,6 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/identity/operat
 
 // Where operator tokens come from. URL rules (https, or http on loopback) live in operator.Settings.Validate.
 message OperatorOidc {
-  option (buf.validate.message).oneof = {fields: ["profile", "token_profile"]};
-
   // Compared with a token's `iss` exactly, unnormalized (RFC 7519 section 4.1.1).
   string issuer = 1 [(buf.validate.field).required = true];
   string audience = 2 [
@@ -24,18 +22,10 @@ message OperatorOidc {
     defined_only: true
     not_in: [0]
   }];
-  // Deprecated: use profile.
-  // CLEANUP(added 2026-12-17): reserve once the producers write profile (step 2 of the TokenProfile enum roll).
-  string token_profile = 4 [
-    deprecated = true,
-    default = "authentik",
-    (buf.validate.field).string = {
-      in: [
-        "authentik",
-        "dex"
-      ]
-    }
-  ];
+
+  // Retired string form of profile.
+  reserved 4;
+  reserved token_profile;
 }
 
 // An issuer's access-token contract, which decides how the `azp` claim is checked.
