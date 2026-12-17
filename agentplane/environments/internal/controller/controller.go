@@ -456,15 +456,6 @@ func (r *Reconciler) stateVolume(ctx context.Context, sandbox *sandboxapi.Sandbo
 	return r.claim(ctx, sandbox, stateClaimName(sandbox))
 }
 
-// claim is the PVC of that name in the Sandbox's namespace, or nil.
-func (r *Reconciler) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {
-	var pvc corev1.PersistentVolumeClaim
-	if err := r.Objects.Get(ctx, types.NamespacedName{Namespace: sandbox.Namespace, Name: name}, &pvc); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	return &pvc, nil
-}
-
 // claimConflict is why the Sandbox cannot use a PVC of its name: it is another's, or going.
 func claimConflict(pvc *corev1.PersistentVolumeClaim, sandbox *sandboxapi.Sandbox, reason string) *unready {
 	if ownedBy(pvc, sandbox) && pvc.DeletionTimestamp.IsZero() {

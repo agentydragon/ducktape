@@ -122,27 +122,6 @@ func workspaceClaimName(sb *sandboxapi.Sandbox) string {
 	return WorkspaceVolumeName(sb.Name)
 }
 
-func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) *unready {
-	if pvc == nil {
-		return layoutMismatch("attached claim is missing")
-	}
-	if uid == "" || string(pvc.UID) != uid {
-		return layoutMismatch("attached claim was replaced")
-	}
-	if !pvc.DeletionTimestamp.IsZero() || pvc.Status.Phase == corev1.ClaimLost {
-		return layoutMismatch("attached claim is terminating or lost")
-	}
-	// A WaitForFirstConsumer class needs the workload to exist before binding.
-	mode := corev1.PersistentVolumeFilesystem
-	if layout.Type == templatespec.BlockFilesystem {
-		mode = corev1.PersistentVolumeBlock
-	}
-	if templatespec.ClaimMode(pvc.Spec) != mode {
-		return layoutMismatch("attached claim has the wrong volume mode")
-	}
-	return nil
-}
-
 // Bind newly reserved defaults before any workload can use them. A crash
 // between pinning a PVC and writing status replays the same pin.
 func (r *Reconciler) bindDefaults(ctx context.Context, sb *sandboxapi.Sandbox) (bool, error) {
