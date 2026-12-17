@@ -162,17 +162,15 @@ superseded path. Keep IDs stable across rescheduling.
 
 ```mermaid
 flowchart LR
-  A1[A1 Workload baseline] --> F3[F3 Replace scalar pair dispatch]
-  A1 --> A3[A3 Extend real ownership]
-  A1 --> A4[A4 Infer private helpers]
-  A1 --> A5[A5 Resolve public export names]
+  A1[A1 Workload baseline] --> V
+  A2[A2 CLI controls and holdouts] --> V
+  A3[A3 Extend real ownership] --> V
+  A4[A4 Infer private helpers] --> V
+  A5[A5 Resolve public export names] --> L6[L6 Reuse vacated names]
   A5 --> V
-  A5 --> L6[L6 Reuse vacated names]
   L1 --> L6
   L6 --> V
-  A4 --> V
-  A2[A2 CLI controls and holdouts] --> F3
-  F1[F1 Framed declaration theorem] --> F3
+  F1[F1 Framed declaration theorem] --> F3[F3 Replace scalar pair dispatch]
   F2[F2 Recursive expression transfer] --> F3
   F2 --> F5[F5 Preserve all outcomes]
   F5 --> F3
@@ -186,14 +184,17 @@ flowchart LR
   A3 --> L4[L4 Split catchall intervals]
   L1 --> L4
   L4 --> L7[L7 Mix fixed and inferred imports]
-  L7 --> V
+  L7 --> L9[L9 Follow original module order]
+  L9 --> L3
   L2 --> L8[L8 Index shared scopes]
   L8 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
   R7[R7 Frame isolated calls] --> R2
   R8[R8 Reconcile registration budgets] --> R2
-  R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
+  R2[R2 Move universal proof clients] --> R4[R4 Delete recursive evaluator]
+  T1[T1 Retire recursive test runs] --> R4
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
+  R9[R9 Establish accepted input domain] --> R6
   R6 --> R4
   F3 --> R3
   R3 --> R4
@@ -202,10 +203,27 @@ flowchart LR
   F4 --> H2
   R7 --> H2
   L3 --> V[V Recheck full workloads]
-  A3 --> V
   R4 --> V
   H2 --> V
 ```
+
+### Parallel work
+
+The initial workloads and controls have already guided A3–A5 and F3.
+The wider A1 and A2 audits gate V. T1 can proceed while R2 waits for
+universal call and registration proofs. For R6, investigate the domain
+and the transfer argument in parallel; require both before replacement.
+
+| Work   | Owners for this pass                                                      | Handoff                                                                    |
+| ------ | ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| A1     | 2 Array, 4 Shape                                                          | Compare actual ownership and startup on alternate builds.                  |
+| A2     | 9 operations, 11 library splits                                           | Remove duplicate assertions while retaining consumer checks.               |
+| F4     | 15 call placement                                                         | Replace fuel splits or identify the missing frame law.                     |
+| L3, L9 | 6 lookup cost, 16 traversal                                               | Measure the remaining cost and isolate feasible orders the planner misses. |
+| T1     | 1 initializers, 5 arrays and fields, 10 records, 17 RegExp, 18 properties | Preserve boundary observations and audit the replacement proofs.           |
+| R6, R9 | 3 readback, 7 statement decoder, 14 body lowering                         | Agree on the weakest sufficient input guarantee.                           |
+| R8     | 8 registration                                                            | Check the counterexample against the actual acceptance predicate.          |
+| H1     | 12 initial roots, 13 queue operations                                     | Trace the first root check and measure remaining FIFO copies.              |
 
 ### Deletion checklist
 
@@ -241,7 +259,10 @@ real bundles or by specialized machinery they retire.
 - [x] **A5** [Resolve public names](https://github.com/agentydragon/ducktape/pull/26092)
       from the input ESM export table. The D3 Array spec pins 74 local
       declarations by public name. A missing export still fails even when
-      a local has its name. Compare emitted aliases and bytes in V.
+      a local has its name. [Using public names in both D3 specs](https://github.com/agentydragon/ducktape/pull/26112)
+      reduced structural selectors from 31 to 24 in Array and from 143
+      to 119 in Shape. [Owners, providers and output bytes](https://app.buildbuddy.io/invocation/cc981d65-c1a8-466e-b3cc-ac7286205792)
+      stayed identical.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -258,9 +279,9 @@ other callers of each law.
       [strict CLI controls](division_pair_test.mjs) check the emitted
       owner, exports and nearby refusals. Compare real workloads in V.
       The held-out peer restriction is now F6.
-- [ ] **F4** Replace [ConstantCallPlacement](Operations/ConstantCallPlacement.lean)'s
-      string peer and hand-split fuel cases with a checked call summary
-      and F1. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
+- [ ] **F4** [ConstantCallPlacement](Operations/ConstantCallPlacement.lean)
+      now frames a capture peer. Replace the constant callee restriction
+      with a checked call summary. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
       string/boolean pair with an abrupt-exit rule preserving all visible
       state, including queued roots. Test escape, mutation and reentry.
 - [x] **F5** Derive [all-outcomes evaluation](Operations/StableProjectionAudit.lean)
@@ -298,19 +319,24 @@ other callers of each law.
       from validated insertion widths. The [YAML and Zod comparison](https://app.buildbuddy.io/invocation/02527d8e-63db-4017-a52a-983577dcf519)
       forced two positions instead of 11,782 before the same first refusals.
       Explicit scripts still need full validation.
-- [ ] **L6** [Reuse vacated names](https://github.com/agentydragon/ducktape/pull/26102)
+- [x] **L6** [Reuse vacated names](https://github.com/agentydragon/ducktape/pull/26102)
       with unique final spellings and checked inverse lookup. Preserve
       actual references in nested scopes when [restoring captures](https://github.com/agentydragon/ducktape/pull/26105).
       Check the [D3 Shape holdout](ENGINEERING_LOG.md#2026-12-17-reusing-a-vacated-name)
       and a recursive call whose result changes under capture.
-- [ ] **L7** Replace the restriction to inferred import lists in interval
+- [ ] **L7** [Replace the restriction](https://github.com/agentydragon/ducktape/pull/26111) to inferred import lists in interval
       mode. Keep authored lists fixed, sort inferred requests by first
       source ordinal, then validate actual entry traversal. Refuse a fixed
       list that prevents preserving startup order.
-- [ ] **L8** [Index shared scopes](https://github.com/agentydragon/ducktape/pull/26104)
+- [x] **L8** [Index shared scopes](https://github.com/agentydragon/ducktape/pull/26104)
       in both lexical and segment checks. Prove each lookup agrees with
       lexical resolution. Count index construction, reused lookups and
       direct walks in [both paths](ENGINEERING_LOG.md#2026-12-17-reversing-independent-declarations).
+- [ ] **L9** Use the original module evaluation order when inferring
+      imports across sources. [Swapping chunk IDs](https://app.buildbuddy.io/invocation/246d4560-f5d9-4624-b39d-1b4021fec907)
+      can put a snapshot ahead of the object it reads. Require the same
+      behavior with either naming, including a cycle through a deferred
+      closure. Keep authored orders fixed and check actual traversal.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
@@ -321,7 +347,7 @@ other callers of each law.
       [Reuse the budget equality](https://github.com/agentydragon/ducktape/pull/26055)
       and [delete the redundant append machine](https://github.com/agentydragon/ducktape/pull/26059).
 - [ ] **R2** Move graph reply/readback, ordered publication and recursive
-      registration tests onto production machine runs with their real
+      registration proofs onto production machine runs with their real
       remaining units, frames and pending jobs. Retain the claims and
       axiom audits. [Registration runners](https://github.com/agentydragon/ducktape/pull/26056)
       and [call tests](https://github.com/agentydragon/ducktape/pull/26069)
@@ -332,6 +358,11 @@ other callers of each law.
       fuel and strength. Removed `BehaviorEvidence.legacy`. Check both
       redirected operands and preserve the first strict refusal on a
       previewable host crossing.
+- [ ] **T1** Remove direct and indirect recursive test executions.
+      [Record prefixes](https://github.com/agentydragon/ducktape/pull/26107)
+      now use certified bounds. Cover the [remaining runners](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
+      with installed machine runs and existing proofs of the old bounds.
+      Retain checks for early exhaustion, throws and changed state.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit
@@ -365,14 +396,21 @@ other callers of each law.
       dispatch. Prove the transfer on the actual acceptance domain or
       retain the existing proof. Never promote a single startup witness
       to a claim over all worlds and budgets.
+- [ ] **R9** Establish which statements R6 must handle. Prove the
+      needed invariant through [decoding](../EsmSplit/CoreJS/FromESTree.lean)
+      and body lowering, or show transfer directly on the full domain.
+      A successful sample cannot justify excluding accepted inputs.
 
 **H · Prove interaction after publication.**
 
 - [ ] **H1** Connect [Interaction.Layer](../EsmSplit/CoreJS/Interaction.lean)
       to the actual continuation, job phase and production execution.
       [Check admitted replies once](https://github.com/agentydragon/ducktape/pull/26072)
-      and derive the queue ending from those steps. Still establish the
-      initial queued roots and preserve them through each descendant.
+      and derive the queue ending from those steps. The [registration test](https://github.com/agentydragon/ducktape/pull/26099)
+      checks queued descendants and reentrant throws. [Checking appended payloads](https://github.com/agentydragon/ducktape/pull/26113)
+      still needs the initial roots. Derive them from the installed prefix,
+      call and suffix. Carry payload safety through enqueue and settlement;
+      preserving the old queue prefix alone is insufficient.
       Preserve effects before throws and across suspension. Require
       progress for each admitted reply.
 - [ ] **H2** Prove the [interaction law](#the-first-theorem) for a reader
@@ -448,11 +486,11 @@ depend directly or indirectly on each old CoreJS module. See the
 [reproduction and wider test counts](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies).
 Rows overlap. The goal for each is zero.
 
-| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `8bae6c4c08` | Dec 17, `02d3af2b54` |
-| ------------------ | -------------------: | -------------------: | -------------------: | -------------------: |
-| Eval               |                  145 |                  100 |                   87 |                   82 |
-| Schedule           |                  119 |                   92 |                   77 |                   42 |
-| DirectCallSchedule |                   32 |                   26 |                    0 |                    0 |
+| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `8bae6c4c08` | Dec 17, `02d3af2b54` | Dec 17, `e0da4f3b18` |
+| ------------------ | -------------------: | -------------------: | -------------------: | -------------------: | -------------------: |
+| Eval               |                  145 |                  100 |                   87 |                   82 |                   81 |
+| Schedule           |                  119 |                   92 |                   77 |                   42 |                    0 |
+| DirectCallSchedule |                   32 |                   26 |                    0 |                    0 |                    0 |
 
 **After removing CoreJS.Schedule.** The [CLI guard](BUILD.bazel)
 `operations_main_no_recursive_schedules_test` excludes both recursive
