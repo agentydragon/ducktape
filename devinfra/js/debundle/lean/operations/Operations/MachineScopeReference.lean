@@ -55,6 +55,32 @@ theorem ScopedTarget.member (receiver : Scoped base) (property : Scoped key) :
       | zero => rfl
       | succ m => exact ret.raised m err
 
+/-- [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference).
+After the key runs, read the home object's current prototype and save it
+with the receiver. CoreJS leaves key coercion to the property operations. -/
+theorem ScopedTarget.superMember (property : Scoped key) : ScopedTarget (.superMember key) := by
+  intro w e e' agree k l ret ref n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine property agree (k := .targetSuperKey e :: k) (l := .targetSuperKey e' :: l) ?_ n
+    constructor
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m =>
+        simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step,
+          resume, Ret.val?, pure_bind, agree.home, agree.this]
+        cases e'.home with
+        | none => rfl
+        | some home =>
+          refine advanceBind (ret.raised m) rfl fun obj => ?_
+          exact ref (.superProp home obj.proto e'.this v) (agree.mono fun _ hx => by cases hx) m
+    · intro m err
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m err
+
 /-- The [delete operator](https://tc39.es/ecma262/#sec-delete-operator)
 on a property reference uses [[Delete]] without reading its value. -/
 theorem Scoped.delete (receiver : Scoped base) (property : Scoped key) :

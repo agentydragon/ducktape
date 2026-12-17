@@ -293,6 +293,33 @@ theorem Scoped.get (base : Scoped a) (key : Scoped b) : Scoped (.get a b) := by
       (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl) n
     exact ret.getKey
 
+/-- [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
+and [GetValue](https://tc39.es/ecma262/#sec-getvalue) for a CoreJS super read.
+The saved environments need only agree on the home object and receiver
+after evaluating the key. The machine reads the current prototype and
+passes the original receiver to any inherited getter. -/
+theorem Scoped.getSuper (key : Scoped a) : Scoped (.getSuper a) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    refine key agree (k := .superGetKey e :: k) (l := .superGetKey e' :: l) ?_ n
+    constructor
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m =>
+        have read (env : Env) (stack : List Frame) :
+            (Machine.run (m+1) (.ret (.val v), .superGetKey env :: stack) : M w Ret) =
+              (Next.over stack <$> guarded (do
+                give (.val (← getSuperProp (Machine.call m) env.home env.this v))) >>= Machine.run m) := rfl
+        rw [read, read, agree.home, agree.this]
+        exact OrderedGlobalRead.resumeRead _ k l m (ret.value m) (ret.raised m)
+    · intro m v
+      cases m with
+      | zero => rfl
+      | succ m => exact ret.raised m v
+
 /-- Evaluate both operands left to right, then let the machine perform
 the operator, including any user code reached during coercion. -/
 theorem Scoped.binary (op : BinOp) (left : Scoped a) (right : Scoped b) :
