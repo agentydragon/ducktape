@@ -60,15 +60,18 @@ def chart(app: App) -> Chart:
     chart = Chart(app, endpoints.CENTRAL_NAME, disable_resource_name_hashes=True)
     config_dir = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring"
 
-    def make_config_map(release_name: str, key: str, *includes: str) -> ConfigMap:
+    def make_config_map(release_name: str, key: str, *fragments: str) -> ConfigMap:
         name = f"{release_name}-config"
-        config = "".join((config_dir / file).read_text() for file in (key, *includes))
-        if key == _NODE_CONFIG_KEY:
-            config += "\n" + ovh_dns_probes.alloy_config()
+        config = (config_dir / key).read_text() + "".join(fragments)
         return ConfigMap(chart, name, metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE), data={key: config})
 
     config_map = make_config_map(endpoints.CENTRAL_NAME, _CONFIG_KEY)
-    node_config_map = make_config_map(endpoints.NODE_NAME, _NODE_CONFIG_KEY, "pod-logs.alloy")
+    node_config_map = make_config_map(
+        endpoints.NODE_NAME,
+        _NODE_CONFIG_KEY,
+        (config_dir / "pod-logs.alloy").read_text(),
+        "\n" + ovh_dns_probes.alloy_config(),
+    )
     syslog_config_map = make_config_map(endpoints.SYSLOG_NAME, _SYSLOG_CONFIG_KEY)
     journal_config_map = make_config_map(endpoints.JOURNAL_NAME, _JOURNAL_CONFIG_KEY)
 

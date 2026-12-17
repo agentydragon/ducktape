@@ -14,28 +14,16 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
-from cluster.cdk8s.seaweedfs import (
-    cluster as seaweedfs_cluster,
-    endpoints as seaweedfs_endpoints,
-    namespace as seaweedfs_namespace,
-)
+from cluster.cdk8s.seaweedfs import cluster as seaweedfs_cluster, endpoints as seaweedfs_endpoints
 from cluster.scripts.nebula_mesh import Mesh
 
 NAME = "ovh-dns-probes"
 _JOB = f"{NAMESPACE}/{NAME}"
 _DNS_API_NAME = "kubernetes.default.svc.cluster.local"
 
-
-def _seaweedfs_peer_name(group_name: str) -> str:
-    """The one volume Pod's FQDN through the peer Service emitted by the operator."""
-    pod_name = seaweedfs_endpoints.volume_service_fqdn(group_name).split(".", 1)[0]
-    statefulset_name = pod_name.removesuffix("-0")
-    return f"{pod_name}.{statefulset_name}-peer.{seaweedfs_namespace.NAME}.svc.cluster.local"
-
-
 DNS_NAMES = (
     _DNS_API_NAME,
-    *(_seaweedfs_peer_name(group_name) for group_name in sorted(seaweedfs_cluster.VOLUME_TOPOLOGY)),
+    *(seaweedfs_endpoints.volume_peer_fqdn(group_name) for group_name in sorted(seaweedfs_cluster.VOLUME_TOPOLOGY)),
 )
 
 
