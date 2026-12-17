@@ -712,15 +712,16 @@ private def testMovedPrefix : IO Unit := do
 
 /-- The entry re-exports a library binding under a different name. A call
 back into the moved function updates it even when dispatch then throws. -/
-private def testExportReads : IO Unit := do
+private def testExportReads (throws : Bool) : IO Unit := do
   let add (input : GraphInput) (name text : String) : Except String GraphInput := do
     let parsed ← NativeJs.resolveSource text
     input.push (← GraphModule.fromAST name parsed.program)
   let entry := "entry.mjs"
   let library := "library.mjs"
+  let body := if throws then "fn(); throw null;" else "return fn();"
   let input ← IO.ofExcept (add {} entry
     ("import { live, twin, bump } from './library.mjs'; export { live as seen, twin }; " ++
-     "function invoke(fn) { return fn(); } export const result = invoke(bump);"))
+     "function invoke(fn) { " ++ body ++ " } export const result = invoke(bump);"))
   let input ← IO.ofExcept (add input library
     "export let live = 0; export const twin = 1; export function bump() { live += 1; return live; }")
   match initialized : GraphState.init [] entry input with
@@ -749,7 +750,7 @@ private def testExportReads : IO Unit := do
             let dispatch (n : Nat) : Call World.probe := fun _ _ args => do
               let [callback] := args | unknown "missing callback"
               let .num 0 ← readCell live | unknown "the callback already ran"
-              let reply ← callFn n callback .undef []
+              let reply ← Machine.call n callback .undef []
               if raises then throwVal .null else pure reply
             let execute (p : Program) := attempt (link p >>= fun ms =>
               DirectCallSchedule.run dispatch 64 (unitsOf ms)) (initialState World.probe p.regions [])
@@ -769,10 +770,15 @@ private def testExportReads : IO Unit := do
           let wrong := { output with modules := output.modules.map fun md =>
             if md.name != entry then md else
               { md with exports := md.exports.map fun (name, loc) => (name, if name == "seen" then "twin" else loc) } }
-          for (p, addr) in [(output, live), (wrong, twin)] do
+          -- Run the actual initializer too. The wrong alias reads 1 even though
+          -- only the live cell was incremented before the return or throw.
+          for (p, addr) in [(graph.installed, live), (output, live), (wrong, twin)] do
             let some names := exports World.probe p | throw (IO.userError "missing entry exports")
             unless live != twin && names.lookup "seen" == some addr do throw (IO.userError "wrong alias")
-            let .ok () final := runProgram World.probe [] 64 p | throw (IO.userError "callback failed")
+            let final ← match throws, Machine.runProgram World.probe [] 64 p with
+              | false, .ok () s | true, .throw .null s => pure s
+              | _, _ => throw (IO.userError "wrong initializer outcome")
+            let .ok (.num 1) _ := readCell live final | throw (IO.userError "missing machine write")
             let .ok (.num 1) _ := readCell addr final | throw (IO.userError "expected equal values")
           let .error why := checkMoveSchedule [] graph.installed wrong true
             | throw (IO.userError "accepted the unchanged twin in place of the live binding")
@@ -781,7 +787,8 @@ private def testExportReads : IO Unit := do
     | (_, refusal :: _) => throw (IO.userError (toString refusal))
 
 def test : IO Unit := do
-  testExportReads
+  testExportReads false
+  testExportReads true
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
