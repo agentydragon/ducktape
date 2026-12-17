@@ -33,7 +33,6 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ServiceSPIFFEID,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -83,12 +82,12 @@ WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI, ACTIONS_URI, GATEW
 class EnvironmentServiceAuthority:
     """The service identity grants for the EnvironmentService receiver."""
 
-    service_readers: frozenset[ServiceSPIFFEID]
-    service_managers: frozenset[ServiceSPIFFEID]
-    service_launchers: frozenset[ServiceSPIFFEID]
-    service_operators: frozenset[ServiceSPIFFEID]
-    wake_service_callers: frozenset[ServiceSPIFFEID]
-    wake_executors: frozenset[ServiceSPIFFEID]
+    service_readers: frozenset[str]
+    service_managers: frozenset[str]
+    service_launchers: frozenset[str]
+    service_operators: frozenset[str]
+    wake_service_callers: frozenset[str]
+    wake_executors: frozenset[str]
     service_delegation: delegation_pb2.ServiceDelegation | None
 
 
@@ -96,8 +95,8 @@ def environment_service_authority(
     env: Environment,
     *,
     launchers: Iterable[ServiceAccountRef],
-    operator_service_callers: frozenset[ServiceSPIFFEID],
-    wake_service_callers: frozenset[ServiceSPIFFEID],
+    operator_service_callers: frozenset[str],
+    wake_service_callers: frozenset[str],
     delegate_to_actions: bool,
 ) -> EnvironmentServiceAuthority:
     """Compose only the EnvironmentService slice of the Gateway's existing grants."""
@@ -211,9 +210,9 @@ class SandboxController(Construct):
         *,
         environments_image: str,
         authority: EnvironmentServiceAuthority,
-        runtime_proxy_readers: Iterable[ServiceSPIFFEID],
+        runtime_proxy_readers: Iterable[str],
         database_url: EnvValue,
-        template_writers: Set[ServiceSPIFFEID],
+        template_writers: Set[str],
         crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,

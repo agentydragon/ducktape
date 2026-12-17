@@ -30,6 +30,7 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetDeletionPolicy,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy, KustomizationSpecHealthChecks
+from google.protobuf import duration_pb2
 from pydantic import AnyHttpUrl
 from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpecArtifacts
 
@@ -823,7 +824,7 @@ def environment() -> Environment:
             provider_idle_timeout_seconds=600,
             provider_retry_initial_backoff_seconds=1,
             provider_retry_max_backoff_seconds=30,
-            provider_capacity_retry_window_seconds=600,
+            provider_retry_window=duration_pb2.Duration(seconds=600),
             provider_attempt_budget=10,
             history_export_page_entries=512,
             history_export_pages_per_turn=4,

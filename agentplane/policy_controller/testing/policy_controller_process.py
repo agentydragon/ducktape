@@ -36,7 +36,6 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller import config_pb2
@@ -59,14 +58,14 @@ _REQUEST_TIMEOUT_SECONDS = 10.0
 
 # The services the test launchers start that read PolicyService: the App, the egress proxy, History, the Dispatcher
 # the Environments service and the Notification service.
-LAUNCHED_SERVICE_URIS: frozenset[ServiceSPIFFEID] = frozenset(
+LAUNCHED_SERVICE_URIS: frozenset[str] = frozenset(
     {APP_URI, EGRESS_PROXY_URI, HISTORY_SERVICE_URI, GATEWAY_SESSIONS_URI, SANDBOX_CONTROLLER_URI, NOTIFICATIONS_URI}
 )
 
 
 # The launched service that writes Identities, as the App does in production.
-WRITER_URI: ServiceSPIFFEID = APP_URI
-POLICY_MANAGER_URI: ServiceSPIFFEID = CROSSPLANE_PROVIDER_AGENTPLANE_URI
+WRITER_URI: str = APP_URI
+POLICY_MANAGER_URI: str = CROSSPLANE_PROVIDER_AGENTPLANE_URI
 
 
 @dataclass(frozen=True)
@@ -77,14 +76,14 @@ class PolicyController:
     # Where its namespace's Sandboxes are recorded, which its Sandbox checks read through the namespace's
     # EnvironmentService; None for a controller with no Kubernetes, which checks no Sandbox.
     sandbox_records: SandboxRecords | None
-    _peers: Mapping[ServiceSPIFFEID, peertls_config_pb2.PolicyServicePeer]
+    _peers: Mapping[str, peertls_config_pb2.PolicyServicePeer]
 
-    def peer(self, client_uri: ServiceSPIFFEID) -> peertls_config_pb2.PolicyServicePeer:
+    def peer(self, client_uri: str) -> peertls_config_pb2.PolicyServicePeer:
         """PolicyService as `client_uri` reaches it."""
         return self._peers[client_uri]
 
     @asynccontextmanager
-    async def channel(self, uri: ServiceSPIFFEID) -> AsyncIterator[grpc.aio.Channel]:
+    async def channel(self, uri: str) -> AsyncIterator[grpc.aio.Channel]:
         """Open a mutual-TLS PolicyService channel as the given service."""
         peer = self.peer(uri)
         tls = peer.tls
@@ -98,7 +97,7 @@ class PolicyController:
             yield channel
 
     @asynccontextmanager
-    async def client(self, uri: ServiceSPIFFEID = WRITER_URI) -> AsyncIterator[PolicyClient]:
+    async def client(self, uri: str = WRITER_URI) -> AsyncIterator[PolicyClient]:
         async with self.channel(uri) as channel:
             yield PolicyClient(channel, timeout_s=_REQUEST_TIMEOUT_SECONDS)
 
@@ -138,8 +137,8 @@ class PolicyControllers:
         database_url: str,
         environments_database_url: str,
         environments: Environments,
-        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
-        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+        workload_readers: frozenset[str] = frozenset(),
+        workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
     ) -> None:
         self._kubeconfig = kubeconfig
         self._database_url = database_url
@@ -152,7 +151,7 @@ class PolicyControllers:
             reader: frozenset(namespaces) for reader, namespaces in (workload_reader_namespaces or {}).items()
         }
         self._serving: dict[str, PolicyController] = {}
-        self._serving_workload_reader_namespaces: dict[str, Mapping[ServiceSPIFFEID, frozenset[str]]] = {}
+        self._serving_workload_reader_namespaces: dict[str, Mapping[str, frozenset[str]]] = {}
         self._serving_workload_namespaces: dict[str, frozenset[str]] = {}
 
     @property
@@ -164,8 +163,8 @@ class PolicyControllers:
         self,
         namespace: str,
         *,
-        workload_readers: frozenset[ServiceSPIFFEID] = frozenset(),
-        workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+        workload_readers: frozenset[str] = frozenset(),
+        workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
         workload_registrations: bool = False,
     ) -> PolicyController:
         """The controller of `namespace`, started on first request, admitting `LAUNCHED_SERVICE_URIS`, with the
@@ -227,13 +226,13 @@ async def policy_controller(
     *,
     policy_namespace: str,
     directory: Path,
-    client_uris: Set[ServiceSPIFFEID],
+    client_uris: Set[str],
     database_url: str,
-    writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
-    claim_owner_kinds: Mapping[ServiceSPIFFEID, config_pb2.ClaimOwnerKind] | None = None,
+    writer_uris: frozenset[str] = frozenset({WRITER_URI}),
+    claim_owner_kinds: Mapping[str, config_pb2.ClaimOwnerKind] | None = None,
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
-    workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
+    workload_reader_namespaces: Mapping[str, Set[str]] | None = None,
     environments: tuple[config_pb2.EnvironmentServicePeer, SandboxRecords] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
@@ -327,9 +326,7 @@ async def policy_controller(
             )
 
 
-def _issue_clients(
-    ca: CertificateAuthority, client_uris: Set[ServiceSPIFFEID], directory: Path
-) -> dict[ServiceSPIFFEID, tuple[Path, Path]]:
+def _issue_clients(ca: CertificateAuthority, client_uris: Set[str], directory: Path) -> dict[str, tuple[Path, Path]]:
     files = {}
     for uri in sorted(client_uris):
         client_directory = directory / uri.rsplit("/", 1)[-1]
