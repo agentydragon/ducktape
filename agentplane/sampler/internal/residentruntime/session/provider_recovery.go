@@ -295,9 +295,13 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if n := r.settings.ProviderReadBufferBytes; n != nil {
 		hooks.ReadBufferBytes = int(*n)
 	}
+	stepID, attemptNo, err := r.store.ProviderCall(ctx, intentID)
+	if err != nil {
+		return nil, r.providerFailure(ctx, owner, session, intentID, err)
+	}
 	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
 	result, err := sampler.Sample(providerCtx, client, connection, wire, evidence,
-		providerAttribution{SessionID: session.ID, Identity: identity}, compact, hooks)
+		providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}, compact, hooks)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}

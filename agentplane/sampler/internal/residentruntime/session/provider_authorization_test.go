@@ -28,8 +28,12 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 	}
 	identity := &identitypb.Identity{Name: "test-session-identity", Uid: "test-identity-uid"}
 	const sessionID = "00000000-0000-4000-8000-000000000042"
+	attribution := providerAttribution{
+		SessionID: sessionID, Identity: identity,
+		StepID: "00000000-0000-4000-8000-000000000043", AttemptID: "00000000-0000-4000-8000-000000000044", AttemptNo: 2,
+	}
 
-	authorization, headers, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), providerAttribution{SessionID: sessionID, Identity: identity})
+	authorization, headers, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), attribution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,15 +51,27 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 	if !proto.Equal(envelope.GetIdentity(), identity) || envelope.GetSession().GetSessionId() != sessionID || envelope.GetAction() != nil {
 		t.Fatalf("envelope = %v, want %v acting for Session %s", envelope, identity, sessionID)
 	}
+	for name, want := range map[string]string{
+		"x-agentplane-step-id": attribution.StepID, "x-agentplane-attempt-id": attribution.AttemptID, "x-agentplane-attempt-no": "2",
+	} {
+		if headers[name] != want {
+			t.Fatalf("header %s = %q, want %q", name, headers[name], want)
+		}
+	}
+	incomplete := attribution
+	incomplete.AttemptNo = 0
+	if _, _, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), incomplete); err == nil {
+		t.Fatal("Agentplane ingress accepted a call that does not name its attempt")
+	}
 
 	if _, _, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), providerAttribution{SessionID: sessionID}); err == nil {
 		t.Fatal("Agentplane ingress accepted a Session without its execution Identity")
 	}
-	authorization, headers, err = providerAuthorization(connection(samplersettings.AuthTypeBearer), providerAttribution{SessionID: sessionID, Identity: identity})
+	authorization, headers, err = providerAuthorization(connection(samplersettings.AuthTypeBearer), attribution)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if authorization != "Bearer test-workload-token" || headers["x-agentplane-session-id"] != sessionID || headers[auth.DelegationMetadataKey] != "" {
+	if authorization != "Bearer test-workload-token" || headers["x-agentplane-session-id"] != sessionID || headers[auth.DelegationMetadataKey] != "" || headers["x-agentplane-step-id"] != "" {
 		t.Fatalf("direct call: authorization %q headers %v", authorization, headers)
 	}
 }
@@ -72,7 +88,10 @@ func TestProviderAuthorizationUsesCentralSamplerSVIDAndRetainsTypedDelegation(t 
 	identity := &identitypb.Identity{Name: "test-session-identity", Uid: "test-identity-uid"}
 	const sessionID = "00000000-0000-4000-8000-000000000042"
 
-	authorization, headers, err := providerAuthorization(connection, providerAttribution{SessionID: sessionID, Identity: identity})
+	authorization, headers, err := providerAuthorization(connection, providerAttribution{
+		SessionID: sessionID, Identity: identity,
+		StepID: "00000000-0000-4000-8000-000000000043", AttemptID: "00000000-0000-4000-8000-000000000044", AttemptNo: 1,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
