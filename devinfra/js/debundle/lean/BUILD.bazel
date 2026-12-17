@@ -3893,6 +3893,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.planned_function",
         "CoreJS.HoistedFunctionLink.planned_independent_primitive_closure_crossing",
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
+        "CoreJS.HoistedFunctionLink.runUnits_same_active",
     ],
     deps = [":hoisted_function_link"],
 )

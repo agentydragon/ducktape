@@ -463,22 +463,12 @@ private def deferredClosureMove? (promises : List HostPromise) (ready : State Wo
 /-- At zero fuel both nonempty schedules exhaust immediately. At positive
 fuel, linking has already installed the hoists and their body steps are idle. -/
 private theorem agrees_of_same_active {ready : State World.probe} {a b : List LinkedUnit}
-    (root : ready.region = 0) (ha : a ≠ []) (hb : b ≠ [])
+    (ha : a ≠ []) (hb : b ≠ [])
     (same : a.filter (fun u => !u.stmt.inert) = b.filter (fun u => !u.stmt.inert)) :
     Agrees true promises ready a b := by
   apply Agrees.of_runs
   intro w _ display n
-  cases n with
-  | zero =>
-    cases a with
-    | nil => contradiction
-    | cons u us =>
-      cases b with
-      | nil => contradiction
-      | cons v vs => rfl
-  | succ n =>
-    rw [HoistedFunctionLink.runUnits_filter_inert n a (linkState w display ready) root,
-      HoistedFunctionLink.runUnits_filter_inert n b (linkState w display ready) root, same]
+  exact HoistedFunctionLink.runUnits_same_active n (linkState w display ready) ha hb same
 
 private def executing (us : List PreparedUnit) := us.filter fun u => !u.unit.stmt.inert
 
@@ -515,12 +505,12 @@ private def checkExecutingWindow? (promises : List HostPromise) (ready : State W
       simp [List.filter_filter, original]
     have left : Agrees true promises ready (original (pre ++ crossed ++ [pivot] ++ suffix))
         (original (executing pre) ++ original (executing crossed) ++ [pivot.unit] ++ original suffix) := by
-      apply agrees_of_same_active root (by simp [original]) (by simp)
+      apply agrees_of_same_active (by simp [original]) (by simp)
       simp only [original, List.map_append, List.map_cons, List.map_nil, List.filter_append, active]
     have right : Agrees true promises ready
         (original (executing pre) ++ [pivot.unit] ++ original (executing crossed) ++ original suffix)
         (original (pre ++ [pivot] ++ crossed ++ suffix)) := by
-      apply agrees_of_same_active root (by simp) (by simp [original])
+      apply agrees_of_same_active (by simp) (by simp [original])
       simp only [original, List.map_append, List.map_cons, List.map_nil, List.filter_append, active]
     exact left.trans (moved.trans right)⟩
 
