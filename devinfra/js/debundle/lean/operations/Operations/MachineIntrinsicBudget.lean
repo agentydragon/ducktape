@@ -65,12 +65,7 @@ def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : E
         · rw [ite_eq_left low]
           have small := run 0
           rw [ite_eq_left rfl] at small
-          have region : (CoreJS.inRegion id (Machine.execStmt fuel env (.decl .var x e)) : M w Flow) ⊑
-              CoreJS.inRegion id (Machine.execStmt (0+9) env (.decl .var x e)) := by
-            have mono := Machine.Suspending.mono (W := w) fuel (0+9) (by omega)
-            unfold CoreJS.inRegion Machine.execStmt
-            repeat' first | exact mono.run _ | mono_step
-          exact (region (linkState w d s)).elim (fun h => h) (·.trans small)
+          exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
         · rw [ite_eq_right low, show fuel = fuel - 9 + 9 by omega, run, ite_eq_right (by omega)]⟩, rfl, rfl⟩
   | _ => none
 

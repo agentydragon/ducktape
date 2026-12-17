@@ -710,6 +710,8 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.SuspendingFuel"],
     required_theorems = [
         "CoreJS.Machine.Suspending.mono",
+        "CoreJS.Machine.Suspending.unitStep_le",
+        "CoreJS.Machine.Suspending.unitStep_fuel_of_le",
         "CoreJS.Machine.Suspending.runUnits_le",
         "CoreJS.Machine.Suspending.executeJob_le",
         "CoreJS.Machine.Suspending.runJob_le",
