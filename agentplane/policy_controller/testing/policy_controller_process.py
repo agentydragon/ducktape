@@ -266,9 +266,18 @@ async def policy_controller(
     with listen_tcp() as probe, listen_tcp() as grpc_listener:
         settings = config_pb2.Settings(
             policy_namespace=policy_namespace,
-            kubernetes_enabled=kubeconfig is not None,
-            subject_namespaces=[policy_namespace] if kubeconfig is not None else [],
-            accounts_namespace=f"{policy_namespace}-accounts" if kubeconfig is not None else None,
+            # CLEANUP(added 2026-12-17): drop kubernetes_enabled once absent kubernetes means API-only (step 3).
+            kubernetes_enabled=False if kubeconfig is None else None,
+            kubernetes=config_pb2.Kubernetes(
+                subject_namespaces=[policy_namespace],
+                accounts_namespace=f"{policy_namespace}-accounts",
+                environment_service=environments[0] if environments is not None else None,
+                workload_issuance=config_pb2.WorkloadIssuance(issuer=workload_issuer, namespaces=workload_namespaces)
+                if workload_issuer is not None
+                else None,
+            )
+            if kubeconfig is not None
+            else None,
             metrics_bind_address="0",
             health_probe_bind_address=f"fd:{probe.socket.fileno()}",
             grpc_tls=peertls_config_pb2.ServerTLSListener(
@@ -280,8 +289,6 @@ async def policy_controller(
             reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,
             claim_owner_kinds=claims,
-            workload_issuer=workload_issuer,
-            workload_namespaces=workload_namespaces,
             workload_reader_namespaces={
                 caller: struct_pb2.ListValue(values=[struct_pb2.Value(string_value=name) for name in namespaces])
                 for caller, namespaces in scoped_readers.items()
@@ -292,7 +299,6 @@ async def policy_controller(
             if workload_issuer is not None
             else None,
             policy_manager_services=[POLICY_MANAGER_URI],
-            environment_service=environments[0] if environments is not None else None,
             database_max_connections=4,
             binding_sweep_interval=duration_pb2.Duration(seconds=60),
         )
