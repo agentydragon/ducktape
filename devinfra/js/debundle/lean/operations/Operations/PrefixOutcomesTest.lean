@@ -46,7 +46,8 @@ private def delivery (p : Program) (d : Display) : IO Unit := do
   let some cells := exports w p | throw (IO.userError "missing exports")
   let some live := cells.lookup "current" | throw (IO.userError "missing alias")
   let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
-  match RetainedAlias.observe (w := w) p d 100 0 live 100 [.bool false] with
+  let startup := Machine.runProgram w d 100 p
+  match RetainedAlias.afterStartup startup (Machine.call 100) 0 live [.bool false] with
   | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
     unless t.cellAt seen == some ⟨some (.bool true), false⟩ &&
         t.world.state == ["ask", "register", "reply"] do
@@ -62,7 +63,7 @@ private def checkFiles (state : GraphState) {actual : Except String Program}
   let evidence := PrefixOutcomes.check cut protocol d 96 4
   for p in [state.installed, state.layout.installed] do
     delivery p d
-    match runProgram (protocol false) d 100 p with
+    match Machine.runProgram (protocol false) d 100 p with
     | .throw (.str "denied") t =>
       unless !mutated && t.world.state == ["ask"] do throw (IO.userError "unexpected denial")
     | .unknown reason t =>
@@ -179,7 +180,7 @@ private def alternatives (mutated : Bool) (state : GraphState)
   unless normal.world.state == ["keep", "reply"] &&
       normal.cellAt touched == some ⟨some (.bool false), true⟩ do
     throw (IO.userError "approval entered denial or missed reentry")
-  match RetainedAlias.later 0 live 100 [.bool false] normal with
+  match RetainedAlias.deliver (Machine.call 100) 0 live [.bool false] normal with
   | .ok (.bool true, .ok (.bool false), .bool false) later =>
     unless later.cellAt seen == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "changed snapshot")
@@ -254,15 +255,16 @@ private def effects (state : GraphState) {actual : Except String Program}
   let some touched := cells.lookup "touched" | throw (IO.userError "missing guard cell")
   let some live := cells.lookup "current" | throw (IO.userError "missing alias")
   for p in [state.installed, state.layout.installed] do
-    let .throw (.str "offline") early := runProgram (eventWorld failure false false) d 100 p
+    let .throw (.str "offline") early := Machine.runProgram (eventWorld failure false false) d 100 p
       | throw (IO.userError "expected effect then first throw")
-    let .throw (.str "closed") late := runProgram (eventWorld decline false false) d 100 p
+    let .throw (.str "closed") late := Machine.runProgram (eventWorld decline false false) d 100 p
       | throw (IO.userError "expected guard throw")
     unless early.world.state == ["choice"] && late.world.state == ["choice"] &&
         early.cellAt touched == some ⟨some (.bool false), true⟩ &&
         late.cellAt touched == some ⟨some (.bool true), true⟩ do
       throw (IO.userError "lost event or wrong guard state")
-    match RetainedAlias.observe (w := eventWorld grant false false) p d 100 0 live 100 [.bool false] with
+    let startup := Machine.runProgram (eventWorld grant false false) d 100 p
+    match RetainedAlias.afterStartup startup (Machine.call 100) 0 live [.bool false] with
     | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
       unless t.world.state == ["choice", "keep", "reply"] do throw (IO.userError "incorrect history")
     | _ => throw (IO.userError "missing retained write after event")

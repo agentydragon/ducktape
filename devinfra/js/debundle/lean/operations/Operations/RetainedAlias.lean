@@ -21,19 +21,11 @@ def deliver (call : Call w) (slot : Nat) (cell : Addr) (args : List Val) :
   let after ← readCell cell
   return (before, result, after)
 
-def later (slot : Nat) (cell : Addr) (fuel : Nat) (args : List Val) :
-    M w (Val × Except Val Val × Val) :=
-  deliver (callFn fuel) slot cell args
-
 def afterStartup (startup : Res w Unit) (call : Call w) (slot : Nat) (cell : Addr) (args : List Val) :
     Option (Res w (Val × Except Val Val × Val)) :=
   match startup with
   | .ok () s | .throw _ s => some (deliver call slot cell args s)
   | _ => none
-
-def observe (p : Program) (display : Display) (fuel slot : Nat) (cell : Addr)
-    (budget : Nat) (args : List Val) : Option (Res w (Val × Except Val Val × Val)) :=
-  afterStartup (runProgram w display fuel p) (callFn budget) slot cell args
 
 def ending (exit : Except Val Unit) (final : State w) : Res w Unit :=
   match exit with
