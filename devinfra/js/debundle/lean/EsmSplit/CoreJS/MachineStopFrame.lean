@@ -11,7 +11,7 @@ variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
   {cells : List (Option Addr)} {A : HeapNode → Prop}
 
 /-- The roots that an await continuation will store alongside its promise. -/
-def SavedRoots (A : HeapNode → Prop) (stack : List Frame) : Prop :=
+@[expose] def SavedRoots (A : HeapNode → Prop) (stack : List Frame) : Prop :=
   ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
 
 /-- Successful pauses keep the operand and every captured local accessible. -/
