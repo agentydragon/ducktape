@@ -4226,40 +4226,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_append_exchange_machine",
-    testonly = False,
-    srcs = ["Operations/AppendExchangeMachine.lean"],
-    module_system = True,
-    deps = [
-        ":operations_machine_advance",
-        ":operations_machine_prefix",
-        ":operations_machine_segments",
-        "//devinfra/js/debundle/lean:corejs_append_exchange",
-        "//devinfra/js/debundle/lean:corejs_exchange_script",
-    ],
-)
-
-assert_no_deps(
-    name = "append_exchange_no_replay_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_exact_projected_swap$",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_append_exchange_machine"],
-)
-
-lean_proof_test(
-    name = "operations_append_exchange_machine_axioms_test",
-    modules = ["Operations.AppendExchangeMachine"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.Placement.runs",
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.checkAt?",
-        "EsmSplit.Approaches.Operations.AppendExchangeMachine.place?",
-    ],
-    deps = [":operations_append_exchange_machine"],
-)
-
-lean_library(
     name = "operations_string_append_audit",
     testonly = False,
     srcs = ["Operations/StringAppendAudit.lean"],
@@ -4286,6 +4252,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.machine",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
     ],
     deps = [
@@ -4306,7 +4273,6 @@ executable_test(
     src = "Operations/StringAppendFallbackTest.lean",
     module_system = True,
     deps = [
-        ":operations_append_exchange_machine",
         ":operations_machine_string_append_placement",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
