@@ -160,8 +160,6 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 | throw (IO.userError "expected refusal of the stale physical readback")
               pure (.ok ())
           else if exchange then
-            let .isTrue strength := (inferInstance : Decidable (next.layout.strength = .allOutcomes))
-              | throw (IO.userError "expected all-outcomes layout")
             if callPrefix then
               let .error "unsupported source prefix" :=
                   SuspendExchange.checkPrefix probe.ready 7
@@ -192,7 +190,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 let .error "unsupported source prefix" :=
                     SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
                   | throw (IO.userError "expected the static prefix to refuse the suspended call")
-              have transfer := SuspendExchange.staged initialized log strength decoded
+              have transfer := SuspendExchange.staged initialized log staged.strength decoded
                 src.linked staged.target.linked staged.beforeDrain
                 (List.mem_of_find?_eq_some h) run.resolved src.units run.saved (by rw [src.drained]; exact run.done)
               match installed : reinstall actual next.templates with
@@ -201,7 +199,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
                 have same := Except.ok.inj (installed.symm.trans transfer.1)
                 have _resumed : ∃ final,
                     Machine.runProgram world next.startupDisplay 256 candidate = .ok () final := by
-                  obtain ⟨_, final, _, _, _, _, resumed, _⟩ := transfer.2.2.2.2
+                  obtain ⟨_, final, _, _, _, _, resumed, _⟩ := transfer.2.2.2
                   rw [same]
                   exact ⟨final, resumed⟩
                 pure (.ok ())

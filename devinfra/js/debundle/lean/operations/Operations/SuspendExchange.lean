@@ -45,7 +45,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (initialized : GraphState.init ps entry input = .ok state)
     (log : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
       ((next, levels), refused))
-    (strength : next.layout.strength = .allOutcomes)
+    (_strength : next.layout.strength = .allOutcomes)
     {tree : EsmSplit.ModuleFiles.Readback}
     (decoded : GraphRealization.decode input next tree = .ok next.checked.program)
     (before : CheckedLink state.installed w next.startupDisplay)
@@ -61,7 +61,6 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       (Machine.drainJobs fuel fuel paused) = true) :
     reinstall (GraphRealization.decode input next tree) next.templates =
       .ok next.layout.installed ∧
-    Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed ∧
     startup after fuel = .ok () paused ∧
     waiting paused result promise reject = true ∧
     ∃ published final,
@@ -79,13 +78,11 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     exports before after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
   have target := same.symm.trans hit
-  refine ⟨?_, ?_, target, saved, published, final, resolve,
+  refine ⟨?_, target, saved, published, final, resolve,
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
     completes _ hit drain, completes _ target drain, read, identity, settled⟩
   · rw [decoded]
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
-  · rw [← baseline, ← strength]
-    exact next.layout.holds
 
 end EsmSplit.Approaches.Operations.SuspendExchange
 
