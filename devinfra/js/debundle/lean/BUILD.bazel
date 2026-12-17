@@ -399,8 +399,18 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Frame.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
         ":corejs_fragment",
+        ":corejs_runtime_class_ops",
+    ],
+)
+
+lean_library(
+    name = "corejs_eval_frame",
+    srcs = ["EsmSplit/CoreJS/EvalFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_frame",
     ],
 )
 
@@ -474,8 +484,59 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Fuel.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_iterator_consumer",
         ":corejs_operation_fuel",
+    ],
+)
+
+lean_library(
+    name = "corejs_iterator_consumer",
+    srcs = ["EsmSplit/CoreJS/IteratorConsumer.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_iterator",
+        ":corejs_runtime_function_ops",
+    ],
+)
+
+lean_library(
+    name = "corejs_eval_fuel",
+    srcs = ["EsmSplit/CoreJS/EvalFuel.lean"],
+    module_system = True,
+    visibility = ["//devinfra/js/debundle/lean/operations:__pkg__"],
+    deps = [
+        ":corejs_eval",
+        ":corejs_fuel",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_frame_fuel_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_frame",
+        "//devinfra/js/debundle/lean:corejs_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_frame_fuel_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.Frame",
+        "EsmSplit.CoreJS.Fuel",
+    ],
+    required_theorems = [
+        "CoreJS.alloc_keeps",
+        "CoreJS.bindArrayElements_le",
+        "CoreJS.bindArrayPattern_le",
+        "CoreJS.defineOwn_keeps",
+        "CoreJS.loopIterator_le",
+        "CoreJS.staticInitializers_allocOnly",
+        "CoreJS.writeVar_keepsBut",
+    ],
+    deps = [
+        ":corejs_frame",
+        ":corejs_fuel",
     ],
 )
 
@@ -819,7 +880,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Scope.lean"],
     module_system = True,
     deps = [
-        ":corejs_frame",
+        ":corejs_eval",
         ":corejs_scope_kernel",
     ],
 )
@@ -1017,7 +1078,7 @@ lean_library(
     name = "corejs_window_guard",
     srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
     module_system = True,
-    deps = [":corejs_fuel"],
+    deps = [":corejs_eval_fuel"],
 )
 
 lean_proof_test(
@@ -1046,7 +1107,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_checked_link",
-        ":corejs_fuel",
+        ":corejs_eval_fuel",
         ":corejs_scope",
     ],
 )
@@ -1056,7 +1117,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Split.lean"],
     module_system = True,
     deps = [
-        ":corejs_fuel",
+        ":corejs_eval_fuel",
         ":corejs_schedule",
         ":corejs_scope",
         ":plan",
@@ -1367,7 +1428,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
     deps = [
-        ":corejs_frame",
+        ":corejs_eval_frame",
         ":corejs_region_local",
         ":corejs_split",
         ":semantics",
@@ -2267,8 +2328,8 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_allocating_initializer",
+        ":corejs_eval_fuel",
         ":corejs_fresh_property_write",
-        ":corejs_fuel",
         ":corejs_linked_cells",
     ],
 )
@@ -2383,7 +2444,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/LinkedPivotCheck.lean"],
     module_system = True,
     deps = [
-        ":corejs_frame",
+        ":corejs_eval_frame",
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot",
@@ -2450,7 +2511,7 @@ lean_proof_test(
     name = "corejs_primitive_conversion_axioms_test",
     modules = [
         "EsmSplit.CoreJS.ExpressionFrame",
-        "EsmSplit.CoreJS.Fuel",
+        "EsmSplit.CoreJS.EvalFuel",
     ],
     required_theorems = [
         "CoreJS.fuel_mono",
@@ -2458,8 +2519,8 @@ lean_proof_test(
         "CoreJS.reachFrame_defaultPrimitive",
     ],
     deps = [
+        ":corejs_eval_fuel",
         ":corejs_expression_frame",
-        ":corejs_fuel",
     ],
 )
 
@@ -2784,7 +2845,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/CaughtAllocation.lean"],
     module_system = True,
     deps = [
-        ":corejs_fuel",
+        ":corejs_eval_fuel",
         ":corejs_kept_pivot",
         ":corejs_linked_cells",
         ":corejs_prefix_projection",
@@ -2982,7 +3043,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_class_origin",
-        ":corejs_frame",
+        ":corejs_eval_frame",
     ],
 )
 
@@ -5179,7 +5240,7 @@ lean_library(
         ":corejs_async_prefix",
         ":corejs_call_dispatch",
         ":corejs_construct_dispatch",
-        ":corejs_iterator",
+        ":corejs_iterator_consumer",
         ":corejs_program_link",
         ":corejs_runtime_ecmascript_array_prototype",
         ":corejs_runtime_ecmascript_error_calls",
@@ -5392,6 +5453,8 @@ lean_proof_test(
         "EsmSplit.CoreJS.DenseArraySpread",
         "EsmSplit.CoreJS.EvaluatorFrame",
         "EsmSplit.CoreJS.ExpressionFrame",
+        "EsmSplit.CoreJS.EvalFrame",
+        "EsmSplit.CoreJS.EvalFuel",
         "EsmSplit.CoreJS.Frame",
         "EsmSplit.CoreJS.Fuel",
         "EsmSplit.CoreJS.HostFrame",
@@ -5672,6 +5735,8 @@ lean_proof_test(
         ":corejs_class_origin",
         ":corejs_class_parents",
         ":corejs_dense_array_spread",
+        ":corejs_eval_frame",
+        ":corejs_eval_fuel",
         ":corejs_evaluator_frame",
         ":corejs_expression_frame",
         ":corejs_frame",
@@ -5766,8 +5831,8 @@ lean_proof_test(
         ":corejs_class_origin",
         ":corejs_class_parents",
         ":corejs_entry_exports",
+        ":corejs_eval_fuel",
         ":corejs_frame",
-        ":corejs_fuel",
         ":corejs_linked_behavior",
         ":corejs_linked_cells",
         ":corejs_move",

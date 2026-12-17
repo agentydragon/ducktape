@@ -1,7 +1,7 @@
 module
 
 public import Operations.InputSlices
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Split
 
