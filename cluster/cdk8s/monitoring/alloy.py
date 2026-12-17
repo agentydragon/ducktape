@@ -17,7 +17,14 @@ from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.monitoring import alloy_endpoints as endpoints, grafana_helmrepository, loki_endpoints, mimir, tempo
+from cluster.cdk8s.monitoring import (
+    alloy_endpoints as endpoints,
+    grafana_helmrepository,
+    loki_endpoints,
+    mimir,
+    ovh_dns_probes,
+    tempo,
+)
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/alloy"
@@ -56,6 +63,8 @@ def chart(app: App) -> Chart:
     def make_config_map(release_name: str, key: str, *includes: str) -> ConfigMap:
         name = f"{release_name}-config"
         config = "".join((config_dir / file).read_text() for file in (key, *includes))
+        if key == _NODE_CONFIG_KEY:
+            config += "\n" + ovh_dns_probes.alloy_config()
         return ConfigMap(chart, name, metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE), data={key: config})
 
     config_map = make_config_map(endpoints.CENTRAL_NAME, _CONFIG_KEY)

@@ -2,34 +2,31 @@ rule_files:
   - ovh-dns-probes.yaml
 evaluation_interval: 1m
 tests:
-  - name: repeated transport failures alert but peer NXDOMAIN does not
+  - name: Repeated failed exchanges alert, a peer with an empty response does not
     interval: 1m
     input_series:
       - series: kube_node_info{job="kube-state-metrics",node="probe-test-cp"}
-        values: 1+0x20
+        values: 1x20
       - series: kube_node_info{job="kube-state-metrics",node="probe-test-worker"}
-        values: 1+0x20
-      - series: up{job="monitoring/ovh-dns-probes",node="probe-test-cp"}
-        values: 1+0x20
-      - series: dns_probe_discovery_success{job="monitoring/ovh-dns-probes",node="probe-test-cp"}
-        values: 1+0x20
-      - series: dns_probe_discovery_success{job="monitoring/ovh-dns-probes",node="probe-test-worker"}
-        values: 0+0x20
-      - series: dns_probe_backend_count{job="monitoring/ovh-dns-probes",node="probe-test-cp"}
-        values: 2+0x20
-      - series: dns_probe_attempts_total{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="udp",name="kubernetes.default.svc.cluster.local"}
-        values: 0+10x20
-      - series: dns_probe_failures_total{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="udp",name="kubernetes.default.svc.cluster.local",result="timeout"}
-        values: 0+1x20
-      - series: dns_probe_failures_total{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="tcp",name="seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local",result="nxdomain"}
-        values: 0+1x20
+        values: 1x20
+      - series: probe_success{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="udp",name="kubernetes.default.svc.cluster.local"}
+        values: 1x20
+      - series: probe_success{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="192.0.2.1",server_type="backend",protocol="tcp",name="peer.test"}
+        values: 0x20
+      - series: probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="192.0.2.1",server_type="backend",protocol="tcp",name="peer.test"}
+        values: 1x20
+      - series: probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="udp",name="peer.test"}
+        values: 0x10 1x10
     promql_expr_test:
       - expr: ALERTS{alertname=~"OVHDNSProbe.*",alertstate="firing"}
-        eval_time: 20m
+        eval_time: 10m
         exp_samples:
           - labels: ALERTS{alertname="OVHDNSProbeFailures",alertstate="firing",node="probe-test-cp",server="kube-dns",server_type="vip",protocol="udp",severity="warning"}
             value: 1
-          - labels: ALERTS{alertname="OVHDNSProbeDiscoveryFailed",alertstate="firing",job="monitoring/ovh-dns-probes",node="probe-test-worker",severity="warning"}
+          - labels: ALERTS{alertname="OVHDNSProbeHasNoBackends",alertstate="firing",node="probe-test-worker",severity="warning"}
             value: 1
           - labels: ALERTS{alertname="OVHDNSProbeMissing",alertstate="firing",node="probe-test-worker",severity="warning"}
             value: 1
+      - expr: ALERTS{alertname="OVHDNSProbeFailures",alertstate="firing"}
+        eval_time: 20m
+        exp_samples: []
