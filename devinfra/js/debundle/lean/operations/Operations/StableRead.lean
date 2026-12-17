@@ -163,9 +163,12 @@ private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
 /-- Discharge this exchange on the original rows without synthesizing
 padded expressions. Only the initial pair has the checked link state. -/
 def capture? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps)
-  | ready, [], a, b => captureFirst? ps ready a b <|> do
-    let ⟨back⟩ ← captureFirst? ps ready b a
-    return ⟨fun w hw d n => (back w hw d n).symm⟩
+  | ready, [], a, b =>
+    match captureFirst? ps ready a b with
+    | some proof => some proof
+    | none => do
+      let ⟨back⟩ ← captureFirst? ps ready b a
+      return ⟨fun w hw d n => (back w hw d n).symm⟩
   | _, _ :: _, _, _ => none
 
 /-- Retry the exact checker on proof-only projections. Preserve the original
