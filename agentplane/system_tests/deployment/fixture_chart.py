@@ -151,6 +151,7 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
+    FirecrackerImageSizes,
     LlmIngressProps,
     McpEdgeProps,
     OrchestrationProps,
@@ -462,7 +463,13 @@ def environment(
         actions=actions,
         mcp_edge=mcp_edge,
         vm_sandboxes=runtime is SandboxRuntime.KUBEVIRT,
+        # The loop-block provisioner accepts exactly this size; production sizes have no place here.
+        workspace_claim_size=block_storage.CLAIM_CAPACITY,
         firecracker_sandboxes=runtime is SandboxRuntime.FIRECRACKER,
+        # The launcher's floor; the image must fit the workspace claim above.
+        firecracker_image_sizes=FirecrackerImageSizes(state_mib=256, workspace_mib=256)
+        if runtime is SandboxRuntime.FIRECRACKER
+        else None,
         vm_resources=vm_configuration.RESOURCES if runtime is not SandboxRuntime.POD else None,
         vm_executor=env_config.Executor(
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),

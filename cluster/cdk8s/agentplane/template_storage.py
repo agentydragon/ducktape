@@ -49,13 +49,13 @@ def state_volume(
 
 
 def workspace_volume(
-    storage_class: str, layout: EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType
+    storage_class: str, layout: EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType, *, size: str
 ) -> EnvironmentTemplateSpecForProviderWorkspaceVolume:
     return EnvironmentTemplateSpecForProviderWorkspaceVolume(
         name=WORKSPACE,
         claim=_claim(
             storage_class,
-            "50Gi",
+            size,
             "Block"
             if layout == EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM
             else "Filesystem",

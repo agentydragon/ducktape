@@ -10799,6 +10799,8 @@ metadata:
 data:
   config.json: |
     {
+      "state_size_mib": 2048,
+      "workspace_size_mib": 8192,
       "relay_port": 3128,
       "platform_route_ports": [
         3130,

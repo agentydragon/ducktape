@@ -252,6 +252,14 @@ class GitHubAppProps:
 
 
 @dataclass(frozen=True)
+class FirecrackerImageSizes:
+    """The launcher's sparse ext4 images: state on the state claim, workspace on the workspace claim."""
+
+    state_mib: int
+    workspace_mib: int
+
+
+@dataclass(frozen=True)
 class Environment:
     namespace: str
     # The Namespace's `description` annotation.
@@ -271,6 +279,8 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    # Every runner template's workspace claim request, e.g. "50Gi".
+    workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
     subscription_cutover_before: str | None = None
@@ -296,6 +306,9 @@ class Environment:
     vm_executor: env_config.Executor | None = None
     # Opt-in: trusted KVM launcher with same-Pod RAM checkpoints.
     firecracker_sandboxes: bool = False
+    # Required with firecracker_sandboxes. A retained checkpoint resumes only under an equal launcher
+    # config, so changing these stops existing Firecracker Sandboxes from resuming.
+    firecracker_image_sizes: FirecrackerImageSizes | None = None
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.
     isolated_codex_executor: bool = True
     # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
@@ -318,6 +331,8 @@ class Environment:
             raise ValueError("subscription notice requires Dispatcher clients and providers")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
+        if self.firecracker_sandboxes != (self.firecracker_image_sizes is not None):
+            raise ValueError("firecracker_image_sizes is set exactly when firecracker_sandboxes is")
         if self.vm_storage_class is not None:
             if not self.vm_storage_class:
                 raise ValueError("vm_storage_class cannot be empty")

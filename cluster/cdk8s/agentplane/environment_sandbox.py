@@ -439,7 +439,9 @@ class EnvironmentSandboxTemplate(Construct):
             pod=pod,
             state_volume=template_storage.state_volume(self.storage_class),
             workspace_volume=template_storage.workspace_volume(
-                self.storage_class, EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE
+                self.storage_class,
+                EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE,
+                size=self.env.workspace_claim_size,
             ),
         )
         EnvironmentTemplate(

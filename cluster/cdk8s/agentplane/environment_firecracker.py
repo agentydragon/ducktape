@@ -61,6 +61,9 @@ class EnvironmentFirecrackerTemplate(Construct):
         resources = env.vm_resources
         if resources is None:
             raise ValueError("Firecracker requires vm_resources")
+        image_sizes = env.firecracker_image_sizes
+        if image_sizes is None:
+            raise ValueError("Firecracker requires firecracker_image_sizes")
         namespace = env.namespace
         disks = FIRECRACKER["disks"]
         runtime_tls = FIRECRACKER["environment_runtime_tls"]
@@ -102,6 +105,8 @@ class EnvironmentFirecrackerTemplate(Construct):
             path="/run/agentplane/firecracker/config.json",
             content=json_config(
                 config_pb2.Config(
+                    state_size_mib=image_sizes.state_mib,
+                    workspace_size_mib=image_sizes.workspace_mib,
                     relay_port=sandbox_pod.SIDECAR_LISTEN_PORT,
                     platform_route_ports=[PLATFORM_ROUTES_PORT, sidecar_config.POSTGRES_LISTEN_PORT],
                 ),
@@ -189,7 +194,9 @@ class EnvironmentFirecrackerTemplate(Construct):
                     ),
                     state_volume=template_storage.state_volume(storage_class, volume_mode="Filesystem", raw_disk=True),
                     workspace_volume=template_storage.workspace_volume(
-                        storage_class, EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.RAW_DISK_IMAGE
+                        storage_class,
+                        EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.RAW_DISK_IMAGE,
+                        size=env.workspace_claim_size,
                     ),
                 )
             ),
