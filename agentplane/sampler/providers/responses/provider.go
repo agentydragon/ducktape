@@ -41,10 +41,10 @@ func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecE
 	}
 	input := make([]RequestInput, 0, len(params.Items)+3)
 	if dialect == DialectLite {
-		input = append(input, Item{Type: ItemAdditionalTools, Role: "developer", Tools: tools})
+		input = append(input, Item{Type: ItemAdditionalTools, Role: RoleDeveloper, Tools: tools})
 	}
 	if params.Instructions != nil && *params.Instructions != "" {
-		item, err := Message("developer", *params.Instructions)
+		item, err := Message(RoleDeveloper, *params.Instructions)
 		if err != nil {
 			return Request{}, err
 		}
@@ -121,7 +121,7 @@ func buildInputFrom(items []Item, dialect Dialect, encoding protocol.ExecEncodin
 				for _, part := range item.Output {
 					texts = append(texts, part.Text)
 				}
-				message, err := Message("developer", "Asynchronous output from exec call "+item.CallID+":\n"+strings.Join(texts, "\n"))
+				message, err := Message(RoleDeveloper, "Asynchronous output from exec call "+item.CallID+":\n"+strings.Join(texts, "\n"))
 				if err != nil {
 					return nil, err
 				}
@@ -198,6 +198,8 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
 	result := &Response{}
 	seenItemTransitions := map[string]struct{}{}
+	// Canonical JSON of each completed item, by identity. Some upstreams repeat output_item.done.
+	doneItems := map[string][]byte{}
 	var projector observationProjector
 	dispatch := func(data string, batch *providerio.Batch) error {
 		event, err := decodeProviderEvent(data)
@@ -220,7 +222,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		semanticProgress := false
 		var eventErr error
 		switch event.Type {
-		case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+		case EventOutputTextDelta, EventReasoningSummaryTextDelta, EventReasoningTextDelta,
 			EventFunctionCallArgumentsDelta, EventCustomToolCallInputDelta:
 			semanticProgress = event.ItemID != "" && event.Delta != nil && *event.Delta != ""
 		case EventOutputItemAdded, EventOutputItemDone:
@@ -237,6 +239,23 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				if event.Item == nil {
 					eventErr = malformedStream("output item event has no item object", nil)
 					break
+				}
+				if identity := providerItemIdentity(*event.Item); identity != "" {
+					encoded, err := json.Marshal(*event.Item)
+					if err == nil {
+						encoded, err = jsonwire.Canonical(encoded)
+					}
+					if err != nil {
+						eventErr = malformedStream("output item is not valid JSON", err)
+						break
+					}
+					if previous, seen := doneItems[identity]; seen {
+						if !bytes.Equal(previous, encoded) {
+							eventErr = malformedStream("output item completed twice with different content", nil)
+						}
+						break
+					}
+					doneItems[identity] = encoded
 				}
 				result.Output = append(result.Output, *event.Item)
 			}
@@ -281,6 +300,22 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 type failureCode string
 
 const failureInvalidRequest failureCode = "invalid_request_error"
+
+// UnmarshalJSON accepts a string or a number: some upstreams report numeric codes, and one odd
+// field must not discard the rest of the diagnostic.
+func (code *failureCode) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*code = failureCode(text)
+		return nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return fmt.Errorf("Responses error code is neither a string nor a number: %w", err)
+	}
+	*code = failureCode(number)
+	return nil
+}
 
 // Some capacity failures arrive with a message and no code.
 const (

@@ -291,6 +291,7 @@ func TestStreamCompletion(t *testing.T) {
 		{name: "unsupported finish reason", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
 		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, failure: protocol.ProviderFailureOutputLimit},
 		{name: "content filter", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"content_filter"}]}`, "[DONE]"}, failure: protocol.ProviderFailureContentFilter},
+		{name: "refusal", frames: []string{`{"id":"chat","choices":[{"delta":{"role":"assistant","refusal":"I can't help"}}]}`, `{"id":"chat","choices":[{"delta":{"refusal":" with that."},"finish_reason":"stop"}]}`, "[DONE]"}, failure: protocol.ProviderFailureRefusal},
 		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
 		{name: "provider error without code", frames: []string{`{"error":{"message":"completion aborted"}}`}, failure: protocol.ProviderFailureRejected},
 		{name: "provider server error", frames: []string{reasoning, `{"error":{"code":"server_error","message":"upstream failed"}}`}, failure: protocol.ProviderFailureServerError},

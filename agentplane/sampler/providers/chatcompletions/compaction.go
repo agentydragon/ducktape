@@ -42,7 +42,7 @@ func replacementMessage(config *samplerconfig.ChatCompaction, summary string) (m
 	if !strings.Contains(text, summary) {
 		return message{}, errors.New("compaction replacement template must include the summary verbatim")
 	}
-	return message{Role: config.GetReplacement().GetRole(), Content: text, CompactionGenerated: true}, nil
+	return message{Role: Role(config.GetReplacement().GetRole()), Content: text, CompactionGenerated: true}, nil
 }
 
 func renderTemplate(name, source string, data any) (string, error) {
@@ -71,7 +71,7 @@ func (m message) isCompactionHandoff() bool {
 }
 
 func (m message) isAuthoredUser() bool {
-	if m.Role != "user" || m.isCompactionHandoff() {
+	if m.Role != RoleUser || m.isCompactionHandoff() {
 		return false
 	}
 	return m.Origin.Kind == protocol.RecordOriginUserInput || m.Origin.Kind == protocol.RecordOriginUnknown
@@ -83,7 +83,7 @@ func userMessageTokens(text string) int {
 
 func (c *Context) CanCompact(keepRecentTokens int) bool {
 	for _, m := range c.messages {
-		if m.isCompactionHandoff() || m.Role == "system" {
+		if m.isCompactionHandoff() || m.Role == RoleSystem {
 			continue
 		}
 		if !m.isAuthoredUser() {
@@ -152,7 +152,7 @@ func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction) (*Comp
 func (p *CompactionPlan) Apply(records []json.RawMessage, audit Audit, intentID string) (*Context, error) {
 	var summary message
 	if audit.FinishReason != FinishStop || len(records) != 1 || json.Unmarshal(records[0], &summary) != nil ||
-		summary.Role != "assistant" || len(summary.ToolCalls) != 0 || strings.TrimSpace(summary.Content) == "" {
+		summary.Role != RoleAssistant || len(summary.ToolCalls) != 0 || strings.TrimSpace(summary.Content) == "" {
 		return nil, rejectCompaction("expected one complete text summary")
 	}
 	handoff, err := replacementMessage(p.config, strings.TrimSpace(summary.Content))

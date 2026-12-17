@@ -122,11 +122,11 @@ func (state *Context) AppendContextRecords(records []protocol.ContextRecord) err
 }
 
 func (state *Context) AppendUser(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	return state.appendMessage("user", parts, origin)
+	return state.appendMessage(RoleUser, parts, origin)
 }
 
 func (state *Context) AppendNotice(parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
-	return state.appendMessage("developer", parts, origin)
+	return state.appendMessage(RoleDeveloper, parts, origin)
 }
 
 func (state *Context) AddEnvironment(parts []protocol.ContentPart, afterCompaction bool, origin protocol.RecordOrigin) error {
@@ -148,7 +148,7 @@ func (state *Context) AddEnvironment(parts []protocol.ContentPart, afterCompacti
 	return nil
 }
 
-func (state *Context) appendMessage(role string, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
+func (state *Context) appendMessage(role Role, parts []protocol.ContentPart, origin protocol.RecordOrigin) error {
 	item, err := messageFromParts(role, parts)
 	if err != nil {
 		return err
@@ -159,7 +159,7 @@ func (state *Context) appendMessage(role string, parts []protocol.ContentPart, o
 	return nil
 }
 
-func messageFromParts(role string, parts []protocol.ContentPart) (Item, error) {
+func messageFromParts(role Role, parts []protocol.ContentPart) (Item, error) {
 	if len(parts) == 1 && parts[0].Type == "input_text" && len(parts[0].Raw) == 0 {
 		return Message(role, parts[0].Text)
 	}
@@ -229,7 +229,7 @@ func (state *Context) TurnComplete() bool {
 		return false
 	}
 	last := state.items[len(state.items)-1]
-	return last.Type == ItemMessage && last.Role == "assistant"
+	return last.Type == ItemMessage && last.Role == RoleAssistant
 }
 
 func validateItem(item Item) error {

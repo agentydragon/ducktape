@@ -549,6 +549,37 @@ func TestAnthropicStreamFailureKinds(t *testing.T) {
 	}
 }
 
+func TestAnthropicContextTokens(t *testing.T) {
+	known := func(tokens int) *int { return &tokens }
+	for _, test := range []struct {
+		name       string
+		startUsage string
+		endUsage   string
+		want       *int
+	}{
+		{"input, output and cache counts", `{"input_tokens":10,"cache_creation_input_tokens":3,"cache_read_input_tokens":null}`, `{"output_tokens":4,"cache_read_input_tokens":5}`, known(22)},
+		{"absent cache counts", `{"input_tokens":10}`, `{"output_tokens":4}`, known(14)},
+		{"missing input tokens", `{}`, `{"output_tokens":4}`, nil},
+		{"missing output tokens", `{"input_tokens":10}`, `{}`, nil},
+		{"non-integer count", `{"input_tokens":10,"cache_read_input_tokens":"5"}`, `{"output_tokens":4}`, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := ReadStream(t.Context(), strings.NewReader(wiretest.SSEEventStream(
+				`{"type":"message_start","message":{"id":"msg_fixture","role":"assistant","content":[],"usage":`+test.startUsage+`}}`,
+				textStart, textDelta, blockStop,
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":`+test.endUsage+`}`,
+				streamStop,
+			)), nil, false, protocol.ProviderHooks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (response.ContextTokens == nil) != (test.want == nil) || (test.want != nil && *response.ContextTokens != *test.want) {
+				t.Fatalf("ContextTokens = %v, want %v", response.ContextTokens, test.want)
+			}
+		})
+	}
+}
+
 func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusServiceUnavailable} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

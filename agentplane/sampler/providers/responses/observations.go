@@ -24,7 +24,7 @@ func (p *observationProjector) observations(event Event) ([]*eventpb.Event, erro
 			return nil, nil
 		}
 		return []*eventpb.Event{{Observation: &eventpb.Event_ToolArgumentsDelta{ToolArgumentsDelta: &eventpb.ToolArgumentsDelta{ItemId: id, PartialJson: protocol.DisplayText(*event.Delta)}}}}, nil
-	case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
+	case EventOutputTextDelta, EventReasoningSummaryTextDelta, EventReasoningTextDelta:
 		if event.Delta == nil {
 			return nil, protocol.ErrInvalid
 		}
