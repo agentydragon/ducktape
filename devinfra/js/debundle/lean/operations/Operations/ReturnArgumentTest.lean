@@ -2,6 +2,7 @@ module
 
 import Operations.FreshSource
 import Operations.MachineCoercion
+import Operations.MachineFreshSource
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
@@ -50,8 +51,8 @@ private def origin {p tree} (cert : SourceReplayWorld.Certified p tree) (s : Sta
 
 /-- A synthetic inherited getter returns exactly the same value as a
 missing hook. The live lookup succeeds but must not certify independence. -/
-private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {program k}
-    (e : FreshSource.Entry cert program k) : IO Unit := do
+private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {program runPrefix}
+    (e : FreshSource.Entry cert program runPrefix) (k : Nat) : IO Unit := do
   let key := PropertyKey.symbol (.wellKnown .toPrimitive)
   let getter := Func.mk (.fixed "") .normal false [] [] none
   let obj : Obj := { proto := some functionProto, props := [], code := some (.closure getter e.env []) }
@@ -59,7 +60,8 @@ private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {
   let .ok () changed := modifyObj functionProto (fun o =>
       { o with props := (key, .accessor (.obj addr) .undef false true) :: o.props }) s
     | throw (IO.userError "could not install inherited getter")
-  let some _ := SourceMethod.returns? (FreshSource.lookup e key) changed .undef changed
+  let call := RecursiveSource.call (W := World.probe) (some cert.view) (k + 1)
+  let some _ := SourceMethod.returns? (FreshSource.lookup e call key) changed .undef changed
     | throw (IO.userError "pure getter changed the lookup result or state")
   if (ImplicitSource.read? e.addr changed key).isSome then
     throw (IO.userError "certified a getter from its return value")
@@ -70,12 +72,12 @@ private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program 
     | throw (IO.userError "missing fresh argument")
   let some observed := FreshSource.independent? e
     | throw (IO.userError "expected getter-independent lookup")
-  have _same := observed.property.result
-  let .ok (.str text) after := e.machineConversion
+  have _same := observed.property.result 113
+  let .ok (.str text) after := e.machineConversion 113
     | throw (IO.userError "machine conversion stopped")
   unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
     throw (IO.userError "different conversion result or state")
-  getterControl e
+  getterControl e 113
   let some cell := e.env.vars.lookup e.x | throw (IO.userError "missing parameter")
   let check := FreshSource.binding? p e.allocated e.addr e.env e.x
   if (check (e.state.assign cell (.obj e.fn))).isSome then throw (IO.userError "accepted callee as argument")
