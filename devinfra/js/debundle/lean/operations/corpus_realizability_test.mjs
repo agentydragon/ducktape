@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -110,6 +113,35 @@ test("a public mediator observes the initialized value from a cycle of private o
   for (const api of [await import(source), await importOutput()]) {
     assert.deepEqual({ ...api }, { initial: "alpha-via-alpha-beta" });
   }
+});
+
+test("an import edge overrides priority until the ownership removes the inversion", async () => {
+  const safe = runSpec("registration_order");
+  assert.equal(safe.verdict.guarantee, "all-outcomes");
+  assert.equal(safe.verdict.certificateStartup.candidateCertifiedNormal, true);
+
+  const original = await import(pathToFileURL(safe.entry).href);
+  const split = await safe.importOutput();
+  const observe = ({ state, later, readLater }) => ({
+    value: state.value,
+    later,
+    readLater: readLater(),
+  });
+  assert.deepEqual(observe(split), observe(original));
+  assert.deepEqual(observe(split), { value: 12, later: "available", readLater: "available" });
+  const firstModule = readFileSync(path.join(safe.out, "main/first.mjs"), "utf8");
+  assert.doesNotMatch(firstModule, /second\.mjs/);
+
+  // With the same import priority, putting readLater beside the first write
+  // makes first import second. ESM evaluates that dependency first, reversing
+  // the writes; the strict schedule proof must refuse publication.
+  const refused = runSpec("registration_order", {
+    config: "dependency_reverses_order.yaml",
+    expected: 1,
+  });
+  assert.equal(refused.verdict.status, "rejected");
+  assert.match(refused.verdict.reason, /cannot exchange units|source order|throw ahead/);
+  assert.equal(existsSync(refused.out), false);
 });
 
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
