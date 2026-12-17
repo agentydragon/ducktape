@@ -30,49 +30,47 @@ private def programs (exit : Exit) : Program × Program :=
    ⟨"entry", [⟨"provider", [], defs, imports⟩, ⟨"entry", [⟨"provider", imports⟩], tail, names⟩]⟩)
 
 private def witness (source candidate : Program)
-    (accepted : (checkMoveSchedule [] source candidate).isOk = true) : IO Addr := do
-  let linked := (← IO.ofExcept (checkLink source)).forWorld host []
-  if root : linked.ready.region = 0 then
-    match units : executableUnits linked with
-    | first :: (id, .decl .const "result" (.call (.host "register") [.var "callback"]), env) :: rest =>
-      match prefixRun : runUnits 24 [first] linked.ready with
-      | .ok () before =>
-        match arg : linkedValue before env "callback", target : env.vars.lookup "result" with
-        | some (.obj a), some result =>
-          have hit := reached (n := 20) (pre := [first]) (rest := rest) linked root units prefixRun arg target
-          let s := { before with region := id + 1 }
-          if route : hostFallback s "register" a then
-            match allocated : s.objAt a, sent : toW (.obj a) s with
-            | some o, .ok (.handle k) handed =>
-              unless o.code matches some (.closure ..) do throw (IO.userError "expected a closure")
-              match called : startupRequest 20 (.call (.handle k) (.prim .undef) []) (withHostState handed (some k)) with
-              | .ok (.value (.prim p)) next =>
-                have resume := runs (n := 19) (p := p) (raised := false) accepted hit route allocated sent called
-                match suffix : runUnits 24 rest { next.assign result p.val with region := 0 } with
-                | .ok () t =>
-                  have _both := resume.1 t suffix
-                  pure a
-                | .throw e t =>
-                  have _both := resume.2 e t suffix
-                  pure a
-                | _ => throw (IO.userError "suffix did not finish")
-              | .throw (.str reason) _next =>
-                have _both := runs (n := 19) (p := .str reason) (raised := true) accepted hit route allocated sent called
-                pure a
-              | _ => throw (IO.userError "registration did not get a callback reply")
-            | _, _ => throw (IO.userError "missing allocated callback or handoff")
-          else throw (IO.userError "registration bypassed host fallback")
-        | _, _ => throw (IO.userError "missing callback or result")
-      | _ => throw (IO.userError "prefix did not complete")
-    | _ => throw (IO.userError "unexpected captured schedule")
-  else throw (IO.userError "link did not finish at root")
+    (checked : Checked [] source candidate false) : IO Addr := do
+  let some ⟨ev⟩ := checked.placement.machine | throw (IO.userError "missing machine evidence")
+  let pair ← IO.ofExcept (checkProbePair source candidate)
+  let l := pair.before.forWorld host []
+  let r := pair.after.forWorld host []
+  let .isTrue root := (inferInstance : Decidable (l.ready.region = 0))
+    | throw (IO.userError "link did not finish at root")
+  let found ← IO.ofExcept (MachineSites.locate 17 1 (OrderedMachine.active l) l.ready .host)
+  unless found.dest == "result" && found.arg == "callback" && found.cut.operation == "register" do
+    throw (IO.userError "unexpected captured schedule")
+  have hit := MachineSites.Reached.active l root found
+  let c := found.cut
+  let .isTrue callee := (inferInstance : Decidable (c.callee = .host "register"))
+    | throw (IO.userError "unexpected registration callee")
+  match arg : c.argument with
+  | .obj a =>
+    let some o := c.atCall.objAt a | throw (IO.userError "missing allocated callback")
+    unless o.code matches some (.closure ..) do throw (IO.userError "expected a closure")
+    let .isTrue route := (inferInstance : Decidable (hostFallback c.atCall "register" a = true))
+      | throw (IO.userError "registration bypassed host fallback")
+    match sent : toW (.obj a) c.atCall with
+    | .ok (.handle k) handed =>
+      match called : machineRequest 20 (.call (.handle k) (.prim .undef) []) (withHostState handed (some k)) with
+      | .ok (.value (.prim p)) next =>
+        have _both := machineRuns (p := p) (raised := false) ev l r hit callee arg route sent called
+        match MachineSites.checkpoint 32 (Machine.runUnits 32 c.rest (c.after p.val next)) with
+        | .ok () _ | .throw _ _ => pure a
+        | _ => throw (IO.userError "suffix did not finish")
+      | .throw (.str reason) _ =>
+        have _both := machineRuns (p := .str reason) (raised := true) ev l r hit callee arg route sent called
+        pure a
+      | _ => throw (IO.userError "registration did not get a callback reply")
+    | _ => throw (IO.userError "missing handoff")
+  | _ => throw (IO.userError "missing callback")
 
 def main : IO Unit := do
   for exit in [Exit.normal, .callbackThrow, .suffixThrow] do
     let (source, candidate) := programs exit
-    let callback ← if accepted : (checkMoveSchedule [] source candidate).isOk then
-        witness source candidate accepted
-      else throw (IO.userError "the ordered move failed")
+    let .ok checked := checkMoveSchedule [] source candidate
+      | throw (IO.userError "the ordered move failed")
+    let callback ← witness source candidate checked
     -- Binding the callback name to the live variable still links.
     let wrong := { candidate with modules := candidate.modules.map fun m =>
       if m.name != candidate.entry then m else
@@ -87,7 +85,7 @@ def main : IO Unit := do
       let some live := names.lookup "live" | throw (IO.userError "missing live export")
       let some result := names.lookup "result" | throw (IO.userError "missing result export")
       let some seen := names.lookup "seen" | throw (IO.userError "missing suffix export")
-      let t ← match runProgram host [] 24 p with
+      let t ← match Machine.runProgram host [] 32 p with
         | .ok () t =>
           unless exit == .normal do throw (IO.userError "lost a throw")
           pure t

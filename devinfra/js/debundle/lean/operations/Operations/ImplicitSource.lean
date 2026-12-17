@@ -41,7 +41,70 @@ theorem binary_frame {G r R cells A} (away : Away r R A)
     (h.expr cells env right safe).bind fun y hy =>
       reachFrame_applyBinary away (RecursiveSource.call_frame away fresh roots source n) op x y hx hy
 
+/-- A resolved descriptor can certify the value for every dispatcher,
+without evaluating a getter (even one that would return undefined). -/
+@[expose] def Reads (a : Addr) (s : State W) (key : PropertyKey) (v : Val) : Prop :=
+  ∀ call : Call W, getOrdinaryFromWith (fun x => x) call a (.obj a) key s = .ok v s
+
+private theorem unchanged {a : Addr} {key : PropertyKey} {s t : State W} {prop}
+    (h : lookupProp a key s = .ok prop t) : t = s := by
+  unfold lookupProp at h
+  split at h
+  · contradiction
+  split at h
+  · contradiction
+  split at h <;> cases h <;> rfl
+
+def read? (a : Addr) (s : State W) (key : PropertyKey) : Option { v // Reads a s key v } :=
+  match found : lookupProp a key s with
+  | .ok none _ | .ok (some (.accessor .undef ..)) _ =>
+    some ⟨.undef, by
+      intro call
+      simp only [getOrdinaryFromWith, M.bind_apply, found, unchanged found] <;> rfl⟩
+  | .ok (some (.data v ..)) _ =>
+    some ⟨v, by
+      intro call
+      simp only [getOrdinaryFromWith, M.bind_apply, found, unchanged found] <;> rfl⟩
+  | _ => none
+
+structure Standard (a : Addr) (s : State W) : Prop where
+  hook : Reads a s (.symbol (.wellKnown .toPrimitive)) .undef
+  value : Reads a s (.str "valueOf") (.host (IntrinsicName.prototypeMethod "Object.prototype" "valueOf"))
+  string : Reads a s (.str "toString") (.obj functionToString)
+
+def standard? (a : Addr) (s : State W) : Option (PLift (Standard a s)) := do
+  let ⟨.undef, hook⟩ ← read? a s (.symbol (.wellKnown .toPrimitive)) | none
+  let ⟨.host name, value⟩ ← read? a s (.str "valueOf") | none
+  let ⟨.obj method, string⟩ ← read? a s (.str "toString") | none
+  if h : name = IntrinsicName.prototypeMethod "Object.prototype" "valueOf" then
+    if m : method = functionToString then return ⟨hook, h ▸ value, m ▸ string⟩
+    else none
+  else none
+
 variable (view : View p tree)
+
+/-- Agreement is on the entire result, including stale or missing source. -/
+theorem conversion_eq {a : Addr} {s : State W} (n : Nat) (h : Standard a s) :
+    applyBinary (dispatchWith view (n + 1)) .add (.obj a) (.str "") s =
+    applyBinary (RecursiveSource.call (some view) (n + 1)) .add (.obj a) (.str "") s := by
+  have hook := h.hook
+  have value := h.value
+  have string := h.string
+  unfold Reads at hook value string
+  simp only [getOrdinaryFromWith, M.bind_apply] at hook value string
+  simp only [applyBinary, objectAddition, beq_self_eq_true, Bool.true_or, Bool.and_true, ↓reduceIte,
+    defaultPrimitive, ordinaryPrimitiveStep, getOrdinaryFromWith, M.bind_apply, hook, value, string,
+    RecursiveSource.intrinsicWith]
+
+/-- Decide only after both operands have run. A miss leaves the original
+conversion in charge, including all getter and override effects. -/
+def machine? (n : Nat) (op : BinOp) (x y : Val) (s : State W) :
+    Option { r // r = applyBinary (RecursiveSource.call (some view) n) op x y s } :=
+  match n, op, x, y with
+  | n + 1, .add, .obj a, .str (.text "") => do
+    let ⟨h⟩ ← standard? a s
+    return ⟨applyBinary (dispatchWith view (n + 1)) .add (.obj a) (.str "") s, conversion_eq view n h⟩
+  | _, _, _, _ => none
 
 /-- For the ordinary path, each lookup starts in the state left by the
 preceding one. The source read uses the receiver of the addition and the

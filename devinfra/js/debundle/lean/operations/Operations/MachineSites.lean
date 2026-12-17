@@ -50,22 +50,25 @@ theorem applyCall (env : Env) (x : Name) (m : M w Val) (n : Nat) :
 inductive Kind where
   | global
   | lexical
+  | host
 
 def Kind.callee (k : Kind) (f : Name) : Expr :=
   match k with
   | .global => .prim (.globalRef f) []
   | .lexical => .var f
+  | .host => .host f
 
 def Kind.resolve (k : Kind) (fuel : Nat) (env : Env) (f : Name) : M w Val :=
   match k with
   | .global => prim (Machine.call fuel) (.globalRef f) []
   | .lexical => readVar env f
+  | .host => pure (.host f)
 
-/-- Global resolution passes through two more machine frames. Both
-branches then spend seven ticks reaching dispatch with one argument. -/
+/-- Global resolution takes two more frames than a lexical read or a host
+literal. All three spend seven ticks reaching dispatch with one argument. -/
 abbrev Kind.spare (k : Kind) (n : Nat) := match k with
   | .global => n
-  | .lexical => n+2
+  | .lexical | .host => n+2
 
 abbrev Kind.dispatch (k : Kind) (n : Nat) := k.spare n + 3
 
@@ -130,12 +133,13 @@ structure Found (n : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := .
   resolve : k.resolve (k.dispatch n + 7) env cut.operation {before with region := id+1} = .ok cut.callee resolved
   read : readVar env arg resolved = .ok cut.argument cut.atCall
 
-/-- Invert just the two supported callee forms, retaining the syntax
+/-- Invert the supported callee forms, retaining the syntax
 equality used to justify the dispatch budget. -/
 def Kind.identify (k : Kind) (e : Expr) : Except String { f : Name // e = k.callee f } :=
   match k, e with
   | .global, .prim (.globalRef f) [] => .ok ⟨f, rfl⟩
   | .lexical, .var f => .ok ⟨f, rfl⟩
+  | .host, .host f => .ok ⟨f, rfl⟩
   | _, _ => .error "unexpected callee form"
 
 def locate (n count : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := .global) :

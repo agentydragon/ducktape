@@ -57,12 +57,15 @@ def read {W : World} (view : View plan tree) (addr : Addr) : M W Val := do
 
 /-- Opt in only at an actual call of the intrinsic object. An override
 uses the ordinary machine call even under the same property key. -/
-@[expose] def dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
+@[expose] def dispatchWith {W : World} (view : View plan tree) (fuel : Nat) : Call W :=
   fun callee this args =>
     match fuel, callee, this with
     | _ + 1, .obj a, .obj addr =>
       if a = functionToString then read view addr else Machine.call fuel callee this args
     | _, _, _ => Machine.call fuel callee this args
+
+abbrev dispatch (view : View plan tree) (fuel : Nat) : Call World.probe :=
+  dispatchWith view fuel
 
 variable (view : View plan tree)
 
@@ -77,7 +80,7 @@ theorem dispatch_exact {n addr args s v t}
       s.objAt addr = some receiver ∧ receiver.proxy = none ∧
       receiver.code = some (.closure f closed fields) ∧ f.kind = .normal ∧
       f.sourceSite = some k ∧ view.input.entries.lookup k = some e.text ∧ v = .str e.text := by
-  simp only [dispatch, ↓reduceIte, read] at ok
+  simp only [dispatch, dispatchWith, ↓reduceIte, read] at ok
   obtain ⟨d, s₀, hd, afterDisplay⟩ := bind_ok ok
   cases hd
   clear ok
@@ -147,7 +150,7 @@ theorem dispatch_frame {G r R cells A n} (away : Away r R A)
   have original := base callee this args hc ht ha
   cases n <;> cases callee <;> cases this <;> try exact original
   rename_i n a addr
-  simp only [dispatch]
+  simp only [dispatch, dispatchWith]
   split
   · subst a
     exact read_frame view away hc ht
@@ -164,7 +167,7 @@ theorem dispatch_le {n m : Nat} (le : n ≤ m) :
     | zero => omega
     | succ m =>
       cases callee <;> cases this <;> try exact original
-      simp only [dispatch]
+      simp only [dispatch, dispatchWith]
       split <;> first | exact M.le_refl _ | exact original
 
 /-- Pin the live call to the final display. The key comes from the ordinary
@@ -213,7 +216,7 @@ theorem dispatch_lookup {s : State World.probe} {method addr receiver f closed f
       | some text => .ok (.str text) s
       | none => .unknown (.model "unverified ordinary callable source") s := by
   cases row : view.input.entries.lookup key <;>
-    simp [dispatch, read, current, shown, getNonProxyObj, M.bind_apply, found, plain, authentic, code,
+    simp [dispatch, dispatchWith, read, current, shown, getNonProxyObj, M.bind_apply, found, plain, authentic, code,
       live, ordinary, site?, closure, kind, site, row, pure, unknown]
 
 /-- A call at the root of an expression. Reuse ordinary subexpression

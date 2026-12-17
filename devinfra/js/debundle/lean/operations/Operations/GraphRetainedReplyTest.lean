@@ -4,6 +4,7 @@ import Operations.StartupTransfer
 import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
+import Operations.MachineSites
 import Operations.NormalExport
 import Operations.RegistrationCut
 import EsmSplit.CoreJS.ConstructedOutput
@@ -244,7 +245,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     (expectedCallbackName : Option String) (throwReply : Bool)
     (reached : ReachedRegistration graph.installed (replyWorld throwReply) display) : IO Unit := do
   if reached.suffix.isEmpty then throw (IO.userError "the reached host call has no suffix")
-  let actual := runProgram (replyWorld throwReply) display 100 output
+  let actual := Machine.runProgram (replyWorld throwReply) display 100 output
   let some cells := exports (replyWorld throwReply) output | throw (IO.userError "missing moved exports")
   let some live := cells.lookup "live" | throw (IO.userError "missing live-cell export")
   let some seen := cells.lookup "seen" | throw (IO.userError "missing suffix export")
@@ -265,7 +266,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     let some callback := final.world.handed[0]? | throw (IO.userError "missing retained callback")
     unless callback == reached.address do
       throw (IO.userError "the retained handle points at another object")
-    let .throw (.error .reference _) later := callFn 100 (.obj callback) .undef [.bool false] final
+    let .throw (.error .reference _) later := Machine.call 100 (.obj callback) .undef [.bool false] final
       | throw (IO.userError "later call did not reach the callback's TDZ")
     unless later.cellAt live == some ⟨some (.bool false), true⟩ &&
         later.cellAt seen == final.cellAt seen && later.cellAt observed == final.cellAt observed do
@@ -285,7 +286,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
       unless callbackNameCell.any (fun address => final.cellAt address == some ⟨some (.str expected), true⟩) do
         throw (IO.userError "normal callback did not observe its renamed function name")
     let mutant := changedFalseBranch output
-    match runProgram (replyWorld throwReply) display 100 mutant with
+    match Machine.runProgram (replyWorld throwReply) display 100 mutant with
     | .ok () next =>
       unless (next.world.state : List String) == (final.world.state : List String) &&
           !next.world.handed.isEmpty &&
@@ -296,7 +297,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     match checkMoveSchedule [] graph.installed mutant true with
     | .error _ => pure ()
     | .ok _ => throw (IO.userError "the checked move accepted the changed false branch")
-    match runProgram (replyWorldWithObserveReply false false) display 100 output with
+    match Machine.runProgram (replyWorldWithObserveReply false false) display 100 output with
     | .ok () ignoredReply =>
       unless (ignoredReply.world.state : List String) == (final.world.state : List String) &&
           !ignoredReply.world.handed.isEmpty &&
@@ -318,7 +319,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
       unless callbackNameCell.any (fun address => final.cellAt address == some ⟨some (.str expected), true⟩) do
         throw (IO.userError "throwing callback did not preserve its renamed function name")
     let mutant := droppedLiveWrite output
-    match runProgram (replyWorld throwReply) display 100 mutant with
+    match Machine.runProgram (replyWorld throwReply) display 100 mutant with
     | .throw (.str "registration failed") dropped =>
       -- Both runs must retain the first callable in original unit 2.
       -- Only the write should change, not the evidence used by the checker.
@@ -420,7 +421,7 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
     let wrongCellCandidate : Program := { checked.program with modules := checked.program.modules.map fun m =>
       { m with exports := m.exports.map fun (publicName, localName) =>
         (publicName, if publicName == "seen" then "observed" else localName) } }
-    match runProgram (replyWorld false) display 100 moved.layout.installed with
+    match Machine.runProgram (replyWorld false) display 100 moved.layout.installed with
     | .ok () equalValues =>
       let some cells := exports (replyWorld false) moved.layout.installed
         | throw (IO.userError "missing same-valued exports in the constructed output")
@@ -469,6 +470,29 @@ private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
     kept ordered readback.readback reached.hit reached.callee reached.argument reached.route reached.allocated
   checkActualWorld graph moved.layout.installed display (some "reader") throwReply reached
 
+/-- Follow the two saved callbacks through the actual intervening reads.
+The third request exists only when the middle host call returned. -/
+private def checkMachinePrefix (program : Program) (throwMiddle : Bool) : IO Unit := do
+  let linked := (← IO.ofExcept (checkLink program)).forWorld (finiteReplyWorld throwMiddle) []
+  let some count := (unitsOf linked.linked).findIdx? (fun u =>
+      u.stmt matches .decl .const _ (.call (.var _) [.var _]))
+    | throw (IO.userError "missing first saved call")
+  let first ← IO.ofExcept (MachineSites.first linked 85 count .lexical)
+  let middle ← IO.ofExcept (first.next 1 .lexical)
+  unless first.cut.callee == .host "first" && middle.cut.callee == .host "middle" do
+    throw (IO.userError "the machine did not reach the saved callbacks in order")
+  if throwMiddle then
+    match stopped : middle.cut.production with
+    | .throw (.str "middle failed") _ =>
+      have _exit := middle.reached.thrown stopped
+      if (middle.next 1 .lexical).isOk then throw (IO.userError "advanced after the middle throw")
+    | _ => throw (IO.userError "missing middle throw")
+  else
+    let last ← IO.ofExcept (middle.next 1 .lexical)
+    let ⟨_⟩ ← IO.ofExcept (last.cut.expect (.host "last") (.bool true))
+    have _resume := last.reached.program
+    pure ()
+
 private def checkFiniteReplyPrefix : IO Unit := do
   let graph ← parseGraph finiteReplySource
   let ops := finiteReplyOperations graph.entry
@@ -502,9 +526,12 @@ private def checkFiniteReplyPrefix : IO Unit := do
           let _lastContract := transferred.1 lastCheckpoint (by rw [checkpointOrder]; simp)
 
           let output := moved.layout.installed
-          let .ok () sourceFinal := runProgram normalWorld [] 100 graph.installed
+          for program in [graph.installed, output] do
+            checkMachinePrefix program false
+            checkMachinePrefix program true
+          let .ok () sourceFinal := Machine.runProgram normalWorld [] 100 graph.installed
             | throw (IO.userError "the original finite-reply graph did not complete")
-          let .ok () movedFinal := runProgram normalWorld [] 100 output
+          let .ok () movedFinal := Machine.runProgram normalWorld [] 100 output
             | throw (IO.userError "the moved finite-reply graph did not complete")
           let expectedLog := finiteReplyNormalHistory
           unless (sourceFinal.world.state : List String) == expectedLog &&
@@ -522,8 +549,8 @@ private def checkFiniteReplyPrefix : IO Unit := do
             throw (IO.userError "the normal run lost the middle mutation or last reply")
 
           let throwingWorld := finiteReplyWorld true
-          match runProgram throwingWorld [] 100 graph.installed,
-              runProgram throwingWorld [] 100 output with
+          match Machine.runProgram throwingWorld [] 100 graph.installed,
+              Machine.runProgram throwingWorld [] 100 output with
           | .throw (.str "middle failed") sourceThrow, .throw (.str "middle failed") movedThrow =>
             let expectedThrowLog := finiteReplyThrowHistory
             unless (sourceThrow.world.state : List String) == expectedThrowLog &&
@@ -541,7 +568,7 @@ private def checkFiniteReplyPrefix : IO Unit := do
           | _, _ => throw (IO.userError "the middle callback did not throw before the third request")
 
           let mutant := changedThirdArgument output
-          match runProgram normalWorld [] 100 mutant with
+          match Machine.runProgram normalWorld [] 100 mutant with
           | .ok () changed =>
             unless (changed.world.state : List String).getLast? == some "last:false" do
               throw (IO.userError "the changed third argument did not alter the observed request")
