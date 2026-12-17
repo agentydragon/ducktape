@@ -7,6 +7,7 @@ public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
 public import Operations.MachineRegExp
 public import Operations.MachineSchedule
+public import Operations.PropertyRead
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
@@ -177,6 +178,14 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
       (.conditional checked work plan.get)
+  -- This direct descriptor used to pass via the projected script. Use its
+  -- checked comparison for placement, but retain the bounded startup route.
+  if let some (saved, ⟨read⟩) := PropertyRead.check? promises work savedBoundary then
+    if plan.get == some [0] then
+      let evidence : JointDecision.Placement (HostPromise.Worlds promises) work :=
+        ⟨saved, .capture read.comparison⟩
+      return .exchanged swap ⟨.allOutcomes, saved.boundary.exported, .placed evidence (fun _ hw => hw)⟩ none
+        (.script work plan.get)
   let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
