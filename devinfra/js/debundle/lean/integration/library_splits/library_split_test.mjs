@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { entryGraph, isolatedHost } from "./entry_graph.mjs";
@@ -183,6 +184,37 @@ if (library === "zod") {
   assert.equal(verdict.referenceStringCompilation, true);
   assert.deepEqual(verdict.referenceFreshGlobals, freshGlobals);
   assert.deepEqual(verdict.referenceAbsentGlobals, ["navigator"]);
+
+  // Keep registration units in their current owners. The global import_order
+  // only sets a priority and can be repaired; pin the derived entry imports
+  // to make this nearby core/core-util order change explicit.
+  const ownerTarget = (unit) => verdict.moves.find(({ units }) => units.includes(unit))?.target;
+  assert.deepEqual([3, 7, 8, 9].map(ownerTarget), [
+    "main/index.mjs",
+    "main/v4/core/index.mjs",
+    "main/v4/core/util.mjs",
+    "main/v4/core/util.mjs",
+  ]);
+
+  const changedOwners = verdict.moves.map(({ owner }) => owner);
+  const core = changedOwners.indexOf("v4/core/core");
+  const util = changedOwners.indexOf("v4/core/util");
+  assert.ok(core >= 0 && util >= 0, "core and util are entry imports");
+  [changedOwners[core], changedOwners[util]] = [changedOwners[util], changedOwners[core]];
+  const changedSpec = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order");
+  cpSync(spec, changedSpec, { recursive: true, dereference: true });
+  const configPath = path.join(changedSpec, "config.yaml");
+  const config = readFileSync(configPath, "utf8");
+  const explicitChunkImports = changedOwners.map((owner) => `{ module: ${owner} }`).join(", ");
+  writeFileSync(configPath, `${config}\nchunk_imports:\n  main: [${explicitChunkImports}]\n`);
+  const changedOutput = path.join(process.env.TEST_TMPDIR, "zod-reversed-core-order-output");
+  const changed = runSplit(flags, changedSpec, input, changedOutput);
+  assert.equal(changed.status, "rejected");
+  assert.match(
+    changed.reason,
+    /operation 1: move changes executable source order: cannot exchange units 7 and 8; unit 9 may throw ahead of units it follows in the source, including unit 3/
+  );
+  assert.equal(existsSync(changedOutput), false);
 
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.

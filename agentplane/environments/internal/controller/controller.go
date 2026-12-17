@@ -508,88 +508,54 @@ func validTemplate(template *recordstore.Template) *unready {
 // yet, and stops the one of a Sandbox that is not. A running incarnation keeps its kind and spec
 // whatever the template now says. It returns the workload the Sandbox now has.
 func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
-	if !running {
+	var template *recordstore.Template
+	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.KubeVirt) }
+	d := decide()
+	if d.action == loadTemplate {
+		var blocked *unready
+		var err error
+		template, blocked, err = r.template(ctx, sandbox)
+		if blocked != nil || err != nil {
+			return w, blocked, err
+		}
+		d = decide()
+	}
+	// Use the same template snapshot for checkpoint safety, storage and rendering.
+	if d.checkWorkspace {
+		if blocked, err := r.ensureWorkspaceVolume(ctx, sandbox, template); blocked != nil || err != nil {
+			return w, blocked, err
+		}
+	}
+	switch d.action {
+	case keepWorkload:
+		return w, d.status, nil
+	case stopWorkload:
 		if w.pod != nil {
 			if err := r.deleteIfLive(ctx, w.pod); err != nil {
 				return w, nil, err
 			}
 		}
 		return w, nil, r.haltVM(ctx, w.vm)
-	}
-	// Validate retained contents before replacing a sealed/ended incarnation or a halted VM.
-	ended := w.pod != nil && (w.pod.Status.Phase == corev1.PodSucceeded || w.pod.Status.Phase == corev1.PodFailed)
-	sealed := w.incarnation() != nil && sandboxQuiescedIncarnation(sandbox, string(w.incarnation().UID))
-	if gate != nil && (sealed || ended) {
-		return w, gate, nil
-	}
-	if w.pod == nil && (sandbox.Status.Incarnation != nil ||
-		(sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")) {
-		// A lost launcher may have a checkpoint on its PVC. Cold booting another Pod would
-		// discard that execution and risk duplicate external effects.
-		current, blocked, err := r.template(ctx, sandbox)
-		if err != nil || blocked != nil {
-			return w, blocked, err
-		}
-		if current.Spec.Firecracker != nil {
-			return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving the checkpoint for operator recovery"}, nil
-		}
-	}
-	var template *recordstore.Template
-	if gate == nil && (sealed || ended || (w.pod == nil && !runtimecredentials.VMRunning(w.vm) && w.vmi == nil)) {
-		var blocked *unready
-		var err error
-		template, blocked, err = r.template(ctx, sandbox)
-		if template == nil {
-			return w, blocked, err
-		}
-		if blocked, err := r.ensureWorkspaceVolume(ctx, sandbox, template); blocked != nil || err != nil {
-			return w, blocked, err
-		}
-	}
-	// An Environment Runtime that sealed its Sessions takes no new ones, so a Sandbox resumed meanwhile starts anew.
-	if pod := w.incarnation(); pod != nil && sandboxQuiescedIncarnation(sandbox, string(pod.UID)) {
-		if err := r.deleteIfLive(ctx, pod); err != nil {
+	case replaceIncarnation:
+		if err := r.deleteIfLive(ctx, w.incarnation()); err != nil {
 			return w, nil, err
 		}
-		return w, &unready{reason: "Starting", message: fmt.Sprintf("Pod %s is sealed and is being replaced", pod.Name)}, nil
-	}
-	if w.pod != nil {
-		// An ended incarnation goes too, so a running Sandbox gets a new one. A Pod still terminating
-		// keeps its name; the next one starts after its deletion event.
-		if w.pod.Status.Phase == corev1.PodSucceeded || w.pod.Status.Phase == corev1.PodFailed {
-			if err := r.deleteIfLive(ctx, w.pod); err != nil {
-				return w, nil, err
-			}
-		}
-		return w, nil, nil
-	}
-	// KubeVirt replaces a running VM's VMI that ends. A stopped VM's last VMI still stopping, or a VM
-	// being deleted, holds the next start until its deletion event.
-	if (w.vm != nil && (runtimecredentials.VMRunning(w.vm) || !w.vm.DeletionTimestamp.IsZero())) || w.vmi != nil {
-		return w, nil, nil
-	}
-	if gate != nil {
-		return w, gate, nil
-	}
-	// Render the same snapshot whose layout and binding passed the precheck.
-	if template.Spec.VM != nil {
-		if !r.KubeVirt {
-			return w, &unready{reason: "KubeVirtMissing", message: "the cluster does not serve KubeVirt's API, so a VM Sandbox cannot run"}, nil
-		}
-		return r.startVM(ctx, sandbox, w, template)
-	}
-	if w.vm != nil {
-		if len(w.vm.Spec.DataVolumeTemplates) != 0 || slices.ContainsFunc(w.vm.Spec.Template.Spec.Volumes, func(v kubevirtv1.Volume) bool { return v.DataVolume != nil }) {
-			return w, layoutMismatch("a Pod transition cannot discard the retained VM's DataVolume disks"), nil
-		}
+		return w, d.status, nil
+	case removeHaltedVM:
 		if err := r.deleteIfLive(ctx, w.vm); err != nil {
 			return w, nil, err
 		}
-		return w, &unready{reason: "Starting", message: fmt.Sprintf("VM %s is being deleted for the Pod template", w.vm.Name)}, nil
+		return w, d.status, nil
+	case launchVM:
+		return r.startVM(ctx, sandbox, w, template)
+	case launchPod:
+		return r.startPod(ctx, sandbox, w, template)
+	default:
+		return w, nil, fmt.Errorf("unexpected workload action %d", d.action)
 	}
-	if !runtimecredentials.ValidID(w.credential.ID) {
-		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next Pod"}, nil
-	}
+}
+
+func (r *Reconciler) startPod(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
 	pod, blocked := render(sandbox, template, w.credential)
 	if blocked != nil {
 		return w, blocked, nil

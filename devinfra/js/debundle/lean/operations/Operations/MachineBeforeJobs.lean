@@ -35,13 +35,13 @@ def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     exact runs⟩
 
 /-- Only the machine evidence from a checked layout is needed before the
-job drain. A saved script may itself be absent; that is distinct from an
-initial pair for which the checker still has to compute a script. -/
+job drain. An unchanged layout carries program equality directly. A caller
+without a layout must still check the given links and schedule. -/
 inductive MachineRoute (p q : Program) where
   | ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
   | certified (proof : MachineFamily.Checked p q)
   | script (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
-  | initial (pair : CheckedProbePair p q)
+  | initial (same : p = q)
 
 /-- Try a world-independent rule through the last reordered unit first.
 Conditional reads and calls instead need the state reached in this world. -/
@@ -49,6 +49,10 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (route : Option (MachineRoute p q) := none)
     (contract : MachineProjection.Contract w := .empty) :
     Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  if let some (.initial same) := route then
+    -- Equal programs can still have an unresolved entry export.
+    guard (exportsMatchFrom l r)
+    return ⟨congrArg (beforeJobs w d (n+8)) same⟩
   let ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q) :=
     (saved.before? pair (n+8)).map fun same => PLift.up (same.down w d)
   if let some (.ordered pair saved) := route then
@@ -57,7 +61,6 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     return ⟨checked.before w d (n+8)⟩
   let work ← match route with
     | some (.script work _) => some work
-    | some (.initial pair) => some (MachineFamily.prepare pair (scheduleRows pair))
     | some _ => none
     | none => do
       let pair ← (checkProbePair p q).toOption
@@ -65,7 +68,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   let ⟨pair, rows, count, startProof, suffix⟩ := work
   let ⟨ready⟩ ← startProof
   if count == 0 then
-    -- A bare pair or the initial reflexive layout has no ordered witness.
+    -- A bare pair has no saved ordered witness.
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
     return ← ordered pair placement
   else
