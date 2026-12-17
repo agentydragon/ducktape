@@ -677,7 +677,7 @@ func TestStoreRecoverSessionAbandonsBlockedCellAndFencesOldOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	transcript := testsupport.ResponsesItems(t, retained.Transcript)
+	transcript := testsupport.ResponsesItems(t, fullTranscript(t, store, retained))
 	if len(transcript) != 3 || transcript[1].Type != responses.ItemCustomToolOutput || transcript[1].CallID != call.CallID || transcript[2].Role != "developer" {
 		t.Fatalf("provider history was not completed with a matching aborted output: %#v", transcript)
 	}
@@ -1052,7 +1052,8 @@ func TestRecoveryNoticesMatchAcrossSettledAndLegacyContexts(t *testing.T) {
 				store := newTestStore(t)
 				legacy := recoverCompactedSession(t, store, api, operation, true)
 				settled := recoverCompactedSession(t, store, api, operation, false)
-				if !sameNativeContext(legacy.Transcript, settled.Transcript) || !sameNativeContext(legacy.Context(), settled.Context()) {
+				if !sameNativeContext(fullTranscript(t, store, legacy), fullTranscript(t, store, settled)) ||
+					!sameNativeContext(legacy.Context(), settled.Context()) {
 					t.Fatal("recovery changed the native notice or its placement")
 				}
 			})
@@ -1156,7 +1157,7 @@ func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, 
 		t.Fatal(err)
 	}
 	if recovered.ActiveContext == nil || recovered.ContextTokens == nil || *recovered.ContextTokens != 42 ||
-		recovered.Transcript.RecordCount() != baseline.Transcript.RecordCount()+1 ||
+		recovered.boundary.Count+recovered.Transcript.RecordCount() != baseline.Transcript.RecordCount()+1 ||
 		recovered.Context().RecordCount() != baseline.Context().RecordCount()+1 {
 		t.Fatalf("recovery did not append to both contexts or preserve token accounting: %+v", recovered)
 	}
