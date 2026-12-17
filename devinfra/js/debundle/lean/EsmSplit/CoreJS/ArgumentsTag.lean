@@ -20,14 +20,14 @@ private theorem strictArguments_noOwnTag (args : List Val) :
 /-- For any number of actual arguments, the caller can save the alias
 through Object and invoke the original method on it. Only the live
 prototype's relevant descriptor and links are constrained. -/
-theorem callFn_strictArguments_alias {s : State W} {a : Addr} {args : List Val} {root : Obj}
+theorem Machine.call_strictArguments_alias {s : State W} {a : Addr} {args : List Val} {root : Obj}
     (fresh : s.objAt a = some (strictArgumentsObject args))
     (parent : s.objAt objectProto = some root) (plain : root.proxy = none)
     (last : root.proto = none) (missing : root.props.lookup (.symbol (.wellKnown .toStringTag)) = none)
     (n : Nat) (this : Val) (rest extra : List Val) :
     (do
       let alias ← Machine.call (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
-      callFn (n + 1) (.host Object.prototypeToStringHandle) alias extra : M W Val) s =
+      Machine.call (n + 1) (.host Object.prototypeToStringHandle) alias extra : M W Val) s =
       .ok (.str "[object Arguments]") s := by
   let key := PropertyKey.symbol (.wellKnown .toStringTag)
   have original := Machine.call_object_live fresh n this rest
@@ -53,53 +53,53 @@ theorem callFn_strictArguments_alias {s : State W} {a : Addr} {args : List Val} 
   obtain ⟨noProxy, noHost, notFound⟩ := walk
   have lookup : lookupProp a key s = .ok none s := by
     simp only [lookupProp, noProxy, noHost, Bool.false_eq_true, ↓reduceIte, notFound]
-  have read : getFrom (callFn n) a (.obj a) key s = .ok .undef s := by
+  have read : getFrom (Machine.call n) a (.obj a) key s = .ok .undef s := by
     rw [getFrom_of_noProxy _ _ noProxy]
     simp only [getOrdinaryFromWith, M.bind_apply, lookup]
     rfl
   rw [M.bind_apply, original]
-  change callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) extra s = _
-  rw [callFn_objectToString, branded]
-  change (getFrom (callFn n) a (.obj a) key >>= argumentsTagResult) s = _
+  change Machine.call (n + 1) (.host Object.prototypeToStringHandle) (.obj a) extra s = _
+  rw [Machine.call_objectToString, branded]
+  change (getFrom (Machine.call n) a (.obj a) key >>= argumentsTagResult) s = _
   rw [M.bind_apply, read]
   rfl
 
 /-- A live accessor, own or inherited, runs once on the original receiver.
-All effects and abrupt outcomes of that call reach the enclosing evaluator. -/
-theorem callFn_strictArguments_getter {s : State W} {a : Addr} {o : Obj} {getter setter : Val}
+All effects and abrupt outcomes of that call reach the enclosing machine call. -/
+theorem Machine.call_strictArguments_getter {s : State W} {a : Addr} {o : Obj} {getter setter : Val}
     {e c : Bool} (found : s.objAt a = some o) (brand : o.strictArguments = true)
     (lookup : lookupProp a (.symbol (.wellKnown .toStringTag)) s =
       .ok (some (.accessor getter setter e c)) s) (present : getter ≠ .undef)
     (n : Nat) (args : List Val) :
-    callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
-      (callFn n getter (.obj a) [] >>= argumentsTagResult) s := by
+    Machine.call (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
+      (Machine.call n getter (.obj a) [] >>= argumentsTagResult) s := by
   let key := PropertyKey.symbol (.wellKnown .toStringTag)
   have direct : proxyLookup s a key = none := by
     cases h : proxyLookup s a key with
     | none => rfl
     | some proxy => simp [lookupProp, show proxyLookup s a (.symbol (.wellKnown .toStringTag)) =
         some proxy from h, unknown] at lookup
-  have read : getFrom (callFn n) a (.obj a) key s = callFn n getter (.obj a) [] s := by
+  have read : getFrom (Machine.call n) a (.obj a) key s = Machine.call n getter (.obj a) [] s := by
     rw [getFrom_of_noProxy _ _ direct]
     simp only [getOrdinaryFromWith, M.bind_apply, key, lookup]
   have branded : strictArgumentsReceiver s (.obj a) = some a := by
     simp [strictArgumentsReceiver, found, brand]
-  rw [callFn_objectToString, branded]
-  change (getFrom (callFn n) a (.obj a) key >>= argumentsTagResult) s = _
+  rw [Machine.call_objectToString, branded]
+  change (getFrom (Machine.call n) a (.obj a) key >>= argumentsTagResult) s = _
   rw [M.bind_apply, read, M.bind_apply]
 
 /-- A copy with precisely the same prototype and descriptors must still
 ask the world. No builtin tag follows from the copied properties. -/
-theorem callFn_strictArguments_copy {s : State W} {a : Addr} (values : List Val)
+theorem Machine.call_strictArguments_copy {s : State W} {a : Addr} (values : List Val)
     (copy : s.objAt a = some
       { proto := (strictArgumentsObject values).proto, props := (strictArgumentsObject values).props })
     (n : Nat) (args : List Val) :
-    callFn (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
+    Machine.call (n + 1) (.host Object.prototypeToStringHandle) (.obj a) args s =
       (do
         let receiver ← toW (.obj a)
         let argv ← args.mapM toW
-        converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
-  rw [callFn_objectToString]
+        Machine.converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
+  rw [Machine.call_objectToString]
   simp [strictArgumentsReceiver, copy, Obj.strictArguments, callableToStringEligible]
 
 end CoreJS

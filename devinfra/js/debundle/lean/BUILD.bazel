@@ -2011,7 +2011,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/WeakMapToString.lean"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_weak_map_tag",
     ],
 )
@@ -2023,7 +2023,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.WeakMapToString",
     ],
     required_theorems = [
-        "CoreJS.callFn_objectToString",
+        "CoreJS.Machine.call_objectToString",
         "CoreJS.hostAnswers_objectToString",
         "CoreJS.reachFrame_weakMapToString",
         "CoreJS.weakMapToStringEligible_put",
@@ -2050,9 +2050,9 @@ lean_proof_test(
     name = "corejs_arguments_tag_axioms_test",
     modules = ["EsmSplit.CoreJS.ArgumentsTag"],
     required_theorems = [
-        "CoreJS.callFn_strictArguments_alias",
-        "CoreJS.callFn_strictArguments_copy",
-        "CoreJS.callFn_strictArguments_getter",
+        "CoreJS.Machine.call_strictArguments_alias",
+        "CoreJS.Machine.call_strictArguments_copy",
+        "CoreJS.Machine.call_strictArguments_getter",
     ],
     deps = [":corejs_arguments_tag"],
 )
