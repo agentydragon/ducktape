@@ -20,8 +20,11 @@ func (conversation *Conversation) projectHistory(ctx context.Context, tx *sql.Tx
 		return "", "", fmt.Errorf("request source context has uncommitted records")
 	}
 	var previousSource, previousView sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT source_context_id,context_id FROM sampler_model_request
-        WHERE conversation_id=$1 AND projection_key=$2 AND source_context_id IS NOT NULL ORDER BY position DESC LIMIT 1`, conversation.ID, key).Scan(&previousSource, &previousView)
+	err := tx.QueryRowContext(ctx, `SELECT r.source_context_id,r.context_id
+		FROM sampler_provider_attempt a
+		JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
+		WHERE a.conversation_id=$1 AND a.request_position IS NOT NULL AND r.projection_key=$2 AND r.source_context_id IS NOT NULL
+		ORDER BY a.request_position DESC LIMIT 1`, conversation.ID, key).Scan(&previousSource, &previousView)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", "", err
 	}
@@ -69,10 +72,12 @@ func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kin
 	var request ProviderRequest
 	var context sql.NullString
 	var prefix pq.StringArray
-	err := tx.QueryRowContext(ctx, `SELECT mr.profile_id,mr.context_id,mr.prefix_ids FROM sampler_model_request mr
-        JOIN sampler_intent i ON i.id=mr.id
-        WHERE mr.conversation_id=$1 AND ($2='' OR i.effect_kind=$2)
-        ORDER BY mr.position DESC LIMIT 1`, conversationID, string(kind)).Scan(&request.ProfileID, &context, &prefix)
+	err := tx.QueryRowContext(ctx, `SELECT r.profile_id,r.context_id,r.prefix_ids
+		FROM sampler_provider_attempt a
+		JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
+		JOIN sampler_model_step step ON step.step_id=a.step_id
+		WHERE a.conversation_id=$1 AND a.request_position IS NOT NULL AND ($2='' OR step.kind=$2)
+		ORDER BY a.request_position DESC LIMIT 1`, conversationID, string(kind)).Scan(&request.ProfileID, &context, &prefix)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ProviderRequest{}, nil
 	}
@@ -83,14 +88,13 @@ func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kin
 	return request, err
 }
 
-// providerRoutes returns the distinct routes of persisted attempts without
-// loading provider bodies or result evidence. Parse the saved request in Go so
-// unrelated opaque fields cannot fail PostgreSQL Unicode conversion.
+// providerRoutes reads one saved recipe per preparation, including retired routes.
+// Decode in Go so unrelated opaque fields cannot fail PostgreSQL Unicode conversion.
 func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]ProviderRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT i.request_json,mr.projection_key
-		FROM sampler_model_request mr
-		JOIN sampler_intent i ON i.id=mr.id
-		WHERE mr.conversation_id=$1`, conversationID)
+	rows, err := tx.QueryContext(ctx, `SELECT r.request_json,r.projection_key
+		FROM sampler_model_step step
+		JOIN sampler_request_recipe r ON r.step_id=step.step_id
+		WHERE step.conversation_id=$1`, conversationID)
 	if err != nil {
 		return nil, err
 	}

@@ -13,6 +13,7 @@ go_library(
         "schema/0053_native_recovery_wait.sql",
         "schema/0054_archived_call.sql",
         "schema/0055_transcript.sql",
+        "schema/0057_provider_recipes.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [

@@ -124,16 +124,17 @@ func lockProviderEvidenceSession(ctx context.Context, tx *sql.Tx, conversation *
 		activeTurn  sql.NullString
 	)
 	err := tx.QueryRowContext(ctx, `WITH live AS MATERIALIZED (
-		SELECT id,provider_attempt_lease_until,
+		SELECT i.id,a.lease_until,
 			CASE WHEN $5::boolean THEN to_timestamp(
 				ceil(extract(epoch FROM (statement_timestamp()+make_interval(secs=>$6))) / $7) * $7
-			) ELSE provider_attempt_lease_until END AS deadline
-		FROM sampler_intent WHERE id=$1 AND conversation_id=$2 AND generation=$3
-			AND result_json IS NULL AND effect_kind=$4
-			AND provider_attempt_lease_until > clock_timestamp()
+			) ELSE a.lease_until END AS deadline
+		FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE i.id=$1 AND i.conversation_id=$2 AND i.generation=$3
+			AND i.result_json IS NULL AND i.effect_kind=$4
+			AND a.lease_until > clock_timestamp()
 	), renewed AS (
 		UPDATE sampler_intent i SET provider_attempt_lease_until=live.deadline
-		FROM live WHERE i.id=live.id AND live.provider_attempt_lease_until<>live.deadline
+		FROM live WHERE i.id=live.id AND live.lease_until<>live.deadline
 		RETURNING i.id
 	), checked AS MATERIALIZED (
 		SELECT EXISTS(SELECT 1 FROM live) AS attempt_live,
