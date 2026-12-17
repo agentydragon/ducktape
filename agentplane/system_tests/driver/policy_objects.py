@@ -137,13 +137,11 @@ class PolicyObjects:
         names = [
             binding.identity.name
             for binding in bindings
-            if any(ref.name == "basic-identity" for ref in binding.spec.policy_set_refs)
+            if any(ref.name in ("basic", "basic-identity") for ref in binding.spec.policy_set_refs)
         ]
         if not names:
             names = [
-                await self.create_binding(
-                    f"{sandbox.name}-delegation-basic", sandbox=sandbox, policy_sets=["basic-identity"]
-                )
+                await self.create_binding(f"{sandbox.name}-delegation-basic", sandbox=sandbox, policy_sets=["basic"])
             ]
         return names
 

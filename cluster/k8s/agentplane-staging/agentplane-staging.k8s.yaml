@@ -4773,6 +4773,39 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  name: basic
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - policy:
+          actions:
+            environments:
+              - get
+              - list
+              - resume
+            history:
+              - get_session_summary
+              - read_session_events
+              - read_turns
+              - wait_for_turn
+            sessions:
+              - cancel_input
+              - change_model
+              - change_reasoning_effort
+              - create
+              - get_dispatch
+              - get_session
+              - interrupt_turn
+              - list_sessions
+              - submit_input
+          executionProfileId: caller_identity
+          type: exact_actions
+        type: action_auto_approve
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: basic-identity
   namespace: agentplane-staging
 spec:
@@ -7330,7 +7363,7 @@ data:
         title: Public coder
         template: environment-tools
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
@@ -7362,7 +7395,7 @@ data:
         title: Haku
         template: environment-tools
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
           - finance-agent-haku
@@ -7403,7 +7436,7 @@ data:
         title: Finance agent
         template: environment-tools
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
@@ -7433,7 +7466,7 @@ data:
         title: Public coder / ducktape
         template: environment-tools
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
@@ -7465,7 +7498,7 @@ data:
         title: Public coder / ducktape / SSD
         template: environment-tools-ssd
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
           - packages
@@ -7497,7 +7530,7 @@ data:
         title: Firecracker
         template: environment-firecracker
         policy_sets:
-          - basic-identity
+          - basic
           - inference-experiments
           - k8s-account-shared-diagnostics
         thread_preset: firecracker-codex
@@ -13028,7 +13061,7 @@ data:
                 inbox_tags:
                   - finance-agent
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                   - packages
@@ -13065,7 +13098,7 @@ data:
                 bootstrap: ""
                 inbox_tags: []
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                 template: environment-firecracker
@@ -13109,7 +13142,7 @@ data:
                 inbox_tags:
                   - haku
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                   - finance-agent-haku
@@ -13257,7 +13290,7 @@ data:
                 inbox_tags:
                   - public-coder
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                   - packages
@@ -13451,7 +13484,7 @@ data:
                 inbox_tags:
                   - public-coder
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                   - packages
@@ -13645,7 +13678,7 @@ data:
                 inbox_tags:
                   - public-coder
                 policy_sets:
-                  - basic-identity
+                  - basic
                   - inference-experiments
                   - k8s-account-shared-diagnostics
                   - packages
@@ -19147,7 +19180,7 @@ metadata:
 spec:
   forProvider:
     policySets:
-      - basic-identity
+      - basic
       - inference-experiments
       - finance-agent-haku
       - haku-gitlab
@@ -19190,7 +19223,7 @@ spec:
         resolve: Always
       aiquota-read:
         resolve: Always
-      basic-identity:
+      basic:
         resolve: Always
       buildbuddy:
         resolve: Always
@@ -19369,7 +19402,7 @@ metadata:
 spec:
   forProvider:
     policySets:
-      - basic-identity
+      - basic
       - inference-experiments
       - finance-agent-haku
       - haku-gitlab
@@ -19411,7 +19444,7 @@ spec:
         resolve: Always
       aiquota-read:
         resolve: Always
-      basic-identity:
+      basic:
         resolve: Always
       cluster-diagnostics:
         resolve: Always

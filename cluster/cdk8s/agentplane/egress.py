@@ -129,7 +129,11 @@ _API_SERVER_TOKEN_FILE = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 # The egress PolicySets created below that every environment ships. A name is exported
 # because a preset or an explicit grant refers to the policy by name; each lives with the
 # construct that creates it, so renaming or dropping a policy is a change in one file.
-BASIC_POLICY = "basic-identity"
+BASIC_POLICY = "basic"
+# CLEANUP(added 2026-12-17): Delete this twin of `basic` once no PolicyBinding in the `policy`
+#   database names it (check: `policy_object` rows of kind PolicyBinding mentioning it) and the
+#   system-test driver no longer looks for it.
+LEGACY_BASIC_POLICY = "basic-identity"
 PACKAGES_POLICY = "packages"
 INFERENCE_EXPERIMENTS_POLICY = "inference-experiments"
 GITHUB_AGENTYDRAGON_AGENT_POLICY = "github-agentydragon-agent"
@@ -363,12 +367,13 @@ def _egress_policies(
         metadata=ApiObjectMetadata(name=PUBLIC_INTERNET_POLICY, namespace=namespace),
         spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=[Rule.egress(hosts=["*"])])),
     )
-    PolicySet(
-        scope,
-        "egresspolicy-basic",
-        metadata=ApiObjectMetadata(name=BASIC_POLICY, namespace=namespace),
-        spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
-    )
+    for basic_name in (BASIC_POLICY, LEGACY_BASIC_POLICY):
+        PolicySet(
+            scope,
+            f"egresspolicy-{basic_name}",
+            metadata=ApiObjectMetadata(name=basic_name, namespace=namespace),
+            spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=list(basic_action_rules))),
+        )
     PolicySet(
         scope,
         "egresspolicy-packages",
