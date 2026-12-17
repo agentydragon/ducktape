@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -54,15 +54,16 @@ private def observeRoot (k : String) : Stmt :=
 private def checkRoot (name target : String) (program : List Stmt) (expected : String)
     (observeUnprotected : List Stmt := []) : IO Unit := do
   let world := rootWorld target
-  let observed := ending (runProgram world [] 1000 (.single program))
+  let observed := ending (Machine.runProgram world [] 1000 (.single program))
   require (observed == expected) s!"{name}, protected root: {observed}"
-  let ordinary := ending (runProgram { world with absentRootKeys := [] } [] 1000 (.single (program ++ observeUnprotected)))
+  let ordinary := ending (Machine.runProgram { world with absentRootKeys := [] } [] 1000
+    (.single (program ++ observeUnprotected)))
   require (ordinary == "normal") s!"{name}, unrestricted root: {ordinary}"
 
 /-- `program` ends `sealed` in the sealed world and normally in the probe world, which seals nothing. -/
 private def check (name : String) (program : List Stmt) (sealed : String) : IO Unit := do
-  let inSealed := ending (runProgram sealedWorld [] 1000 (.single program))
-  let inProbe := ending (runProgram World.probe [] 1000 (.single program))
+  let inSealed := ending (Machine.runProgram sealedWorld [] 1000 (.single program))
+  let inProbe := ending (Machine.runProgram World.probe [] 1000 (.single program))
   require (inSealed == sealed) s!"{name}, sealed world: {inSealed}"
   require (inProbe == "normal") s!"{name}, probe world: {inProbe}"
 

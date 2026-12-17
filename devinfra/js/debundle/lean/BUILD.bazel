@@ -5207,14 +5207,14 @@ executable_test(
     name = "corejs_callback_handle_test",
     src = "CallbackHandleTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 executable_test(
     name = "corejs_sealed_test",
     src = "EsmSplit/CoreJS/SealedTest.lean",
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
 )
 
 lean_library(
@@ -5250,19 +5250,25 @@ lean_library(
     meta_deps = [":corejs_primitive_rhs"],
     module_system = True,
     deps = [
-        ":corejs_eval",
+        ":corejs_machine",
         ":corejs_primitive_rhs",
     ],
 )
 
 lean_proof_test(
     name = "primitive_rhs_axioms_test",
-    allow_empty = True,
     modules = [
         "EsmSplit.CoreJS.PrimitiveRhs",
         "PrimitiveRhsExamples",
     ],
     required_theorems = [
+        "CoreJS.PrimitiveRhs.Examples.and_short_circuit",
+        "CoreJS.PrimitiveRhs.Examples.cond_skip",
+        "CoreJS.PrimitiveRhs.Examples.cond_throw",
+        "CoreJS.PrimitiveRhs.Examples.object_coercion",
+        "CoreJS.PrimitiveRhs.Examples.read_no_fuel",
+        "CoreJS.PrimitiveRhs.Examples.typeof_missing",
+        "CoreJS.PrimitiveRhs.Examples.typeof_uninitialized",
         "CoreJS.PrimitiveRhs.check",
         "CoreJS.PrimitiveRhs.free_allowed",
         "CoreJS.PrimitiveRhs.policy_iff",
@@ -5270,18 +5276,7 @@ lean_proof_test(
         "CoreJS.PrimitiveRhs.weaken",
     ],
     deps = [
-        ":corejs_eval",
-        ":corejs_fragment",
-        ":corejs_from_estree",
-        ":corejs_host_profile",
-        ":corejs_iterator",
-        ":corejs_number",
         ":corejs_primitive_rhs",
-        ":corejs_run",
-        ":corejs_runtime",
-        ":corejs_runtime_web_window_globals",
-        ":corejs_syntax",
-        ":corejs_syntax_match",
         ":primitive_rhs_examples",
     ],
 )
