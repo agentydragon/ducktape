@@ -1,6 +1,7 @@
 module
 
 import Operations.Move
+import Operations.MachineDirectCall
 import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
@@ -415,29 +416,28 @@ private def testDirectCallContinuation : IO Unit := do
     throw (IO.userError "accepted a changed use of the host reply")
   let reenter (fuel : Nat) : Call World.probe := fun f receiver args => do
     let (.obj _, .undef, [callback]) := (f, receiver, args) | unknown "unexpected call"
-    callFn fuel callback .undef []
+    Machine.call fuel callback .undef []
   let run (dispatch : Nat → Call World.probe) (p : Program) : Res World.probe Unit :=
     (do
       let linked ← link p
       DirectCallSchedule.run dispatch 24 (unitsOf linked)) (initialState World.probe p.regions [])
   for p in [before, kept, changed] do
-    let .unknown (.model "deferred function host: test host") _ := runProgram World.probe [] 24 p
-      | throw (IO.userError "expected the ordinary evaluator to stop at host")
+    let .unknown (.model "deferred function host: test host") _ := Machine.runProgram World.probe [] 24 p
+      | throw (IO.userError "expected the machine to stop at host")
   for p in [before, kept] do
     let linked ← IO.ofExcept (checkLink p)
-    let [first, (id, .decl .const x (.call f args), env), last] :=
-        captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
-      | throw (IO.userError "expected a direct initializer between two executable units")
-    let .ok pending atCall :=
-        HoistedFunctionLink.suspend callFn 22 [first] id env x f args [last] linked.ready
-      | throw (IO.userError "the real prefix did not reach dispatch")
-    let reenterThenThrow : Call World.probe := fun f receiver args => do
-      discard (reenter 22 f receiver args)
-      throwVal .null
-    let .throw .null abrupt := pending.invoke reenterThenThrow atCall
+    let ⟨site, reached⟩ ← IO.ofExcept (MachineDirectCall.locate linked 9 1)
+    have _program := reached.program
+    let atCall := site.atCall
+    let .ok reply written := reenter (MachineSites.Kind.dispatch .lexical 9) site.callee .undef [site.argument] atCall
+      | throw (IO.userError "the callback did not return its write")
+    let .throw .null abrupt := site.resume (.throw .null written)
       | throw (IO.userError "an abrupt reply reached the suffix")
-    let .throw (.bool true) resumed := pending.invoke (reenter 22) atCall
+    let .throw (.bool true) resumed := site.resume (.ok reply written)
       | throw (IO.userError "a reentrant reply did not reach the suffix")
+    unless abrupt.cellAt site.result == some ⟨none, false⟩ &&
+        resumed.cellAt site.result == some ⟨some (.bool true), false⟩ do
+      throw (IO.userError "only a returned reply should initialize the result")
     let .throw (.bool true) state := run reenter p
       | throw (IO.userError "the suffix did not throw the callback's reply")
     let some [("live", cell)] := exports World.probe p | throw (IO.userError "missing live export")
