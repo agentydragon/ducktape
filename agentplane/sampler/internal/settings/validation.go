@@ -136,7 +136,7 @@ func (s Settings) validateContextCompatibilityGroups() error {
 			membership[route.StringValue] = group
 			api := model.GetApi()
 			if model.GetResponses() != nil {
-				api += "/" + model.GetResponses().GetDialect()
+				api += "/" + string(Dialect(model))
 			}
 			if shape != "" && shape != api {
 				return invalidSettingWithCause(field, "members must share one API shape", fmt.Errorf("group %q mixes API shapes %s and %s", group, shape, api))

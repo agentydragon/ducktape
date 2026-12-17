@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -780,6 +781,144 @@ func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
 	_, err := newSettings(func(c *samplerconfig.Settings) { c.RpcTimeoutSeconds = nil })
 	if _, rules := validationError(t, err); !slices.Equal(rules, []string{"message.oneof"}) {
 		t.Errorf("settings without an RPC timeout violated %v, want [message.oneof]", rules)
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the legacy forms once the deprecated strings are reserved.
+func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
+	route := func(c *samplerconfig.Settings) *samplerconfig.Model { return c.Models["test-model"] }
+	chat := func(c *samplerconfig.Settings) *samplerconfig.ChatCompactionReplacement {
+		if c.Models["test-model"].GetChatCompaction() == nil {
+			c.Models["test-model"] = chatModel()
+		}
+		return c.Models["test-model"].GetChatCompaction().GetReplacement()
+	}
+	for _, tc := range []struct {
+		name         string
+		legacy, enum func(*samplerconfig.Settings)
+		clear        func(*samplerconfig.Settings)
+		undefined    func(*samplerconfig.Settings)
+		unspecified  func(*samplerconfig.Settings)
+		read         func(*samplerconfig.Model) string
+		want         string
+	}{
+		{
+			name:   "exec_tool_encoding",
+			legacy: func(c *samplerconfig.Settings) { route(c).ExecEncoding = proto.String("json") },
+			enum: func(c *samplerconfig.Settings) {
+				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
+			},
+			clear:     func(c *samplerconfig.Settings) { route(c).ExecEncoding = nil },
+			undefined: func(c *samplerconfig.Settings) { route(c).ExecToolEncoding = samplerconfig.ExecEncoding(99).Enum() },
+			unspecified: func(c *samplerconfig.Settings) {
+				route(c).ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_UNSPECIFIED.Enum()
+			},
+			read: func(m *samplerconfig.Model) string { return string(ExecEncoding(m)) },
+			want: "json",
+		},
+		{
+			name:   "api_dialect",
+			legacy: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = proto.String("standard") },
+			enum: func(c *samplerconfig.Settings) {
+				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+			},
+			clear: func(c *samplerconfig.Settings) { route(c).Responses.Dialect = nil },
+			undefined: func(c *samplerconfig.Settings) {
+				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect(99).Enum()
+			},
+			unspecified: func(c *samplerconfig.Settings) {
+				route(c).Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED.Enum()
+			},
+			read: func(m *samplerconfig.Model) string { return string(Dialect(m)) },
+			want: "standard",
+		},
+		{
+			name:   "message_role",
+			legacy: func(c *samplerconfig.Settings) { chat(c).Role = proto.String("assistant") },
+			enum: func(c *samplerconfig.Settings) {
+				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
+			},
+			clear:     func(c *samplerconfig.Settings) { chat(c).Role = nil },
+			undefined: func(c *samplerconfig.Settings) { chat(c).MessageRole = samplerconfig.ChatRole(99).Enum() },
+			unspecified: func(c *samplerconfig.Settings) {
+				chat(c).MessageRole = samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED.Enum()
+			},
+			read: func(m *samplerconfig.Model) string {
+				return string(chatcompletions.ReplacementRole(m.GetChatCompaction().GetReplacement()))
+			},
+			want: "assistant",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			then := func(steps ...func(*samplerconfig.Settings)) func(*samplerconfig.Settings) {
+				return func(c *samplerconfig.Settings) {
+					for _, step := range steps {
+						step(c)
+					}
+				}
+			}
+			for form, mutate := range map[string]func(*samplerconfig.Settings){
+				"legacy": tc.legacy, "enum": then(tc.clear, tc.enum),
+			} {
+				s, err := newSettings(mutate)
+				if err != nil {
+					t.Fatalf("%s form: %v", form, err)
+				}
+				if got := tc.read(s.Models["test-model"]); got != tc.want {
+					t.Errorf("%s form read as %q, want %q", form, got, tc.want)
+				}
+			}
+			for _, refused := range []struct {
+				mutate func(*samplerconfig.Settings)
+				rule   string
+			}{
+				{tc.enum, "message.oneof"},
+				{tc.clear, "message.oneof"},
+				{then(tc.clear, tc.undefined), "enum.defined_only"},
+				{then(tc.clear, tc.unspecified), "enum.not_in"},
+			} {
+				_, err := newSettings(refused.mutate)
+				if _, rules := validationError(t, err); !slices.Equal(rules, []string{refused.rule}) {
+					t.Errorf("violated rules %v, want [%s]", rules, refused.rule)
+				}
+			}
+		})
+	}
+}
+
+func TestModelRulesReadTheEnumForms(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*samplerconfig.Model)
+		rule   string
+	}{
+		{"freeform Anthropic", func(m *samplerconfig.Model) {
+			*m = *anthropicModel()
+			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum()
+		}, "model.json_exec_encoding"},
+		{"JSON Anthropic", func(m *samplerconfig.Model) {
+			*m = *anthropicModel()
+			m.ExecEncoding, m.ExecToolEncoding = nil, samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
+		}, ""},
+		{"standard dialect compaction", func(m *samplerconfig.Model) {
+			m.AutoCompactTokens = proto.Int32(1000)
+			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+		}, "model.auto_compact_tokens"},
+		{"lite dialect compaction", func(m *samplerconfig.Model) {
+			m.AutoCompactTokens = proto.Int32(1000)
+			m.Responses.Dialect, m.Responses.ApiDialect = nil, samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()
+		}, ""},
+	} {
+		_, err := newSettings(func(c *samplerconfig.Settings) { tc.mutate(c.Models["test-model"]) })
+		if tc.rule == "" {
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+			continue
+		}
+		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
+			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
+		}
 	}
 }
 

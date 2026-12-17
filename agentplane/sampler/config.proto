@@ -524,7 +524,7 @@ message Model {
   option (buf.validate.message).cel = {
     id: "model.json_exec_encoding"
     message: "anthropic_messages and chat_completions require exec_encoding json"
-    expression: "this.api == 'responses' || this.exec_encoding == 'json'"
+    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == agentplane.sampler.config.ExecEncoding.EXEC_ENCODING_JSON : this.exec_encoding == 'json')"
   };
   option (buf.validate.message).cel = {
     id: "model.anthropic_reasoning_efforts"
@@ -534,9 +534,13 @@ message Model {
   option (buf.validate.message).cel = {
     id: "model.auto_compact_tokens"
     message: "auto_compact_tokens requires compaction support"
-    expression: "!has(this.auto_compact_tokens) || this.responses.dialect == 'lite' || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
   };
   option (buf.validate.message).oneof = {fields: ["response_header_timeout", "response_header_timeout_seconds"]};
+  option (buf.validate.message).oneof = {
+    fields: ["exec_tool_encoding", "exec_encoding"]
+    required: true
+  };
 
   string connection = 1 [
     (buf.validate.field).required = true,
@@ -570,8 +574,14 @@ message Model {
   AnthropicMessages anthropic_messages = 8;
   ChatCompaction chat_compaction = 9;
   ChatSampling chat_sampling = 10;
+  ExecEncoding exec_tool_encoding = 14 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use exec_tool_encoding.
+  // CLEANUP(added 2026-12-17): reserve once the producers write exec_tool_encoding (step 2 of the enum roll).
   string exec_encoding = 11 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "freeform",
@@ -585,9 +595,27 @@ message Model {
   }];
 }
 
+// How the model receives the exec tool.
+enum ExecEncoding {
+  EXEC_ENCODING_UNSPECIFIED = 0;
+  EXEC_ENCODING_FREEFORM = 1;
+  EXEC_ENCODING_JSON = 2;
+}
+
 message Responses {
+  option (buf.validate.message).oneof = {
+    fields: ["api_dialect", "dialect"]
+    required: true
+  };
+
+  ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use api_dialect.
+  // CLEANUP(added 2026-12-17): reserve once the producers write api_dialect (step 2 of the enum roll).
   string dialect = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "lite",
@@ -595,6 +623,12 @@ message Responses {
       ]
     }
   ];
+}
+
+enum ResponsesDialect {
+  RESPONSES_DIALECT_UNSPECIFIED = 0;
+  RESPONSES_DIALECT_LITE = 1;
+  RESPONSES_DIALECT_STANDARD = 2;
 }
 
 message AnthropicMessages {
@@ -699,8 +733,20 @@ message ChatCompaction {
 }
 
 message ChatCompactionReplacement {
+  option (buf.validate.message).oneof = {
+    fields: ["message_role", "role"]
+    required: true
+  };
+
+  // The replacement message's role.
+  ChatRole message_role = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use message_role.
+  // CLEANUP(added 2026-12-17): reserve once the producers write message_role (step 2 of the enum roll).
   string role = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "assistant",
@@ -712,6 +758,12 @@ message ChatCompactionReplacement {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+}
+
+enum ChatRole {
+  CHAT_ROLE_UNSPECIFIED = 0;
+  CHAT_ROLE_ASSISTANT = 1;
+  CHAT_ROLE_USER = 2;
 }
 
 // Only explicit tuning parameters belong here; neutral provider defaults are omitted.

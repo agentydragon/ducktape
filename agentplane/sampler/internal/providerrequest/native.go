@@ -209,7 +209,7 @@ func (chatNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatc
 		dispatch.CompactionControl = &CompactionControl{
 			KeepRecentTokens:     int(settings.GetKeepRecentTokens()),
 			ChatUserMessagesOnly: true,
-			ReplacementRole:      settings.GetReplacement().GetRole(),
+			ReplacementRole:      string(chatcompletions.ReplacementRole(settings.GetReplacement())),
 			ReplacementTemplate:  settings.GetReplacement().GetTemplate(),
 		}
 	}
@@ -256,7 +256,7 @@ func (chatNative) PortableHistory() bool      { return true }
 // Compatible reports whether a session on current can continue on target. Cross-model switches also require a
 // settled session at admission.
 func Compatible(current, target *samplerconfig.Model, sameContextGroup bool) bool {
-	if current.GetConnection() != target.GetConnection() || current.GetApi() != target.GetApi() || current.GetExecEncoding() != target.GetExecEncoding() {
+	if current.GetConnection() != target.GetConnection() || current.GetApi() != target.GetApi() || samplersettings.ExecEncoding(current) != samplersettings.ExecEncoding(target) {
 		return false
 	}
 	if current.GetProviderModel() != target.GetProviderModel() && !sameContextGroup {
