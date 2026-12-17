@@ -1458,7 +1458,13 @@ lean_library(
     name = "corejs_native_record",
     srcs = ["EsmSplit/CoreJS/NativeRecord.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_machine"],
+)
+
+assert_no_deps(
+    name = "corejs_native_record_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_native_record"],
 )
 
 lean_library(
@@ -1519,13 +1525,13 @@ lean_library(
     deps = [
         ":corejs_deployment_placement",
         ":corejs_entry_exports",
-        ":corejs_eval",
         ":corejs_from_estree",
         ":corejs_linked_deployment",
         ":corejs_module_input",
         ":corejs_module_location",
         ":corejs_opaque_context",
         ":corejs_opaque_input",
+        ":corejs_program_link",
         ":corejs_structural_refusal",
         ":estree_map",
         ":estree_units",

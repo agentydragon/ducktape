@@ -2,13 +2,13 @@ module
 
 public import EsmSplit.CoreJS.DeploymentPlacement
 public import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.FromESTree
 import EsmSplit.CoreJS.OpaqueContext
 public import EsmSplit.CoreJS.LinkedDeployment
 public import EsmSplit.CoreJS.ModuleInput
 import EsmSplit.CoreJS.ModuleLocation
 public import EsmSplit.CoreJS.OpaqueInput
+import EsmSplit.CoreJS.ProgramLink
 import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.ESTree.Map
 public import EsmSplit.ESTreeUnits
