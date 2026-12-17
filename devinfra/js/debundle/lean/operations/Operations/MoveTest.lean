@@ -56,7 +56,7 @@ private def checkModule (program : Program) (name : String) (units : List Nat)
 private def resultCell (output : Program) : IO Addr := do
   let some [("result", cell)] := exports World.probe output
     | throw (IO.userError "the operation changed the public export")
-  let .ok () state := runProgram World.probe [] 16 output
+  let .ok () state := Machine.runProgram World.probe [] 100 output
     | throw (IO.userError "the moved bundle did not complete normally")
   let .ok (.num value) _ := readCell cell state
     | throw (IO.userError "the moved bundle did not publish a number")
@@ -517,8 +517,8 @@ private def testNumericChain : IO Unit := do
       if expected == .num 2 then throw (IO.userError "missed equal numeric inputs")
     for (actual, value) in [(p, Val.num 2), (moved.layout.installed, expected)] do
       let some [("result", cell)] := exports World.probe actual | throw (IO.userError "missing result")
-      let .throw v final := runProgram World.probe [] 100 actual | throw (IO.userError "lost suffix")
-      unless v == value && (final.cellAt cell).bind Binding.value == some value do
+      let .throw v final := Machine.runProgram World.probe [] 100 actual | throw (IO.userError "lost suffix")
+      unless v == value && final.cellAt cell == some ⟨some value, false⟩ do
         throw (IO.userError "wrong moved numeric result")
 
 private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
@@ -654,11 +654,21 @@ private def testMovedOpenCall : IO Unit := do
             have _run : runProgram World.probe [] 24 moved.layout.installed = pending.invoke (callFn 22) atCall :=
               output.runProgram
             checkModule moved.layout.installed "worker.mjs" [0] []
-            let .throw (.num actual) _ := runProgram World.probe [] 24 moved.layout.installed
-              | throw (IO.userError "the moved call did not reach the throw")
-            unless actual == 7 do throw (IO.userError "the moved call lost its argument")
             let some [("result", cell)] := exports World.probe moved.layout.installed
               | throw (IO.userError "missing result export")
+            let installed ← IO.ofExcept (checkLink moved.layout.installed)
+            let ⟨site, hitMachine⟩ ← IO.ofExcept (MachineDirectCall.locate installed 85 1)
+            have _machine := hitMachine.program
+            unless site.argument == .num 7 && site.result == cell do
+              throw (IO.userError "the moved call lost its argument or result binding")
+            let .throw (.num 7) actual := Machine.runProgram World.probe [] 100 moved.layout.installed
+              | throw (IO.userError "the moved call did not throw its argument")
+            unless actual.cellAt cell == some ⟨some (.num 7), false⟩ do
+              throw (IO.userError "the moved call lost its result")
+            let .throw (.num 11) resumed := site.resume (.ok (.num 11) site.atCall)
+              | throw (IO.userError "the machine did not throw the substituted reply")
+            unless resumed.cellAt cell == some ⟨some (.num 11), false⟩ do
+              throw (IO.userError "the machine lost the substituted reply")
             let .throw (.num value) final := pending.invoke (fun _ _ _ => pure (.num 11)) atCall
               | throw (IO.userError "the continuation did not throw the reply")
             unless value == 11 && (final.cellAt cell).bind Binding.value == some (.num 11) do
