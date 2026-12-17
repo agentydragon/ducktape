@@ -92,20 +92,18 @@ message EnvironmentRuntimeControl {
 
 // A service endpoint authenticated by exactly one of a bearer or the Runtime's SVID.
 message Endpoint {
-  option (buf.validate.message).cel = {
-    id: "endpoint.one_credential"
-    message: "an endpoint requires exactly one of bearer and svid"
-    expression: "has(this.bearer) != has(this.svid)"
-  };
-
   // host:port.
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Presented to a token platform route.
-  string bearer = 2 [(buf.validate.field).string.min_len = 1];
-  SVIDEndpoint svid = 3;
+  oneof credential {
+    option (buf.validate.oneof).required = true;
+
+    // Presented to a token platform route.
+    string bearer = 2 [(buf.validate.field).string.min_len = 1];
+    SVIDEndpoint svid = 3;
+  }
 }
 
 // Reuses Runtime's control certificate for an end-to-end connection carried by the local egress sidecar.

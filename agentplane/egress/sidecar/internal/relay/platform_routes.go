@@ -71,15 +71,16 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 		var tokenFile string
 		var dialOptions []grpc.DialOption
 		transportCredentials := credentials.TransportCredentials(insecure.NewCredentials())
-		switch transport := route.GetTransport(); transport.GetMode() {
-		case platformRoutePlaintext:
-			tokenFile = transport.GetTokenFile()
-		case platformRouteTLSConnect:
+		transport := routeTransport(route.GetTransport())
+		switch {
+		case transport.GetPlaintext() != nil:
+			tokenFile = transport.GetPlaintext().GetTokenFile()
+		case transport.GetTlsConnect() != nil:
 			if s.proxyHop == nil {
 				closePlatformRoutes(started)
 				return nil, fmt.Errorf("platform route %q TLS CONNECT requires a proxy hop", name)
 			}
-			serverCredentials, err := s.proxyHop.transport.svid.ClientCredentials(transport.GetServerUri())
+			serverCredentials, err := s.proxyHop.transport.svid.ClientCredentials(transport.GetTlsConnect().GetServerUri())
 			if err != nil {
 				closePlatformRoutes(started)
 				return nil, fmt.Errorf("configure platform route %q TLS: %w", name, err)
@@ -96,7 +97,7 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 			}))
 		default:
 			closePlatformRoutes(started)
-			return nil, fmt.Errorf("platform route %q has unsupported transport mode %q", name, transport.GetMode())
+			return nil, fmt.Errorf("platform route %q has no transport", name)
 		}
 
 		clientOptions := observability.GRPCClientOptions(transportCredentials,

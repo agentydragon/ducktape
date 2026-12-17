@@ -12,7 +12,6 @@ import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.LinkedInput
-import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
@@ -227,6 +226,21 @@ private def endingReadTest (raises : Bool) : IO Unit := do
   if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
     throw (IO.userError "accepted the early cell for the late export")
 
+private def checkedDeploymentSource (state : GraphState) (deployment : WindowDeployment) :
+    IO (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := do
+  let original ← IO.ofExcept state.originalLink
+  let retained := ReferenceRun.ofWithExecution original.link state.promises deployment.world state.startupDisplay
+  let ⟨completed⟩ ← IO.ofExcept retained.run.certificate
+  let .isTrue exactLevel := (inferInstance : Decidable (state.layout.proof.strength = .allOutcomes))
+    | throw (IO.userError "expected an exact layout")
+  let ⟨checked⟩ ← IO.ofExcept (checkStartupAt completed
+    ⟨⟨original.link, ← IO.ofExcept state.layout.link⟩, state.layout.proof⟩ exactLevel)
+  let some source := retained.deploymentSource? false (fun _ => checked)
+    | throw (IO.userError "lost the completed ordinary run")
+  unless source.checkpoint.isSome do throw (IO.userError "lost the checked deployment schedule")
+  return source
+
 private def publicationTest : IO Unit := do
   let name := "main.js"
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
@@ -238,15 +252,14 @@ private def publicationTest : IO Unit := do
     throw (IO.userError "wrong installed program in the deployment startup witness")
   let original ← IO.ofExcept state.originalLink
   let retained := ReferenceRun.ofWithExecution original.link state.promises deployment.world state.startupDisplay
-  let some source := retained.startupExecution |
+  let some source := retained.deploymentSource? (q := state.layout.installed) true (by simp) |
     throw (IO.userError "ordinary deployment startup did not retain its concrete source result")
+  if source.checkpoint.isSome then throw (IO.userError "a preview supplied a schedule proof")
   let reused ← IO.ofExcept (state.checkDeploymentStartup deployment (some source))
   unless reused.units == startup.units && reused.observations == startup.observations do
     throw (IO.userError "reusing the source result changed startup observations")
   let replaying := {deployment with replay := {now := #[7]}}
-  let retainedReplay := ReferenceRun.ofWithExecution original.link state.promises replaying.world state.startupDisplay
-  let some replaySource := retainedReplay.startupExecution |
-    throw (IO.userError "replay deployment did not retain its concrete source result")
+  let replaySource ← checkedDeploymentSource state replaying
   match state.checkDeploymentStartup replaying (some replaySource) with
   | .error why => unless why == "unused Date.now deployment inputs" do throw (IO.userError why)
   | .ok _ => throw (IO.userError "reusing the source result skipped replay-consumption checks")
@@ -285,6 +298,37 @@ private def parseGraph (text : String) : IO GraphState := do
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
+
+/-- Ordinary strict startup can reuse the checked schedule after a real
+move. Reinstallation and the candidate link are still required. -/
+private def deploymentReuseTest : IO Unit := do
+  let graph ← parseGraph "const seed = 3; export const result = seed + 1;"
+  let op := Operation.move ⟨graph.entry, "provider.mjs", [0], .exact []⟩
+  let state ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
+  let source ← checkedDeploymentSource state deployment
+  let fresh ← IO.ofExcept (state.checkDeploymentStartup deployment)
+  match accepted : state.checkDeploymentStartup deployment (some source) with
+  | .error why => throw (IO.userError why)
+  | .ok reused =>
+    have ⟨_, installed⟩ := GraphState.checkDeploymentStartup_fullLayout accepted
+    have _actual := reused.installed.trans (congrArg Except.ok installed)
+    unless reused.units == fresh.units && reused.units > 0 && reused.observations == fresh.observations do
+      throw (IO.userError "reusing the schedule changed deployment observations")
+  -- Change the files or the link result alone, keeping the checked display.
+  let sourceAt (d : Display) : IO (DeploymentSource state.promises state.installed state.layout.installed d
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := do
+    let .isTrue same := (inferInstance : Decidable (state.startupDisplay = d))
+      | throw (IO.userError "the control changed the startup display")
+    return same ▸ source
+  let stale := { state with entry := "provider.mjs" }
+  let .error "published layout differs from the checked installed program" :=
+      stale.checkDeploymentStartup deployment (some (← sourceAt stale.startupDisplay))
+    | throw (IO.userError "reused the schedule for a different entry")
+  let missing := { state with layout := { state.layout with link := .error "missing split link" } }
+  let .error "missing split link" :=
+      missing.checkDeploymentStartup deployment (some (← sourceAt missing.startupDisplay))
+    | throw (IO.userError "reused the schedule without the candidate link")
 
 private abbrev requestWorld (raises : Bool) : World where
   σ := Nat
@@ -358,44 +402,43 @@ private def installedMoveTest : IO Unit := do
           unless readCell result final matches .throw .. do throw (IO.userError "initialized after throw")
         else unless readCell result final matches .ok (.num 1) _ do throw (IO.userError "lost the reply")
 
-open CoreJS.HoistedFunctionLink in
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 /-- Move both hoisted functions to a provider. The entry still calls the
 same function with the same callback, even before dispatch has replied. -/
 private def orderedGraphTest : IO Unit := do
   let graph ← parseGraph
     "function invoke(fn) { return fn(); } function callback() { return 7; } export const result = invoke(callback);"
-  let original ← IO.ofExcept graph.originalLink
-  match found : terminalCall? original.link with
-  | none => throw (IO.userError "the graph did not link the callback argument")
-  | some site =>
-    let op := Operation.move ⟨graph.entry, "worker.mjs", [0, 1], .exact []⟩
-    match accepted : graph.apply op [] with
-    | .error why => throw (IO.userError why.reason)
-    | .ok moved =>
-      if ordered : (moved.layout.proof matches .ordered _) = true then
-        have links := GraphState.apply_orderedLinks accepted ordered
-        have _replies := links.terminalReplies found [] (w := World.probe) callFn 96
-        let output := moved.layout.installed
-        let .ok () final := Machine.runProgram World.probe [] 100 output
-          | throw (IO.userError "the moved callback did not complete")
-        let .ok (.num 7) _ := readCell site.result final
-          | throw (IO.userError "the reply missed the original result cell")
-        -- Point the callback import at invoke itself. The program still links
-        -- and has the same direct call syntax and order.
-        let wrong := { output with modules := output.modules.map fun m =>
-          if m.name != graph.entry then m else
-            { m with imports := [⟨"worker.mjs", [("invoke", "invoke"), ("invoke", "callback")]⟩] } }
-        let some changed := terminalCall? (← IO.ofExcept (checkLink wrong))
-          | throw (IO.userError "the changed callback failed to link")
-        unless changed.callee == site.callee && changed.argument != site.argument do
-          throw (IO.userError "expected only the callback argument to change")
-        if (checkMoveSchedule [] graph.installed wrong true).isOk then
-          throw (IO.userError "accepted a different callback capture")
-      else throw (IO.userError "the graph move lost its ordered links")
+  let op := Operation.move ⟨graph.entry, "worker.mjs", [0, 1], .exact []⟩
+  match accepted : graph.apply op [] with
+  | .error why => throw (IO.userError why.reason)
+  | .ok moved =>
+    let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
+      | throw (IO.userError "the graph move lost its ordered links")
+    have _links := GraphState.apply_orderedLinks accepted ordered
+    let output := moved.layout.installed
+    let pair ← IO.ofExcept (checkProbePair graph.installed output)
+    let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
+    have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
+    unless site.rest.isEmpty do throw (IO.userError "expected a terminal callback")
+    for program in [graph.installed, output] do
+      let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
+      let .ok () final := Machine.runProgram World.probe [] 100 program
+        | throw (IO.userError "the callback did not complete")
+      unless cell == site.result && final.cellAt cell == some ⟨some (.num 7), false⟩ do
+        throw (IO.userError "the reply missed the original result cell")
+    -- Point the callback import at invoke itself. The program still links
+    -- and has the same direct call syntax and order.
+    let wrong := { output with modules := output.modules.map fun m =>
+      if m.name != graph.entry then m else
+        { m with imports := [⟨"worker.mjs", [("invoke", "invoke"), ("invoke", "callback")]⟩] } }
+    let linked ← IO.ofExcept (checkLink wrong)
+    let ⟨changed, _⟩ ← IO.ofExcept (MachineDirectCall.locate linked 85 0)
+    unless changed.callee == site.callee && changed.argument != site.argument && changed.result == site.result do
+      throw (IO.userError "expected only the callback argument to change")
+    if (checkMoveSchedule [] graph.installed wrong true).isOk then
+      throw (IO.userError "accepted a different callback capture")
 
-private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
-
-open CoreJS.HoistedFunctionLink in
 /-- The second argument is unavailable at link time. Use the first reply
 to reach the call on the source, then transfer it through the checked move. -/
 private def reachedCallTest : IO Unit := do
@@ -407,45 +450,31 @@ private def reachedCallTest : IO Unit := do
   let moved ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
   let output := moved.layout.installed
   let pair : CheckedProbePair graph.installed output := ⟨original.link, ← IO.ofExcept moved.layout.link⟩
-  let checked ← IO.ofExcept (checkLinkedMove [] pair)
-  let links := checked.orderedLinks
+  let _checked ← IO.ofExcept (checkLinkedMove [] pair)
   -- Run save on each installed link before comparing the operands of invoke.
   -- The lexical cut uses a per-statement budget of 85 + 15.
   let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 1)
   have _same : Machine.runProgram World.probe [] 100 graph.installed =
       Machine.runProgram World.probe [] 100 output :=
     MachineCheckpoint.transfer (left.before.trans right.before.symm)
-  match units : executableUnits original.link with
-  | [first, second] =>
-    if (directInitializer? original.link.ready second).isSome then
-      throw (IO.userError "reached invoke before initializing saved")
-    if root : original.link.ready.region = 0 then
-      have start : AfterPrefix graph.installed [] callFn 96 [first, second] original.link.ready := by
-        rw [← units]
-        exact .start original.link root
-      match initial : directInitializer? original.link.ready first with
-      | none => throw (IO.userError "missing save call")
-      | some save =>
-        match reply : save.pending.invoke (callFn 98) { original.link.ready with region := save.id + 1 } with
-        | .ok () after =>
-          match found : directInitializer? after second with
-          | none => throw (IO.userError "missing invoke after saving callback")
-          | some site =>
-            have hit := (start.resume initial reply).reaches found
-            have transferred := links.openCall hit
-            have _run : runProgram World.probe [] 100 output =
-                (site.withRest callFn 96 []).invoke (callFn 98) { after with region := site.id + 1 } :=
-              transferred.runProgram
-            unless site.argument == save.argument do throw (IO.userError "lost saved callback")
-            unless cut.callee == site.callee && cut.argument == site.argument && cut.result == site.result do
-              throw (IO.userError "the machine reached a different callback or destination")
-            let .ok () final := Machine.runProgram World.probe [] 100 output
-              | throw (IO.userError "moved callback did not finish")
-            let .ok (.num 7) _ := readCell cut.result final
-              | throw (IO.userError "missing callback result")
-        | _ => throw (IO.userError "saving callback did not return")
-    else throw (IO.userError "link did not finish at the root")
-  | _ => throw (IO.userError "expected two executable calls")
+  let ⟨save, reached⟩ ← IO.ofExcept (MachineDirectCall.locate original.link 85 0)
+  let .error "argument unavailable" := MachineSites.locate 85 0 save.rest original.link.ready .lexical
+    | throw (IO.userError "expected an uninitialized argument before save")
+  let .throw .null stopped := save.resume (.throw .null save.atCall)
+    | throw (IO.userError "a failed save reached invoke")
+  unless stopped.cellAt save.result == some ⟨none, false⟩ && stopped.cellAt cut.result == some ⟨none, false⟩ do
+    throw (IO.userError "a throwing save initialized a binding")
+  let cursor : MachineSites.Cursor graph.installed World.probe [] 85 .lexical := ⟨save, reached⟩
+  let next ← IO.ofExcept (cursor.next 0 .lexical)
+  let site := next.cut
+  unless site.rest.isEmpty && site.argument == save.argument &&
+      site.atCall.cellAt save.result == some ⟨some save.argument, false⟩ do
+    throw (IO.userError "lost the saved callback")
+  unless cut.callee == site.callee && cut.argument == site.argument && cut.result == site.result do
+    throw (IO.userError "the machine reached a different callback or destination")
+  let .ok () final := Machine.runProgram World.probe [] 100 output
+    | throw (IO.userError "moved callback did not finish")
+  let .ok (.num 7) _ := readCell cut.result final | throw (IO.userError "missing callback result")
   -- Import save as invoke: both calls still return, but the second now
   -- returns the callback itself instead of calling it.
   let wrong := { output with modules := output.modules.map fun m =>
@@ -654,6 +683,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.endingReadTest false
   EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
+  EsmSplit.Approaches.Operations.deploymentReuseTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest

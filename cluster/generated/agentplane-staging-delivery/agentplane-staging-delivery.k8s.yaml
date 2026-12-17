@@ -276,7 +276,6 @@ data:
     dispatcher_service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
-          connection_provenance: false
       methods:
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput
         - /agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel

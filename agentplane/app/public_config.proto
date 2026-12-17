@@ -30,8 +30,7 @@ message ThreadPreset {
 }
 
 message SandboxPreset {
-  // Stable, displayable key. Required in sandbox_preset_list; absent in the deprecated map, whose key supplies it
-  // (checked in Go).
+  // Stable, displayable key; Settings requires it non-empty and unique.
   string name = 1;
   string title = 2 [(buf.validate.field).required = true];
   string template = 3 [(buf.validate.field).required = true];

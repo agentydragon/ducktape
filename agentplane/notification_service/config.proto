@@ -7,6 +7,7 @@ package agentplane.notification_service;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -222,7 +223,12 @@ message GitHub {
   option (buf.validate.message).cel = {
     id: "github.raw_bodies_within_facts"
     message: "raw body retention cannot exceed fact retention"
-    expression: "this.retain_facts_indefinitely || !this.retain_raw_bodies_indefinitely && (has(this.raw_body_retention) ? this.raw_body_retention : duration(string(this.raw_body_retention_hours) + 'h')) <= (has(this.fact_retention) ? this.fact_retention : duration(string(this.fact_retention_hours) + 'h'))"
+    expression: "this.retain_facts_indefinitely || has(this.retention.facts.indefinite) || !(this.retain_raw_bodies_indefinitely || has(this.retention.raw_bodies.indefinite)) && (has(this.retention.raw_bodies.duration) ? this.retention.raw_bodies.duration : has(this.raw_body_retention) ? this.raw_body_retention : duration(string(this.raw_body_retention_hours) + 'h')) <= (has(this.retention.facts.duration) ? this.retention.facts.duration : has(this.fact_retention) ? this.fact_retention : duration(string(this.fact_retention_hours) + 'h'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github.retention.one_form"
+    message: "retention replaces fact_retention(_hours), raw_body_retention(_hours) and retain_{facts,raw_bodies}_indefinitely; set one form"
+    expression: "!has(this.retention) || !(has(this.fact_retention) || has(this.fact_retention_hours) || has(this.retain_facts_indefinitely) || has(this.raw_body_retention) || has(this.raw_body_retention_hours) || has(this.retain_raw_bodies_indefinitely))"
   };
   option (buf.validate.message).cel = {
     id: "github.pr_repair_interval"
@@ -270,7 +276,7 @@ message GitHub {
     expression: "!(has(this.webhook_timeout) && has(this.webhook_timeout_ms))"
   };
 
-  // Deprecated: use fact_retention. CLEANUP(added 2026-12-16): remove after producers write fact_retention (contract PRs).
+  // Deprecated: use retention.facts. CLEANUP(added 2026-12-16): remove after producers write retention (contract PRs).
   int32 fact_retention_hours = 1 [
     default = 168,
     deprecated = true,
@@ -279,13 +285,15 @@ message GitHub {
       lte: 87600
     }
   ];
-  // How long to retain GitHub delivery facts (including IDs, digests and subject links) and generated mergeability
-  // transitions. This bounds replay and deduplication. Raw webhook bodies and inbox payloads have separate lifetimes.
-  google.protobuf.Duration fact_retention = 20 [(buf.validate.field).duration = {
-    gte: {seconds: 3600}
-    lte: {seconds: 315360000}
-  }];
-  // Deprecated: use raw_body_retention. CLEANUP(added 2026-12-16): remove after producers write raw_body_retention (contract PRs).
+  // Deprecated: use retention.facts. CLEANUP(added 2026-12-17): reserve once producers write retention.
+  google.protobuf.Duration fact_retention = 20 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 3600}
+      lte: {seconds: 315360000}
+    }
+  ];
+  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-16): remove after producers write retention (contract PRs).
   int32 raw_body_retention_hours = 2 [
     default = 72,
     deprecated = true,
@@ -294,12 +302,14 @@ message GitHub {
       lte: 87600
     }
   ];
-  // How long to retain raw GitHub webhook bodies; zero stores no new body and expires existing bodies on the next
-  // maintenance pass.
-  google.protobuf.Duration raw_body_retention = 21 [(buf.validate.field).duration = {
-    gte: {}
-    lte: {seconds: 315360000}
-  }];
+  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-17): reserve once producers write retention.
+  google.protobuf.Duration raw_body_retention = 21 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {}
+      lte: {seconds: 315360000}
+    }
+  ];
   // Deprecated: every App field from here to webhook_timeout, wake_mode and wake_policy included, is now under app.
   // CLEANUP(added 2026-12-17): step 2, producers write app once every Notification Service runs this release; step 3,
   //   reserve these fields and drop the github.app_id rule, the other rules over them and the flat-field reader.
@@ -466,10 +476,30 @@ message GitHub {
   ];
   // The GitHub App; present enables the source.
   GitHubApp app = 28;
-  // Keep delivery facts and mergeability transitions forever; replaces fact_retention.
-  bool retain_facts_indefinitely = 18;
-  // Keep raw webhook bodies forever; replaces raw_body_retention and requires retain_facts_indefinitely.
-  bool retain_raw_bodies_indefinitely = 19;
+  // Deprecated: use retention.facts. CLEANUP(added 2026-12-17): reserve once producers write retention.
+  bool retain_facts_indefinitely = 18 [deprecated = true];
+  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-17): reserve once producers write retention.
+  bool retain_raw_bodies_indefinitely = 19 [deprecated = true];
+  // Applies whether or not app is set.
+  GitHubRetention retention = 29;
+}
+
+// How long GitHub delivery data is kept.
+message GitHubRetention {
+  // Delivery facts (including IDs, digests and subject links) and generated mergeability transitions: 1 hour to 10
+  // years, or indefinitely. This bounds replay and deduplication. Absent means 168 hours.
+  agentplane.proto.Retention facts = 1 [(buf.validate.field).cel = {
+    id: "github_retention.facts.range"
+    message: "retention.facts.duration must be 1h to 87600h"
+    expression: "!has(this.duration) || this.duration >= duration('1h') && this.duration <= duration('87600h')"
+  }];
+  // Raw webhook bodies: up to 10 years, or indefinitely. Zero stores no new body and expires existing bodies on the
+  // next maintenance pass. Cannot exceed facts. Absent means 72 hours.
+  agentplane.proto.Retention raw_bodies = 2 [(buf.validate.field).cel = {
+    id: "github_retention.raw_bodies.range"
+    message: "retention.raw_bodies.duration must be at most 87600h"
+    expression: "!has(this.duration) || this.duration <= duration('87600h')"
+  }];
 }
 
 // The GitHub App. Its api_url and api_version shapes, and its Secrets, are checked in the service's Go validation.

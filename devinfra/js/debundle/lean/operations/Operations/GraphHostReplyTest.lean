@@ -2,14 +2,13 @@ module
 
 import Operations.Graph
 import Operations.OrderedExecution
-import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.OpenCall
-import EsmSplit.CoreJS.Run
+import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Machine
 import NativeJs.Input
 
 namespace EsmSplit.Approaches.Operations
 
-open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior
+open CoreJS CoreJS.LinkedBehavior
 
 private def replyWorld (answer : Option Bool) : World where
   σ := List (Option Bool)
@@ -40,52 +39,45 @@ private def changedFalseBranch (candidate : CoreJS.Program) : CoreJS.Program :=
         | .ite test yes _ => (id, .ite test yes (.expr .undef))
         | _ => (id, stmt) } }
 
-/-- Retain the open-call equations for the actual pending call and suffix. -/
-private def checkOpenCall {p q : Program} {w : World} (links : OrderedLinks p q)
-    (linked : CheckedLink p w []) : IO Unit := do
-  if root : linked.ready.region = 0 then
-    match cut : executableUnits linked with
-    | [(id, .decl .const x (.call callee args), env), suffix] =>
-      match reached : suspend callFn 22 [] id env x callee args [suffix] linked.ready with
-      | .ok pending atCall =>
-        have hit : Reaches p [] callFn 22 id pending atCall :=
-          ⟨linked, [], env, x, callee, args, [suffix], root, cut, reached⟩
-        have _source : CoreJS.runProgram w [] 24 p = pending.invoke (callFn 22) atCall := hit.runProgram
-        have _target : CoreJS.runProgram w [] 24 q = pending.invoke (callFn 22) atCall :=
-          (links.openCall hit).runProgram
-        pure ()
-      | _ => throw (IO.userError "the host call was not reached")
-    | _ => throw (IO.userError "expected a direct host call followed by its conditional suffix")
-  else throw (IO.userError "link did not finish in the root region")
+private def checkSite {p : Program} (link : CheckedLink p World.probe []) : IO Unit := do
+  let [call, branch] := OrderedMachine.active link
+    | throw (IO.userError "expected the host call and its conditional suffix")
+  unless link.ready.region == 0 && (call.stmt matches .decl .const _ (.call _ [])) &&
+      (branch.stmt matches .ite _ _ _) do
+    throw (IO.userError "expected a nullary initializer followed by the reply branch")
 
-private def checkReply {p q : Program} (pair : CheckedProbePair p q) (links : OrderedLinks p q)
-    (schedule : SameScheduleFrom 2 p q) (mutant : Program) (answer : Option Bool) : IO Unit := do
+private def checkReply {p q : Program} (schedule : SameScheduleFrom 2 p q)
+    (mutant : Program) (answer : Option Bool) : IO Unit := do
   let world := replyWorld answer
-  have _sameRun := links.equalRuns world [] 24
-  checkOpenCall links (pair.before.forWorld world [])
+  have _before : beforeJobs world [] 24 p = beforeJobs world [] 24 q :=
+    schedule.before world [] (by decide)
   have _sameMachine : Machine.runProgram world [] 24 p = Machine.runProgram world [] 24 q :=
     schedule.run world [] (by decide)
-  let some [("result", result)] := exports world q
-    | throw (IO.userError "the moved graph changed the result export")
-  let .throw reason final := Machine.runProgram world [] 24 q
-    | throw (IO.userError "expected the host or the selected branch to throw")
+  let some [("result", result)] := exports world p
+    | throw (IO.userError "missing source result export")
   let expected := match answer with
     | none => "oracle failure"
     | some true => "normal reply"
     | some false => "false reply"
-  unless reason == .str expected && (show List (Option Bool) from final.world.state) == [answer] &&
-      final.cellAt result == some ⟨answer.map Val.bool, false⟩ do
-    throw (IO.userError "wrong exception, host state or result initialization")
+  let binding : CoreJS.Binding := ⟨answer.map Val.bool, false⟩
+  for program in [p, q] do
+    let some [("result", cell)] := exports world program
+      | throw (IO.userError "missing result export")
+    let .throw reason final := Machine.runProgram world [] 24 program
+      | throw (IO.userError "expected the host or the selected branch to throw")
+    unless reason == .str expected && (show List (Option Bool) from final.world.state) == [answer] &&
+        cell == result && final.cellAt cell == some binding do
+      throw (IO.userError "wrong exception, host state or result initialization")
   -- The true reply and the host throw both hide this change. Only the
   -- false reply reaches the edited branch and now completes normally.
   let changed ← match answer, Machine.runProgram world [] 24 mutant with
     | some false, .ok () t => pure t
     | some true, .throw e t | none, .throw e t =>
-      unless e == reason do throw (IO.userError "the edit changed an unrelated throw")
+      unless e == .str expected do throw (IO.userError "the edit changed an unrelated throw")
       pure t
     | _, _ => throw (IO.userError "the edit must change only the false reply's completion")
-  unless (show List (Option Bool) from changed.world.state) == final.world.state &&
-      changed.cellAt result == final.cellAt result do
+  unless (show List (Option Bool) from changed.world.state) == [answer] &&
+      changed.cellAt result == some binding do
     throw (IO.userError "the branch edit changed the host call or assignment")
 
 def test : IO Unit := do
@@ -96,7 +88,7 @@ def test : IO Unit := do
   match accepted : graph.apply op [] with
   | .error why => throw (IO.userError why.reason)
   | .ok moved =>
-    match order : moved.layout.proof with
+    match moved.layout.proof with
     | .ordered saved =>
       let some ⟨ev⟩ := saved.machine | throw (IO.userError "missing ordered machine evidence")
       have log := applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted
@@ -105,11 +97,12 @@ def test : IO Unit := do
         exact ev
       let pair : CheckedProbePair graph.installed moved.layout.installed :=
         ⟨(← IO.ofExcept graph.originalLink).link, ← IO.ofExcept moved.layout.link⟩
-      have links := GraphState.apply_orderedLinks accepted (by simp [order])
+      checkSite pair.before
+      checkSite pair.after
       have schedule := evidence.schedule pair 2 (.inl (by decide))
       let mutant := changedFalseBranch moved.layout.installed
       for answer in [some true, some false, none] do
-        checkReply pair links schedule mutant answer
+        checkReply schedule mutant answer
       for allowExchange in [false, true] do
         if (checkMoveSchedule [] graph.installed mutant allowExchange).isOk then
           throw (IO.userError "the checker accepted a changed false-reply branch")

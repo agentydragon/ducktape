@@ -142,11 +142,11 @@ schema or description:
 ```yaml
 execution_profiles:
   caller_identity:
-    mode: caller_identity
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     description: >-
       Use the Identity that submitted this Action request. The owning backend checks the caller's current permissions.
   action_service:
-    mode: action_service
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
     description: >-
       Use the Actions workload SVID after verifying the target Environment UID.
 action_groups:
@@ -604,8 +604,8 @@ enabling it or deploying a sampler client that calls these methods.
 
 These settings require the listener's SPIFFE client trust and default to no service grants.
 Receiver settings no longer accept `reader_accounts` or `connection_delegation_actor`; Connection
-delegation is configured by `connection_delegation_service`. Listener `auth` accepts only
-`mode: spiffe`; any other mode fails settings decoding.
+delegation is configured by `connection_delegation_service`. The listener admits only SPIFFE client
+certificates (`spiffe`, or the deprecated `auth` entry with `mode: spiffe`).
 Mixed service/bearer credentials fail closed except the explicit service-plus-operator-OIDC
 path. The listener verifies every presented certificate before method authorization.
 

@@ -29,9 +29,8 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 	}
 
 	for name, settings := range map[string]string{
-		"mutation method":       strings.Replace(base, "/agentplane.environments.v1.EnvironmentService/ListEnvironments", "/agentplane.environments.v1.EnvironmentService/CreateEnvironment", 1),
-		"Connection provenance": strings.Replace(base, `spiffe_id: "spiffe://agentplane/actions"`, `spiffe_id: "spiffe://agentplane/actions", connection_provenance: true`, 1),
-		"Identity URI actor":    strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
+		"mutation method":    strings.Replace(base, "/agentplane.environments.v1.EnvironmentService/ListEnvironments", "/agentplane.environments.v1.EnvironmentService/CreateEnvironment", 1),
+		"Identity URI actor": strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+settings))

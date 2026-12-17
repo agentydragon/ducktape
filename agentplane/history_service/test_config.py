@@ -58,11 +58,17 @@ def _retain_for_a_week(settings: config_pb2.Settings) -> None:
     settings.ingress.retain_http_bodies.duration.FromTimedelta(timedelta(days=7))
 
 
+def _spiffe_listener(settings: config_pb2.Settings) -> None:
+    settings.rpc.ClearField("auth")
+    settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
+
+
 @pytest.mark.parametrize(
     "change",
     [
         pytest.param(lambda settings: None, id="required only"),
         pytest.param(_set_sampler, id="protection with sampler"),
+        pytest.param(_spiffe_listener, id="spiffe listener message"),
         *(
             pytest.param(_set_retention(value), id=f"retention {value}")
             for value in ("none", "indefinite", "24h", "7d")
@@ -98,6 +104,10 @@ def _both_retention_forms(settings: config_pb2.Settings) -> None:
     _retain_indefinitely(settings)
 
 
+def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
+    settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -106,6 +116,7 @@ def _both_retention_forms(settings: config_pb2.Settings) -> None:
         pytest.param(_agent_reader, id="agent identity as reader service"),
         pytest.param(_nan_fold_interval, id="NaN fold interval"),
         pytest.param(_both_retention_forms, id="both retention forms"),
+        pytest.param(_both_listener_auth_forms, id="spiffe beside auth"),
         *(pytest.param(_set_retention(value), id=f"retention {value!r}") for value in ("", "0s", "1.5h", "1d2h", "1w")),
     ],
 )

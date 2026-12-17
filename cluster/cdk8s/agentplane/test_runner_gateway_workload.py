@@ -1,6 +1,7 @@
 """The Dispatcher listener and its Environments/sampler mTLS client credentials."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -12,6 +13,7 @@ from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -135,7 +137,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     gateway = mounted_settings.sessions(staging_manifests)
     history = mounted_settings.history(staging_manifests)
     gateway_delegation = gateway["dispatcher_service_delegation"]
-    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert gateway_delegation["methods"] == [
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
@@ -151,7 +153,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
     ]
     history_delegation = history["service_delegation"]
-    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/ReadSessionEvents",
         "/agentplane.history_service.HistoryService/FollowSession",
@@ -169,7 +171,9 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
 
 def test_subscription_rollout_keeps_announcement_separate(scratch_app: App) -> None:
     with pytest.raises(ValueError, match="subscription notice"):
-        replace(staging.ENV, subscription_rollout="providers", subscription_cutover_before="2026-01-01T00:00:00Z")
+        replace(
+            staging.ENV, subscription_rollout="providers", subscription_cutover_before=datetime(2026, 1, 1, tzinfo=UTC)
+        )
     env = replace(staging.ENV, subscription_rollout="providers")
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
     config = one(
@@ -191,7 +195,8 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             orchestration_v1=None,
             execution_profiles={
                 "broker-reviewed": config_pb2.ExecutionProfile(
-                    mode="action_service", description="Request an operator-reviewed model or effort change."
+                    execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+                    description="Request an operator-reviewed model or effort change.",
                 )
             },
             environments=None,
@@ -212,9 +217,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
         {ACTIONS_URI} if service_profile else set()
     )
-    assert settings["dispatcher_service_delegation"]["actors"] == [
-        {"spiffe_id": ACTIONS_URI, "connection_provenance": False}
-    ]
+    assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:

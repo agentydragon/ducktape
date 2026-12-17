@@ -951,7 +951,7 @@ def test_central_recovery_keeps_native_services_without_oauth_fixture_workloads(
         direct = read_settings(central.objects)
         delegated = read_settings(mcp_fixture.objects)
         assert grant not in direct
-        assert delegated.pop(grant)["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+        assert delegated.pop(grant)["actors"] == [{"spiffe_id": ACTIONS_URI}]
         assert direct == delegated
 
 

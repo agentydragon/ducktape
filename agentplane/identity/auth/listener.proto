@@ -12,7 +12,12 @@ message Listener {
   option (buf.validate.message).cel = {
     id: "listener.spiffe_requires_tls"
     message: "spiffe requires tls"
-    expression: "has(this.tls) || this.auth.all(method, method.mode != 'spiffe')"
+    expression: "has(this.tls) || !has(this.spiffe) && this.auth.all(method, method.mode != 'spiffe')"
+  };
+  option (buf.validate.message).cel = {
+    id: "listener.auth_one_form"
+    message: "set exactly one of spiffe and auth"
+    expression: "has(this.spiffe) != (size(this.auth) > 0)"
   };
 
   string listen_address = 1 [
@@ -20,11 +25,21 @@ message Listener {
     (buf.validate.field).string.min_len = 1
   ];
   TLS tls = 2;
-  // Spiffe is the only mode, so one entry.
-  repeated Auth auth = 3 [(buf.validate.field).repeated = {
-    min_items: 1
-    max_items: 1
-  }];
+  // Deprecated: use spiffe. Spiffe is the only mode, so one entry. CLEANUP(added 2026-12-17): reserve once producers
+  // write spiffe.
+  repeated Auth auth = 3 [
+    deprecated = true,
+    (buf.validate.field).repeated.max_items = 1
+  ];
+  // Admits clients presenting a SPIFFE SVID the CA verifies.
+  SpiffeAuth spiffe = 4;
+}
+
+message SpiffeAuth {
+  string ca_file = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
 }
 
 message TLS {
@@ -38,6 +53,7 @@ message TLS {
   ];
 }
 
+// Deprecated: see Listener.auth.
 message Auth {
   string mode = 1 [
     (buf.validate.field).required = true,

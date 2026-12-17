@@ -443,7 +443,8 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
             obtain ⟨old, active⟩ := live rfl
             have writable : u.cellAt dest = some ⟨some old, true⟩ :=
               (agree dest (by simp [reads])).trans active
-            simp only [BEq.rfl, ↓reduceIte, M.bind_apply, SharedPrefix.writeLive linked writable p.value]
+            simp only [BEq.rfl, ↓reduceIte, M.bind_apply,
+              SharedPrefix.writeLive linked writable p.value]
             rfl
           | let_ | «const» =>
             simp only [initVar, linked]

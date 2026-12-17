@@ -36,7 +36,6 @@ IMAGES = (
     "agentplane-environment-firecracker",
     "agentplane-environment-vm",
     "agentplane-sandbox-build",
-    "cpap-gateway",
     "environment-tools",
     "public-coder-agent",
     # keep-sorted end
@@ -76,6 +75,7 @@ GITLAB_IMAGES = (
     "basalt",
     "claude-session-sync",
     "cli-proxy-api",
+    "cpap-gateway",
     "cpap-sync",
     "crossplane-provider-agentplane",
     "crossplane-provider-buildbuddy",

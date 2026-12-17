@@ -1,6 +1,7 @@
 module
 
 import Operations.Move
+import Operations.MachineExportRead
 import Operations.MachineDirectCall
 import Operations.HostBranch
 import Operations.Graph
@@ -451,12 +452,38 @@ private def testWriteBeforeCallPlacement : IO Unit := do
       throw (IO.userError "lost the state at the failed call")
 
 private def testSpreadPlacement : IO Unit := do
-  -- The CLI moves the producer and its spread together across an allocation.
-  -- Inspect the installed graph's saved proof, without checking the move again.
+  -- ArrayAccumulation copies a live producer. The generic pivot also
+  -- accepts this layout, so check the direct rule on the installed pair.
+  let native := [HostPromise.nativeArrayIteration]
+  let request := extract "early.mjs" [0, 2]
+  let graph ← graphSource
+    "const xs = [\"a\"]; const marker = 7; const copy = [...xs]; export { copy, marker };" native
+  let moved ← IO.ofExcept (moveIn graph request)
+  let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
+  let rows := OrderedMachine.scheduleRows pair
+  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let initial := StateMatch.probe pair.before.ready pair.after.ready
+  unless (checkDensePlacement? native pair rows initial plan).isSome do
+    throw (IO.userError "missed the direct dense marker exchange")
+  if (checkDensePlacement? [] pair rows initial plan).isSome then
+    throw (IO.userError "used native iteration without its promise")
+  let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
+    | throw (IO.userError "discarded the native marker exchange")
+  let changed ← graphSource
+    "const xs = [\"a\"]; xs[0] = \"b\"; const copy = [...xs]; export { copy };" native
+  if (moveIn changed request).isOk then
+    throw (IO.userError "moved a spread before its producer's write")
+  -- ArrayAccumulation still allocates when the expression result is discarded.
   let text := "const empty = []; [\"retained\"]; const copy = [...empty]; export { copy };"
   let request := extract "early.mjs" [0, 2]
   let graph ← graphSource text [.nativeArrayIteration]
   let moved ← IO.ofExcept (moveIn graph request)
+  for (src, dst) in [(graph.installed, moved.layout.installed), (moved.layout.installed, graph.installed)] do
+    let pair ← IO.ofExcept (checkProbePair src dst)
+    let rows := OrderedMachine.scheduleRows pair
+    let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    unless (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome do
+      throw (IO.userError "missed the discarded array exchange")
   let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "missing installed spread checkpoint")
   have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
@@ -469,6 +496,15 @@ private def testSpreadPlacement : IO Unit := do
   let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
   let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
   let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))
+  -- Even a discarded array can read the copy in its temporal dead zone.
+  let read := (1, CoreJS.Stmt.expr (.arr [.var "copy"]))
+  let unsafeRead ← IO.ofExcept (checkProbePair (placementEntry [table, read, copy])
+    (placementEntry [table, copy, read]))
+  let unsafeRows := OrderedMachine.scheduleRows unsafeRead
+  let unsafePlan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor unsafeRows.before.units unsafeRows.after.units
+  if (checkDensePlacement? native unsafeRead unsafeRows
+      (StateMatch.probe unsafeRead.before.ready unsafeRead.after.ready) unsafePlan).isSome then
+    throw (IO.userError "discarded array read the copy before initialization")
   let pair ← IO.ofExcept (checkProbePair (placementEntry [table, keep, copy]) (placementEntry [table, copy, keep]))
   let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
   let .behavioral .allOutcomes _ (.machine _) := checked.proof
@@ -885,15 +921,20 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
       | .ok cells =>
         let .isTrue alias := (inferInstance : Decidable (("seen", live) ∈ cells))
           | throw (IO.userError "the entry did not re-export the live binding")
-        have _published := GraphState.applyAll_exportCell (GraphState.applyKeepGoing_accepted run)
-          ordered (linked := probe) resolved alias World.probe
         let pair ← IO.ofExcept (checkProbePair graph.installed output)
         -- After live and twin, suspend invoke(bump) at the same 64-tick bound as the full run.
         let n := 49
         let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before n 2)
         let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after n 2)
         let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
-        have _runs := And.intro left.before shared.before
+        have checked := GraphState.applyKeepGoing_machineExportRead run ordered
+          (probe := probe) resolved alias (left.before.trans shared.before.symm)
+        let observed : { obs // (∃ published, exports World.probe output = some published ∧ ("seen", live) ∈ published) ∧
+            machineExitRead live (Machine.runProgram World.probe [] 64 output) = obs } :=
+          ⟨machineExitRead live (Machine.runProgram World.probe [] 64 graph.installed), checked⟩
+        match abrupt, observed.val with
+        | false, some (.ok (), .ok (.num 1) _) | true, some (.error .null, .ok (.num 1) _) => pure ()
+        | _, _ => throw (IO.userError "the machine did not transfer the live read at the callback exit")
         for (program, site) in [(graph.installed, sourceSite), (output, movedSite)] do
           let some names := exports World.probe program | throw (IO.userError "missing entry exports")
           unless names.lookup "seen" == some live && names.lookup "result" == some site.result do
@@ -929,6 +970,38 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
           throw (IO.userError why.reason)
     | (_, refusal :: _) => throw (IO.userError (toString refusal))
 
+/-- A literal var seed followed by its lexical read survives the real graph
+move checker, which saves the all-fuel machine schedule. Changing the seed in
+only one schedule is refused. -/
+private def testVarSeedMachineMove : IO Unit := do
+  let input ← graphSource
+    "var seed = 7; const alias = seed; const marker = 2; export const result = alias;"
+  let moved ← IO.ofExcept (moveIn input (extract "marker.mjs" [2]))
+  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+    | throw (IO.userError "the production move did not save a machine schedule for the var seed")
+  for fuel in [0, 1, 3, 4, 8, 12] do
+    have _same := checkpoint.before World.probe [] fuel
+  for p in [input.installed, moved.layout.installed] do
+    let some [("result", cell)] := exports World.probe p
+      | throw (IO.userError "the var seed move changed its exported result")
+    let .ok () final := Machine.runProgram World.probe [] 64 p
+      | throw (IO.userError "the var seed move did not complete")
+    let .ok (.num 7) _ := readCell cell final
+      | throw (IO.userError "the var seed move changed the alias value")
+
+  let program (seedValue : Float) (exchange : Bool) : Program := Id.run do
+    let seed := (0, .decl .var "seed" (.num seedValue))
+    let alias := (1, .decl .const "alias" (.var "seed"))
+    let marker := (2, .decl .const "marker" (.num 2))
+    let result := (3, .decl .const "result" (.var "alias"))
+    let rows := if exchange then [seed, marker, alias, result] else [seed, alias, marker, result]
+    return ⟨"entry.mjs", [⟨"entry.mjs", [], rows, [("result", "result")]⟩]⟩
+  let before := program 7 false
+  let changed := program 8 true
+  let pair ← IO.ofExcept (checkProbePair before changed)
+  if (checkLinkedMove [] pair true).isOk then
+    throw (IO.userError "accepted a moved alias after changing the var seed value")
+
 def test : IO Unit := do
   testExportReads false
   testExportReads true
@@ -939,6 +1012,7 @@ def test : IO Unit := do
   testConstantPlacement
   testSavedCallPlacement
   testWriteBeforeCallPlacement
+  testVarSeedMachineMove
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation

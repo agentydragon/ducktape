@@ -63,8 +63,8 @@ func TestHistoryIngressUsesRuntimeOwnedWorkloadAPISource(t *testing.T) {
 	// History construction must reuse the source that Runtime opened for control TLS.
 	runtime := &Runtime{security: opened}
 	supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{
-		Target: proto.String("history.test:8443"),
-		Svid:   &envconfig.SVIDEndpoint{ServerUri: proto.String(environmentruntimetransport.HistoryIngressURI), ProxyAddress: proto.String("127.0.0.1:18080")},
+		Target:     proto.String("history.test:8443"),
+		Credential: &envconfig.Endpoint_Svid{Svid: &envconfig.SVIDEndpoint{ServerUri: proto.String(environmentruntimetransport.HistoryIngressURI), ProxyAddress: proto.String("127.0.0.1:18080")}},
 	}, func(error) {})
 	if err != nil {
 		t.Fatal(err)

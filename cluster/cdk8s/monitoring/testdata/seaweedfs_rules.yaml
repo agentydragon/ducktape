@@ -98,3 +98,43 @@ tests:
       - eval_time: 25h
         alertname: SeaweedFSVolumeServerOOMKilled
         exp_alerts: []
+  - name: Two failed repair runs alert until the next success even when failed Jobs are retained
+    interval: 1m
+    input_series:
+      - series: kube_cronjob_spec_suspend{namespace="seaweedfs",cronjob="replication-repair"}
+        values: 0x19 1 0x9
+      - series: kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="replication-repair"}
+        values: 90x28 1600
+      - series: kube_job_created{namespace="seaweedfs",job_name="replication-repair-1"}
+        values: 60x30
+      - series: kube_job_created{namespace="seaweedfs",job_name="replication-repair-2"}
+        values: 120x30
+      - series: kube_job_created{namespace="seaweedfs",job_name="replication-repair-3"}
+        values: 540x30
+      - series: kube_job_failed{namespace="seaweedfs",job_name="replication-repair-1",condition="true"}
+        values: 1x30
+      - series: kube_job_failed{namespace="seaweedfs",job_name="replication-repair-2",condition="true"}
+        values: 1x30
+      - series: kube_job_failed{namespace="seaweedfs",job_name="replication-repair-3",condition="true"}
+        values: 0x9 1x20
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: SeaweedFSReplicationRepairFailed
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: SeaweedFSReplicationRepairFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: SeaweedFS replication repair or balancing failed repeatedly
+              description: >-
+                At least two scheduled replication-repair Jobs failed since the last success.
+                Check Job logs for volume copy or tail DNS timeouts (ducktape#25665),
+                then check replica placement separately. Balancing can fail after repair succeeds.
+      - eval_time: 20m
+        alertname: SeaweedFSReplicationRepairFailed
+        exp_alerts: []
+      - eval_time: 29m
+        alertname: SeaweedFSReplicationRepairFailed
+        exp_alerts: []

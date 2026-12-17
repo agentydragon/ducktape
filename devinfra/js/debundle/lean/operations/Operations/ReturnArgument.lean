@@ -46,7 +46,7 @@ theorem call_binary (view : View p tree) {s : State W} {addr o name params op l 
     call (some view) (n + 4) (.obj addr) .undef args s =
       (enterFunction (.mk name .normal false params [.ret (.binary op l r)] key) closed .undef args >>=
         fun env => ImplicitSource.binary (some view) n env op l r) s := by
-  rw [call, RecursiveSource.call_return (site (some view)) view found plain code args n]
+  rw [call, RecursiveSource.call_return (site (some view)) (some view) found plain code args n]
   simp only [site, ImplicitSource.checked_eq]
 
 /-- Once entry binds the argument, `return fn + ""` runs the conversion

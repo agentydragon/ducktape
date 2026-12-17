@@ -60,12 +60,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.sandbox_preset_thread"
     message: "every Sandbox preset names a configured ThreadPreset"
-    expression: "this.sandbox_presets.all(name, this.sandbox_presets[name].thread_preset in this.thread_presets) && this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.sandbox_preset_shape"
-    message: "set sandbox_preset_list or the deprecated sandbox_presets map, not both"
-    expression: "size(this.sandbox_presets) == 0 || size(this.sandbox_preset_list) == 0"
+    expression: "this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
   };
   option (buf.validate.message).cel = {
     id: "settings.sandbox_preset_names"
@@ -139,10 +134,6 @@ message Settings {
   agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
   // App-owned ThreadPreset definitions keyed by stable name.
   map<string, ThreadPreset> thread_presets = 2;
-  // CLEANUP(added 2026-12-16): Deprecated shape of sandbox_preset_list; the app lists these by name. Remove it
-  //   (reserve number and name) once the cdk8s producer writes sandbox_preset_list (follow-up to #25139) and that
-  //   release is live in every environment.
-  map<string, SandboxPreset> sandbox_presets = 3 [deprecated = true];
   // App-owned Sandbox launch-form presets, in the order the form lists them.
   repeated SandboxPreset sandbox_preset_list = 40;
   // Initial wake and idle suspension values of the new-Sandbox form, whatever the preset.
@@ -306,6 +297,9 @@ message Settings {
   reserved 21, 24, 26, 28, 36;
   reserved policy_service_token_file, notifications_token_file, session_dispatcher_token_file;
   reserved history_service_token_file, egress_admin_token_file;
+  // Retired map shape of sandbox_preset_list.
+  reserved 3;
+  reserved sandbox_presets;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

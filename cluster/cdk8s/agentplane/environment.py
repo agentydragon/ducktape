@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -283,7 +284,7 @@ class Environment:
     workspace_claim_size: str
     # Deploy compatible readers before enabling providers, then switch clients.
     subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
-    subscription_cutover_before: str | None = None
+    subscription_cutover_before: datetime | None = None
     history_event_block_writes: bool = False
     history_http_body_retention: str | None = None
     history_http_body_gc_batch_size: int | None = None
