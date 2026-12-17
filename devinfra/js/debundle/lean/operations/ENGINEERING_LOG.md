@@ -361,6 +361,12 @@ read use that same address, in sequence.
 pair at the reached initializer. The recursive factory and reader
 comparisons have a [separate audit](Operations/RecursiveAllocation.lean).
 
+[MachineSourceFactory](Operations/MachineSourceFactory.lean) connects that
+allocation to the declaration `const reader = make(7)`. At 17 statement
+steps the actual call has seven left. The factory must resolve to the
+selected hoist. After storing the reader, the machine runs the original
+suffix in the root region. This equation also covers a failing suffix.
+
 The [test](Operations/MachineAllocationTest.lean) runs both installations.
 Two calls to one factory return identical text but capture different
 values. Another factory returns different text with the same value.

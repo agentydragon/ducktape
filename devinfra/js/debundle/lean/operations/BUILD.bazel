@@ -6932,12 +6932,34 @@ lean_proof_test(
     deps = [":operations_source_link_origin"],
 )
 
+lean_library(
+    name = "operations_machine_source_factory",
+    testonly = True,
+    srcs = ["Operations/MachineSourceFactory.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_source_link_origin",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_factory_axioms_test",
+    modules = ["Operations.MachineSourceFactory"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.resume",
+        "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.segment",
+        "EsmSplit.Approaches.Operations.MachineSourceFactory.creation?",
+    ],
+    deps = [":operations_machine_source_factory"],
+)
+
 executable_test(
     name = "machine_allocation_test",
     src = "Operations/MachineAllocationTest.lean",
     module_system = True,
     deps = [
-        ":operations_source_link_origin",
+        ":operations_machine_source_factory",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],
@@ -6953,6 +6975,7 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:machine_allocation_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_factory",
         "//devinfra/js/debundle/lean/operations:operations_source_allocation",
         "//devinfra/js/debundle/lean/operations:operations_source_link_origin",
     ],
