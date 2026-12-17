@@ -40,8 +40,8 @@ private def machineCall (g : GraphState) : IO (MachineCallBoundary.Cut g.install
   let _program := cut.program
   let ⟨_⟩ ← IO.ofExcept (checkEnd (Machine.runProgram host [] 100 g.installed)
     (MachineSites.checkpoint 100 (cut.resume cut.request.dispatch)))
-  let .throw (.str "offline") _ := cut.resume (answer (.error (.str "offline")))
-    | throw (IO.userError "machine resumed the suffix after a host throw")
+  let ⟨_⟩ ← IO.ofExcept (checkEnd (cut.resume (answer (.error (.str "offline"))))
+    (.throw (.str "offline") cut.request.state))
   return cut
 
 private def comparePrograms : IO Unit := do
