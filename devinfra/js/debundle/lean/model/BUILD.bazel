@@ -412,7 +412,7 @@ test_runner(
     name = "regexp_constructor_test_runner",
     src = "RegExpConstructorTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 js_test(
@@ -426,7 +426,10 @@ test_runner(
     name = "regexp_word_replace_test_runner",
     src = "RegExpWordReplaceTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [
+        ":model_machine_expr",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
 )
 
 js_test(
@@ -461,8 +464,8 @@ executable_test(
     src = "DetachedCanvasImageStartupTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_web_detached_canvas_image",
     ],
 )
@@ -797,7 +800,7 @@ test_runner(
     name = "primitive_map_test_runner",
     src = "PrimitiveMapTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 js_test(
@@ -825,7 +828,7 @@ test_runner(
     name = "empty_weak_map_test_runner",
     src = "EmptyWeakMapTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 js_test(
