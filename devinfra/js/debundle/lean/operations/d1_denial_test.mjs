@@ -74,12 +74,17 @@ for (const granted of [true, false]) {
   });
 }
 
-for (const write of ["receive(deny + 0)", "for (let i = 0; i < 1; ++i) receive(deny)"]) {
+for (const write of [
+  "receive(deny + 0)",
+  "for (let i = 0; i < 1; ++i) receive(deny)",
+  "for (const value of [deny]) receive(value)",
+]) {
   test(`the queued read sees the write through ${write} in the changed scope`, async () => {
     const source = closed(false).replace("receive(deny)", write);
     const { out, verdict, status } = split(source, false);
     assert.equal(status, 0, JSON.stringify(verdict));
     assert.equal(verdict.mode, "certified-startup");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const ns = await import(pathToFileURL(path.join(out, entry)));
     await ns.watch;
     assert.equal(ns.current, 2);
@@ -87,12 +92,12 @@ for (const write of ["receive(deny + 0)", "for (let i = 0; i < 1; ++i) receive(d
   });
 }
 
-test("iterator advancement in the changed scope still needs a transfer proof", () => {
-  const source = closed(false).replace("receive(deny)", "for (const value of [deny]) receive(value)");
+test("for-of refuses an unanswered host binding for the iterable", () => {
+  const source = closed(false).replace("receive(deny)", "for (const value of denialValues) receive(value)");
   const { out, verdict, status } = split(source, false);
   assert.equal(status, 1, JSON.stringify(verdict));
-  assert.equal(verdict.reference.end, "normal");
-  assert.match(verdict.reason, /cannot transfer startup/);
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "denialValues" });
+  assert.equal(verdict.certificateStartup, undefined);
   assert.equal(existsSync(out), false);
 });
 
