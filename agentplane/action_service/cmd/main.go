@@ -36,6 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/serviceexec"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/action_service/internal/subscriptions"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/worker"
 	"github.com/agentydragon/ducktape/agentplane/action_service/migrations"
 	orchestrationv1 "github.com/agentydragon/ducktape/agentplane/action_service/orchestration_v1"
@@ -658,6 +659,11 @@ func serve(ctx context.Context, c config, d deps, listener net.Listener) error {
 	web_push_servicepb.RegisterWebPushServiceServer(grpcServer, rpc.NewPushService(push.NewSubscriptions(db), pushIdentity, hub, admission))
 	working, drain := context.WithCancel(ctx)
 	var supervising sync.WaitGroup
+	if orchestrationDispatcher != nil {
+		supervising.Go(func() {
+			subscriptions.Run(working, db, orchestrationDispatcher, requestTimeout(c.settings.GetSessionDispatcher()))
+		})
+	}
 	for _, executor := range supervisors {
 		supervising.Go(func() { executor.Run(working) })
 	}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionevent"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -88,23 +90,4 @@ func (e *ActionEvent) UnmarshalJSON(data []byte) error {
 
 // MarshalJSON writes the payload of an Action entry: the event as Pydantic dumps it, with the time in the
 // offset it came in, whole seconds when it has no microseconds and six digits when it has.
-func (e ActionEvent) MarshalJSON() ([]byte, error) {
-	layout := "2006-01-02T15:04:05"
-	if e.At.Nanosecond() != 0 {
-		layout += ".000000"
-	}
-	state, known := actionstate.Stored(e.State)
-	if !known {
-		return nil, fmt.Errorf("unknown Action state %v", e.State)
-	}
-	actor, err := EncodeActionActor(e.Actor)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(struct {
-		Sequence int64           `json:"sequence"`
-		State    string          `json:"state"`
-		At       string          `json:"at"`
-		Actor    json.RawMessage `json:"actor"`
-	}{e.Sequence, state, e.At.Format(layout + "Z07:00"), actor})
-}
+func (e ActionEvent) MarshalJSON() ([]byte, error) { return actionevent.ActionEvent(e).MarshalJSON() }
