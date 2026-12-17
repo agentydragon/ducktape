@@ -67,10 +67,7 @@ namespace Scalar
 variable {e a : Expr}
 
 private def literal {v : Val} (hit : e.literalValue? = some v) : Scalar w e :=
-  ⟨v, 1, by
-    intro env k n
-    cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
-      subst hit <;> rfl⟩
+  ⟨v, 1, OrderedMachine.literalStep hit⟩
 
 /-- Local unary operators do not use the special typeof identifier path
 or inspect the heap. Only successful applications supply a value. -/

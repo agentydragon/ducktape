@@ -118,12 +118,6 @@ private def checkPlacement : IO Unit := do
   let bad ← IO.ofExcept (checkProbePair source changed)
   if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
     throw (IO.userError "accepted a changed suffix")
-  -- Discarding a result does not erase a read in the temporal dead zone.
-  let read := (0, Stmt.expr (.var "x"))
-  let init := (1, Stmt.decl .const "x" .null)
-  let tdz ← IO.ofExcept (checkProbePair (program [read, init]) (program [init, read]))
-  if (checkPair (prepare tdz (OrderedMachine.scheduleRows tdz)) []).isOk then
-    throw (IO.userError "discarded a read before initialization")
   -- Without placement evidence the standalone checker must resolve the
   -- exported cell itself, even when both initializers write the same value.
   let a := (0, Stmt.decl .const "a" (.num 7))
@@ -147,20 +141,22 @@ private def checkPlacement : IO Unit := do
     throw (IO.userError "accepted a spread without native iteration")
   discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
 
-private def checkVarSeed : IO Unit := do
+private def checkVarSeed (kind : DeclKind) : IO Unit := do
   let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
   let seed := (0, Stmt.decl .var "seed" (.num 7))
-  let alias := (1, Stmt.decl .const "alias" (.var "seed"))
+  let alias := (1, Stmt.decl kind "alias" (.var "seed"))
   let marker := (2, Stmt.decl .const "marker" (.num 2))
   let source := program [seed, alias, marker]
   let target := program [seed, marker, alias]
   let family ← IO.ofExcept (MachineFamily.check source target)
+  let pair ← IO.ofExcept (checkProbePair source target)
+  discard <| IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
   for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8, 12] do
     have _same := small family World.probe [] fuel
 
   let early := program [alias, seed, marker]
   if (MachineFamily.check source early).isOk then
-    throw <| IO.userError "accepted a lexical read before the var seed"
+    throw <| IO.userError "accepted a copy before the var seed"
   let .ok sourceLink := checkLink source | throw <| IO.userError "var source link"
   let .ok earlyLink := checkLink early | throw <| IO.userError "early var link"
   let [_, sourceAlias, _] := unitsOf sourceLink.linked | throw <| IO.userError "var source rows"
@@ -175,9 +171,32 @@ private def checkVarSeed : IO Unit := do
       (earlyFinal.cellAt earlyCell).bind Binding.value == some .undef do
     throw <| IO.userError "the var seed control did not distinguish read order"
 
+/-- Moving a read between two live positions is safe. Crossing the
+declaration instead would expose the temporal dead zone. -/
+private def checkDiscardedRead : IO Unit := do
+  let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let init := (0, Stmt.decl .const "x" .undef)
+  let read := (1, Stmt.expr (.var "x"))
+  let marker := (2, Stmt.decl .const "marker" (.num 2))
+  let source := program [init, read, marker]
+  let target := program [init, marker, read]
+  let pair ← IO.ofExcept (checkProbePair source target)
+  let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+  for fuel in [0, 1, 2, 3, 4] do
+    have _same := small family World.probe [] fuel
+    match beforeJobs World.probe [] fuel target with
+    | .fuel => unless fuel < 4 do throw (IO.userError "live read exhausted at four ticks")
+    | .ok () _ => unless fuel == 4 do throw (IO.userError "live read completed too early")
+    | _ => throw (IO.userError "discarding an initialized undefined stopped")
+  let tdz ← IO.ofExcept (checkProbePair source (program [read, init, marker]))
+  if (checkPair (prepare tdz (OrderedMachine.scheduleRows tdz)) []).isOk then
+    throw (IO.userError "accepted the read before initialization")
+
 public def main (args : List String) : IO Unit := do
   checkPlacement
-  checkVarSeed
+  checkVarSeed .const
+  checkVarSeed .var
+  checkDiscardedRead
   let [path] := args | throw (IO.userError "expected the denial fixture")
   let text ← IO.FS.readFile path
   let graph ← split text

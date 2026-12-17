@@ -34,6 +34,16 @@ def lexicalBudget? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKi
       simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
       exact step w d n⟩, present, value⟩
 
+/-- Expression statements can pause at await. A resolved scalar always
+enters its expression with the ordinary discard frame. -/
+private theorem enterScalar {env : Env} {e : Expr} (source : SharedPrefix.Source env e)
+    (n : Nat) (w : World) :
+    (Machine.execStmt (n+1) env (.expr e) : M w Flow) =
+      (Machine.run n (.expr env e, [.exprStmt]) >>= Machine.Ret.flow?) := by
+  cases source with
+  | alias => rfl
+  | literal _ hit => cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at hit <;> rfl
+
 /-- Both a discarded scalar and a lexical declaration enter the expression,
 produce the value, resume the statement frame and return. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
@@ -43,19 +53,21 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
     let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
     return budget
   | (id, .expr e, env) => do
-    let some value := e.literalValue?.attach | none
+    let source ← SharedPrefix.resolveSource? env e
+    let ⟨v, hv⟩ ← source.value? s
     return ⟨4, {s with region := 0}, by
       intro fuel w _ d
       match fuel with
-      | 0 | 1 => rfl
-      | n + 2 =>
-        have step : (Machine.execStmt (n+2) env (.expr e) : M w Flow) =
-            (Machine.run n (.ret (.val value.val), [.exprStmt]) >>= Machine.Ret.flow?) :=
-          congrArg (fun action : M w Machine.Ret => action >>= Machine.Ret.flow?)
-            (OrderedMachine.literalStep value.property env [.exprStmt] n)
-        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, step]
+      | 0 => rfl
+      | n+1 =>
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, enterScalar source,
+          CoreJS.inRegion, modifyState, M.bind_apply]
         match n with
-        | 0 | 1 | _ + 2 => rfl⟩
+        | 0 => rfl
+        | k+1 =>
+          rw [source.run hv w d id]
+          match k with
+          | 0 | 1 | _ + 2 => rfl⟩
   | _ => none
 
 open CoreJS.Machine
@@ -118,31 +130,18 @@ def function? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
       varFunction? s (id, .decl kind x (.func f), env)
   | _ => none
 
-/-- A literal `var` initializer updates its existing mutable binding. Unlike
-the exchange rule, this budget is for every fuel bound so it can compose with
-the ordinary paired schedule checker. -/
+/-- Use the same live mutable write as the shared exchange prefix,
+including exhaustion below the four-tick threshold. -/
 def varLiteral? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl .var x e, env) => do
-    let some dest := (env.vars.lookup x).attach | none
-    let some value := e.literalValue?.attach | none
-    match cell : s.cellAt dest.val with
-    | some ⟨some old, true⟩ =>
-      let next := {s.assign dest.val value.val with region := 0}
-      return ⟨4, next, by
-        intro fuel w _ d
-        match fuel with
-        | 0 | 1 => rfl
-        | n + 2 =>
-          have live : (linkState w d s).cellAt dest.val = some ⟨some old, true⟩ := by
-            simpa [linkState, State.cellAt] using cell
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
-            show n + 2 < 4 ↔ n < 2 by omega]
-          have same : linkState w d next =
-              {(linkState w d s).assign dest.val value.val with region := 0} := by
-            rfl
-          rw [same]
-          exact SharedPrefix.varLiteral dest.property live value.property n⟩
-    | _ => none
+    let ⟨next, run⟩ ← SharedPrefix.varValue? s id env x e
+    return ⟨4, next, by
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 => rfl
+      | n+2 =>
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
+        exact run w d n⟩
   | _ => none
 
 /-- ObjectLiteral Evaluation allocates before evaluating the properties.
