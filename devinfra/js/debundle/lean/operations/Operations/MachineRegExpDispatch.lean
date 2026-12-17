@@ -27,16 +27,16 @@ def dispatch? (ps : List HostPromise) (s : State World.probe)
     match a.stmt, b.stmt with
     | .decl .var _ (.new ..), .decl .var _ (.regexp _)
     | .decl .var _ (.regexp _), .decl .var _ (.new ..) =>
-      (directSwap? ps s us vs plan).map fun swap => .direct swap.down
+      (directSwap? ps s [a,b] vs plan).map fun swap => .direct swap.down
     | .decl .var _ (.call ..), .decl .var _ (.regexp _) =>
-      (factorySwap? ps s us vs plan).map fun swap => .factory swap.down
+      (factorySwap? ps s [a,b] vs plan).map fun swap => .factory swap.down
     | _, _ => none
-  | [_,b,c] =>
+  | [a,b,c] =>
     match b.stmt, c.stmt with
     | .decl .var _ (.new ..), .decl .var _ (.regexp _) =>
-      (directReader? ps s us vs plan).map fun swap => .directReader swap.down
+      (directReader? ps s [a,b,c] vs plan).map fun swap => .directReader swap.down
     | .decl .var _ (.call ..), .decl .var _ (.regexp _) =>
-      (factoryReader? ps s us vs plan).map fun swap => .factoryReader swap.down
+      (factoryReader? ps s [a,b,c] vs plan).map fun swap => .factoryReader swap.down
     | _, _ => none
   | _ => none
 
