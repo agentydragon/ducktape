@@ -379,7 +379,7 @@ A new commit returns `duplicate: false`.
 
 Roll out migration 40 and the receipt worker to **every replica** before enabling
 `github.async_receipts`. Omission keeps inline processing. The switch leaves admission limits
-and `github.wake_mode` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
+and `github.wake_policy` unchanged. See [receipt and publication](docs/transactions.md#github-receipt-and-publication).
 
 HTTP 202 confirms durable receipt for non-ping deliveries. Compare `github.ingest` transaction
 latency with `github.apply_receipt`. The queue metrics share the prefix

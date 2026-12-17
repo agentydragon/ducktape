@@ -141,7 +141,7 @@ class Notifications(Construct):
             github=config_pb2.GitHub(
                 app_id=github.app_id,
                 async_receipts=True,
-                wake_mode="targeted",
+                wake_policy=config_pb2.WAKE_MODE_TARGETED,
                 api_url=str(AnyHttpUrl("https://api.github.com")),
                 request_timeout_s=5,
                 api_version="2022-11-28",

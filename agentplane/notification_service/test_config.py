@@ -100,7 +100,9 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="another dispatcher server",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(wake_mode="shadow")), "github.app_id", id="App setting without app_id"
+            _settings(github=config_pb2.GitHub(wake_policy=config_pb2.WAKE_MODE_SHADOW)),
+            "github.app_id",
+            id="App setting without app_id",
         ),
         pytest.param(
             _settings(github=config_pb2.GitHub(fact_retention_hours=71)),

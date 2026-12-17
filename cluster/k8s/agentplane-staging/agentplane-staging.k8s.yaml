@@ -15051,7 +15051,6 @@ data:
         client_uri: spiffe://agentplane/notifications
     github:
       async_receipts: true
-      wake_mode: targeted
       api_url: https://api.github.com/
       request_timeout_s: 5
       api_version: "2022-11-28"
@@ -15065,6 +15064,7 @@ data:
       webhook_queue_size: 16
       webhook_queue_wait_ms: 500
       webhook_timeout_ms: 10000
+      wake_policy: WAKE_MODE_TARGETED
 immutable: false
 ---
 apiVersion: cilium.io/v2
