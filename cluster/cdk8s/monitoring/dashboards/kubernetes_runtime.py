@@ -86,7 +86,7 @@ def build_dashboard() -> dashboard.Dashboard:
         description=(
             "Kubelet CRI operation rates and latency alongside host page-fault, Linux I/O pressure, "
             "disk, and memory context. Host context panels use cgroup metrics for `podruntime/runtime` "
-            "from the companion Talos runtime exporter update."
+            "from the Talos runtime exporter."
         ),
         tags=["kubernetes", "nodes", "runtime", "io"],
         graph_tooltip=dashboard.DashboardCursorSync.CROSSHAIR,
@@ -106,9 +106,9 @@ def build_dashboard() -> dashboard.Dashboard:
                         "and filtered by the node and operation selectors. The slow-operation panels count calls "
                         "above **119.209 seconds** in a rolling hour, computed from the `+Inf` and `le=119.20928955078125` "
                         "histogram buckets. This is a count of slow calls, not a timeout or error count.\n\n"
-                        'The host row uses `job="talos-runtime"` cgroup metrics for `podruntime/runtime`; it will '
-                        "populate when the companion exporter update is deployed. I/O **full** is the stalled-time "
-                        "counter and **some** is the waiting-time counter. The anonymous, file, and file-mapped "
+                        'The host row uses `job="talos-runtime"` cgroup metrics for `podruntime/runtime`. '
+                        "I/O **full** is the stalled-time counter and **some** is the waiting-time counter. "
+                        "The anonymous, file, and file-mapped "
                         "memory gauges are separate lines; file-mapped overlaps file, so they are not additive. "
                         "Device IDs remain separate in every series: `7:4` is loop4 and `8:0` is sda. Loop devices "
                         "are split into their own panels; disk rates are not summed across devices."
