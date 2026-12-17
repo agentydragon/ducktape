@@ -5637,9 +5637,8 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_ordered_execution",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-        "//devinfra/js/debundle/lean:corejs_run",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
