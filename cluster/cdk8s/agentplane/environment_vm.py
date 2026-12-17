@@ -136,6 +136,7 @@ class EnvironmentVmTemplate(EnvironmentTemplate):
                     workspace_volume=template_storage.workspace_volume(
                         workspace_storage_class,
                         EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.BLOCK_FILESYSTEM,
+                        size=env.workspace_claim_size,
                     ),
                 )
             ),

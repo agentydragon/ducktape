@@ -120,6 +120,7 @@ from cluster.cdk8s.agentplane.environment import (
     CentralSamplerProps,
     EgressProps,
     Environment,
+    FirecrackerImageSizes,
     GitHubAppProps,
     LlmIngressProps,
     McpEdgeProps,
@@ -1071,7 +1072,9 @@ def environment() -> Environment:
             extra_egress=(cilium.egress_via_gateway("auth.allegedly.works"), EgressRule.to_fqdns("claude.ai")),
         ),
         vm_sandboxes=True,
+        workspace_claim_size="50Gi",
         firecracker_sandboxes=True,
+        firecracker_image_sizes=FirecrackerImageSizes(state_mib=2048, workspace_mib=8192),
         # The replicated class pins its copies and its diskless attachments to
         # topology.kubernetes.io/zone=hil-ovh, which kept VM and Firecracker guests off wyrm2 and
         # optiplex. The single-copy local class admits them, so these Sandboxes stay on the node that
