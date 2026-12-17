@@ -1,9 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.AbruptObservation
+public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.OpaqueFrame
-public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.Strength
 
@@ -211,65 +210,6 @@ theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Arr
       exact runUnits_put keep replace us (fun v hv => mem v (List.mem_cons_of_mem _ hv)) t'
         (keep t t' f u hu ht h)
     | throw | unknown | fuel | violated => rfl
-
-/-- Replacing a region the envelope avoids keeps the edges out of the envelope. -/
-private theorem edge_put {A : HeapNode → Prop} {t : State W} {r : Nat}
-    (away : ∀ node, A node → node.addr.region ≠ r) {H : Array Obj} {C : Array Binding}
-    {a b : HeapNode} (ha : A a) : Edge (t.put r H C) a b ↔ Edge t a b := by
-  have hr := away a ha
-  constructor
-  · intro edge
-    cases edge with
-    | obj ho hm =>
-      simp only [HeapNode.addr] at hr
-      rw [State.objAt_put, ite_eq_right hr] at ho
-      exact .obj ho hm
-    | cell hc hm =>
-      simp only [HeapNode.addr] at hr
-      rw [State.cellAt_put, ite_eq_right hr] at hc
-      exact .cell hc hm
-  · intro edge
-    cases edge with
-    | obj ho hm =>
-      simp only [HeapNode.addr] at hr
-      exact .obj (by rw [State.objAt_put, ite_eq_right hr]; exact ho) hm
-    | cell hc hm =>
-      simp only [HeapNode.addr] at hr
-      exact .cell (by rw [State.cellAt_put, ite_eq_right hr]; exact hc) hm
-
-/-- Replacing a region that neither the handed objects nor the thrown value can
-reach leaves the view unchanged. -/
-theorem view_put {A : HeapNode → Prop} {t : State W} {v : Val} {r : Nat}
-    (access : Access [] A t) (safe : SafeVal A v) (away : ∀ node, A node → node.addr.region ≠ r)
-    (H : Array Obj) (C : Array Binding) : View (t.put r H C) v = View t v := by
-  have access' : Access [] A (t.put r H C) :=
-    Access.put (R := fun _ => False) access ⟨away, fun _ _ h => h.elim⟩ H C
-  have forward {node} (h : Exposed (t.put r H C) v node) : Exposed t v node := by
-    induction h with
-    | handed ha => exact .handed ha
-    | thrown hn => exact .thrown hn
-    | edge ha he ih =>
-      exact .edge ih ((edge_put away (ha.envelope access' safe)).mp he)
-  have backward {node} (h : Exposed t v node) : Exposed (t.put r H C) v node := by
-    induction h with
-    | handed ha => exact .handed ha
-    | thrown hn => exact .thrown hn
-    | edge ha he ih =>
-      exact .edge ih ((edge_put away (ha.envelope access safe)).mpr he)
-  funext node
-  unfold View
-  by_cases h : Exposed t v node
-  · have hr := away node (h.envelope access safe)
-    simp only [backward h, h, ↓reduceIte]
-    cases node with
-    | obj a =>
-      simp only [HeapNode.addr] at hr
-      simp only [content, State.objAt_put, hr, ↓reduceIte]
-    | cell a =>
-      simp only [HeapNode.addr] at hr
-      simp only [content, State.cellAt_put, hr, ↓reduceIte]
-  · have h' : ¬Exposed (t.put r H C) v node := fun h' => h (forward h')
-    simp only [h, h', ↓reduceIte]
 
 /-- A unit that completes normally by replacing its region, moved across units
 that ignore that region, ends with the same uncaught exceptions. -/
