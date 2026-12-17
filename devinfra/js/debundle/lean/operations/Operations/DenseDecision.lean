@@ -160,11 +160,11 @@ end
 
 private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) :
     (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
-      PLift (Arguments s env es vs n frames need))
-  | [] => some ⟨[], 1, 0, 0, ⟨.nil⟩⟩
+      Option (List JSString) × PLift (Arguments s env es vs n frames need))
+  | [] => some ⟨[], 1, 0, 0, none, ⟨.nil⟩⟩
   | .str x :: es => do
-    let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← arguments? s env tables es
-    return ⟨.str x :: vs, max 1 n + 1, frames+4, need-1, ⟨.text x tail⟩⟩
+    let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? s env tables es
+    return ⟨.str x :: vs, max 1 n + 1, frames+4, need-1, none, ⟨.text x tail⟩⟩
   | .spreadArg (.var x) :: es => do
     let some c := (env.vars.lookup x).attach | none
     guard (tables.contains c.val)
@@ -173,10 +173,11 @@ private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) 
       let some o := (s.objAt a).attach | none
       let snapshot ← denseStringSnapshot? o.val
       let ⟨native⟩ ← nativeArrayIteration? s
-      let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← arguments? s env tables es
+      let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? s env tables es
       let depth := snapshot.texts.length+1
       return ⟨snapshot.texts.map Val.str ++ vs, max depth n + 1, frames+4,
-        max (depth - (frames+2)) (need-1), ⟨.spread c.property live o.property snapshot native tail⟩⟩
+        max (depth - (frames+2)) (need-1), some snapshot.texts,
+        ⟨.spread c.property live o.property snapshot native tail⟩⟩
     | _ => none
   | _ => none
 
@@ -188,46 +189,49 @@ private def reusable (es : List Expr) (vs : List Val) (depth : Nat) : Bool :=
 
 private def value? (s : State World.probe) (env : Env) (tables : List Addr) :
     (e : Expr) → Option ((v : Val) × (t : State World.probe) × (n : Nat) × (cost : Nat) ×
-      Bool × PLift (Value s env e v t n cost))
-  | .str x => some ⟨_, _, _, 4, false, ⟨.text x⟩⟩
-  | .num x => some ⟨_, _, _, 4, false, ⟨.number x⟩⟩
+      Bool × Option (List JSString) × PLift (Value s env e v t n cost))
+  | .str x => some ⟨_, _, _, 4, false, none, ⟨.text x⟩⟩
+  | .num x => some ⟨_, _, _, 4, false, none, ⟨.number x⟩⟩
   | .arr es => do
-    let ⟨vs, n, frames, need, ⟨args⟩⟩ ← arguments? s env tables es
+    let ⟨vs, n, frames, need, texts, ⟨args⟩⟩ ← arguments? s env tables es
     match made : alloc (arrayObject vs) s with
-    | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, reusable es vs n, ⟨.array args made⟩⟩
+    | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, reusable es vs n, texts, ⟨.array args made⟩⟩
     | _ => none
   | _ => none
 
 private def step? (s : State World.probe) (tables : List Addr) :
     (u : LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) × List Addr ×
-      PLift (Step s u t n cost))
+      Option (List JSString) × PLift (Step s u t n cost))
   | (id, .decl .const x e, env) => do
     let some c := (env.vars.lookup x).attach | none
     guard (c.val.region == id+1 && (s.cellAt c.val).isSome)
-    let ⟨v, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
+    let ⟨v, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
     -- If the spread cannot be projected at its original depth, the
     -- projection forgets every table, including unrelated suppliers.
     let next := match e with
       | .arr _ => if keep then c.val :: tables else []
       | _ => tables.filter (· != c.val)
-    return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
+    return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, texts, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
-    let ⟨_, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables (.arr es)
+    let ⟨_, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? {s with region := id+1} env tables (.arr es)
     -- Discarding the result does not suppress the iterator or preserve
     -- projection facts when the original array fails the depth check.
     let next := if keep then tables else []
-    return ⟨{t with region := 0}, n+1, cost, next, ⟨.discard value⟩⟩
+    return ⟨{t with region := 0}, n+1, cost, next, texts, ⟨.discard value⟩⟩
   | _ => none
 
-private def trace? (s : State World.probe) (tables : List Addr) :
+/-- For a renamed single spread, retain the strings read by that row
+from this execution. The other schedule supplies its own snapshot. -/
+private def trace? (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
     (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
-      List Addr × PLift (Trace s us t n cost))
-  | [] => some ⟨s, 0, 0, tables, ⟨.nil s⟩⟩
+      List Addr × Option (List JSString) × PLift (Trace s us t n cost))
+  | [] => some ⟨s, 0, 0, tables, none, ⟨.nil s⟩⟩
   | u :: us => do
     guard (u.id+1 < s.heap.size && u.id+1 < s.cells.size)
-    let ⟨mid, n, cost, next, ⟨first⟩⟩ ← step? s tables u
-    let ⟨last, m, price, retained, ⟨rest⟩⟩ ← trace? mid next us
-    return ⟨last, max n m, max cost price, retained, ⟨.cons first rest⟩⟩
+    let ⟨mid, n, cost, next, texts, ⟨first⟩⟩ ← step? s tables u
+    let ⟨last, m, price, retained, later, ⟨rest⟩⟩ ← trace? watch mid next us
+    let seen := if watch == some u.id then texts else later
+    return ⟨last, max n m, max cost price, retained, seen, ⟨.cons first rest⟩⟩
 
 private def copy (u : LinkedUnit) : Bool :=
   match u.stmt with
@@ -307,23 +311,49 @@ private def rotation? (us tail : List LinkedUnit) (script : List Nat) : Option (
       index := index - 1
   return pre ++ right ++ left
 
-/-- Allow one changed spread binding within a copy. Shadow it
-only for comparison so that the destination and every other capture
-still have to agree. Both traces execute the original environments. -/
-private def captures? (rotated target : List LinkedUnit) : Option Unit :=
+private def literalSupplier (pre : List LinkedUnit) (cell : Addr) : Bool :=
+  pre.any fun u => match u.stmt with
+    | .decl .const x (.arr es) => u.env.vars.lookup x == some cell && es.all (· matches .str _)
+    | _ => false
+
+/-- For one adjacent swap, compare the declarations without the renamed
+operand. This checks the destination, receiver and all untouched rows.
+Both original traces must still read equal strings at this row. -/
+private def rename? (rotated target : List LinkedUnit) (script : List Nat) (i : Nat) :
+    Option Nat := do
+  let [pos] := script | none
+  guard (i == pos || i == pos+1)
+  let a ← rotated[i]?
+  let b ← target[i]?
+  let .decl .const x (.arr [.spreadArg (.var src)]) := a.stmt | none
+  let .decl .const y (.arr [.spreadArg (.var dst)]) := b.stmt | none
+  guard (src != dst)
+  let left ← a.env.vars.lookup src
+  let right ← b.env.vars.lookup dst
+  guard (literalSupplier (rotated.take pos) left && literalSupplier (target.take pos) right)
+  let _ ← sameUnits? (rotated.set i (a.id, .decl .const x (.arr []), a.env))
+    (target.set i (b.id, .decl .const y (.arr []), b.env))
+  return a.id
+
+/-- A changed binding uses unchanged syntax. Only a changed spread name
+requires a separate snapshot comparison, identified by the original ID. -/
+private def captures? (rotated target : List LinkedUnit) (script : List Nat) : Option (Option Nat) :=
   match compareUnits rotated target with
-  | .ok _ => some ()
-  | .error why => do
-    let .scopeBinding i _ name := why.get | none
-    let row ← rotated[i]?
-    let peer ← target[i]?
-    let .decl .const dst (.arr args) := row.stmt | none
-    guard (name != dst && args.any fun
-      | .spreadArg (.var src) => src == name
-      | _ => false)
-    let replacement ← peer.env.vars.lookup name
-    let env := {row.env with vars := (name, replacement) :: row.env.vars}
-    (sameUnits? (rotated.set i (row.id, row.stmt, env)) target).map fun _ => ()
+  | .ok _ => some none
+  | .error why => match why.get with
+    | .statement i _ => (rename? rotated target script i).map some
+    | .scopeBinding i _ name => do
+      let row ← rotated[i]?
+      let peer ← target[i]?
+      let .decl .const dst (.arr args) := row.stmt | none
+      guard (name != dst && args.any fun
+        | .spreadArg (.var src) => src == name
+        | _ => false)
+      let replacement ← peer.env.vars.lookup name
+      let env := {row.env with vars := (name, replacement) :: row.env.vars}
+      let _ ← sameUnits? (rotated.set i (row.id, row.stmt, env)) target
+      return none
+    | _ => none
 
 /-- All rows are active, so the script selects the same positions
 before and after flattening. Each spread must read a reached table.
@@ -339,11 +369,12 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let vs := work.right
   let tail := work.rows.before.units.drop work.count
   let rotated ← rotation? us tail script
-  captures? rotated vs
+  let watch ← captures? rotated vs script
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
-  let ⟨t, n, cost, before, ⟨left⟩⟩ ← trace? start [] us
-  let ⟨u, m, price, after, ⟨right⟩⟩ ← trace? start [] vs
+  let ⟨t, n, cost, before, xs, ⟨left⟩⟩ ← trace? watch start [] us
+  let ⟨u, m, price, after, ys, ⟨right⟩⟩ ← trace? watch start [] vs
+  if watch.isSome then guard (xs.isSome && xs == ys)
   let .isTrue depth := (inferInstance : Decidable (n = m)) | none
   let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
   let ⟨same⟩ ← StateMatch.probe t u
@@ -352,7 +383,7 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   -- Check a nonliteral common tail once, using facts valid on both sides.
   unless tail.all (literalTail start) do
     let shared := before.filter (after.contains ·)
-    guard (trace? t shared tail).isSome
+    guard (trace? none t shared tail).isSome
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩) (by
     intro w _ d fuel
     rw [left.machine, right.machine, same, budget])

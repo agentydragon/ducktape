@@ -58,7 +58,8 @@ public def main : IO Unit := do
   check [table, copy, marker] [copy, table, marker] false
   let twin := (3, Stmt.decl .const "twin" (.arr [.str "a", .str "b"]))
   let changed := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "twin")]))
-  check [table, twin, marker, copy] [table, twin, changed, marker] false
+  let other := (3, Stmt.decl .const "twin" (.arr [.str "b", .str "a"]))
+  check [table, other, marker, copy] [table, other, changed, marker] false
   let inert := (3, Stmt.varDecl "unused")
   check [inert, table, marker, copy] [inert, table, copy, marker] false
   check [table, marker, copy, twin] [table, copy, marker, twin] true

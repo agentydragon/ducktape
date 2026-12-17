@@ -26,17 +26,15 @@ private def check (a b : Program) (allowed : Bool) (joint := true) : IO Unit := 
   let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
   unless plan == some [2] do throw (IO.userError "wrong exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
-  let some ⟨ready⟩ := work.initial | throw (IO.userError "different initial stores")
   for (ps, native) in [([HostPromise.nativeArrayIteration], true), ([], false)] do
-    let old := checkDenseExchange? ps pair.before pair.after ready plan
     let placed := checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => plan)
     let shared := DenseDecision.joint? ps work plan ⟨exported, empty⟩
     let published := checkLinkedMove ps pair true
     let proved := published.toOption.any fun r => r.proof.strength == .allOutcomes
     let expected := allowed && native
-    unless proved == expected && old.isSome == expected && placed.isSome == expected &&
+    unless proved == expected && placed.isSome == expected &&
         shared.isSome == (expected && joint) do
-      throw (IO.userError (s!"expected={expected}, legacy={old.isSome}, placed={placed.isSome}, " ++
+      throw (IO.userError (s!"expected={expected}, placed={placed.isSome}, " ++
         s!"shared={shared.isSome}, published={proved}"))
     if (DenseDecision.joint? ps work (some [1]) ⟨exported, empty⟩).isSome then
       throw (IO.userError "redirect accepted an unrelated swap")
@@ -61,11 +59,8 @@ public def main : IO Unit := do
   -- Two equal redirects still exceed the one-binding exception.
   let both := ["input", "other"]
   check (program a a false false both) (program a a true false both "y") true false
-  -- A single changed operand still needs the fallback: [...other] reads
-  -- x and [...input] reads y. The two arrays contain the same string.
-  -- A separate rule could compare the two reached snapshots before
-  -- accepting the rename, keeping the original traces and destinations.
+  -- The local operand name changes as well as the resolved address.
   let late := program a a false false ["other"]
   let early := program a a true false ["input"]
-  check late early true false
-  check early late true false
+  check late early true
+  check early late true
