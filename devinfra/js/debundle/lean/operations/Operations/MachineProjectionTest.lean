@@ -16,6 +16,29 @@ private def promised : IO Unit := do
   let left := (← IO.ofExcept (checkLink p)).forWorld w []
   let right := (← IO.ofExcept (checkLink q)).forWorld w []
   let _ ← IO.ofExcept (checkBeforeJobs admitted left right 40)
+  for (source, candidate) in [(p, q), (q, p)] do
+    let links ← IO.ofExcept (checkProbePair source candidate)
+    let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] links true)
+    let .behavioral .allOutcomes _ (.conditional proof _ _) := checked.proof
+      | throw (IO.userError "missing admitted-world schedule")
+    let layout : CheckedSchedule [.ecmascript] source candidate := ⟨links, checked.proof⟩
+    let .script .. := layout.machineRoute | throw (IO.userError "unconditional route used a promise")
+    let l := links.before.forWorld w []
+    let r := links.after.forWorld w []
+    for fuel in [0, 1, 9, 10] do
+      have _same := proof.before w admitted [] fuel
+      match beforeJobs w [] fuel source with
+      | .fuel => unless fuel < 10 do throw (IO.userError "capture exhausted at threshold")
+      | .ok () final =>
+        unless fuel == 10 do throw (IO.userError "capture completed early")
+        let some (_, env) := l.linked.head? | throw (IO.userError "missing entry")
+        let some dest := env.vars.lookup "saved" | throw (IO.userError "missing saved cell")
+        let some ⟨some (.host Object.definePropertyHandle), true⟩ := final.cellAt dest
+          | throw (IO.userError "wrong captured method")
+      | _ => throw (IO.userError "unexpected capture outcome")
+    let _ ← IO.ofExcept (checkBeforeJobs admitted l r 1 (some layout))
+    if (checkLinkedMove [] links true).isOk then
+      throw (IO.userError "capture crossed marker without a promise")
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked

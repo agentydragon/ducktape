@@ -2013,11 +2013,30 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "operations_machine_capture",
+    testonly = False,
+    srcs = ["Operations/MachineCapture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_intrinsic_budget",
+        ":operations_machine_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_machine_capture_axioms_test",
+    modules = ["Operations.MachineCapture"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineCapture.compare?"],
+    deps = [":operations_machine_capture"],
+)
+
+lean_library(
     name = "operations_schedule",
     testonly = False,
     srcs = ["Operations/Schedule.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_capture",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
         ":operations_schedule_evidence",
