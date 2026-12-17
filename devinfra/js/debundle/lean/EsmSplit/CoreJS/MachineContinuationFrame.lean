@@ -142,18 +142,62 @@ theorem dispatch_frame (h : DispatchInputs G r R cells A invoke execute)
     · exact h.fulfill stack _ ok.1 head
     · exact h.reject stack _ ok.1 head
 
-/-- Machine calls to objects (including await continuations) enter this
-dispatch path directly. The inputs are at strictly smaller fuel. -/
-theorem callObject_frame (n : Nat)
+/-- All call paths at successor fuel: reflection primitives, other hosts,
+ordinary functions and suspended await handlers. -/
+theorem call_frame (n : Nat)
     (h : DispatchInputs G r R cells A (call (W := W) n) (run n))
     (errors : NativeErrorsFramed W G r R cells A)
     (objectRoot : A (.obj objectProto)) (regexpRoot : A (.obj regexpProto))
-    (conversation : ConversationFramed G r R A (converse (W := W) n))
-    (a : Addr) (this : Val) (args : List Val)
-    (hc : A (.obj a)) (ht : SafeVal A this) (ha : ∀ v ∈ args, SafeVal A v) :
-    ReachFrame G r R cells A (SafeVal A) (call (W := W) (n + 1) (.obj a) this args) := by
-  rw [call]
-  exact dispatch_frame h errors objectRoot regexpRoot conversation _ _ _ (safeVal_obj.2 hc) ht ha
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩))
+    (conversation : ConversationFramed G r R A (converse (W := W) n)) :
+    CallFramed G r R cells A (call (W := W) (n + 1)) := by
+  intro callee this args hc ht ha
+  have primitive := reachFrame_prim h.away (call n) h.calls h.outside objectRoot h.arrayRoot h.promiseRoot intrinsic
+  by_cases reflectedGet : callee = .host IntrinsicName.reflectGet
+  · subst callee
+    exact reachFrame_reflectedGetWith h.away (call n) errors h.calls args ha
+  by_cases reflectedSet : callee = .host IntrinsicName.reflectSet
+  · subst callee
+    exact reachFrame_reflectedSetWith h.away (call n) errors h.calls args ha
+  by_cases native : callee = .host Object.definePropertiesHandle
+  · subst callee
+    exact primitive .defineProperties args ha
+  by_cases reflected : callee = .host IntrinsicName.reflectDefineProperty
+  · subst callee
+    exact primitive .reflectDefineProperty args ha
+  by_cases define : callee = .host Object.definePropertyHandle
+  · subst callee
+    exact primitive .defineProperty args ha
+  by_cases read : callee = .host IntrinsicName.objectGetOwnPropertyDescriptor
+  · subst callee
+    exact primitive .getOwnPropertyDescriptor args ha
+  have regular : call (W := W) (n + 1) callee this args =
+      withArgumentsTag (call n) callee this
+        (withKeyReflection (call n) callee (args.headD .undef)
+          (dispatch (call n) (run n) (converse n) callee this args)) := by
+    cases callee with
+    | host name =>
+      have notReflectGet : name ≠ IntrinsicName.reflectGet :=
+        fun same => reflectedGet (congrArg Val.host same)
+      have notReflectSet : name ≠ IntrinsicName.reflectSet :=
+        fun same => reflectedSet (congrArg Val.host same)
+      have different : name ≠ Object.definePropertiesHandle :=
+        fun same => native (congrArg Val.host same)
+      have notReflected : name ≠ IntrinsicName.reflectDefineProperty :=
+        fun same => reflected (congrArg Val.host same)
+      have notDefine : name ≠ Object.definePropertyHandle :=
+        fun same => define (congrArg Val.host same)
+      have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
+        fun same => read (congrArg Val.host same)
+      simp [call]
+    | _ => rfl
+  rw [regular]
+  apply reachFrame_withArgumentsTag h.away (call n) h.calls callee this ht
+  apply reachFrame_withKeyReflection h.away errors h.arrayRoot h.outside (call n) h.calls
+  · cases args with
+    | nil => simp [SafeVal, Val.nodes]
+    | cons target rest => exact ha target (by simp)
+  exact dispatch_frame h errors objectRoot regexpRoot conversation _ _ _ hc ht ha
 
 end CoreJS.Machine
 

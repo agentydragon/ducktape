@@ -106,7 +106,7 @@ theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
   intro s access runs
   have result := frame.accessible s access runs
   cases eq : execute c s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢
-  case ok out =>
+  case ok out _ =>
     refine ⟨?_, result.2⟩
     cases out <;> first | exact result.1 | trivial
   all_goals exact result
