@@ -5,6 +5,10 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 CENTRAL_NAME = "alloy"
 NODE_NAME = "alloy-node"
+# Same chart `nameOverride` (so `NODE` selects both), its own release: Helm does not wait on it.
+NODE_ROAMING_NAME = "alloy-node-roaming"
+# PromQL `=~` over the DaemonSet and Service names of both node-local releases.
+NODE_NAMES_REGEX = f"{NODE_NAME}|{NODE_ROAMING_NAME}"
 JOURNAL_NAME = "alloy-journal"
 SYSLOG_NAME = "alloy-syslog"
 

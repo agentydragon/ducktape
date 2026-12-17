@@ -33,6 +33,9 @@ CONTROL_PLANE_TOLERATION = k8s.Toleration(key=CONTROL_PLANE_TAINT_KEY, operator=
 ROAMING_TOLERATION = k8s.Toleration(
     key="node-role.kubernetes.io/roaming", operator="Equal", value="true", effect="NoSchedule"
 )
+# The same nodes' label (NixOS `nodeLabels`), for selectors: a taint cannot be selected on.
+ROAMING_NODE_LABEL = "node.kubernetes.io/role"
+ROAMING_NODE_SELECTOR: Mapping[str, str] = {ROAMING_NODE_LABEL: "roaming"}
 # Keeps a Pod that tolerates the control plane on ordinary workers unless they are full.
 PREFER_WORKERS = k8s.Affinity(
     node_affinity=k8s.NodeAffinity(

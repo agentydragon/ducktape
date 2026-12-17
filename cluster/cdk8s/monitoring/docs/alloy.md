@@ -1,6 +1,13 @@
 # Alloy log collection
 
-`alloy-node` collects pod stdout/stderr on every node, alongside kubelet metrics.
+`alloy-node` collects pod stdout/stderr on every node, alongside kubelet metrics. It is two
+Helm releases of the same chart over disjoint nodes: `alloy-node` on the always-on nodes
+(label `node.kubernetes.io/role` not `roaming`), which Helm waits on, and `alloy-node-roaming`
+on the roaming laptops, which it does not (`disableWait`). A DaemonSet is only rolled out when
+every node's pod is updated and ready, so an offline laptop would otherwise fail the upgrade
+(`RetriesExceeded`) and keep the `alloy` Kustomization red; now the DaemonSet controller rolls
+each laptop's pod out when the laptop returns. A node must match exactly one release, or it
+ships its logs twice.
 `alloy-journal` collects all system journal records on NixOS nodes selected by NFD's
 `feature.node.kubernetes.io/system-os_release.ID=nixos` label. A separate Alloy DaemonSet receives Talos host logs over loopback TCP; it
 keeps the former `vector-talos-logs` resource identities for an in-place rollout.
@@ -33,7 +40,7 @@ positions/cursors and the metrics remote-write WAL. Keep component names
 `prometheus.remote_write.mimir` stable so restarts reuse that state. Retirement
 does not delete host files, including old Promtail checkpoints.
 
-After a rollout, check one Ready `alloy-node` per online node, one Ready
+After a rollout, check one Ready `alloy-node` or `alloy-node-roaming` per online node, one Ready
 `alloy-journal` per online NixOS node and one Ready `vector-talos-logs` per online
 Talos node (no parse/send failures in its log). Query recent Loki logs by `node_name`
 for pod stdout/stderr, by `job="systemd-journal", node` for journals and by

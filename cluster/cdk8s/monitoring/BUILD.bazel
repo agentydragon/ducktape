@@ -112,6 +112,7 @@ py_library(
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:telemetry",
+        "//cluster/cdk8s/providers/flux:helmrelease",
         "//cluster/cdk8s/providers/flux:kustomization",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
@@ -582,6 +583,25 @@ py_test(
         "@pypi//docker",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_alloy_releases",
+    size = "medium",
+    srcs = ["test_alloy_releases.py"],
+    data = ["@nodejs_linux_amd64//:bin/node"],
+    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
+    deps = [
+        ":alloy",
+        ":alloy_endpoints",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s/testing:manifests",
+        "@pypi//cdk8s",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
     ],
 )
 
