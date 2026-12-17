@@ -130,6 +130,8 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
       return (some (.machine machine), ⟨fun w _ => same w⟩)
     if let some ⟨⟨capture, same⟩⟩ := StableRead.jointCapture? promises work savedBoundary then
       return (some (.conditional capture work plan.get), ⟨same⟩)
+    if let some (machine, ⟨same⟩) := StableRead.jointLexical? work savedBoundary then
+      return (some (.machine machine), ⟨fun w _ => same w⟩)
     return (none, ← StableRead.check promises pair.before.ready first second plan.get))
   let ⟨fullEmpty, root, exported⟩ ← boundary.get
   return .exchanged swap ⟨.allOutcomes, exported, by

@@ -122,21 +122,21 @@ theorem postWrite {s : State World.probe} {id : Nat} {kind : DeclKind} {env : En
       | mk dest bound rhs => cases rhs <;> exact value
     exact write r lex live k
 
-/-- Only successful evaluator runs need a postcondition. The machine
-certificate supplies every write, independently of the fuel cutoff. -/
-private theorem reached {s last : State World.probe} {known out : List Addr}
+/-- Each write checked by the machine fixes the evaluator result. A
+nonempty lexical prefix exhausts the evaluator below two ticks. -/
+theorem lexicalRun {s last : State World.probe} {known out : List Addr}
     {us : List LinkedUnit} (h : MachinePrefix.Lexical s known us last out)
-    (d : Display) (n : Nat) (t : State w)
-    (run : runUnits n us (linkState w d s) = .ok () t) : t = linkState w d last := by
+    (w : World) (d : Display) (n : Nat) :
+    runUnits n us (linkState w d s) =
+      if n < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d last) := by
   induction h with
-  | nil => cases run; rfl
+  | nil => simp [runUnits] <;> rfl
   | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
-    rw [runUnits_cons_apply, postWrite r lex value] at run
-    by_cases short : n < 2
-    · rw [ite_eq_left short] at run
-      contradiction
-    · rw [ite_eq_right short] at run
-      exact ih run
+    rw [runUnits_cons_apply, postWrite r lex value]
+    by_cases small : n < 2
+    · rw [ite_eq_left small, if_pos ⟨small, rfl⟩]
+    · simp only [small, false_and, ↓reduceIte] at ih ⊢
+      exact ih
 
 /-- Validate both footprints and discharge the TDZ obligations from the
 current schedule. The equal result includes the prefix's abrupt states. -/
@@ -155,7 +155,8 @@ def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit
       simp only [runUnits_append, M.bind_apply]
       cases ran : runUnits n pre (linkState w display ready) with
       | ok _ s =>
-        rw [reached budget.lexical display n s ran]
+        rw [lexicalRun budget.lexical] at ran
+        split at ran <;> cases ran
         exact commute x y safe n _
           (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_left _ h)).2)
           (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_right _ h)).2)

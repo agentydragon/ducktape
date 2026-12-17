@@ -180,6 +180,27 @@ def jointCapture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (work.rows.before.units.take work.count) (work.rows.after.units.take work.count)
   JointPlacement.finishFor (HostPromise.Worlds ps) work saved (comparedRuns comparison) comparison.machine
 
+/-- Compare the two actual lexical prefixes, including the value of
+each alias at its read. The machine writes also determine the evaluator
+result, so placement needs no second exchange script for these rows. -/
+def jointLexical? (work : MachineFamily.Prepared p q)
+    (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
+      runUnits fuel work.rows.before.units (linkState w d work.pair.before.ready) =
+        runUnits fuel work.rows.after.units (linkState w d work.pair.before.ready))) := do
+  let us := work.rows.before.units.take work.count
+  let vs := work.rows.after.units.take work.count
+  let left ← MachinePrefix.lexicalBudget? work.pair.before.ready us
+  let right ← MachinePrefix.lexicalBudget? work.pair.before.ready vs
+  let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
+  let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty)) | none
+  let ⟨⟨checked, ran⟩⟩ ← JointPlacement.finishFor (fun _ => True) work saved
+    (by
+      intro w _ d n
+      rw [LexicalExchange.lexicalRun left.lexical, LexicalExchange.lexicalRun right.lexical, same, empty])
+    (fun w _ d n => machine w d (n+2))
+  return (⟨checked.sameExports, fun w => checked.before w trivial⟩, ⟨fun w => ran w trivial⟩)
+
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
   | (i, .decl .var x e, env), (j, .decl .const y (.num num), scope) => do
