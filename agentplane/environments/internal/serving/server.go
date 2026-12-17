@@ -20,6 +20,7 @@ import (
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
@@ -65,8 +66,11 @@ type Server struct {
 func New(
 	settings *environmentsconfig.EnvironmentService, namespace string, apiConfig *rest.Config, scheme *runtime.Scheme,
 	policy policypb.PolicyServiceClient, identities *identitycache.Cache, claims *sandboxclaims.Owner,
-	inspector requester.Inspector, records *recordstore.Store,
+	inspector requester.Inspector, records *recordstore.Store, workloadPolicies ...workloadtype.Policy,
 ) (*Server, error) {
+	if len(workloadPolicies) > 1 {
+		return nil, errors.New("at most one workload placement policy may be supplied")
+	}
 	if identities == nil {
 		return nil, errors.New("EnvironmentService needs a PolicyService Identity view")
 	}
@@ -133,6 +137,13 @@ func New(
 		WakeExecutors:             sets.New(settings.GetWakeExecutors()...),
 		IndependentVolumeDefaults: settings.GetIndependentVolumeDefaults(),
 		TemplateWriters:           sets.New(settings.GetTemplateWriters()...),
+	}
+	if len(workloadPolicies) == 1 {
+		placement := workloadPolicies[0]
+		if err := placement.Validate(); err != nil {
+			return nil, fmt.Errorf("Kubernetes workload policy: %w", err)
+		}
+		serviceOptions.WorkloadPolicy = &placement
 	}
 	if proxy != nil {
 		serviceOptions.RuntimeDiagnostics = proxy.server

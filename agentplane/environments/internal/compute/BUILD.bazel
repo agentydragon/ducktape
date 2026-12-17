@@ -5,10 +5,12 @@ go_library(
     srcs = ["compute.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/compute",
     visibility = ["//agentplane/environments:__subpackages__"],
+    deps = ["//agentplane/environments/workloadtype"],
 )
 
 go_test(
     name = "compute_test",
     srcs = ["compute_test.go"],
     embed = [":compute"],
+    deps = ["//agentplane/environments/workloadtype"],
 )

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/management"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -38,7 +40,12 @@ func (s *Service) managementAccess(ctx context.Context, origin *environmentpb.En
 				return nil, err
 			}
 		}
-		return management.New(s.namespace, s.writes, s.identities, s.claims, management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID})
+		actor := management.Actor{ServiceSPIFFEID: admitted.Caller.SPIFFEID}
+		if s.workloadPolicy != nil {
+			return management.New(s.namespace, s.writes, s.identities, s.claims, actor,
+				management.PlacementOptions{Templates: s.records, Policy: *s.workloadPolicy})
+		}
+		return management.New(s.namespace, s.writes, s.identities, s.claims, actor)
 	default:
 		return nil, status.Error(codes.PermissionDenied, "environment management requires a direct caller")
 	}
@@ -177,11 +184,18 @@ func managementError(ctx context.Context, err error) error {
 	var unknown *management.SandboxModeUnknownError
 	var teardown *management.SandboxTearingDownError
 	var notStopped *management.SandboxNotStoppedError
+	var placement *workloadtype.PlacementError
 	switch {
 	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.InvalidArgument:
 		return err
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return status.FromContextError(err).Err()
+	case errors.As(err, &placement):
+		return status.Error(codes.FailedPrecondition, placement.Error())
+	case errors.Is(err, recordstore.ErrTemplateNotFound):
+		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, recordstore.ErrTemplateReferenceChanged):
+		return status.Error(codes.FailedPrecondition, "template changed while workload placement was being checked; retry with the current profile")
 	case errors.As(err, &missing), apierrors.IsNotFound(err):
 		return status.Error(codes.NotFound, err.Error())
 	case errors.As(err, &invalid):

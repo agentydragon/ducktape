@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
+from cdk8s import ApiObjectMetadata, Chart
+from cdk8s_plus_34 import ServiceAccount
 from google.protobuf.json_format import ParseDict
 from more_itertools import one
 
@@ -15,6 +17,7 @@ from agentplane.action_service.api.contracts import action_service_pb2
 
 # Aliased: the Environment Service's config_pb2 holds this module's `Settings`.
 from agentplane.app import config_pb2 as app_config
+from agentplane.environments import config_pb2 as environments_config_pb2
 from agentplane.environments.config_pb2 import Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -169,6 +172,49 @@ def test_controller_rbac_keeps_only_leader_election_lease_access(staging_manifes
         "create",
         "update",
     ]
+
+
+def test_controller_workload_types_default_to_pod_and_allow_a_drain_only_type(controller_settings: Settings) -> None:
+    configured = controller_settings.kubernetes_workloads
+    assert list(configured.managed_workload_types) == [
+        environments_config_pb2.SANDBOX_WORKLOAD_TYPE_POD,
+        environments_config_pb2.SANDBOX_WORKLOAD_TYPE_KUBEVIRT_VM,
+        environments_config_pb2.SANDBOX_WORKLOAD_TYPE_FIRECRACKER,
+    ]
+    assert list(configured.enabled_workload_types) == list(configured.managed_workload_types)
+
+    drain_only = sandbox_controller.kubernetes_workload_settings(
+        replace(staging.ENV, enabled_workload_types=frozenset({environments_config_pb2.SANDBOX_WORKLOAD_TYPE_POD}))
+    )
+    assert list(drain_only.managed_workload_types) == list(configured.managed_workload_types)
+    assert list(drain_only.enabled_workload_types) == [environments_config_pb2.SANDBOX_WORKLOAD_TYPE_POD]
+
+    pod_only_env = replace(
+        staging.ENV,
+        vm_sandboxes=False,
+        vm_storage_class=None,
+        firecracker_sandboxes=False,
+        firecracker_image_sizes=None,
+        enabled_workload_types=None,
+    )
+    pod_only = sandbox_controller.kubernetes_workload_settings(pod_only_env)
+    assert list(pod_only.managed_workload_types) == [environments_config_pb2.SANDBOX_WORKLOAD_TYPE_POD]
+    assert list(pod_only.enabled_workload_types) == [environments_config_pb2.SANDBOX_WORKLOAD_TYPE_POD]
+
+
+@pytest.mark.parametrize("kubevirt", [False, True])
+def test_controller_renders_kubevirt_grants_only_while_vm_assignments_are_managed(
+    scratch_app_factory: Any, kubevirt: bool
+) -> None:
+    chart = Chart(scratch_app_factory(), "sandbox-rbac")
+    account = ServiceAccount(
+        chart, "account", metadata=ApiObjectMetadata(name="sandbox-controller", namespace="sandbox-test")
+    )
+    sandbox_controller.add_rbac(chart, account, "sandbox-test", role_name="sandbox-controller", kubevirt=kubevirt)
+    role = find_resource(chart.to_json(), "Role", "sandbox-controller", namespace="sandbox-test")
+    resources = {resource for rule in role["rules"] for resource in rule["resources"]}
+    assert ("virtualmachines" in resources) is kubevirt
+    assert ("virtualmachineinstances" in resources) is kubevirt
 
 
 def test_environment_receiver_owns_authority_and_uses_controller_certificate(

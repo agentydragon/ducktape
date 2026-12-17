@@ -8,12 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	kubevirtv1 "kubevirt.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -98,6 +101,47 @@ func TestCreatePinsTheTemplateAtAuthoringAndKeepsThatPin(t *testing.T) {
 	}
 	if got := get(t, store, sandbox).Spec.TemplateUID; got != original.UID.String() || got == successor.UID.String() {
 		t.Fatalf("spec write rebound the Sandbox to template UID %q, original %s, successor %s", got, original.UID, successor.UID)
+	}
+}
+
+func TestCreateWithWorkloadPolicyChecksProfileAndPinsItsTemplate(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	template, err := store.CreateTemplate(ctx, "vm-template", &templatespec.SandboxTemplateSpec{
+		VM:          &kubevirtv1.VirtualMachineSpec{},
+		StateVolume: templatespec.StateVolume{Name: "state", Layout: templatespec.VolumeLayout{Type: templatespec.DirectoryTree}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := workloadtype.Policy{
+		Managed: []workloadtype.Type{workloadtype.Pod, workloadtype.KubeVirtVM},
+		Enabled: []workloadtype.Type{workloadtype.Pod},
+		Readiness: map[workloadtype.Type]workloadtype.Readiness{
+			workloadtype.KubeVirtVM: {Available: true},
+		},
+	}
+	blocked := testSandbox("blocked-vm", "", template.Name, "")
+	err = (Records{Store: store}).CreateWithWorkloadPolicy(ctx, blocked, template.UID.String(), policy)
+	var placement *workloadtype.PlacementError
+	if !errors.As(err, &placement) || placement.Reason != "WorkloadTypeDisabled" {
+		t.Fatalf("disabled VM creation returned %v, want WorkloadTypeDisabled", err)
+	}
+	if _, err := store.Get(ctx, client.ObjectKeyFromObject(blocked)); !apierrors.IsNotFound(err) {
+		t.Fatalf("disabled VM left a record: get returned %v", err)
+	}
+
+	policy.Enabled = append(policy.Enabled, workloadtype.KubeVirtVM)
+	allowed := testSandbox("allowed-vm", "", template.Name, "")
+	if err := (Records{Store: store}).CreateWithWorkloadPolicy(ctx, allowed, template.UID.String(), policy); err != nil {
+		t.Fatal(err)
+	}
+	if allowed.Spec.TemplateUID != template.UID.String() {
+		t.Fatalf("created Sandbox template UID = %q, want %s", allowed.Spec.TemplateUID, template.UID)
+	}
+
+	if err := (Records{Store: store}).CreateWithWorkloadPolicy(ctx, testSandbox("replaced-vm", "", template.Name, ""), uuid.NewString(), policy); !errors.Is(err, ErrTemplateReferenceChanged) {
+		t.Fatalf("creation against a replaced template UID returned %v, want ErrTemplateReferenceChanged", err)
 	}
 }
 

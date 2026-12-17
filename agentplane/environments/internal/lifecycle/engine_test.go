@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 )
 
 type fakeCompute struct {
@@ -14,6 +15,26 @@ type fakeCompute struct {
 	state        compute.ComputeState
 	calls        []string
 	progress     compute.Progress
+}
+
+func TestEngineBlocksOnlyTheUnavailableWorkloadTypeBeforeObservation(t *testing.T) {
+	assignment := compute.Assignment{EnvironmentUID: "env-1", Installation: "cluster-a", Epoch: "assignment-1"}
+	backend := &fakeCompute{
+		capabilities: compute.Capabilities{
+			Managed: true, WorkloadType: workloadtype.KubeVirtVM,
+			UnavailableReason: "KubeVirtMissing", UnavailableMessage: "KubeVirt VM and VMI APIs are not served",
+		},
+	}
+	profile := compute.ProfileRevision{UID: "profile-1", Revision: "rev-1"}
+	requirements := compute.Requirements{Control: compute.ControlManaged, WorkloadType: workloadtype.KubeVirtVM}
+	intent := compute.Intent{Assignment: assignment, Goal: compute.GoalRunning}
+	got, err := (Engine{Compute: backend}).Reconcile(t.Context(), profile, requirements, intent)
+	if err != nil || got.Kind != compute.ProgressBlocked || got.Reason != "KubeVirtMissing" {
+		t.Fatalf("unavailable VM progress = %+v, %v", got, err)
+	}
+	if !reflect.DeepEqual(backend.calls, []string{"capabilities"}) {
+		t.Fatalf("unavailable profile caused backend effects: %v", backend.calls)
+	}
 }
 
 func (f *fakeCompute) Capabilities(context.Context, compute.ProfileRevision) (compute.Capabilities, error) {

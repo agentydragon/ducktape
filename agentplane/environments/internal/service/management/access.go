@@ -15,10 +15,13 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/service/view"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/policy/identityclaims"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -44,6 +47,8 @@ type Access struct {
 	records    Records
 	reader     *sandboxreader.Reader
 	actor      Actor
+	templates  TemplateReader
+	placement  *workloadtype.Policy
 }
 
 // Records reads and writes the Sandboxes, as recordstore.Records does.
@@ -58,11 +63,25 @@ type Records interface {
 // Actor is the service principal whose idempotent creation receipt is recorded.
 type Actor struct{ ServiceSPIFFEID string }
 
+type TemplateReader interface {
+	Template(context.Context, string) (recordstore.Template, error)
+}
+
+type PlacementOptions struct {
+	Templates TemplateReader
+	Policy    workloadtype.Policy
+}
+
+type WorkloadPlacementWriter interface {
+	CreateWithWorkloadPolicy(context.Context, *sandboxapi.Sandbox, string, workloadtype.Policy) error
+}
+
 // New creates access for a directly admitted service principal. records reads and writes the Sandboxes and lists the
 // templates; identities resolves the live incarnation of Identities in namespace; claims holds the Identity claims of
 // the Sandboxes it binds.
 func New(
 	namespace string, records Records, identities auth.IdentityUIDReader, claims *sandboxclaims.Owner, actor Actor,
+	placement ...PlacementOptions,
 ) (*Access, error) {
 	if namespace == "" || records == nil || identities == nil || claims == nil || actor.ServiceSPIFFEID == "" {
 		return nil, errors.New("Sandbox namespace, Sandbox records, Identity reader, Identity claims and service actor are required")
@@ -74,7 +93,22 @@ func New(
 	if err != nil {
 		return nil, err
 	}
-	return &Access{namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor}, nil
+	if len(placement) > 1 {
+		return nil, errors.New("at most one workload placement policy may be supplied")
+	}
+	access := &Access{namespace: namespace, identities: identities, claims: claims, records: records, reader: reader, actor: actor}
+	if len(placement) == 1 {
+		if placement[0].Templates == nil {
+			return nil, errors.New("workload placement policy needs a template reader")
+		}
+		if err := placement[0].Policy.Validate(); err != nil {
+			return nil, fmt.Errorf("workload placement policy: %w", err)
+		}
+		access.templates = placement[0].Templates
+		policy := placement[0].Policy
+		access.placement = &policy
+	}
+	return access, nil
 }
 
 // Create validates and creates a running Sandbox, applying the process defaults and recording an
@@ -87,6 +121,21 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return nil, err
 	} else if existing != nil {
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
+	}
+	var checkedTemplateUID string
+	if a.placement != nil {
+		template, err := a.templates.Template(ctx, request.GetTemplate())
+		if err != nil {
+			return nil, err
+		}
+		workload, err := templatespec.WorkloadTypeOf(&template.Spec)
+		if err != nil {
+			return nil, &InvalidSandboxError{Reason: fmt.Sprintf("template %s: %v", template.Name, err)}
+		}
+		if err := a.placement.CheckPlacement(workload); err != nil {
+			return nil, err
+		}
+		checkedTemplateUID = template.UID.String()
 	}
 
 	// A retry can recover the recorded result even after the Identity is gone.
@@ -108,13 +157,23 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 	}
 
 	resource := sandboxForCreate(request, a.namespace, intent, identity)
-	if err := a.records.Create(ctx, resource); err != nil {
+	var createErr error
+	if a.placement != nil {
+		writer, ok := a.records.(WorkloadPlacementWriter)
+		if !ok {
+			return nil, errors.New("Sandbox record writer cannot atomically enforce workload placement")
+		}
+		createErr = writer.CreateWithWorkloadPolicy(ctx, resource, checkedTemplateUID, *a.placement)
+	} else {
+		createErr = a.records.Create(ctx, resource)
+	}
+	if createErr != nil {
 		existing, retryErr := a.retry(ctx, request)
 		if retryErr != nil {
 			return nil, retryErr
 		}
 		if existing == nil {
-			return nil, err
+			return nil, createErr
 		}
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}

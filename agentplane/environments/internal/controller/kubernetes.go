@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+	"github.com/agentydragon/ducktape/agentplane/environments/workloadtype"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -16,13 +17,24 @@ import (
 // The manager client reads watched objects. Ownership checks on potentially
 // unlabelled resources must use the uncached API reader.
 type KubernetesBackend struct {
-	client   client.Client
-	uncached client.Reader
-	kubeVirt bool
+	client    client.Client
+	uncached  client.Reader
+	kubeVirt  bool
+	workloads workloadtype.Policy
 }
 
-func NewKubernetesBackend(managed client.Client, uncached client.Reader, kubeVirt bool) KubernetesBackend {
-	return KubernetesBackend{client: managed, uncached: uncached, kubeVirt: kubeVirt}
+func NewKubernetesBackend(managed client.Client, uncached client.Reader, kubeVirt bool, policies ...workloadtype.Policy) KubernetesBackend {
+	policy := workloadtype.Policy{
+		Managed: []workloadtype.Type{workloadtype.Pod, workloadtype.KubeVirtVM, workloadtype.Firecracker},
+		Enabled: []workloadtype.Type{workloadtype.Pod, workloadtype.KubeVirtVM, workloadtype.Firecracker},
+		Readiness: map[workloadtype.Type]workloadtype.Readiness{
+			workloadtype.KubeVirtVM: {Available: kubeVirt, Reason: "KubeVirtMissing", Message: "KubeVirt VM and VMI APIs are not served"},
+		},
+	}
+	if len(policies) == 1 {
+		policy = policies[0]
+	}
+	return KubernetesBackend{client: managed, uncached: uncached, kubeVirt: kubeVirt, workloads: policy}
 }
 
 // deleteUnscheduled must conflict if the scheduler bound the Pod after observation.
