@@ -1,7 +1,7 @@
 module
 
 import Operations.PropertyReadAudit
-import Operations.Schedule
+import Operations.StartupTransfer
 import Operations.JointPlacement
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -36,6 +36,14 @@ public def main : IO Unit := do
     unless (StableRead.check [.ecmascript] ready a b (some [0])).isOk do
       throw (IO.userError "original projected exchange missing")
     if (PropertyRead.check? [] work boundary).isSome then throw (IO.userError "missing effective promise")
+    let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+    let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
+    let .behavioral .allOutcomes _ (.script ..) := layout.proof
+      | throw (IO.userError "property capture changed its startup route")
+    if layout.checkedFor?.isSome then throw (IO.userError "published an unconditional budget")
+    let l := pair.before.forWorld w []
+    let r := pair.after.forWorld w []
+    let _ ← IO.ofExcept (checkBeforeJobs admitted l r 40 (some layout))
     let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
       | throw (IO.userError "property proof missing")
     have _ := saved.extendRuns facts.runs w admitted []
