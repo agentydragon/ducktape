@@ -45,6 +45,25 @@ theorem runJobPrefix_sound (ran : runJobPrefix fuel jobs s = .ok () t) :
       rw [List.length_cons, Nat.add_succ, drainJobs_of_stepJob checked.ran]
       exact drain budget
 
+/-- Every job in a successful prefix costs one dispatch, even when an
+earlier job added it to a shorter initial queue. -/
+theorem runJobPrefix_short {budget : Nat} (ran : runJobPrefix fuel jobs s = .ok () t)
+    (short : budget < jobs.length) : drainJobs fuel budget s = .fuel := by
+  induction jobs generalizing s budget with
+  | nil => cases short
+  | cons head rest ih =>
+    rw [runJobPrefix] at ran
+    obtain ⟨_, _, step, more⟩ := Res.bindM_ok ran
+    have ranHead := (stepExpectedJob_ok_iff.mp step).1
+    cases budget with
+    | zero =>
+      obtain ⟨_, fifo, _⟩ := stepJob_some_iff.mp ranHead
+      have pending : s.jobs ≠ #[] := by intro empty; simp [empty] at fifo
+      simp [drainJobs, Array.isEmpty_iff, pending]
+    | succ budget =>
+      rw [drainJobs_of_stepJob ranHead]
+      exact ih more (Nat.lt_of_succ_lt_succ short)
+
 /-- A checked prefix can throw only at a production dispatch. The job that
 throws need not match the expectation, since comparison follows dispatch.
 In contrast, an unknown result can also come from the check itself. -/
