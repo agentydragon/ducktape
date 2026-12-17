@@ -32,37 +32,39 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
         rfl⟩
 
 private def marker? (ps : List HostPromise) (s : State World.probe) (id : Nat)
-    (env : Env) (x : Name) (n : Float) :
-    Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s (id, .decl .const x (.num n), env)) := do
-  let budget ← MachineDeclaration.scalar? s (id, .decl .const x (.num n), env)
+    (env : Env) (x : Name) (e : Expr) :
+    Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s (id, .decl .const x e, env)) := do
+  let budget ← MachineDeclaration.scalar? s (id, .decl .const x e, env)
   return ⟨budget.threshold, budget.next, fun fuel w _ => budget.run fuel w trivial⟩
 
 /-- The descriptor and target cells from the capture-first execution.
 The recursive evaluator can reuse this witness without resolving the read again. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
-  | read {i j : Nat} {env scope : Env} {x y : Name} {e : Expr} {num : Float} {dest : Addr}
+  | read {i j : Nat} {env scope : Env} {x y : Name} {e : Expr} {rhs : Expr} {value : Val} {dest : Addr}
       (capture : MachineIntrinsicBudget.Capture ps s i env x e)
-      (marker : scope.vars.lookup y = some dest) (apart : capture.dest ≠ dest) :
-      First ps s (i, .decl .var x e, env) (j, .decl .const y (.num num), scope)
+      (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest) (apart : capture.dest ≠ dest) :
+      First ps s (i, .decl .var x e, env) (j, .decl .const y rhs, scope)
 
 /-- Both orders must reach the same store at exactly the same machine budget.
 Check the second read in the store after the marker. -/
-private def captureFirst? (ps : List HostPromise) (s : State World.probe) :
+private def captureFirst? (allowMarker : Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (First ps s a b ∧ ∀ w, HostPromise.Worlds ps w → ∀ d n,
       Machine.runUnits (n+2) [a,b] (linkState w d s) = Machine.runUnits (n+2) [b,a] (linkState w d s)))
-  | (i, .decl .var x e, env), (j, .decl .const y (.num num), scope) => do
+  | (i, .decl .var x e, env), (j, .decl .const y rhs, scope) => do
+    guard (allowMarker rhs)
+    let ⟨_, literal⟩ ← rhs.literalValue?.attach
     let capture ← MachineIntrinsicBudget.capture? ps s i env x e
     let some dest := (scope.vars.lookup y).attach | none
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest.val)) | none
-    let afterCapture ← marker? ps capture.budget.next j scope y num
-    let marker ← marker? ps s j scope y num
+    let afterCapture ← marker? ps capture.budget.next j scope y rhs
+    let marker ← marker? ps s j scope y rhs
     let afterMarker ← MachineIntrinsicBudget.capture? ps marker.next i env x e
     guard (dest.val != afterMarker.dest)
     let left := pair capture.budget afterCapture
     let right := pair marker afterMarker.budget
     let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
     let ⟨same⟩ ← StateMatch.probe left.next right.next
-    return ⟨⟨.read capture dest.property apart, fun w hw d n => by
+    return ⟨⟨.read capture literal dest.property apart, fun w hw d n => by
       rw [left.run _ w hw d, right.run _ w hw d, cost, same]⟩⟩
   | _, _ => none
 
@@ -71,19 +73,22 @@ structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : Li
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
-def compared? (ps : List HostPromise) (s : State World.probe) :
+def comparedWith? (allowMarker : Expr → Bool) (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
   | [a,b], vs => do
     let ⟨⟨seen, swapped⟩⟩ ← (show Option (PLift ((First ps s a b ∨ First ps s b a) ∧
         ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runUnits (n+2) [a,b] (linkState w d s) =
           Machine.runUnits (n+2) [b,a] (linkState w d s))) from do
-      if let some ⟨⟨first, ran⟩⟩ := captureFirst? ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
-      let ⟨⟨back, ran⟩⟩ ← captureFirst? ps s b a
+      if let some ⟨⟨first, ran⟩⟩ := captureFirst? allowMarker ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
+      let ⟨⟨back, ran⟩⟩ ← captureFirst? allowMarker ps s b a
       return ⟨⟨Or.inr back, fun w hw d n => (ran w hw d n).symm⟩⟩)
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
     return ⟨⟨⟨a, b, rfl, seen, ordered.same⟩, fun w hw d n =>
       (swapped w hw d n).trans (congrFun (ordered.runs w n) _)⟩⟩
   | _, _ => none
+
+/-- The original capture route admits a numeric marker. -/
+def compared? := comparedWith? (fun e => e matches .num _)
 
 /-- Startup requires only the machine half of the comparison. -/
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
