@@ -3110,15 +3110,6 @@ lean_library(
     deps = [":operations_machine_checkpoint"],
 )
 
-assert_no_deps(
-    name = "operations_checkpoint_writes_no_eval_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
-    targets = [
-        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
-        "//devinfra/js/debundle/lean/operations:operations_machine_writer",
-    ],
-)
-
 lean_proof_test(
     name = "checkpoint_selection_axioms_test",
     modules = ["Operations.CheckpointSelection"],
@@ -3343,6 +3334,15 @@ executable_test(
     src = "Operations/MachineLocalCallTest.lean",
     module_system = True,
     deps = [":operations_machine_exchange"],
+)
+
+assert_no_deps(
+    name = "operations_checkpoint_writes_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_checkpoint_selection",
+        "//devinfra/js/debundle/lean/operations:operations_machine_writer",
+    ],
 )
 
 lean_proof_test(
