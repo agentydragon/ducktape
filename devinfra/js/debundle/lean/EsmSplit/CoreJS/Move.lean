@@ -4,7 +4,7 @@ public import EsmSplit.CoreJS.LinkAllocation
 public import EsmSplit.CoreJS.InertStep
 public import EsmSplit.CoreJS.InertExchange
 public import EsmSplit.CoreJS.MoveLocal
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.Split
 public import EsmSplit.Semantics
 

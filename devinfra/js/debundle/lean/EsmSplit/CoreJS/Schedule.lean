@@ -1,7 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedStep
-public import EsmSplit.CoreJS.StateImage
+public import EsmSplit.CoreJS.LinkedImage
 
 @[expose] public section
 
@@ -50,29 +49,6 @@ theorem runUnits_preserve {P : State W → Prop} (n : Nat) (units : List LinkedU
     obtain ⟨f, u, hr, rest⟩ := bind_ok run
     exact ih (fun z hz => keep z (List.mem_cons_of_mem _ hz))
       (keep head List.mem_cons_self _ _ _ hs hr) rest
-
-theorem runUnits_img (n : Nat) :
-    ∀ (us : List LinkedUnit) (X : State W → Prop) (s' : State W),
-      (∃ s, X s ∧ runUnits n us s = .ok () s') ↔ us.foldl (fun X u => Img (unitStep n u) X) X s'
-  | [], X, s' => by
-    simp only [List.foldl]
-    constructor
-    · rintro ⟨s, hX, h⟩; cases h; exact hX
-    · intro hX; exact ⟨s', hX, rfl⟩
-  | u :: us, X, s' => by
-    rw [List.foldl_cons, ← runUnits_img n us]
-    obtain ⟨id, st, env⟩ := u
-    simp only [unitStep]
-    constructor
-    · rintro ⟨s, hX, h⟩
-      unfold runUnits at h
-      obtain ⟨f, t, ht, h⟩ := bind_ok h
-      exact ⟨t, ⟨s, f, hX, ht⟩, h⟩
-    · rintro ⟨t, ⟨s, f, hX, ht⟩, h⟩
-      refine ⟨s, hX, ?_⟩
-      unfold runUnits
-      rw [M.bind_apply, ht]
-      exact h
 
 /-- A unit can cross a block after a prefix establishes the condition for each successive swap. -/
 theorem runUnits_pivot (n : Nat) (pre crossed suffix : List LinkedUnit) (pivot : LinkedUnit)

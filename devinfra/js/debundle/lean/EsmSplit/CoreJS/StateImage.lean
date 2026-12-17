@@ -15,6 +15,29 @@ variable {W : World}
 def Img {α : Type} (A : M W α) (X : State W → Prop) : State W → Prop := fun s' =>
   ∃ s a, X s ∧ A s = .ok a s'
 
+/-- The successful endpoints of any list runner that sequences its steps are
+the left fold of their images. The result does not equate abrupt outcomes. -/
+theorem Img.fold {ι α : Type} (run : List ι → M W Unit) (step : ι → M W α)
+    (nil : run [] = pure ()) (cons : ∀ u us, run (u :: us) = (step u >>= fun _ => run us)) :
+    ∀ (us : List ι) (X : State W → Prop) (t : State W),
+      (∃ s, X s ∧ run us s = .ok () t) ↔ us.foldl (fun P u => Img (step u) P) X t
+  | [], X, t => by
+    rw [nil]
+    constructor
+    · rintro ⟨s, hX, h⟩
+      cases h
+      exact hX
+    · intro hX
+      exact ⟨t, hX, rfl⟩
+  | u :: us, X, t => by
+    rw [List.foldl_cons, ← Img.fold run step nil cons us, cons]
+    constructor
+    · rintro ⟨s, hX, h⟩
+      obtain ⟨v, mid, ran, rest⟩ := bind_ok h
+      exact ⟨mid, ⟨s, v, hX, ran⟩, rest⟩
+    · rintro ⟨mid, ⟨s, _, hX, ran⟩, rest⟩
+      exact ⟨s, hX, by rw [M.bind_apply, ran]; exact rest⟩
+
 /-- `B` can run before `A`: whenever `A` then `B` ends well, `B` then `A` ends well in the same state, each with the
 same value. -/
 def Commute {α β : Type} (A : M W α) (B : M W β) : Prop :=
