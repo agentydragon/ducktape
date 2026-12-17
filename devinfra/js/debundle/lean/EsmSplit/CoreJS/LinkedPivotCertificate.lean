@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrdinaryEnumMove
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.StepWindow
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.ThrowPivot
 
@@ -716,17 +717,16 @@ private theorem selfFallbackAgree {promises : List HostPromise} {ready : State W
       (pre ++ (id, .decl .var self (.call (.func f) [.seq .undef fallback]), env) :: suffix) := by
   apply Agrees.of_runs
   intro w _ display n
-  simp only [runUnits_append, M.bind_apply]
-  cases ranPrefix : runUnits n pre (linkState w display ready) with
-  | ok _ t =>
-    have cell := kept w display n t ranPrefix
-    cases n with
-    | zero => rfl
-    | succ n =>
-      have same := FreshEnum.eval_selfFallback f fallback env self lk
-        (s := { t with region := id + 1 }) cell n
-      simp only [runUnits, runUnit, CoreJS.inRegion, execStmt, M.bind_apply, modifyState, same]
-  | _ => rfl
+  apply StepWindow.sameAt (runUnits n) (unitStep n) (fun _ _ => rfl) (runUnits_append n)
+  intro t ranPrefix
+  have cell := kept w display n t ranPrefix
+  cases n with
+  | zero => rfl
+  | succ n =>
+    have same := FreshEnum.eval_selfFallback f fallback env self lk
+      (s := { t with region := id + 1 }) cell n
+    simp only [unitStep, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, runUnit, CoreJS.inRegion,
+      execStmt, M.bind_apply, modifyState, same]
 
 /-- Only try a replacement for which the ordinary pivot checker already has
 a proof. Both pivot positions are prefixes of `pre ++ crossed`. -/
