@@ -4,6 +4,7 @@ edition = "2023";
 
 package agentplane.identity.auth.delegation;
 
+import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig";
@@ -23,7 +24,7 @@ message ServiceDelegator {
   // A service SPIFFE ID: service IDs never use the agent Identity workload grammar.
   string spiffe_id = 1 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.pattern = "^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$"
+    (buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true
   ];
   // Connection provenance needs its own grant, which no settings file gives.
   bool connection_provenance = 2 [(buf.validate.field).bool.const = false];

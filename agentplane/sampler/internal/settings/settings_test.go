@@ -154,7 +154,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"unknown admin caller", func(c *samplerconfig.Settings) {
 			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
 			c.AdminServiceCallers = []string{"not-a-service"}
-		}, "admin_service_callers", "string.pattern"},
+		}, "admin_service_callers", "string.service_spiffe_id"},
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
 		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
