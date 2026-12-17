@@ -1953,7 +1953,11 @@ executable_test(
     name = "operations_reply_branch_test",
     src = "Operations/ReplyBranchTest.lean",
     module_system = True,
-    deps = [":operations_missed_reply"],
+    deps = [
+        ":operations_missed_reply",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
 )
 
 lean_library(
