@@ -103,7 +103,7 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-checkpoint)
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-machine-placement)
 separates landed changes from experiments and pending tests. Keep the
 [publication gates](#publication-gates) intact throughout.
 
@@ -215,14 +215,24 @@ different cells still fail the binding check.
 For changed order, [placement](Operations/Schedule.lean) now saves
 [all-bounds machine evidence](Operations/MachineSchedule.lean) when
 `MachineFamily.checkPair` succeeds for an `allOutcomes` exchange. This
-covers selected scalar declarations and dense spreads. Startup consumes
-that evidence directly. Other layouts can still carry an exchange script.
+covers [lexical aliases and literal allocations](https://github.com/agentydragon/ducktape/pull/25486)
+as well as scalar literals and closed native spreads. Check the alias at
+the reached state. A literal array needs no iterator promise. A spread
+still needs the live native iterator contract.
 
-- Cover the remaining exact exchanges on the machine. Start with an
-  alias of an initialized lexical binding and an empty object. Check
-  that moving the read before initialization still fails. Check iterator
-  lookup at the reached prefix and keep the ordinary initializer and
-  host crossing controls. Track which cases still take the script path.
+[Staged startup](Operations/MachineStartup.lean) and the production
+startup check now share [transfer](Operations/StartupTransfer.lean).
+The saved schedule can contain a script instead of a machine theorem.
+[An alias exchange after suspension](Operations/OrderedMachineTest.lean)
+needs the reached state to justify that script.
+
+- Share lexical resolution and the prefix walk. Keep track of which
+  writes the prefix actually made. A cell can be live on entry without a
+  preceding declaration. Preserve the temporal dead zone and crossed
+  write refusals in [the exchange tests](Operations/MoveTest.lean).
+- Cover the remaining exact exchanges on the machine. Exercise the
+  host crossing and abrupt completion paths. Check which proof the
+  placement result retained, since a successful startup can use either.
 - Replace the evaluator premise of `MoveProof.holds` and
   `GraphState.preservesBaseline` together. Migrate the direct consumers
   of evaluator equality in registration readback, startup and suspension.
@@ -302,12 +312,14 @@ universal placement obligations.
 
 **Deletion test.** The [CLI dependency check](BUILD.bazel) excludes
 `corejs_host_dispatch` and `corejs_eval_retained_callback`. Extend the
-check to `corejs_eval` across the full CLI dependency tree. At the integration checkpoint the direct CoreJS
-importers were `Frame`, `Fuel`, `LiteralValue` and `HostDispatch`. Trace
-their indirect users too, including proofs, debug targets and test
-runners. Delete the evaluator, its rules and build targets. Run the
-axiom audits, refusal controls and strict library workflows on the same
-revision. A passing workload alone cannot exclude a hidden fallback.
+check to `corejs_eval` across the full CLI dependency tree. Separate
+checks now protect [reference execution](Operations/Reference.lean) and
+[plan construction](../EsmSplit/CoreJS/PlanPlacement.lean). Follow the
+remaining [placement dependencies](ENGINEERING_LOG.md#2026-12-16-machine-placement)
+through proofs, debug targets and tests. Delete the evaluator, its rules
+and build targets. Run the axiom audits, refusal controls and strict
+library workflows on the same revision. A passing workload alone cannot
+exclude a hidden fallback.
 
 ## Browser-free milestone
 
