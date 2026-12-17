@@ -2688,12 +2688,58 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_factory_scope",
+    srcs = ["EsmSplit/CoreJS/FactoryScope.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_fragment",
+        ":corejs_key_lookup",
+        ":corejs_link_allocation",
+        ":corejs_scope_kernel",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_factory_scope_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_factory_scope"],
+)
+
+lean_library(
     name = "corejs_factory_frame",
     srcs = ["EsmSplit/CoreJS/FactoryFrame.lean"],
     module_system = True,
     deps = [
-        ":corejs_linked_pivot_reads",
-        ":corejs_scope",
+        ":corejs_factory_scope",
+        ":corejs_move_local",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_factory_frame_no_scope_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_reads$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+        "//devinfra/js/debundle/lean:corejs_scope$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_factory_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_factory_frame_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.FactoryFrame",
+        "EsmSplit.CoreJS.FactoryScope",
+    ],
+    required_theorems = [
+        "CoreJS.FactoryBinding.transfer",
+        "CoreJS.factoryInitializerLocal",
+        "CoreJS.local_enterFactory",
+        "CoreJS.local_factory",
+    ],
+    deps = [
+        ":corejs_factory_frame",
+        ":corejs_factory_scope",
     ],
 )
 
@@ -2714,6 +2760,7 @@ lean_library(
         ":corejs_dense_array_spread",
         ":corejs_evaluator_frame",
         ":corejs_factory_frame",
+        ":corejs_factory_scope",
         ":corejs_host_promise",
         ":corejs_inert_step",
         ":corejs_link_world",

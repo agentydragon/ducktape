@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.ClassParents
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.FactoryFrame
+public import EsmSplit.CoreJS.FactoryScope
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedCells
@@ -1565,20 +1566,6 @@ structure RecordReceiver (ready : State World.probe) where
   factory : Option FactoryBinding
   factoryAtLink : FactoryAt factory ready
 
-open LinkedBehavior in
-/-- Pick a linked factory used with an argument that captures the watched
-record. The subsequent prefix proof checks every intervening unit. -/
-private def receiverFactory? (ready : State World.probe) (units : List LinkedUnit)
-    (pivot : Nat) (receiver : Addr) :
-    Option ((f : FactoryBinding) ×' PLift (f.Holds ready)) :=
-  (units.takeWhile (·.id != pivot)).findSome? fun u => do
-    let .decl _ _ (.call (.var name) args) := u.stmt | none
-    guard (allocOnlyAll args && (freeExprs args).any (fun x => u.env.vars.lookup x == some receiver))
-    let cell ← u.env.vars.lookup name
-    let ⟨factory, ⟨_, atLink⟩⟩ ← FactoryBinding.atCell? ready cell
-    guard (factory.cell.region != 0 && factory.addr.region != 0)
-    return ⟨factory, ⟨atLink⟩⟩
-
 /-- Besides linked edges, propose the captures that local allocations might
 store in their regions. The owner and frame checks justify each actual step. -/
 private def allocationCaptures (incoming : Std.HashMap Nat (Std.HashSet Nat))
@@ -1612,7 +1599,7 @@ def recordReceiver? (ready : State World.probe) (incoming : Thunk (Option (Incom
   let ⟨b, ⟨bound⟩⟩ ← found? (ready.cellAt c)
   let ⟨factory, ⟨known⟩⟩ : (factory : Option FactoryBinding) × PLift (FactoryAt factory ready) ←
     if checkFactory then do
-      let ⟨f, fact⟩ ← receiverFactory? ready units pivot c
+      let ⟨f, fact⟩ ← FactoryBinding.forReceiver? ready units pivot c
       some ⟨some f, fact⟩
     else some ⟨none, ⟨trivial⟩⟩
   let edges := allocationCaptures ((incoming.get.map (·.incoming)).getD {}) units pivot factory
