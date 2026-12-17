@@ -1148,7 +1148,7 @@ private def checkIndepSwap (ready : State World.probe) (pre : List LinkedUnit) (
             vTotal := second w n
             uKeeps := reached_keeps a
             vKeeps := reached_keeps b }
-        exact indep.swap [] s ⟨display, pre, run⟩⟩
+        exact indep.swapWith (pure ()) s ⟨display, pre, run⟩⟩
   else none
 
 /-- A numeric supplier may be in another unit. Prove its reads against
