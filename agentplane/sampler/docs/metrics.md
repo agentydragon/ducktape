@@ -9,7 +9,9 @@ They carry no session, request, or model identifiers.
 Start with [Services](https://grafana.allegedly.works/d/agentplane-services) for
 deployment availability and resource use. Follow the header links to
 [Sampler](https://grafana.allegedly.works/d/agentplane) for provider latency and
-export backlog, [PostgreSQL](https://grafana.allegedly.works/d/agentplane-postgres)
+export backlog, [Go runtime](https://grafana.allegedly.works/d/agentplane-go-runtime)
+for memory, goroutines and garbage collection of every Agentplane service,
+[PostgreSQL](https://grafana.allegedly.works/d/agentplane-postgres)
 for cluster-wide WAL and archiving, or
 [GitHub notifications](https://grafana.allegedly.works/d/agentplane-notifications)
 for delivery and API budgets. The links preserve the time range.

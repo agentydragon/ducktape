@@ -124,6 +124,7 @@ def _add_dispatcher_workload(
         ),
         create_service=False,
         telemetry_enabled=True,
+        metrics_enabled=True,
         service_account=service_account,
         automount_service_account_token=False,
         registry_secret_name=registry_secret_name,

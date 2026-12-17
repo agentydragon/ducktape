@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 
@@ -111,6 +113,11 @@ func registerRuntimeAndProcessMetrics(meter metric.Meter) error {
 	if err != nil {
 		return fmt.Errorf("create Go heap system metric: %w", err)
 	}
+	memoryLimit, err := meter.Int64ObservableGauge("runtime.go.mem.limit",
+		metric.WithDescription("The Go runtime's soft memory limit (GOMEMLIMIT); absent when unset."), metric.WithUnit("By"))
+	if err != nil {
+		return fmt.Errorf("create Go memory limit metric: %w", err)
+	}
 	gcCount, err := meter.Int64ObservableCounter("runtime.go.gc.count",
 		metric.WithDescription("Number of completed Go garbage collection cycles since process start."), metric.WithUnit("{collection}"))
 	if err != nil {
@@ -145,6 +152,10 @@ func registerRuntimeAndProcessMetrics(meter metric.Meter) error {
 		observer.ObserveInt64(heapAlloc, int64(stats.HeapAlloc))
 		observer.ObserveInt64(heapInUse, int64(stats.HeapInuse))
 		observer.ObserveInt64(heapSys, int64(stats.HeapSys))
+		// SetMemoryLimit(-1) reads without changing; MaxInt64 means no limit is set.
+		if limit := debug.SetMemoryLimit(-1); limit != math.MaxInt64 {
+			observer.ObserveInt64(memoryLimit, limit)
+		}
 		observer.ObserveInt64(gcCount, int64(stats.NumGC))
 		observer.ObserveFloat64(gcPause, float64(stats.PauseTotalNs)/1e9)
 
@@ -167,7 +178,7 @@ func registerRuntimeAndProcessMetrics(meter metric.Meter) error {
 		}
 		observer.ObserveInt64(processFDs, int64(fds))
 		return nil
-	}, goRoutines, heapAlloc, heapInUse, heapSys, gcCount, gcPause, processCPU, processRSS, processFDs)
+	}, goRoutines, heapAlloc, heapInUse, heapSys, memoryLimit, gcCount, gcPause, processCPU, processRSS, processFDs)
 	if err != nil {
 		return fmt.Errorf("register Go runtime and process metrics: %w", err)
 	}

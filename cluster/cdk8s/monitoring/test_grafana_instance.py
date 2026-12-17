@@ -53,6 +53,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
         "agentplane-postgres",
         "agentplane-environments",
         "agentplane-services",
+        "agentplane-go-runtime",
     }
     for name in pages:
         assert dashboards[name]["folder"] == "Agentplane"

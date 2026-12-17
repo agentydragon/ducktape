@@ -116,6 +116,7 @@ class LlmIngress(Construct):
             tolerate_control_plane=True,
             placement=placement,
             telemetry_enabled=True,
+            metrics_enabled=True,
             registry_secret_name=registry_secret_name,
             go_memory_limit=True,
         )

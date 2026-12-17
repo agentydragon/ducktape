@@ -84,6 +84,31 @@ def test_history_export_destination_metrics(staging_manifests: list[dict[str, An
     assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]
 
 
+@pytest.mark.parametrize(
+    ("deployment_name", "exports_runtime_metrics"),
+    [
+        ("app", True),
+        ("llm-ingress", True),
+        ("sessions", True),
+        # A ServiceMonitor already scrapes the standard Go and process collectors from these `/metrics`.
+        ("environments", False),
+        ("mcp-edge", False),
+        ("policy-controller", False),
+    ],
+)
+def test_go_runtime_metrics_have_one_source_per_service(
+    staging_manifests: list[dict[str, Any]], deployment_name: str, exports_runtime_metrics: bool
+) -> None:
+    deployment = find_resource(staging_manifests, "Deployment", deployment_name)
+    env = {
+        entry["name"]: entry.get("value") for entry in one(deployment["spec"]["template"]["spec"]["containers"])["env"]
+    }
+    assert (env.get("OTEL_METRICS_EXPORTER") == "otlp") is exports_runtime_metrics
+    if exports_runtime_metrics:
+        assert env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] == "cumulative"
+        assert env["OTEL_EXPORTER_OTLP_ENDPOINT"]
+
+
 def test_central_sampler_workload_and_cross_service_grants(staging_manifests: list[dict[str, Any]]) -> None:
     namespace = staging.ENV.namespace
     assert find_resource(staging_manifests, "Database", "central-sampler")["spec"]["databaseReclaimPolicy"] == "retain"
