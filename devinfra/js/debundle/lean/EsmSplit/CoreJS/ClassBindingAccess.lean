@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ArgumentRead
+public import EsmSplit.CoreJS.ClassMethodFrame
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ObjectFrame
 
@@ -59,26 +60,10 @@ private theorem methodsFrame {r source} (nz : r ≠ 0) (env : Env) (safe : Env.S
         intro v _
         apply (reachFrame_toKey r (· = source) [] (ArgumentEnvelope r source) v).bind
         intro k _
-        have method : ReachFrame (fun _ => True) r (· = source) [] (ArgumentEnvelope r source) (SafeVal (ArgumentEnvelope r source))
-            (makeClassMethod env home k "" f : M W Val) := by
-          rcases k with _ | (_ | _ | _) <;> unfold makeClassMethod
-          case symbol.registered | symbol.fresh => exact reachFrame_unknown _ _ _ _ _ _
-          all_goals
-            apply reachFrame_makeFuncWithScope (displayName := _) ArgumentEnvelope.away
-              (fun kind => ArgumentEnvelope.obj _ (show kind.instanceProto.region ≠ r by cases kind <;> exact Ne.symm nz))
-              (fun func => ArgumentEnvelope.obj _ (show func.intrinsicProto.region ≠ r by
-                unfold Func.intrinsicProto
-                repeat' split
-                all_goals exact Ne.symm nz))
-              (fun obj h => reachFrame_alloc obj h fun a ha => ArgumentEnvelope.obj a ha.1)
-            rw [hm.1]
-            exact reachFrame_pure _ _ _ _ _ (safe.setHome _ (by simpa using hh))
-        apply method.bind
-        intro mval hv
-        apply (reachFrame_defineOwn ArgumentEnvelope.away hh _ _ ?_).bind
-        · intro _ _
-          exact (ih ms hm.2).bind fun keys _ => reachFrame_pure _ _ _ _ keys trivial
-        · exact ⟨by simpa using hv, by simp, by simp⟩
+        rw [← bind_assoc (makeClassMethod env home k "" f)]
+        apply (classMethod_frame (W := W) nz env safe home hh k f hm.1).bind
+        intro _ _
+        exact (ih ms hm.2).bind fun keys _ => reachFrame_pure _ _ _ _ keys trivial
 
 private theorem selfScope_access {r source} {env localEnv : Env} {name : Name} {self : Bool} {s t : State W}
     (safe : Env.Safe (ArgumentEnvelope r source) env) (access : Access [] (ArgumentEnvelope r source) s)
