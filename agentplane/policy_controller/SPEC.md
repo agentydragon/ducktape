@@ -158,7 +158,7 @@ checks apply to every authorized writer.
 
 ### Identity claims
 
-`claim_owners` maps exact service SPIFFE IDs to the claim kind they own (`sandbox|session|connection`); only
+`claim_owner_kinds` maps exact service SPIFFE IDs to the claim kind they own (`CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
 register, release nor sync another kind's claims. It requires `grpc_tls.client_ca_file` and defaults to empty,

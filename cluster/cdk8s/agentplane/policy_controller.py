@@ -27,7 +27,7 @@ from agentplane.net.peertls.config import (
     ServiceSPIFFEID,
 )
 from agentplane.policy_controller import config_pb2
-from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV, ClaimOwnerKind
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, environment_service, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
@@ -139,10 +139,10 @@ class PolicyController(Construct):
             writer_services=sorted({ACTIONS_URI, APP_URI, *provider}),
             policy_manager_services=sorted(policy_manager_services),
             # Each owner claims the Identities its objects name; the Dispatcher uses the gateway Sessions SVID.
-            claim_owners={
-                SANDBOX_CONTROLLER_URI: ClaimOwnerKind.SANDBOX,
-                GATEWAY_SESSIONS_URI: ClaimOwnerKind.SESSION,
-                MCP_EDGE_URI: ClaimOwnerKind.CONNECTION,
+            claim_owner_kinds={
+                SANDBOX_CONTROLLER_URI: config_pb2.CLAIM_OWNER_KIND_SANDBOX,
+                GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION,
+                MCP_EDGE_URI: config_pb2.CLAIM_OWNER_KIND_CONNECTION,
             },
             environment_service=config_pb2.EnvironmentServicePeer(
                 target=environment_service.environments_service(namespace).authority,

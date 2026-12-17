@@ -17419,10 +17419,6 @@ data:
       - spiffe://agentplane/crossplane-provider-agentplane
     policy_manager_services:
       - spiffe://agentplane/crossplane-provider-agentplane
-    claim_owners:
-      spiffe://agentplane/mcp-edge: connection
-      spiffe://agentplane/sandbox-controller: sandbox
-      spiffe://agentplane/sessions: session
     workload_reader_namespaces:
       spiffe://agentplane/actions:
         - agentplane-staging
@@ -17465,6 +17461,10 @@ data:
         client_uri: spiffe://agentplane/policy-controller
     database_max_connections: 8
     binding_sweep_interval_seconds: 60
+    claim_owner_kinds:
+      spiffe://agentplane/mcp-edge: CLAIM_OWNER_KIND_CONNECTION
+      spiffe://agentplane/sandbox-controller: CLAIM_OWNER_KIND_SANDBOX
+      spiffe://agentplane/sessions: CLAIM_OWNER_KIND_SESSION
 immutable: false
 ---
 apiVersion: v1

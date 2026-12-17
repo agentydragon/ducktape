@@ -129,7 +129,7 @@ class McpEdge(Construct):
             host="0.0.0.0",
             http_port=self.http.pod_port,
             operator_oidc=props.operator_oidc,
-            # The SVID above maps to the `connection` claim kind in claim_owners (policy_controller.py).
+            # The SVID above maps to the `connection` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims=config_pb2.IdentityClaims(mode="on", call_timeout_seconds=5, sync_period_seconds=60),
             max_wait_seconds=30,
             direct_wait_seconds=30,
