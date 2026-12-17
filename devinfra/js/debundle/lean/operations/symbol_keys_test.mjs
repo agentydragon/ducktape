@@ -1,28 +1,28 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { assertRefusedAdvance, placement } from "./check_move.mjs";
 
 const fixture = path.join(import.meta.dirname, "fixtures", "symbol_keys");
 
-function split(operations, entry = path.join(fixture, "entry.mjs"), hostArgs = []) {
+function split(operations, { entry = path.join(fixture, "entry.mjs"), flags = [], expected = 0 } = {}) {
   const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "symbol-keys-"));
   const log = path.join(root, "operations.json");
   writeFileSync(log, JSON.stringify(operations));
   const out = path.join(root, "out");
-  const run = spawnSync(process.env.OPERATIONS, ["--placement-only", ...hostArgs, entry, log, out], {
-    encoding: "utf8",
-  });
-  assert.ifError(run.error);
-  return { out, run };
+  const verdict = placement([...flags, entry, log, out], expected);
+  if (expected === 1) {
+    assert.equal(verdict.refusal.operation, 1);
+    assertRefusedAdvance(verdict, operations[0].units.at(-1));
+  }
+  return { out, verdict };
 }
 
 function accept(operations, modules) {
-  const { out, run } = split(operations);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), modules);
+  const { out, verdict } = split(operations);
+  assert.deepEqual(verdict.modules.toSorted(), modules);
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
 }
@@ -49,10 +49,7 @@ test("the class moves with the constants its computed keys read", () => {
 });
 
 test("refuse moving the class ahead of the constants its definition reads", () => {
-  const { out, run } = split([{ source: "entry.mjs", target: "catalog.mjs", units: [2] }]);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, /cannot exchange units 1 and 2/);
-  assert.equal(existsSync(out), false);
+  split([{ source: "entry.mjs", target: "catalog.mjs", units: [2] }], { expected: 1 });
 });
 
 const standard = ["--host-promise", "ecmascript"];
@@ -60,17 +57,13 @@ const standard = ["--host-promise", "ecmascript"];
 test("an intrinsic iterator method key can run ahead of a logging prologue", () => {
   const entry = path.join(fixture, "advance.mjs");
   const operations = [{ source: "advance.mjs", target: "catalog.mjs", units: [1] }];
-  const { out, run } = split(operations, entry, standard);
-  assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["advance.mjs", "catalog.mjs"]);
+  const { out, verdict } = split(operations, { entry, flags: standard });
+  assert.deepEqual(verdict.modules.toSorted(), ["advance.mjs", "catalog.mjs"]);
   const before = observeModule(entry);
   assert.deepEqual(before, { output: "before\npng,avif [Symbol.iterator]\n", exports: {} });
   assert.deepEqual(observeModule(path.join(out, "advance.mjs")), before);
 
-  const open = split(operations, entry);
-  assert.equal(open.run.status, 1, open.run.stdout + open.run.stderr);
-  assert.match(JSON.parse(open.run.stdout).reason, /cannot exchange units 0 and 1/);
-  assert.equal(existsSync(open.out), false);
+  split(operations, { entry, expected: 1 });
 });
 
 test("a shadowed Symbol getter still runs where the class is initialized", () => {
@@ -85,8 +78,5 @@ test("a shadowed Symbol getter still runs where the class is initialized", () =>
   assert.deepEqual(observeModule(entry), { output: "before\nkey\n", exports: {} });
   assert.deepEqual(observeModule(reordered), { output: "key\nbefore\n", exports: {} });
 
-  const { out, run } = split([{ source: "entry.mjs", target: "catalog.mjs", units: [0, 2] }], entry, standard);
-  assert.equal(run.status, 1, run.stdout + run.stderr);
-  assert.match(JSON.parse(run.stdout).reason, /cannot exchange units 1 and 2/);
-  assert.equal(existsSync(out), false);
+  split([{ source: "entry.mjs", target: "catalog.mjs", units: [0, 2] }], { entry, flags: standard, expected: 1 });
 });

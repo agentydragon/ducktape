@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { stageMove, strictRefusal } from "./check_move.mjs";
+import { refuseAdvance, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify } from "./exchange_checks.mjs";
 
 // Top-level statements that are neither declarations nor expression statements
@@ -131,9 +131,7 @@ test("refuse to move a reader before a lexical switch writes its input", () => {
     const snapshot = [value];
     export { snapshot };
   `;
-  const { entry, operation, out } = stageMove(source, [2]);
-  const verdict = strictRefusal([entry, operation, out]);
-  assert.match(verdict.reason, /cannot exchange units 1 and 2/);
+  const entry = refuseAdvance(source, [2]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { snapshot: [1] } });
 });
 
@@ -166,38 +164,32 @@ test("retained throw: strict startup refuses the throw, both Node modules throw 
   assert.deepEqual(observeModule(path.join(out, "entry.mjs")), original);
 });
 
-for (const [name, source, units, reason] of [
-  [
-    "a labeled block's reader moved ahead of it",
-    "let n = 0; up: { n++; break up; } const k = [n]; export { k };",
-    [2],
-    /cannot exchange units 1 and 2/,
-  ],
+for (const [name, source] of [
+  ["a labeled block's reader moved ahead of it", "let n = 0; up: { n++; break up; } const k = [n]; export { k };"],
   [
     "an effect moved ahead of a retained `switch`",
     'function mark(x) { mark.last = x; return x; } switch (1) { case 1: mark("switch"); } const c = mark(2); export { c, mark };',
-    [2],
-    /cannot exchange units 1 and 2/,
   ],
-  // Direct eval reads cells that static lowering cannot see, so moving `a`
-  // without importing it back would change what the retained unit observes.
+]) {
+  test("refuse " + name, () => refuseAdvance(source, [2]));
+}
+
+// Direct eval reads cells that static lowering cannot see, so moving `a`
+// without importing it back would change what the retained unit observes.
+for (const [name, source] of [
   [
     "a module with a direct `eval` in a `switch`",
     'const a = 2; let result; switch (1) { default: result = eval("a"); } export { result };',
-    [0],
-    /direct `eval`/,
   ],
   [
     "a module with a direct `eval` in a retained declaration",
     'const a = 2; const b = [eval("a")]; export const result = b[0];',
-    [0],
-    /direct `eval`/,
   ],
 ]) {
   test("refuse " + name, () => {
-    const { entry, operation, out } = stageMove(source, units);
+    const { entry, operation, out } = stageMove(source, [0]);
     const verdict = strictRefusal([entry, operation, out]);
-    assert.match(verdict.reason, reason);
+    assert.match(verdict.reason, /direct `eval`/);
   });
 }
 

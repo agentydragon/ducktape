@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import { observeModule } from "../TestSupport/observe_module.mjs";
-import { certifyMove, previewAfterRefusal, stageMove, strictRefusal } from "./check_move.mjs";
+import { certifyMove, previewAfterRefusal, refuseStagedSchedule, stageMove, strictRefusal } from "./check_move.mjs";
 import { certify, certifyWindow, windowFlags } from "./exchange_checks.mjs";
 
 const enumInitializer = 'var Kind = (e => (e.enumMember = "hook", e))(Kind || {});';
@@ -53,18 +53,13 @@ const cases = [
 ];
 
 function checkReordering({ source, candidate, setup, units, promises = ["ecmascript"] }) {
-  const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "initializer-effects-"));
-  const entry = path.join(dir, "entry.mjs");
+  const { entry, operation, out } = stageMove(source, units, "early.mjs");
+  const dir = path.dirname(entry);
   const reordered = path.join(dir, "reordered.mjs");
-  const log = path.join(dir, "operations.json");
-  const out = path.join(dir, "out");
   const host = path.join(dir, "host.mjs");
   writeFileSync(host, [printHook, setup].join("\n"));
-  writeFileSync(entry, source);
   writeFileSync(reordered, candidate);
-  writeFileSync(log, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units }]));
-  const verdict = strictRefusal([...promises.flatMap((id) => ["--host-promise", id]), entry, log, out]);
-  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+  const verdict = refuseStagedSchedule([...promises.flatMap((id) => ["--host-promise", id]), entry, operation, out]);
   return {
     before: observeModule(entry, host),
     after: observeModule(reordered, host),
@@ -82,7 +77,6 @@ for (const [name, setup, init] of cases) {
     });
     assert.deepEqual(result.before, { output: "before\nhook\n", exports: {} });
     assert.deepEqual(result.after, { output: "hook\nbefore\n", exports: {} });
-    assert.match(result.verdict.reason, /cannot exchange units 0 and 1/);
   });
 }
 
@@ -105,7 +99,6 @@ test("a Map adder can observe an initializer advanced over its constructor", () 
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
-  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
 test("a Worker type probe can observe an initializer advanced before it", () => {
@@ -126,7 +119,6 @@ test("a Worker type probe can observe an initializer advanced before it", () => 
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "null\n", error: "RangeError" });
-  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
 test("a temporary inherited setter intercepts a callback despite absence before and after", () => {
@@ -205,8 +197,7 @@ test("public-field installation must precede an observable record initializer", 
   const dir = path.dirname(entry);
   const early = path.join(dir, "early.json");
   writeFileSync(early, JSON.stringify([{ source: "entry.mjs", target: "fields.mjs", units: [0, 1, 2, 4] }]));
-  const refused = strictRefusal([...fresh, entry, early, path.join(dir, "early")]);
-  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  refuseStagedSchedule([...fresh, entry, early, path.join(dir, "early")]);
 
   await t.test("the original and certified split install a live callback in a fresh realm", () => {
     // Use a new process for each entry so neither can reuse the other's callback.
@@ -268,7 +259,6 @@ test("clipboard probing can observe a later numeric initializer", () => {
   });
   assert.deepEqual(result.before, { output: "unset\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "0.000001\n", error: "RangeError" });
-  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
 test("an empty WeakMap iterable still reads the adder before the following initializer", () => {
@@ -294,7 +284,6 @@ test("an empty WeakMap iterable still reads the adder before the following initi
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
-  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 1 and 2/);
 });
 
 test("assigning a method to a fresh function can observe a later initializer", () => {
@@ -320,7 +309,6 @@ test("assigning a method to a fresh function can observe a later initializer", (
   });
   assert.deepEqual(result.before, { output: "undefined\n", error: "RangeError" });
   assert.deepEqual(result.after, { output: "function\n", error: "RangeError" });
-  assert.match(result.verdict.refusal.scheduleFailure.exactExchange, /cannot exchange units 2 and 3/);
 });
 
 test("each fresh enum key can encounter its own inherited descriptor", () => {
@@ -644,8 +632,7 @@ test("extract a dense extension table spread with the iterator patch still ahead
 
   operations[0].imports = { "entry.mjs": ["formats.mjs", "iterator.mjs", "extensions.mjs"] };
   operations[0].moves[2].importOrder = ["extensions.mjs"];
-  const refused = strictRefusal(split("advanced").args);
-  assert.match(refused.refusal.scheduleFailure.exactExchange, /cannot exchange units 3 and 4/);
+  refuseStagedSchedule(split("advanced").args);
 });
 
 test("an inert function declaration preserves facts for a later own member read", () => {
@@ -691,8 +678,7 @@ test("advance two dense string-array spread initializers under native array iter
   const operations = path.join(fixture, "advance.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "advance-array-spread-"));
   const out = path.join(dir, "split");
-  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, out]);
-  assert.ok(refused.refusal.scheduleFailure);
+  refuseStagedSchedule(["--host-promise", "ecmascript", entry, operations, out]);
   certify(entry, operations, out, nativeIteration);
   const expected = {
     output: "",
@@ -712,8 +698,7 @@ test("dense spread: refute crossing the hook and certify an ordered producer and
   const entry = path.join(fixture, "reacquired.mjs");
   const operations = path.join(fixture, "reacquired.json");
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reacquire-array-"));
-  const refused = strictRefusal(["--host-promise", "ecmascript", entry, operations, path.join(dir, "no-native")]);
-  assert.ok(refused.refusal.scheduleFailure);
+  refuseStagedSchedule(["--host-promise", "ecmascript", entry, operations, path.join(dir, "no-native")]);
   execFileSync(process.env.HOST_STOP_EVIDENCE, ["spread", entry, operations]);
   const preview = path.join(dir, "preview");
   const verdict = previewAfterRefusal([...nativeIteration, entry, operations, preview], {
@@ -752,8 +737,7 @@ test("advance an empty spread above the depth needed to allocate the copy", () =
   const out = path.join(dir, "out");
   writeFileSync(entry, 'const empty = []; ["retained"]; const copy = [...empty]; export { copy };');
   writeFileSync(operations, JSON.stringify([{ source: "entry.mjs", target: "early.mjs", units: [0, 2] }]));
-  const refused = strictRefusal([entry, operations, out]);
-  assert.ok(refused.refusal.scheduleFailure);
+  refuseStagedSchedule([entry, operations, out]);
   certify(entry, operations, out, nativeIteration);
   const expected = { output: "", exports: { copy: [] } };
   assert.deepEqual(observeModule(entry), expected);

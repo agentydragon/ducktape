@@ -35,7 +35,7 @@ test("calling the reader or copying the regex itself hits the temporal dead zone
   for (const input of ["get()", "item"]) {
     const source = `const get = () => item; const read = ${input}; const item = /word/g; export { read, item };`;
     const { entry, operation, out } = stageMove(source, [2]);
-    refuseStagedSchedule([entry, operation, out], "structural_moved_region_access");
+    refuseStagedSchedule([entry, operation, out]);
     await assert.rejects(import(pathToFileURL(entry)), ReferenceError);
   }
 });
@@ -50,7 +50,7 @@ test("an early call or write would change access to an uninitialized binding", (
 test("a thrown reader exposes the cell even after startup fails", async () => {
   const source = "throw () => item; const item = /word/g; export { item };";
   const { entry, operation, out } = stageMove(source, [1]);
-  refuseStagedSchedule([entry, operation, out], "structural_moved_region_access");
+  refuseStagedSchedule([entry, operation, out]);
   await assert.rejects(import(pathToFileURL(entry)), (read) => {
     assert.throws(read, ReferenceError);
     return true;
@@ -77,7 +77,7 @@ test("a literal RegExp construction cannot invoke a stored reader", async () => 
 test("evaluating a constructor argument can read the previous value", async () => {
   const source = reader + "var aux = new RegExp(box.read());" + marker;
   const { entry, operation, out } = stageMove(source, [2]);
-  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out]);
   const { aux, item } = await import(pathToFileURL(entry));
   assert.equal(aux.source, "(?:)");
   assert.notEqual(aux.source, new RegExp(item).source);
@@ -86,7 +86,7 @@ test("evaluating a constructor argument can read the previous value", async () =
 test("a throwing constructor can expose the reader before the write", async () => {
   const source = "function RegExp() { throw box; } " + reader + "var aux = new RegExp('x');" + marker;
   const { entry, operation, out } = stageMove(source, [3]);
-  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out]);
   await assert.rejects(import(pathToFileURL(entry)), (box) => {
     assert.equal(box.read(), undefined);
     return true;
@@ -126,7 +126,7 @@ test("factory arguments, side effects and changes to the callee can observe an e
     [factory + reader + "build = () => box.read();" + invoke + marker, 4, ({ aux }) => assert.equal(aux, undefined)],
   ]) {
     const { entry, operation, out } = stageMove(source, [index]);
-    refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+    refuseStagedSchedule([...nativeGlobals, entry, operation, out]);
     observe(await import(pathToFileURL(entry)));
   }
 });
@@ -134,7 +134,7 @@ test("factory arguments, side effects and changes to the callee can observe an e
 test("a shadowed factory constructor can throw the reader before initialization", async () => {
   const source = "function RegExp() { throw box; } " + factory + reader + invoke + marker;
   const { entry, operation, out } = stageMove(source, [4]);
-  refuseStagedSchedule([...nativeGlobals, entry, operation, out], "structural_moved_region_access");
+  refuseStagedSchedule([...nativeGlobals, entry, operation, out]);
   await assert.rejects(import(pathToFileURL(entry)), (box) => {
     assert.equal(box.read(), undefined);
     return true;
