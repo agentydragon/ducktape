@@ -9553,3 +9553,14 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.runs"],
     deps = [":operations_record_scalar_audit"],
 )
+
+executable_test(
+    name = "record_scalar_test",
+    src = "Operations/RecordScalarTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_record_scalar_audit",
+        ":operations_schedule",
+        ":operations_startup_transfer",
+    ],
+)
