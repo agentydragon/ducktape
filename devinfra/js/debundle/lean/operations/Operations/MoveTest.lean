@@ -315,13 +315,13 @@ private def checkClassPlacement (members : String) (cost : Nat) : IO Unit := do
     let .ok () final := beforeJobs World.probe [] cost moved.installed | throw (IO.userError "class stopped")
     let some (.obj c) := (final.cellAt binding).bind Binding.value | throw (IO.userError "missing constructor")
     let some ctor := final.objAt c | throw (IO.userError "missing constructor object")
-    let some (.data (.num n) true true true) := ctor.props.lookup "limit" | throw (IO.userError "missing field")
+    let some (.data (.num n) true true true) := ctor.props.lookup (PropertyKey.str "limit") | throw (IO.userError "missing field")
     unless n == 3 do throw (IO.userError "wrong static initializer value")
-    let some (.data (.obj addr) ..) := ctor.props.lookup "prototype" | throw (IO.userError "missing prototype")
+    let some (.data (.obj addr) ..) := ctor.props.lookup (PropertyKey.str "prototype") | throw (IO.userError "missing prototype")
     let some proto := final.objAt addr | throw (IO.userError "missing prototype object")
-    let some (.accessor (.obj _) .undef false true) := proto.props.lookup "size"
+    let some (.accessor (.obj _) .undef false true) := proto.props.lookup (PropertyKey.str "size")
       | throw (IO.userError "wrong getter descriptor")
-    let some (.data (.obj _) true false true) := proto.props.lookup "run"
+    let some (.data (.obj _) true false true) := proto.props.lookup (PropertyKey.str "run")
       | throw (IO.userError "wrong method descriptor")
   let ready := original.link.ready
   let missing := {ready with heap := ready.heap.extract 0 (cls.id+1)}
