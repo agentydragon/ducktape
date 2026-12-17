@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineStartup
+import Operations.LegacyHolds
 
 public section
 

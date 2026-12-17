@@ -3988,7 +3988,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/StagedLayout.lean"],
     module_system = True,
-    deps = [":operations_machine_startup"],
+    deps = [
+        ":operations_legacy_holds",
+        ":operations_machine_startup",
+    ],
 )
 
 lean_proof_test(
