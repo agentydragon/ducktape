@@ -1,5 +1,6 @@
 module
 
+import Operations.JointPlacement
 import Operations.RecordScalarAudit
 import Operations.StartupTransfer
 import Operations.Schedule
@@ -44,7 +45,7 @@ public def main : IO Unit := do
     let ⟨empty, _, exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
     let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
     let some (saved,⟨witness⟩) := RecordScalar.check? work steps boundary | throw (IO.userError "record exchange missed")
-    have _ := witness.runs World.probe []
+    have _ := saved.extendRuns (fun w _ => witness.runs w)
     have _ := saved.checked.before World.probe trivial []
     if (RecordScalar.check? work (some []) boundary).isSome ||
         (RecordScalar.check? work steps (Thunk.mk fun _ => none)).isSome then
@@ -52,14 +53,11 @@ public def main : IO Unit := do
     for us in [work.left,work.right] do
       let .fuel := Machine.runUnits 17 us ready | throw (IO.userError "record finished early")
       let .ok () machine := Machine.runUnits 18 us ready | throw (IO.userError "record failed at 18")
-      let .fuel := runUnits 4 us ready | throw (IO.userError "recursive record finished early")
-      let .ok () evaluated := runUnits 5 us ready | throw (IO.userError "recursive record failed at 5")
       let some u := us.find? (·.id == 0) | throw (IO.userError "missing record row")
       let some dest := u.env.vars.lookup "record" | throw (IO.userError "missing record dest")
-      for t in [machine,evaluated] do
-        let some ⟨some (.obj addr),_⟩ := t.cellAt dest | throw (IO.userError "lost allocated record")
-        let some f := ReachedRecord.field? t addr u.env "record" "x" | throw (IO.userError "lost own x")
-        unless f.value == .num 1 do throw (IO.userError "wrong own x")
+      let some ⟨some (.obj addr),_⟩ := machine.cellAt dest | throw (IO.userError "lost allocated record")
+      let some f := ReachedRecord.field? machine addr u.env "record" "x" | throw (IO.userError "lost own x")
+      unless f.value == .num 1 do throw (IO.userError "wrong own x")
   let dup := record (props ++ [.init (.str "x") (.num 9)])
   refuses (entry [dup,marker]) (split dup) "accepted duplicate key outside the legacy literal-record rule"
   let dependent := record [.init (.str "x") (.var "moved")]

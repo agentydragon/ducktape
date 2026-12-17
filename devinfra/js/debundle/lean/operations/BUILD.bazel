@@ -5181,6 +5181,7 @@ executable_test(
     src = "Operations/RecordRotationTest.lean",
     module_system = True,
     deps = [
+        ":operations_joint_placement",
         ":operations_record_rotation_audit",
         ":operations_schedule",
         ":operations_startup_transfer",
@@ -10733,6 +10734,7 @@ executable_test(
     src = "Operations/RecordScalarTest.lean",
     module_system = True,
     deps = [
+        ":operations_joint_placement",
         ":operations_record_scalar_audit",
         ":operations_schedule",
         ":operations_startup_transfer",
