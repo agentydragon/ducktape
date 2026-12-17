@@ -2183,7 +2183,9 @@ assert_no_deps(
     name = "operations_graph_no_open_call_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_move$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_split$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",

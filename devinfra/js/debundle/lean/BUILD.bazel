@@ -1532,13 +1532,23 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_inert_step",
+    srcs = ["EsmSplit/CoreJS/InertStep.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_fragment",
+    ],
+)
+
+lean_library(
     name = "corejs_move_local",
     srcs = ["EsmSplit/CoreJS/MoveLocal.lean"],
     module_system = True,
     deps = [
         ":corejs_eval_frame",
         ":corejs_region_local",
-        ":corejs_split",
+        ":corejs_schedule",
         ":semantics",
     ],
 )
@@ -1555,8 +1565,10 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/Move.lean"],
     module_system = True,
     deps = [
+        ":corejs_inert_step",
         ":corejs_link_allocation",
         ":corejs_move_local",
+        ":corejs_split",
     ],
 )
 
@@ -2096,8 +2108,8 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StableIntrinsic.lean"],
     module_system = True,
     deps = [
+        ":corejs_eval",
         ":corejs_host_premises",
-        ":corejs_move",
         ":corejs_stable_intrinsic_descriptor",
     ],
 )
@@ -2512,10 +2524,11 @@ lean_library(
         ":corejs_evaluator_frame",
         ":corejs_factory_frame",
         ":corejs_host_promise",
+        ":corejs_inert_step",
         ":corejs_link_world",
         ":corejs_linked_cells",
         ":corejs_linked_pivot_reads",
-        ":corejs_move",
+        ":corejs_move_local",
         ":corejs_prefix_read_shape",
         ":corejs_property_read_footprint",
         ":corejs_ready_completion",
@@ -3871,7 +3884,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/OrderedRun.lean"],
     module_system = True,
     deps = [
-        ":corejs_fragment",
+        ":corejs_inert_step",
         ":corejs_linked_run",
         ":corejs_ordered_links",
         ":corejs_schedule",

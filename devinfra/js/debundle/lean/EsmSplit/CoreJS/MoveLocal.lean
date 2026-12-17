@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.EvalFrame
 public import EsmSplit.CoreJS.RegionLocal
-public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.Semantics
 
 @[expose] public section

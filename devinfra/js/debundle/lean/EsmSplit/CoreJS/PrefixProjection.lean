@@ -9,7 +9,8 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedCells
 public import EsmSplit.CoreJS.LinkedPivotReads
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.InertStep
+public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.PrefixReadShape
 public import EsmSplit.CoreJS.PropertyReadFootprint
 public import EsmSplit.CoreJS.ReadyCompletion

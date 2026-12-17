@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Fragment
+public import EsmSplit.CoreJS.InertStep
 public import EsmSplit.CoreJS.LinkedRun
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.Schedule
@@ -18,23 +18,9 @@ positive fuel the step returns normally and resets the region to zero. -/
 theorem runUnit_inert_succ {u : LinkedUnit} (h : u.stmt.inert = true) (fuel : Nat) :
     (unitStep (W := w) (fuel + 1) u : M w Flow) =
       (fun s : State w => .ok .normal { s with region := 0 }) := by
-  obtain ⟨id, stmt, env⟩ := u
-  change runUnit (fuel + 1) env id stmt = _
-  cases stmt with
-  | varDecl _ => rfl
-  | funDecl _ => rfl
-  | «opaque» code decls funs free run =>
-    simp only [Stmt.inert] at h
-    cases decls with
-    | nil =>
-      cases run with
-      | closures fns =>
-        cases fns with
-        | nil => rfl
-        | cons _ _ => simp at h
-      | world => simp at h
-    | cons _ _ => simp at h
-  | _ => simp [Stmt.inert] at h
+  funext s
+  change inRegion u.id (execStmt (fuel + 1) u.env u.stmt) s = _
+  rw [inRegion_result, execStmt_inert h] <;> rfl
 
 /-- At a positive evaluator budget, dropping inert rows preserves the result
 of a schedule that starts at the root. -/

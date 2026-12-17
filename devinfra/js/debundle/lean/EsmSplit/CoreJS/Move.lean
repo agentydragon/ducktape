@@ -1,33 +1,15 @@
 module
 
 public import EsmSplit.CoreJS.LinkAllocation
+public import EsmSplit.CoreJS.InertStep
 public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.Split
 
 @[expose] public section
 
 namespace CoreJS
 
 variable {W : World}
-
-/-- An inert statement leaves the entire current state intact when it runs. -/
-theorem execStmt_inert {env : Env} {st : Stmt} (hst : st.inert = true)
-    (n : Nat) (s : State W) : execStmt (n + 1) env st s = .ok .normal s := by
-  cases st with
-  | «opaque» code decls funs free run =>
-    cases decls with
-    | cons => simp [Stmt.inert] at hst
-    | nil =>
-      cases run with
-      | world => simp [Stmt.inert] at hst
-      | closures fns =>
-        cases fns with
-        | cons => simp [Stmt.inert] at hst
-        | nil =>
-          unfold execStmt; rfl
-  | _ =>
-    first
-    | (unfold execStmt; rfl)
-    | simp [Stmt.inert] at hst
 
 theorem inert_unit {n id : Nat} {env : Env} {st : Stmt} (hst : st.inert = true) {u s' : State W}
     {f : Flow} (h : runUnit n env id st u = .ok f s') :
