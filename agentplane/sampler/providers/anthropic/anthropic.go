@@ -150,6 +150,9 @@ func BuildRequest(params RequestParams, config *samplerconfig.AnthropicMessages,
 	if cache := config.GetPromptCache(); cache != nil {
 		body.CacheControl = &CacheControl{Type: "ephemeral", TTL: cache.GetTtl()}
 	}
+	// TODO: Nothing surfaces the diagnostics.cache_miss_reason Anthropic returns on message_start;
+	//   it is only in retained native evidence. Check what staging Sessions report (e.g. whether
+	//   effort controls or environment-context appends break the cache) and consider exposing it.
 	if config.GetCacheDiagnostics() {
 		var previous *string
 		if previousMessageID != "" {
