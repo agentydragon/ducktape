@@ -111,6 +111,29 @@ another job behind the existing tail. Returning the object after a
 different await reads its getter during resolution. Throwing that same
 object preserves its identity without reading the getter.
 
+## 2026-12-17: a guard that can skip a host request
+
+[WindowGuard](../EsmSplit/CoreJS/WindowGuard.lean) separates resolving
+`window` from asking whether the key is present. Both operations can
+change the host state. The machine takes seven transitions to reach the
+Boolean above the saved frames. An unanswered membership request keeps
+the state from the binding lookup.
+
+[HostBranch](Operations/HostBranch.lean) links the source and the split
+that moves the guard. When `"x" in window` holds, the guard throws at
+13 ticks and leaves the export uninitialized in region 1. It needs no
+answer for `y`. Otherwise the empty block finishes at 12 ticks. Each unit
+gets the same budget, so the ten-tick declaration can publish either
+Boolean and return to region 0. An unanswered `y` leaves the machine in
+region 2, with the second lookup recorded and the export uninitialized.
+
+[MoveTest](Operations/MoveTest.lean) checks the cutoffs and the refusal
+to move the declaration ahead of the guard. In that order the probe
+for `y` runs even when the guard throws. The [Node test](host_profile_test.mjs)
+logs binding lookups and membership checks on the source and placement
+preview. The strict CLI still refuses an unsupported window binding and
+writes no output.
+
 ## 2026-12-17: cells retained at a stop
 
 [JobObservation.savedByAwait](../EsmSplit/CoreJS/JobObservation.lean)

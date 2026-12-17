@@ -154,8 +154,13 @@ test("moving a typeof initializer preserves the distinction between a name and a
 });
 
 // Native counterpart of MoveTest.testHostBranch. Give each reply fresh module URLs.
-for (const present of [false, true]) {
-  test(`moving the guard preserves the host probes when x is ${present ? "present" : "absent"}`, async () => {
+for (const [present, reply] of [
+  [true, undefined],
+  [false, false],
+  [false, true],
+]) {
+  const scenario = present ? "x throws before y" : `x is absent and y is ${reply}`;
+  test(`moving the guard preserves the host probes when ${scenario}`, async () => {
     const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "host-branch-"));
     const source = path.join(dir, "entry.mjs");
     writeFileSync(source, 'if ("x" in window) throw "present"; export const result = "y" in window;');
@@ -172,22 +177,32 @@ for (const present of [false, true]) {
 
     for (const file of [source, path.join(out, "entry.mjs")]) {
       const trace = [];
-      globalThis.window = new Proxy(present ? { x: false, y: true } : { y: true }, {
+      const saved = Object.getOwnPropertyDescriptor(globalThis, "window");
+      const proxy = new Proxy(present ? { x: false } : reply ? { y: false } : {}, {
         has(target, key) {
           trace.push(key);
+          if (present && key === "y") assert.fail("the guard should have thrown before y");
           return Reflect.has(target, key);
+        },
+      });
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        get() {
+          trace.push("window");
+          return proxy;
         },
       });
       try {
         if (present) {
           await assert.rejects(import(file), (error) => error === "present");
-          assert.deepEqual(trace, ["x"]);
+          assert.deepEqual(trace, ["window", "x"]);
         } else {
-          assert.equal((await import(file)).result, true);
-          assert.deepEqual(trace, ["x", "y"]);
+          assert.equal((await import(file)).result, reply);
+          assert.deepEqual(trace, ["window", "x", "window", "y"]);
         }
       } finally {
-        delete globalThis.window;
+        if (saved) Object.defineProperty(globalThis, "window", saved);
+        else delete globalThis.window;
       }
     }
   });

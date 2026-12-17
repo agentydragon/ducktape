@@ -768,7 +768,7 @@ Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in
 0. Move and rename without changing execution order. Try a capturing rename.
 1. Exchange pure initializers. Try crossing a declaration needed by the initializer.
 2. Cross an unknown call after an effectful prefix. Try moving a write the call can observe.
-3. Branch on a host observation (`in` or `typeof`). Change only the unrecorded branch.
+3. Branch on a host observation (`in` or `typeof`). Change only the unrecorded branch. For the [window guard](Operations/HostBranch.lean), check both replies on the returning path and withhold the second reply on each path. The [native test](host_profile_test.mjs) compares the preview. Strict output still requires an answer for the window binding.
 4. Exercise built-ins on modeled objects (`Object.freeze`, Map, Symbol), including a replaced method.
 5. Exercise class heritage, static initialization and computed keys. Change a getter’s call order.
 6. Hand a closure to the host. Reenter before a captured binding initializes.

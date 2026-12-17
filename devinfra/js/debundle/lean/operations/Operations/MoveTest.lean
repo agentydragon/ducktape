@@ -239,18 +239,18 @@ private def testRegistryAhead : IO Unit := do
     | .ok _ => pure ()
     | .error why => throw (IO.userError s!"refused registration {unit} ahead of the prologue: {why}")
 
-private abbrev branchWorld (present : Bool) : World where
+private abbrev branchWorld (present : Bool) (second : Option Bool) : World where
   σ := List String
   init := []
   step := fun _ _ _ trace => (.unknown "unexpected host call", trace)
   talk := fun _ trace => (.unknown "unexpected host conversation", trace)
   hostRef := fun
-    | .binding "window", trace => some (.identity "window", trace)
+    | .binding "window", trace => some (.identity "window", trace ++ ["window"])
     | _, _ => none
   hostInObject := (· == "window")
   hostIn := fun
     | "window", "x", trace => some (present, trace ++ ["x"])
-    | "window", "y", trace => some (true, trace ++ ["y"])
+    | "window", "y", trace => second.map fun reply => (reply, trace ++ ["y"])
     | _, _, _ => none
 
 /-- Moving the guard preserves the schedule. Moving the continuation instead
@@ -268,15 +268,29 @@ private def testHostBranch : IO Unit := do
     throw (IO.userError "expected all-outcomes equality for the order-preserving split")
   for p in [before, kept] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
-    let .ok () normal := Machine.runProgram (branchWorld false) [] 32 p
-      | throw (IO.userError "absent x must reach the continuation")
-    unless normal.world.state == ["x", "y"] &&
-        normal.cellAt cell == some ⟨some (.bool true), false⟩ do
-      throw (IO.userError "wrong probe order or result after absent x")
-    let .throw (.str "present") abrupt := Machine.runProgram (branchWorld true) [] 32 p
-      | throw (IO.userError "present x must throw")
-    unless abrupt.world.state == ["x"] && abrupt.cellAt cell == some ⟨none, false⟩ do
-      throw (IO.userError "the continuation ran despite the throw")
+    for fuel in (List.range 14) ++ [32] do
+      for reply in [false, true] do
+        match Machine.runProgram (branchWorld false (some reply)) [] fuel p with
+        | .fuel => unless fuel < 12 do throw (IO.userError "guard exhausted at its return threshold")
+        | .ok () normal =>
+          unless fuel >= 12 && normal.region == 0 && normal.world.state == ["window", "x", "window", "y"] &&
+              normal.cellAt cell == some ⟨some (.bool reply), false⟩ do
+            throw (IO.userError "wrong budget, probe order or export after absent x")
+        | _ => throw (IO.userError "absent x must reach the continuation")
+      match Machine.runProgram (branchWorld true none) [] fuel p with
+      | .fuel => unless fuel < 13 do throw (IO.userError "guard exhausted at its throw threshold")
+      | .throw (.str "present") abrupt =>
+        unless fuel >= 13 && abrupt.region == 1 && abrupt.world.state == ["window", "x"] &&
+            abrupt.cellAt cell == some ⟨none, false⟩ do
+          throw (IO.userError "wrong budget or continuation after the throw")
+      | _ => throw (IO.userError "present x must throw without an answer for y")
+      match Machine.runProgram (branchWorld false none) [] fuel p with
+      | .fuel => unless fuel < 12 do throw (IO.userError "missing host answer mistaken for exhaustion")
+      | .unknown (.model "unsupported host in y in window") stopped =>
+        unless fuel >= 12 && stopped.region == 2 && stopped.world.state == ["window", "x", "window"] &&
+            stopped.cellAt cell == some ⟨none, false⟩ do
+          throw (IO.userError "lost the state just before the unanswered probe")
+      | _ => throw (IO.userError "an unanswered probe must stop the declaration")
   let changed ← IO.ofExcept (checkProbePair before early)
   match checkLinkedMove [] changed (allowInitializerSwap := true) with
   | .ok _ => throw (IO.userError "accepted the second probe ahead of the guard")
@@ -284,9 +298,9 @@ private def testHostBranch : IO Unit := do
     unless why.contains "unit 1 may throw ahead" do
       throw (IO.userError s!"unexpected refusal: {why}")
   let some [("result", cell)] := exports World.probe early | throw (IO.userError "missing reordered result")
-  let .throw (.str "present") bad := Machine.runProgram (branchWorld true) [] 32 early
+  let .throw (.str "present") bad := Machine.runProgram (branchWorld true (some true)) [] 32 early
     | throw (IO.userError "the reordered program lost the throw")
-  unless bad.world.state == ["y", "x"] && bad.cellAt cell == some ⟨some (.bool true), false⟩ do
+  unless bad.world.state == ["window", "y", "window", "x"] && bad.cellAt cell == some ⟨some (.bool true), false⟩ do
     throw (IO.userError "expected the reordered initializer to run before the throw")
 
 private def placementEntry (rows : List (Nat × CoreJS.Stmt)) : Program :=
