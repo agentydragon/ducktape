@@ -1,5 +1,0 @@
-{
-  "status": 200,
-  "body": "",
-  "via": "kubectl service port-forward"
-}

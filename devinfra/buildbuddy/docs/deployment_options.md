@@ -34,13 +34,10 @@ executor and a self-hosted BuildBuddy service are separate deployment choices.
 
 ## GitLab evaluation boundary
 
-The retained [2026-10-25 GitLab spike acceptance record](../../../cluster/debug/gitlab_spike/2026-10-25-live.md#ci-registry-and-flux-delivery)
-documents Authentik OIDC login, a small Go test and `ko` image-publish path,
-private registry access, Flux notification and deployment. That evidence does
-not establish current live health, Dockerfile builds or general compatibility
-with the repository's GitHub Actions workflows. Use the [spike configuration
-and acceptance procedure](../../../cluster/x/gitlab_spike/README.md) for exact setup
-and remaining replacement gates.
+GitLab replaced Forgejo as the in-cluster Git host ([production GitLab](../../../cluster/cdk8s/gitlab/README.md)).
+The 2026-10 spike proved Authentik OIDC login, a small Go test and `ko` image-publish path, private
+registry access, Flux notification and deployment. It did not prove Dockerfile builds or general
+compatibility with the repository's GitHub Actions workflows.
 
 ## Decision gates
 
@@ -50,7 +47,7 @@ decisions:
 | Option                                                  | What it evaluates                                                                      |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | GitHub Actions + hosted BuildBuddy                      | Current baseline.                                                                      |
-| GitLab spike + hosted BuildBuddy                        | CI migration without changing the RBE service.                                         |
+| GitLab CI + hosted BuildBuddy                           | CI migration without changing the RBE service.                                         |
 | Existing self-hosted executor pools + hosted BuildBuddy | A constrained execution lane; not a self-hosted BuildBuddy service.                    |
 | Self-hosted BuildBuddy service and executors            | A separate proposal requiring product, licensing, operational and workload validation. |
 
