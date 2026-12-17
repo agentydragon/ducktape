@@ -8,8 +8,7 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
-private def check (src dst : List (Nat × Stmt)) (expected : Bool)
-    (fallback := false) : IO Unit := do
+private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair (program src) (program dst))
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
@@ -18,7 +17,7 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
   let ⟨_, boundary⟩ := (← IO.ofExcept (MachineFamily.checkedSuffix work none)).down
   let result := DenseDecision.joint? ps work script boundary
   unless result.isSome == expected do throw (IO.userError "wrong dense decision")
-  if expected || fallback then
+  if expected then
     let some ⟨ready⟩ := work.initial | throw (IO.userError "missing common state")
     unless (checkDenseExchange? ps pair.before pair.after ready script).isSome do
       throw (IO.userError "admitted an exchange rejected by projection")
@@ -55,4 +54,5 @@ public def main : IO Unit := do
   let combined := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "twin")]))
   let prefixed := (2, Stmt.decl .const "copy" (.arr [.str "date:", .spreadArg (.var "table")]))
   for row in [combined, prefixed] do
-    check [table, twin, marker, row] [table, twin, row, marker] false (fallback := true)
+    check [table, twin, marker, row] [table, twin, row, marker] true
+    check [table, twin, row, marker] [table, twin, marker, row] true

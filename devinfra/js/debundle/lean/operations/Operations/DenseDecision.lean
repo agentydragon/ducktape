@@ -17,11 +17,13 @@ inductive Arguments (s : State World.probe) (env : Env) : List Expr → List Val
   | nil : Arguments s env [] [] 1 0 0
   | text {es vs n frames need} (x : JSString) (tail : Arguments s env es vs n frames need) :
       Arguments s env (.str x :: es) (.str x :: vs) (max 1 n + 1) (frames+4) (need-1)
-  | spread {x c a b o} (bound : env.vars.lookup x = some c)
+  | spread {x c a b o es vs n frames need} (bound : env.vars.lookup x = some c)
       (live : s.cellAt c = some ⟨some (.obj a), b⟩) (found : s.objAt a = some o)
-      (snapshot : DenseStringSnapshot o) (native : NativeArrayIteration s) :
-      Arguments s env [.spreadArg (.var x)] (snapshot.texts.map Val.str) (snapshot.texts.length + 2)
-        4 (snapshot.texts.length + 1 - 2)
+      (snapshot : DenseStringSnapshot o) (native : NativeArrayIteration s)
+      (tail : Arguments s env es vs n frames need) :
+      Arguments s env (.spreadArg (.var x) :: es) (snapshot.texts.map Val.str ++ vs)
+        (max (snapshot.texts.length+1) n + 1) (frames+4)
+        (max (snapshot.texts.length+1 - (frames+2)) (need-1))
 
 /-- Each expression records its own depth and exact store. A discarded
 array has the same allocation obligation as a published one. -/
@@ -47,12 +49,6 @@ section
 variable {s t : State World.probe} {env : Env} {es : List Expr} {vs : List Val}
   {n frames need cost : Nat} {u : LinkedUnit} {us : List LinkedUnit}
 
-private theorem emptyTail {w : World} (vs : List Val) (k : List Machine.Frame) (m : Nat) :
-    (Machine.run (m+2) (.args env [], .argTail vs :: k) : M w Machine.Ret) =
-      Machine.run m (.ret (.vals vs), k) := by
-  conv => rhs; rw [← List.append_nil vs]
-  rfl
-
 private theorem Arguments.machine (args : Arguments s env es vs n frames need)
     (w : World) (d : Display) (k : List Machine.Frame) (m : Nat) :
     Machine.run (m + frames + 1) (.args env es, k) (linkState w d s) =
@@ -67,7 +63,7 @@ private theorem Arguments.machine (args : Arguments s env es vs n frames need)
       match vs with
       | [] | [_] | _ :: _ :: _ => rfl
     · rw [ite_eq_right h, ite_eq_right (by omega)]
-  | @spread x c a b o bound live found snapshot native =>
+  | @spread x c a b o es vs n frames need bound live found snapshot native tail ih =>
     have read : readVar env x (linkState w d s) = .ok (.obj a) (linkState w d s) := by
       have cell : (linkState w d s).cellAt c = some ⟨some (.obj a), b⟩ := live
       simp only [readVar, bound, M.bind_apply, getState, cell]
@@ -76,12 +72,21 @@ private theorem Arguments.machine (args : Arguments s env es vs n frames need)
       obtain ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩ := native
       exact ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩
     have record : (linkState w d s).objAt a = some o := found
-    change Machine.run (m+2+1+1) (.expr env (.var x), .argHead env true [] :: k) (linkState w d s) = _
+    -- The iterator sees the remaining tail frames, the empty argument
+    -- step and the saved argTail. The tail itself sees one extra tick.
+    rw [show m + (frames+4) + 1 = m+1 + frames + 1 + 1 + 1 + 1 by omega]
+    change Machine.run (m+1 + frames + 1 + 1 + 1)
+      (.expr env (.var x), .argHead env true es :: k) (linkState w d s) = _
     rw [MachineProjection.Reads.named read,
-      MachineDenseSpread.spreadHead env a (snapshot.texts.map Val.str) [] k (m+2)
+      MachineDenseSpread.spreadHead env a (snapshot.texts.map Val.str) es k (m+1 + frames + 1)
         (snapshot.texts.length+1) (snapshot.iterate record iteration _ _)]
-    by_cases h : snapshot.texts.length+1 ≤ m+2
-    · rw [ite_eq_left h, ite_eq_left (by omega), emptyTail]
+    by_cases h : snapshot.texts.length+1 ≤ m+1 + frames + 1
+    · rw [ite_eq_left h, ih]
+      by_cases enough : need ≤ m+1
+      · rw [ite_eq_left enough, ite_eq_left (by omega)]
+        match vs with
+        | [] | [_] | _ :: _ :: _ => rfl
+      · rw [ite_eq_right enough, ite_eq_right (by omega)]
     · rw [ite_eq_right h, ite_eq_right (by omega)]
 
 private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display) (fuel : Nat) :
@@ -153,19 +158,14 @@ theorem Trace.machine (rows : Trace s us t n cost) (w : World) (d : Display) (fu
 
 end
 
-private def texts? (s : State World.probe) (env : Env) :
+private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) :
     (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
       PLift (Arguments s env es vs n frames need))
   | [] => some ⟨[], 1, 0, 0, ⟨.nil⟩⟩
   | .str x :: es => do
-    let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← texts? s env es
+    let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← arguments? s env tables es
     return ⟨.str x :: vs, max 1 n + 1, frames+4, need-1, ⟨.text x tail⟩⟩
-  | _ => none
-
-private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) :
-    (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
-      PLift (Arguments s env es vs n frames need))
-  | [.spreadArg (.var x)] => do
+  | .spreadArg (.var x) :: es => do
     let some c := (env.vars.lookup x).attach | none
     guard (tables.contains c.val)
     match live : s.cellAt c.val with
@@ -173,10 +173,12 @@ private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) 
       let some o := (s.objAt a).attach | none
       let snapshot ← denseStringSnapshot? o.val
       let ⟨native⟩ ← nativeArrayIteration? s
-      return ⟨snapshot.texts.map Val.str, snapshot.texts.length + 2, 4, snapshot.texts.length + 1 - 2,
-        ⟨.spread c.property live o.property snapshot native⟩⟩
+      let ⟨vs, n, frames, need, ⟨tail⟩⟩ ← arguments? s env tables es
+      let depth := snapshot.texts.length+1
+      return ⟨snapshot.texts.map Val.str ++ vs, max depth n + 1, frames+4,
+        max (depth - (frames+2)) (need-1), ⟨.spread c.property live o.property snapshot native tail⟩⟩
     | _ => none
-  | es => texts? s env es
+  | _ => none
 
 private def value? (s : State World.probe) (env : Env) (tables : List Addr) :
     (e : Expr) → Option ((v : Val) × (t : State World.probe) × (n : Nat) × (cost : Nat) ×
@@ -217,7 +219,9 @@ private def trace? (s : State World.probe) (tables : List Addr) :
     return ⟨last, max n m, max cost price, ⟨.cons first rest⟩⟩
 
 private def copy (u : LinkedUnit) : Bool :=
-  u.stmt matches .decl .const _ (.arr [.spreadArg (.var _)])
+  match u.stmt with
+  | .decl .const _ (.arr es) => es.any (· matches .spreadArg (.var _))
+  | _ => false
 
 /-- An unchanged tail is lifted by the checked schedule. Keep the
 original literal subset without replaying its allocations. -/
