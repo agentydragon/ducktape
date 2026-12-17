@@ -99,7 +99,7 @@ def complete {units : List LinkedUnit} {s : State w} (site : Segment n units s)
     throw "unexpected callback result"
   | _ => throw "callback did not return"
 
-private theorem savedBoth (a : MachineCallBoundary.Request w) {value : Val} {t : State w}
+theorem savedBoth (a : MachineCallBoundary.Request w) {value : Val} {t : State w}
     (done : instrument false a a.state = .ok value t) (obj : saving value = true) :
     instrument true a a.state = .ok value t := by
   simp only [instrument, dispatch, M.bind_apply, modifyState] at done ⊢
@@ -108,7 +108,8 @@ private theorem savedBoth (a : MachineCallBoundary.Request w) {value : Val} {t :
   all_goals try contradiction
   case ok v s =>
     have result : v = value := (Res.ok.inj done).1
-    rw [result, obj] at done ⊢
+    subst v
+    cases value <;> simp [saving] at obj
     exact done
 
 def locate (link : CheckedLink p w d) (n : Nat) (chain : Bool) (v : Val) :
@@ -117,18 +118,20 @@ def locate (link : CheckedLink p w d) (n : Nat) (chain : Bool) (v : Val) :
       u.stmt matches .decl .const _ (.call _ _))
     | throw "missing publication call"
   let first ← findCall link n count
-  match chain with
-  | false =>
+  if h : chain = false then
     let .isTrue noArgs := (inferInstance : Decidable (first.request.args = []))
       | throw "unexpected direct arguments"
-    complete first.segment (.direct first noArgs) v
-  | true =>
+    let r ← complete first.segment (.direct first noArgs) v
+    return h.symm ▸ r
+  else
+    have yes : chain = true := by cases chain <;> simp_all
     let step ← first.segment.next (instrument false first.request) 0
     let .isTrue saved := (inferInstance : Decidable
       (saving step.value = true ∧ step.later.request.args = [step.value] ∧ step.returned.out = #["saved"]))
       | throw "lost saved callback or first event"
-    complete step.later (.saved first step (savedBoth first.request step.ok saved.1)
+    let r ← complete step.later (.saved first step (savedBoth first.request step.ok saved.1)
       saved.2.1 saved.2.2) v
+    return yes.symm ▸ r
 
 /-- Check the normal continuation on both layouts before any job runs.
 Equal pre-drain states need only one drain. The throw never enters it. -/
