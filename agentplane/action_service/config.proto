@@ -67,7 +67,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.mcp_client_metadata"
     message: "configure mcp_client_metadata exactly when an MCP server uses the shared CIMD"
-    expression: "this.mcp_servers.exists(k, this.mcp_servers[k].use_shared_cimd) == has(this.mcp_client_metadata)"
+    expression: "this.mcp_servers.exists(k, has(this.mcp_servers[k].shared_cimd) || this.mcp_servers[k].use_shared_cimd) == has(this.mcp_client_metadata)"
   };
   option (buf.validate.message).cel = {
     id: "settings.mcp_server_id"
@@ -471,13 +471,13 @@ message ExecutionProfile {
 message McpServer {
   option (buf.validate.message).cel = {
     id: "mcp_server.client"
-    message: "configure exactly one of client_id, client_id_file or use_shared_cimd"
-    expression: "(has(this.client_id) ? 1 : 0) + (has(this.client_id_file) ? 1 : 0) + (this.use_shared_cimd ? 1 : 0) == 1"
+    message: "configure exactly one of client_id, client_id_file or shared_cimd (or the deprecated use_shared_cimd: true)"
+    expression: "(has(this.client_id) ? 1 : 0) + (has(this.client_id_file) ? 1 : 0) + (has(this.shared_cimd) ? 1 : 0) + (this.use_shared_cimd ? 1 : 0) == 1"
   };
   option (buf.validate.message).cel = {
     id: "mcp_server.shared_cimd_secret"
     message: "a shared CIMD client authenticates publicly and has no client secret"
-    expression: "!(this.use_shared_cimd && has(this.client_secret_file))"
+    expression: "!((has(this.shared_cimd) || this.use_shared_cimd) && has(this.client_secret_file))"
   };
 
   string server_id = 1 [(buf.validate.field).required = true];
@@ -485,12 +485,23 @@ message McpServer {
   // Used where discovery finds no authorization server metadata.
   string authorization_endpoint = 3;
   string token_endpoint = 4;
-  // The client registered with the server's authorization server.
-  string client_id = 5 [(buf.validate.field).string.min_len = 1];
-  // A projected Secret holding client_id, read at startup.
-  string client_id_file = 6;
-  // Use the shared Client ID Metadata Document (mcp_client_metadata) instead of a registered client.
-  bool use_shared_cimd = 7;
+  // Uses the shared Client ID Metadata Document (mcp_client_metadata) instead of a registered client.
+  message SharedCimd {}
+
+  // The client this service is known as to the server's authorization server. The mcp_server.client rule makes one
+  // required while the deprecated use_shared_cimd remains.
+  oneof client {
+    // A client registered with the authorization server.
+    string client_id = 5 [(buf.validate.field).string.min_len = 1];
+    // A projected Secret holding a registered client_id, read at startup.
+    string client_id_file = 6;
+    SharedCimd shared_cimd = 12;
+  }
+  // Deprecated: use shared_cimd. false means nothing.
+  // CLEANUP(added 2026-12-17): step 2, producers write shared_cimd and stop writing use_shared_cimd once every Action
+  //   Service runs this release; step 3, reserve it and drop it from the mcp_server.client,
+  //   mcp_server.shared_cimd_secret and settings.mcp_client_metadata rules.
+  bool use_shared_cimd = 7 [deprecated = true];
   // The registered client's secret, read at each token request; absent for a public client.
   string client_secret_file = 8;
   string redirect_uri = 9 [

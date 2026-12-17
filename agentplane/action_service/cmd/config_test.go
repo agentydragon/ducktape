@@ -263,7 +263,14 @@ func TestWebPushIsOffUnlessConfiguredAndReadsItsKeyFromTheEnvironment(t *testing
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the use_shared_cimd form once it is reserved.
 func TestTheMCPServersAreRead(t *testing.T) {
+	for _, sharedCIMD := range []string{"use_shared_cimd: true", "shared_cimd: {}"} {
+		t.Run(sharedCIMD, func(t *testing.T) { testTheMCPServersAreRead(t, sharedCIMD) })
+	}
+}
+
+func testTheMCPServersAreRead(t *testing.T, sharedCIMD string) {
 	c, err := loadTestConfig(t, requiredFile+`mcp_client_metadata:
   url: https://test-actions.example/oauth/client-metadata.json
   client_name: Test application
@@ -279,7 +286,7 @@ mcp_servers:
     server_id: test_shared
     server_url: https://test-other-mcp.example/mcp
     token_endpoint: https://test-other-mcp.example/token
-    use_shared_cimd: true
+    `+sharedCIMD+`
     redirect_uri: https://test-app.example/mcp-linkage/callback
     scopes: [test-write]
 `, settingPrefix+"MCP_SERVERS__TEST_REGISTERED__CLIENT_ID=ignored-environment-client")
@@ -288,13 +295,13 @@ mcp_servers:
 	}
 	want := &actionconfig.Settings{McpServers: map[string]*actionconfig.McpServer{
 		"test_registered": {
-			ServerId: new("test_registered"), ServerUrl: new("https://test-mcp.example/mcp"), ClientId: new("test-client"),
+			ServerId: new("test_registered"), ServerUrl: new("https://test-mcp.example/mcp"), Client: &actionconfig.McpServer_ClientId{ClientId: "test-client"},
 			ClientSecretFile: new("/test/client-secret"), RedirectUri: new("https://test-app.example/mcp-linkage/callback"),
 			Scopes: []string{"test-read"},
 		},
 		"test_shared": {
 			ServerId: new("test_shared"), ServerUrl: new("https://test-other-mcp.example/mcp"),
-			TokenEndpoint: new("https://test-other-mcp.example/token"), UseSharedCimd: new(true),
+			TokenEndpoint: new("https://test-other-mcp.example/token"), Client: &actionconfig.McpServer_SharedCimd_{SharedCimd: &actionconfig.McpServer_SharedCimd{}},
 			RedirectUri: new("https://test-app.example/mcp-linkage/callback"), Scopes: []string{"test-write"},
 		},
 	}, McpClientMetadata: &actionconfig.McpClientMetadata{

@@ -304,7 +304,7 @@ func (f fixture) link(t *testing.T, serverID, token string, expiresAt *time.Time
 func (f fixture) linkages(t *testing.T) *linkage.Authority {
 	t.Helper()
 	authority, err := linkage.New(f.db, map[string]*actionconfig.McpServer{testGroup: {
-		ServerId: new(testGroup), ServerUrl: new("https://mcp.test.example/mcp"), ClientId: new("test-client"),
+		ServerId: new(testGroup), ServerUrl: new("https://mcp.test.example/mcp"), Client: &actionconfig.McpServer_ClientId{ClientId: "test-client"},
 		RedirectUri: new("https://actions.test.example/callback"),
 	}}, nil)
 	if err != nil {

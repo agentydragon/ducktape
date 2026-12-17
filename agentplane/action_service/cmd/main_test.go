@@ -428,7 +428,7 @@ func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 		"config": {"transport": "streamable-http", "url": "`+echoUpstream(t, &down)+`", "server_id": "test-linked", "auth": "oauth"}}}}`)
 	provider := oauthprovider.New(t, oauthprovider.Options{ExpiresIn: 3600})
 	shared := provider.Server("test-shared")
-	shared.ClientId, shared.UseSharedCimd = nil, new(true)
+	shared.Client = &actionconfig.McpServer_SharedCimd_{SharedCimd: &actionconfig.McpServer_SharedCimd{}}
 	servers := map[string]*actionconfig.McpServer{"test-linked": provider.Server("test-linked"), "test-shared": shared}
 	metadata := &actionconfig.McpClientMetadata{
 		Url: new("https://test-actions.example" + linkage.ClientMetadataPath), ClientName: new("Test application"),

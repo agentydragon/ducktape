@@ -505,7 +505,8 @@ reconnects but retains published connections through execution completion persis
 joins supervisors and bounded connection cleanup after draining service tasks, then closes Kubernetes
 and database resources.
 
-Each linked MCP server is configured with either a fixed `client_id` or `use_shared_cimd`. The
+Each linked MCP server is configured with exactly one of `client_id`, `client_id_file` or `shared_cimd: {}`
+(deprecated: `use_shared_cimd: true`). The
 Action Service has one `mcp_client_metadata` setting for its public CIMD identity. The MCP edge serves
 the document without authentication at `/oauth/client-metadata.json`, retrieving it from Actions over
 gRPC. The document uses its own URL as `client_id`, lists the callbacks of every

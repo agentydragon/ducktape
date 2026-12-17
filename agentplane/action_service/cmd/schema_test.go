@@ -92,7 +92,9 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 				"    direct_tools: [get, pinned]\n    hidden_actions: [old]\n"),
 		"registered MCP clients": testServer + ", client_id: test-client}\n" +
 			"  test-file: {server_id: test-file, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\", client_id_file: /test/client_id}\n",
-		"shared CIMD with its metadata": testServer + ", use_shared_cimd: true}\n" + testMetadata,
+		"shared CIMD with its metadata":                testServer + ", use_shared_cimd: true}\n" + testMetadata,
+		"shared_cimd with its metadata":                testServer + ", shared_cimd: {}}\n" + testMetadata,
+		"registered client with use_shared_cimd false": testServer + ", client_id: test-client, use_shared_cimd: false}\n",
 		"pinned SVID peers": svidPeer("environment_service", peertls.SandboxControllerURI, peertls.ActionsURI) +
 			svidPeer("session_service_dispatcher", peertls.SessionDispatcherURI, peertls.ActionsURI) +
 			svidPeer("session_service_history", peertls.HistoryIngressURI, peertls.ActionsURI) +
@@ -128,6 +130,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{"unconfigured profile", "action_groups:\n" + group("test-group", "mcp",
 			"    actions:\n      get: {allowed_profiles: [test-missing]}\n"), "settings.allowed_profiles"},
 		{"shared CIMD without metadata", testServer + ", use_shared_cimd: true}\n", "settings.mcp_client_metadata"},
+		{"shared_cimd without metadata", testServer + ", shared_cimd: {}}\n", "settings.mcp_client_metadata"},
 		{"metadata without a shared CIMD server", testMetadata, "settings.mcp_client_metadata"},
 		{
 			"server_id other than its key", strings.Replace(testServer, "test-server:", "test-other:", 1) + ", client_id: test-client}\n",
@@ -182,6 +185,12 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 		{"Action without a description or profiles", "action_groups:\n" + group("test-group", "mcp",
 			"    actions:\n      get: {title: Get}\n"), "action.profile_override"},
 		{"client_id and shared CIMD", testServer + ", client_id: test-client, use_shared_cimd: true}\n", "mcp_server.client"},
+		{"shared_cimd and use_shared_cimd", testServer + ", shared_cimd: {}, use_shared_cimd: true}\n" + testMetadata, "mcp_server.client"},
+		{"no client", testServer + "}\n", "mcp_server.client"},
+		{
+			"shared_cimd with a client secret", testServer + ", shared_cimd: {}, client_secret_file: /test/secret}\n" + testMetadata,
+			"mcp_server.shared_cimd_secret",
+		},
 		{
 			"shared CIMD with a client secret", testServer + ", use_shared_cimd: true, client_secret_file: /test/secret}\n" + testMetadata,
 			"mcp_server.shared_cimd_secret",

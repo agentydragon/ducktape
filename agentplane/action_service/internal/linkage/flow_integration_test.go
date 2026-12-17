@@ -217,7 +217,7 @@ const testDocumentURL = "https://test-actions.example/oauth/client-metadata.json
 
 func cimdServer(provider *oauthprovider.Provider, serverID, redirectURI string) *actionconfig.McpServer {
 	server := provider.Server(serverID)
-	server.ClientId, server.UseSharedCimd, server.RedirectUri = nil, new(true), new(redirectURI)
+	server.Client, server.RedirectUri = &actionconfig.McpServer_SharedCimd_{SharedCimd: &actionconfig.McpServer_SharedCimd{}}, new(redirectURI)
 	return server
 }
 

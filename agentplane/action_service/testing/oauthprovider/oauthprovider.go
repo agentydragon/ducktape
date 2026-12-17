@@ -79,7 +79,7 @@ func New(t *testing.T, options Options) *Provider {
 func (p *Provider) Server(serverID string) *actionconfig.McpServer {
 	return &actionconfig.McpServer{
 		ServerId: new(serverID), ServerUrl: new(p.URL + "/mcp"), AuthorizationEndpoint: new(p.URL + "/authorize"),
-		TokenEndpoint: new(p.URL + "/token"), ClientId: new(ClientID), RedirectUri: new(RedirectURI),
+		TokenEndpoint: new(p.URL + "/token"), Client: &actionconfig.McpServer_ClientId{ClientId: ClientID}, RedirectUri: new(RedirectURI),
 	}
 }
 

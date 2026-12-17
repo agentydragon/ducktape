@@ -152,7 +152,7 @@ func TestDiscoveryFindsTheEndpointsResourceAndScopesALinkRequests(t *testing.T) 
 			answers = tc.answers(upstream.URL)
 			server := &actionconfig.McpServer{
 				ServerId: new(testServer), ServerUrl: new(upstream.URL + tc.path), AuthorizationEndpoint: new(configuredAuthorization),
-				TokenEndpoint: new(configuredToken), ClientId: new("test-client"), RedirectUri: new("https://test-actions.example/callback"),
+				TokenEndpoint: new(configuredToken), Client: &actionconfig.McpServer_ClientId{ClientId: "test-client"}, RedirectUri: new("https://test-actions.example/callback"),
 			}
 			if tc.configureResource != "" {
 				server.Resource = &tc.configureResource
@@ -198,10 +198,10 @@ func TestAServerWhoseMetadataCannotBeUsedCannotBeLinked(t *testing.T) {
 	for name, server := range map[string]*actionconfig.McpServer{
 		"no metadata and no configured endpoints": {
 			ServerId: new(testServer), ServerUrl: new(silent.URL + "/mcp"),
-			ClientId: new("test-client"), RedirectUri: new("https://test-actions.example/callback"),
+			Client: &actionconfig.McpServer_ClientId{ClientId: "test-client"}, RedirectUri: new("https://test-actions.example/callback"),
 		},
 		"unreachable": {
-			ServerId: new(testServer), ServerUrl: new(unreachable + "/mcp"), ClientId: new("test-client"),
+			ServerId: new(testServer), ServerUrl: new(unreachable + "/mcp"), Client: &actionconfig.McpServer_ClientId{ClientId: "test-client"},
 			RedirectUri: new("https://test-actions.example/callback"), AuthorizationEndpoint: new("https://test-configured.example/authorize"),
 			TokenEndpoint: new("https://test-configured.example/token"),
 		},

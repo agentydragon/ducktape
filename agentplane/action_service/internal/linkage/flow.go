@@ -70,7 +70,7 @@ func (a *Authority) Start(ctx context.Context, serverID string, requested []stri
 	if err != nil {
 		return nil, err
 	}
-	if server.GetUseSharedCimd() && !found.cimd {
+	if server.GetSharedCimd() != nil && !found.cimd {
 		return nil, &UnusableError{Reason: "MCP OAuth metadata does not advertise Client ID Metadata Document support"}
 	}
 	scopes, err := chooseScopes(requested, found.scopes)

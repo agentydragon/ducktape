@@ -31,7 +31,8 @@ const (
 // config is the settings file (config.proto), the catalog derived from it, and the Secrets the file never holds, each
 // read from its own environment variable.
 type config struct {
-	// settings has each MCP server's client_id_file read into its client_id.
+	// settings has each MCP server's client_id_file read into its client_id, and the deprecated use_shared_cimd: true
+	// moved to shared_cimd.
 	settings          *actionconfig.Settings
 	databaseURL       string
 	webPushPrivateKey string
@@ -54,10 +55,16 @@ func loadConfig() (config, error) {
 	}
 	for _, key := range slices.Sorted(maps.Keys(settings.GetMcpServers())) {
 		server := settings.GetMcpServers()[key]
-		if server.ClientIdFile == nil {
+		// CLEANUP(added 2026-12-17): drop once use_shared_cimd is reserved.
+		if server.GetUseSharedCimd() {
+			server.Client = &actionconfig.McpServer_SharedCimd_{SharedCimd: &actionconfig.McpServer_SharedCimd{}}
+		}
+		server.UseSharedCimd = nil
+		file, ok := server.GetClient().(*actionconfig.McpServer_ClientIdFile)
+		if !ok {
 			continue
 		}
-		contents, err := os.ReadFile(server.GetClientIdFile())
+		contents, err := os.ReadFile(file.ClientIdFile)
 		if err != nil {
 			return config{}, fmt.Errorf("mcp_servers.%s: could not read client_id_file", key)
 		}
@@ -65,8 +72,7 @@ func loadConfig() (config, error) {
 		if clientID == "" {
 			return config{}, fmt.Errorf("mcp_servers.%s: client_id_file is empty", key)
 		}
-		server.ClientId = &clientID
-		server.ClientIdFile = nil
+		server.Client = &actionconfig.McpServer_ClientId{ClientId: clientID}
 	}
 	c := config{
 		settings: &settings, databaseURL: os.Getenv(databaseURLSecretEnv), webPushPrivateKey: os.Getenv(webPushPrivateKeyEnv),

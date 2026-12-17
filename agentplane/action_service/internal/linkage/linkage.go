@@ -118,7 +118,7 @@ func New(db *sql.DB, servers map[string]*actionconfig.McpServer, metadata *actio
 	}
 	redirects := map[string]bool{}
 	for _, server := range servers {
-		if server.GetUseSharedCimd() {
+		if server.GetSharedCimd() != nil {
 			redirects[server.GetRedirectUri()] = true
 		}
 	}
@@ -157,7 +157,7 @@ func (a *Authority) server(serverID string) (*actionconfig.McpServer, error) {
 
 // clientID is the client the server's authorization server knows this service as.
 func (a *Authority) clientID(server *actionconfig.McpServer) string {
-	if server.GetUseSharedCimd() {
+	if server.GetSharedCimd() != nil {
 		return a.sharedClientID
 	}
 	return server.GetClientId()
