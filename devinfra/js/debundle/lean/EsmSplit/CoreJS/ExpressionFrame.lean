@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.OperatorFrame
 
