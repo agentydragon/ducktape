@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineDeclaration
-public import Operations.MachineSegments
+public import Operations.MachineReadWindow
 public import Operations.MachineRegion
 public import EsmSplit.CoreJS.LinkedPivotStructure
 
@@ -53,23 +53,10 @@ theorem crossApart {worlds : World → Prop} {w : World} (hw : worlds w) (d : Di
         (linkState w d initial) =
       Machine.runUnits n (pre ++ (id, .decl kind name e, env) :: (peer, .expr (.var x), reader) :: suffix)
         (linkState w d initial) := by
-  apply MachineExchange.afterPrefix
-  intro mid prefixRun
-  rw [reaches mid prefixRun]
   let s := linkState w d reached
-  let t := linkState w d budget.next
-  let pivot := CoreJS.inRegion id (Machine.execStmt n env (.decl kind name e) : M w Flow)
-  have first : pivot s = if n < budget.threshold then .fuel else .ok .normal t :=
-    budget.run n w hw d
-  have again : pivot {s with region := 0} = pivot s := rfl
-  have read := discard (s := s) bound (show s.cellAt c = _ from live) peer n
-  change ((CoreJS.inRegion peer _ >>= fun _ => pivot >>= fun _ => Machine.runUnits n suffix) s) =
-    ((pivot >>= fun _ => CoreJS.inRegion peer _ >>= fun _ => Machine.runUnits n suffix) s)
-  by_cases short : n < budget.threshold
-  · rw [ite_eq_left short] at first
-    by_cases low : n < 4 <;> simp only [M.bind_apply, read, low, ↓reduceIte, again, first]
-  · rw [ite_eq_right short] at first
-    obtain ⟨u, done_, eq⟩ := inRegion_ok_state first
+  apply MachineReadWindow.cross n 4 pre suffix _ _ reaches (discard (s := s) bound live peer n)
+  · intro f t ran
+    obtain ⟨u, done_, eq⟩ := inRegion_ok_state ran
     have loc := MachineRegion.declaration operand (localPivotOk_decl owned).2.1 kind n
     obtain ⟨H, C, hu, _⟩ := loc _ _ _ u (Sees.refl rfl) done_
     have preserved : t.cellAt c = s.cellAt c := by
@@ -78,8 +65,12 @@ theorem crossApart {worlds : World → Prop} {w : World} (hw : worlds w) (d : Di
       rw [State.cellAt_put, ite_eq_right away]
       rfl
     have root : ({t with region := 0} : State w) = t := by rw [eq]
-    have read' := discard (s := t) bound (preserved.trans live) peer n
-    by_cases low : n < 4 <;> simp only [M.bind_apply, read, read', low, ↓reduceIte, again, first, root]
+    simpa only [root] using discard (s := t) bound (preserved.trans live) peer n
+  · intro _
+    have first := budget.run n w hw d
+    by_cases short : n < budget.threshold
+    · exact Or.inl (first.trans (ite_eq_left short))
+    · exact Or.inr ⟨_, _, first.trans (ite_eq_right short)⟩
 
 /-- The full linked frame establishes separation for the captured read. -/
 theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display)
