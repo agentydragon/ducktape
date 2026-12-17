@@ -309,9 +309,9 @@ grant for managed callers; a caller's KSA grant is independent of an already-run
 **Intended relationship between the Haku and finance-agent presets.** Haku is the executive
 agent that directs the finance agent (Rai's finances are the finance agent's, and Haku
 orchestrates over it), so the finance preset is meant to hold a **weaker subset** of Haku's
-privileges, not a peer set. What is deliberately different is the identity: the finance agent has
-its own Forgejo user, which owns `finance-agent/finance-agent` with Haku as a write collaborator
-(`tf/gitops/finance-agent`). Any permission the finance preset has that Haku lacks is a gap to
+privileges, not a peer set. What is deliberately different is the identity: the finance agent writes
+`agentydragon/finance-agent` on GitLab with its own project access token, separate from Haku's
+(`finance_clients` in `tf/gitops/gitlab`). Any permission the finance preset has that Haku lacks is a gap to
 close or a named exception, not a design choice. Open work: [`haku/TODO.md`](../../haku/TODO.md).
 
 The `coinbase` role set grants **`get` on

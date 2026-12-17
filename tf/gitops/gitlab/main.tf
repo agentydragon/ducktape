@@ -211,7 +211,6 @@ resource "kubernetes_secret_v1" "health_insurance_finance" {
   }
 }
 
-# Forgejo remains authoritative until the history and consumers move together.
 resource "gitlab_project" "finance_agent" {
   # checkov:skip=CKV_GLB_1:Required approvals are Premium. Agentplane and Haku push directly to protected main.
   # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Keep the finance repository private.

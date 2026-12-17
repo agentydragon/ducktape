@@ -13,10 +13,6 @@ def _kustomization_name(module_name: str) -> str:
 
 
 HAKU_STATE_NAME = _kustomization_name("haku-state")
-BUDGET_LEDGER_NAME = _kustomization_name("budget-ledger")
-CPAP_DATA_NAME = _kustomization_name("cpap-data")
-FINANCE_AGENT_NAME = _kustomization_name("finance-agent")
-AGENTYDRAGON_REPOS_NAME = _kustomization_name("forgejo-agentydragon-repos")
 
 
 def output_dir(module_name: str) -> str:
@@ -26,10 +22,6 @@ def output_dir(module_name: str) -> str:
 
 
 HAKU_STATE_IDENTITY = "opentofu-haku-state"
-BUDGET_LEDGER_IDENTITY = "opentofu-budget-ledger"
-CPAP_DATA_IDENTITY = "opentofu-cpap-data"
-FINANCE_AGENT_IDENTITY = "opentofu-finance-agent"
-AGENTYDRAGON_REPOS_IDENTITY = "opentofu-forgejo-agentydragon-repos"
 
 
 def haku_state_chart(app: App) -> Chart:
@@ -45,42 +37,4 @@ def haku_state_chart(app: App) -> Chart:
                 ("haku-forgejo-git", "haku-forgejo-registry-pull", "forgejo-webhook-token"),
             ),
         ),
-    )
-
-
-def budget_ledger_chart(app: App) -> Chart:
-    return opentofu.gitops_workspace_chart(
-        app,
-        module_name="budget-ledger",
-        identity_name=BUDGET_LEDGER_IDENTITY,
-        secret_accesses=(("budget-ledger-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
-    )
-
-
-def cpap_data_chart(app: App) -> Chart:
-    return opentofu.gitops_workspace_chart(
-        app,
-        module_name="cpap-data",
-        identity_name=CPAP_DATA_IDENTITY,
-        secret_accesses=(("cpap-data-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
-    )
-
-
-def finance_agent_chart(app: App) -> Chart:
-    return opentofu.gitops_workspace_chart(
-        app,
-        module_name="finance-agent",
-        identity_name=FINANCE_AGENT_IDENTITY,
-        secret_accesses=(("finance-agent-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
-    )
-
-
-def agentydragon_repos_chart(app: App) -> Chart:
-    return opentofu.gitops_workspace_chart(
-        app,
-        module_name="forgejo-agentydragon-repos",
-        identity_name=AGENTYDRAGON_REPOS_IDENTITY,
-        # This root's state predates its current module name. Keep its historical schema.
-        schema="forgejo_codex",
-        secret_accesses=(("forgejo-agentydragon-repos-forgejo-secrets", "forgejo", ("forgejo-admin-password",), ()),),
     )
