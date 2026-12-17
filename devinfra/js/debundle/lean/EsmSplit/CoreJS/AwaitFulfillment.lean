@@ -82,18 +82,7 @@ theorem stepJob_return_iff {fuel : Nat} {s returned final : State W} {promise : 
     simp only [Machine.asyncActivation, M.bind_apply, attempt, ran]
     rfl
   rw [fifo, List.head?_cons, Option.some.injEq, ← invoked]
-  constructor
-  · intro step
-    obtain ⟨_, order, _⟩ := Machine.stepJob_some_iff.mp step
-    obtain ⟨rfl, _⟩ := List.cons.inj (fifo.symm.trans order)
-    obtain ⟨_, answer, poppedAt, call, rfl⟩ := Machine.stepJob_noCapability step
-    rw [← (List.cons.inj (fifo.symm.trans poppedAt)).2] at call
-    exact ⟨rfl, answer, call, rfl⟩
-  · rintro ⟨rfl, answer, call, rfl⟩
-    refine Machine.stepJob_some_iff.mpr ⟨later, fifo, ?_⟩
-    dsimp only [popped] at call
-    simp only [Machine.executeJob, M.bind_apply, attempt, getState, call]
-    rfl
+  exact Machine.stepJob_noCapability_iff fifo
 
 /-- A continuation that returns a variable observes the live binding.
 It leaves the entire remaining queue, heap and pending outer promise intact. -/

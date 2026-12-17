@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: the first await reaction
+
+[AwaitFulfillment.stepJob_return_iff](../EsmSplit/CoreJS/AwaitFulfillment.lean)
+and [AwaitDelivery.checkAt](Operations/AwaitDelivery.lean) use
+[`stepJob_noCapability_iff`](../EsmSplit/CoreJS/MachineJob.lean).
+For a reaction with a handler and no result capability, the machine
+removes exactly the head before calling the handler. Its return state
+ends the step. The delivery check already requires the exact singleton
+queue, so the proof identifies the dispatched job without a second
+comparison.
+
+In [AwaitDeliveryTest](Operations/AwaitDeliveryTest.lean), `await 0;`
+discards its result. Substituting 1 still reports the same live value,
+but the checker rejects the different job. With an extra job behind the
+observer, one step preserves the tail and the singleton check refuses.
+A host drain still needs its own budget and completion proof.
+
 ## 2026-12-17: from layout to startup
 
 At `8e4c6091e2`, [strict startup](Operations/StartupTransfer.lean)

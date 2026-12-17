@@ -94,18 +94,39 @@ theorem stepJob_calls {kind : ReactionType} {cap : PromiseCapability} {handler a
     exact ⟨later, _, fifo, rfl, invoked, rejected⟩
   | _ => simp [invoked] at exec
 
-/-- Await continuations have no result capability. Success means the
-handler returned normally and its state is already the post-step state. -/
+/-- For a known reaction without a result capability, a successful step
+reports exactly the head and calls the handler with the old tail. There is
+no resolver, so the handler's return state is the final state of the step. -/
+theorem stepJob_noCapability_iff {kind : ReactionType} {handler arg : Val} {later : List Job}
+    {job : Job} {r : ReactionResult W}
+    (fifo : s.jobs.toList = .reaction kind none (some handler) arg :: later) :
+    stepJob fuel s = .ok (some (job, r)) t ↔
+      .reaction kind none (some handler) arg = job ∧
+      ∃ value, call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
+        r = ⟨.ok value, t, none⟩ := by
+  rw [stepJob_some_iff]
+  simp only [fifo, List.cons.injEq]
+  constructor
+  · rintro ⟨tail, ⟨head, rest⟩, exec⟩
+    subst job tail
+    simp only [executeJob, M.bind_apply, attempt, getState] at exec
+    cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } <;>
+      rw [invoked] at exec <;> cases exec
+    exact ⟨rfl, _, invoked, rfl⟩
+  · rintro ⟨rfl, value, invoked, rfl⟩
+    refine ⟨later, ⟨rfl, rfl⟩, ?_⟩
+    simp only [executeJob, M.bind_apply, attempt, getState, invoked]
+    rfl
+
+/-- Recover the original queue when only the reported reaction is known. -/
 theorem stepJob_noCapability {kind : ReactionType} {handler arg : Val} {r : ReactionResult W}
     (ran : stepJob fuel s = .ok (some (.reaction kind none (some handler) arg, r)) t) :
     ∃ later value, s.jobs.toList = .reaction kind none (some handler) arg :: later ∧
       call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
       r = ⟨.ok value, t, none⟩ := by
-  obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
-  simp only [executeJob, M.bind_apply, attempt, getState] at exec
-  cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } <;>
-    rw [invoked] at exec <;> cases exec
-  exact ⟨later, _, fifo, invoked, rfl⟩
+  obtain ⟨later, fifo, _⟩ := stepJob_some_iff.mp ran
+  obtain ⟨_, value, called, result⟩ := (stepJob_noCapability_iff fifo).mp ran
+  exact ⟨later, value, fifo, called, result⟩
 
 /-- A bounded graph client can require a particular job and inspect both
 queue boundaries. These prefix checks concern this run only. They do not

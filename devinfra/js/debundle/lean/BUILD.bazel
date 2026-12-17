@@ -578,6 +578,7 @@ lean_proof_test(
         "CoreJS.Machine.stepJob_none_iff",
         "CoreJS.Machine.stepJob_some_iff",
         "CoreJS.Machine.stepJob_calls",
+        "CoreJS.Machine.stepJob_noCapability_iff",
         "CoreJS.Machine.stepJob_noCapability",
         "CoreJS.Machine.stepExpectedJob_ok_iff",
         "CoreJS.Machine.CheckedJob.queues",

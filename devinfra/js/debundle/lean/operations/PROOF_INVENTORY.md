@@ -200,13 +200,11 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   fulfillment and rejection without conflating a suspended activation
   with settlement. Exercise a throwing thenable getter and a resume
   after the caller returns.
-- **Q3. Jobs.** `MachineJob.stepJob_some_iff` and
-  `AwaitFulfillment.resume_head` expose the first job and remaining
-  queue separately. Share FIFO decomposition. The latter accepts a
-  specific fulfillment reaction without a capability. A proof about
-  that job does not imply a host runs the queue to completion.
-  Use the successive awaits in `OrderedMachineTest` and pending writes
-  in `CallbackQueueTest` to distinguish those obligations.
+- **Q3. Jobs.** [Await resumption and delivery](ENGINEERING_LOG.md#2026-12-17-the-first-await-reaction)
+  share the exact FIFO step for reactions without a result capability.
+  A single step leaves the host's decision to drain later jobs open.
+  Keep the successive awaits in `OrderedMachineTest` and pending writes in
+  `CallbackQueueTest` as separate checkpoint controls.
 - **Q4. What a stopped prefix exposes.** In
   `HostStopCrossingTest.checkSpread`, moving an allocation before a host
   stop can change a private cell without changing a visible root.
