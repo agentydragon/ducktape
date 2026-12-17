@@ -4284,8 +4284,35 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadSequence.single",
         "EsmSplit.Approaches.Operations.MachineReadSequence.cross",
         "EsmSplit.Approaches.Operations.MachineReadSequence.crossLocal",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.numberPad",
+        "EsmSplit.Approaches.Operations.MachineReadSequence.paddedDiscard",
     ],
     deps = [":operations_machine_read_sequence"],
+)
+
+lean_library(
+    name = "operations_machine_mixed_reads",
+    testonly = False,
+    srcs = ["Operations/MachineMixedReads.lean"],
+    module_system = True,
+    deps = [":operations_machine_read_sequence"],
+)
+
+lean_proof_test(
+    name = "machine_mixed_reads_axioms_test",
+    modules = ["Operations.MachineMixedReads"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineMixedReads.run",
+        "EsmSplit.Approaches.Operations.MachineMixedReads.crossLocal",
+    ],
+    deps = [":operations_machine_mixed_reads"],
+)
+
+executable_test(
+    name = "machine_read_sequence_test",
+    src = "Operations/MachineReadSequenceTest.lean",
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 executable_test(
