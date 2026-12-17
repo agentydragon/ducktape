@@ -320,7 +320,6 @@ def archive(
     session_backup_kustomization: Kustomization,
     cnpg_kustomization: Kustomization,
     external_secrets_operator: Kustomization,
-    forgejo_images: Kustomization,
     sso_providers: Kustomization,
     forgejo_image_automation: Kustomization,
 ) -> Kustomization:
@@ -334,7 +333,6 @@ def archive(
             session_backup_kustomization,
             cnpg_kustomization,
             external_secrets_operator,
-            forgejo_images,
             sso_providers,
             forgejo_image_automation,
         ),

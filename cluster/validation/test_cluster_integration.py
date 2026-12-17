@@ -26,7 +26,6 @@ from cluster.validation.checks import (
     check_cilium_policy_rules_nonempty,
     check_external_credential_ownership,
     check_external_secret_store_wiring,
-    check_forgejo_image_namespace_reflection,
     check_goldilocks_namespace_labels,
     check_sops_decryption_blocks,
     find_orphaned_files,
@@ -290,12 +289,6 @@ def test_staging_environment_templates_use_their_pinned_images(cluster: ParsedCl
             assert tag != "unset", (template.name, image)
             if name in pins:
                 assert tag == pins[name], (template.name, image)
-
-
-def test_forgejo_image_namespaces_are_reflected(cluster: ParsedCluster) -> None:
-    """Every rendered workload using a Forgejo image can receive its pull secret."""
-    errors = check_forgejo_image_namespace_reflection(cluster)
-    assert not errors, "\n".join(errors)
 
 
 def test_image_automation_webhook_consistency(cluster: ParsedCluster) -> None:

@@ -175,25 +175,6 @@ data:
           cluster: cluster
           user: opentofu-forgejo-claude
     current-context: root
-  opentofu-forgejo-images: |
-    apiVersion: v1
-    kind: Config
-    clusters:
-      - name: cluster
-        cluster:
-          server: https://kubernetes.default.svc
-          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-    users:
-      - name: opentofu-forgejo-images
-        user:
-          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
-          as: system:serviceaccount:crossplane-system:opentofu-forgejo-images
-    contexts:
-      - name: root
-        context:
-          cluster: cluster
-          user: opentofu-forgejo-images
-    current-context: root
   opentofu-gatus-sso: |
     apiVersion: v1
     kind: Config

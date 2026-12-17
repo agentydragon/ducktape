@@ -126,11 +126,7 @@ def chart(app: App) -> Chart:
 
 
 def attendant(
-    chart: Chart,
-    directory: RenderedDirectory,
-    secret_stores: Kustomization,
-    registry: Kustomization,
-    storage: Kustomization,
+    chart: Chart, directory: RenderedDirectory, secret_stores: Kustomization, storage: Kustomization
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -138,5 +134,5 @@ def attendant(
         directory,
         description="Owner-operated Chrome desktop with a persistent profile.",
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
-        depends_on=flux_kustomization_depends_on_many(secret_stores, registry, storage),
+        depends_on=flux_kustomization_depends_on_many(secret_stores, storage),
     )

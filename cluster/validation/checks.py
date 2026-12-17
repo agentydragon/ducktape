@@ -11,18 +11,12 @@ from cluster.validation.cluster import ParsedCluster
 from cluster.validation.k8s import (
     CiliumPolicyResource,
     ClusterExternalSecretResource,
-    EnvironmentTemplateResource,
     ExternalSecretResource,
     K8sResource,
-    PodTemplateWorkloadResource,
-    SandboxTemplateResource,
     SecretResource,
     SecretStoreResource,
 )
 
-_FORGEJO_REGISTRY = "git.allegedly.works"
-_FORGEJO_CREDENTIAL_SECRET = "forgejo-images-creds"
-_FORGEJO_IMAGE_WORKLOAD_TYPES = (PodTemplateWorkloadResource, SandboxTemplateResource, EnvironmentTemplateResource)
 # These inputs are intentionally stored without a deploy Kustomization reference:
 # Dreo is retained for future Home Assistant provisioning (see homeassistant/TODO.md).
 _INTENTIONALLY_STORED_ONLY_FILES = {Path("cluster/k8s/external-creds/dreo-account.sops.yaml")}
@@ -217,30 +211,6 @@ def _rendered_resources_with_origin(cluster: ParsedCluster) -> list[tuple[str, K
         for owner, resources in cluster.rendered_resources.items()
         for resource in resources
     ]
-
-
-def check_forgejo_image_namespace_reflection(cluster: ParsedCluster) -> list[str]:
-    """Every rendered Forgejo image workload namespace has its own forgejo-images-creds ExternalSecret."""
-    resources = _rendered_resources_with_origin(cluster)
-    namespaces_with_credential = {
-        resource.namespace
-        for _, resource in resources
-        if isinstance(resource, ExternalSecretResource) and resource.name == _FORGEJO_CREDENTIAL_SECRET
-    }
-    errors: list[str] = []
-    for origin, resource in resources:
-        if not isinstance(resource, _FORGEJO_IMAGE_WORKLOAD_TYPES):
-            continue
-        images = {image for image in resource.images if image.split("/", 1)[0] == _FORGEJO_REGISTRY}
-        if not images:
-            continue
-        if resource.namespace not in namespaces_with_credential:
-            errors.append(
-                f"{origin}: {resource.kind} '{resource.namespace}/{resource.name}' runs Forgejo image(s) "
-                f"{', '.join(sorted(images))}, but namespace '{resource.namespace}' has no "
-                f"ExternalSecret named {_FORGEJO_CREDENTIAL_SECRET}"
-            )
-    return errors
 
 
 def check_sops_decryption_blocks(cluster: ParsedCluster) -> list[str]:

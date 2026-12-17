@@ -311,7 +311,6 @@ def langfuse(
     valkey: Kustomization,
     seaweedfs_operator: Kustomization,
     external_secrets_operator: Kustomization,
-    forgejo_images: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -320,7 +319,5 @@ def langfuse(
         suspend=False,
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
         timeout="20m",
-        depends_on=flux_kustomization_depends_on_many(
-            cnpg, valkey, seaweedfs_operator, external_secrets_operator, forgejo_images
-        ),
+        depends_on=flux_kustomization_depends_on_many(cnpg, valkey, seaweedfs_operator, external_secrets_operator),
     )

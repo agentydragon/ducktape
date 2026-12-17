@@ -94,11 +94,6 @@ def chart(app: App) -> Chart:
     # Widest store in the cluster: flux-system holds the GitHub App, four PATs, the AWS
     # Route 53 credentials and ci-age-key, so an absent `conditions` here is a cluster-wide
     # read path to all of them. Keep this list minimal.
-    #
-    # Before adding a namespace, check what it actually needs. A namespace that only wants
-    # the forgejo-images-creds pull secret belongs on the scoped
-    # kubernetes-forgejo-images-secret-store instead — that grants one dockerconfigjson,
-    # where an entry here grants every Secret in flux-system.
     _store(
         chart,
         "kubernetes-flux-system-secret-store",
@@ -109,10 +104,5 @@ def chart(app: App) -> Chart:
             "haku-sandbox",
         ],
         remote_namespace="flux-system",
-    )
-    # Read through `pull_credentials.forgejo_images_creds_external_secret`; workloads pull from
-    # GitLab now, so only flux-system's ducktape-ci image automation remains.
-    _store(
-        chart, "kubernetes-forgejo-images-secret-store", namespaces=["flux-system"], remote_namespace="forgejo-images"
     )
     return chart

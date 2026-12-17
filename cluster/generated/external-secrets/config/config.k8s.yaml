@@ -122,25 +122,3 @@ spec:
           name: kube-root-ca.crt
           namespace: default
           type: ConfigMap
----
-apiVersion: external-secrets.io/v1
-kind: ClusterSecretStore
-metadata:
-  name: kubernetes-forgejo-images-secret-store
-spec:
-  conditions:
-    - namespaces:
-        - flux-system
-  provider:
-    kubernetes:
-      auth:
-        serviceAccount:
-          name: external-secrets
-          namespace: external-secrets-system
-      remoteNamespace: forgejo-images
-      server:
-        caProvider:
-          key: ca.crt
-          name: kube-root-ca.crt
-          namespace: default
-          type: ConfigMap

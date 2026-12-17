@@ -32,16 +32,16 @@ def test_receiver_resolves_local_and_cross_namespace_references() -> None:
         _repo("local"),
         _repo("remote"),
         _receiver("flux-system", {"name": "local"}),
-        _receiver("forgejo-images", {"name": "remote", "namespace": "flux-system"}),
+        _receiver("receivers", {"name": "remote", "namespace": "flux-system"}),
     )
     assert check_image_automation_webhook(cluster) == []
 
 
 def test_wrong_namespace_reports_both_the_unwatched_repo_and_the_dangling_ref() -> None:
-    cluster = _cluster(_repo("image"), _receiver("forgejo-images", {"name": "image"}))
+    cluster = _cluster(_repo("image"), _receiver("receivers", {"name": "image"}))
     missing, stale = check_image_automation_webhook(cluster)
     assert "flux-system/image" in missing
-    assert "forgejo-images/image" in stale
+    assert "receivers/image" in stale
 
 
 def test_marked_file_reports_missing_policy_and_nonempty_flow_mapping(tmp_path: Path) -> None:

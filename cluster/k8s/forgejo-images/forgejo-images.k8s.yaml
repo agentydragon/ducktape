@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  annotations:
-    description: Holds the shared credential for the ducktape-ci Forgejo registry tenant (CI-pushed in-cluster images) and its provisioning Terraform.
-  labels:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
-  name: forgejo-images
-spec: {}
