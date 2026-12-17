@@ -23,7 +23,7 @@ private abbrev host (reply : Answer) : World where
     | .host "report" (.prim .undef) [.prim (.bool _)] false, s => (.done (.prim (.num 0)), s)
     | _, s => (.unknown "unexpected interaction", s)
 
-private def program (binding : String) (computed : Bool) : Program :=
+private def program (binding : String) (computed : Bool) (operand := "selected") : Program :=
   let provider : List (Nat × Stmt) :=
     [(0, .decl .let_ "live" (.bool false)), (1, .decl .const "snapshot" (.var "live")),
      (2, .funDecl (.mk (.fixed "write") .normal false []
@@ -33,7 +33,7 @@ private def program (binding : String) (computed : Bool) : Program :=
     if computed then .cond (.bool true) (.host name) (.host "unused") else .host name
   let entry : List (Nat × Stmt) :=
     [(3, .decl .const "reply" (.call (callee "register") [.var "write"])),
-     (4, .decl .const "receipt" (.call (callee "report") [.cond (.var "reply") (.var "selected") (.bool false)]))]
+     (4, .decl .const "receipt" (.call (callee "report") [.cond (.var "reply") (.var operand) (.bool false)]))]
   ⟨"entry", [
     ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
     ⟨"entry", [⟨"provider", [("write", "write"), (binding, "selected")]⟩], entry, [("receipt", "receipt")]⟩]⟩
@@ -110,8 +110,40 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
       let ⟨_⟩ ← IO.ofExcept compared
       pure ()
 
+/-- The receipt is still in its temporal dead zone while evaluating
+`const receipt = report(reply ? receipt : false)`. -/
+private def selfRead (n : Nat) (chosen : Bool) : IO Unit := do
+  let p := program "live" true "receipt"
+  let w := host (.ok (.bool chosen))
+  let link := (← IO.ofExcept (checkLink p)).forWorld w []
+  let first ← IO.ofExcept (MachineCallBoundary.findCall link n 2)
+  let vars := first.request.env.vars
+  let some live := vars.lookup "selected" | throw (IO.userError "missing live import")
+  let some reply := vars.lookup "reply" | throw (IO.userError "missing reply")
+  let some receipt := vars.lookup "receipt" | throw (IO.userError "missing receipt")
+  let next := first.segment.next first.request.dispatch 0
+  let result := Machine.runProgram w [] (n+2) p
+  if chosen then
+    let .throw (.error .reference "cannot access 'receipt' before initialization") t := result
+      | throw (IO.userError "expected the selected self-read to throw")
+    if next.isOk || t.cellAt receipt != some ⟨none, false⟩ ||
+        t.cellAt live != some ⟨some (.bool true), true⟩ || t.cellAt reply != some ⟨some (.bool true), false⟩ then
+      throw (IO.userError "TDZ ran report or lost the preceding writes")
+    unless checkEnd result result matches .error "opaque diagnostic" do
+      throw (IO.userError "matching TDZ diagnostics certified completion")
+  else
+    let step ← IO.ofExcept next
+    let call := step.later.request
+    unless call.callee == .host "report" && call.args == [.bool false] &&
+        call.state.cellAt receipt == some ⟨none, false⟩ do
+      throw (IO.userError "the unselected self-read blocked report(false)")
+    let .ok () t := result | throw (IO.userError "masked self-read stopped")
+    unless t.cellAt receipt == some ⟨some (.num 0), false⟩ && t.cellAt live == some ⟨some (.bool true), true⟩ do
+      throw (IO.userError "masked self-read lost the receipt or callback write")
+
 public def main : IO Unit := do
   for n in [62, 98] do
+    for chosen in [false, true] do selfRead n chosen
     for stale in [false, true] do
       for r in plan.first.answers do
         exercise n stale r
