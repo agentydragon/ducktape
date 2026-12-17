@@ -138,6 +138,36 @@ theorem transfer {jobs : List Job}
   cases layer with
   | ok seen => exact ⟨_, rfl, seen⟩
 
+/-- A matched prefix that emptied the queue gives a terminal observation
+of both production drains exactly when dispatch can finish and no callback
+exception was reported. The per-call fuel stays fixed. -/
+theorem checkpoint_iff {jobs : List Job} (budget : Nat)
+    (h : Matches roots fuel (.ready jobs s) (.ready jobs t))
+    (left : runJobPrefix fuel jobs s = .ok () a) (empty : a.jobs = #[]) :
+    Layer (contract roots) (fun (_ _ : Cursor W) => True)
+      (.finish (drainJobs fuel budget s)) (.finish (drainJobs fuel budget t)) ↔
+      jobs.length ≤ budget ∧ a.microtaskErrors = #[] := by
+  by_cases enough : jobs.length ≤ budget
+  · obtain ⟨b, right, seen⟩ := transfer h left
+    rw [← Nat.sub_add_cancel enough, (runJobPrefix_sound left).2,
+      (runJobPrefix_sound right).2, drainJobs_of_empty empty,
+      drainJobs_of_empty (seen.jobs.symm.trans empty), Nat.sub_add_cancel enough]
+    constructor
+    · intro layer
+      refine ⟨enough, ?_⟩
+      by_cases clean : a.microtaskErrors = #[]
+      · exact clean
+      simp only [finishCheckpoint, Array.isEmpty_iff, clean, ↓reduceIte, unknown] at layer
+      cases layer
+    · rintro ⟨_, clean⟩
+      rw [finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩,
+        finishCheckpoint_ok_iff.mpr ⟨seen.microtaskErrors.symm.trans clean, rfl⟩]
+      exact .ok seen
+  · rw [runJobPrefix_short left (Nat.not_le.mp enough)]
+    constructor
+    · intro layer; cases layer
+    · exact fun ok => (enough ok.1).elim
+
 /-- If an exception escapes a matched prefix, both production drains
 throw the same user value and preserve its reachable heap, the public
 roots and pending work. The two final states can differ elsewhere. -/
