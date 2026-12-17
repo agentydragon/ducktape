@@ -51,8 +51,9 @@ theorem Witness.runs {s us vs} (h : Witness s us vs) (w : World) (d : Display) (
   | @afterPrefix s pre us rest vs budget tail ordered ih =>
     rw [← runUnits_same n ordered.same, runUnits_append, runUnits_append, M.bind_apply, M.bind_apply,
       LexicalExchange.lexicalRun budget.lexical]
-    by_cases low : n < 2 ∧ pre.isEmpty = false <;> simp only [low, ↓reduceIte]
-    exact ih
+    by_cases low : n < 2 ∧ pre.isEmpty = false
+    · rw [ite_eq_left low]
+    · rw [ite_eq_right low]; exact ih
 
 end EsmSplit.Approaches.Operations.RecordScalar
 end
