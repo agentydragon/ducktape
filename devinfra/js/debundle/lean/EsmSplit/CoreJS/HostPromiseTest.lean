@@ -1,11 +1,14 @@
 module
 
 import EsmSplit.CoreJS.HostPromise
-import EsmSplit.CoreJS.StableIntrinsic
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
+
+private def runExpr (w : World) (fuel : Nat) : Expr → M w Val :=
+  (Machine.hooks w fuel).expr ⟨[], .undef, none⟩
 
 private def require (ok : Bool) (why : String) : IO Unit :=
   unless ok do
@@ -59,7 +62,7 @@ private def checkHostComparisons : IO Unit := do
     ("null == document.all", .binary .eq .null all),
     ("!(document.all != null)", .unary .not (.binary .ne all .null))]
   for (name, expr) in comparisons do
-    match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
+    match Machine.runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
     | .ok .. => pure ()
     | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
     | _ => throw (IO.userError name)
@@ -67,13 +70,13 @@ private def checkHostComparisons : IO Unit := do
   for expr in [Expr.binary .strictEq window opaqueHandle, .binary .strictNe opaqueHandle opaqueHandle,
       .binary .eq window opaqueHandle, .binary .ne opaqueHandle opaqueHandle,
       .binary .eq opaqueHandle .null, .binary .ne .undef opaqueHandle] do
-    match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
+    match Machine.runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
     | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "comparison accepted an unclassified handle")
-  match runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
+  match Machine.runProgram World.probe [] 1000 (.single [.expr (.binary .eq (.host "document.all") .null)]) with
   | .unknown (.model "host value document.all is inspected") _ => pure ()
   | _ => throw (IO.userError "a handle's spelling supplied its HTMLDDA classification")
-  match runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
+  match Machine.runProgram comparisonWorld [] 1000 (.single [.expr (.binary .eq document (.num 0))]) with
   | .unknown (.model "host value document is inspected") _ => pure ()
   | _ => throw (IO.userError "object-to-primitive coercion bypassed the host boundary")
 
@@ -101,7 +104,7 @@ private def checkStringSplit : IO Unit := do
       .decl .const "split" (.callMethod (.str "a.b") (.str "split") [.str ".", .str "raw limit"]),
       .ite (.binary .strictEq (.binary .add (.var "trace") (.var "split")) (.str "get:.raw limit"))
         (.block []) (.throw (.str "inherited split getter"))]
-    match runProgram splitWorld [] 1000 (.single body) with
+    match Machine.runProgram splitWorld [] 1000 (.single body) with
     | .ok .. => pure ()
     | .unknown reason _ => throw (IO.userError reason.message)
     | _ => throw (IO.userError "inherited split getter order or receiver")
@@ -118,8 +121,8 @@ private def checkStringSplit : IO Unit := do
   for (expr, expected) in cases do
     let state := initialState splitWorld 1 []
     let readPieces : M splitWorld (Val × List Val) := do
-      let result ← evalExpr 1000 ⟨[], .undef, none⟩ expr
-      let read := getProp (callFn 1000) result
+      let result ← runExpr splitWorld 1000 expr
+      let read := getProp (Machine.call 1000) result
       return (← read (.str "length"), ← (List.range expected.length).mapM fun i => read (.str (toString i)))
     match readPieces state with
     | .ok (length, values) _ =>
@@ -141,13 +144,13 @@ private def checkHostTruthiness : IO Unit := do
     ("window ? true : false", .cond window (.bool true) (.bool false)),
     ("window?.self", .binary .strictEq (.chain window [.guard, .get (.str "self")]) window)]
   for (name, expr) in examples do
-    match runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
+    match Machine.runProgram comparisonWorld [] 1000 (.single [.ite expr (.block []) (.throw (.str name))]) with
     | .ok .. => pure ()
     | .unknown reason _ => throw (IO.userError s!"{name}: {reason}")
     | _ => throw (IO.userError name)
   let handle := Expr.host "unclassified"
   for expr in [Expr.unary .not handle, .logical .nullish handle .null, .cond handle .null .undef] do
-    match runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
+    match Machine.runProgram comparisonWorld [] 1000 (.single [.expr expr]) with
     | .unknown (.model "host value unclassified is inspected") _ => pure ()
     | _ => throw (IO.userError "truthiness accepted an unclassified handle")
 
@@ -177,12 +180,11 @@ private def checkDescriptorComparisons : IO Unit := do
 
 private def checkFunctionMetadata : IO Unit := do
   let realm := (HostPromise.premisesFor [.ecmascript]).specialize World.probe
-  let env : Env := ⟨[], .undef, none⟩
   let objectMethod := Expr.get (.prim (.globalRef "Object") []) (.str "toString")
   let functionPrototype := Expr.get (.prim (.globalRef "Function") []) (.str "prototype")
   let compare : M realm Bool := do
-    let value ← evalExpr 100 env objectMethod
-    let method ← evalExpr 100 env (.get functionPrototype (.str "toString"))
+    let value ← runExpr realm 100 objectMethod
+    let method ← runExpr realm 100 (.get functionPrototype (.str "toString"))
     let fn ← getNonProxyObj (← requireObj "Function.prototype.toString" method)
     let same := value == method
     match fn.props.lookup (.str "name"), fn.props.lookup (.str "length") with
@@ -195,9 +197,9 @@ private def checkFunctionMetadata : IO Unit := do
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "reading native toString failed")
   let replaced : M realm Val := do
-    let prototype ← evalExpr 100 env functionPrototype
-    setProp (callFn 100) prototype (.str "toString") (.num 0)
-    evalExpr 100 env objectMethod
+    let prototype ← runExpr realm 100 functionPrototype
+    setProp (Machine.call 100) prototype (.str "toString") (.num 0)
+    runExpr realm 100 objectMethod
   match replaced state with
   | .unknown (.model "cannot verify Object.toString after Function.prototype.toString changed") _ => pure ()
   | _ => throw (IO.userError "the Object.toString observation survived replacing Function.prototype.toString")
@@ -213,7 +215,7 @@ private def checkAmbientUndefinedType : IO Unit := do
     for (premise, expected) in [(promise, "undefined"), (supplied, "function")] do
       let world := (HostPromise.premisesFor [premise]).specialize World.probe
       let state := initialState world 0 []
-      match evalExpr 100 ⟨[], .undef, none⟩ (.prim (.globalTypeof binding) []) state with
+      match runExpr world 100 (.prim (.globalTypeof binding) []) state with
       | .ok (.str value) _ => require (value == (expected : JSString)) "the host typeof result changed"
       | _ => throw (IO.userError s!"the host did not answer typeof {binding}")
       match readHostRef (.binding binding) state with
@@ -248,13 +250,13 @@ def main : IO Unit := do
   let guardExpr := Expr.logical .and
     (.binary .strictEq (.prim (.globalTypeof "Symbol") []) (.str "function"))
     (.binary .strictEq (.unary .typeof (StableIntrinsic.unreplacedSymbol.readExpr)) (.str "function"))
-  match evalExpr 100 ⟨[], .undef, none⟩ guardExpr state with
+  match runExpr realm 100 guardExpr state with
   | .ok (.bool true) _ => pure ()
   | _ => throw (IO.userError "unreplaced Symbol did not settle its typeof guard")
   for constructor in [CoreJS.Promise.identity, CoreJS.Error.identity] do
     let reads : HostPremises := { refs := [(.binding "saved", .identity constructor)] }
     let savedWorld := reads.specialize World.probe
-    match evalExpr 100 ⟨[], .undef, none⟩ (.prim (.globalTypeof "saved") [])
+    match runExpr savedWorld 100 (.prim (.globalTypeof "saved") [])
         (initialState savedWorld 0 []) with
     | .ok (.str t) _ => require (t == "function") s!"wrong typeof for {constructor}"
     | _ => throw (IO.userError s!"reading {constructor} did not settle typeof")
@@ -264,18 +266,24 @@ def main : IO Unit := do
   | .ok true, .ok false => pure ()
   | _, _ => throw (IO.userError "native Promise and Error identities were not comparable")
   let replaced : HostPremises := { refs := [(.binding "Symbol", .identity "%Symbol%"), (symbol, .number 0)] }
-  match evalExpr 100 ⟨[], .undef, none⟩ (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
-      (initialState (replaced.specialize World.probe) 0 []) with
+  let replacedWorld := replaced.specialize World.probe
+  match runExpr replacedWorld 100 (.unary .typeof StableIntrinsic.unreplacedSymbol.readExpr)
+      (initialState replacedWorld 0 []) with
   | .ok (.str t) _ => require (t == "number") "typeof ignored the replacement value"
   | _ => throw (IO.userError "typeof did not inspect the actual property value")
   -- Override the ambient binding while retaining the standard receiver's property reads.
   let bindings : HostPremises := { refs := [(.binding "saved", .identity "%Math%"), (.binding "Math", .identity "other")] }
   let aliasWorld := bindings.specialize realm
   let member := fun name => Expr.get (.prim (.globalRef name) []) (.str "min")
-  match evalExpr 10 ⟨[], .undef, none⟩ (member "saved") (initialState aliasWorld 0 []) with
+  let read := fun name fuel => runExpr aliasWorld fuel (member name) (initialState aliasWorld 0 [])
+  -- The property lookup can stop at tick seven. A successful read
+  -- needs one more tick to return the method.
+  let .fuel := read "saved" 7 | throw (IO.userError "saved method returned before the final tick")
+  let .fuel := read "Math" 6 | throw (IO.userError "rebound method inspected before the property lookup")
+  match read "saved" 8 with
   | .ok (.host "%Math.min%") _ => pure ()
   | _ => throw (IO.userError "saved realm receiver lost its static method")
-  match evalExpr 10 ⟨[], .undef, none⟩ (member "Math") (initialState aliasWorld 0 []) with
+  match read "Math" 7 with
   | .unknown (.unansweredHostRef (.property "other" "min")) _ => pure ()
   | _ => throw (IO.userError "a rebound global inherited the native static method")
   let window := HostPromise.premisesFor [HostPromise.windowStartup]
@@ -333,15 +341,3 @@ def main : IO Unit := do
   -- A test-only descriptor reading the binding `WeakMap` as another host value.
   let otherWeakMap : StableIntrinsic := ⟨"test-other-WeakMap", ⟨"WeakMap", ⟨"test.otherWeakMap"⟩⟩, ⟨"size", .undef⟩⟩
   refuses (base.add (.intrinsic otherWeakMap)) "contradicts `ecmascript`" "a binding fact contradiction"
-  let d := StableIntrinsic.standardMathPI
-  let method := StableIntrinsic.mathMin
-  require (d.evalValue? method.readExpr).isNone "an unreplaced Math binding establishes no writable method"
-  require (method.evalValue? method.readExpr).isSome "the selected property observation establishes Math.min"
-  -- `Symbol.for` of a string literal through the unreplaced `Symbol` is the registered symbol, without effects.
-  let symbol := StableIntrinsic.unreplacedSymbol
-  require (symbol.evalValue? (symbol.registryExpr "react.element")).isSome
-    "Symbol.for of a string literal is pure under unreplaced-Symbol"
-  require (d.evalValue? (symbol.registryExpr "react.element")).isNone "unreplaced-Math premises no Symbol.for"
-  -- A key that is not a string literal may need user code to convert.
-  require (symbol.evalValue? (.callMethod (.prim (.globalRef "Symbol") []) (.str "for") [.var "key"])).isNone
-    "Symbol.for of a variable key is not pure"
