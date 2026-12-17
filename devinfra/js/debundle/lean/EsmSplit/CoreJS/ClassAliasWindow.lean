@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ClassAliasOwnerShape
 public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.LinkedPivotInit
 public import EsmSplit.CoreJS.ReadArgumentFrame
@@ -113,38 +114,37 @@ private theorem direct {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (fn x : Nam
       (ht.1.value fa hb hv) safe (List.all_eq_true.mp tailSafe) (ArgumentEnvelope.away (r := r) (source := src)) (ArgumentEnvelope.fresh r src)
       (ArgumentEnvelope.intrinsic src nz) ht.1 runs n
 
-private theorem owner {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (x : Name)
-    (name : DisplayName) (self : Bool) (ctor : Func) (members : List ClassMember)
-    (addr : env.vars.lookup x = some src) (hr : id + 1 ≠ r) (hm : literalMethods members = true)
-    (safe : (env.capture (Expr.cls name self ctor members).free).nodes.all (readArgumentAllowed r src) = true) :
-    Keep r src (id, .decl .var x (.cls name self ctor members), env) := by
-  intro w n s t f hs run
-  obtain ⟨mid, hstep, rfl⟩ := runUnit_ok run
-  cases n with
-  | zero => cases hstep
-  | succ n =>
-    unfold execStmt at hstep
-    obtain ⟨v, vstate, init, rest⟩ := bind_ok hstep
-    obtain ⟨_, final, write, done⟩ := bind_ok rest
-    cases done
-    let e := Expr.cls name self ctor members
-    have capture : evalExpr (W := w) n (env.capture e.free) e = evalExpr n env e := by
-      exact (same n).expr _ _ e (Agree.capture env e.free)
-    change evalExpr n env e _ = .ok v vstate at init
-    rw [← capture] at init
-    obtain ⟨before, _, hb, _⟩ := hs.2
-    have ⟨vsafe, vacc⟩ := classBinding_access nz _ name self ctor members hm (List.all_eq_true.mp safe)
-      (Access.withRegion hs.1 _) (by change (s.cellAt src).isSome; simp [hb]) hr n init
-    simp only [writeVar, addr, M.bind_apply, getState] at write
-    cases hw : vstate.cellAt src with
-    | none => simp [hw, throwErr, throwVal] at write
-    | some b =>
-      obtain ⟨val, writable⟩ := b
-      cases val <;> cases writable <;> simp [hw, throwErr, throwVal] at write
-      cases write
-      exact ⟨Access.withRegion (vacc.assign src v vsafe) _, _, v,
-        by change (vstate.assign src v).cellAt src = _; rw [State.cellAt_assign_self, hw]; rfl,
-        rfl, vsafe⟩
+private theorem owner {r src u} (nz : r ≠ 0)
+    (row : ClassAliasOwner r src (readArgumentAllowed r src) u) : Keep r src u := by
+  cases row with
+  | @mk id env x name self ctor members addr hr hm safe =>
+    intro w n s t f hs run
+    obtain ⟨mid, hstep, rfl⟩ := runUnit_ok run
+    cases n with
+    | zero => cases hstep
+    | succ n =>
+      unfold execStmt at hstep
+      obtain ⟨v, vstate, init, rest⟩ := bind_ok hstep
+      obtain ⟨_, final, write, done⟩ := bind_ok rest
+      cases done
+      let e := Expr.cls name self ctor members
+      have capture : evalExpr (W := w) n (env.capture e.free) e = evalExpr n env e := by
+        exact (same n).expr _ _ e (Agree.capture env e.free)
+      change evalExpr n env e _ = .ok v vstate at init
+      rw [← capture] at init
+      obtain ⟨before, _, hb, _⟩ := hs.2
+      have ⟨vsafe, vacc⟩ := classBinding_access nz _ name self ctor members hm (List.all_eq_true.mp safe)
+        (Access.withRegion hs.1 _) (by change (s.cellAt src).isSome; simp [hb]) hr n init
+      simp only [writeVar, addr, M.bind_apply, getState] at write
+      cases hw : vstate.cellAt src with
+      | none => simp [hw, throwErr, throwVal] at write
+      | some b =>
+        obtain ⟨val, writable⟩ := b
+        cases val <;> cases writable <;> simp [hw, throwErr, throwVal] at write
+        cases write
+        exact ⟨Access.withRegion (vacc.assign src v vsafe) _, _, v,
+          by change (vstate.assign src v).cellAt src = _; rw [State.cellAt_assign_self, hw]; rfl,
+          rfl, vsafe⟩
 
 private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Cross r src u.unit)) := do
@@ -169,13 +169,8 @@ private def cross? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region �
 private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region ≠ r) (u : PreparedUnit) :
     Option (PLift (Keep r src u.unit)) := do
   if let some ⟨cx⟩ := cross? r src nz foreign u then return ⟨cx.keep⟩
-  match shape : u.unit with
-  | (id, .decl .var x (.cls name self ctor ms), env) =>
-    if h : env.vars.lookup x = some src ∧ id + 1 ≠ r ∧ literalMethods ms = true ∧
-        (env.capture (Expr.cls name self ctor ms).free).nodes.all (readArgumentAllowed r src) = true then
-      return ⟨by rw [shape]; exact owner nz env x name self ctor ms h.1 h.2.1 h.2.2.1 h.2.2.2⟩
-    else none
-  | _ => none
+  let ⟨row⟩ ← classAliasOwner? r src (readArgumentAllowed r src) u.unit
+  return ⟨owner nz row⟩
 
 private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
     (h : ∀ u ∈ us, Keep r src u) {s t : State W} (hs : Holds r src s)

@@ -4449,10 +4449,31 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_class_alias_owner_shape",
+    srcs = ["EsmSplit/CoreJS/ClassAliasOwnerShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_method_shape",
+        ":corejs_heap_graph",
+        ":corejs_program_link",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_class_alias_owner_shape_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_class_binding_access$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_class_alias_owner_shape"],
+)
+
+lean_library(
     name = "corejs_class_alias_window",
     srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
     module_system = True,
     deps = [
+        ":corejs_class_alias_owner_shape",
         ":corejs_class_binding_access",
         ":corejs_linked_pivot_init",
         ":corejs_read_argument_frame",
