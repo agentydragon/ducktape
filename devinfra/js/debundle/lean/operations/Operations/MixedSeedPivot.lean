@@ -44,7 +44,10 @@ private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingR
         let budget ← MachineDeclaration.literalObject? (reached s c v) p
         let ⟨target⟩ ← (MachineExchange.checkOrdered (a :: p :: rs) vs).toOption
         return ⟨.swap write cell reads away owned
-          (by simpa only [PreparedUnit.ofUnits_units] using frame) budget target⟩
+          (by
+            change CheckedPivot s [a] rs p
+            rw [← PreparedUnit.ofUnits_units rs]
+            exact frame) budget target⟩
       else none
     else none
 
