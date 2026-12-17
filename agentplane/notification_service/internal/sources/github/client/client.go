@@ -69,9 +69,9 @@ type installationAuth struct {
 }
 
 // New parses the App private key; settings were validated when loaded. It makes no request.
-func New(settings *notificationconfig.GitHub, privateKey string) (*Client, error) {
+func New(settings *notificationconfig.GitHubApp, privateKey string) (*Client, error) {
 	c := &Client{
-		timeout:    durations.GitHubRequestTimeout(settings),
+		timeout:    durations.AppRequestTimeout(settings),
 		baseURL:    strings.TrimRight(settings.GetApiUrl(), "/"),
 		appID:      int64(settings.GetAppId()),
 		privateKey: []byte(privateKey),

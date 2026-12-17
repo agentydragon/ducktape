@@ -23,6 +23,7 @@ import (
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const installationID = 11
@@ -31,7 +32,7 @@ func TestRequestsUseTheConfiguredEndpointAndVersion(t *testing.T) {
 	fake := fixture.NewFake(t)
 	fake.Prefix = "/api/v3"
 	fake.APIVersion = "2026-01-01"
-	client := newTestClient(t, fake, func(s *notificationconfig.GitHub) { s.ApiVersion = proto.String("2026-01-01") })
+	client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.ApiVersion = proto.String("2026-01-01") })
 
 	// The fake fails the test unless every request, including the token request, carries the version and
 	// credentials, so each kind of request has to be made.
@@ -350,7 +351,7 @@ func TestErrorsReadingTheTestMergeStillReachTheCaller(t *testing.T) {
 			} else {
 				fake.Respond(commitPath, test.status, nil, "")
 			}
-			client := newTestClient(t, fake, func(s *notificationconfig.GitHub) { s.RequestTimeoutS = proto.Float64(0.2) })
+			client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.RequestTimeout = durationpb.New(200 * time.Millisecond) })
 			_, err := client.PullRequest(t.Context(), "owner/repo", 7, installationID)
 			switch test.want.(type) {
 			case *AccessError:
@@ -727,7 +728,7 @@ func TestAStalledRequestIsATransportErrorAtTheRequestTimeout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := fixture.NewFake(t)
 			fake.Stall = stalled
-			client := newTestClient(t, fake, func(s *notificationconfig.GitHub) { s.RequestTimeoutS = proto.Float64(0.2) })
+			client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.RequestTimeout = durationpb.New(200 * time.Millisecond) })
 			var err error
 			if stalled == "/repos/owner/repo/installation" {
 				_, err = client.Installation(t.Context(), "owner/repo")

@@ -46,12 +46,14 @@ const (
 	bodyLimit = 1024
 )
 
-func testSettings() *notificationconfig.GitHub {
-	return &notificationconfig.GitHub{AppId: proto.Int32(testAppID), MaxBodyBytes: proto.Int32(bodyLimit)}
+func testSettings() *notificationconfig.GitHubApp {
+	return &notificationconfig.GitHubApp{AppId: proto.Int32(testAppID), MaxBodyBytes: proto.Int32(bodyLimit)}
 }
 
 // discardPayloads sets a zero raw-body retention.
-func discardPayloads(s *notificationconfig.GitHub) { s.RawBodyRetentionHours = proto.Int32(0) }
+func discardPayloads(_ *notificationconfig.GitHubApp, retention *notificationconfig.GitHub) {
+	retention.RawBodyRetentionHours = proto.Int32(0)
+}
 
 func openDatabase(t *testing.T, url string) *sql.DB {
 	t.Helper()
@@ -59,13 +61,13 @@ func openDatabase(t *testing.T, url string) *sql.DB {
 	return db
 }
 
-func newHandler(db *sql.DB, configure func(*notificationconfig.GitHub)) *Handler {
-	settings := testSettings()
+func newHandler(db *sql.DB, configure func(*notificationconfig.GitHubApp, *notificationconfig.GitHub)) *Handler {
+	settings, retention := testSettings(), &notificationconfig.GitHub{}
 	if configure != nil {
-		configure(settings)
+		configure(settings, retention)
 	}
 	runner := transaction.New(db)
-	return New(settings, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
+	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.
@@ -85,7 +87,7 @@ type route struct {
 	db  *sql.DB
 }
 
-func newRoute(t *testing.T, configure func(*notificationconfig.GitHub)) route {
+func newRoute(t *testing.T, configure func(*notificationconfig.GitHubApp, *notificationconfig.GitHub)) route {
 	t.Helper()
 	db := openDatabase(t, integrationDatabase.URL)
 	handler := newHandler(db, configure)
@@ -290,7 +292,7 @@ func TestPingIsAcceptedUnparsedAndStoresNothing(t *testing.T) {
 // The example of GitHub's "Validating webhook deliveries" documentation, which the other tests' own signing cannot
 // stand in for.
 func TestSignatureIsTheHMACGitHubDocuments(t *testing.T) {
-	handler := New(testSettings(), "It's a Secret to Everybody", nil)
+	handler := New(testSettings(), nil, "It's a Secret to Everybody", nil)
 
 	if !handler.signed([]byte("Hello, World!"), "sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17") {
 		t.Error("the documented signature was refused")
@@ -298,7 +300,7 @@ func TestSignatureIsTheHMACGitHubDocuments(t *testing.T) {
 }
 
 func TestSignatureRejectsOtherGitHubAlgorithms(t *testing.T) {
-	handler := New(testSettings(), testSecret, nil)
+	handler := New(testSettings(), nil, testSecret, nil)
 	body := []byte("signed payload")
 	for name, mac := range map[string]hash.Hash{
 		"sha1":   hmac.New(sha1.New, []byte(testSecret)),
@@ -503,7 +505,7 @@ func TestAdmissionReclaimsQueueCapacity(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := testSettings()
 				s.WebhookConcurrency, s.WebhookQueueSize = proto.Int32(1), proto.Int32(1)
-				h := New(s, testSecret, nil)
+				h := New(s, nil, testSecret, nil)
 				h.slots <- struct{}{}
 				ctx, cancel := context.WithTimeout(t.Context(), h.bound)
 				defer cancel()
@@ -539,7 +541,7 @@ func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := testSettings()
 		s.WebhookConcurrency, s.WebhookQueueSize = proto.Int32(1), proto.Int32(1)
-		h := New(s, testSecret, nil)
+		h := New(s, nil, testSecret, nil)
 		h.slots <- struct{}{}
 		r := httptest.NewRequest(http.MethodPost, "/v1/webhooks/github", strings.NewReader("body"))
 		started := make(chan struct{})
@@ -559,7 +561,9 @@ func TestQueueTimeoutDoesNotReadBody(t *testing.T) {
 
 func TestSaturatedReplicaRefusesInsteadOfQueueingAndFreesTheSlotAfterwards(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.URL)
-	handler := newHandler(db, func(s *notificationconfig.GitHub) { s.WebhookConcurrency = proto.Int32(1) })
+	handler := newHandler(db, func(s *notificationconfig.GitHubApp, _ *notificationconfig.GitHub) {
+		s.WebhookConcurrency = proto.Int32(1)
+	})
 	started := make(chan struct{})
 	var once sync.Once
 	url := serve(t, http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -664,8 +668,8 @@ func TestNoFollowersDoNotNeedWorkerWakeups(t *testing.T) {
 
 func TestReceiptDoesNotWaitForReconciliation(t *testing.T) {
 	db := openDatabase(t, integrationDatabase.Clone(t))
-	handler := newHandler(db, func(s *notificationconfig.GitHub) {
-		discardPayloads(s)
+	handler := newHandler(db, func(s *notificationconfig.GitHubApp, retention *notificationconfig.GitHub) {
+		discardPayloads(s, retention)
 		s.AsyncReceipts = proto.Bool(true)
 	})
 	url := serve(t, handler)

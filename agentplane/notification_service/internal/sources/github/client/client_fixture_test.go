@@ -13,7 +13,7 @@ func testRevision(sha string) githubmodel.HeadRevision {
 }
 
 // newTestClient serves fake over HTTP and returns a client for it; edit adjusts the settings first.
-func newTestClient(t *testing.T, fake *fixture.FakeGitHub, edit ...func(*notificationconfig.GitHub)) *Client {
+func newTestClient(t *testing.T, fake *fixture.FakeGitHub, edit ...func(*notificationconfig.GitHubApp)) *Client {
 	t.Helper()
 	settings := fake.Serve()
 	for _, apply := range edit {

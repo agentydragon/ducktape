@@ -84,7 +84,7 @@ func NewFake(t *testing.T) *FakeGitHub {
 }
 
 // Serve starts the fake API for the lifetime of the test, including any client restarts.
-func (f *FakeGitHub) Serve() *notificationconfig.GitHub {
+func (f *FakeGitHub) Serve() *notificationconfig.GitHubApp {
 	server := httptest.NewServer(f)
 	f.t.Cleanup(server.Close)
 	return Settings(server.URL + f.Prefix)
@@ -281,8 +281,8 @@ func (f *FakeGitHub) requireAppJWT(path string, r *http.Request) {
 }
 
 // Settings configures the App against apiURL; its private key is KeyPEM.
-func Settings(apiURL string) *notificationconfig.GitHub {
-	return &notificationconfig.GitHub{ApiUrl: proto.String(apiURL), AppId: proto.Int32(AppID)}
+func Settings(apiURL string) *notificationconfig.GitHubApp {
+	return &notificationconfig.GitHubApp{ApiUrl: proto.String(apiURL), AppId: proto.Int32(AppID)}
 }
 
 func MergeablePullRequestBody(baseRef, baseSHA, headSHA, mergeable, mergeCommitSHA string) string {

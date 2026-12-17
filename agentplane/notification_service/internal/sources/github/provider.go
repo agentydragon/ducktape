@@ -40,7 +40,7 @@ type Provider struct {
 	prRequestBurst   int
 }
 
-func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHub) (*Provider, error) {
+func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedState *githubstate.State, settings *notificationconfig.GitHubApp) (*Provider, error) {
 	metrics, err := newDefaultReconciliationMetrics()
 	if err != nil {
 		return nil, fmt.Errorf("create GitHub reconciliation metrics: %w", err)
@@ -48,7 +48,7 @@ func NewProvider(client *client.Client, coordinator *fanout.Coordinator, sharedS
 	return &Provider{
 		client: client, fanout: coordinator, state: sharedState, appID: int64(settings.GetAppId()),
 		metrics:          metrics,
-		prRepairInterval: durations.PRRepairInterval(settings),
+		prRepairInterval: durations.AppPRRepairInterval(settings),
 		prRequestSpacing: time.Hour / time.Duration(settings.GetPrApiRequestsPerHour()),
 		prRequestBurst:   int(settings.GetPrApiRequestBurst()),
 	}, nil

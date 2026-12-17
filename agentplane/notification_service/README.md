@@ -109,7 +109,7 @@ are neither cancelled nor expired.
 
 ### GitHub event retention
 
-Set both windows under `github`, alongside `app_id` if using the webhook source. Retention
+Set both windows under `github`, beside `app` if using the webhook source. Retention
 settings also apply when no GitHub App is configured. For example:
 
 ```yaml
@@ -162,7 +162,7 @@ continues immediately. A drained subscription goes idle only when it has no repa
 
 - Active PR subscriptions keep a [periodic repair deadline](#periodic-pull-request-repair).
 - Branch subscriptions selecting `push`, `create` or `delete` schedule the next head check
-  `github.freshness_seconds` after the last successful read. This setting also bounds reuse of
+  `github.app.freshness` after the last successful read. This setting also bounds reuse of
   observations and access checks (default 600 seconds, range 60–3600).
 - Branch and fixed-commit CI events still depend on webhooks. See the
   [matching contract](docs/api.md#github-webhook-ingestion-and-matching) for catch-up limits
@@ -214,15 +214,17 @@ all attempts, including those whose subscription changed before the worker could
 
 ## GitHub App setup
 
-To enable GitHub ingestion, set `github.app_id` and any non-default provider settings in YAML
-alongside both Secret-backed environment variables below. Setting a provider option without the
-App ID and credentials fails validation. Retention settings alone leave ingestion disabled.
+To enable GitHub ingestion, set `github.app` with its `app_id` and any non-default provider settings in YAML
+alongside both Secret-backed environment variables below. Setting the App without its credentials fails
+validation. Retention settings alone leave ingestion disabled. Deprecated form: the same provider settings flat under
+`github` beside `github.app_id`, with the retired number-of-units durations and `wake_mode` string; a file sets
+`app` or the flat form, never both.
 
 - `AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY`: PEM App private key.
 - `AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET`: random webhook signing secret, at least 16 characters.
 
 The private key and webhook secret are read explicitly, validated with the static settings at startup, and never
-printed. Remove the App ID, provider overrides and Secret references together to disable the
+printed. Remove `github.app` and the Secret references together to disable the
 source. Keep any retention settings for existing receipts. Installation IDs come from GitHub.
 
 Staging is enabled and the operator has installed the App; see the

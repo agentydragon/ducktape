@@ -4,12 +4,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -327,6 +330,103 @@ func TestTheGitHubAppAcceptsItsBoundsWithSecretsFromTheEnvironment(t *testing.T)
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the flat forms once the flat App fields are reserved.
+func TestGitHubAppReadsLikeTheFlatFields(t *testing.T) {
+	load := func(github string) *notificationconfig.GitHubApp {
+		t.Helper()
+		c, err := loadTestConfig(t, requiredFile+"github:\n"+github, webhookSecretEnv, privateKeyEnv)
+		if err != nil || !c.githubEnabled() {
+			t.Fatalf("%q: enabled %t, %v", github, c.githubEnabled(), err)
+		}
+		return c.githubApp
+	}
+	flat := load(`  app_id: 1234
+  async_receipts: true
+  wake_mode: shadow
+  api_url: http://github.test/api/v3
+  request_timeout_s: 7
+  api_version: "2023-01-01"
+  freshness_seconds: 900
+  pr_repair_interval_seconds: 1200
+  pr_api_requests_per_hour: 2400
+  pr_api_request_burst: 24
+  max_body_bytes: 2048
+  webhook_concurrency: 4
+  webhook_queue_size: 16
+  webhook_queue_wait_ms: 175
+  webhook_timeout_ms: 9000
+`)
+	nested := load(`  app:
+    app_id: 1234
+    async_receipts: true
+    wake_policy: WAKE_MODE_SHADOW
+    api_url: http://github.test/api/v3
+    request_timeout: 7s
+    api_version: "2023-01-01"
+    freshness: 900s
+    pr_repair_interval: 1200s
+    pr_api_requests_per_hour: 2400
+    pr_api_request_burst: 24
+    max_body_bytes: 2048
+    webhook_concurrency: 4
+    webhook_queue_size: 16
+    webhook_queue_wait: 0.175s
+    webhook_timeout: 9s
+`)
+	if !proto.Equal(flat, nested) {
+		t.Errorf("flat fields read as %v, app as %v", flat, nested)
+	}
+	// What each App reader sees, defaults applied.
+	effective := func(app *notificationconfig.GitHubApp) []any {
+		return []any{
+			app.GetAppId(), app.GetAsyncReceipts(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
+			app.GetApiVersion(), durations.AppFreshness(app), durations.AppPRRepairInterval(app), app.GetPrApiRequestsPerHour(),
+			app.GetPrApiRequestBurst(), app.GetMaxBodyBytes(), app.GetWebhookConcurrency(), app.GetWebhookQueueSize(),
+			durations.AppWebhookQueueWait(app), durations.AppWebhookTimeout(app),
+		}
+	}
+	defaults := []any{
+		int32(1234), false, "app", "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
+		int32(3600), int32(32), int32(1048576), int32(8), int32(0), 250 * time.Millisecond, 10 * time.Second,
+	}
+	for _, github := range []string{"  app_id: 1234\n", "  app: {app_id: 1234}\n"} {
+		if got := effective(load(github)); !slices.Equal(got, defaults) {
+			t.Errorf("%q read as %v, want defaults %v", github, got, defaults)
+		}
+	}
+	if got := durations.AppPRRepairInterval(load("  app: {app_id: 1234, freshness: 900s}\n")); got != 900*time.Second {
+		t.Errorf("an absent pr_repair_interval read as %v, want freshness", got)
+	}
+}
+
+func TestGitHubAppRules(t *testing.T) {
+	for github, rules := range map[string][]string{
+		"  app: {app_id: 1234}\n  app_id: 1234\n":                              {"message.oneof"},
+		"  app: {app_id: 1234}\n  max_body_bytes: 2048\n":                      {"github.app_id"},
+		"  app: {async_receipts: true}\n":                                      {"required"},
+		"  app: {app_id: 1234, freshness: 900s, pr_repair_interval: 600s}\n":   {"github_app.pr_repair_interval"},
+		"  app: {app_id: 1234, webhook_queue_wait: 5s, webhook_timeout: 5s}\n": {"github_app.webhook_deadlines"},
+		"  app: {app_id: 1234, webhook_queue_wait: 10s}\n":                     {"github_app.webhook_deadlines"},
+		"  app: {app_id: 1234, max_body_bytes: 1023}\n":                        {"int32.gte_lte"},
+		"  app: {app_id: 1234, wake_policy: WAKE_MODE_UNSPECIFIED}\n":          {"enum.not_in"},
+	} {
+		// loadConfig redacts the violations, so check the file against the schema directly.
+		err := protosettings.Load(configtest.WriteSettings(t, requiredFile+"github:\n"+github), &notificationconfig.Settings{})
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, rules) {
+			t.Errorf("%q violated rules %v, want %v", github, got, rules)
+		}
+	}
+	// The App's Go checks apply to app as they did to the flat fields.
+	for _, github := range []string{"  app: {app_id: 1234, api_url: \"ftp://github.test\"}\n", "  app: {app_id: 1234, api_version: \"2022-13-01\"}\n"} {
+		if _, err := loadTestConfig(t, requiredFile+"github:\n"+github, webhookSecretEnv, privateKeyEnv); err == nil {
+			t.Errorf("accepted %q", github)
+		}
+	}
+	if _, err := loadTestConfig(t, requiredFile+"github:\n  app: {app_id: 1234}\n"); err == nil {
+		t.Error("accepted app without the App's Secrets")
+	}
+}
+
 // CLEANUP(added 2026-12-17): drop the wake_mode forms once the field is reserved.
 func TestWakeModeReadsEitherFormButNotBoth(t *testing.T) {
 	github := func(fields string) string { return requiredFile + "github:\n  app_id: 1234\n" + fields }
@@ -338,14 +438,14 @@ func TestWakeModeReadsEitherFormButNotBoth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := wakeMode(c.settings.GetGithub()); got != tc.legacy {
+			if got := wakeMode(c.githubApp); got != tc.legacy {
 				t.Errorf("%q read as %q, want %q", strings.TrimSpace(form), got, tc.legacy)
 			}
 		}
 	}
 	c, err := loadTestConfig(t, github(""), webhookSecretEnv, privateKeyEnv)
-	if err != nil || wakeMode(c.settings.GetGithub()) != "app" {
-		t.Errorf("absent wake mode read as %q, %v; want app", wakeMode(c.settings.GetGithub()), err)
+	if err != nil || wakeMode(c.githubApp) != "app" {
+		t.Errorf("absent wake mode read as %q, %v; want app", wakeMode(c.githubApp), err)
 	}
 	for fields, rules := range map[string][]string{
 		github("  wake_mode: app\n  wake_policy: WAKE_MODE_APP\n"):    {"message.oneof"},

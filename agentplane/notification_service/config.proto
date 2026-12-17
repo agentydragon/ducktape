@@ -88,7 +88,7 @@ message Settings {
   ];
   // PolicyService, where every Identity reader learns the live Identities.
   agentplane.net.peertls.PolicyServicePeer policy_service = 15 [(buf.validate.field).required = true];
-  // GitHub App and retention settings. Retention alone does not enable the source.
+  // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
@@ -185,8 +185,6 @@ message Quotas {
   ];
 }
 
-// Retention applies whether or not the App is configured; setting `app_id` enables the source. api_url and
-// api_version rules, and the App's Secrets, live in the service's Go validation.
 // How a GitHub change wakes subscriptions; see the publication package.
 enum WakeMode {
   WAKE_MODE_UNSPECIFIED = 0;
@@ -195,8 +193,17 @@ enum WakeMode {
   WAKE_MODE_TARGETED = 3;
 }
 
+// Retention applies whether or not the App is configured; setting `app` (or the deprecated flat `app_id`) enables the
+// source.
 message GitHub {
   option (buf.validate.message).oneof = {fields: ["wake_policy", "wake_mode"]};
+  // The deprecated flat App fields require app_id (github.app_id), so this refuses every flat App field beside app.
+  option (buf.validate.message).oneof = {
+    fields: [
+      "app",
+      "app_id"
+    ]
+  };
   option (buf.validate.message).cel = {
     id: "github.app_id"
     message: "GitHub App settings require app_id"
@@ -293,12 +300,18 @@ message GitHub {
     gte: {}
     lte: {seconds: 315360000}
   }];
-  bool async_receipts = 3;
+  // Deprecated: every App field from here to webhook_timeout, wake_mode and wake_policy included, is now under app.
+  // CLEANUP(added 2026-12-17): step 2, producers write app once every Notification Service runs this release; step 3,
+  //   reserve these fields and drop the github.app_id rule, the other rules over them and the flat-field reader.
+  bool async_receipts = 3 [deprecated = true];
   // Absent means WAKE_MODE_APP.
-  WakeMode wake_policy = 27 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
+  WakeMode wake_policy = 27 [
+    deprecated = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
   // Deprecated: use wake_policy.
   // CLEANUP(added 2026-12-17): reserve once the producers write wake_policy (step 2 of the enum roll).
   string wake_mode = 4 [
@@ -314,7 +327,10 @@ message GitHub {
   ];
   // Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix (GitHub
   // Enterprise's /api/v3).
-  string api_url = 5 [default = "https://api.github.com"];
+  string api_url = 5 [
+    deprecated = true,
+    default = "https://api.github.com"
+  ];
   // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
   double request_timeout_s = 6 [
     default = 5,
@@ -324,11 +340,20 @@ message GitHub {
       finite: true
     }
   ];
-  google.protobuf.Duration request_timeout = 22 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration request_timeout = 22 [
+    deprecated = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // The X-GitHub-Api-Version date, YYYY-MM-DD. YAML needs it quoted, or it reads as a timestamp.
-  string api_version = 7 [default = "2022-11-28"];
+  string api_version = 7 [
+    deprecated = true,
+    default = "2022-11-28"
+  ];
   // Public numeric GitHub App ID; not a secret.
-  int32 app_id = 8 [(buf.validate.field).int32.gt = 0];
+  int32 app_id = 8 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
   // Deprecated: use freshness. CLEANUP(added 2026-12-16): remove after producers write freshness (contract PRs).
   int32 freshness_seconds = 9 [
     default = 600,
@@ -339,10 +364,13 @@ message GitHub {
     }
   ];
   // Maximum age of shared GitHub access validation and subject repair.
-  google.protobuf.Duration freshness = 23 [(buf.validate.field).duration = {
-    gte: {seconds: 60}
-    lte: {seconds: 3600}
-  }];
+  google.protobuf.Duration freshness = 23 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 60}
+      lte: {seconds: 3600}
+    }
+  ];
   // Deprecated: use pr_repair_interval. CLEANUP(added 2026-12-16): remove after producers write pr_repair_interval (contract PRs).
   int32 pr_repair_interval_seconds = 10 [
     deprecated = true,
@@ -352,12 +380,16 @@ message GitHub {
     }
   ];
   // Base interval between periodic PR repairs, before adding up to 20% jitter. Absent means freshness.
-  google.protobuf.Duration pr_repair_interval = 24 [(buf.validate.field).duration = {
-    gte: {seconds: 60}
-    lte: {seconds: 86400}
-  }];
+  google.protobuf.Duration pr_repair_interval = 24 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 60}
+      lte: {seconds: 86400}
+    }
+  ];
   // Sustained HTTP requests per hour per installation for PR reconciliation.
   int32 pr_api_requests_per_hour = 11 [
+    deprecated = true,
     default = 3600,
     (buf.validate.field).int32 = {
       gte: 1
@@ -366,6 +398,7 @@ message GitHub {
   ];
   // Requests worth of credit per installation when admitting PR refreshes.
   int32 pr_api_request_burst = 12 [
+    deprecated = true,
     default = 32,
     (buf.validate.field).int32 = {
       gte: 1
@@ -374,6 +407,7 @@ message GitHub {
   ];
   // Maximum raw webhook request body size in bytes.
   int32 max_body_bytes = 13 [
+    deprecated = true,
     default = 1048576,
     (buf.validate.field).int32 = {
       gte: 1024
@@ -382,6 +416,7 @@ message GitHub {
   ];
   // Concurrent webhook bodies through durable commit. Queued requests wait before body reads.
   int32 webhook_concurrency = 14 [
+    deprecated = true,
     default = 8,
     (buf.validate.field).int32 = {
       gte: 1
@@ -389,10 +424,13 @@ message GitHub {
     }
   ];
   // Requests waiting before body buffering per replica.
-  int32 webhook_queue_size = 15 [(buf.validate.field).int32 = {
-    gte: 0
-    lte: 1024
-  }];
+  int32 webhook_queue_size = 15 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 0
+      lte: 1024
+    }
+  ];
   // Deprecated: use webhook_queue_wait. CLEANUP(added 2026-12-16): remove after producers write webhook_queue_wait (contract PRs).
   int32 webhook_queue_wait_ms = 16 [
     default = 250,
@@ -402,10 +440,13 @@ message GitHub {
       lte: 10000
     }
   ];
-  google.protobuf.Duration webhook_queue_wait = 25 [(buf.validate.field).duration = {
-    gte: {nanos: 1000000}
-    lte: {seconds: 10}
-  }];
+  google.protobuf.Duration webhook_queue_wait = 25 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {nanos: 1000000}
+      lte: {seconds: 10}
+    }
+  ];
   // Deprecated: use webhook_timeout. CLEANUP(added 2026-12-16): remove after producers write webhook_timeout (contract PRs).
   int32 webhook_timeout_ms = 17 [
     default = 10000,
@@ -416,12 +457,107 @@ message GitHub {
     }
   ];
   // Includes admission, body read and commit.
-  google.protobuf.Duration webhook_timeout = 26 [(buf.validate.field).duration = {
-    gte: {nanos: 1000000}
-    lte: {seconds: 60}
-  }];
+  google.protobuf.Duration webhook_timeout = 26 [
+    deprecated = true,
+    (buf.validate.field).duration = {
+      gte: {nanos: 1000000}
+      lte: {seconds: 60}
+    }
+  ];
+  // The GitHub App; present enables the source.
+  GitHubApp app = 28;
   // Keep delivery facts and mergeability transitions forever; replaces fact_retention.
   bool retain_facts_indefinitely = 18;
   // Keep raw webhook bodies forever; replaces raw_body_retention and requires retain_facts_indefinitely.
   bool retain_raw_bodies_indefinitely = 19;
+}
+
+// The GitHub App. Its api_url and api_version shapes, and its Secrets, are checked in the service's Go validation.
+message GitHubApp {
+  option (buf.validate.message).cel = {
+    id: "github_app.pr_repair_interval"
+    message: "pr_repair_interval must be at least freshness"
+    expression: "!has(this.pr_repair_interval) || this.pr_repair_interval >= (has(this.freshness) ? this.freshness : duration('600s'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "github_app.webhook_deadlines"
+    message: "webhook_queue_wait must leave time for ingestion"
+    expression: "(has(this.webhook_queue_wait) ? this.webhook_queue_wait : duration('250ms')) < (has(this.webhook_timeout) ? this.webhook_timeout : duration('10s'))"
+  };
+
+  // Public numeric GitHub App ID; not a secret.
+  int32 app_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  bool async_receipts = 2;
+  // Absent means WAKE_MODE_APP.
+  WakeMode wake_policy = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Trusted GitHub REST API base URL; receives App JWTs and installation tokens. Supports a path prefix (GitHub
+  // Enterprise's /api/v3).
+  string api_url = 4 [default = "https://api.github.com"];
+  // Absent means 5s.
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
+  // The X-GitHub-Api-Version date, YYYY-MM-DD. YAML needs it quoted, or it reads as a timestamp.
+  string api_version = 6 [default = "2022-11-28"];
+  // Maximum age of shared GitHub access validation and subject repair. Absent means 600s.
+  google.protobuf.Duration freshness = 7 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 3600}
+  }];
+  // Base interval between periodic PR repairs, before adding up to 20% jitter. Absent means freshness.
+  google.protobuf.Duration pr_repair_interval = 8 [(buf.validate.field).duration = {
+    gte: {seconds: 60}
+    lte: {seconds: 86400}
+  }];
+  // Sustained HTTP requests per hour per installation for PR reconciliation.
+  int32 pr_api_requests_per_hour = 9 [
+    default = 3600,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 5000
+    }
+  ];
+  // Requests worth of credit per installation when admitting PR refreshes.
+  int32 pr_api_request_burst = 10 [
+    default = 32,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+  // Maximum raw webhook request body size in bytes.
+  int32 max_body_bytes = 11 [
+    default = 1048576,
+    (buf.validate.field).int32 = {
+      gte: 1024
+      lte: 26214400
+    }
+  ];
+  // Concurrent webhook bodies through durable commit. Queued requests wait before body reads.
+  int32 webhook_concurrency = 12 [
+    default = 8,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 64
+    }
+  ];
+  // Requests waiting before body buffering per replica.
+  int32 webhook_queue_size = 13 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 1024
+  }];
+  // Absent means 250ms.
+  google.protobuf.Duration webhook_queue_wait = 14 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 10}
+  }];
+  // Includes admission, body read and commit. Absent means 10s.
+  google.protobuf.Duration webhook_timeout = 15 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 60}
+  }];
 }

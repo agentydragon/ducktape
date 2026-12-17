@@ -89,7 +89,7 @@ without a deadline goes idle with `next_attempt` set to SQL NULL.
 
 ### GitHub wake selection
 
-`github.wake_mode` chooses which live subscriptions a publication schedules. Workers always
+`github.app.wake_policy` chooses which live subscriptions a publication schedules. Workers always
 apply installation grants, event and action filters, creation boundaries and checkpoints.
 
 - `app` schedules all active followers of the App. This is the fallback for older settings.
@@ -162,7 +162,7 @@ Subscription creation reads the maximum committed position, including pending re
 delivery boundary therefore stays at receipt even if publication lags. Generated observations
 use their own sequence at publication, as they do for observations discovered by REST repair.
 
-With `github.async_receipts` enabled, the receipt, digest, compact fact, optional raw body,
+With `github.app.async_receipts` enabled, the receipt, digest, compact fact, optional raw body,
 parsed work and worker notification commit together. A pending receipt has neither a head SHA
 nor subject links, so neither matching path can return it. Installation events first take the
 shared GitHub lock and invalidate grants and refresh leases in the receipt transaction.
