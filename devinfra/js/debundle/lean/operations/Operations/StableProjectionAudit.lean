@@ -136,6 +136,7 @@ private theorem Step.runs {ps ready us vs} (step : Step ps ready us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
   cases step with
   | exactRuns h => exact h
+  | batch checked => exact fun w _ => checked.runs w
   | append cert => exact fun w _ => ExactProjectedSwap.certReplay cert w
   | capture first => exact firstRuns first
   | reverseCapture first => exact fun w hw d n => (firstRuns first w hw d n).symm
