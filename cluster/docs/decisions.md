@@ -444,14 +444,14 @@ applications").
   `codex-pod-messages`, are also no longer provisioned.
 - **budget (Fava)**: `cluster/parked/budget/` — decommissioned read-only Beancount
   ledger viewer. Its `budget` namespace remains active at
-  `cluster/generated/forgejo/budget-namespace/` because it holds the ESO copy of the ledger's
-  git credentials (`budget-ledger-git-creds`). The underlying ledger data (a Forgejo git
-  repo provisioned by `tf/gitops/budget-ledger/`) is untouched. Its Authentik
+  `cluster/generated/forgejo/budget-namespace/`. The ledger data lives in GitLab
+  `agentydragon/ledger`. Its Authentik
   application and proxy provider were deleted through a `state: absent` blueprint, since
   removed, per <sso.md> § "Deleting Authentik providers or applications".
-- **augur-evidence**: `cluster/parked/augur-evidence/` — retired Forgejo evidence
-  repository provisioning and Flux package. The repository and credentials are retained;
-  the market roster is kept at `finance/scraper/market-roster.yaml` for a future revival.
+- **augur-evidence**: the evidence repository lives at GitLab `datasets/augur-evidence`;
+  its Forgejo provisioning (`tf/gitops/augur-evidence`, `cluster/parked/augur-evidence/`) was
+  deleted; restore it from git history.
+  The market roster is kept at `finance/scraper/market-roster.yaml` for a future revival.
 - **docker-ci**: `cluster/parked/docker-ci/` — decommissioned despite backing
   `x/loom/gym`'s on-demand forecasting-eval Job (`x/loom/gym/k8s/eval-job.yaml`); parked at
   operator request, accepting that an eval run needs reviving it first.

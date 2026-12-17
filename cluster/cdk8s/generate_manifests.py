@@ -225,11 +225,7 @@ from cluster.cdk8s.monitoring import (
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic
 from cluster.cdk8s.oci_cache import flux_kustomizations as oci_cache_flux_kustomizations, zot as oci_cache_zot
 from cluster.cdk8s.ollama import app as ollama_app, tabby
-from cluster.cdk8s.parked import (
-    augur_evidence as parked_augur_evidence,
-    flux_kustomizations as parked_flux_kustomizations,
-    haku_openclaw_spike_backup,
-)
+from cluster.cdk8s.parked import flux_kustomizations as parked_flux_kustomizations, haku_openclaw_spike_backup
 from cluster.cdk8s.plaid_mcp import component as plaid_mcp_component
 from cluster.cdk8s.platform_sessions import app as platform_sessions_app, remote as platform_sessions_remote
 from cluster.cdk8s.public_coder import app as public_coder_app, backup as public_coder_backup
@@ -282,7 +278,6 @@ def generate_manifests(root: Path) -> None:
     grocy_user_perms.write_manifests(root)
     oci_cache_zot.write_manifests(root)
     tana_mcp.write_manifests(root)
-    parked_augur_evidence.write_manifests(root)
     ducktape_flux.write_manifests(root)
     upstream = flux_sources.write_manifests(root)
 

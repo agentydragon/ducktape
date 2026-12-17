@@ -66,7 +66,7 @@ then remove it and its root file. Otherwise its deletion can prune a nested Work
 before the dedicated owner reapplies it. Verify unchanged Workspace UIDs after cleanup.
 
 The parked tree, `cluster/parked` (`PARKED_ROOT`), is outside both roots and applied by
-nothing; it is hand-written apart from augur-evidence's generated file.
+nothing; it is hand-written.
 
 Every directory's Flux Kustomization object is created in topo order by
 `generate_manifests.py` and emitted in the central Flux chart. Mechanical nodes call

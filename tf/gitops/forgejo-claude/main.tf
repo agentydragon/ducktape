@@ -6,8 +6,7 @@
 # thrive-scrape). The HTTP Basic credentials land in the `forgejo` namespace;
 # ESO copies them into `claude-sandbox`, where agent sessions fetch them on demand
 # (announced by devinfra/claude/claude_hook/creds_banner.sh), and into
-# `agents-infra` for forgejo-token-rotation. Provider wiring mirrors
-# tf/gitops/augur-evidence.
+# `agents-infra` for forgejo-token-rotation.
 
 data "kubernetes_secret" "forgejo_admin" {
   metadata {
