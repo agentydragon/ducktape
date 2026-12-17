@@ -1,6 +1,7 @@
 module
 
 import Operations.InitializerOutput
+import Operations.InitializerGate
 import Operations.InitializerEquivalence
 import Operations.InitializerStartup
 import Operations.InitializerWrapperCut
@@ -233,6 +234,16 @@ private def suffixCertificate : IO Unit := do
         throw (IO.userError "suffix throw was not refused at the continuation")
     else
       let ⟨read, done⟩ ← IO.ofExcept checked
+      let run := ReferenceRun.of read.linked.before [] World.probe []
+      unless (run.coverage [read.siteId]) matches .covered do throw (IO.userError "reference missed the initializer")
+      unless (run.strictSource .allOutcomes).isOk && !(run.strictSource .upToStop).isOk do
+        throw (IO.userError "strict source requires admitted completion and exact strength")
+      let a : Addr := ⟨read.helperId.toNat + 1, 0⟩
+      if live : done.candidate.cellAt a ≠ none then
+        have _refuses : ¬ StartupAt [] prior.installed read.next.installed [] World.probe referenceFuel :=
+          done.noStrictOfCell (a := a) rfl live []
+        unless (done.final.cellAt a).isNone do throw (IO.userError "source already has the helper cell")
+      else throw (IO.userError "candidate did not retain the helper cell")
       let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry read.linked.before.linked)
       let some now := exports.lookup "now" | throw (IO.userError "missing synchronous export")
       let some later := exports.lookup "later" | throw (IO.userError "missing deferred export")
@@ -261,6 +272,10 @@ private def observedStops : IO Unit := do
     unless published matches .error _ do throw (IO.userError "stop passed the publication check")
     if let .error why := published then
       unless why == expected do throw (IO.userError s!"publication failed for the wrong reason: {why}")
+    let run := ReferenceRun.of out.linked.before [] World.probe []
+    let covered := match run.coverage [out.siteId] with | .covered => true | _ => false
+    unless covered == inJob && !(run.strictSource .allOutcomes).isOk do
+      throw (IO.userError "strict source confused covered units with a normal startup")
     let live ← pendingCapture stop.candidate
     unless (InitializerStartup.snapshot? stop.candidate stop.cause.root live.val.region).isNone do
       throw (IO.userError "erased the binding retained by the remaining job")

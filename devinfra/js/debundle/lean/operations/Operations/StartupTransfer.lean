@@ -64,6 +64,18 @@ def checkMachineTransfer (hw : HostPromise.Worlds ps w)
     Except String (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) :=
   (checkBeforeJobs hw l r n layout probe).mapError ("cannot transfer startup: " ++ ·)
 
+/-- The strict CLI consumes admission and completion in this run's world
+before examining the layout strength. Coverage is reported separately. -/
+def ReferenceRun.strictSource (run : ReferenceRun ps p d w referenceFuel) (strength : Strength) :
+    Except String (PLift (StartupCompletes ps p d w referenceFuel ∧ strength = .allOutcomes)) := do
+  let ⟨completed⟩ ← run.certificate
+  if exactLevel : strength = .allOutcomes then return ⟨completed, exactLevel⟩
+  throw s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}"
+
+theorem ReferenceRun.strictSource_iff (run : ReferenceRun ps p d w referenceFuel) (strength : Strength) :
+    (run.strictSource strength).isOk ↔ run.certificate.isOk ∧ strength = .allOutcomes := by
+  cases cert : run.certificate <;> cases strength <;> simp [strictSource, cert, Except.isOk, Except.toBool, bind, Except.bind, pure, Except.pure, throw, MonadExceptOf.throw]
+
 /-- Keep the reference world's identity while transferring the checked
 schedule. The CLI packages this witness existentially for readback. -/
 def checkStartupAt
