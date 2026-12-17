@@ -85,10 +85,7 @@ def stable? (c : Addr) (s : State w) (env : Env) : (e : Expr) → Option (Stable
         fun n => congrFun (ok (Machine.call n)) t⟩
   | e =>
     match lit : e.literalValue? with
-    | some v => some ⟨v, 1, by
-        intro t same k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst lit <;> rfl⟩
+    | some v => some ⟨v, 1, fun _ _ => MachineProjection.Reads.literal lit⟩
     | none => none
 
 private theorem body {name : Name} {dst : Addr} {old : Val}

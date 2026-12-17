@@ -3742,6 +3742,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_initializer",
+        ":operations_machine_projection",
         ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_link_world",
@@ -3768,6 +3769,9 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalWrite",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
         "EsmSplit.Approaches.Operations.SharedPrefix.varWrite",
+        "EsmSplit.Approaches.Operations.SharedPrefix.varValue?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.Source.run",
+        "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
         "EsmSplit.Approaches.Operations.SharedPrefix.varStep?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.varLiteral?",

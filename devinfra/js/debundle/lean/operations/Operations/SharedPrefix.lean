@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineInitializer
+public import Operations.MachineProjection
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.LinkWorld
@@ -84,18 +85,46 @@ structure ResolvedWrite (env : Env) (x : Name) (e : Expr) where
   bound : env.vars.lookup x = some dest
   source : Source env e
 
+def resolveSource? (scope : Env) : (rhs : Expr) → Option (Source scope rhs)
+  | .var name => do
+    let some addr := (scope.vars.lookup name).attach | none
+    return .alias name addr.val addr.property
+  | rhs => do
+    let some v := rhs.literalValue?.attach | none
+    return .literal v.val v.property
+
 def resolve? (env : Env) (x : Name) (e : Expr) : Option (ResolvedWrite env x e) := do
   let some dest := (env.vars.lookup x).attach | none
   let source ← resolveSource? env e
   return ⟨dest.val, dest.property, source⟩
-where
-  resolveSource? (scope : Env) : (rhs : Expr) → Option (Source scope rhs)
-    | .var name => do
-      let some addr := (scope.vars.lookup name).attach | none
-      return .alias name addr.val addr.property
-    | rhs => do
-      let some v := rhs.literalValue?.attach | none
-      return .literal v.val v.property
+
+/-- Look up a source only after the preceding rows have run. A live
+binding with value undefined is distinct from an uninitialized cell. -/
+def Source.value? {env : Env} {e : Expr} (s : State World.probe) :
+    (source : Source env e) → Option {v // source.Value s v}
+  | .literal v _ => some ⟨v, rfl⟩
+  | .alias _ src _ =>
+    match cell : s.cellAt src with
+    | some ⟨some v, mutable⟩ => some ⟨v, mutable, cell⟩
+    | _ => none
+
+/-- The source returns its value to any frame in the current allocation region. -/
+theorem Source.run {env : Env} {e : Expr} {s : State World.probe} {v : Val}
+    (source : Source env e) (value : source.Value s v) (w : World) (d : Display) (id : Nat) :
+    MachineProjection.Reads {linkState w d s with region := id+1} env e 1 v := by
+  cases source with
+  | literal a hit =>
+    change a = v at value
+    subst a
+    exact MachineProjection.Reads.literal hit
+  | alias name src linked =>
+    change ∃ mutable, s.cellAt src = some ⟨some v, mutable⟩ at value
+    obtain ⟨mutable, cell⟩ := value
+    apply MachineProjection.Reads.named
+    have stored : ({linkState w d s with region := id+1} : State w).cellAt src =
+        some ⟨some v, mutable⟩ := cell
+    simp only [readVar, linked, M.bind_apply, getState, stored]
+    rfl
 
 /-- Finish a var initializer in the state that produced its value.
 Function creation can allocate before reaching this write. -/
@@ -129,6 +158,16 @@ theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
   have value := congrFun (OrderedMachine.literalTwo literal env .var x n) {s with region := id+1}
   exact varWrite bound (t := {s with region := id+1}) live n value
 
+theorem Source.declaration {env : Env} {e : Expr} {s : State World.probe} {v : Val}
+    (source : Source env e) (value : source.Value s v) (w : World) (d : Display) (id : Nat)
+    (kind : DeclKind) (x : Name) (n : Nat) :
+    Machine.execStmt (n+2) env (.decl kind x e) {linkState w d s with region := id+1} =
+      (Machine.run n (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow?)
+        {linkState w d s with region := id+1} := by
+  let t := {linkState w d s with region := id+1}
+  change (Machine.run (n+1) (.expr env e, [.declStmt env kind x]) >>= Ret.flow?) t = _
+  rw [M.bind_apply, source.run value w d id, ← M.bind_apply]
+
 /-- A literal or a live lexical read leaves the same value on the declaration
 frame after two ticks. Read the cell in the state reached by earlier rows. -/
 def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKind}
@@ -136,28 +175,12 @@ def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKin
     Option {next : State World.probe //
       (∃ v, Source.Value s resolved.source v ∧ next = {s.assign resolved.dest v with region := 0}) ∧
       ∀ w d k, inRegion id (Machine.execStmt (k+2) env (.decl kind x e)) (linkState w d s) =
-        if k < 2 then .fuel else .ok .normal (linkState w d next)} :=
-  match e, resolved with
-  | _, ⟨dest, bound, .literal v lit⟩ =>
-    some ⟨{s.assign dest v with region := 0}, ⟨v, rfl, rfl⟩, fun w d k =>
-      literalWrite (s := linkState w d s) (id := id) lex bound lit k⟩
-  | .var f, ⟨dest, bound, .alias _ src linked⟩ =>
-    match cell : s.cellAt src with
-    | some ⟨some v, mutable⟩ =>
-      some ⟨{s.assign dest v with region := 0}, ⟨v, ⟨mutable, cell⟩, rfl⟩, by
-        intro w d k
-        let localState := {linkState w d s with region := id + 1}
-        have live : readVar env f localState = .ok v localState := by
-          have stored : localState.cellAt src = some ⟨some v, mutable⟩ := cell
-          simp only [readVar, linked, M.bind_apply, getState, stored]
-          rfl
-        refine lexical (s := linkState w d s) (id := id) (kind := kind) (e := .var f)
-          (v := v) lex bound k ?_
-        let stack := [Frame.declStmt env kind x]
-        change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
-          Machine.run k >>= Ret.flow?) localState = _
-        simp only [M.bind_apply, value_ok live] <;> rfl⟩
-    | _ => none
+        if k < 2 then .fuel else .ok .normal (linkState w d next)} := do
+    let ⟨v, hv⟩ ← resolved.source.value? s
+    return ⟨{s.assign resolved.dest v with region := 0}, ⟨v, hv, rfl⟩, by
+      intro w d k
+      refine lexical (s := linkState w d s) (id := id) (v := v) lex resolved.bound k ?_
+      exact resolved.source.declaration hv w d id kind x k⟩
 
 def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .const x e) next} := do
@@ -198,24 +221,26 @@ def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr)
     let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
     return ⟨next, fun w d k _ => run w d k⟩
 
-/-- A literal `var` can seed later lexical reads only from a live mutable cell. -/
+/-- A var initializer reads its source before updating the live mutable
+destination, even when both names refer to the same cell. -/
+def varValue? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr) :
+    Option {next // ∀ w d k, inRegion id (Machine.execStmt (k+2) env (.decl .var x e))
+      (linkState w d s) = if k < 2 then .fuel else .ok .normal (linkState w d next)} := do
+  let r ← resolve? env x e
+  let ⟨v, hv⟩ ← r.source.value? s
+  match cell : s.cellAt r.dest with
+  | some ⟨some old, true⟩ =>
+    return ⟨{s.assign r.dest v with region := 0}, by
+      intro w d k
+      let t := {linkState w d s with region := id+1}
+      have live : t.cellAt r.dest = some ⟨some old, true⟩ := cell
+      exact varWrite (s := linkState w d s) (t := t) (id := id) r.bound live k
+        (r.source.declaration hv w d id .var x k)⟩
+  | _ => none
+
 def varStep? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .var x e) next} := do
-  let some dest := (env.vars.lookup x).attach | none
-  let some value := e.literalValue?.attach | none
-  match cell : s.cellAt dest.val with
-  | some ⟨some old, true⟩ =>
-    let next := {s.assign dest.val value.val with region := 0}
-    return ⟨next, by
-      intro w d k _
-      have live : (linkState w d s).cellAt dest.val = some ⟨some old, true⟩ := by
-        simpa [linkState, State.cellAt] using cell
-      have run := varLiteral (s := linkState w d s) (id := id) dest.property live value.property k
-      rw [run]
-      by_cases short : k < 2
-      · simp [short]
-      · simp [short, next, linkState, State.assign]
-    ⟩
-  | _ => none
+  let ⟨next, run⟩ ← varValue? s id env x e
+  return ⟨next, fun w d k _ => run w d k⟩
 
 end EsmSplit.Approaches.Operations.SharedPrefix
