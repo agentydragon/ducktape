@@ -682,33 +682,39 @@
           "frames": [
             {
               "schema": {
-                "refId": "A",
+                "$recorded_ref": "value_035"
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_009"
+                  },
+                  [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                ]
+              }
+            }
+          ]
+        },
+        "B": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "B",
                 "meta": {
                   "type": "timeseries-multi",
                   "typeVersion": [0, 1]
                 },
-                "fields": [
-                  {
-                    "$recorded_ref": "value_006"
-                  },
-                  {
-                    "name": "Value",
-                    "type": "number",
-                    "typeInfo": {
-                      "frame": "float64"
-                    },
-                    "labels": {
-                      "node": "node-a",
-                      "server_type": "backend",
-                      "server": "10.0.0.10",
-                      "protocol": "udp",
-                      "result": "timeout"
-                    }
-                  }
-                ]
+                "fields": {
+                  "$recorded_ref": "value_036"
+                }
               },
               "data": {
-                "$recorded_ref": "value_033"
+                "values": [
+                  {
+                    "$recorded_ref": "value_009"
+                  },
+                  [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                ]
               }
             }
           ]

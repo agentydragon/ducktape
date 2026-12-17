@@ -236,6 +236,20 @@ If adopting automatic recovery for the native-effect-before-durable-receipt wind
 
 Same narrow evidence-first rule for Codex; no dependency on completing Claude research.
 
+### `LLM_HTTP_RECORDER` — short-lived raw HTTP debugging
+
+Deferred until a concrete debugging case needs more than parsed events and Langfuse traces.
+Consider an opt-in recorder between Agentplane and LiteLLM. Record paired request and response
+bytes, including streamed SSE framing, timing, errors and partial reads. Link them to the trusted
+Session and Sampler attempt when available. Document which routes bypass this hop, including
+direct Anthropic calls. This captures what crossed the hop, not LiteLLM's upstream exchange.
+
+Keep recordings outside Sampler and History. Exclude credentials, restrict access, bound the
+write queue and drop recordings if storage stalls. Start with a configurable seven-day TTL and
+a hard byte limit. Measure actual traffic and compare per-exchange zstd with compressing batches
+or deduplicating repeated context. Verify that expiry reclaims space, including after shortening
+the retention window, and that recording never delays streaming.
+
 ### `LLM_INGRESS_REQUEST_RECENCY` — direct outbound request timing
 
 If event-derived Thread recency proves too approximate, consider recording a metadata-only

@@ -911,6 +911,40 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
+  name: ovh-dns-probes
+  namespace: monitoring
+spec:
+  groups:
+    - name: ovh-dns-probes
+      rules:
+        - alert: OVHDNSProbeFailures
+          annotations:
+            description: At least three DNS exchanges or Kubernetes Service lookups failed in five minutes over {{ $labels.protocol }}. Compare Blackbox probe_success with probe_dns_query_succeeded to distinguish a rejected answer from a failed exchange.
+            summary: DNS probes from {{ $labels.node }} to {{ $labels.server }} have failed
+          expr: sum by (node,server,server_type,protocol) ((count_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m])) or (count_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]))) >= 3
+          for: 1m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeMissing
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No vip DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="vip"})
+          for: 5m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeHasNoBackends
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No backend DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="backend"})
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
   name: replication
   namespace: seaweedfs
 spec:

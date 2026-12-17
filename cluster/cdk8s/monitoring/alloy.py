@@ -17,7 +17,14 @@ from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
-from cluster.cdk8s.monitoring import alloy_endpoints as endpoints, grafana_helmrepository, loki_endpoints, mimir, tempo
+from cluster.cdk8s.monitoring import (
+    alloy_endpoints as endpoints,
+    grafana_helmrepository,
+    loki_endpoints,
+    mimir,
+    ovh_dns_probes,
+    tempo,
+)
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/alloy"
@@ -53,13 +60,18 @@ def chart(app: App) -> Chart:
     chart = Chart(app, endpoints.CENTRAL_NAME, disable_resource_name_hashes=True)
     config_dir = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring"
 
-    def make_config_map(release_name: str, key: str, *includes: str) -> ConfigMap:
+    def make_config_map(release_name: str, key: str, *fragments: str) -> ConfigMap:
         name = f"{release_name}-config"
-        config = "".join((config_dir / file).read_text() for file in (key, *includes))
+        config = (config_dir / key).read_text() + "".join(fragments)
         return ConfigMap(chart, name, metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE), data={key: config})
 
     config_map = make_config_map(endpoints.CENTRAL_NAME, _CONFIG_KEY)
-    node_config_map = make_config_map(endpoints.NODE_NAME, _NODE_CONFIG_KEY, "pod-logs.alloy")
+    node_config_map = make_config_map(
+        endpoints.NODE_NAME,
+        _NODE_CONFIG_KEY,
+        (config_dir / "pod-logs.alloy").read_text(),
+        "\n" + ovh_dns_probes.alloy_config(),
+    )
     syslog_config_map = make_config_map(endpoints.SYSLOG_NAME, _SYSLOG_CONFIG_KEY)
     journal_config_map = make_config_map(endpoints.JOURNAL_NAME, _JOURNAL_CONFIG_KEY)
 

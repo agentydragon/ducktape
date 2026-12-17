@@ -215,6 +215,7 @@ from cluster.cdk8s.monitoring import (
     mktxp as monitoring_mktxp,
     namespace as monitoring_namespace,
     network_alerts,
+    ovh_dns_probes,
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
@@ -573,6 +574,7 @@ def generate_manifests(root: Path) -> None:
             lambda app: etcd.chart(app, mesh),
             monitoring_rules.chart,
             network_alerts.chart,
+            functools.partial(ovh_dns_probes.chart, mesh=mesh),
             seaweedfs_monitoring.chart,
         ),
         depends_on=flux.flux_kustomization_depends_on_many(

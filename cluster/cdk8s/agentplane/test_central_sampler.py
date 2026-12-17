@@ -137,7 +137,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert config["http_body_gc_interval_s"] == 60
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert "omit_http_body_capture" not in config
+    assert config["omit_http_body_capture"] is True
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
@@ -245,7 +245,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert history["ingress"]["commit_entry_limit"] == 512
     assert history["ingress"]["commit_byte_limit"] == 4 << 20
     assert history["ingress"]["frame_queue_limit"] == 16
-    assert history["ingress"]["http_body_retention"] == "7d"
+    assert history["ingress"]["http_body_retention"] == "none"
     assert history["ingress"]["http_body_gc_batch_size"] == 1000
     assert history["ingress"]["http_body_gc_interval_s"] == 60
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]

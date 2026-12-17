@@ -199,7 +199,7 @@ Closing admission cancels live watches and appends one summary of the cancelled 
 in the same transaction. Archive uses the same transition. Reopening makes that entry
 eligible for an inbox notice and leaves the watches cancelled. See the
 [rollout steps](../notification_service/README.md#dispatcher-subscription-cutover) before
-enabling subscription management or sending the one-time resubscription notice.
+enabling subscription management.
 
 ## Mailbox storage
 
