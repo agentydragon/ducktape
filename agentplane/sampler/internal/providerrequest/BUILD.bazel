@@ -27,6 +27,7 @@ go_library(
 go_test(
     name = "providerrequest_test",
     srcs = [
+        "compatible_test.go",
         "content_test.go",
         "preparation_test.go",
     ],

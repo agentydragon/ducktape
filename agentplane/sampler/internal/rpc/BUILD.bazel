@@ -22,6 +22,7 @@ go_library(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sampler/api:sampler_admin_go_proto",
+        "//agentplane/sampler/internal/providerrequest",
         "//agentplane/sampler/internal/residentruntime",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/sessionstore",

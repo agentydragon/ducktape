@@ -20,6 +20,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
@@ -208,11 +209,15 @@ func (s *Sampler) commandUsing(
 			if !slices.Contains(currentConfig.GetReasoningEfforts(), effort.GetEffort()) {
 				return errEffortUnsupported
 			}
-			if samplersettings.API(currentConfig) == protocol.APIStyleAnthropicMessages && !currentConfig.GetAnthropicMessages().GetPerMessageEffort() {
+			native, err := providerrequest.For(samplersettings.API(currentConfig))
+			if err != nil {
+				return err
+			}
+			if !native.EffortChangeable(currentConfig) {
 				return errEffortFixed
 			}
 		}
-		if command.GetCompact() != nil && !samplersettings.SupportsCompaction(currentConfig) {
+		if command.GetCompact() != nil && !providerrequest.SupportsCompaction(currentConfig) {
 			return errCompactionUnavailable
 		}
 		return nil
@@ -237,12 +242,15 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if targetAPI != conversation.API {
 		return errModelIncompatible
 	}
-	if currentConfigured && samplersettings.Compatible(current, target, false) {
+	native, err := providerrequest.For(targetAPI)
+	if err != nil {
+		return errModelIncompatible
+	}
+	if currentConfigured && providerrequest.Compatible(current, target, false) {
 		return nil
 	}
-	// A removed Chat Completions route can be replaced without reconstructing its wire
-	// contract because the adapter retains ordinary messages and JSON tool calls.
-	if !currentConfigured && targetAPI == protocol.APIStyleChatCompletions {
+	// A removed route with portable history can be replaced without reconstructing its wire contract.
+	if !currentConfigured && native.PortableHistory() {
 		return checkModelChangeSettled(state)
 	}
 	refusal := errModelIncompatible
@@ -257,7 +265,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 		(!currentConfigured || isChatGPTResponsesRoute(current.GetProviderModel()))
 	members := s.Settings.ContextCompatibleRoutes(targetID)
 	grouped := currentConfigured && slices.Contains(members, currentID)
-	if (!grouped && !subscription) || (currentConfigured && !samplersettings.Compatible(current, target, true)) {
+	if (!grouped && !subscription) || (currentConfigured && !providerrequest.Compatible(current, target, true)) {
 		return refusal
 	}
 	if err := checkModelChangeSettled(state); err != nil {
@@ -268,7 +276,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if state.HasQueuedCommands {
 		return errModelChangeUnsettled
 	}
-	if targetAPI == protocol.APIStyleChatCompletions {
+	if native.PortableHistory() {
 		return nil
 	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
@@ -286,7 +294,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	if grouped {
 		for _, id := range members {
 			member := s.Settings.GetModels()[id]
-			if samplersettings.Compatible(member, target, true) {
+			if providerrequest.Compatible(member, target, true) {
 				groupModels[member.GetProviderModel()] = true
 			}
 		}
