@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineCoercion
 public import Operations.RecursiveSource
 
 public section
@@ -45,70 +46,13 @@ theorem binary_frame {G r R cells A} (away : Away r R A)
     (h.expr cells env right safe).bind fun y hy =>
       reachFrame_applyBinary away (RecursiveSource.call_frame away fresh roots source n) op x y hx hy
 
-/-- A resolved descriptor can certify the value for every dispatcher,
-without evaluating a getter (even one that would return undefined). -/
-@[expose] def Reads (a : Addr) (s : State W) (key : PropertyKey) (v : Val) : Prop :=
-  ∀ call : Call W, getOrdinaryFromWith (fun x => x) call a (.obj a) key s = .ok v s
-
-private theorem unchanged {a : Addr} {key : PropertyKey} {s t : State W} {prop}
-    (h : lookupProp a key s = .ok prop t) : t = s := by
-  unfold lookupProp at h
-  split at h
-  · contradiction
-  split at h
-  · contradiction
-  split at h <;> cases h <;> rfl
-
-def read? (a : Addr) (s : State W) (key : PropertyKey) : Option { v // Reads a s key v } :=
-  match found : lookupProp a key s with
-  | .ok none _ | .ok (some (.accessor .undef ..)) _ =>
-    some ⟨.undef, by
-      intro call
-      simp only [getOrdinaryFromWith, M.bind_apply, found, unchanged found] <;> rfl⟩
-  | .ok (some (.data v ..)) _ =>
-    some ⟨v, by
-      intro call
-      simp only [getOrdinaryFromWith, M.bind_apply, found, unchanged found] <;> rfl⟩
-  | _ => none
-
-structure Standard (a : Addr) (s : State W) : Prop where
-  hook : Reads a s (.symbol (.wellKnown .toPrimitive)) .undef
-  value : Reads a s (.str "valueOf") (.host (IntrinsicName.prototypeMethod "Object.prototype" "valueOf"))
-  string : Reads a s (.str "toString") (.obj functionToString)
-
-def standard? (a : Addr) (s : State W) : Option (PLift (Standard a s)) := do
-  let ⟨.undef, hook⟩ ← read? a s (.symbol (.wellKnown .toPrimitive)) | none
-  let ⟨.host name, value⟩ ← read? a s (.str "valueOf") | none
-  let ⟨.obj method, string⟩ ← read? a s (.str "toString") | none
-  if h : name = IntrinsicName.prototypeMethod "Object.prototype" "valueOf" then
-    if m : method = functionToString then return ⟨hook, h ▸ value, m ▸ string⟩
-    else none
-  else none
-
 variable (view : View p tree)
 
 /-- Agreement is on the entire result, including stale or missing source. -/
 theorem conversion_eq {a : Addr} {s : State W} (n : Nat) (h : Standard a s) :
     applyBinary (dispatchWith view (n + 1)) .add (.obj a) (.str "") s =
-    applyBinary (RecursiveSource.call (some view) (n + 1)) .add (.obj a) (.str "") s := by
-  have hook := h.hook
-  have value := h.value
-  have string := h.string
-  unfold Reads at hook value string
-  simp only [getOrdinaryFromWith, M.bind_apply] at hook value string
-  simp only [applyBinary, objectAddition, beq_self_eq_true, Bool.true_or, Bool.and_true, ↓reduceIte,
-    defaultPrimitive, ordinaryPrimitiveStep, getOrdinaryFromWith, M.bind_apply, hook, value, string,
-    RecursiveSource.intrinsicWith]
-
-/-- Decide only after both operands have run. A miss leaves the original
-conversion in charge, including all getter and override effects. -/
-def machine? (n : Nat) (op : BinOp) (x y : Val) (s : State W) :
-    Option { r // r = applyBinary (RecursiveSource.call (some view) n) op x y s } :=
-  match n, op, x, y with
-  | n + 1, .add, .obj a, .str (.text "") => do
-    let ⟨h⟩ ← standard? a s
-    return ⟨applyBinary (dispatchWith view (n + 1)) .add (.obj a) (.str "") s, conversion_eq view n h⟩
-  | _, _, _, _ => none
+    applyBinary (RecursiveSource.call (some view) (n + 1)) .add (.obj a) (.str "") s :=
+  Standard.conversion view h n _ (RecursiveSource.intrinsicWith view n a [])
 
 def convert (source : Option (View p tree)) (n : Nat) (op : BinOp) (x y : Val) : M W Val :=
   fun s =>
@@ -133,14 +77,15 @@ theorem checked_eq (source : Option (View p tree)) (n : Nat) (env : Env) (op : B
   | none => rfl
   | some v =>
     simp only [convert]
-    cases machine? v n op x y s with
-    | none => rfl
-    | some result => exact result.property
+    cases n with
+    | zero => rfl
+    | succ n =>
+      cases machine? v (n+1) op x y s with
+      | none => rfl
+      | some result => exact result.property _ (fun a => RecursiveSource.intrinsicWith v n a [])
 
-/-- For the ordinary path, each lookup starts in the state left by the
-preceding one. The source read uses the receiver of the addition and the
-heap *after* the final getter. No assumption about the method's code
-identity or the closure's site is needed: successful dispatch proves both. -/
+/-- The recursive evaluator agrees at the final intrinsic call, even
+when the preceding lookups have performed effects. -/
 theorem ordinary_exact {n : Nat} {addr : Addr} {s h v t u : State World.probe} {method : Obj} {result : Val}
     (hook : getOrdinaryFromWith (fun x => x) (RecursiveSource.call (some view) (n+1))
       addr (.obj addr) (.symbol (.wellKnown .toPrimitive)) s = .ok .undef h)
@@ -159,20 +104,9 @@ theorem ordinary_exact {n : Nat} {addr : Addr} {s h v t u : State World.probe} {
       m.code = some (.host IntrinsicName.functionPrototypeToString) ∧
       t.objAt addr = some receiver ∧ receiver.proxy = none ∧
       receiver.code = some (.closure f closed fields) ∧ f.kind = .normal ∧
-      f.sourceSite = some k ∧ view.input.entries.lookup k = some e.text ∧ result = .str e.text := by
-  simp only [getOrdinaryFromWith, M.bind_apply] at hook value string
-  simp only [applyBinary, objectAddition, beq_self_eq_true, Bool.true_or, Bool.and_true, ↓reduceIte,
-    defaultPrimitive, ordinaryPrimitiveStep, getOrdinaryFromWith, M.bind_apply, hook, value, string, found, callable,
-    RecursiveSource.intrinsic] at ok
-  cases read : dispatch view (n+1) (.obj functionToString) (.obj addr) [] t <;>
-    rw [read] at ok <;> try contradiction
-  obtain ⟨same, m, receiver, f, closed, fields, k, e, live, plain, code, obj, regular, body,
-    kind, site, row, text⟩ := dispatch_exact view read
-  rw [same, text] at ok
-  change Res.ok (Val.str (.text (e.text ++ ""))) t = _ at ok
-  rw [String.append_empty] at ok
-  cases ok
-  exact ⟨rfl, m, receiver, f, closed, fields, k, e, live, plain, code, obj, regular, body, kind, site, row, rfl⟩
+      f.sourceSite = some k ∧ view.input.entries.lookup k = some e.text ∧ result = .str e.text :=
+  ordinary_exactWith view (n := n) (RecursiveSource.intrinsicWith view n addr [])
+    hook value string found callable ok
 
 end EsmSplit.Approaches.Operations.ImplicitSource
 

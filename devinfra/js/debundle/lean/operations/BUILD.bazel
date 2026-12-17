@@ -6594,7 +6594,8 @@ lean_library(
     srcs = ["Operations/SourceCallFrame.lean"],
     module_system = True,
     deps = [
-        ":operations_implicit_source",
+        ":operations_machine_coercion",
+        ":operations_recursive_source",
         ":operations_source_read_frame",
     ],
 )
@@ -8210,11 +8211,63 @@ js_test(
 )
 
 lean_library(
+    name = "operations_machine_coercion",
+    testonly = True,
+    srcs = ["Operations/MachineCoercion.lean"],
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
+        "//devinfra/js/debundle/lean:corejs_runtime_eval_ops",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_coercion_axioms_test",
+    modules = ["Operations.MachineCoercion"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ImplicitSource.Standard.conversion",
+        "EsmSplit.Approaches.Operations.ImplicitSource.machine?",
+        "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exactWith",
+        "EsmSplit.Approaches.Operations.ImplicitSource.read?",
+        "EsmSplit.Approaches.Operations.ImplicitSource.standard?",
+    ],
+    deps = [":operations_machine_coercion"],
+)
+
+executable_test(
+    name = "machine_coercion_test",
+    src = "Operations/MachineCoercionTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_coercion",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_coercion_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_implicit_source$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_coercion_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_coercion",
+    ],
+)
+
+lean_library(
     name = "operations_implicit_source",
     testonly = True,
     srcs = ["Operations/ImplicitSource.lean"],
     module_system = True,
-    deps = [":operations_recursive_source"],
+    deps = [
+        ":operations_machine_coercion",
+        ":operations_recursive_source",
+    ],
 )
 
 lean_proof_test(
@@ -8331,7 +8384,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_fresh_source",
-        ":operations_implicit_source",
+        ":operations_machine_coercion",
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",

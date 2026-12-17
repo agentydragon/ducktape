@@ -1,6 +1,7 @@
 module
 
-public import Operations.ImplicitSource
+public import Operations.MachineCoercion
+public import Operations.RecursiveSource
 public import Operations.SourceReadFrame
 
 @[expose] public section

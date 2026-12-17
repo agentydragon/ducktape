@@ -399,6 +399,23 @@ carry the new value. A rethrow preserves the write and skips that
 request. The [recursive interpreter](Operations/RecursiveCallbackDelivery.lean)
 retains a separate audit of the same delivery checks.
 
+## 2026-12-17: implicit conversion of a live function
+
+[MachineCoercion](Operations/MachineCoercion.lean) checks the three
+property reads for `fn + ""` after both operands have run. Plain
+descriptors give the same result for any dispatcher that agrees on the
+final intrinsic call. A getter leaves conversion to the caller.
+On that path, a successful intrinsic read authenticates the original
+receiver in the state the last getter produced.
+
+The [machine test](Operations/MachineCoercionTest.lean) runs both the
+original and reinstalled graph. A getter redirects the export to a
+sibling with the same return value. The addition still reads the first
+function's text and retains the write. A throw or a changed intrinsic
+also preserves the getter's effects.
+[ImplicitSource](Operations/ImplicitSource.lean) checks agreement with
+recursive evaluation separately.
+
 ## 2026-12-17: local closure dispatch
 
 [Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one
