@@ -26,7 +26,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import node_scheduling
 from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.forgejo import cache, db
+from cluster.cdk8s.forgejo import cache, db, retirement
 from cluster.cdk8s.forgejo.namespace import NAMESPACE
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, oci_helm_repository
@@ -308,7 +308,9 @@ def _helm_release(scope: Construct, *, storage: s3.PrivateBucket) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    _helm_release(chart, storage=_object_storage(chart))
+    storage = _object_storage(chart)
+    retirement.delete_on_removal(storage)
+    _helm_release(chart, storage=storage)
     https_route(
         chart,
         "route",

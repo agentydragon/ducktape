@@ -70,7 +70,7 @@ spec:
     name: seaweedfs
     namespace: seaweedfs
   name: forgejo-db-backups
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
@@ -80,7 +80,7 @@ metadata:
   name: forgejo-db-backups
   namespace: forgejo
 spec:
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs
@@ -93,7 +93,7 @@ metadata:
 spec:
   identityRef:
     name: forgejo-db-backups
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs
@@ -227,7 +227,7 @@ spec:
     name: seaweedfs
     namespace: seaweedfs
   name: forgejo
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
 ---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
@@ -237,7 +237,7 @@ metadata:
   name: forgejo
   namespace: forgejo
 spec:
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs
@@ -250,7 +250,7 @@ metadata:
 spec:
   identityRef:
     name: forgejo
-  reclaimPolicy: Retain
+  reclaimPolicy: Delete
   seaweedRef:
     name: seaweedfs
     namespace: seaweedfs

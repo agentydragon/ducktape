@@ -22,7 +22,9 @@ def forgejo(
         "forgejo",
         directory,
         timeout="5m",
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
+        # Forgejo is being deleted with its data: removing this Kustomization deletes everything it
+        # applied, the namespace (and with it every PVC) included.
+        deletion_policy=KustomizationSpecDeletionPolicy.DELETE,
         # Admission needs these CRDs; runtime dependencies converge independently.
         depends_on=flux_kustomization_depends_on_many(
             cnpg,

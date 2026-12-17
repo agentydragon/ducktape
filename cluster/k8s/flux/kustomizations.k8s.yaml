@@ -2394,7 +2394,7 @@ spec:
     provider: sops
     secretRef:
       name: sops-age-cluster-secrets
-  deletionPolicy: Orphan
+  deletionPolicy: Delete
   dependsOn:
     - name: cnpg
       namespace: ducktape-flux
