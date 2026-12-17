@@ -25,7 +25,7 @@ theorem StartupTrace.transfer {ps p q allow w d fuel paused error}
     (same : beforeJobs w d fuel p = beforeJobs w d fuel q)
     (trace : StartupTrace source fuel paused error) :
     StartupTrace target fuel paused error ∧
-    Machine.runProgram true w d fuel q =
+    Machine.runProgram w d fuel q =
       (match (generalizing := false) error with
        | none => Machine.drainJobs fuel fuel paused
        | some e => .throw e paused) ∧

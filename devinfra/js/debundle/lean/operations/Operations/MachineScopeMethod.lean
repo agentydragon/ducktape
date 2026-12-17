@@ -22,12 +22,12 @@ private theorem methodKey (args : Args es) (agree : Agree (freeExprs es) e e')
     cases n with
     | zero => rfl
     | succ n =>
-      let read := getProp (Machine.call (W := w) true n) receiver v
+      let read := getProp (Machine.call (W := w) n) receiver v
       let next (env : Env) : M w Next := do
         let callee ← read
         pure (.args env es, [.callArgs callee receiver])
-      change (Next.over k <$> guarded (next e) >>= Machine.run true n) =
-        (Next.over l <$> guarded (next e') >>= Machine.run true n)
+      change (Next.over k <$> guarded (next e) >>= Machine.run n) =
+        (Next.over l <$> guarded (next e') >>= Machine.run n)
       funext s
       simp only [next, map_eq_pure_bind, guarded, attempt, M.bind_apply]
       cases read s with

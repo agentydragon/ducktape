@@ -65,7 +65,7 @@ private def checkRun {p : Program} {w : World} {d : Display}
   let .isTrue success := (inferInstance : Decidable
       (observe live promise (Machine.drainJobs 256 256 paused) = true))
     | throw (IO.userError "the saved continuation did not complete the named delivery")
-  let full := Machine.runProgram true w d 256 p
+  let full := Machine.runProgram w d 256 p
   unless observe live promise full do
     throw (IO.userError "the machine did not complete the named delivery")
   let .ok () final := full | throw (IO.userError "missing final state")
@@ -80,7 +80,7 @@ private def checkRun {p : Program} {w : World} {d : Display}
       SuspendExchange.waiting paused result other reject then
     throw (IO.userError "matched a different cell or promise by value")
 
-  let small := Machine.runProgram true w d 8 p
+  let small := Machine.runProgram w d 8 p
   let .fuel := small | throw (IO.userError "expected machine budget exhaustion")
   let noJobs := Machine.drainJobs 256 0 paused
   let .fuel := noJobs | throw (IO.userError "an exhausted job budget ran the continuation")
@@ -191,7 +191,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               | .ok candidate =>
                 have same := Except.ok.inj (installed.symm.trans transfer.1)
                 have _resumed : ∃ final,
-                    Machine.runProgram true world next.startupDisplay 256 candidate = .ok () final := by
+                    Machine.runProgram world next.startupDisplay 256 candidate = .ok () final := by
                   obtain ⟨_, final, _, _, _, _, resumed, _⟩ := transfer.2.2.2.2
                   rw [same]
                   exact ⟨final, resumed⟩
@@ -212,8 +212,8 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               unless (candidate.find templateProviderName).isSome do
                 throw (IO.userError "missing template provider")
               let output ← checkedLink candidate world next.startupDisplay
-              have _sameRuns : Machine.runProgram true world next.startupDisplay 256 graph.installed =
-                  Machine.runProgram true world next.startupDisplay 256 candidate := by
+              have _sameRuns : Machine.runProgram world next.startupDisplay 256 graph.installed =
+                  Machine.runProgram world next.startupDisplay 256 candidate := by
                 rw [same]; exact transfer.2.2.2.1
               discard <| checkRun left "entry.mjs" reject
               discard <| checkRun output "entry.mjs" reject

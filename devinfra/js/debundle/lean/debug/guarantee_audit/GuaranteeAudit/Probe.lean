@@ -114,9 +114,9 @@ def run (path : System.FilePath) (fuel : Nat) (lowered : Option (List String)) :
     ("input", .str path.toString),
     ("modules", Lean.toJson (state.parts.toList.map fun p => (p.file.name, p.base.toNat, p.file.nodes.size, p.standIn))),
     ("evalOrder", Lean.toJson program.evalOrder),
-    ("probe", describe state (Machine.runProgram true World.probe [] fuel program)),
-    ("quiet", describe state (Machine.runProgram true quiet [] fuel program)),
-    ("answering", describe state (Machine.runProgram true answering [] fuel program))]
+    ("probe", describe state (Machine.runProgram World.probe [] fuel program)),
+    ("quiet", describe state (Machine.runProgram quiet [] fuel program)),
+    ("answering", describe state (Machine.runProgram answering [] fuel program))]
 
 def main (args : List String) : IO UInt32 := do
   let (lowered, paths) := match args with

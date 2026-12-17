@@ -36,13 +36,13 @@ their job drains, in the same admitted world and at the same bound. -/
 @[expose]
 def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
   ∃ w n s, HostPromise.Worlds ps w ∧
-    Machine.runProgram true w display n before = .ok () s ∧
-    Machine.runProgram true w display n after = .ok () s
+    Machine.runProgram w display n before = .ok () s ∧
+    Machine.runProgram w display n after = .ok () s
 
 theorem StartupCompletes.transfer {ps before after display w fuel}
     (completed : StartupCompletes ps before display w fuel)
-    (same : Machine.runProgram true w display fuel before =
-      Machine.runProgram true w display fuel after) : MatchedStartup ps before after display := by
+    (same : Machine.runProgram w display fuel before =
+      Machine.runProgram w display fuel after) : MatchedStartup ps before after display := by
   obtain ⟨admitted, final, normal⟩ := completed
   exact ⟨w, fuel, final, admitted, normal, same.symm.trans normal⟩
 

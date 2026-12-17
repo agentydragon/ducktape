@@ -65,10 +65,10 @@ def Finished (fuel : Nat) (valid : State w → Addr → PromiseCapability → Bo
     checkReactionHead (match completion with | .ok _ => .fulfill | .error _ => .reject)
       valid capture before = .ok (o.promise, o.cap, handler, arg) before ∧
     before.jobs.toList = o.job completion :: later ∧
-    Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok value mid ∧
+    Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } = .ok value mid ∧
     (mid.objAt o.promise).bind Obj.promise = some (.pending []) ∧
     valid mid o.promise o.cap = true ∧
-    Machine.call true fuel o.cap.resolve .undef [value] mid = .ok .undef final) ∧
+    Machine.call fuel o.cap.resolve .undef [value] mid = .ok .undef final) ∧
   (final.objAt o.promise).bind Obj.promise = some (.fulfilled value) ∧
   (final.cellAt o.named).bind Binding.value = some (.obj o.promise) ∧
   readCell progress final = .ok live final

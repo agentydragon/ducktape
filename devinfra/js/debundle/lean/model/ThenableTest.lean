@@ -14,7 +14,7 @@ private def realm := HostPremises.ecmascript.specialize (ECMAScriptStartup.world
 private def observe (program : Program) (budget : Nat) : M realm Val := do
   let linked ← link program
   let [(_, env)] := linked | unknown "expected one linked module"
-  Machine.runUnits true 1024 (unitsOf linked)
+  Machine.runUnits 1024 (unitsOf linked)
   Machine.drainJobs 1024 budget
   readVar env "trace"
 

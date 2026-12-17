@@ -22,7 +22,7 @@ private def registration : Program := .single [
   expectEqual (.get (.var "actions") (.str "1")) (.var "action") "push lost the action identity"]
 
 def main : IO Unit := do
-  match Machine.runProgram true (EditorInit.page "https://example.test" {}) [] 1000 registration with
+  match Machine.runProgram (EditorInit.page "https://example.test" {}) [] 1000 registration with
   | .ok .. => pure ()
   | .throw v _ => throw (IO.userError (showVal v))
   | .unknown why _ => throw (IO.userError why.message)

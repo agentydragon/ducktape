@@ -52,7 +52,7 @@ def test : IO Unit := do
           rw [trace]
           rfl
         have transfer := StartupTrace.transfer checked source target same sourceTrace
-        have _completed : Machine.runProgram true World.probe [] 128 candidate = .throw thrown final :=
+        have _completed : Machine.runProgram World.probe [] 128 candidate = .throw thrown final :=
           transfer.2.1
         match exportRows : exports World.probe graph.installed with
         | some [("live", live), ("moved", movedCell)] =>
@@ -62,7 +62,7 @@ def test : IO Unit := do
             throw (IO.userError "the effectful prefix or callback write was lost before the throw")
           unless readCell movedCell final matches .ok (.num 7) _ do
             throw (IO.userError "source moved export had the wrong value")
-          match Machine.runProgram true World.probe [] 128 candidate with
+          match Machine.runProgram World.probe [] 128 candidate with
           | .throw targetThrown targetFinal =>
             unless targetThrown == thrown do
               throw (IO.userError "the checked exchange changed the callback's thrown value")

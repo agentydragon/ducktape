@@ -5,6 +5,29 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: every machine activation can pause
+
+The [shared bridge](https://github.com/agentydragon/ducktape/pull/25355)
+is gone. The [ordered startup test](https://github.com/agentydragon/ducktape/pull/25354)
+checks the frames saved at the first await. The machine now always
+resumes through promise handlers and drains queued work after normal
+module evaluation. An abrupt exit can leave jobs pending.
+
+The scope proof needs to know what can finish an activation. Inspect
+the control and stack directly: only a return or throw on an empty stack
+can finish. Running a second machine to recover that fact had pulled
+an unused semantics into composition and fuel proofs. Removing this
+switch leaves a separate obligation: migrate the layout proof off Eval.
+
+[Seven authored library workflows](https://app.buildbuddy.io/invocation/c2f95eb6-7455-420e-8a5c-6f006a935466)
+passed on the first migration commit `d6aaffe584`. They did not catch a
+[refusal on a nested read](https://app.buildbuddy.io/invocation/684a9eb3-9906-47c2-9369-2bdd347d1ea8):
+moving `catalog.ui.button.size` across an independent literal needed a
+recursive path proof that the checker used only for one property.
+[Route nested reads to that proof](https://github.com/agentydragon/ducktape/pull/25368).
+Keep the controls for a replaced root, an intermediate getter and an
+inherited property in the small linked tests.
+
 ## 2026-12-16: startup uses machine schedules exclusively
 
 [Startup transfer](https://github.com/agentydragon/ducktape/pull/25349)

@@ -40,7 +40,7 @@ private def comparePrograms : IO Unit := do
   let accepted ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
   let _forward := accepted.equivalent
   let _reverse := accepted.equivalent.symm
-  let .ok () _ := Machine.runProgram true host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")
+  let .ok () _ := Machine.runProgram host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")
   let .throw (.str "offline") _ := accepted.source.finish (.error (.str "offline"))
     | throw (IO.userError "host throw did not skip the suffix")
   let missed := "value = 3;"

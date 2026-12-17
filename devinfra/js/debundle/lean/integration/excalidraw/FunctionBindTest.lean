@@ -104,7 +104,7 @@ def main : IO Unit := do
       throw (IO.userError reason.message)
   | _ => throw (IO.userError "native bind lookup ignored the replacement on Function.prototype")
 
-  match Machine.runProgram true (EditorInit.page "https://example.test" {}) [] 1000 program with
+  match Machine.runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>
     unless state.world.state.events.calls.size == 1 do
       throw (IO.userError "bound listener was not retained")

@@ -15,8 +15,8 @@ Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
 def reachedFrom (pair : CheckedProbePair p q) (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
-    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
+    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
   let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
   let us := active pair.before
@@ -36,8 +36,8 @@ Conditional reads and calls instead need the state reached in this world. -/
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
     (contract : MachineProjection.Contract w := .empty) :
-    Option (PLift (Machine.runUnits true (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits true (n+8) (unitsOf r.linked) r.ready)) := do
+    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
   let ordered (ev : OrderedMachine.Evidence p q) :=
     PLift.up (ev.units l r (n+8) (.inl (by omega)))
   if let some schedule := layout then
@@ -84,7 +84,7 @@ def checkBeforeJobs (hw : HostPromise.Worlds ps w) (l : CheckedLink p w d) (r : 
 
 def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) :
-    Option (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+    Option (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) := do
   let ⟨same⟩ ← scheduleBefore? ps l r n none .empty
   return ⟨MachineCheckpoint.transfer same⟩
 
@@ -92,7 +92,7 @@ def transferSchedule (ps : List HostPromise) (l : CheckedLink p w d)
 def checkMachineTransfer (hw : HostPromise.Worlds ps w)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
     (layout : Option (CheckedSchedule ps p q) := none) :
-    Except String (PLift (Machine.runProgram true w d (n+8) p = Machine.runProgram true w d (n+8) q)) := do
+    Except String (PLift (Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q)) := do
   let ⟨same⟩ ← (checkBeforeJobs hw l r n layout).mapError ("cannot transfer startup: " ++ ·)
   return ⟨MachineCheckpoint.transfer same⟩
 
@@ -115,7 +115,7 @@ def checkWorldStartup (p q : Program) (d : Display)
   let l := (← checkLink p).forWorld w d
   let r := (← checkLink q).forWorld w d
   let ⟨same⟩ ← checkMachineTransfer hw l r (referenceFuel - 8)
-  match hit : Machine.runProgram true w d referenceFuel p with
+  match hit : Machine.runProgram w d referenceFuel p with
   | .ok () final =>
     have completed : StartupCompletes ps p d w referenceFuel := ⟨hw, final, hit⟩
     return ⟨completed.transfer same⟩

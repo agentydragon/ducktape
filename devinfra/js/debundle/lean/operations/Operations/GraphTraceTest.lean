@@ -102,13 +102,13 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
     match hit : trace with
     | .normal _ final =>
       have normal : StartupTrace source (n+8) final none := (GraphTrace.normal_iff trace final).mpr ⟨_, hit⟩
-      have _drain : Machine.runProgram true w d (n+8) q = Machine.drainJobs (n+8) (n+8) final :=
+      have _drain : Machine.runProgram w d (n+8) q = Machine.drainJobs (n+8) (n+8) final :=
         (StartupTrace.transfer checked source target same normal).2.1
       return trace
     | .stopped _ final _ (.threw value) =>
       have thrown : StartupTrace source (n+8) final (some value) :=
         (GraphTrace.throw_iff trace value final).mpr ⟨_, _, hit⟩
-      have _throw : Machine.runProgram true w d (n+8) q = .throw value final :=
+      have _throw : Machine.runProgram w d (n+8) q = .throw value final :=
         (StartupTrace.transfer checked source target same thrown).2.1
       return trace
     | _ => throw (IO.userError "source did not reach a machine ending")
@@ -160,7 +160,7 @@ private def scheduleTest : IO Unit := do
   let retargeted := split [⟨"first", []⟩, ⟨"second", [("b", "a")]⟩]
   for p in [source, retargeted] do
     let some [("result", cell)] := exports World.probe p | throw (IO.userError "missing result")
-    let .ok () final := Machine.runProgram true World.probe [] 16 p | throw (IO.userError "expected normal completion")
+    let .ok () final := Machine.runProgram World.probe [] 16 p | throw (IO.userError "expected normal completion")
     unless (final.cellAt cell).bind Binding.value == some (.num 7) do
       throw (IO.userError "the capture edit should preserve the observed value")
   refuse retargeted (.scopeBinding 2 3 "a")
@@ -184,7 +184,7 @@ private def throwTest : IO Unit := do
   | .stopped _ _ _ (.threw value) =>
     let .obj token := value | throw (IO.userError "expected a thrown object")
     for p in [source, candidate] do
-      let .throw (.obj thrown) s := Machine.runProgram true World.probe [] 32 p
+      let .throw (.obj thrown) s := Machine.runProgram World.probe [] 32 p
         | throw (IO.userError "expected an uncaught object")
       let some cells := exports World.probe p | throw (IO.userError "missing exports")
       let read := fun name => (cells.lookup name >>= s.cellAt).bind CoreJS.Binding.value
@@ -214,7 +214,7 @@ private def endingReadTest (raises : Bool) : IO Unit := do
     let some early := cells.lookup "early" | throw (IO.userError "missing early binding")
     let some late := cells.lookup "late" | throw (IO.userError "missing late binding")
     if early == late then throw (IO.userError "aliased the export cells")
-    let final ← match Machine.runProgram true World.probe [] 32 p with
+    let final ← match Machine.runProgram World.probe [] 32 p with
       | .throw (.num 1) s => if raises then pure s else throw (IO.userError "unexpected throw")
       | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
       | _ => throw (IO.userError "wrong ending")
@@ -345,7 +345,7 @@ private def installedMoveTest : IO Unit := do
         let some moved := exports w output | throw (IO.userError "missing output exports")
         unless seen != result && moved.lookup "seen" == some seen && moved.lookup "result" == some result do
           throw (IO.userError "changed live cells")
-        let final ← match Machine.runProgram true w next.startupDisplay 64 output with
+        let final ← match Machine.runProgram w next.startupDisplay 64 output with
           | .ok () s => if raises then throw (IO.userError "missing throw") else pure s
           | .throw (.num 9) s => if raises then pure s else throw (IO.userError "unexpected throw")
           | _ => throw (IO.userError "wrong output ending")
@@ -550,7 +550,7 @@ private def keepGoingTest : IO Unit := do
       let output := next.layout.installed
       unless (output.find stale.target).isNone && exports World.probe output == some [("result", cell)] do
         throw (IO.userError "the refused move changed the graph or the public cell")
-      let .ok () final := Machine.runProgram true World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
+      let .ok () final := Machine.runProgram World.probe [] 16 output | throw (IO.userError "the retained graph stopped")
       let .ok (.num 3) _ := readCell cell final | throw (IO.userError "wrong retained result")
 
 /-- A dependency moves its tag, then its site. The middle request omits
@@ -601,7 +601,7 @@ private def checkedLayoutTest : IO Unit := do
       let actual ← cells output
       unless answer != twin && actual.lookup "answer" == some answer && actual.lookup "twin" == some twin do
         throw (IO.userError "the library lost a public cell")
-      let .ok () final := Machine.runProgram true World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
+      let .ok () final := Machine.runProgram World.probe [] 64 output | throw (IO.userError "the tagged call stopped")
       for addr in [answer, twin] do
         let .ok (.num 7) _ := readCell addr final | throw (IO.userError "expected equal values")
       -- Redirect only the unused export. Even ordered links for the entry

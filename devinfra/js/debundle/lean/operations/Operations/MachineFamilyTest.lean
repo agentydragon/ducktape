@@ -80,7 +80,7 @@ private def startup (graph : GraphState) (w : World) (normal : Bool) : IO Unit :
   unless result.isOk == normal do throw (IO.userError "unexpected startup verdict")
   if normal then
     let ⟨source⟩ ← show IO (PLift (StartupCompletes graph.promises graph.installed d w referenceFuel)) from
-      match hit : Machine.runProgram true w d referenceFuel graph.installed with
+      match hit : Machine.runProgram w d referenceFuel graph.installed with
       | .ok () final => pure ⟨allowed, final, hit⟩
       | _ => throw (IO.userError "expected normal reference run")
     let _ ← IO.ofExcept (checkStartup source ⟨pair, graph.layout.proof⟩ exactLevel)

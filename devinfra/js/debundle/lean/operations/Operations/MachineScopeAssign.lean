@@ -17,14 +17,14 @@ another value. A throw unwinds with the post-write state. -/
 private theorem put {ref : Ref} (same : Agree ref.names e e') (ret : Returns w k l)
     (frame : Env → Frame) (compute : Nat → Val → M w Val)
     (value : ∀ env stack n v,
-      (Machine.run true (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
+      (Machine.run (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
         (Next.over stack <$> guarded (do
           let result ← compute n v
-          putRef (Machine.call true n) env ref result
-          give (.val result)) >>= Machine.run true n))
+          putRef (Machine.call n) env ref result
+          give (.val result)) >>= Machine.run n))
     (raised : ∀ env stack n err,
-      (Machine.run true (n+1) (.raise err, frame env :: stack) : M w Ret) =
-        Machine.run true n (.raise err, stack)) :
+      (Machine.run (n+1) (.raise err, frame env :: stack) : M w Ret) =
+        Machine.run n (.raise err, stack)) :
     Returns w (frame e :: k) (frame e' :: l) := by
   constructor
   · intro n v
@@ -52,7 +52,7 @@ private theorem putOp {ref : Ref} (same : Agree ref.names e e') (ret : Returns w
     (op : BinOp) (old : Val) :
     Returns w (.assignOpRhs e ref op old :: k) (.assignOpRhs e' ref op old :: l) := by
   exact put same ret (fun env => .assignOpRhs env ref op old)
-    (fun n v => applyBinary (Machine.call true n) op old v)
+    (fun n v => applyBinary (Machine.call n) op old v)
     (fun _ _ _ _ => rfl) (fun _ _ _ _ => rfl)
 
 /-- Simple [assignment](https://tc39.es/ecma262/#sec-assignment-operators-runtime-semantics-evaluation)

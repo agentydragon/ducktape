@@ -20,12 +20,12 @@ theorem unhooked_iff (s : State W) : unhooked s = true ↔ Absent s := by
 /-- Primitive receiver and two primitive strings are sufficient for the
 ordinary dispatcher to consult the current heap without a world call. -/
 theorem direct (s : State W) (n : Nat) (text search replacement : JSString) :
-    Machine.call true (n + 1) (.host "String.prototype.replace") (.str text) [.str search, .str replacement] s =
+    Machine.call (n + 1) (.host "String.prototype.replace") (.str text) [.str search, .str replacement] s =
       run text search replacement s := by
   rfl
 
 theorem exact_result (s : State W) (n : Nat) (text search replacement result : JSString) (t : State W) :
-    Machine.call true (n + 1) (.host "String.prototype.replace") (.str text) [.str search, .str replacement] s =
+    Machine.call (n + 1) (.host "String.prototype.replace") (.str text) [.str search, .str replacement] s =
       .ok (.str result) t ↔
     Absent s ∧ replace text search replacement = some result ∧ s = t := by
   rw [direct, ← unhooked_iff]

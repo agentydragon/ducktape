@@ -17,27 +17,27 @@ def arrow (name : DisplayName) (body : List Stmt) (site : Option (Nat × Nat)) :
 immediately invoked, zero-argument synchronous arrow. Discarding its
 result still leaves its closure and all body allocations in the region. -/
 private theorem discard (env : Env) (f : Func) (n : Nat) :
-    (Machine.execStmt true (n+8) env (.expr (.call (.func f) [])) : M w Flow) =
-      (makeFunc env f >>= fun v => Machine.call true (n+2) v .undef [] >>= fun _ => pure .normal) := by
+    (Machine.execStmt (n+8) env (.expr (.call (.func f) [])) : M w Flow) =
+      (makeFunc env f >>= fun v => Machine.call (n+2) v .undef [] >>= fun _ => pure .normal) := by
   change ((Next.over [.callCallee env [], .exprStmt] <$> guarded
-    (do give (.val (← makeFunc env f)))) >>= Machine.run true (n+5) >>= Ret.flow?) = _
+    (do give (.val (← makeFunc env f)))) >>= Machine.run (n+5) >>= Ret.flow?) = _
   funext s
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases makeFunc env f f.display s with
   | ok v t =>
     change ((Next.over [.exprStmt] <$> guarded
-      (do give (.val (← Machine.call true (n+2) v .undef [])))) >>= Machine.run true (n+2) >>= Ret.flow?) t =
-        (Machine.call true (n+2) v .undef [] >>= fun _ => pure Flow.normal) t
+      (do give (.val (← Machine.call (n+2) v .undef [])))) >>= Machine.run (n+2) >>= Ret.flow?) t =
+        (Machine.call (n+2) v .undef [] >>= fun _ => pure Flow.normal) t
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-    cases Machine.call true (n+2) v .undef [] t <;> rfl
+    cases Machine.call (n+2) v .undef [] t <;> rfl
   | _ => rfl
 
 private theorem dispatchArrow {name : DisplayName} {body : List Stmt} {site : Option (Nat × Nat)}
     {closed : Env} {a : Addr} {o : Obj} {s : State w} (hit : s.objAt a = some o)
     (plain : o.proxy = none) (code : o.code = some (.closure (arrow name body site) closed [])) (n : Nat) :
-    Machine.call true (n+1) (.obj a) .undef [] s =
+    Machine.call (n+1) (.obj a) .undef [] s =
       (enterFunction (arrow name body site) closed .undef [] >>= fun inner =>
-        (Machine.run true n (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) s := by
+        (Machine.run n (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) s := by
   simp only [Machine.call, dispatch, continuation?, getState, hit, Option.bind_some, code,
     dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
     M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
@@ -47,8 +47,8 @@ private theorem dispatchArrow {name : DisplayName} {body : List Stmt} {site : Op
 environment. No premise about pre-existing code or ambient heap entries. -/
 theorem invoke (name : DisplayName) (body : List Stmt) (site : Option (Nat × Nat)) (n : Nat)
     (safe : ∀ closed : Env, Local r R (enterFunction (arrow name body site) closed .undef [] >>=
-      fun inner => Machine.run true (n+1) (.stmts inner body, []) : M w Ret)) :
-    Local r R (Machine.execStmt true (n+8) env
+      fun inner => Machine.run (n+1) (.stmts inner body, []) : M w Ret)) :
+    Local r R (Machine.execStmt (n+8) env
       (.expr (.call (.func (arrow name body site)) [])) : M w Flow) := by
   let f := arrow name body site
   let closed := env.capture f.closes
@@ -56,9 +56,9 @@ theorem invoke (name : DisplayName) (body : List Stmt) (site : Option (Nat × Na
     { proto := some f.intrinsicProto, code := some (.closure f closed []),
       props := [("length", .data (.num (Float.ofNat f.length)) false false true),
       ("name", name.property)] }
-  have eq : (makeFunc env f >>= fun v => Machine.call true (n+2) v .undef [] >>= fun _ => pure Flow.normal : M w Flow) =
+  have eq : (makeFunc env f >>= fun v => Machine.call (n+2) v .undef [] >>= fun _ => pure Flow.normal : M w Flow) =
       (alloc o >>= fun _ => enterFunction f closed .undef [] >>= fun inner =>
-       ((Machine.run true (n+1) (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) >>=
+       ((Machine.run (n+1) (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) >>=
        fun _ => pure Flow.normal) := by
     change ((alloc o >>= fun a => pure (Val.obj a)) >>= _) = _
     rw [bind_assoc]
@@ -112,18 +112,18 @@ A failed GetValue unwinds through the throw frame. A successful read
 throws its result instead. Both enter the same handler at the same fuel. -/
 theorem throwRead {x : Name} {k : List Frame}
     (owned : ∀ c, env.vars.lookup x = some c → c.region = r)
-    (raised : ∀ n v, Local r R (Machine.run true n (.raise v, k) : M w Ret)) (n : Nat) :
-    Local r R (Machine.run true n (.expr env (.var x), .throwStmt :: k) : M w Ret) := by
+    (raised : ∀ n v, Local r R (Machine.run n (.raise v, k) : M w Ret)) (n : Nat) :
+    Local r R (Machine.run n (.expr env (.var x), .throwStmt :: k) : M w Ret) := by
   cases n with
   | zero => exact local_outOfFuel
   | succ n =>
     let next : Except Val Val → M w Ret
-      | .ok v => Machine.run true n (.ret (.val v), .throwStmt :: k)
-      | .error v => Machine.run true n (.raise v, .throwStmt :: k)
-    have eq : (Machine.run true (n+1) (.expr env (.var x), .throwStmt :: k) : M w Ret) =
+      | .ok v => Machine.run n (.ret (.val v), .throwStmt :: k)
+      | .error v => Machine.run n (.raise v, .throwStmt :: k)
+    have eq : (Machine.run (n+1) (.expr env (.var x), .throwStmt :: k) : M w Ret) =
         (attempt (readVar env x) >>= next) := by
       change (Next.over (.throwStmt :: k) <$> guarded (do give (.val (← readVar env x))) >>=
-        Machine.run true n) = _
+        Machine.run n) = _
       funext s
       simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
       cases readVar env x s <;> rfl
@@ -153,16 +153,16 @@ private theorem declareOne (env : Env) (x : Name) (b : CoreJS.Binding) :
   rfl
 
 private theorem caught {k : List Frame} (h : Uncaught w k) (y : Name)
-    (done : ∀ n v, Local r R (Machine.run true n (.ret (.flow (.ret v)), k) : M w Ret))
+    (done : ∀ n v, Local r R (Machine.run n (.ret (.flow (.ret v)), k) : M w Ret))
     (n : Nat) (v : Val) :
-    Local r R (Machine.run true n (.raise v, .catch env (some y) (.block [.ret (.var y)]) :: k) :
+    Local r R (Machine.run n (.raise v, .catch env (some y) (.block [.ret (.var y)]) :: k) :
       M w Ret) := by
   cases n with
   | zero => exact local_outOfFuel
   | succ n =>
     change Local r R (Next.over k <$> guarded
       (do pure (.stmt (← declare env [(y, ⟨some v, true⟩)]) (.block [.ret (.var y)]), [])) >>=
-        Machine.run true n : M w Ret)
+        Machine.run n : M w Ret)
     rw [declareOne, bind_assoc]
     simp only [pure_bind]
     refine advance (n := n) (next := fun a => (.stmt (inner env y a) (.block [.ret (.var y)]), []))
@@ -188,7 +188,7 @@ def handler (x y : Name) : Stmt :=
   .tryCatch (.block [.throw (.var x)]) (some y) (.block [.ret (.var y)])
 
 private theorem handle {x : Name} (y : Name) (own : ∀ c, env.vars.lookup x = some c → c.region = r)
-    (n : Nat) : Local r R (Machine.run true n (.stmts env [handler x y], []) : M w Ret) := by
+    (n : Nat) : Local r R (Machine.run n (.stmts env [handler x y], []) : M w Ret) := by
   match n with
   | 0 | 1 | 2 | 3 | 4 => exact local_outOfFuel
   | n+5 =>
@@ -209,7 +209,7 @@ def body (x y : Name) (e : Expr) : List Stmt := [.decl .let_ x e, handler x y]
 theorem localBody {x y : Name} {e : Expr}
     (operand : ∀ env, Operand w r R env e)
     (own : ∀ c, env.vars.lookup x = some c → c.region = r) (n : Nat) :
-    Local r R (Machine.run true n (.stmts env (body x y e), []) : M w Ret) := by
+    Local r R (Machine.run n (.stmts env (body x y e), []) : M w Ret) := by
   match n with
   | 0 | 1 => exact local_outOfFuel
   | n+2 =>
@@ -228,7 +228,7 @@ theorem localBody {x y : Name} {e : Expr}
 
 theorem localArrow {e : Expr} (name : DisplayName) (x y : Name) (site : Option (Nat × Nat))
     (operand : ∀ env, Operand w r R env e) (n : Nat) :
-    Local r R (Machine.execStmt true (n+8) env
+    Local r R (Machine.execStmt (n+8) env
       (.expr (.call (.func (arrow name (body x y e) site)) [])) : M w Flow) := by
   apply invoke
   intro closed
@@ -249,7 +249,7 @@ binding and a handler returning its own parameter. Compare identifiers
 at each use: a different name could resolve into the peer's region. -/
 def local? (w : World) (n peer : Nat) : (u : LinkedUnit) →
     Option (PLift (Local (u.id+1) (fun c => c.region ≠ peer+1)
-      (Machine.execStmt true (n+8) u.env u.stmt : M w Flow)))
+      (Machine.execStmt (n+8) u.env u.stmt : M w Flow)))
   | (_, .expr (.call (.func (.mk name .arrow false [] [.decl .let_ x e,
       .tryCatch (.block [.throw (.var z)]) (some y) (.block [.ret (.var a)])] site)) []), _) => do
     if same : x = z ∧ y = a then

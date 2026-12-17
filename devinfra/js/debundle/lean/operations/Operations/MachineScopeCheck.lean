@@ -233,8 +233,8 @@ def enters : Expr → Bool
   | _ => true
 
 theorem enterExpr (a : Expr) (h : enters a = true) (env : Env) (k : List Frame) (n : Nat) :
-    (Machine.run true (n+1) (.stmt env (.expr a), k) : M w Ret) =
-      Machine.run true n (.expr env a, .exprStmt :: k) := by
+    (Machine.run (n+1) (.stmt env (.expr a), k) : M w Ret) =
+      Machine.run n (.expr env a, .exprStmt :: k) := by
   cases a <;> try rfl
   case prim p es => cases p <;> first | rfl | contradiction
 
@@ -360,7 +360,7 @@ def supported (stmt : Stmt) : Bool := (checkStmt stmt).isSome
 
 /-- For the statement obligation of an ordered pair of linked units. -/
 theorem statement {stmt : Stmt} (agree : Agree stmt.free e e') (ok : supported stmt = true) (n : Nat) :
-    (Machine.execStmt true (n+2) e stmt : M w Flow) = Machine.execStmt true (n+2) e' stmt := by
+    (Machine.execStmt (n+2) e stmt : M w Flow) = Machine.execStmt (n+2) e' stmt := by
   obtain ⟨⟨proof⟩, _⟩ := Option.isSome_iff_exists.mp (show (checkStmt stmt).isSome = true from ok)
   unfold Machine.execStmt
   exact M.bind_congr (proof agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ (n+2)) (fun _ => rfl)

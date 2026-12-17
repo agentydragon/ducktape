@@ -14,10 +14,10 @@ variable {w : World} {e e' : Env} {k l : List Frame} {es : List Expr}
 /-- The list-valued analogue of Returns. Both outcomes carry the state
 produced by the operands, including any effects before an abrupt exit. -/
 structure ReturnsArgs (w : World) (k l : List Frame) : Prop where
-  values : ∀ n vs, (Machine.run true n (.ret (.vals vs), k) : M w Ret) =
-    Machine.run true n (.ret (.vals vs), l)
-  raised : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
-    Machine.run true n (.raise v, l)
+  values : ∀ n vs, (Machine.run n (.ret (.vals vs), k) : M w Ret) =
+    Machine.run n (.ret (.vals vs), l)
+  raised : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) =
+    Machine.run n (.raise v, l)
 
 /-- [ArgumentListEvaluation](https://tc39.es/ecma262/#sec-runtime-semantics-argumentlistevaluation)
 checks the expression behind each argument, including a spread operand.
@@ -47,11 +47,11 @@ private theorem ReturnsArgs.prepend (ret : ReturnsArgs w k l) (front : List Val)
 which only need a lookup equality, without agreement on this or home. -/
 def SameExpr (w : World) (e e' : Env) (a : Expr) : Prop :=
   ∀ {k l : List Frame}, Returns w k l → ∀ n,
-    (Machine.run true n (.expr e a, k) : M w Ret) = Machine.run true n (.expr e' a, l)
+    (Machine.run n (.expr e a, k) : M w Ret) = Machine.run n (.expr e' a, l)
 
 def SameArgs (w : World) (e e' : Env) (es : List Expr) : Prop :=
   ∀ {k l : List Frame}, ReturnsArgs w k l → ∀ n,
-    (Machine.run true n (.args e es, k) : M w Ret) = Machine.run true n (.args e' es, l)
+    (Machine.run n (.args e es, k) : M w Ret) = Machine.run n (.args e' es, l)
 
 theorem SameArgs.nil : SameArgs w e e' [] := by
   intro k l ret n
@@ -88,7 +88,7 @@ theorem SameArgs.cons {a : Expr} (head : SameExpr w e e' a.argument.2)
 
 theorem Args.eval (args : Args es) (agree : Agree (freeExprs es) e e')
     (ret : ReturnsArgs w k l) (n : Nat) :
-    (Machine.run true n (.args e es, k) : M w Ret) = Machine.run true n (.args e' es, l) := by
+    (Machine.run n (.args e es, k) : M w Ret) = Machine.run n (.args e' es, l) := by
   induction args generalizing k l n with
   | nil => exact SameArgs.nil ret n
   | cons head _ ih =>
@@ -100,11 +100,11 @@ theorem Args.eval (args : Args es) (agree : Agree (freeExprs es) e e')
 while evaluating an operand bypasses the frame and its effect. -/
 theorem ReturnsArgs.effect (ret : Returns w k l) (frame : Frame) (action : Nat → List Val → M w Val)
     (value : ∀ stack n vs,
-      (Machine.run true (n+1) (.ret (.vals vs), frame :: stack) : M w Ret) =
-        (Next.over stack <$> guarded (do give (.val (← action n vs))) >>= Machine.run true n))
+      (Machine.run (n+1) (.ret (.vals vs), frame :: stack) : M w Ret) =
+        (Next.over stack <$> guarded (do give (.val (← action n vs))) >>= Machine.run n))
     (raised : ∀ stack n err,
-      (Machine.run true (n+1) (.raise err, frame :: stack) : M w Ret) =
-        Machine.run true n (.raise err, stack)) :
+      (Machine.run (n+1) (.raise err, frame :: stack) : M w Ret) =
+        Machine.run n (.raise err, stack)) :
     ReturnsArgs w (frame :: k) (frame :: l) := by
   constructor
   · intro n vs
@@ -146,7 +146,7 @@ theorem Scoped.primitive {p : Prim} (ordinary : p ≠ .awaitValue) (args : Args 
   | zero => rfl
   | succ n =>
     exact args.eval (by simpa only [Expr.free] using agree)
-      (ReturnsArgs.effect ret (.primArgs p) (fun m vs => prim (Machine.call true m) p vs)
+      (ReturnsArgs.effect ret (.primArgs p) (fun m vs => prim (Machine.call m) p vs)
         (by
           intro stack m vs
           match vs with

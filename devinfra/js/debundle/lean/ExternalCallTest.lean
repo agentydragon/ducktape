@@ -16,8 +16,8 @@ private def host : World where
     | _, st => (.unknown "wrong handoff", st)
 
 private theorem decide_call (s : State host) (x : Float) (outside : worldFunction "decide" = none) (n : Nat) :
-    Machine.call true (n + 1) (.host "decide") .undef [.num x] s =
-      Machine.converse true n hostCode [] (.host "decide" (.prim .undef) [.prim (.num x)] false) s := by
+    Machine.call (n + 1) (.host "decide") .undef [.num x] s =
+      Machine.converse n hostCode [] (.host "decide" (.prim .undef) [.prim (.num x)] false) s := by
   apply machine_num _ n
   have prefixNe : "decide".startsWith "get TypedArray.prototype." = false :=
     String.startsWith_string_eq_false_iff.mpr (by decide)
@@ -35,7 +35,7 @@ def main : IO Unit := do
     unless eligible s "decide" .undef [.num 7] && eligible s "save" (.obj a) [.obj b, .obj a] do
       throw (IO.userError "missing external route")
   else throw (IO.userError "decide is primitive")
-  for call in [Machine.call true (W := host), callFn] do
+  for call in [Machine.call (W := host), callFn] do
     let .fuel := call 1 (.host "decide") .undef [.num 7] s | throw (IO.userError "dispatch did not spend fuel")
     let .ok (.num x) _ := call 2 (.host "decide") .undef [.num 7] s | throw (IO.userError "missing numeric reply")
     unless x == 7 do throw (IO.userError "wrong number")

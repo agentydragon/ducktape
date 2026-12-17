@@ -76,7 +76,7 @@ def check? (r : Replay plan tree fuel) (mode : Mode) (name : String) : Option (V
 
 theorem View.installed (v : View r mode name) :
     reinstall (GraphRealization.decode plan.input plan.final tree) plan.final.templates = .ok plan.final.layout.installed ∧
-    Machine.runProgram true World.probe plan.final.startupDisplay fuel plan.final.layout.installed = .ok () r.staged.state ∧
+    Machine.runProgram World.probe plan.final.startupDisplay fuel plan.final.layout.installed = .ok () r.staged.state ∧
     r.original.exportCell? name = some v.cell ∧ r.staged.exportCell? name = some v.cell ∧
     (∀ s ∈ [r.original.state, r.staged.state], ∃ b o f env fields,
       s.cellAt v.cell = some b ∧ b.value = some (.obj v.addr) ∧

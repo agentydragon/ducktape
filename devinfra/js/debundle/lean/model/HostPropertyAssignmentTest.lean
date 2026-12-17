@@ -75,7 +75,7 @@ private def checkRoundTrip : IO Unit := do
     expect "mutation through the read value" (.get payload (.str "count")) (.num 2),
     .expr (assign "ready" (.bool true)),
     expect "primitive readback" (get "ready") (.bool true)]
-  match Machine.runProgram true host [] 1000 (.single body) with
+  match Machine.runProgram host [] 1000 (.single body) with
   | .ok _ s =>
     unless s.world.handed.size == 1 && s.world.state.content == some 0 && s.world.state.ready do
       throw (IO.userError "host assignments did not reuse the handle and preserve private state")
@@ -130,7 +130,7 @@ private def checkReadReplies : IO Unit := do
     .decl .const "answer" (.get (.var "target") (.str "answer")),
     expect "undefined is a value reply" (.var "answer") .undef]
   let run (available : Bool) (reply : HostResult) :=
-    Machine.runProgram true (randomWorld available reply) [] 1000 (.single body)
+    Machine.runProgram (randomWorld available reply) [] 1000 (.single body)
   match run false (.ret .undef) with
   | .unknown (.unansweredHostRef (.property owner key)) s =>
     unless owner == IntrinsicName.math && key == "random" && (show Nat from s.world.state) == 0 do
@@ -180,7 +180,7 @@ private def checkSavedHasOwn : IO Unit := do
     .expr (.assign (.member ctor key) replacement),
     expect "replacement ignored" (.callMethod ctor key args) (.bool false),
     expect "saved method lost" (.call (.var "owns") args) (.bool true)]
-  match Machine.runProgram true writableObject [] 1000 (.single body) with
+  match Machine.runProgram writableObject [] 1000 (.single body) with
   | .ok _ s =>
     unless (show Option Nat from s.world.state).isSome do
       throw (IO.userError "the replacement was never stored")
@@ -189,7 +189,7 @@ private def checkSavedHasOwn : IO Unit := do
   | _ => throw (IO.userError "Object.hasOwn replacement run failed")
   for nullish in [Expr.null, .undef] do
     let call := Expr.callMethod ctor key [nullish, .obj []]
-    match Machine.runProgram true writableObject [] 1000 (.single [.expr call]) with
+    match Machine.runProgram writableObject [] 1000 (.single [.expr call]) with
     | .throw (.error .type _) _ => pure ()
     | _ => throw (IO.userError "Object.hasOwn must throw TypeError before converting the key")
 

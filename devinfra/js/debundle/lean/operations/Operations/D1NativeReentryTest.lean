@@ -95,7 +95,7 @@ separate host checkpoint executes the two reports and intervening retry. -/
 theorem machine {w d fuel p r} {paused final : State w}
     (ready : beforeJobs w d fuel p = exit r paused paused)
     (drain : Machine.drainJobs fuel fuel paused = .ok () final) :
-    Machine.runProgram true w d fuel p = exit r paused final := by
+    Machine.runProgram w d fuel p = exit r paused final := by
   rw [CallbackQueue.machine, ready]
   cases r <;> first | rfl | exact drain
 
@@ -103,7 +103,7 @@ def Saw (p : Program) (d : Display) (fuel : Nat) (r : Reply) (denial : Bool) : P
   ∃ paused final : State (host r),
     beforeJobs (host r) d fuel p = exit r paused paused ∧
     Machine.drainJobs fuel fuel paused = .ok () final ∧
-    Machine.runProgram true (host r) d fuel p = exit r paused final ∧
+    Machine.runProgram (host r) d fuel p = exit r paused final ∧
     snapshot p d paused final = some denial
 
 /-- The checkpoint and its host drain are deterministic even when the

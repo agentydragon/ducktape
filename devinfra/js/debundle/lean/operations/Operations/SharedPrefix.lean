@@ -18,7 +18,7 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (n : Nat) :
-    Machine.call true (n+10) (.obj a) .undef [] s = .ok (.num value) s := by
+    Machine.call (n+10) (.obj a) .undef [] s = .ok (.num value) s := by
   simp only [Machine.call, dispatch, continuation?, getState, found, Option.bind_some, code,
     dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
     M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
@@ -27,11 +27,11 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
 theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
-    (Machine.run true (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
+    (Machine.run (n+3) (.ret (.val v), [.declStmt env kind x]) >>= Ret.flow? : M w Flow) =
       ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) := by
   let complete (m : M w Unit) :=
     (Next.over [] <$> guarded (do m; give (.flow .normal))) >>=
-      Machine.run true (n+2) >>= Ret.flow?
+      Machine.run (n+2) >>= Ret.flow?
   have done (m : M w Unit) : complete m = (m >>= fun _ => pure .normal) := by
     funext s
     simp only [complete, map_eq_pure_bind, guarded, attempt, M.bind_apply]
@@ -55,7 +55,7 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (x : Name) (n : Nat) :
-    Machine.execStmt true (n+16) env (.decl .const x (.call (.var f) [])) s =
+    Machine.execStmt (n+16) env (.decl .const x (.call (.var f) [])) s =
       (initVar env x (.num value) >>= fun _ => pure .normal) s := by
   have read : readVar env f s = .ok (.obj a) s := by
     simp only [readVar, linked, M.bind_apply, getState, cell]
@@ -63,10 +63,10 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
   have called := constant found plain code n
   let stack := [Frame.declStmt env .const x]
   change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+13) >>= Ret.flow?) s = _
+    Machine.run (n+13) >>= Ret.flow?) s = _
   simp only [M.bind_apply, value_ok read]
-  change ((Next.over stack <$> guarded (do give (.val (← Machine.call true (n+10) (.obj a) .undef [])))) >>=
-    Machine.run true (n+10) >>= Ret.flow?) s = _
+  change ((Next.over stack <$> guarded (do give (.val (← Machine.call (n+10) (.obj a) .undef [])))) >>=
+    Machine.run (n+10) >>= Ret.flow?) s = _
   simp only [M.bind_apply, value_ok called]
   have done := congrFun (finish (w := w) env .const x (.num value) (n+7)) s
   simp only [M.bind_apply] at done
@@ -75,11 +75,11 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
 /-- Reading a live alias leaves the state intact for the declaration frame. -/
 theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}
     (read : readVar env f s = .ok v s) (kind : DeclKind) (x : Name) (n : Nat) :
-    Machine.execStmt true (n+8) env (.decl kind x (.var f)) s =
+    Machine.execStmt (n+8) env (.decl kind x (.var f)) s =
       ((if kind == .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal) s := by
   let stack := [Frame.declStmt env kind x]
   change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
-    Machine.run true (n+6) >>= Ret.flow?) s = _
+    Machine.run (n+6) >>= Ret.flow?) s = _
   simp only [M.bind_apply, value_ok read]
   have done := congrFun (finish (w := w) env kind x v (n+3)) s
   simp only [M.bind_apply] at done
@@ -92,7 +92,7 @@ and initializing the cell depend only on the linked heap and bindings.
 The world and display are parameters, not observations. -/
 private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     (next : State World.probe) : Prop :=
-  ∀ w d, inRegion id (Machine.execStmt true (n+8) env stmt) (linkState w d s) =
+  ∀ w d, inRegion id (Machine.execStmt (n+8) env stmt) (linkState w d s) =
     .ok .normal (linkState w d next)
 
 private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
@@ -163,7 +163,7 @@ every instantiation of a link snapshot. Check each read in the state left
 by its predecessors, including writes to a callee's binding. -/
 def check? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
     Option {next : State World.probe // ∀ w d,
-      Machine.runUnits true (n+8) us (linkState w d s) = .ok () (linkState w d next)} :=
+      Machine.runUnits (n+8) us (linkState w d s) = .ok () (linkState w d next)} :=
   match us with
   | [] => some ⟨s, fun _ _ => rfl⟩
   | (id, .decl .const x e, env) :: tail => do

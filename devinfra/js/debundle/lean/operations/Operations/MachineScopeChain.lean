@@ -17,8 +17,8 @@ Record. A guard skips keys and arguments up to the next boundary. -/
 def Chain (steps : List (ChainStep Expr)) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree (freeChain steps) e e' →
     ∀ {k l : List Frame}, Returns w k l → ∀ value receiver skip n,
-    (Machine.run true n (.chain e steps value receiver skip, k) : M w Ret) =
-      Machine.run true n (.chain e' steps value receiver skip, l)
+    (Machine.run n (.chain e steps value receiver skip, k) : M w Ret) =
+      Machine.run n (.chain e' steps value receiver skip, l)
 
 theorem Chain.nil : Chain [] := by
   intro w e e' _ k l ret value receiver skip n
@@ -45,8 +45,8 @@ theorem Chain.guard (tail : Chain steps) : Chain (.guard :: steps) := by
       let branch (env : Env) : M w Next := do
         if ← test then pure (.chain env steps value receiver false, [])
         else pure (.chain env steps .undef .undef true, [])
-      change (Next.over k <$> guarded (branch e) >>= Machine.run true n) =
-        (Next.over l <$> guarded (branch e') >>= Machine.run true n)
+      change (Next.over k <$> guarded (branch e) >>= Machine.run n) =
+        (Next.over l <$> guarded (branch e') >>= Machine.run n)
       funext s
       simp only [branch, map_eq_pure_bind, guarded, attempt, M.bind_apply]
       cases test s with
@@ -61,8 +61,8 @@ theorem Chain.guard (tail : Chain steps) : Chain (.guard :: steps) := by
 Either operation can run arbitrary code and throw with a changed state. -/
 private theorem Chain.resume (tail : Chain steps) (agree : Agree (freeChain steps) e e')
     (ret : Returns w k l) (m : M w Val) (receiver : Val) (n : Nat) :
-    (Next.over k <$> guarded (do pure (.chain e steps (← m) receiver false, [])) >>= Machine.run true n) =
-      (Next.over l <$> guarded (do pure (.chain e' steps (← m) receiver false, [])) >>= Machine.run true n) := by
+    (Next.over k <$> guarded (do pure (.chain e steps (← m) receiver false, [])) >>= Machine.run n) =
+      (Next.over l <$> guarded (do pure (.chain e' steps (← m) receiver false, [])) >>= Machine.run n) := by
   funext s
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
   cases m s with
@@ -87,7 +87,7 @@ theorem Chain.get {key : Expr} (property : Scoped key) (tail : Chain steps) :
       · intro m name
         cases m with
         | zero => rfl
-        | succ m => exact tail.resume rest ret (getProp (Machine.call true m) value name) value m
+        | succ m => exact tail.resume rest ret (getProp (Machine.call m) value name) value m
       · intro m err
         cases m with
         | zero => rfl
@@ -111,7 +111,7 @@ theorem Chain.call {es : List Expr} (args : Args es) (tail : Chain steps) :
         cases m with
         | zero => rfl
         | succ m =>
-          have same := tail.resume rest ret (Machine.call true m value receiver vs) .undef m
+          have same := tail.resume rest ret (Machine.call m value receiver vs) .undef m
           match vs with
           | [] | [_] | _ :: _ :: _ => exact same
       · intro m err
@@ -136,8 +136,8 @@ theorem Scoped.chain {a : Expr} (base : Scoped a) (spine : Chain steps) (superRe
       cases m with
       | zero => rfl
       | succ m =>
-        change (Machine.run true m (.chain e steps value (if superReceiver then e.this else .undef) false, k) : M w Ret) =
-          Machine.run true m (.chain e' steps value (if superReceiver then e'.this else .undef) false, l)
+        change (Machine.run m (.chain e steps value (if superReceiver then e.this else .undef) false, k) : M w Ret) =
+          Machine.run m (.chain e' steps value (if superReceiver then e'.this else .undef) false, l)
         rw [agree.this]
         exact spine (agree.mono fun x hx => List.mem_append_right _ hx) ret value _ false m
     · intro m err

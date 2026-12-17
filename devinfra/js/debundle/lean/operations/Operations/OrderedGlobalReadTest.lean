@@ -22,7 +22,7 @@ private def check (key : String) : IO Unit := do
   let cached := Stmt.decl .const "result" (.var "saved")
   let observe := Stmt.throw (.var "result")
   let w := realm key
-  let run := fun body => Machine.runProgram true w [] 64 (.single body)
+  let run := fun body => Machine.runProgram w [] 64 (.single body)
   let .throw (.bool true) _ := run [before, set, fresh, observe]
     | throw (IO.userError "a fresh read missed the write")
   let .throw .undef _ := run [before, fresh, set, observe]
@@ -31,7 +31,7 @@ private def check (key : String) : IO Unit := do
     | throw (IO.userError "the saved value followed a later write")
   let other := HostPremises.windowStartup.specialize Startup.world
   let .unknown (.unansweredHostRef (.property "window" missing)) _ :=
-    Machine.runProgram true other [] 64 (.single [fresh, observe])
+    Machine.runProgram other [] 64 (.single [fresh, observe])
     | throw (IO.userError "an unanswered property was treated as a value")
   unless missing == key do throw (IO.userError "wrong missing property")
 

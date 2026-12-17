@@ -7,7 +7,7 @@ open CoreJS EsmSplit.Approaches.Operations.MachineScope
 private def run (base : Expr) (steps : List (ChainStep Expr)) : IO (Res World.probe Machine.Ret) := do
   let a := Expr.chain base steps false
   unless (check a).isSome do throw (IO.userError "scope checker rejected chain")
-  return Machine.run true 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
+  return Machine.run 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
 
 public def main : IO Unit := do
   let fail := Expr.call (.func (.mk (.fixed "") .normal false [] [.throw (.num 9)])) []

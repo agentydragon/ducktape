@@ -23,7 +23,7 @@ order, even when the statement itself reads external descriptors. -/
 structure Reduction (peer : Nat) (s : State w) (n : Nat) (u : LinkedUnit) where
   action : M w Flow
   frame : Local (u.id+1) (fun c => c.region ≠ peer+1) action
-  same : ∀ t, Stable peer s t → Machine.execStmt true (n+8) u.env u.stmt t = action t
+  same : ∀ t, Stable peer s t → Machine.execStmt (n+8) u.env u.stmt t = action t
 
 variable {a b : LinkedUnit} {n : Nat}
 
@@ -42,7 +42,7 @@ private theorem stableAfter {m : M w Flow} {R : Addr → Prop}
 
 private theorem Reduction.actual (red : Reduction peer s n a) (stable : Stable peer s t)
     {f : Flow} {u : State w} (ok : CoreJS.inRegion a.id red.action t = .ok f u) :
-    CoreJS.inRegion a.id (Machine.execStmt true (n+8) a.env a.stmt) t = .ok f u := by
+    CoreJS.inRegion a.id (Machine.execStmt (n+8) a.env a.stmt) t = .ok f u := by
   obtain ⟨v, ran, rfl⟩ := inRegion_ok_state ok
   apply inRegion_of
   rw [red.same {t with region := a.id+1} ⟨stable.cells, stable.heap⟩, ran]
@@ -51,7 +51,7 @@ theorem commute (left : Reduction b.id s n a) (right : Reduction a.id s n b)
     (diff : a.id ≠ b.id) {x y : Flow} {u : State w}
     (first : CoreJS.inRegion a.id left.action s = .ok x t)
     (second : CoreJS.inRegion b.id right.action t = .ok y u) :
-    Machine.runUnits true (n+8) [a,b] s = Machine.runUnits true (n+8) [b,a] s := by
+    Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s := by
   obtain ⟨v, first', second'⟩ :=
     local_inRegion_commute diff left.frame right.frame (fun _ h => h) (fun _ h => h) s t u x y first second
   have one := left.actual ⟨fun _ _ => rfl, fun _ _ => rfl⟩ first

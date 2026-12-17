@@ -42,9 +42,9 @@ theorem rejectThrow_success {fuel : Nat} {capability : PromiseCapability}
     {handler : Addr} {arg reason : Val} {before thrown after : State w}
     (ok : rejectThrow fuel capability handler arg before = .ok (reason, thrown) after) :
     ∃ later, before.jobs.toList = .reaction .fulfill (some capability) (some (.obj handler)) arg :: later ∧
-      Machine.call true fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
+      Machine.call fuel (.obj handler) .undef [arg] { before with jobs := later.toArray } =
         .throw reason thrown ∧
-      Machine.call true fuel capability.reject .undef [reason] thrown = .ok .undef after := by
+      Machine.call fuel capability.reject .undef [reason] thrown = .ok .undef after := by
   unfold rejectThrow at ok
   rw [M.bind_result] at ok
   obtain ⟨⟨completion, mid⟩, settled, ran, done⟩ := Res.bindM_ok ok

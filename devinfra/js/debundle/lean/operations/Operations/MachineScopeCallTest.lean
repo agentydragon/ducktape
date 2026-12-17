@@ -11,7 +11,7 @@ private def fn (params : List Name) (body : Stmt) : Expr :=
 
 -- Run exactly the expression covered by the supplied scope proof.
 private def run (a : Expr) (_ : Scoped a) : Res World.probe Machine.Ret :=
-  Machine.run true 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
+  Machine.run 128 (.expr ⟨[], .undef, none⟩ a, []) (initialState World.probe 1 [])
 
 private def expectThrow (a : Expr) (expected : Float) : IO Unit := do
   let some ⟨proof⟩ := check a | throw <| IO.userError "scope checker rejected invocation"
@@ -29,7 +29,7 @@ private def savedConstructor : IO Unit := do
     .decl .const "source" (.obj [.getter (.str "x") rebind]),
     .decl .const "result" expr,
     .throw (.get (.var "result") (.str "value"))]
-  let .throw (.num v) _ := Machine.runProgram true World.probe [] 256 program
+  let .throw (.num v) _ := Machine.runProgram World.probe [] 256 program
     | throw <| IO.userError "lost constructor across argument getter"
   unless v == 7 do throw <| IO.userError "wrong constructed receiver or argument"
 
@@ -49,7 +49,7 @@ private def iteratorThrow : IO Unit := do
         [.expr (.prim .log [.str "next"]), .throw (.num 1)])
       createData xs (.symbol (.wellKnown .iterator)) iter
       createData xs (.str "next") next
-      Machine.run true 128 (.expr env expr, [])
+      Machine.run 128 (.expr env expr, [])
     let .throw (.num 1) s := action (initialState World.probe 1 [])
       | throw (IO.userError "lost iterator throw")
     unless s.out == #["next"] do throw (IO.userError "wrong iterator effects")

@@ -38,7 +38,7 @@ private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : I
       (MachineExchange.Scalar.check? reached scaled).isSome then
     throw (IO.userError "lost the binding dependency")
   -- One remaining step observes the result after both operands and their frames.
-  let run := fun n => Machine.run true n (.expr env scaled, []) reached
+  let run := fun n => Machine.run n (.expr env scaled, []) reached
   let .ok (.val v) _ := run (projected.cost + 1) | throw (IO.userError "binary budget")
   unless v == projected.value do throw (IO.userError "wrong binary result")
   let .fuel := run projected.cost | throw (IO.userError "binary completed one step early")
@@ -60,7 +60,7 @@ private def fields : IO Unit := do
   let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link fields")
   let [record, alias, spacing, label, threshold] := unitsOf linked | throw (IO.userError "field schedule")
   let pre := [record, alias, spacing]
-  let .ok () reached := Machine.runUnits true 72 pre s | throw (IO.userError "field prefix")
+  let .ok () reached := Machine.runUnits 72 pre s | throw (IO.userError "field prefix")
   binary reached threshold.env scaled
   let accepts := fun prior peer =>
     (MachineExchange.checkSchedule? (prior ++ [label, peer]) (prior ++ [peer, label]) 64 s).isSome

@@ -116,13 +116,13 @@ that code, goes through the original conversation with the actual target. -/
 theorem construct_heap_object {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object))
-    (mode : Bool) (n : Nat) (target : Val) (args : List Val) :
+    (n : Nat) (target : Val) (args : List Val) :
     constructTarget (n + 1) target (.obj a) args s =
       (if target = .obj a then constructDirectObject a args
        else hostNew (converse n) IntrinsicName.object target args) s ∧
-    Machine.construct mode (n + 1) target (.obj a) args s =
+    Machine.construct (n + 1) target (.obj a) args s =
       (if target = .obj a then constructDirectObject a args
-       else hostNew (Machine.converse mode n) IntrinsicName.object target args) s := by
+       else hostNew (Machine.converse n) IntrinsicName.object target args) s := by
   have notCollection : (IntrinsicName.object == CollectionKind.map.identity ||
       IntrinsicName.object == CollectionKind.set.identity) = false := by decide
   simp only [constructTarget, Machine.construct, dispatchConstruct, M.bind_apply, getNonProxyObj, found, plain, code,
@@ -135,29 +135,29 @@ or changes any part of the post-argument state for a live object. -/
 theorem construct_object_alias {s : State W} {o value : Obj} {a : Addr}
     (found : s.objAt (SpecRealm.addr IntrinsicName.object) = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object)) (live : s.objAt a = some value)
-    (mode : Bool) (n : Nat) (rest : List Val) :
+    (n : Nat) (rest : List Val) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
     constructTarget (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s ∧
-    Machine.construct mode (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s := by
+    Machine.construct (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s := by
   have direct : constructDirectObject (SpecRealm.addr IntrinsicName.object) (.obj a :: rest) s =
       .ok (.obj a) s := by
     simp only [constructDirectObject, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
     change objectIdentity (.obj a) s = _
     simp [objectIdentity, objectIdentityEligible, live]
   simpa only [↓reduceIte, direct] using
-    construct_heap_object found plain code mode n (.obj (SpecRealm.addr IntrinsicName.object)) (.obj a :: rest)
+    construct_heap_object found plain code n (.obj (SpecRealm.addr IntrinsicName.object)) (.obj a :: rest)
 
 /-- With an active allocation region, absent, undefined and null inputs
 produce a fresh ordinary object with the realm's Object prototype. -/
 theorem construct_object_nullish {s : State W} {o : Obj} {row : Array Obj}
     (found : s.objAt (SpecRealm.addr IntrinsicName.object) = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object)) (region : s.heap[s.region]? = some row)
-    (mode : Bool) (n : Nat) (args : List Val)
+    (n : Nat) (args : List Val)
     (nullish : args.headD .undef = .undef ∨ args.headD .undef = .null) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
     ∃ a, ∃ t : State W, s.objAt a = none ∧ t.objAt a = some { proto := some objectProto, props := [] } ∧
       Extends s t ∧ constructTarget (n + 1) ctor ctor args s = .ok (.obj a) t ∧
-      Machine.construct mode (n + 1) ctor ctor args s = .ok (.obj a) t := by
+      Machine.construct (n + 1) ctor ctor args s = .ok (.obj a) t := by
   let obj : Obj := { proto := some objectProto, props := [] }
   let a : Addr := ⟨s.region, row.size⟩
   let t := { s with heap := s.heap.set! s.region (row.push obj) }
@@ -170,7 +170,7 @@ theorem construct_object_nullish {s : State W} {o : Obj} {row : Array Obj}
       M.bind_apply, alloc, region]
     rfl
   simpa only [↓reduceIte, direct] using
-    construct_heap_object found plain code mode n (.obj (SpecRealm.addr IntrinsicName.object)) args
+    construct_heap_object found plain code n (.obj (SpecRealm.addr IntrinsicName.object)) args
 
 /-- A default derived constructor keeps the original new target, including
 a further subclass. Even if an explicit new target is the parent itself,
@@ -189,7 +189,7 @@ theorem constructTarget_derived_object {s : State W} {child parent : Addr} {c p 
   rw [constructTarget, dispatchConstruct, M.bind_apply]
   simp only [getNonProxyObj, classAt, plain, derived, Option.isSome_none, Bool.false_eq_true,
     ↓reduceIte, link, constructParent, M.bind_apply, capable]
-  exact (construct_heap_object baseAt direct base true n target args).1
+  exact (construct_heap_object baseAt direct base n target args).1
 
 /-- This concerns the resolved intrinsic, independently of a later read of
 the writable property. Conversion preserves the full post-argument state,

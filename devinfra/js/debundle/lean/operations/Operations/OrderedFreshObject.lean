@@ -27,8 +27,8 @@ theorem freshObject (links : OrderedLinks p q) (l : CheckedLink p w d) (r : Chec
     simp only [ready, CheckedLink.forWorld, same]
   simp only [GraphTrace.finish, machineTrace_bind, M.bind_apply, equal]
   let start := ready (pair.before.forWorld w d)
-  have run : Machine.runUnits true (n + 8) (unitsOf pair.before.linked) start =
-      Machine.runUnits true (n + 8) (unitsOf pair.after.linked) start := by
+  have run : Machine.runUnits (n + 8) (unitsOf pair.before.linked) start =
+      Machine.runUnits (n + 8) (unitsOf pair.after.linked) start := by
     rw [filter_inert (n+6) (unitsOf pair.before.linked) start root,
       filter_inert (n+6) (unitsOf pair.after.linked) start root,
       run_same (w := w) units ok n]

@@ -105,7 +105,7 @@ def validate (state : GraphState) (spec : CallbackStartup.Spec) (second : Name) 
 
 theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
     let s := v.e.derived.done (v.delivery false) d
-    Machine.runUnits true (startupFuel n) [unit v.id v.host v.arg v.env] s =
+    Machine.runUnits (startupFuel n) [unit v.id v.host v.arg v.env] s =
       .ok () (withHostState s Stage.completed) := by
   intro s
   let c := v.e.checked
@@ -132,7 +132,7 @@ theorem Pair.secondCall (v : Pair state spec second) (d : Display) (n : Nat) :
       rw [Array.findIdx?_eq_some_iff_getElem]
       simp
     simp only [toW, show t.world.handed = #[c.fn] from rfl, idx]
-  have finish : Machine.converse true (deliveryFuel n + 1) hostCode []
+  have finish : Machine.converse (deliveryFuel n + 1) hostCode []
       (.host confirmation (.prim .undef) [.handle 0] false) t =
       .ok .undef (withHostState t Stage.completed) := by
     rw [Machine.converse]
@@ -147,12 +147,12 @@ def Pair.Observed (v : Pair state spec second) (program : Program) (d : Display)
   let c := v.e.checked
   let normal := withHostState (v.e.derived.done (v.delivery false) d) Stage.completed
   let abrupt := withHostState (v.e.derived.thrown (v.delivery true) d) Stage.propagated
-  Machine.runProgram true (world spec second) d (startupFuel n) program = .ok () normal ∧
+  Machine.runProgram (world spec second) d (startupFuel n) program = .ok () normal ∧
   fromW (.handle 0) normal = .ok (.obj c.fn) normal ∧
   readCell c.fnCell normal = .ok (.obj c.fn) normal ∧
   readCell c.cell normal = .ok (.bool spec.first) normal ∧
   readCell v.e.snapshot.delayed normal = .ok (.bool spec.first) normal ∧
-  Machine.runProgram true (world spec second true) d (startupFuel n) program =
+  Machine.runProgram (world spec second true) d (startupFuel n) program =
     .throw (.error .reference (diagnostic spec.late)) abrupt ∧
   readCell c.cell abrupt = .ok (.bool spec.first) abrupt ∧
   abrupt.cellAt v.e.snapshot.delayed = some ⟨none, true⟩
@@ -187,8 +187,8 @@ theorem Pair.observe (v : Pair state spec second) (d : Display) (n : Nat) :
     simp only [readCell, M.bind_apply, getState, same]; rfl
 
 theorem Pair.layout (v : Pair state spec second) (w : World) (d : Display) (n : Nat) :
-    Machine.runProgram true w d (startupFuel n) state.installed =
-      Machine.runProgram true w d (startupFuel n) state.layout.installed := by
+    Machine.runProgram w d (startupFuel n) state.installed =
+      Machine.runProgram w d (startupFuel n) state.layout.installed := by
   apply CallbackStartup.layoutRun v.e _ w d n
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
   exact CallbackStartup.stableCall _ _

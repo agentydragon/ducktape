@@ -16,15 +16,15 @@ An unresolvable name returns "undefined"; a resolved binding still has
 to be read and can throw in the temporal dead zone. -/
 private theorem typeofName {x : Name} (same : e.vars.lookup x = e'.vars.lookup x)
     (ret : Returns w k l) (n : Nat) :
-    (Machine.run true (n+1) (.expr e (.unary .typeof (.var x)), k) : M w Ret) =
-      Machine.run true (n+1) (.expr e' (.unary .typeof (.var x)), l) := by
+    (Machine.run (n+1) (.expr e (.unary .typeof (.var x)), k) : M w Ret) =
+      Machine.run (n+1) (.expr e' (.unary .typeof (.var x)), l) := by
   let start (env : Env) : M w Next :=
     if (env.vars.lookup x).isNone then give (.val (.str "undefined"))
     else do
       let v ← readVar env x
       give (.val (← lift (unop (← getState) .typeof v)))
-  change (Next.over k <$> guarded (start e) >>= Machine.run true n) =
-    (Next.over l <$> guarded (start e') >>= Machine.run true n)
+  change (Next.over k <$> guarded (start e) >>= Machine.run n) =
+    (Next.over l <$> guarded (start e') >>= Machine.run n)
   simp only [start, same, readVar_agree same]
   split
   · exact ret.value n (.str "undefined")
@@ -72,20 +72,20 @@ theorem Scoped.seq (left : Scoped a) (right : Scoped b) : Scoped (.seq a b) := b
 
 /-- A test chooses a continuation without running the other one.
 A throw from the operand skips the test; a failed test skips both arms. -/
-theorem branch (unwind : ∀ n v, (Machine.run true n (.raise v, k) : M w Ret) =
-    Machine.run true n (.raise v, l)) (frame : Env → Frame)
+theorem branch (unwind : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) =
+    Machine.run n (.raise v, l)) (frame : Env → Frame)
     (test : Val → M w Bool) (yes no : Val → Env → Next)
     (value : ∀ env stack n v,
-      (Machine.run true (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
+      (Machine.run (n+1) (.ret (.val v), frame env :: stack) : M w Ret) =
         (Next.over stack <$> guarded (do
-          if ← test v then pure (yes v env) else pure (no v env)) >>= Machine.run true n))
+          if ← test v then pure (yes v env) else pure (no v env)) >>= Machine.run n))
     (raised : ∀ env stack n v,
-      (Machine.run true (n+1) (.raise v, frame env :: stack) : M w Ret) =
-        Machine.run true n (.raise v, stack))
-    (onTrue : ∀ v n, (Machine.run true n (Next.over k (yes v e)) : M w Ret) =
-      Machine.run true n (Next.over l (yes v e')))
-    (onFalse : ∀ v n, (Machine.run true n (Next.over k (no v e)) : M w Ret) =
-      Machine.run true n (Next.over l (no v e'))) :
+      (Machine.run (n+1) (.raise v, frame env :: stack) : M w Ret) =
+        Machine.run n (.raise v, stack))
+    (onTrue : ∀ v n, (Machine.run n (Next.over k (yes v e)) : M w Ret) =
+      Machine.run n (Next.over l (yes v e')))
+    (onFalse : ∀ v n, (Machine.run n (Next.over k (no v e)) : M w Ret) =
+      Machine.run n (Next.over l (no v e'))) :
     Returns w (frame e :: k) (frame e' :: l) := by
   constructor
   · intro n v

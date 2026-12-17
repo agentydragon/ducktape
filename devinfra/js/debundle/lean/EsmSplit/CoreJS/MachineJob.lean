@@ -16,14 +16,14 @@ theorem runJob_reaction (kind : ReactionType) (capability : Option PromiseCapabi
     (runJob fuel (.reaction kind capability handler argument) : M W Unit) = (do
       let result ← attempt
         (match handler, kind with
-          | some h, _ => call true fuel h .undef [argument]
+          | some h, _ => call fuel h .undef [argument]
           | none, .fulfill => pure argument
           | none, .reject => throwVal argument)
       match capability, result with
       | none, .ok _ => pure ()
       | none, .error _ => unknown "model: a reaction job without a capability threw"
-      | some c, .ok v => do let _ ← call true fuel c.resolve .undef [v]
-      | some c, .error e => do let _ ← call true fuel c.reject .undef [e]) := by
+      | some c, .ok v => do let _ ← call fuel c.resolve .undef [v]
+      | some c, .error e => do let _ ← call fuel c.reject .undef [e]) := by
   simp only [runJob, executeJob, bind_assoc]
   congr 1
   funext result state
@@ -33,10 +33,10 @@ theorem runJob_reaction (kind : ReactionType) (capability : Option PromiseCapabi
     cases result with
     | ok v =>
       simp only [M.bind_apply, getState, map_eq_pure_bind]
-      cases call true fuel cap.resolve .undef [v] state <;> rfl
+      cases call fuel cap.resolve .undef [v] state <;> rfl
     | error e =>
       simp only [M.bind_apply, getState, map_eq_pure_bind]
-      cases call true fuel cap.reject .undef [e] state <;> rfl
+      cases call fuel cap.reject .undef [e] state <;> rfl
 
 theorem stepJob_none_iff :
     stepJob fuel s = .ok none t ↔ s.jobs = #[] ∧ s = t := by
@@ -76,20 +76,20 @@ theorem stepJob_calls {kind : ReactionType} {cap : PromiseCapability} {handler a
       r.resolverResult = some answer ∧
       match r.completion with
       | .ok v =>
-        call true fuel handler .undef [arg] { s with jobs := later.toArray } = .ok v r.returned ∧
-        call true fuel cap.resolve .undef [v] r.returned = .ok answer t
+        call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok v r.returned ∧
+        call fuel cap.resolve .undef [v] r.returned = .ok answer t
       | .error e =>
-        call true fuel handler .undef [arg] { s with jobs := later.toArray } = .throw e r.returned ∧
-        call true fuel cap.reject .undef [e] r.returned = .ok answer t := by
+        call fuel handler .undef [arg] { s with jobs := later.toArray } = .throw e r.returned ∧
+        call fuel cap.reject .undef [e] r.returned = .ok answer t := by
   obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
   simp only [executeJob, M.bind_apply, attempt, getState, map_eq_pure_bind] at exec
-  cases invoked : call true fuel handler .undef [arg] { s with jobs := later.toArray } with
+  cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } with
   | ok v mid =>
-    cases resolved : call true fuel cap.resolve .undef [v] mid <;>
+    cases resolved : call fuel cap.resolve .undef [v] mid <;>
       simp only [invoked, M.bind_apply, resolved] at exec <;> cases exec
     exact ⟨later, _, fifo, rfl, invoked, resolved⟩
   | throw e mid =>
-    cases rejected : call true fuel cap.reject .undef [e] mid <;>
+    cases rejected : call fuel cap.reject .undef [e] mid <;>
       simp only [invoked, M.bind_apply, rejected] at exec <;> cases exec
     exact ⟨later, _, fifo, rfl, invoked, rejected⟩
   | _ => simp [invoked] at exec
@@ -99,11 +99,11 @@ handler returned normally and its state is already the post-step state. -/
 theorem stepJob_noCapability {kind : ReactionType} {handler arg : Val} {r : ReactionResult W}
     (ran : stepJob fuel s = .ok (some (.reaction kind none (some handler) arg, r)) t) :
     ∃ later value, s.jobs.toList = .reaction kind none (some handler) arg :: later ∧
-      call true fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
+      call fuel handler .undef [arg] { s with jobs := later.toArray } = .ok value t ∧
       r = ⟨.ok value, t, none⟩ := by
   obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
   simp only [executeJob, M.bind_apply, attempt, getState] at exec
-  cases invoked : call true fuel handler .undef [arg] { s with jobs := later.toArray } <;>
+  cases invoked : call fuel handler .undef [arg] { s with jobs := later.toArray } <;>
     rw [invoked] at exec <;> cases exec
   exact ⟨later, _, fifo, invoked, rfl⟩
 

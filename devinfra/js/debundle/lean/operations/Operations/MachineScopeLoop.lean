@@ -15,15 +15,15 @@ normally. A true test starts the body or proceeds to the update. -/
 private theorem condition (ret : ReturnsFlow w k l) (ht : ScopedAt test)
     (agree : Agree test.free e e') (frame : Env → Frame) (yes : Env → M w Next)
     (value : ∀ env stack m v,
-      (Machine.run true (m+1) (.ret (.val v), frame env :: stack) : M w Ret) =
+      (Machine.run (m+1) (.ret (.val v), frame env :: stack) : M w Ret) =
         advance stack m (do
           if ← lift (toBoolean v w.hostObject) then yes env else give (.flow .normal)))
     (raised : ∀ env stack m v,
-      (Machine.run true (m+1) (.raise v, frame env :: stack) : M w Ret) =
-        Machine.run true m (.raise v, stack))
+      (Machine.run (m+1) (.raise v, frame env :: stack) : M w Ret) =
+        Machine.run m (.raise v, stack))
     (n : Nat) (onTrue : ∀ m < n, advance k m (yes e) = advance l m (yes e')) :
-    (Machine.run true n (.expr e test, frame e :: k) : M w Ret) =
-      Machine.run true n (.expr e' test, frame e' :: l) := by
+    (Machine.run n (.expr e test, frame e :: k) : M w Ret) =
+      Machine.run n (.expr e' test, frame e' :: l) := by
   apply ht agree
   · intro m hm v
     cases m with
@@ -48,8 +48,8 @@ and other abrupt completions bypass both the copy and the update. -/
 private theorem turns (ret : ReturnsFlow w k l) (ht : ScopedAt test) (hu : ScopedAt update)
     (hb : ScopedStmt body) (fresh : List Name) (post : Bool)
     (agree : Agree (fresh ++ (test.free ++ (update.free ++ body.free))) e e') (n : Nat) :
-    (Machine.run true n (.loop e fresh test update body post, k) : M w Ret) =
-      Machine.run true n (.loop e' fresh test update body post, l) := by
+    (Machine.run n (.loop e fresh test update body post, k) : M w Ret) =
+      Machine.run n (.loop e' fresh test update body post, l) := by
   induction n using Nat.strongRecOn generalizing e e' with
   | ind n ih =>
     cases n with
@@ -75,8 +75,8 @@ private theorem turns (ret : ReturnsFlow w k l) (ht : ScopedAt test) (hu : Scope
           | zero => rfl
           | succ j => exact ret.raised j err
       have runBody (i : Nat) (hi : i ≤ n) :
-          (Machine.run true i (.stmt e body, .loopBody e fresh test update body post :: k) : M w Ret) =
-            Machine.run true i (.stmt e' body, .loopBody e' fresh test update body post :: l) := by
+          (Machine.run i (.stmt e body, .loopBody e fresh test update body post :: k) : M w Ret) =
+            Machine.run i (.stmt e' body, .loopBody e' fresh test update body post :: l) := by
         apply hb.bounded (agree.mono fun x hx => by simp [hx])
         · intro j hj f
           cases j with

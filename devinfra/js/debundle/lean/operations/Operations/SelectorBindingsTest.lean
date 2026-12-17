@@ -80,7 +80,7 @@ private def exercise {initial existing mode input sources excluded attempts}
     throw "accepted a different cell with the same value"
   -- Refusal returns the undrained state. Only a separate host checkpoint
   -- may report then. The normal path drains as part of runProgram.
-  let ending := (← MachineCheckpoint.select (Machine.runProgram true w d 256 output) error).paused
+  let ending := (← MachineCheckpoint.select (Machine.runProgram w d 256 output) error).paused
   let final ← if refused then do
       unless ending.jobs.size == 1 do throw "premature drain"
       let .ok () t := Machine.drainJobs 256 256 ending | throw "host checkpoint failed"

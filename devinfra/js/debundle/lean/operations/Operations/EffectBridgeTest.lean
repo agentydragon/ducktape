@@ -32,7 +32,7 @@ private def checkVarLiteral : IO Unit := do
     "moving b changes a from undefined to 2"
   let invalid : LinkedUnit := (b.id, .decl .var "a" (.num 2), a.env)
   require (MachineExchange.effect? 40 s invalid).isNone "uninitialized destination"
-  let .ok () reached := Machine.runUnits true 48 [a] s | throw <| IO.userError "const prefix"
+  let .ok () reached := Machine.runUnits 48 [a] s | throw <| IO.userError "const prefix"
   require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
 
 def main : IO Unit := do
@@ -62,8 +62,8 @@ def main : IO Unit := do
   require (!accepts [first, l, {r with deps := ["flag"]}, f]) "indirect dependency"
   require (!accepts [first, l, {r with effect := true}, {f with effect := true}]) "world order"
   require (!accepts [first, l, r]) "missing row"
-  let .ok () reached := Machine.runUnits true 48 [source] s | throw <| IO.userError "prefix"
-  let .ok () done := Machine.runUnits true 48 after s | throw <| IO.userError "reordered run"
+  let .ok () reached := Machine.runUnits 48 [source] s | throw <| IO.userError "prefix"
+  let .ok () done := Machine.runUnits 48 after s | throw <| IO.userError "reordered run"
   let some src := source.env.vars.lookup "source" | throw <| IO.userError "source address"
   let some (.obj ref) := (done.cellAt src).bind Binding.value | throw <| IO.userError "source object"
   for x in ["left", "right"] do
@@ -71,7 +71,7 @@ def main : IO Unit := do
     require ((done.cellAt a).bind Binding.value == some (.obj ref)) "object identity"
   require (MachineExchange.checkFootprintSchedule? rows [left, flag] [flag, left] 40 s).isNone
     "TDZ read before prefix"
-  let .throw _ _ := Machine.runUnits true 48 [left, flag] s | throw <| IO.userError "expected TDZ"
+  let .throw _ _ := Machine.runUnits 48 [left, flag] s | throw <| IO.userError "expected TDZ"
   -- Different spellings can denote the same imported cell. Rebinding flag
   -- to source would make the reordered alias observe a Boolean instead.
   let shadow : LinkedUnit := (flag.id, flag.stmt,
@@ -79,7 +79,7 @@ def main : IO Unit := do
   require (!UnitSummaries.conflict rows 1 3) "counterexample must pass name test"
   require (MachineExchange.checkFootprintSchedule? rows [left, shadow] [shadow, left] 40 reached).isNone
     "aliased write"
-  let .ok () changed := Machine.runUnits true 48 [shadow, left] reached
+  let .ok () changed := Machine.runUnits 48 [shadow, left] reached
     | throw <| IO.userError "counterexample run"
   let some dest := left.env.vars.lookup "left" | throw <| IO.userError "alias address"
   require ((changed.cellAt dest).bind Binding.value == some (.bool true)) "counterexample lost"

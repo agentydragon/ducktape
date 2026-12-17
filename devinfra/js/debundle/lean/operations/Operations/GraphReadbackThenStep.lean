@@ -112,11 +112,11 @@ theorem observeReaction_calls {w : World} {fuel : Nat} {kind : ReactionType}
     ∃ later, s.jobs.toList = .reaction kind (some cap) (some (.obj handler)) arg :: later ∧
       match completion with
       | .ok v =>
-        Machine.call true fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .ok v mid ∧
-        Machine.call true fuel cap.resolve .undef [v] mid = .ok .undef t
+        Machine.call fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .ok v mid ∧
+        Machine.call fuel cap.resolve .undef [v] mid = .ok .undef t
       | .error e =>
-        Machine.call true fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .throw e mid ∧
-        Machine.call true fuel cap.reject .undef [e] mid = .ok .undef t := by
+        Machine.call fuel (.obj handler) .undef [arg] { s with jobs := later.toArray } = .throw e mid ∧
+        Machine.call fuel cap.reject .undef [e] mid = .ok .undef t := by
   obtain ⟨checked, result, rfl⟩ := observeReaction_success ok
   have ran := checked.ran
   rw [result] at ran

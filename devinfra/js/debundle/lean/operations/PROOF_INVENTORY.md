@@ -15,7 +15,7 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
 
 - **B1. Shadowing.** `Runtime/GlobalReference.resolveGlobal` and
   `Runtime/Web/Window/Bindings.read` both prioritize lexical cells over
-  global declarative cells. Share that choice. Only a miss should reach
+  global declarative cells. [They now share that choice](https://github.com/agentydragon/ducktape/pull/25358). Only a miss should reach
   the respective object or host lookup. In `{ typeof Array; let Array }`
   the lexical cell exists but is uninitialized: throw ReferenceError.
   Contrast `typeof trulyMissing`.
@@ -66,10 +66,10 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   converting the right. In `a - prepare()`, log the right expression,
   then the left hook, then the right hook. If the left hook returns
   a Symbol, numeric conversion throws before the right hook.
-- **E2. Purity depends on values.** `MachineExchange.Scalar.binary`,
-  `MachineWriter.binary` and `MachineProjection.Reads.binary` repeat
-  frame steps or checks for a successful primitive operation.
-  Use a common costed read proof under explicit cell and heap stability.
+- **E2. Purity depends on values.** [Scalar and writer proofs](https://github.com/agentydragon/ducktape/pull/25356)
+  now share `MachineProjection.Reads.binary` under explicit cell and
+  heap stability. `directBinary?` must succeed independently of which
+  implementation handles calls.
   Compare `2 * spacing` at 3 and at `{valueOf(){seen++; return 3}}`.
   Equal numbers do not imply equal effects. Before expanding conversion,
   revisit `MachineRegion.Operand.binary`: excluding addition will no
@@ -126,8 +126,7 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   `Object.hasOwn` and `Object.getOwnPropertyDescriptor` must throw
   if a trap reports a nonconfigurable own property as missing.
 - **O4. Class and object members.** The machine's `propKey` and
-  `memberKey` frames both call `makeClassMethod` but separately
-  assemble method and accessor descriptors. Factor creation and naming
+  `memberKey` frames now [share `defineMethod`](https://github.com/agentydragon/ducktape/pull/25365)
   with explicit target, home object and enumerability. Compare
   `Object.keys({m(){}})` with `Object.keys(class C {m(){}}.prototype)`.
   The first lists `m`; the second does not. Preserve computed key order,
@@ -161,8 +160,8 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   the second writes the outer cell. Require evidence for rest,
   `arguments` and `new.target` where relevant.
 - **C3. Constructor evidence.** `MachineConstruction.evaluateNew`
-  serves both direct and factory paths. `MachineConstruction.reduce?`
-  still recognizes RegExp specifically. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
+  serves both direct and factory paths. [Direct construction](https://github.com/agentydragon/ducktape/pull/25360)
+  now covers RegExp and selected Array forms. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
   In `Runtime.constructHost`, same-target Array has a model;
   String construction delegates to the host. Proving `String("x")`
   returns a primitive does not justify exchanging `new String("x")`.
@@ -210,7 +209,7 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
 - **Q4. What a stopped prefix exposes.** In
   `HostStopCrossingTest.checkSpread`, moving an allocation before a host
   stop can change a private cell without changing a visible root.
-  Compare the machine observations at the stop. Then add a retained
+  [Compare the observations](https://github.com/agentydragon/ducktape/pull/25363) with and without a retained
   closure: `async function read(){await 0;return live}`, followed by
   `read(); hook(); live=1`. Moving the write across a stopping hook
   can change the cell a suspended frame retains even when the job

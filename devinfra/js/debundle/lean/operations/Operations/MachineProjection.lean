@@ -17,11 +17,11 @@ variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j :
 /-- A projection is relative to the reached store. It consumes exactly the
 expression's own transitions, preserving the state and the saved frames. -/
 @[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
-  ∀ k n, Machine.run true (n + cost) (.expr env a, k) s = Machine.run true n (.ret (.val v), k) s
+  ∀ k n, Machine.run (n + cost) (.expr env a, k) s = Machine.run n (.ret (.val v), k) s
 
 private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
-    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run true n) s =
-      Machine.run true n (.ret (.val v), k) s := by
+    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run n) s =
+      Machine.run n (.ret (.val v), k) s := by
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
   rfl
 
@@ -32,11 +32,11 @@ theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads 
 receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
 discarded on the strength of the receiver's spelling. -/
 theorem Reads.member {key : String} (base : Reads s env a i x)
-    (get : ∀ n, getProp (Machine.call true n) x (.str key) s = .ok v s) :
+    (get : ∀ n, getProp (Machine.call n) x (.str key) s = .ok v s) :
     Reads s env (.get a (.str key)) (i + 4) v := by
   intro k n
   rw [show n + (i + 4) = n + 3 + i + 1 by omega]
-  change Machine.run true (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
+  change Machine.run (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
   rw [base]
   exact resumeValue (get n) k n
 
@@ -57,13 +57,13 @@ def directBinary? (w : World) (op : BinOp) (x y : Val) :
 /-- Evaluate the left operand before the right. Entering the expression
 and returning through the two operand frames cost three transitions. -/
 theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
-    (operation : ∀ n, applyBinary (Machine.call true n) op x y s = .ok v s) :
+    (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
     Reads s env (.binary op a b) (i + j + 3) v := by
   intro k n
   rw [show n + (i + j + 3) = n + 1 + j + 1 + i + 1 by omega]
-  change Machine.run true (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
+  change Machine.run (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
   rw [left]
-  change Machine.run true (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
+  change Machine.run (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
   rw [right]
   exact resumeValue (operation n) k n
 
@@ -78,9 +78,9 @@ theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.D
     exact congrFun (StableIntrinsic.member_ok hw route value) s
 
 theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
-    Machine.execStmt true (n + 3 + i + 1) env (.decl kind name a) s =
+    Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
       ((if kind == .var then writeVar env name v else initVar env name v) >>= fun _ => pure .normal) s := by
-  change (Machine.run true (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
+  change (Machine.run (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
   rw [M.bind_apply, h, ← M.bind_apply]
   exact congrFun (SharedPrefix.finish env kind name v n) s
 
@@ -195,7 +195,7 @@ def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → O
       intro t agree heap
       exact Reads.binary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
         (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
-        fun n => congrFun (ok (Machine.call true n)) t⟩
+        fun n => congrFun (ok (Machine.call n)) t⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineProjection

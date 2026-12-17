@@ -17,8 +17,8 @@ binding address for a name. An abrupt target bypasses that consumer. -/
 def ScopedTarget (t : Target) : Prop :=
   ∀ {w : World} {e e' : Env}, Agree t.free e e' → ∀ {k l : List Frame}, Returns w k l →
     (∀ r : Ref, Agree r.names e e' → ∀ n,
-      (Machine.run true n (.ret (.ref r), k) : M w Ret) = Machine.run true n (.ret (.ref r), l)) →
-    ∀ n, (Machine.run true n (.target e t, k) : M w Ret) = Machine.run true n (.target e' t, l)
+      (Machine.run n (.ret (.ref r), k) : M w Ret) = Machine.run n (.ret (.ref r), l)) →
+    ∀ n, (Machine.run n (.target e t, k) : M w Ret) = Machine.run n (.target e' t, l)
 
 theorem ScopedTarget.name (x : Name) : ScopedTarget (.var x) := by
   intro w e e' agree k l _ ref n
@@ -72,8 +72,8 @@ theorem Scoped.delete (receiver : Scoped base) (property : Scoped key) :
 /-- Relate the effects of a frame before handing control to the rest
 of the stack. A throw at any intermediate operation skips its suffix. -/
 def Resumes (k l : List Frame) (n : Nat) (left right : M w Next) : Prop :=
-  (Next.over k <$> guarded left >>= Machine.run true n) =
-    (Next.over l <$> guarded right >>= Machine.run true n)
+  (Next.over k <$> guarded left >>= Machine.run n) =
+    (Next.over l <$> guarded right >>= Machine.run n)
 
 theorem Resumes.bind {n : Nat} {α : Type} (ret : Returns w k l)
     (m : M w α) {f g : α → M w Next} (next : ∀ x, Resumes k l n (f x) (g x)) :
@@ -91,15 +91,15 @@ unwinds on a throw. Only a returned reference runs its effects. -/
 theorem ScopedTarget.consume (target : ScopedTarget t) (agree : Agree t.free e e')
     (ret : Returns w k l) (frame : Env → Frame)
     (reject : ∀ env stack m v,
-      (Machine.run true (m+1) (.ret (.val v), frame env :: stack) : M w Ret) = mismatch)
+      (Machine.run (m+1) (.ret (.val v), frame env :: stack) : M w Ret) = mismatch)
     (unwind : ∀ env stack m err,
-      (Machine.run true (m+1) (.raise err, frame env :: stack) : M w Ret) =
-        Machine.run true m (.raise err, stack))
+      (Machine.run (m+1) (.raise err, frame env :: stack) : M w Ret) =
+        Machine.run m (.raise err, stack))
     (next : ∀ r : Ref, Agree r.names e e' → ∀ m,
       Resumes (w := w) k l m (resume (hooks w m) (.ref r) (frame e))
         (resume (hooks w m) (.ref r) (frame e'))) (n : Nat) :
-    (Machine.run true n (.target e t, frame e :: k) : M w Ret) =
-      Machine.run true n (.target e' t, frame e' :: l) := by
+    (Machine.run n (.target e t, frame e :: k) : M w Ret) =
+      Machine.run n (.target e' t, frame e' :: l) := by
   refine target agree ⟨?_, ?_⟩ ?_ n
   · intro m v
     cases m with

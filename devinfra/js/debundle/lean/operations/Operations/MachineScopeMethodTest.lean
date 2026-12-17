@@ -23,7 +23,7 @@ private def run (props : List PropDef) (es : List Expr) (args : Args es) : Res W
     cases n with
     | zero => rfl
     | succ n => exact ret.value n (.str "m")) args
-  Machine.run true 128 (.expr ⟨[], .undef, none⟩ expr, []) (initialState World.probe 1 [])
+  Machine.run 128 (.expr ⟨[], .undef, none⟩ expr, []) (initialState World.probe 1 [])
 
 def main : IO Unit := do
   let proto := Expr.obj [.init (.str "x") (.num 1),

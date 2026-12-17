@@ -88,7 +88,7 @@ necessary: moving an assignment must not turn its target into an immutable impor
 [`MachineExchange.checkFootprintSchedule?`](../operations/Operations/MachineExchange.lean)
 takes `UnitSummaries` in the format used by `Translate.bundleOfFootprints`,
 two linked schedules, a bound offset `n`, and an initial state. A successful
-check proves equality of the full `Machine.runUnits true (n+8)` results,
+check proves equality of the full `Machine.runUnits (n+8)` results,
 including state, at that start. Only units that cross are checked against
 their rows, indexed by source unit id. No normal outcome is required of
 the suffix. The check gives no separate evidence of normal startup.

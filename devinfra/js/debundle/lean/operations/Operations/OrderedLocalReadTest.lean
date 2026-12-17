@@ -85,7 +85,7 @@ private def exercise (kind : DeclKind) (test : ReadCase) : IO Unit := do
   let after := [(v.id, paused, v.env)]
   unless (sameUnits? before after).isSome && !OrderedMachine.compatible before after do
     throw (IO.userError "expected refusal of a pausing initializer with matching bindings")
-  let .ok () s := Machine.runProgram true World.probe [] 64 next.layout.installed |
+  let .ok () s := Machine.runProgram World.probe [] 64 next.layout.installed |
     throw (IO.userError "machine stopped")
   let .ok (.num result) _ := readCell dest s | throw (IO.userError "missing cached value")
   unless result == expected do throw (IO.userError "wrong cached value")
@@ -135,7 +135,7 @@ private def effects : IO Unit := do
     if compatible arg then throw (IO.userError "accepted a pausing operand under a call")
   let cells ← IO.ofExcept (EntryExports.resolve next.layout.installed.entry right.linked)
   let some addr := cells.lookup "cached" | throw (IO.userError "missing cached export")
-  let .ok () s := Machine.runProgram true World.probe [] 128 next.layout.installed
+  let .ok () s := Machine.runProgram World.probe [] 128 next.layout.installed
     | throw (IO.userError "moved write stopped")
   let .ok (.num 12) _ := readCell addr s | throw (IO.userError "lost the moved write")
 
@@ -145,7 +145,7 @@ private def abruptOperands : IO Unit := do
   let later := Expr.prim .log [.str "later"]
   for expr in [Expr.get first later, .hasProp first later, .prim .instanceOf [first, later]] do
     unless (MachineScope.check expr).isSome do throw (IO.userError "refused a throwing operand")
-    let .throw (.num 19) s := Machine.runProgram true World.probe [] 128 (.single [.expr expr])
+    let .throw (.num 19) s := Machine.runProgram World.probe [] 128 (.single [.expr expr])
       | throw (IO.userError "lost operand throw")
     unless s.out == #["first"] do throw (IO.userError "wrong operand order or state after throw")
   let pause := Expr.prim .awaitValue [.var "pending"]

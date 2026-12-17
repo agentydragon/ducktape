@@ -90,7 +90,7 @@ private def probe (w : World) {p q : Program} {d : Display}
         l.methodEnv.vars.lookup l.methodName = some b ∧
         linkedValue (put after a ctor) l.methodEnv l.receiver = some (.obj iter) then
       have live : Fresh l after ctor method a b iter := ⟨ids.1, ids.2.1, glob, ids.2.2, next⟩
-      match done : Machine.runUnits true (n+15) rest (put (put after a ctor) b method) with
+      match done : Machine.runUnits (n+15) rest (put (put after a ctor) b method) with
       | .ok () paused =>
         have hit := (returned transfer.source cut answer live).trans done
         if suspends then discard (queued paused)
@@ -112,7 +112,7 @@ private def probe (w : World) {p q : Program} {d : Display}
                 throw (IO.userError s!"wrong exported value for {name}")
           let some _ := checkOwn final globalObject l.kind.name (.obj (integerViewConstructor .uint8)) false
             | throw (IO.userError "constructor was not restored")
-          let .ok restored _ := getProp (Machine.call true n) (.obj iter) (.str "next") final
+          let .ok restored _ := getProp (Machine.call n) (.obj iter) (.str "next") final
             | throw (IO.userError "missing restored next")
           unless restored == arrayIteratorNextValue do throw (IO.userError "wrong restored next")
         | _ => throw (IO.userError "drain failed")

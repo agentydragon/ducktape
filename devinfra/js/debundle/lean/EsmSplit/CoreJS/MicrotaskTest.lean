@@ -10,14 +10,14 @@ open CoreJS CoreJS.Machine
 private abbrev window := Startup.world {}
 
 private def closure (env : Env) (body : List Stmt) : M window Val := do
-  let .val handler ← Machine.run true 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
+  let .val handler ← Machine.run 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
     | unknown "expected a function"
   pure handler
 
 /-- The first callback queues the same closure twice before throwing.
 A reaction already waiting must settle its promise before either copy runs. -/
 private def prepare : M window (Val × Val × Addr) := do
-  let invoke := Machine.call true 256
+  let invoke := Machine.call 256
   let queue := Val.host WebName.queueMicrotask
   let nested ← closure { vars := [], this := .undef } [.throw (.num 8)]
   let enqueue ← newCell ⟨some queue, false⟩

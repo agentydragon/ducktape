@@ -61,14 +61,14 @@ theorem stepJob_callback {callback : Val}
     ∃ later, s.jobs.toList = .microtask callback :: later ∧ r.resolverResult = none ∧
       match r.completion with
       | .ok value =>
-        call true fuel callback .undef [] {s with jobs := later.toArray} = .ok value r.returned ∧
+        call fuel callback .undef [] {s with jobs := later.toArray} = .ok value r.returned ∧
         t = r.returned
       | .error err =>
-        call true fuel callback .undef [] {s with jobs := later.toArray} = .throw err r.returned ∧
+        call fuel callback .undef [] {s with jobs := later.toArray} = .throw err r.returned ∧
         t = {r.returned with microtaskErrors := r.returned.microtaskErrors.push err} := by
   obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
   simp only [executeJob, M.bind_apply, attempt, getState] at exec
-  cases invoked : call true fuel callback .undef [] {s with jobs := later.toArray} <;>
+  cases invoked : call fuel callback .undef [] {s with jobs := later.toArray} <;>
     rw [invoked] at exec <;> cases exec
   all_goals exact ⟨later, fifo, rfl, invoked, rfl⟩
 
@@ -78,14 +78,14 @@ theorem stepJob_thenable {promise : Addr} {receiver method : Val}
     (ran : stepJob fuel s = .ok (some (.resolveThenable promise receiver method, r)) t) :
     ∃ later obj result, s.jobs.toList = .resolveThenable promise receiver method :: later ∧
       receiver = .obj obj ∧
-      call true fuel (.host Promise.runThenable) (.obj promise) [receiver, method]
+      call fuel (.host Promise.runThenable) (.obj promise) [receiver, method]
         {s with jobs := later.toArray} = .ok result t ∧
       r = ⟨.ok result, t, none⟩ := by
   obtain ⟨later, fifo, exec⟩ := stepJob_some_iff.mp ran
   cases receiver <;> try cases exec
   rename_i obj
   simp only [executeJob, M.bind_apply, getState] at exec
-  cases invoked : call true fuel (.host Promise.runThenable) (.obj promise) [.obj obj, method]
+  cases invoked : call fuel (.host Promise.runThenable) (.obj promise) [.obj obj, method]
       {s with jobs := later.toArray} <;> rw [invoked] at exec <;> cases exec
   exact ⟨later, obj, _, fifo, rfl, invoked, rfl⟩
 
