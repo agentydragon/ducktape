@@ -26,19 +26,12 @@ def Request.config (a : Request w) : Config :=
 def Request.dispatch (a : Request w) : M w Val :=
   Machine.call (a.spare + 3) a.callee .undef a.args
 
-def hooks (n : Nat) : Hooks w where
-  call := Machine.call n
-  construct := Machine.construct n
-  converse := Machine.converse n
-  expr := fun env e => Machine.run n (.expr env e, []) >>= Ret.val?
-  fuel := n
-
 /-- Each step uses the remaining bound, including nested calls. -/
 inductive Reached (a : Request w) : Nat → Config → State w → Prop where
   | here : Reached a (a.spare + 4) a.config a.state
   | next {n : Nat} {c c' : Config} {s t : State w}
       (running : c.stop? = (none : Option (M w Ret)))
-      (moved : step (hooks n) c s = .ok c' t)
+      (moved : step (Machine.hooks w n) c s = .ok c' t)
       (later : Reached a n c' t) : Reached a (n + 1) c s
 
 variable {a : Request w} {fuel : Nat} {cfg : Config} {s : State w}
@@ -49,7 +42,7 @@ theorem Reached.run (h : Reached a fuel cfg s) :
   | here => rfl
   | @next n c _ start _ running moved _ ih =>
     rw [Machine.run, running]
-    change (step (hooks n) c >>= Machine.run n) start = _
+    change (step (Machine.hooks w n) c >>= Machine.run n) start = _
     simp only [M.bind_apply, moved]
     exact ih
 
@@ -74,7 +67,7 @@ def locate : (n : Nat) → (c : Config) → (s : State w) →
     match running : c.stop? (W := w) with
     | some _ => throw "initializer stopped before dispatch"
     | none =>
-      match moved : step (hooks n) c t with
+      match moved : step (Machine.hooks w n) c t with
       | .ok c' u =>
         let ⟨found, later⟩ ← locate n c' u
         return ⟨found, .next running moved later⟩
