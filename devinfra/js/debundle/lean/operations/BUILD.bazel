@@ -4901,6 +4901,13 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "dense_scalar_test",
+    src = "Operations/DenseScalarTest.lean",
+    module_system = True,
+    deps = [":operations_schedule"],
+)
+
 lean_library(
     name = "operations_machine_schedule",
     testonly = False,
