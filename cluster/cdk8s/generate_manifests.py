@@ -767,11 +767,7 @@ def generate_manifests(root: Path) -> None:
                     gatus_sso.KUBERNETES_IDENTITY,
                     forgejo_claude.KUBERNETES_IDENTITY,
                     forgejo_crossplane_roots.HAKU_STATE_IDENTITY,
-                    forgejo_crossplane_roots.BUDGET_LEDGER_IDENTITY,
-                    forgejo_crossplane_roots.CPAP_DATA_IDENTITY,
                     "opentofu-thrive-scrape",
-                    forgejo_crossplane_roots.FINANCE_AGENT_IDENTITY,
-                    forgejo_crossplane_roots.AGENTYDRAGON_REPOS_IDENTITY,
                     alloy_otlp_bearer_token.KUBERNETES_IDENTITY,
                     github_branch_protection.KUBERNETES_IDENTITY,
                     github_secrets_sync_workspace.KUBERNETES_IDENTITY,
@@ -1201,7 +1197,7 @@ def generate_manifests(root: Path) -> None:
     forgejo_haku_state_artifact = artifact(
         forgejo_crossplane_roots.HAKU_STATE_NAME, forgejo_crossplane_roots.output_dir("haku-state")
     )
-    forgejo_haku_state_kustomization = opentofu.workspace_kustomization(
+    opentofu.workspace_kustomization(
         flux_chart,
         forgejo_crossplane_roots.HAKU_STATE_NAME,
         write_directory(root, forgejo_haku_state_artifact, forgejo_crossplane_roots.haku_state_chart),
@@ -1212,71 +1208,6 @@ def generate_manifests(root: Path) -> None:
             crossplane_opentofu_provider_kustomization,
             tofu_state_db_kustomization,
             forgejo_claude_kustomization,
-        ],
-    )
-    forgejo_budget_ledger_artifact = artifact(
-        forgejo_crossplane_roots.BUDGET_LEDGER_NAME, forgejo_crossplane_roots.output_dir("budget-ledger")
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_crossplane_roots.BUDGET_LEDGER_NAME,
-        write_directory(root, forgejo_budget_ledger_artifact, forgejo_crossplane_roots.budget_ledger_chart),
-        forgejo_gitops_artifact,
-        timeout="10m",
-        description="Manage the budget-ledger Forgejo root with its existing OpenTofu state.",
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_haku_state_kustomization,
-        ],
-    )
-    forgejo_cpap_data_artifact = artifact(
-        forgejo_crossplane_roots.CPAP_DATA_NAME, forgejo_crossplane_roots.output_dir("cpap-data")
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_crossplane_roots.CPAP_DATA_NAME,
-        write_directory(root, forgejo_cpap_data_artifact, forgejo_crossplane_roots.cpap_data_chart),
-        forgejo_gitops_artifact,
-        timeout="10m",
-        description="Manage the cpap-data Forgejo root with its existing OpenTofu state.",
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_haku_state_kustomization,
-        ],
-    )
-    forgejo_finance_agent_artifact = artifact(
-        forgejo_crossplane_roots.FINANCE_AGENT_NAME, forgejo_crossplane_roots.output_dir("finance-agent")
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_crossplane_roots.FINANCE_AGENT_NAME,
-        write_directory(root, forgejo_finance_agent_artifact, forgejo_crossplane_roots.finance_agent_chart),
-        forgejo_gitops_artifact,
-        timeout="10m",
-        description="Manage the finance-agent Forgejo root with its existing OpenTofu state.",
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_haku_state_kustomization,
-        ],
-    )
-    forgejo_agentydragon_repos_artifact = artifact(
-        forgejo_crossplane_roots.AGENTYDRAGON_REPOS_NAME,
-        forgejo_crossplane_roots.output_dir("forgejo-agentydragon-repos"),
-    )
-    opentofu.workspace_kustomization(
-        flux_chart,
-        forgejo_crossplane_roots.AGENTYDRAGON_REPOS_NAME,
-        write_directory(root, forgejo_agentydragon_repos_artifact, forgejo_crossplane_roots.agentydragon_repos_chart),
-        forgejo_gitops_artifact,
-        timeout="10m",
-        description="Manage the forgejo-agentydragon-repos Forgejo root with its existing OpenTofu state.",
-        depends_on=[
-            crossplane_opentofu_provider_kustomization,
-            tofu_state_db_kustomization,
-            forgejo_haku_state_kustomization,
         ],
     )
     crossplane_forgejo_agentydragon_artifact = artifact(

@@ -152,10 +152,6 @@ py_library(
     name = "crossplane_roots",
     srcs = ["crossplane_roots.py"],
     data = [
-        "//tf/gitops/budget-ledger:inline_source",
-        "//tf/gitops/cpap-data:inline_source",
-        "//tf/gitops/finance-agent:inline_source",
-        "//tf/gitops/forgejo-agentydragon-repos:inline_source",
         "//tf/gitops/haku-state:inline_source",
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
