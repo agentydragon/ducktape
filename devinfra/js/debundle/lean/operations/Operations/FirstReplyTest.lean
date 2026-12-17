@@ -1,0 +1,117 @@
+module
+
+import Operations.InteractivePair
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open EsmSplit.Approaches.Operations.InteractiveCall
+
+private def plan : Two.Plan :=
+  ⟨⟨"register", [.ok (.bool true), .ok (.bool false), .error (.str "offline")]⟩,
+   ⟨"report", [.ok (.num 0)]⟩⟩
+
+/-- Reenter before replying. Both report arguments yield the same receipt. -/
+private abbrev host (reply : Answer) : World where
+  σ := Unit
+  init := ()
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  talk := fun
+    | .host "register" (.prim .undef) [.handle k] false, s => (.call (.handle k) (.prim .undef) [], s)
+    | .value (.prim (.num 7)), s =>
+      match reply with
+      | .ok v => (.done (.prim v), s)
+      | .error e => (.throw (.prim e), s)
+    | .host "report" (.prim .undef) [.prim (.bool _)] false, s => (.done (.prim (.num 0)), s)
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def program (binding : String) (computed : Bool) : Program :=
+  let provider : List (Nat × Stmt) :=
+    [(0, .decl .let_ "live" (.bool false)), (1, .decl .const "snapshot" (.var "live")),
+     (2, .funDecl (.mk (.fixed "write") .normal false []
+       [.expr (.assign (.var "live") (.bool true)), .ret (.num 7)]))]
+  -- Spend different amounts of fuel reaching each dispatch.
+  let callee (name : String) : Expr :=
+    if computed then .cond (.bool true) (.host name) (.host "unused") else .host name
+  let entry : List (Nat × Stmt) :=
+    [(3, .decl .const "reply" (.call (callee "register") [.var "write"])),
+     (4, .decl .const "receipt" (.call (callee "report") [.cond (.var "reply") (.var "selected") (.bool false)]))]
+  ⟨"entry", [
+    ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
+    ⟨"entry", [⟨"provider", [("write", "write"), (binding, "selected")]⟩], entry, [("receipt", "receipt")]⟩]⟩
+
+private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
+  let p := program "live" false
+  let q := program (if stale then "snapshot" else "live") true
+  let links ← IO.ofExcept (checkProbePair p q)
+  -- The primitive protocol alone sees two false cells, even on a truthy reply.
+  let cert ← IO.ofExcept (Two.checkLinked links (host r) [] n (2, 0) (2, 0) plan)
+  let a := cert.source.cut.reached
+  let b := cert.target.cut.reached
+  unless b.request.spare < a.request.spare do throw (IO.userError "computed register did not spend more fuel")
+  let some live := a.request.env.vars.lookup "selected" | throw (IO.userError "missing live import")
+  let some receipt := a.request.env.vars.lookup "receipt" | throw (IO.userError "missing receipt")
+  unless a.request.state.cellAt live == some ⟨some (.bool false), true⟩ do
+    throw (IO.userError "live was already changed before registration")
+
+  let second : Option (Two.Reply plan.second) := match r with
+    | .ok _ => some ⟨.ok (.num 0), by simp [plan]⟩
+    | .error _ => none
+  unless cert.source.checkReplies r second matches .error "reply changed state" do
+    throw (IO.userError "source realized a state-changing primitive reply")
+  unless cert.target.checkReplies r second matches .error "reply changed state" do
+    throw (IO.userError "target realized a state-changing primitive reply")
+
+  -- Match the actual successor at both budgets. Rolling back only the live
+  -- cell must fail even with the same reply, callback handle and host state.
+  let actual := a.request.dispatch a.request.state
+  let ⟨same⟩ ← IO.ofExcept (checkReply actual (b.request.dispatch b.request.state))
+  let written ← match actual with
+    | .ok _ t | .throw _ t => pure t
+    | _ => throw (IO.userError "callback did not finish")
+  unless written.cellAt live == some ⟨some (.bool true), true⟩ do
+    throw (IO.userError "callback did not update the live cell")
+  let ⟨_⟩ ← IO.ofExcept (checkReply actual (answer r written))
+  let .ok () rolledBack := setCell live (.bool false) written | throw (IO.userError "missing live cell")
+  unless checkReply actual (answer r rolledBack) matches .error "reply changed state" do
+    throw (IO.userError "same scalar hid the lost write")
+
+  let left := a.segment.next a.request.dispatch 0
+  let right := b.segment.next b.request.dispatch 0
+  let result := Machine.runProgram (host r) [] (n+2) p
+  let ⟨_⟩ ← IO.ofExcept (checkEnd result (Machine.runProgram (host r) [] (n+2) q))
+  match r with
+  | .error e =>
+    unless (left matches .error "prior call did not return") &&
+        (right matches .error "prior call did not return") && written.cellAt receipt == some ⟨none, false⟩ do
+      throw (IO.userError "report ran after a first throw")
+    let ⟨_⟩ ← IO.ofExcept (checkEnd result (.throw e.val written))
+    pure ()
+  | .ok v =>
+    let .ok () done := result | throw (IO.userError "report did not complete")
+    unless done.cellAt receipt == some ⟨some (.num 0), false⟩ && done.cellAt live == written.cellAt live do
+      throw (IO.userError "lost the report receipt or callback write")
+    let x ← IO.ofExcept left
+    let y ← IO.ofExcept right
+    have _successor : x.returned = y.returned := (Res.ok.inj (x.ok.symm.trans (same.trans y.ok))).2
+    let l : Two.Pending (host r) n := ⟨_, _, x.later⟩
+    let k : Two.Pending (host r) n := ⟨_, _, y.later⟩
+    let .bool chosen := v | throw (IO.userError "expected Boolean reply")
+    unless k.call.spare < l.call.spare && l.request.callee == .host "report" &&
+        k.request.callee == .host "report" && l.request.args == [.bool chosen] &&
+        k.request.args == [.bool (chosen && !stale)] do
+      throw (IO.userError "second request missed the callback write or selected the wrong import")
+    let replay ← IO.ofExcept (a.segment.next (fun _ => answer r rolledBack) 0)
+    unless replay.later.request.args == [.bool false] do
+      throw (IO.userError "report ignored the rollback of the live cell")
+    let compared := checkRequest plan.second l.request k.request l.call.state k.call.state
+    if chosen && stale then
+      unless compared matches .error "request changed" do
+        throw (IO.userError "equal final states hid a changed report argument")
+    else
+      let ⟨_⟩ ← IO.ofExcept compared
+      pure ()
+
+public def main : IO Unit := do
+  for n in [62, 98] do
+    for stale in [false, true] do
+      for r in plan.first.answers do
+        exercise n stale r
