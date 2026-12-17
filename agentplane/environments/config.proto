@@ -52,8 +52,6 @@ message Settings {
   ];
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
-  // The standalone, shadow-only Runtime gateway. Its reporting stream cannot alter a binding.
-  RuntimeGatewaySettings runtime_gateway = 16;
 
   reserved 10;
   reserved runner_gateway_token_file;

@@ -77,29 +77,35 @@ def _security_messages(settings: config_pb2.Settings) -> None:
     settings.environment_service.runtime_proxy.runner_security.CopyFrom(peertls_pb2.Security(mtls=_FILES))
 
 
-def _runtime_gateway(settings: config_pb2.Settings) -> None:
-    settings.runtime_gateway.CopyFrom(
-        config_pb2.RuntimeGatewaySettings(
-            rpc=listener_pb2.Listener(
-                listen_address=":8083",
-                tls=listener_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"),
-                spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
-            ),
-            environments_target="environments.test.svc:8082",
-            environments_tls=peertls_pb2.ClientTLS(
-                ca_file="/run/test/ca.crt",
-                server_uri=_CONTROLLER,
-                cert_file="/run/test/tls.crt",
-                key_file="/run/test/tls.key",
-                client_uri="spiffe://agentplane/runtime-proxy",
-            ),
-            runner_security=peertls_pb2.Security(mtls=_FILES),
-            metrics_bind_address=":8080",
-            health_probe_bind_address=":8081",
-            report_interval=duration_pb2.Duration(seconds=5),
-            report_timeout=duration_pb2.Duration(seconds=30),
-        )
+def test_runtime_gateway_settings() -> None:
+    gateway = config_pb2.RuntimeGatewaySettings(
+        rpc=listener_pb2.Listener(
+            listen_address=":8083",
+            tls=listener_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"),
+            spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
+        ),
+        environments_target="environments.test.svc:8082",
+        environments_tls=peertls_pb2.ClientTLS(
+            ca_file="/run/test/ca.crt",
+            server_uri=_CONTROLLER,
+            cert_file="/run/test/tls.crt",
+            key_file="/run/test/tls.key",
+            client_uri="spiffe://agentplane/runtime-proxy",
+        ),
+        runner_security=peertls_pb2.Security(mtls=_FILES),
+        metrics_bind_address=":8080",
+        health_probe_bind_address=":8081",
+        report_interval=duration_pb2.Duration(seconds=5),
+        report_timeout=duration_pb2.Duration(seconds=30),
     )
+    protovalidate.validate(gateway)
+    gateway.environments_tls.client_uri = _CONTROLLER
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(gateway)
+    gateway.environments_tls.client_uri = "spiffe://agentplane/runtime-proxy"
+    gateway.runner_security.CopyFrom(peertls_pb2.Security(insecure=peertls_pb2.Security.Insecure()))
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(gateway)
 
 
 @pytest.mark.parametrize(
@@ -109,7 +115,6 @@ def _runtime_gateway(settings: config_pb2.Settings) -> None:
         _enabled_claims,
         _no_environment_service,
         _security_messages,
-        _runtime_gateway,
     ],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
@@ -192,16 +197,6 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
     settings.environment_service.runtime_proxy.readers.extend(["spiffe://agentplane/app"] * 2)
 
 
-def _insecure_runtime_gateway(settings: config_pb2.Settings) -> None:
-    _runtime_gateway(settings)
-    settings.runtime_gateway.runner_security.CopyFrom(peertls_pb2.Security(insecure=peertls_pb2.Security.Insecure()))
-
-
-def _wrong_runtime_gateway_caller(settings: config_pb2.Settings) -> None:
-    _runtime_gateway(settings)
-    settings.runtime_gateway.environments_tls.client_uri = _CONTROLLER
-
-
 @pytest.mark.parametrize(
     "change",
     [
@@ -222,8 +217,6 @@ def _wrong_runtime_gateway_caller(settings: config_pb2.Settings) -> None:
         _foreign_delegated_method,
         _unknown_service_caller,
         _repeated_service_caller,
-        _insecure_runtime_gateway,
-        _wrong_runtime_gateway_caller,
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
