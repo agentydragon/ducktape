@@ -130,13 +130,7 @@ metadata:
 spec:
   conditions:
     - namespaces:
-        - agentplane-staging
         - flux-system
-        - platform-sessions
-        - public-coder-agent
-        - quest-diagnostics
-        - thrive-scraper
-        - wayback-cache
   provider:
     kubernetes:
       auth:

@@ -3,5 +3,5 @@ kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
     newTag: devel-20261012182234-b905469 # {"$imagepolicy": "flux-system:agentplane-egress-sidecar:tag"}
-  - name: git.allegedly.works/ducktape-ci/public-coder-agent
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/public-coder-agent
     newTag: devel-20261013005150-7bb3bd6 # {"$imagepolicy": "flux-system:public-coder-agent:tag"}

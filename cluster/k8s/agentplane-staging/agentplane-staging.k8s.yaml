@@ -7774,25 +7774,6 @@ subjects:
     name: app
     namespace: agentplane-staging
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: agentplane-staging
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -10015,7 +9996,6 @@ spec:
                 readOnly: true
             workingDir: /state/workspaces
         imagePullSecrets:
-          - name: forgejo-images-creds
           - name: ducktape-images-gitlab
         initContainers:
           - env:
@@ -10345,7 +10325,6 @@ template:
             name: egress-sidecar-settings
             readOnly: true
     imagePullSecrets:
-      - name: forgejo-images-creds
       - name: ducktape-images-gitlab
     securityContext:
       fsGroup: 1000
@@ -10928,7 +10907,6 @@ spec:
                 - mountPath: /dev/net/tun
                   name: tun
           imagePullSecrets:
-            - name: forgejo-images-creds
             - name: ducktape-images-gitlab
           initContainers:
             - env:
@@ -15607,7 +15585,6 @@ spec:
                 readOnly: true
             workingDir: /state/workspaces
         imagePullSecrets:
-          - name: forgejo-images-creds
           - name: ducktape-images-gitlab
         initContainers:
           - env:
@@ -16336,7 +16313,6 @@ template:
             name: workload-trust
             readOnly: true
     imagePullSecrets:
-      - name: forgejo-images-creds
       - name: ducktape-images-gitlab
     nodeSelector:
       topology.kubernetes.io/zone: hil-ovh
@@ -16475,7 +16451,6 @@ template:
             name: workload-trust
             readOnly: true
     imagePullSecrets:
-      - name: forgejo-images-creds
       - name: ducktape-images-gitlab
     nodeSelector:
       topology.kubernetes.io/zone: hil-ovh

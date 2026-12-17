@@ -53,7 +53,7 @@ from cluster.cdk8s import cilium, namespaces, piraeus_storage
 from cluster.cdk8s.cert_manager.cluster_ca import LONG_LIVED_CA
 from cluster.cdk8s.cert_manager.config import LETSENCRYPT_ISSUER
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import GATEWAY_CLASS
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -69,7 +69,7 @@ _IDENTITY_DIR = f"{HAND_WRITTEN_ROOT}/github-api-proxy/identity"
 _APP_DIR = f"{HAND_WRITTEN_ROOT}/github-api-proxy/app"
 _NAME = "github-api-proxy"
 _NAMESPACE = "github-api-proxy"
-_IMAGE = "git.allegedly.works/ducktape-ci/github-api-proxy:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/github-api-proxy:unset"
 _HOSTNAME = "github-proxy.allegedly.works"
 _SERVER_TLS_SECRET = "github-api-proxy-server-tls"
 _INTERCEPTION_CA = "github-api-proxy-interception-ca"
@@ -249,7 +249,7 @@ def _deployment(scope: Construct) -> None:
                 spec=k8s.PodSpec(
                     # No explicit zone nodeSelector: the capture claim's Piraeus PV carries
                     # topology.kubernetes.io/zone=hil-ovh node affinity (piraeus-ssd-2-autodiskful).
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     automount_service_account_token=False,
                     termination_grace_period_seconds=60,
                     security_context=k8s.PodSecurityContext(
@@ -431,7 +431,6 @@ def _monitoring(scope: Construct) -> None:
 
 def app_chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     _capture_claim(chart)
     _deployment(chart)
     _network_policy(chart)

@@ -1,25 +1,6 @@
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: forgejo-images-creds
-  namespace: haku-sandbox
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-flux-system-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
   name: activitywatch-read-token
   namespace: haku-sandbox
 spec:

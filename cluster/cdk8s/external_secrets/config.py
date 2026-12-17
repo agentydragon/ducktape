@@ -105,30 +105,14 @@ def chart(app: App) -> Chart:
         namespaces=[
             # alloy-otlp-bearer (ClusterExternalSecret, both)
             "claude-sandbox",
-            # also haku-mail-token, and forgejo-images-creds — the last of which
-            # stays on ESO only because the one above already put it here.
+            # also haku-mail-token
             "haku-sandbox",
         ],
         remote_namespace="flux-system",
     )
-    # Every namespace that pulls a private git.allegedly.works/ducktape-ci/* image reads
-    # the source Secret through here via its own ExternalSecret
-    # (`pull_credentials.forgejo_images_creds_external_secret`). Keep this list to genuine
-    # consumers.
+    # Read through `pull_credentials.forgejo_images_creds_external_secret`; workloads pull from
+    # GitLab now, so only flux-system's ducktape-ci image automation remains.
     _store(
-        chart,
-        "kubernetes-forgejo-images-secret-store",
-        namespaces=[
-            # keep-sorted start
-            "agentplane-staging",
-            "flux-system",
-            "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
-            "public-coder-agent",
-            "quest-diagnostics",  # gaffer-private; ESO lives in that repo's k8s/
-            "thrive-scraper",  # gaffer-private (not cdk8s); ESO lives in that repo's k8s/
-            "wayback-cache",
-            # keep-sorted end
-        ],
-        remote_namespace="forgejo-images",
+        chart, "kubernetes-forgejo-images-secret-store", namespaces=["flux-system"], remote_namespace="forgejo-images"
     )
     return chart

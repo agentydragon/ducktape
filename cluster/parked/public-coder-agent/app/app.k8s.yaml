@@ -331,25 +331,6 @@ data:
     }
 immutable: false
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: public-coder-agent
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -573,7 +554,7 @@ spec:
               value: /etc/ssl/certs/ca-certificates.crt
             - name: PIP_CERT
               value: /etc/ssl/certs/ca-certificates.crt
-          image: git.allegedly.works/ducktape-ci/public-coder-agent:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/public-coder-agent:unset
           name: openclaw
           ports:
             - containerPort: 18789
@@ -641,7 +622,6 @@ spec:
               name: egress-sidecar-settings
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
         - name: ducktape-images-gitlab
       initContainers:
         - command:
@@ -650,7 +630,7 @@ spec:
             - |
               cp /cfg/openclaw.json5 /state/openclaw.json5
               rm -f /state/openclaw.json5.last-good /state/openclaw.json5.bak*
-          image: git.allegedly.works/ducktape-ci/public-coder-agent:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/public-coder-agent:unset
           name: seed-config
           resources:
             limits:

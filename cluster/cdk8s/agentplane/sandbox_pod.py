@@ -25,13 +25,12 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.kubernetes_grants import RoleBindingGrant, RoleRef
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.settings_file import PodWiring, SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _EGRESS_SIDECAR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-egress-sidecar"
-# The egress sidecar comes from GitLab; workload images still come from either registry.
-PULL_SECRETS = (pull_credentials.SECRET_NAME, image_automation.GITLAB_PULL_SECRET)
+PULL_SECRETS = (image_automation.GITLAB_PULL_SECRET,)
 SIDECAR_LISTEN_PORT = 3128
 # The sidecar's settings file: a ConfigMap per Pod template, mounted on the sidecar alone.
 SIDECAR_SETTINGS_VOLUME_NAME = "egress-sidecar-settings"
