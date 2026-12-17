@@ -40,13 +40,14 @@ Its allocation must be visible when the property is defined. -/
 private structure Value (s : State World.probe) (env : Env) (rhs : Expr) where
   result : Val
   next : State World.probe
+  function : ∀ f, rhs = .func f → makeFunc env f f.display s = .ok result next
   step : ∀ w d k n, Machine.run (n+1) (.expr env rhs, k) (linkState w d s) =
     Machine.run n (.ret (.val result), k) (linkState w d next)
 
 private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
   | .func f =>
     match made : makeFunc env f f.display s with
-    | .ok v t => some ⟨v, t, by
+    | .ok v t => some ⟨v, t, by intro g h; cases h; exact made, by
         intro w d k n
         have linked := makeFunc_from_probe made w d
         change ((Next.over k <$> guarded (do
@@ -56,7 +57,11 @@ private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option
     | _ => none
   | rhs => do
     let some v := rhs.literalValue?.attach | none
-    return ⟨v.val, s, fun _ _ => MachineProjection.Reads.literal v.property⟩
+    return ⟨v.val, s, by
+      intro f h
+      subst rhs
+      have hit := v.property
+      contradiction, fun _ _ => MachineProjection.Reads.literal v.property⟩
 
 private theorem initStep {mid : State w} (hit : text.toString? = some key)
     (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
@@ -93,17 +98,32 @@ private def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
       simp only [initVar, bound]
       rfl⟩
 
+/-- Erased trace of the property writes and publication. Retain the exact
+closure allocation when the right side is a function. -/
+inductive Fields (kind : DeclKind) (env : Env) (x : Name) (a : Addr) :
+    State World.probe → List PropDef → State World.probe → Prop where
+  | done {s t : State World.probe} (written : ∀ w d,
+      (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a))
+        (linkState w d s) = .ok () (linkState w d t)) : Fields kind env x a s [] t
+  | init {s mid u t : State World.probe} {text : JSString} {key : String}
+      {rhs : Expr} {v : Val} {ps : List PropDef}
+      (hit : text.toString? = some key)
+      (fn : ∀ f, rhs = .func f → makeFunc env f f.display s = .ok v mid)
+      (made : createData a (.str key) v mid = .ok () u)
+      (tail : Fields kind env x a u ps t) : Fields kind env x a s (.init (.str text) rhs :: ps) t
+
 /-- Check each write against the object left by the preceding property.
 The empty tail consumes four ticks: props, objectDone, the declaration and return. -/
 private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     (bound : env.vars.lookup x = some dest) (own : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option {t : State World.probe //
+      Fields kind env x a s ps t ∧
       ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
         Ret.flow?) (linkState w d s) =
         if n < ps.length * 6 + 4 then .fuel else .ok .normal (linkState w d t)}
   | [] => do
     let some ⟨_, written⟩ := publish? s kind env x dest a bound | none
-    return ⟨s.assign dest (.obj a), by
+    return ⟨s.assign dest (.obj a), .done written, by
       intro w d n
       match n with
       | 0 | 1 | 2 => rfl
@@ -124,8 +144,8 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     let value ← value? s env rhs
     match made : createData a (.str key.val) value.result value.next with
     | .ok () mid =>
-      let some ⟨t, tail⟩ := properties? kind env x dest a bound own mid ps | none
-      return ⟨t, by
+      let some ⟨t, trace, tail⟩ := properties? kind env x dest a bound own mid ps | none
+      return ⟨t, .init key.property value.function made trace, by
         intro w d n
         have written := createData_from_probe own made w d
         rw [M.bind_apply, initStep key.property (value.step w d) written]
@@ -148,16 +168,24 @@ private theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
   simp only [enter, map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
+inductive Publication (s : State World.probe) : LinkedUnit → State World.probe → Prop where
+  | put {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {ps : List PropDef}
+      {a : Addr} {t u : State World.probe}
+      (made : alloc { proto := some objectProto, props := [] } {s with region := id+1} = .ok a t)
+      (own : a.region ≠ 0) (fields : Fields kind env x a t ps u) :
+      Publication s (id, .decl kind x (.obj ps), env) {u with region := 0}
+
 /-- Two entry ticks, six per property and four for the final continuation. -/
-def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
+def publication? (s : State World.probe) :
+    (u : LinkedUnit) → Option {b : MachineDeclaration.Budget s u // Publication s u b.next}
   | (id, .decl kind x (.obj ps), env) => do
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a t =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨u, done⟩ ← properties? kind env x dest.val a dest.property own t ps
-      return ⟨ps.length * 6 + 6, {u with region := 0}, by
+      let ⟨u, fields, done⟩ ← properties? kind env x dest.val a dest.property own t ps
+      return ⟨⟨ps.length * 6 + 6, {u with region := 0}, by
         intro fuel w _ d
         match fuel with
         | 0 | 1 => rw [ite_eq_left (by omega)] <;> rfl
@@ -171,8 +199,27 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
             {linkState w d s with region := id+1} = _ at ran
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
             modifyState, M.bind_apply, ran, show n+2 < ps.length * 6 + 6 ↔ n < ps.length * 6 + 4 by omega]
-          by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+          by_cases low : n < ps.length * 6 + 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩,
+        .put made own fields⟩
     | _ => none
+  | _ => none
+
+def check? (s : State World.probe) (u : LinkedUnit) : Option (MachineDeclaration.Budget s u) :=
+  (publication? s u).map fun saved => saved.val
+
+/-- The reader stores one closure; invoking it is not part of the row. -/
+inductive Reader (s : State World.probe) : LinkedUnit → State World.probe → Prop where
+  | stored {id : Nat} {x : Name} {env : Env} {text : JSString} {f : Func} {t : State World.probe}
+      (saved : Publication s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) t) :
+      Reader s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) t
+
+def reader? (s : State World.probe) :
+    (u : LinkedUnit) → Option {b : MachineDeclaration.Budget s u // Reader s u b.next}
+  | (id, .decl .var x (.obj [.init (.str text) (.func f)]), env) => do
+    let some dest := env.vars.lookup x | none
+    guard ((s.cellAt dest).any fun b => b.value.isSome && b.mutable)
+    let ⟨budget, saved⟩ ← publication? s (id, .decl .var x (.obj [.init (.str text) (.func f)]), env)
+    return ⟨budget, .stored saved⟩
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineObject

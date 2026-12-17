@@ -1,7 +1,7 @@
 module
 
 public import Operations.ConstantCallPlacement
-public import Operations.MachineRegExpDirect
+public import Operations.MachineRegExp
 public import Operations.MachineCapture
 
 public section
@@ -15,6 +15,15 @@ condition on the capture whose descriptor was resolved in that world. -/
 inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
   | constant (rows : ConstantCallPlacement.Exchange work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
+  | factory {ps : List HostPromise}
+      (rows : MachineRegExp.FactorySwap ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
+  | directReader {ps : List HostPromise}
+      (rows : MachineRegExp.DirectReader ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
+  | factoryReader {ps : List HostPromise}
+      (rows : MachineRegExp.FactoryReader ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
   | regexp {ps : List HostPromise}
       (rows : MachineRegExp.DirectSwap ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
@@ -34,9 +43,20 @@ structure Placement (worlds : World → Prop) (work : MachineFamily.Prepared p q
 def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (Placement (HostPromise.Worlds ps) work) := do
-  let ⟨swap⟩ ← MachineRegExp.directSwap? ps work.pair.before.ready work.left work.right plan
-  let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary swap.machine
-  return ⟨saved, .regexp swap⟩
+  -- All four cases keep the admitted-world budget and the original script.
+  -- Each recognizer checks the actual prefix at its own arity and orientation.
+  let finish (rows : Prefix work (HostPromise.Worlds ps))
+      (runs : MachineFamily.PrefixRuns (HostPromise.Worlds ps) work.pair.before.ready work.left work.right) := do
+    let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary runs
+    return (⟨saved, rows⟩ : Placement (HostPromise.Worlds ps) work)
+  if let some ⟨swap⟩ := MachineRegExp.directSwap? ps work.pair.before.ready work.left work.right plan then
+    return ← finish (.regexp swap) swap.machine
+  if let some ⟨swap⟩ := MachineRegExp.factorySwap? ps work.pair.before.ready work.left work.right plan then
+    return ← finish (.factory swap) swap.machine
+  if let some ⟨swap⟩ := MachineRegExp.directReader? ps work.pair.before.ready work.left work.right plan then
+    return ← finish (.directReader swap) swap.machine
+  let ⟨swap⟩ ← MachineRegExp.factoryReader? ps work.pair.before.ready work.left work.right plan
+  finish (.factoryReader swap) swap.machine
 
 def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

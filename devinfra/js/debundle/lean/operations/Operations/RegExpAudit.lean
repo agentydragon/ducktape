@@ -35,7 +35,7 @@ private theorem Source.eval {e : Expr} {data : RegExpData} {native : Bool}
       rw [M.bind_apply, made]
       rfl
 
-private theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit native t)
+theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit native t)
     (hw : HostPromise.Worlds ps w) (d : Display) (fuel : Nat) :
     unitStep fuel unit (linkState w d s) =
       if fuel < (if native then 4 else 2) then .fuel else .ok .normal (linkState w d t) := by

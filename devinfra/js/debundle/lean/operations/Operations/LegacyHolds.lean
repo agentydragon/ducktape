@@ -4,6 +4,7 @@ public import Operations.ConstantCallAudit
 public import Operations.JointPlacement
 public import Operations.DenseAudit
 public import Operations.PropertyReadAudit
+public import Operations.RegExpFactoryAudit
 public import Operations.RegExpAudit
 public import Operations.Graph
 public import EsmSplit.CoreJS.OrderedRunComparison
@@ -23,6 +24,9 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
     ExactProjectedSwap.RunsFor worlds work.pair.before.ready work.rows.before.units work.rows.after.units := by
   apply placed.saved.extendRuns
   cases placed.rows with
+  | factory rows => exact rows.runs
+  | directReader rows => exact rows.directRuns
+  | factoryReader rows => exact rows.factoryRuns
   | regexp rows => exact rows.runs
   | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
