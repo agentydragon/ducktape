@@ -652,15 +652,16 @@ private def reentrantReadbackTest : IO Unit := do
   unless (SyntaxMatch.programEq output moved.layout.installed).isSome do
     throw (IO.userError "the reentrant graph did not install its worker module")
   let publication ← printGraphFor input moved ["entry.mjs", "worker.mjs"] none fun staged => do
+    let readback ← IO.ofExcept (reinstall staged.actual moved.templates)
     for raises in [false, true] do
       let world := reentrantReadbackWorld raises
-      let some cells := exports world staged.installed
+      let some cells := exports world readback
         | throw (IO.userError "the decoded readback lost its exported cells")
       let some liveCell := cells.lookup "live"
         | throw (IO.userError "the decoded readback lost the live export")
       let some resultCell := cells.lookup "result"
         | throw (IO.userError "the decoded readback lost the result export")
-      let paused ← match raises, beforeJobs world moved.startupDisplay 112 staged.installed with
+      let paused ← match raises, beforeJobs world moved.startupDisplay 112 readback with
         | false, .ok () state => pure state
         | true, .throw (.num 9) state => pure state
         | false, .throw _ _ => throw (IO.userError "the decoded callback unexpectedly threw")
@@ -682,7 +683,7 @@ private def reentrantReadbackTest : IO Unit := do
       if raises then
         unless paused.cellAt resultCell == some ⟨none, false⟩ do
           throw (IO.userError "the decoded throw initialized the result export")
-        match Machine.runProgram world moved.startupDisplay 144 staged.installed with
+        match Machine.runProgram world moved.startupDisplay 144 readback with
         | .throw (.num 9) final =>
           unless final.jobs == paused.jobs && final.cellAt liveCell == some ⟨some (.num 1), true⟩ &&
               final.cellAt resultCell == some ⟨none, false⟩ do
@@ -695,12 +696,11 @@ private def reentrantReadbackTest : IO Unit := do
       else
         unless paused.cellAt resultCell == some ⟨some (.num 7), false⟩ do
           throw (IO.userError "the decoded normal callback lost its result")
-        match Machine.runProgram world moved.startupDisplay 144 staged.installed with
+        match Machine.runProgram world moved.startupDisplay 144 readback with
         | .ok () final =>
           unless final.jobs.isEmpty && final.cellAt liveCell == some ⟨some (.num 12), true⟩ &&
               final.cellAt resultCell == some ⟨some (.num 7), false⟩ do
             throw (IO.userError "the decoded completion lost its queued write or callback result")
-        | .ok _ _ => throw (IO.userError "the decoded completion returned an unexpected value")
         | .throw _ _ => throw (IO.userError "the decoded normal callback unexpectedly threw")
         | .unknown why _ => throw (IO.userError s!"the decoded completion was unsupported: {why}")
         | .fuel => throw (IO.userError "the decoded completion exhausted fuel")
