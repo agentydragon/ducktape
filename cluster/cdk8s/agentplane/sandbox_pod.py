@@ -267,6 +267,7 @@ def pod_spec(
     *,
     workload: k8s.Container,
     additional_workloads: Sequence[k8s.Container] = (),
+    init_containers: Sequence[k8s.Container] = (),
     sidecar_settings: SettingsFile,
     node_selector: Mapping[str, str] | None = None,
     workload_volumes: Sequence[k8s.Volume] = (),
@@ -283,7 +284,8 @@ def pod_spec(
     token (agentplane/action_service/sandbox/README.md).
     The Sandbox controller sets the Sandbox's ServiceAccount. Command boxes use the namespace's
     default ServiceAccount and carry their effective Identity only in their workload registration.
-    `additional_workloads` are other workload containers. `sidecar_settings` is the sidecar's
+    `additional_workloads` are other workload containers; `init_containers` run to completion before the
+    egress sidecar starts. `sidecar_settings` is the sidecar's
     settings file (`add_sidecar_settings`). `workload_volumes`
     are Pod volumes the workload mounts beyond the trust and tool-config
     volumes. `node_selector` is the optional
@@ -304,7 +306,7 @@ def pod_spec(
         # The workload first: with no default-container annotation, the first container is the one
         # `kubectl exec` and the sandbox Actions run a command in.
         containers=[workload, *additional_workloads, *([] if keep_sidecar_until_workload_exit else [sidecar])],
-        init_containers=[sidecar] if keep_sidecar_until_workload_exit else None,
+        init_containers=[*init_containers, *([sidecar] if keep_sidecar_until_workload_exit else [])] or None,
         automount_service_account_token=False,
         # Container restarts create a fresh PID namespace for the isolated Codex executor.
         restart_policy=restart_policy,

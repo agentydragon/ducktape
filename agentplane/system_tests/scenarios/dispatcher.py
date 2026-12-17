@@ -903,7 +903,7 @@ async def _wakes_only_opted_in_sandbox(
                 late_payload = f"LATE_ARCHIVE_PAYLOAD_{sandbox}".encode()
                 late_session_payload = f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox}".encode()
                 (state_session / "diagnostic-early.bin").write_bytes(early_payload)
-                (mount_sources["/home/runner"] / f"diagnostic-late-{sandbox}.bin").write_bytes(late_payload)
+                (mount_sources["/state/workspaces"] / f"diagnostic-late-{sandbox}.bin").write_bytes(late_payload)
 
                 wal_path = mount_sources["/tmp"] / f"dispatcher-wal-{capture_id}.sqlite"
                 wal_db = sqlite3.connect(wal_path)
