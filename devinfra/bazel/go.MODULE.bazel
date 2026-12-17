@@ -319,18 +319,6 @@ go_deps.module_override(
     path = "mvdan.cc/garble",
 )
 
-# Gazelle's Python plugin migrated from smacker/go-tree-sitter to the official
-# tree-sitter/go-tree-sitter module. Its generated cgo library still has
-# allocator references LLD rejects, so keep the linker workaround on the new
-# module path while RBE links use LLD globally. patch_cmds runs after Gazelle,
-# same as patches; sed avoids relying on generated BUILD line numbers.
-go_deps.module_override(
-    patch_cmds = [
-        """sed -i '/cgo = True,/a\\    clinkopts = ["-fuse-ld=gold"],' BUILD.bazel""",
-    ],
-    path = "github.com/tree-sitter/go-tree-sitter",
-)
-
 # ─ redress + GoReSym (reverse engineering tools) ─────────────────────────────
 go_deps.module(
     path = "github.com/TcM1911/r2g2",

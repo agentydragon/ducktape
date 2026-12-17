@@ -12,7 +12,9 @@ build:rbe --extra_execution_platforms=//:rbe_linux_x64
 # toolchains_buildbuddy's generated GCC toolchain adds -fuse-ld=gold to its
 # default link flags. Append LLD so the worker's GCC driver selects the modern
 # linker while retaining the toolchain's system-library search paths.
+# --linkopt reaches only the target configuration; tools need --host_linkopt.
 build:rbe --linkopt=-fuse-ld=lld
+build:rbe --host_linkopt=-fuse-ld=lld
 # Never fall back to local execution: RBE connectivity and compatibility
 # failures must be visible, and the RBE shell path is not valid on NixOS.
 build:rbe --spawn_strategy=remote
