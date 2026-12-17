@@ -3497,6 +3497,7 @@ lean_library(
     srcs = ["Operations/MachineReadArgument.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_initializer",
         ":operations_machine_scope_check",
         ":operations_machine_sites",
         "//devinfra/js/debundle/lean:corejs_machine_argument_read",
@@ -3520,6 +3521,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.run",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.statement",
         "EsmSplit.Approaches.Operations.MachineReadArgument.Checked.statement_frame",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.alias_commute",
+        "EsmSplit.Approaches.Operations.MachineReadArgument.alias_local",
         "EsmSplit.Approaches.Operations.MachineReadArgument.arguments",
         "EsmSplit.Approaches.Operations.MachineReadArgument.commute",
         "EsmSplit.Approaches.Operations.MachineReadArgument.enter",

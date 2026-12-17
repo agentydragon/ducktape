@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineInitializer
 public import Operations.MachineScopeCheck
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.MachineArgumentRead
@@ -155,6 +156,46 @@ theorem commute {i j : Nat} {row : M w Flow}
     rintro _ rfl
     exact site.statement_frame fuel rest
   exact ⟨frame_local_inRegion_commuteOn localRow frame, local_frame_inRegion_commuteOn localRow frame⟩
+
+/-- A plain alias reads the protected source but writes only its own row.
+An abrupt lookup or binding operation cannot witness local success. -/
+theorem alias_local {name y : Name} {kind : DeclKind} (a : ArgumentAlias r env name y) (n : Nat) :
+    Local r (· = a.source) (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) := by
+  let store := fun v => if kind == .var then writeVar (W := w) env name v else initVar env name v
+  have step : (Machine.execStmt (n+8) env (.decl kind name (.var y)) : M w Flow) =
+      (readVar env y >>= fun v => store v >>= fun _ => pure .normal) := by
+    funext t
+    change ((Next.over [.declStmt env kind name] <$> guarded (do give (.val (← readVar env y)))) >>=
+      Machine.run (n+6) >>= Ret.flow?) t = _
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases readVar env y t with
+    | ok v u =>
+      have finish := congrFun (SharedPrefix.finish (w := w) env kind name v (n+3)) u
+      simp only [M.bind_apply] at finish
+      exact finish
+    | _ => rfl
+  rw [step]
+  have own : ∀ c, env.vars.lookup name = some c → c.region = r := fun c hc =>
+    (congrArg Addr.region (Option.some.inj (hc.symm.trans a.write))).trans a.own
+  apply Local.bind' (local_readVar (fun _ h => Or.inl (Option.some.inj (h.symm.trans a.read))))
+  intro v
+  apply Local.seq _ (local_pure _)
+  unfold store
+  split
+  · exact local_writeVar own v
+  · exact local_initVar own v
+
+/-- Cross a checked call with the declaration of an alias for its first
+argument. The two scopes need only share the source address. -/
+theorem alias_commute {i j : Nat} {other : Env} {name y : Name} (kind : DeclKind)
+    (a : ArgumentAlias (i + 1) other name y)
+    (site : Checked { s with region := j + 1 } (i + 1) a.source env fn x tail)
+    (n : Nat) (rest : FramesAt (i + 1) (· = a.source)
+      (site.rest (env.capture (freeExprs tail)) [.exprStmt] (n+1)) { s with region := j + 1 }) :
+    let call := inRegion j (Machine.execStmt (n+8) env (.expr (.call (.var fn) (.var x :: tail))) : M w Flow)
+    let row := inRegion i (Machine.execStmt (n+8) other (.decl kind name (.var y)) : M w Flow)
+    CommuteOn (· = s) call row ∧ CommuteOn (· = s) row call :=
+  commute site (alias_local (kind := kind) a n) (n+8) rest
 
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
