@@ -16,11 +16,11 @@ import (
 )
 
 // ProviderMethods is separate from Methods so it cannot inherit Identity delegation.
-func ProviderMethods(notificationsOnly auth.Rule) auth.Methods {
+func ProviderMethods(providerServices auth.Rule) auth.Methods {
 	return auth.Methods{
-		dispatcherpb.SessionDispatcher_ListProviderSubscriptions_FullMethodName:  notificationsOnly,
-		dispatcherpb.SessionDispatcher_DecideProviderSubscription_FullMethodName: notificationsOnly,
-		dispatcherpb.SessionDispatcher_DeliverProviderObservation_FullMethodName: notificationsOnly,
+		dispatcherpb.SessionDispatcher_ListProviderSubscriptions_FullMethodName:  providerServices,
+		dispatcherpb.SessionDispatcher_DecideProviderSubscription_FullMethodName: providerServices,
+		dispatcherpb.SessionDispatcher_DeliverProviderObservation_FullMethodName: providerServices,
 	}
 }
 
@@ -30,10 +30,27 @@ func (s *Service) providerCaller(ctx context.Context) (store.ServiceCaller, erro
 		return store.ServiceCaller{}, err
 	}
 	service, ok := caller.(store.ServiceCaller)
-	if !ok || service.SPIFFEID != peertls.NotificationsURI {
-		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "only the Notification Service may serve subscriptions")
+	if !ok || (service.SPIFFEID != peertls.NotificationsURI && service.SPIFFEID != peertls.ActionsURI) {
+		return store.ServiceCaller{}, status.Error(codes.PermissionDenied, "provider service required")
 	}
 	return service, nil
+}
+
+// Stored assignments fence decisions, discovery and delivery by the exact
+// service identity, including when a subscription moves between services.
+func authorizeProvider(caller store.ServiceCaller, provider string) error {
+	switch provider {
+	case "actions":
+		// Notifications may still serve watches assigned to it before handoff.
+		return nil
+	case "github":
+		if caller.SPIFFEID != peertls.NotificationsURI {
+			return status.Error(codes.PermissionDenied, "wrong provider service")
+		}
+		return nil
+	default:
+		return status.Error(codes.InvalidArgument, "provider must be github or actions")
+	}
 }
 
 func providerSubscriptionID(value string) (uuid.UUID, error) {
@@ -49,8 +66,8 @@ func (s *Service) ListProviderSubscriptions(ctx context.Context, request *dispat
 	if err != nil {
 		return nil, err
 	}
-	if request.GetProvider() != "github" && request.GetProvider() != "actions" {
-		return nil, status.Error(codes.InvalidArgument, "provider must be github or actions")
+	if err := authorizeProvider(caller, request.GetProvider()); err != nil {
+		return nil, err
 	}
 	var after uuid.NullUUID
 	if request.GetAfterId() != "" {
@@ -114,8 +131,8 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 	if err != nil {
 		return nil, err
 	}
-	if request.GetProvider() != "github" && request.GetProvider() != "actions" {
-		return nil, status.Error(codes.InvalidArgument, "provider must be github or actions")
+	if err := authorizeProvider(caller, request.GetProvider()); err != nil {
+		return nil, err
 	}
 	key := request.GetSourceEventKey()
 	if key == "" || strings.ContainsRune(key, 0) || strings.HasPrefix(key, "subscription-decision:") {
