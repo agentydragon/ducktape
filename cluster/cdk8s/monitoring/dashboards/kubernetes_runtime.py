@@ -40,14 +40,13 @@ def _timeseries(
     unit: str = "short",
     max_value: float | None = None,
 ) -> dashboard.Panel:
-    targets = [
-        mimir_query(expression, legend, chr(ord("A") + index)).build()
-        for index, (expression, legend) in enumerate(queries)
-    ]
     return dashboard.Panel(
         type_val="timeseries",
         id_val=panel_id,
-        targets=targets,
+        targets=[
+            mimir_query(expression, legend, chr(ord("A") + index)).build()
+            for index, (expression, legend) in enumerate(queries)
+        ],
         title=title,
         description=description,
         datasource=mimir(),
