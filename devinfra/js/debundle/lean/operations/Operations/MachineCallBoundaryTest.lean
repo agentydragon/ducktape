@@ -2,7 +2,8 @@ module
 
 import Operations.MachineCallBoundary
 
-open CoreJS EsmSplit.Approaches.Operations.MachineCallBoundary
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open EsmSplit.Approaches.Operations.MachineCallBoundary
 
 private abbrev host : World where
   σ := List String
@@ -11,10 +12,37 @@ private abbrev host : World where
   talk := fun
     | .host "choose" (.prim .undef) [] false, s => (.done (.host "outer"), s ++ ["choose"])
     | .host "inner" (.prim .undef) [] false, s => (.done (.prim (.num 3)), s ++ ["inner"])
+    | .host "outer" (.prim .undef) [.prim (.num n)] false, s => (.done (.prim (.num n)), s ++ ["outer"])
     | .host "fail" (.prim .undef) [] false, s => (.throw (.prim (.str "failed")), s ++ ["fail"])
     | _, s => (.unknown "unexpected dispatch", s)
 
+private def successiveCalls : IO Unit := do
+  let p := Program.single [
+    .decl .const "first" (.call (.host "inner") []),
+    .decl .const "middle" (.binary .add (.var "first") (.num 1)),
+    .decl .const "second" (.call (.call (.host "choose") []) [.binary .add (.var "middle") (.num 2)])]
+  let link := (← IO.ofExcept (checkLink p)).forWorld host []
+  let first ← IO.ofExcept (findCall link 98 0)
+  let step ← IO.ofExcept (first.segment.next first.request.dispatch 1)
+  let second := step.later.request
+  unless second.callee == .host "outer" && second.args == [.num 6] &&
+      second.state.world.state == ["inner", "choose"] do
+    throw (IO.userError "second request did not use the first return and intervening binding")
+  have _program : Machine.runProgram host [] 100 p =
+      MachineSites.checkpoint 100 (step.later.resume second.dispatch) :=
+    first.program.trans (congrArg (MachineSites.checkpoint 100) step.run)
+  let .ok () done := step.later.resume second.dispatch | throw (IO.userError "second call failed")
+  unless done.world.state == ["inner", "choose", "outer"] do
+    throw (IO.userError "unexpected dispatch order")
+  let other ← IO.ofExcept (first.segment.next (pure (.num 7)) 1)
+  unless other.later.request.args == [.num 10] && other.later.request.state.world.state == ["choose"] do
+    throw (IO.userError "replayed the first dispatch instead of using the supplied reply")
+  if (first.segment.next (throwVal (.str "stop")) 1).isOk ||
+      (first.segment.next (fun _ => .fuel) 1).isOk then
+    throw (IO.userError "non-returning reply reached the second request")
+
 public def main : IO Unit := do
+  successiveCalls
   let env : Env := ⟨[], .undef, none⟩
   let args := [Expr.call (.host "inner") [], .binary .add (.num 1) (.num 1)]
   let start := initialState host 1 []

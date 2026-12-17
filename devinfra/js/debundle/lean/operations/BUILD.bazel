@@ -6395,6 +6395,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Segment.run",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Next.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.before",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.program",
     ],
