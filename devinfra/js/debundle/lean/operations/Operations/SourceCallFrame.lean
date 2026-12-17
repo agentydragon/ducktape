@@ -1,7 +1,7 @@
 module
 
-public import Operations.MachineCoercion
 public import Operations.RecursiveSource
+public import Operations.SourceMethod
 public import Operations.SourceReadFrame
 
 @[expose] public section
@@ -61,34 +61,6 @@ variable (view : View p tree)
 
 abbrev sourceCall := RecursiveSource.call (W := World.probe) (some view)
 
-/-- A resolved ordinary descriptor supplies the method without running a
-getter. This holds for both machine and recursive call dispatch. -/
-theorem methodRead {s : State World.probe} {a : Addr} {v : Val} (call : Call World.probe)
-    (plain : proxyLookup s a (.str "toString") = none)
-    (law : ImplicitSource.Reads a s (.str "toString") v) :
-    getProp call (.obj a) (.str "toString") s = .ok v s := by
-  change getFrom call a (.obj a) (.str "toString") s = _
-  rw [getFrom_of_noProxy call _ plain]
-  exact law call
-
-/-- Both callers can use an ordinary lookup for any dispatcher. Only
-startup can fall back to checking an actual getter or proxy execution. -/
-def ordinaryMethod? (s : State World.probe) (a : Addr) :
-    Option {v // ∀ call : Call World.probe, getProp call (.obj a) (.str "toString") s = .ok v s} := do
-  match plain : proxyLookup s a (.str "toString") with
-  | none =>
-    let ⟨v, law⟩ ← ImplicitSource.read? a s (.str "toString")
-    return ⟨v, fun call => methodRead call plain law⟩
-  | some _ => none
-
-/-- A call frame requires the actual intrinsic, without a fallback. -/
-def method? (s : State World.probe) (addr : Addr) :
-    Option (PLift (∀ n, getProp (callFn n) (.obj addr) (.str "toString") s =
-      .ok (.obj functionToString) s)) := do
-  let ⟨.obj a, law⟩ ← ordinaryMethod? s addr | none
-  let ⟨eq⟩ ← SyntaxMatch.scalarEq a functionToString
-  return ⟨fun n => eq ▸ law (callFn n)⟩
-
 /-- Certify the actual returned expression. A data lookup to the intrinsic
 uses authenticated dispatch; its successful result preserves the state. -/
 def site? (rows : List Nat) (s : State World.probe) (env : Env) (e : Expr) (n : Nat) :
@@ -106,7 +78,7 @@ def site? (rows : List Nat) (s : State World.probe) (env : Env) (e : Expr) (n : 
     let ⟨shape⟩ ← SyntaxMatch.exprEq e (.callMethod (.var x) (.str "toString") [])
     match base : readVar env x s with
     | .ok (.obj addr) _ =>
-      let ⟨method⟩ ← method? s addr
+      let ⟨method⟩ ← SourceMethod.intrinsic? s addr
       return ⟨by
         intro v t ran
         rw [readVar_success_state base] at base

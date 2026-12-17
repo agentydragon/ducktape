@@ -5,6 +5,7 @@ import Operations.MachineCoercion
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
+import Operations.SourceMethod
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -58,7 +59,7 @@ private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {
   let .ok () changed := modifyObj functionProto (fun o =>
       { o with props := (key, .accessor (.obj addr) .undef false true) :: o.props }) s
     | throw (IO.userError "could not install inherited getter")
-  let some _ := SourceStartupOrigin.returns? (FreshSource.lookup e key) changed .undef changed
+  let some _ := SourceMethod.returns? (FreshSource.lookup e key) changed .undef changed
     | throw (IO.userError "pure getter changed the lookup result or state")
   if (ImplicitSource.read? e.addr changed key).isSome then
     throw (IO.userError "certified a getter from its return value")
