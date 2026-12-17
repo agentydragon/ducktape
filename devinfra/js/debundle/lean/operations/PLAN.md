@@ -103,38 +103,73 @@ three claims distinct:
 | Synchronous equivalence       | [ScheduleEquivalent](../EsmSplit/CoreJS/LinkedBehavior.lean) at `all-outcomes` compares evaluator results at every bound in every admitted world under a common display. Both runs can stop.             |
 | Completed startup             | [MatchedStartup](Operations/GraphTrace.lean) gives a world, bound and common normal final state on the suspending machine, including the job drain. It does not quantify over subsequent client actions. |
 
-Work in this order. Keep the acceptance gate while extending the proof.
+Use `devel` for new work. The [integration checkpoint](ENGINEERING_LOG.md#2026-12-16-integration-checkpoint)
+separates landed changes from experiments and pending tests. Keep the
+[publication gates](#publication-gates) intact throughout.
 
-1. **Remove the legacy evaluator and duplicate scheduling.** Use the
-   [machine migration](#one-machine-and-one-schedule) below as the critical path.
-2. **Protect the boundary.** Exercise a job that stops after a normal
-   synchronous prefix, a changed captured cell with an equal initial
-   value and a partially refused rename. Require the correct refusal or
-   exact retained subset on disk. Check model shortcuts against native
-   JavaScript, including which completions a `catch` can observe.
-3. **Close one interaction through the CLI.** Start with an exported
-   reader and writer sharing a private cell. Move and rename them, resume
-   a pending job, then invoke the reader again. Require the same observable
-   result and aliasing through the installed graph. Extend this to a
-   reentrant callback with normal and throwing replies. [D1](#the-first-theorem)
-   remains open until this composes over permitted continuations.
-4. **Generalize only where needed.** Use exact equality where it works.
-   For a private allocation or write that differs, prove that it stays
-   unreachable from every observation root, including pending jobs and
-   closures retained by the client. Reject the variant where it escapes.
+1. **Finish the regression suite and reconcile outstanding work.** Complete
+   the [CLI corpus migration](#cli-corpus-migration). Audit the old integration
+   branch by capability before retiring it. Port the clock proof in
+   [#24754](https://github.com/agentydragon/ducktape/pull/24754) to the machine
+   and check both a later input and exhaustion.
+2. **Remove the recursive evaluator and duplicate scheduling.** This is the
+   critical path. Follow [one machine and one schedule](#one-machine-and-one-schedule)
+   through deletion, including proofs and test runners.
+3. **Share ECMAScript laws.** Use the [proof inventory](PROOF_INVENTORY.md)
+   to prioritize common operations over new syntax. Retire an item when
+   production callers use the shared law and a small test distinguishes
+   its safe case from a near miss.
+4. **Prove an interaction through the CLI.** Move and rename an exported
+   reader and writer sharing a private cell. Resume a pending job, then
+   invoke the reader again. Preserve the result and aliasing through the
+   installed graph. Extend to a reentrant callback with normal and throwing
+   replies. For unequal private writes, prove that no observation root can
+   reach the difference and reject the escaping variant.
+   [D1](#the-first-theorem) remains open until the proof composes over
+   permitted continuations.
 
-In parallel, continue the [minified library evaluations](#next-evidence-for-the-browser-free-milestone).
-Use independent source comparisons to measure placement and tiny standalone
-examples to drive semantic changes. A successful consumer is evidence for
-that use case, not a general interaction proof.
+In parallel, use [minified Zod](#next-evidence-for-the-browser-free-milestone)
+to measure progress on registration order and upstream ownership. Keep
+manual import order and compact, handwritten selectors. Give each newly
+exposed defect its own minimal fixture. A consumer test covers that use
+case alone. Keep browser and Node feature expansion out of this milestone.
+
+### CLI corpus migration
+
+The retired Rust suite used 168 directories for 188 spec outcomes. Account
+for each outcome: retain it, identify an equivalent control, explain why
+the old expectation was invalid or obsolete, or record a specific missing
+proof. For a valid split we cannot prove yet, check the current refusal
+and leave a TODO naming the intended success and the blocking obligation.
+
+- Keep proof invariants such as a corrupted capture or a one-tick
+  suspension in small Lean tests. Exercise user-visible behavior through
+  the real CLI.
+- Put standalone JavaScript and authored YAML together under
+  `operations/fixtures/cli/<case>/`. Share `entry.mjs` across `config.yaml`
+  and alternative configs, module specs or flags. Use one runner with a
+  fresh output path per invocation and explicit host assumptions.
+- For strict refusal check the failing obligation and absence of output.
+  For publication check the certificate and the relevant observable:
+  implementation placement in the emitted AST, a public name or consumer
+  behavior. For partial results check the precise retained and refused
+  requests, including a partially refused rename. Include a normal
+  prefix whose queued job stops. Compare abrupt completions with native
+  JavaScript, including which ones a `catch` can observe.
+- Repoint all fixture consumers, including parser, model and census
+  targets. Run them with the consolidated CLI tests. Remove the old
+  `devinfra/js/debundle/cases/` tree and stale references in the same
+  migration. Keep the [library ladder](../integration/library_splits/COMPLEXITY_LADDER.md)
+  for complete workloads.
 
 ### One machine and one schedule
 
 1. **Done:** [startup transfer](https://github.com/agentydragon/ducktape/pull/25225)
    uses the accepted links. [Placement](Operations/Schedule.lean) checks
    the ordered scopes on the same [rows](https://github.com/agentydragon/ducktape/pull/25383)
-   and saves the machine proof for startup. Intermediate layouts can
-   lack it; startup then refuses. The staged decode checks a different input.
+   and [saves the machine proof](https://github.com/agentydragon/ducktape/pull/25407)
+   for startup. Intermediate layouts can lack it; startup then refuses.
+   The staged decode checks a different input.
 2. **In progress:** [scheduling](https://github.com/agentydragon/ducktape/pull/25230)
    shares one exchange script across layout, diagnostics and startup.
    Prove each exchange at its reached prefix on
@@ -228,11 +263,12 @@ checks and allocation law.
    coercion and an invalid array length. A familiar name alone never
    proves independence.
 
-**Next checkpoint.** [All six splits](ENGINEERING_LOG.md#2026-12-16-six-ordered-splits)
-passed with both replays disabled. [The exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
-exposed gaps the library splits did not. Repeat the full matrix with
-replay deleted and the fixes combined. Then remove the placement
-dependency on the depth evaluator.
+**Next checkpoint.** Combine the first-transition proof with the
+remaining execution proof for both ordered and exchanged schedules.
+Check the one-tick suspension, changed capture and
+[exchange controls](ENGINEERING_LOG.md#2026-12-16-removing-exchange-replay)
+alongside the complete minified workflows. The latter missed a
+[nested member read](https://github.com/agentydragon/ducktape/pull/25368).
 
 Keep one linked schedule and one script. For unchanged order, transport
 evaluation through the change of scope. For a swap, prove that each
@@ -243,12 +279,14 @@ Record which proofs cover every world and which require an admitted
 world, a particular display or a bound. The latter cannot discharge
 universal placement obligations.
 
-**Deletion test.** First exclude `Eval` from the checked links, scope
-laws, checkpoint and machine fuel proofs. Then make the layout checker
-return machine evidence for every accepted order, including exchanges.
-Use that evidence for the CLI verdict and startup, and extend the dependency
-check to the CLI. Passing the six workflows alone cannot exclude a hidden
-fallback.
+**Deletion test.** The [CLI dependency check](BUILD.bazel) excludes
+`corejs_host_dispatch`. Extend the check to `corejs_eval` across the full
+CLI dependency tree. At the integration checkpoint the direct CoreJS
+importers were `Frame`, `Fuel`, `LiteralValue` and `HostDispatch`. Trace
+their indirect users too, including proofs, debug targets and test
+runners. Delete the evaluator, its rules and build targets. Run the
+axiom audits, refusal controls and strict library workflows on the same
+revision. A passing workload alone cannot exclude a hidden fallback.
 
 ## Browser-free milestone
 
