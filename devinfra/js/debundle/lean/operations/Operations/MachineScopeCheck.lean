@@ -328,6 +328,8 @@ def checkStmt : (s : Stmt) → Option (PLift (ScopedStmt s))
     let ⟨operand⟩ ← check a
     return ⟨ScopedStmt.decl kind x operand⟩
   | .varDecl x => some ⟨ScopedStmt.varDecl x⟩
+  | .opaque code decls funs free action =>
+    some ⟨ScopedStmt.opaqueStmt code decls funs free action⟩
   | .throw a => do
     let ⟨operand⟩ ← check a
     return ⟨ScopedStmt.throwStmt operand⟩

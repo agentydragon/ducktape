@@ -319,6 +319,33 @@ theorem derivedCtorCode_agree {env env' : Env} {members : List ClassMember}
   unfold derivedCtorCode
   rw [capture_agree (agree.withHome (some proto))]
 
+/-- An opaque statement that only makes functions does the same in two scopes that agree on the names it declares. -/
+theorem initClosures_agree (code : Nat) (cells : List (Option Addr)) {env env' : Env} :
+    ∀ (decls : List (Name × DeclKind)) (fns : List (String × Nat × Bool)) (part : Nat),
+      (∀ x ∈ decls.map (·.1), env.vars.lookup x = env'.vars.lookup x) →
+        (initClosures code cells env decls fns part : M W Unit) =
+          initClosures code cells env' decls fns part
+  | [], [], _, _ => rfl
+  | [], _ :: _, _, _ => rfl
+  | _ :: _, [], _, _ => rfl
+  | (x, kind) :: decls, (name, length, constructor) :: fns, part, h => by
+    unfold initClosures
+    refine
+      M.bind_congr rfl fun v =>
+        M.bind_congr ?_ fun _ =>
+          initClosures_agree code cells decls fns (part + 1) fun y hy =>
+            h y (List.mem_cons_of_mem _ hy)
+    split
+    · exact writeVar_agree (h x List.mem_cons_self) v
+    · exact initVar_agree (h x List.mem_cons_self) v
+
+/-- An opaque statement is handed the same bindings in two scopes that agree on its names. -/
+theorem opaqueCells_agree {decls : List (Name × DeclKind)} {funs : List OpaqueHoist}
+    {free : List Name} {env env' : Env} (h : Agree (opaqueNames decls funs free) env env') :
+    opaqueCells env decls funs free = opaqueCells env' decls funs free := by
+  unfold opaqueCells
+  exact List.map_congr_left fun x hx => h.vars x hx
+
 end CoreJS
 
 end

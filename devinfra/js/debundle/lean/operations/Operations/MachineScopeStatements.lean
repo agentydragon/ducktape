@@ -106,6 +106,30 @@ theorem ScopedStmt.varDecl (x : Name) : ScopedStmt (.varDecl x) := by
   | zero => rfl
   | succ n => exact ret.flow n .normal
 
+/-- Opaque code is a host boundary in CoreJS. Its view of the
+[Environment Record](https://tc39.es/ecma262/#sec-environment-records)
+is the ordered list of declared, hoisted and free cells and the receiver.
+Closure initialization writes through the same declared bindings. -/
+theorem ScopedStmt.opaqueStmt (code : Nat) (decls : List (Name × DeclKind))
+    (funs : List OpaqueHoist) (free : List Name) (action : OpaqueRun) :
+    ScopedStmt (.opaque code decls funs free action) := by
+  intro w e e' agree k l ret n
+  cases n with
+  | zero => rfl
+  | succ n =>
+    cases action with
+    | world =>
+      simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step, Machine.enter,
+        agree.this, opaqueCells_agree agree]
+      refine advanceBind (ret.raised n) rfl fun _ => ?_
+      exact advanceBind (ret.raised n) rfl fun _ => ret.flow n .normal
+    | closures fns =>
+      simp only [Machine.run, Config.stop?, Config.finished?, Config.pause?, Machine.step, Machine.enter,
+        opaqueCells_agree agree]
+      refine advanceBind (ret.raised n) ?_ fun _ => ret.flow n .normal
+      exact initClosures_agree code _ decls fns _ fun x hx =>
+        agree.vars x (List.mem_append_left _ hx)
+
 theorem ScopedStmt.decl (kind : DeclKind) (x : Name) (operand : Scoped a) :
     ScopedStmt (.decl kind x a) := by
   intro w e e' agree k l ret n
