@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.MachineContinuationFrame
 public import EsmSplit.CoreJS.MachineConversationFrame
-public import EsmSplit.CoreJS.MachineRunFrame
+public import EsmSplit.CoreJS.MachineFrameRules
 
 @[expose] public section
 
@@ -36,21 +36,10 @@ structure InvocationsFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr �
   calls : ∀ inner, (∀ a, some a ∈ inner → A (.cell a)) →
     CallFramed G r R inner A (call (W := W) n)
 
-private theorem projectResult {Q P : Ret → Prop} {m : M W Ret}
-    (body : ReachFrame G r R cells A Q m)
-    (pick : ∀ out, Q out → P out) :
-    ReachFrame G r R cells A P m := by
-  refine ⟨body.replace, body.preserves, ?_⟩
-  intro s access runs
-  have result := body.accessible s access runs
-  cases eq : m s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢
-  case ok out _ => exact ⟨pick out result.1, result.2⟩
-  all_goals exact result
-
 theorem invocations_zero : InvocationsFramed W G r R A 0 := by
   refine ⟨reentry_zero, ?_⟩
   intro inner roots callee this args hc ht ha
-  exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+  exact reachFrame_fuel
 
 /-- Calls, construction and world requests each run at the smaller fuel
 when reached through another invocation. Only run frames are external. -/
@@ -74,7 +63,7 @@ theorem invocations_succ (n : Nat) (prev : InvocationsFramed W G r R A n)
       (fun inner roots => (execute inner roots).arguments)
     · intro k; cases k <;> exact intrinsic _
     · intro inner roots env ss he
-      exact projectResult ((execute inner roots).body env ss he) fun _ ok => ok.1
+      exact weakenFrame ((execute inner roots).body env ss he) fun _ ok => ok.1
   · intro inner roots
     have smaller := prev.calls inner roots
     have exec := execute inner roots
@@ -84,7 +73,7 @@ theorem invocations_succ (n : Nat) (prev : InvocationsFramed W G r R A n)
     · exact AsyncPrefix.resolveObject_reachFrame away (errors inner) smaller
         (reachFrame_prim away (call n) smaller objects (intrinsic _) (intrinsic _) (intrinsic _) intrinsic)
     · intro env ss he
-      exact projectResult (exec.body env ss he) fun _ ok => ok.2
+      exact weakenFrame (exec.body env ss he) fun _ ok => ok.2
 
 /-- A run proof may itself use the call, constructor and conversation
 frames at its own bound. The successor invocation consumes one more step. -/
@@ -111,18 +100,17 @@ theorem invocationRuns_of_run {n : Nat}
     (execute : ∀ c, ConfigSafe A c →
       ReachFrame G r R cells A (ResultSafe A) (run (W := W) n c)) :
     InvocationRuns W G r R cells A n := by
-  have empty : SavedRoots A [] := by simp [SavedRoots]
   constructor
   · intro env a fs he ha
-    exact projectResult (execute (.fields env a fs, []) ⟨⟨he, ha⟩, empty⟩) fun _ _ => trivial
+    exact weakenFrame (execute (.fields env a fs, []) ⟨⟨he, ha⟩, savedRoots_nil⟩) fun _ _ => trivial
   · intro env ss he
-    exact projectResult (execute (.stmts env ss, []) ⟨he, empty⟩) fun _ ok => ok.invocation
+    exact weakenFrame (execute (.stmts env ss, []) ⟨he, savedRoots_nil⟩) fun _ ok => ok.invocation
   · intro env es he
-    exact projectResult (execute (.args env es, []) ⟨he, empty⟩) fun _ ok => ok.invocation.1
+    exact weakenFrame (execute (.args env es, []) ⟨he, savedRoots_nil⟩) fun _ ok => ok.invocation.1
   · intro stack v roots hv
-    exact projectResult (execute (.ret (.val v), stack) ⟨hv, roots⟩) fun _ ok => ok.invocation.2
+    exact weakenFrame (execute (.ret (.val v), stack) ⟨hv, roots⟩) fun _ ok => ok.invocation.2
   · intro stack v roots hv
-    exact projectResult (execute (.raise v, stack) ⟨hv, roots⟩) fun _ ok => ok.invocation.2
+    exact weakenFrame (execute (.raise v, stack) ⟨hv, roots⟩) fun _ ok => ok.invocation.2
 
 /-- All four mutually recursive entry points at the same fuel bound. -/
 structure MachineFramed (W : World) (G : Nat → Prop) (r : Nat) (R : Addr → Prop)
@@ -146,7 +134,7 @@ theorem machineFrames_of_steps (fuel : Nat) (away : Away r R A)
   | zero =>
     refine ⟨invocations_zero, ?_⟩
     intro inner roots c safe
-    exact ReachFrame.of_frames (frames_outOfFuel r R) fun _ _ _ => trivial
+    exact reachFrame_fuel
   | succ n ih =>
     have prev := ih (fun k hk => steps k (by omega))
     refine ⟨invocations_succ n prev.toInvocationsFramed away objects cell intrinsic

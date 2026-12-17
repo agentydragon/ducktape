@@ -7,6 +7,7 @@ public import Operations.MachineDirectCall
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.KeyLookup
+public import EsmSplit.CoreJS.MachineCallIsolation
 
 @[expose] public section
 
@@ -170,6 +171,15 @@ theorem thrown (a : AtRequest program d n s op argument result) (primitive : arg
     rfl
   exact (a.reached.thrown threw).2
 
+private theorem returnReply (a : AtRequest program d n s op argument result) {v : Primitive}
+    (primitive : argument = arg.val)
+    (reply : w.talk (.host op (.prim .undef) [.prim arg] false) s.world.state =
+      (.done (.prim v), next)) :
+    a.cut.production = .ok v.val (update s next) := by
+  rw [a.dispatch primitive, Machine.converse]
+  simp only [conversationStep, M.bind_apply, talk_apply, reply]
+  rfl
+
 /-- A return initializes the result before running the actual remaining
 units at the original statement budget, with the queue still intact. -/
 theorem returned (a : AtRequest program d n s op argument result) {v : Primitive}
@@ -178,13 +188,51 @@ theorem returned (a : AtRequest program d n s op argument result) {v : Primitive
       (.done (.prim v), next)) :
     beforeJobs w d (n+15) program =
       Machine.runUnits (n+15) a.cut.rest { (update s next).assign result v.val with region := 0 } := by
-  have ok : a.cut.production = .ok v.val (update s next) := by
-    rw [a.dispatch primitive, Machine.converse]
-    simp only [conversationStep, M.bind_apply, talk_apply, reply]
-    rfl
-  rw [(a.reached.returned ok).2.2.2, MachineSites.Cut.after, a.destination]
+  rw [(a.reached.returned (a.returnReply primitive reply)).2.2.2, MachineSites.Cut.after, a.destination]
 
 end AtRequest
+
+/-- Rejoin at the publication boundary for any returned value and store,
+including the effects and pending jobs of callbacks during dispatch. -/
+private theorem WriterWindow.resumeReturn (c : WriterWindow p q w d n) (v : Val) (s : State w) :
+    let t := { (s.assign c.result v).assign c.cell (.bool c.flag) with region := 0 }
+    c.early.cut.resume (.ok v (s.assign c.cell (.bool c.flag))) = .ok () t ∧
+      c.late.cut.resume (.ok v s) = .ok () t := by
+  simp only [MachineSites.Cut.resume, MachineSites.Cut.after, c.early.destination, c.late.destination]
+  constructor
+  · rw [c.terminal.runs w (n+13)]
+    change Res.ok () { (s.assign c.cell (.bool c.flag)).assign c.result v with region := 0 } = _
+    rw [State.assign_comm _ _ _ _ _ c.distinct]
+  · let u := { s.assign c.result v with region := 0 }
+    have write := SharedPrefix.literalWrite (s := u) (id := c.id) (kind := .const)
+      (e := .bool c.flag) (v := .bool c.flag) (by decide) c.link rfl (n+13)
+    rw [c.remaining.runs w (n+13), Machine.runUnits, M.bind_apply, write, ite_eq_right (by omega)]
+    rfl
+
+/-- A single observed dispatch determines both installed runs, even if the
+host reenters JS before answering. A return rejoins at the FIFO checkpoint;
+a throw keeps its raw value and the private write only on the early side. -/
+theorem WriterWindow.realize (c : WriterWindow p q w d n)
+    {r : Res w Val} (reply : c.late.cut.production = r) :
+    let late := c.late.cut.resume r
+    Machine.runProgram w d (n+15) q = MachineSites.checkpoint (n+15) late ∧
+      Machine.runProgram w d (n+15) p = MachineSites.checkpoint (n+15) (match r with
+        | .ok .. => late
+        | _ => PrivateFrame.replay c.cell (.bool c.flag) late) := by
+  obtain ⟨frame, _⟩ := Machine.isolatedCallFrame c.safe.isolated (n+5)
+  have early : c.early.cut.production = PrivateFrame.replay c.cell (.bool c.flag) r := by
+    rw [← reply]
+    unfold MachineSites.Cut.production
+    rw [c.early.operands.1, c.early.operands.2, c.early.state,
+      c.late.operands.1, c.late.operands.2, c.late.state]
+    exact (frame.replayAssign c.cell (.bool c.flag)).1
+  rw [c.late.reached.program, c.early.reached.program, early, reply]
+  refine ⟨rfl, congrArg (MachineSites.checkpoint (n+15)) ?_⟩
+  cases r with
+  | ok v s =>
+    obtain ⟨l, r⟩ := c.resumeReturn v s
+    exact l.trans r.symm
+  | _ => rfl
 
 /-- The two schedules rejoin before any job runs. Even when the prefix
 queued work, both production runs use the same state for the FIFO drain. -/
@@ -197,17 +245,13 @@ theorem WriterWindow.joined (c : WriterWindow p q w d n) {v : Primitive}
       Machine.runProgram w d (n+15) p = Machine.drainJobs (n+15) (n+15) t ∧
       Machine.runProgram w d (n+15) q = Machine.drainJobs (n+15) (n+15) t := by
   intro t
+  obtain ⟨a, b⟩ := c.resumeReturn v.val (update c.state next)
   have left : beforeJobs w d (n+15) p = .ok () t := by
-    rw [c.early.returned primitive reply, c.terminal.runs w (n+13)]
-    change Res.ok () { ((update c.state next).assign c.cell (.bool c.flag)).assign c.result v.val with region := 0 } = _
-    rw [State.assign_comm _ _ _ _ _ c.distinct]
+    rw [c.early.reached.before, c.early.returnReply primitive reply]
+    exact a
   have right : beforeJobs w d (n+15) q = .ok () t := by
-    let s := { (update c.state next).assign c.result v.val with region := 0 }
-    have write := SharedPrefix.literalWrite (s := s) (id := c.id) (kind := .const)
-      (e := .bool c.flag) (v := .bool c.flag) (by decide) c.link rfl (n+13)
-    rw [c.late.returned primitive reply, c.remaining.runs w (n+13), Machine.runUnits,
-      M.bind_apply, write, ite_eq_right (by omega)]
-    rfl
+    rw [c.late.reached.before, c.late.returnReply primitive reply]
+    exact b
   exact ⟨left, right, MachineCheckpoint.production (error := none) left,
     MachineCheckpoint.production (error := none) right⟩
 

@@ -239,7 +239,7 @@ theorem Scoped.derived (name : DisplayName) (self : Bool) {parent : Expr}
             have same : (derivedClassFinish (evaluate m) a name self ms ctor c
                 {a with home := some proto} keys : M w Val) =
                 derivedClassFinish (evaluate m) b name self ms ctor c {b with home := some proto} keys := by
-              unfold derivedClassFinish
+              unfold derivedClassFinish finishDerivedMembers
               simp only [code proto _ (instanceFields_free ms keys), initSelf_agree self (.obj c) own,
                 staticEffects ok members]
             exact advanceBind (a := derivedClassFinish (evaluate m) a name self ms ctor c

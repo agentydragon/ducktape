@@ -1,7 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.MachineStopFrame
-public import EsmSplit.CoreJS.StatementFrame
+public import EsmSplit.CoreJS.MachineFrameRules
 
 @[expose] public section
 
@@ -10,11 +9,6 @@ namespace CoreJS.Machine
 variable {W : World} {G : Nat → Prop} {r : Nat} {R : Addr → Prop}
   {cells : List (Option Addr)} {A : HeapNode → Prop}
 
-/-- A finalizer saves either the body's flow or its thrown value. -/
-def CompletionSafe (A : HeapNode → Prop) : Except Val Flow → Prop
-  | .ok flow => FlowSafe A flow
-  | .error v => SafeVal A v
-
 def completionControl : Except Val Flow → Control
   | .ok flow => .ret (.flow flow)
   | .error v => .raise v
@@ -22,15 +16,7 @@ def completionControl : Except Val Flow → Control
 /-- The body remains reachable while the finalizer executes or suspends. -/
 theorem afterFinally_roots (body : Except Val Flow) (stack : List Frame) :
     SavedRoots A (.afterFinally body :: stack) ↔ CompletionSafe A body ∧ SavedRoots A stack := by
-  have head : (∀ node ∈ CoreJS.Frame.nodes (.afterFinally body), A node) ↔ CompletionSafe A body := by
-    cases body with
-    | error v => exact Iff.rfl
-    | ok flow =>
-      cases flow <;> simp [CoreJS.Frame.nodes, Flow.nodes, FlowSafe, CompletionSafe, SafeVal]
-  rw [← head]
-  simp only [SavedRoots, List.flatMap_cons, List.mem_append]
-  exact ⟨fun h => ⟨fun n hn => h n (.inl hn), fun n hn => h n (.inr hn)⟩,
-    fun h n hn => hn.elim (h.1 n) (h.2 n)⟩
+  simp only [savedRoots_cons, afterFinallyNodes_safe]
 
 /-- Only a normal finalizer reinstates the body completion. -/
 def finishFinally (body : Except Val Flow) : Except Val Flow → Except Val Flow

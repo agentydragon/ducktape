@@ -3361,6 +3361,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_invocation_frame",
+        ":corejs_machine",
         ":corejs_request_allocation",
         ":corejs_runtime_class_ops",
     ],
@@ -3387,7 +3388,14 @@ lean_proof_test(
         "CoreJS.Machine.stepPropsRest_raise",
         "CoreJS.Machine.stepPropsRest_unit",
         "CoreJS.Machine.stepSpread_reachFrame",
+        "CoreJS.baseClassFinish_frame",
+        "CoreJS.baseClassStart_frame",
         "CoreJS.classAfterScope_frame",
+        "CoreJS.derivedClassFinish_frame",
+        "CoreJS.derivedClassStart_frame",
+        "CoreJS.defineMethod_frame",
+        "CoreJS.reachFrame_makeClassMethod",
+        "CoreJS.reachFrame_finishDerived",
         "CoreJS.reachFrame_copySpread",
     ],
     deps = [
@@ -3498,6 +3506,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.Machine.cursorSafe_of_nodes",
+        "CoreJS.Machine.argTailSavesValues",
+        "CoreJS.Machine.assignmentSavesRef",
         "CoreJS.Machine.exhaustedBindingCaught",
         "CoreJS.Machine.exhaustedBindingRethrows",
         "CoreJS.Machine.guardedOver_frame",
@@ -3511,6 +3521,87 @@ lean_proof_test(
         ":corejs_machine_unwind_frame",
         ":corejs_machine_unwind_frame_examples",
     ],
+)
+
+lean_library(
+    name = "corejs_machine_entry_frame",
+    srcs = ["EsmSplit/CoreJS/MachineEntryFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_machine_invocation_frame",
+        ":corejs_machine_opaque_frame",
+        ":corejs_object_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_entry_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_entry_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_entry_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineEntryFrame"],
+    required_theorems = ["CoreJS.Machine.enter_frame"],
+    deps = [":corejs_machine_entry_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_loop_frame",
+    srcs = ["EsmSplit/CoreJS/MachineLoopFrame.lean"],
+    module_system = True,
+    deps = [":corejs_machine_unwind_frame"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_loop_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_loop_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_loop_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineLoopFrame"],
+    required_theorems = ["CoreJS.Machine.resumeLoop_frame"],
+    deps = [":corejs_machine_loop_frame"],
+)
+
+lean_library(
+    name = "corejs_machine_resume_frame",
+    srcs = ["EsmSplit/CoreJS/MachineResumeFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_expression_frame",
+        ":corejs_machine_frame_rules",
+        ":corejs_machine_invocation_frame",
+        ":corejs_machine_loop_frame",
+        ":corejs_object_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_resume_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_resume_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_resume_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineResumeFrame"],
+    required_theorems = ["CoreJS.Machine.resume_frame"],
+    deps = [":corejs_machine_resume_frame"],
 )
 
 lean_library(
@@ -3656,6 +3747,40 @@ lean_proof_test(
         "CoreJS.PrivateFrame.DrainStep.of_frames",
     ],
     deps = [":corejs_private_drain"],
+)
+
+lean_library(
+    name = "corejs_machine_call_isolation",
+    srcs = ["EsmSplit/CoreJS/MachineCallIsolation.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_call_isolation",
+        ":corejs_machine_entry_frame",
+        ":corejs_machine_resume_frame",
+        ":corejs_machine_unwind_frame",
+        ":corejs_private_replay",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_call_isolation_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineCallIsolation"],
+    required_theorems = [
+        "CoreJS.Machine.isolatedCallFrame",
+        "CoreJS.Machine.isolatedCall",
+        "CoreJS.Machine.machineFrames",
+    ],
+    deps = [":corejs_machine_call_isolation"],
+)
+
+assert_no_deps(
+    name = "corejs_machine_call_isolation_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_call_isolation"],
 )
 
 lean_library(
@@ -7135,13 +7260,50 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_frame_rules",
+    srcs = ["EsmSplit/CoreJS/MachineFrameRules.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_run_frame",
+        ":corejs_operator_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_machine_frame_rules_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineFrameRules"],
+    required_theorems = [
+        "CoreJS.Machine.ResultSafe.flow_frame",
+        "CoreJS.Machine.ResultSafe.keys_frame",
+        "CoreJS.Machine.ResultSafe.ref_frame",
+        "CoreJS.Machine.ResultSafe.safeRef_frame",
+        "CoreJS.Machine.ResultSafe.unit_frame",
+        "CoreJS.Machine.ResultSafe.val_frame",
+        "CoreJS.Machine.ResultSafe.vals_frame",
+        "CoreJS.Machine.afterFinallyNodes_safe",
+        "CoreJS.Machine.cursorNodes_safe",
+        "CoreJS.Machine.flowNodes_safe",
+        "CoreJS.Machine.optionalCursorNodes_safe",
+        "CoreJS.Machine.refNodes_safe",
+        "CoreJS.Machine.guardedOverCases_frame",
+        "CoreJS.Machine.hooksExpr_frame",
+        "CoreJS.Machine.pureNext_frame",
+        "CoreJS.Machine.savedRoots_cons",
+        "CoreJS.Machine.savedRoots_nil",
+        "CoreJS.Machine.valuesNodes_safe",
+        "CoreJS.Machine.weakenFrame",
+    ],
+    deps = [":corejs_machine_frame_rules"],
+)
+
+lean_library(
     name = "corejs_machine_invocation_frame",
     srcs = ["EsmSplit/CoreJS/MachineInvocationFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_machine_continuation_frame",
         ":corejs_machine_conversation_frame",
-        ":corejs_machine_run_frame",
+        ":corejs_machine_frame_rules",
     ],
 )
 
@@ -7203,10 +7365,7 @@ lean_library(
     name = "corejs_machine_exception_frame",
     srcs = ["EsmSplit/CoreJS/MachineExceptionFrame.lean"],
     module_system = True,
-    deps = [
-        ":corejs_machine_stop_frame",
-        ":corejs_statement_frame",
-    ],
+    deps = [":corejs_machine_frame_rules"],
 )
 
 assert_no_deps(

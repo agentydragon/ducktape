@@ -93,6 +93,14 @@ theorem Matched.observeWithJobs (matched : Matched hidden a b)
       exact after s ran
     all_goals first | exact ⟨ready, before⟩ | trivial
 
+/-- The complete program reply and the private and public binding observations. -/
+def Observed (a : Cut w n .lexical) (hidden : Addr) (flag : Val) (d : Display) (p q : Program) : Prop :=
+  let source := Machine.runProgram w d (n+15) p
+  Machine.runProgram w d (n+15) q = replay hidden flag source ∧
+  source.StateOutcome (fun s => s.cellAt hidden = a.atCall.cellAt hidden) ∧
+  source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
+    (s.assign hidden flag).cellAt cell = s.cellAt cell)
+
 /-- One source ending determines all the public bindings at once.
 Preserving the hidden binding on the source additionally needs the
 corresponding property of the reply itself. -/
@@ -102,14 +110,23 @@ theorem Matched.observe (matched : Matched hidden a b)
     (valid : ReturnsTo a.result a.production)
     (empty : NoJobs (a.resume a.production))
     (kept : a.production.StateOutcome fun s => s.cellAt hidden = a.atCall.cellAt hidden) :
-    let source := Machine.runProgram w d (n+15) p
-    Machine.runProgram w d (n+15) q = replay hidden flag source ∧
-    source.StateOutcome (fun s => s.cellAt hidden = a.atCall.cellAt hidden) ∧
-    source.StateOutcome (fun s => ∀ cell, cell ≠ hidden →
-      (s.assign hidden flag).cellAt cell = s.cellAt cell) := by
+    Observed a hidden flag d p q := by
   refine ⟨matched.program left right flag equal valid empty, ?_, publicCells _ _ _⟩
   rw [left.program]
   exact checkpoint_preserves empty (matched.preserves valid kept) (n+14)
+
+/-- The frame at the reached call supplies replay, private preservation and
+destination liveness. Check allocation before invoking the callee. -/
+theorem Matched.observeFramed (matched : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (state : b.atCall = a.atCall.assign hidden flag)
+    (frame : FramesAt hidden.region (fun _ => False)
+      (Machine.call (Kind.dispatch .lexical n) a.callee .undef [a.argument]) a.atCall)
+    (allocated : (a.atCall.cellAt a.result).isSome)
+    (empty : NoJobs (a.resume a.production)) :
+    Observed a hidden flag d p q := by
+  obtain ⟨equal, kept⟩ := matched.production flag state frame
+  exact matched.observe left right flag equal (ReturnsTo.of_preserves frame.preserves allocated) empty kept
 
 /-- Observe the actual entry names on both layouts. Unique public names
 allow aliases for a public cell but exclude ambiguous first matches. -/

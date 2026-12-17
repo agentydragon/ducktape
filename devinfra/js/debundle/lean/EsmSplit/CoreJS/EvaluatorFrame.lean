@@ -315,31 +315,25 @@ theorem evalProps_reachFrame_step {r R cells A n} (away : Away r R A) (env : Env
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      exact
-        (make a ha key "" f).bind fun value hv =>
-          (reachFrame_createData away ha key value hv).bind fun _ _ => rest tail
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
+        (defineMethod_frame away env a a ha key true .method f
+          (fun affix => make _ ha key affix f)).bind (fun _ _ => rest tail)
     | getter k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      apply (make a ha key "get " f).bind
-      intro getter safe
-      exact
-        (reachFrame_defineOwn away ha key _
-              ⟨descriptorNone_safe, descriptorField_safe safe, descriptorNone_safe⟩).bind
-          fun _ _ => rest tail
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
+        (defineMethod_frame away env a a ha key true .getter f
+          (fun affix => make _ ha key affix f)).bind (fun _ _ => rest tail)
     | setter k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      apply (make a ha key "set " f).bind
-      intro setter safe
-      exact
-        (reachFrame_defineOwn away ha key _
-              ⟨descriptorNone_safe, descriptorNone_safe, descriptorField_safe safe⟩).bind
-          fun _ _ => rest tail
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, createData] using
+        (defineMethod_frame away env a a ha key true .setter f
+          (fun affix => make _ ha key affix f)).bind (fun _ _ => rest tail)
     | spread e excluded =>
       exact
         (eval e).bind fun source hs =>
@@ -380,43 +374,32 @@ theorem evalMembers_reachFrame_step {r R cells A n} (away : Away r R A) (env : E
       cases static
       · exact hp
       · exact hc
+    have install (static : Bool) (key : PropertyKey) (kind : Machine.MethodKind) (f : Func) :=
+      (defineMethod_frame away env _ _ (hs static) key false kind f
+        (fun affix => make _ (hs static) key affix f)).bind
+          (fun _ _ => (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial)
     cases head with
     | method static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      apply (make _ (hs static) key "" f).bind
-      intro v hv
-      apply
-        (reachFrame_defineOwn away (hs static) key _
-            ⟨descriptorField_safe hv, descriptorNone_safe, descriptorNone_safe⟩).bind
-      intro _ _
-      exact (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .method f
     | getter static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      apply (make _ (hs static) key "get " f).bind
-      intro v hv
-      apply
-        (reachFrame_defineOwn away (hs static) key _
-            ⟨descriptorNone_safe, descriptorField_safe hv, descriptorNone_safe⟩).bind
-      intro _ _
-      exact (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .getter f
     | setter static k f =>
       apply (eval k).bind
       intro kv _
       apply (reachFrame_toKey r R cells A kv).bind
       intro key _
-      apply (make _ (hs static) key "set " f).bind
-      intro v hv
-      apply
-        (reachFrame_defineOwn away (hs static) key _
-            ⟨descriptorNone_safe, descriptorNone_safe, descriptorField_safe hv⟩).bind
-      intro _ _
-      exact (rest tail).bind fun xs _ => reachFrame_pure r R cells A xs trivial
+      simpa only [Machine.defineMethod, bind_assoc, pure_bind, Option.toList, List.nil_append] using
+        install static key .setter f
     | field static k _ =>
       apply (eval k).bind
       intro kv _
@@ -1125,34 +1108,14 @@ theorem evaluatorFramesIn (W : World) {G : Nat → Prop} {r : Nat} {R : Addr →
       · intro cells env t safe
         exact evalTarget_reachFrame_step away safe (fun e => prev.expr cells env e safe) t
       · intro cells env a ps safe ha
-        have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
-          (f : Func) :
-          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := safe.setHome (some home) (by simpa using h)
-          cases key with
-          | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | symbol id =>
-            cases id with
-            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalProps_reachFrame_step away env ha (prev.call cells)
-            (fun e => prev.expr cells env e safe) makeMethod
+            (fun e => prev.expr cells env e safe) (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) env safe)
             (fun ps => prev.props cells env a ps safe ha) ps
       · intro cells env p c ms safe hp hc
-        have makeMethod (home : Addr) (h : A (.obj home)) (key : PropertyKey) (affix : String)
-          (f : Func) :
-          ReachFrame G r R cells A (SafeVal A) (makeClassMethod env home key affix f : M W Val) := by
-          have available := safe.setHome (some home) (by simpa using h)
-          cases key with
-          | str name => exact make cells _ available f (.fixed (affix ++ name))
-          | symbol id =>
-            cases id with
-            | wellKnown sym => exact make cells _ available f (.fixed (affix ++ s!"[{sym.description}]"))
-            | registered | fresh => exact reachFrame_unknown r R cells A _ _
         exact
           evalMembers_reachFrame_step away env hp hc (fun e => prev.expr cells env e safe)
-            makeMethod (fun ms => prev.members cells env p c ms safe hp hc) ms
+            (reachFrame_makeClassMethod (fun e he f name => make cells e he f name) env safe) (fun ms => prev.members cells env p c ms safe hp hc) ms
       · intro cells env a fs safe ha
         exact
           evalFields_reachFrame_step away env ha (fun e => prev.expr cells env e safe)
