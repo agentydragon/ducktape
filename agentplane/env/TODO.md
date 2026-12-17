@@ -1,5 +1,18 @@
 # TODO — Agentplane environment
 
+## Report Environment Runtime quiescence precisely
+
+Expose the [Runtime stages](runtime/internal/lifecycle/contracts.go) in the public
+[`QuiesceStage`](../proto/session.proto) so an operator can tell whether shutdown is
+waiting for turn interruption, process exit, fencing, journal sealing or History.
+Preserve existing wire numbers. Test mixed versions: unknown stages must never
+authorize storage release, and only `QUIESCE_STAGE_QUIESCED` means quiescence completed.
+
+“Runner” is anachronistic here. Update comments, diagnostics and API terminology to
+name the Environment Runtime where it hosts or stops harnesses, and the Executor
+where it runs commands. Migrate public names such as `DELIVERY_STATE_RUNNER_ADMITTED`
+compatibly with existing clients and stored receipts.
+
 ## Complete Codex execution protocol coverage
 
 The execution backend rejects restricted sandbox policies, managed networking, network-proxy
