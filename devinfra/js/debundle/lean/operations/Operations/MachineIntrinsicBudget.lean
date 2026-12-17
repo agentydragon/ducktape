@@ -162,6 +162,41 @@ theorem capture_after_write (ps : List HostPromise) {written : List HostRef} {bi
     exact (HostPromise.intrinsic_after_write ps hit (d := entry)
       (value := .identity entry.binding.identity.handle) (by simp [HostPromise.reads]) mem).elim
 
+/-- A write excludes a capture only for the receiver that the binding
+actually denotes. Observed properties cannot be constant descriptors. -/
+theorem noCapture_after_member_write (ps : List HostPromise) {written : List HostRef}
+    {binding owner key : String} {w : World} (hw : HostPromise.Worlds ps w)
+    (receiver : w.StableRead (.binding binding) (.identity owner))
+    (observed : observedHostProperty owner key = true) (hit : HostRef.property owner key ∈ written)
+    {s : State World.probe} {id : Nat} {env : Env} {x : Name} {kind : DeclKind}
+    (found : Capture (HostPromise.withoutReads written ps).1 s id env x
+      (.get (.prim (.globalRef binding) []) (.str key)) kind) : False := by
+  obtain ⟨entry, mem, same, _⟩ := found.descriptor
+  simp [StableIntrinsic.readExpr] at same
+  obtain ⟨name, member⟩ := same
+  subst binding
+  have holds := HostPromise.intrinsics_worlds ((HostPromise.withoutReads written ps).2 w hw) entry mem
+  have identity := (receiver w.init).symm.trans (holds.1 w.init)
+  simp only [Option.some.injEq, Prod.mk.injEq, HostValue.identity.injEq] at identity
+  have eq := identity.1
+  subst owner
+  subst key
+  have mutableMember : entry.constant = false := by simp [StableIntrinsic.constant, observed]
+  exact HostPromise.intrinsic_after_write ps hit (d := entry)
+    (value := entry.property.value) (by simp [HostPromise.reads, mutableMember]) mem
+
+theorem capture_after_member_write (ps : List HostPromise) {written : List HostRef}
+    {binding owner key : String} {w : World} (hw : HostPromise.Worlds ps w)
+    (receiver : w.StableRead (.binding binding) (.identity owner))
+    (observed : observedHostProperty owner key = true) (hit : HostRef.property owner key ∈ written)
+    (s : State World.probe) (id : Nat) (env : Env) (x : Name) (kind : DeclKind) :
+    capture? (HostPromise.withoutReads written ps).1 s id env x
+      (.get (.prim (.globalRef binding) []) (.str key)) kind = none := by
+  cases capture? (HostPromise.withoutReads written ps).1 s id env x
+      (.get (.prim (.globalRef binding) []) (.str key)) kind with
+  | none => rfl
+  | some found => exact (noCapture_after_member_write ps hw receiver observed hit found).elim
+
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
 end
