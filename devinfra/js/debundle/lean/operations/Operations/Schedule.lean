@@ -48,7 +48,10 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
   | placed {worlds : World → Prop} {work : MachineFamily.Prepared a b}
       (placement : JointDecision.Placement worlds work)
       (admitted : ∀ w, HostPromise.Worlds ps w → worlds w) : BehaviorEvidence ps a b .allOutcomes
-  | active {work : MachineFamily.Prepared a b} (saved : ExactRows (HostPromise.Worlds ps) work) :
+  | replayed {effective : List HostPromise} {work : MachineFamily.Prepared a b}
+      (ready : work.pair.before.ready = work.pair.after.ready) (boundary : MachineFamily.Boundary work.pair)
+      (replay : StableRead.Replay effective work.pair.before.ready work.rows.before.units work.rows.after.units)
+      (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
       BehaviorEvidence ps a b .allOutcomes
   | dense {effective : List HostPromise} (checked : DenseDecision.Checked effective a b)
       (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
@@ -61,7 +64,8 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
   cases evidence with
   | initial same => exact .initial same
   | placed placement admitted => exact .placed placement (fun w hw => admitted w (admit w hw))
-  | active saved => exact .active ⟨saved.ready, saved.boundary, fun w hw => saved.runs w (admit w hw)⟩
+  | @replayed effective work ready boundary replay admitted =>
+    exact .replayed (work := work) ready boundary replay (fun w hw => admitted w (admit w hw))
   | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
   | legacy holds => exact .legacy (holds.mono admit)
 
@@ -186,10 +190,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
         ⟨saved, .capture read.comparison⟩
       return .exchanged swap ⟨.allOutcomes, saved.boundary.exported, .placed evidence (fun _ hw => hw)⟩ none
         (.script work plan.get)
-  let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
+  let replay ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  return .exchanged swap ⟨.allOutcomes, exported, .active (work := work) ⟨ready, linked, runs⟩⟩ none
+  return .exchanged swap ⟨.allOutcomes, exported, .replayed (work := work) ready linked replay (fun _ hw => hw)⟩ none
     (planFor promises work plan (some ⟨linked⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these

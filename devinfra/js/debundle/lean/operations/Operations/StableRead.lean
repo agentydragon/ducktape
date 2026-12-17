@@ -29,15 +29,6 @@ theorem read_eq {d : StableIntrinsic} {w : World} (hw : d.Satisfied w)
     rw [StableIntrinsic.evalRead_ok hw direct]
     cases d.property.value <;> rfl
 
-private def replacement? (ds : List StableIntrinsic) (e : Expr) :
-    Option ((r : Expr) × PLift (∀ w, StableIntrinsic.Worlds ds w → ∀ n env,
-      (evalExpr n env e : M w Val) = evalExpr n env r)) :=
-  ds.attach.findSome? fun ⟨d, hd⟩ => do
-    let ⟨same⟩ ← d.readMatch e
-    let ⟨direct⟩ ← d.directRead?
-    return ⟨padded d.property.value, ⟨fun w hw n env => by
-      rw [same, read_eq (hw d hd) direct]⟩⟩
-
 /-- The intrinsic constructor takes two extra steps to evaluate the global
 and literal argument. Preserve exhaustion at those bounds while projecting
 only the modeled primitive-string constructor to a local allocation. -/
@@ -57,9 +48,18 @@ theorem regexp_eq {w : World} (read : w.StableRead (.binding "RegExp") (.identit
     rw [valid]
     rfl
 
+/-- The exact descriptor or native constructor selected by projection. The
+replacement costs the same fuel as the original expression. -/
+inductive Replacement (ps : List HostPromise) : Expr → Expr → Prop where
+  | descriptor (d : StableIntrinsic) (mem : d ∈ HostPromise.intrinsics ps) (direct : d.DirectRead) :
+      Replacement ps d.readExpr (padded d.property.value)
+  | regexp {text : JSString} {data : RegExpData}
+      (read : ∀ w, HostPromise.Worlds ps w → w.StableRead (.binding "RegExp") (.identity IntrinsicName.regExp))
+      (valid : regexpConstructorData [.str text] = .ok data) :
+      Replacement ps (.new (.prim (.globalRef "RegExp") []) [.str text]) (.seq .undef (.seq .undef (.regexp data)))
+
 private def initializer? (ps : List HostPromise) (e : Expr) :
-    Option ((r : Expr) × PLift (∀ w, HostPromise.Worlds ps w → ∀ n env,
-      (evalExpr n env e : M w Val) = evalExpr n env r)) :=
+    Option ((r : Expr) × PLift (Replacement ps e r)) :=
   match e with
   | .new (.prim (.globalRef "RegExp") []) [.str text] =>
     match h : regexpConstructorData [.str text] with
@@ -67,42 +67,49 @@ private def initializer? (ps : List HostPromise) (e : Expr) :
     | .ok data => ps.attach.findSome? fun
       | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
-        return ⟨.seq .undef (.seq .undef (.regexp data)), ⟨fun w hw n env =>
-          regexp_eq (read w (hw _ mem)) h env n⟩⟩
+        return ⟨_, ⟨.regexp (fun w hw => read w (hw _ mem)) h⟩⟩
       | _ => none
-  | .get (.prim (.globalRef binding) []) (.str key) => do
-    let ⟨r, ⟨same⟩⟩ ← replacement? (HostPromise.intrinsics ps) (.get (.prim (.globalRef binding) []) (.str key))
-    return ⟨r, ⟨fun w hw => same w (HostPromise.intrinsics_worlds hw)⟩⟩
+  | .get (.prim (.globalRef binding) []) (.str key) =>
+    (HostPromise.intrinsics ps).attach.findSome? fun ⟨d, mem⟩ => do
+      let ⟨same⟩ ← d.readMatch (.get (.prim (.globalRef binding) []) (.str key))
+      let ⟨direct⟩ ← d.directRead?
+      return ⟨padded d.property.value, ⟨by rw [same]; exact .descriptor d mem direct⟩⟩
   | _ => none
 
+inductive ProjectedRow (ps : List HostPromise) : LinkedUnit → LinkedUnit → Prop where
+  | keep (u) : ProjectedRow ps u u
+  | decl {id kind name env e r} (rhs : Replacement ps e r) :
+      ProjectedRow ps (id, .decl kind name e, env) (id, .decl kind name r, env)
+
+inductive ProjectionRows (ps : List HostPromise) : List LinkedUnit → List LinkedUnit → Prop where
+  | nil : ProjectionRows ps [] []
+  | cons {u v us vs} (first : ProjectedRow ps u v) (rest : ProjectionRows ps us vs) :
+      ProjectionRows ps (u :: us) (v :: vs)
+
 private def project (ps : List HostPromise) (u : LinkedUnit) :
-    (v : LinkedUnit) × PLift (∀ w, HostPromise.Worlds ps w → ∀ n,
-      (unitStep n u : M w Flow) = unitStep n v) :=
+    (v : LinkedUnit) × PLift (ProjectedRow ps u v) :=
   match u with
   | (id, .decl kind name e, env) =>
     match initializer? ps e with
-    | some ⟨r, ⟨same⟩⟩ =>
-      ⟨(id, .decl kind name r, env), ⟨by
-        intro w hw n
-        cases n with
-        | zero => rfl
-        | succ n =>
-          change inRegion _ (execStmt (n + 1) env (.decl kind name e)) =
-            inRegion _ (execStmt (n + 1) env (.decl kind name r))
-          cases kind <;> simp only [execStmt, same w hw n env]⟩⟩
-    | none => ⟨_, ⟨fun _ _ _ => rfl⟩⟩
-  | other => ⟨other, ⟨fun _ _ _ => rfl⟩⟩
+    | some ⟨r, ⟨same⟩⟩ => ⟨_, ⟨.decl same⟩⟩
+    | none => ⟨_, ⟨.keep _⟩⟩
+  | other => ⟨_, ⟨.keep other⟩⟩
 
 def projected (ps : List HostPromise) (us : List LinkedUnit) :=
   us.map fun u => (project ps u).1
 
-theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.Worlds ps w)
-    (n : Nat) (us : List LinkedUnit) : (runUnits n us : M w Unit) = runUnits n (projected ps us) := by
+/-- The row witnesses come from the same map that supplies the replay
+input. The audit receives them without matching descriptors again. -/
+theorem projectedRows (ps : List HostPromise) (us : List LinkedUnit) :
+    ProjectionRows ps us (projected ps us) := by
   induction us with
-  | nil => rfl
-  | cons u us ih =>
-    funext s
-    simp only [projected, List.map_cons, runUnits_cons_apply, (project ps u).2.down w hw n, ih]
+  | nil => exact .nil
+  | cons u us ih => exact .cons (project ps u).2.down ih
+
+inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Type where
+  | raw (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b)
+  | projected (saved : ∃ left right, ProjectionRows ps a left ∧
+      ProjectionRows ps b right ∧ ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready left right)
 
 /-- Use the original read for publication. The evaluator needs four ticks
 here, independently of the ten-tick machine budget. Both orders run out
@@ -193,13 +200,12 @@ def capture? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.W
 diagnostic on failure; no substituted unit reaches the emitter. -/
 def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
     (plan : Option (List Nat)) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (∀ w, HostPromise.Worlds ps w → ∀ display n,
-      runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready))) := do
+    Except ExactProjectedSwap.ExchangeRefusal (Replay ps ready a b) := do
   let rule : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps) := fun state pre x y =>
     ExactProjectedSwap.liftRule _ LexicalExchange.check? state pre x y <|>
       capture? ps state pre x y <|> RegExpFactory.check? ps state pre x y
   match ExactProjectedSwap.checkScheduleFor rule ready a b plan with
-  | .ok (_, ⟨runs⟩) => return ⟨runs⟩
+  | .ok (_, ⟨runs⟩) => return .raw runs
   | .error reason =>
     unless !ps.isEmpty && a.any (fun u => match u.stmt with
         | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
@@ -208,10 +214,7 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
     let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleFor rule ready
         (projected ps a) (projected ps b) plan |
       throw reason
-    return ⟨by
-      intro w hw display n
-      rw [project_runs hw n a, project_runs hw n b]
-      exact runs w hw display n⟩
+    return .projected ⟨_, _, projectedRows ps a, projectedRows ps b, runs⟩
 
 end EsmSplit.Approaches.Operations.StableRead
 
