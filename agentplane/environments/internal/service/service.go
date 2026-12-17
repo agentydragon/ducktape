@@ -11,8 +11,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -63,7 +63,7 @@ type Service struct {
 	templateWriters        sets.Set[string]
 	collectionAuthInterval time.Duration
 	runtimeDiagnostics     RuntimeDiagnostics
-	resourceMetrics        *resourcemetrics.Client
+	hostResources          hostresources.Reader
 	guestResources         GuestResources
 	workloadInspector      requester.Inspector
 }
@@ -91,7 +91,7 @@ func New(
 		sandboxObjects: sandboxObjects, sandboxes: sandboxes, runtime: runtime,
 		lifecycle:              lifecycleManager,
 		runtimeDiagnostics:     options.RuntimeDiagnostics,
-		resourceMetrics:        options.ResourceMetrics,
+		hostResources:          options.HostResources,
 		guestResources:         options.GuestResources,
 		workloadInspector:      options.WorkloadInspector,
 		serviceReaders:         options.ServiceReaders,
@@ -110,7 +110,7 @@ type Options struct {
 	// Records holds the Sandbox records and the templates; required, and listening.
 	Records            *recordstore.Store
 	RuntimeDiagnostics RuntimeDiagnostics
-	ResourceMetrics    *resourcemetrics.Client
+	HostResources      hostresources.Reader
 	GuestResources     GuestResources
 	// WorkloadInspector reads Sandbox registrations from PolicyService; nil answers GetEnvironmentIdentityRecord
 	// with Unavailable.

@@ -1,70 +1,108 @@
 package service
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
-	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/hostresources"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/apimachinery/pkg/types"
 )
 
-func TestContainerReadingsIncludesNativeSidecars(t *testing.T) {
-	now := time.Now()
-	always := corev1.ContainerRestartPolicyAlways
-	withLimit := func(name, limit string) corev1.Container {
-		return corev1.Container{Name: name, Resources: corev1.ResourceRequirements{
-			Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(limit)},
-		}}
-	}
-	sidecar := withLimit("egress-sidecar", "128Mi")
-	sidecar.RestartPolicy = &always
-	running := func(name string) corev1.ContainerStatus {
-		return corev1.ContainerStatus{Name: name, State: corev1.ContainerState{
-			Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(now.Add(-time.Minute))},
-		}}
-	}
-	pod := corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "dev", UID: "91fa64d5-99a4-4604-9db0-f23eb5150b33"},
-		Spec: corev1.PodSpec{
-			Containers:     []corev1.Container{withLimit("environment-runtime", "4Gi"), withLimit("codex-executor", "4Gi")},
-			InitContainers: []corev1.Container{sidecar, {Name: "setup"}},
-		},
-		Status: corev1.PodStatus{
-			ContainerStatuses: []corev1.ContainerStatus{running("environment-runtime"), running("codex-executor")},
-			InitContainerStatuses: []corev1.ContainerStatus{running("egress-sidecar"), {
-				Name:  "setup",
-				State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed"}},
+type resourceReaderStub struct {
+	batches [][]hostresources.Target
+}
+
+func (r *resourceReaderStub) ReadBatch(_ context.Context, targets []hostresources.Target) ([]hostresources.Result, error) {
+	r.batches = append(r.batches, slices.Clone(targets))
+	results := make([]hostresources.Result, len(targets))
+	for i, target := range targets {
+		results[i] = hostresources.Result{
+			EnvironmentUID:  target.EnvironmentUID,
+			WorkloadRunning: true,
+			Readings: []*environmentpb.ResourceReading{{
+				Id: "container/launcher", Label: "launcher",
+				Resource: &environmentpb.ResourceReading_ContainerMemory{ContainerMemory: &environmentpb.ContainerMemory{Container: "launcher"}},
 			}},
-		},
+		}
 	}
-	sample := func(name string, bytes int64) resourcemetrics.Series {
-		return resourcemetrics.Series{Labels: map[string]string{
-			"__name__": resourcemetrics.MemoryWorkingSet, "pod": pod.Name, "container": name,
-			"id": "/kubepods.slice/kubepods-burstable-pod91fa64d5_99a4_4604_9db0_f23eb5150b33.slice/cri-containerd-example.scope",
-		}, Latest: resourcemetrics.Sample{At: now, Value: bytes}}
+	return results, nil
+}
+
+type guestResourceStub struct{}
+
+func (guestResourceStub) ResourceSample(*identitypb.EnvironmentTarget, string) (*environmentruntimepb.RuntimeResources, string) {
+	available := int64(4 << 20)
+	return &environmentruntimepb.RuntimeResources{
+		SampledAt: timestamppb.New(time.Now()), MemoryTotalBytes: protoInt64(100 << 20), MemoryAvailableBytes: &available,
+	}, "current-boot"
+}
+
+func TestDetailedAndBatchResourcesPreserveIndependentGuestSamples(t *testing.T) {
+	sandbox := sandboxObject(types.UID(sandboxUID))
+	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: "worker", UID: "current-pod"}
+	sandbox.Status.RunnerCredential = &sandboxapi.RunnerCredential{Kind: sandboxapi.RunnerCredentialKindVM, PodUID: "current-pod"}
+	objects := readerWithObjects(t, sandbox, executionAccountObject(types.UID(sandboxUID)))
+	policy := newPolicy(t)
+	host := &resourceReaderStub{}
+	service, err := New(discoveryNamespace, objects.objects, policy.View(), runtimeconfig.Catalog{}, discoveryLifecycle(t, policy, objects, nil), objects.options(Options{
+		Claims: sandboxclaims.Disabled(), HostResources: host, GuestResources: guestResourceStub{},
+	}))
+	if err != nil {
+		t.Fatal(err)
 	}
-	readings := containerReadings(&pod, []resourcemetrics.Series{
-		sample("environment-runtime", 800<<20), sample("codex-executor", 3700<<20),
-		sample("egress-sidecar", 36<<20), sample("setup", 4<<20),
+	rpc := environmentpb.NewEnvironmentServiceClient(serveFixture(t, fixtureMethods(t), func(server *grpc.Server) {
+		environmentpb.RegisterEnvironmentServiceServer(server, service)
+	}))
+	ctx := serviceContext(t, peertls.AppURI)
+	details, err := rpc.GetEnvironmentResources(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: sandboxUID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if details.Status != environmentpb.ResourceStatus_RESOURCE_STATUS_AVAILABLE || len(details.Readings) != 2 ||
+		details.Readings[0].SampledAt != nil || details.Readings[0].Warning != nil ||
+		details.Readings[1].GetGuestMemory() == nil || details.Readings[1].Warning == nil {
+		t.Fatalf("detailed resources lost the partial host or fresh guest reading: %+v", details)
+	}
+	if got := host.batches[0]; len(got) != 1 || got[0].Incarnation == nil || got[0].Incarnation.UID != "current-pod" {
+		t.Fatalf("host provider target = %+v", got)
+	}
+
+	batch, err := rpc.BatchGetEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{
+		EnvironmentUids: []string{sandboxUID, sandboxUID},
 	})
-	var names, warned []string
-	for _, reading := range readings {
-		memory := reading.GetContainerMemory()
-		names = append(names, memory.GetContainer())
-		if memory.WorkingSetBytes == nil {
-			t.Errorf("no working set for %q", reading.Id)
-		}
-		if reading.Warning != nil {
-			warned = append(warned, reading.Warning.GetResourceId())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(host.batches) != 2 || len(host.batches[1]) != 2 {
+		t.Fatalf("batch request did not reach the host provider in one call: %v", host.batches)
+	}
+	for _, summary := range batch.Items {
+		if summary.Status != details.Status || !slices.Equal(summary.SampledResourceIds, []string{"guest/memory"}) ||
+			len(summary.Warnings) != 1 || summary.Warnings[0].Reason != details.Readings[1].Warning.Reason {
+			t.Errorf("batch summary diverged from detailed readings: %+v", summary)
 		}
 	}
-	if !slices.Equal(names, []string{"environment-runtime", "codex-executor", "egress-sidecar"}) {
-		t.Fatalf("wrong containers: %v", names)
-	}
-	if !slices.Equal(warned, []string{"container/codex-executor"}) {
-		t.Fatalf("wrong warnings: %v", warned)
+	if _, err := rpc.BatchGetEnvironmentResourceSummaries(ctx, &environmentpb.BatchGetEnvironmentResourceSummariesRequest{EnvironmentUids: []string{"invalid"}}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("invalid UID batch error = %v, want InvalidArgument", err)
 	}
 }
+
+func protoInt64(value int64) *int64 { return &value }
+
+var (
+	_ hostresources.Reader = (*resourceReaderStub)(nil)
+	_ GuestResources       = guestResourceStub{}
+)

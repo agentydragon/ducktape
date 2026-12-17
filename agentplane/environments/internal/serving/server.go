@@ -14,6 +14,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/hostresources"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resume"
 	environmentservice "github.com/agentydragon/ducktape/agentplane/environments/internal/service"
@@ -138,7 +139,7 @@ func New(
 		serviceOptions.GuestResources = proxy.server
 	}
 	if settings.ResourceMetrics != nil {
-		serviceOptions.ResourceMetrics = resourcemetrics.New(settings.GetResourceMetrics())
+		serviceOptions.HostResources = hostresources.New(objects, resourcemetrics.New(settings.GetResourceMetrics()))
 	}
 	service, err := environmentservice.New(namespace, objects, identities, catalog, manager, serviceOptions)
 	if err != nil {
