@@ -4092,6 +4092,12 @@ data:
           source: identity_uid
         - key: litellm.metadata.spend_logs_metadata.agentplane.session_id
           source: session_id
+        - key: litellm.metadata.spend_logs_metadata.agentplane.step_id
+          claim: VERIFIED_CLAIM_STEP_ID
+        - key: litellm.metadata.spend_logs_metadata.agentplane.attempt_id
+          claim: VERIFIED_CLAIM_ATTEMPT_ID
+        - key: litellm.metadata.spend_logs_metadata.agentplane.attempt_no
+          claim: VERIFIED_CLAIM_ATTEMPT_NO
       headers:
         - key: x-litellm-session-id
           source: session_id

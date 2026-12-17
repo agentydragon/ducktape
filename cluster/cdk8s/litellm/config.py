@@ -117,6 +117,9 @@ def main_proxy_config() -> dict:
                     "spend_logs_metadata.agentplane.identity",
                     "spend_logs_metadata.agentplane.identity_uid",
                     "spend_logs_metadata.agentplane.session_id",
+                    "spend_logs_metadata.agentplane.step_id",
+                    "spend_logs_metadata.agentplane.attempt_id",
+                    "spend_logs_metadata.agentplane.attempt_no",
                 ],
             }
         },
