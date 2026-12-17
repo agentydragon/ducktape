@@ -39,9 +39,10 @@ _CLIENT_CERTIFICATE_EXPIRY = [
 ]
 
 _CONTROL_PLANE_IO = [
+    # Worker nodes have no explicit `worker` role label. Include every node exporter
+    # /var filesystem here and keep control-plane-only consumers filtered below.
     Rule.record(
-        "cluster:talos_system_disk_device_info",
-        (_PROMQL_DIR / "control-plane-system-disk-device-info.promql").read_text(),
+        "cluster:talos_system_disk_device_info", (_PROMQL_DIR / "talos-system-disk-device-info.promql").read_text()
     ),
     Rule.alert(
         "ControlPlaneSystemDiskBusy",
@@ -52,6 +53,18 @@ _CONTROL_PLANE_IO = [
         description=(
             "Device {{ $labels.device_path }} backing Talos /var on control-plane node {{ $labels.node }} has been "
             "busy for more than 50% of wall time over 15 minutes. Talos EPHEMERAL and etcd use this system disk."
+        ),
+    ),
+    Rule.alert(
+        "WorkerSystemDiskBusy",
+        (_PROMQL_DIR / "worker-system-disk-busy-warning.promql").read_text(),
+        for_="15m",
+        labels={"severity": "warning"},
+        summary="Worker system disk {{ $labels.device_path }} is heavily used on {{ $labels.node }}",
+        description=(
+            "Device {{ $labels.device_path }} backing Talos /var on worker node {{ $labels.node }} has been busy for "
+            "more than 80% of wall time over 15 minutes, measured over rolling 10-minute windows. Sustained system "
+            "disk use can delay kubelet image and container operations."
         ),
     ),
     Rule.alert(
@@ -99,6 +112,21 @@ _CONTROL_PLANE_IO = [
             "and node heartbeats may time out."
         ),
     ),
+]
+
+_KUBELET_RUNTIME = [
+    Rule.alert(
+        "KubeletRuntimeOperationErrors",
+        (_PROMQL_DIR / "kubelet-runtime-operation-errors-warning.promql").read_text(),
+        for_="5m",
+        labels={"severity": "warning"},
+        summary="Kubelet {{ $labels.operation_type }} failures are recurring on {{ $labels.node }}",
+        description=(
+            "Kubelet on {{ $labels.node }} recorded at least 20 additional {{ $labels.operation_type }} runtime "
+            "operation failures in the last 15 minutes. Check kubelet and container runtime logs; retries can hide "
+            "failed pod or container operations.\n"
+        ),
+    )
 ]
 
 _EXTERNAL_SECRETS = [
@@ -544,7 +572,10 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     for name, groups in (
         ("client-certificate-expiry-alerts", [group("client-certificate-expiry", _CLIENT_CERTIFICATE_EXPIRY)]),
-        ("control-plane-io-alerts", [group("control-plane-io", _CONTROL_PLANE_IO)]),
+        (
+            "control-plane-io-alerts",
+            [group("control-plane-io", _CONTROL_PLANE_IO), group("kubelet-runtime", _KUBELET_RUNTIME)],
+        ),
         ("disk-usage-rules", [group("disk-usage", _DISK_USAGE), group("piraeus-storage", _PIRAEUS)]),
         ("external-secrets-alerts", [group("external-secrets", _EXTERNAL_SECRETS)]),
         ("flux-alerts", [group("flux", _FLUX)]),
