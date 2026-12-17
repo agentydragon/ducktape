@@ -215,6 +215,7 @@ from cluster.cdk8s.monitoring import (
     mktxp as monitoring_mktxp,
     namespace as monitoring_namespace,
     network_alerts,
+    ovh_dns_probes,
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
@@ -596,6 +597,23 @@ def generate_manifests(root: Path) -> None:
             # the PodMonitor and PrometheusRule CRDs
             flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
         ],
+    )
+    monitoring_ovh_dns_probes_artifact = artifact("monitoring-ovh-dns-probes", ovh_dns_probes.OUTPUT_DIR)
+    flux.flux_kustomization(
+        flux_chart,
+        f"{monitoring_namespace.NAMESPACE}-{ovh_dns_probes.NAME}",
+        write_directory(
+            root,
+            monitoring_ovh_dns_probes_artifact,
+            functools.partial(ovh_dns_probes.chart, mesh=mesh),
+            config_map_generator=[ovh_dns_probes.CONFIG_MAP],
+        ),
+        timeout="5m",
+        depends_on=[
+            # The PodMonitor and PrometheusRule CRDs.
+            flux.flux_kustomization_depends_on(monitoring_crds_kustomization)
+        ],
+        description="UDP and TCP DNS probes from each OVH node to kube-dns and every ready CoreDNS backend.",
     )
     monitoring_smokeping_artifact = artifact("monitoring-smokeping", smokeping.OUTPUT_DIR)
     flux.flux_kustomization(
@@ -2614,6 +2632,7 @@ def generate_manifests(root: Path) -> None:
             monitoring_alloy_artifact,
             monitoring_gateway_probe_artifact,
             monitoring_home_application_probes_artifact,
+            monitoring_ovh_dns_probes_artifact,
             monitoring_home_switch_artifact,
             monitoring_loki_artifact,
             monitoring_mimir_artifact,

@@ -758,6 +758,11 @@ spec:
       name: monitoring-home-application-probes
       originRevision: "@repo"
     - copy:
+        - from: "@repo/cluster/generated/monitoring/ovh-dns-probes/**"
+          to: "@artifact/cluster/generated/monitoring/ovh-dns-probes/"
+      name: monitoring-ovh-dns-probes
+      originRevision: "@repo"
+    - copy:
         - from: "@repo/cluster/k8s/home-switch/**"
           to: "@artifact/cluster/k8s/home-switch/"
       name: monitoring-home-switch
