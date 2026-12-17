@@ -2,7 +2,8 @@ module
 
 public import Operations.DenseDecision
 public import Operations.JointPlacement
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.LinkedRun
+public import EsmSplit.CoreJS.OrderedRun
 
 public section
 
@@ -28,7 +29,7 @@ private theorem Arguments.run (args : Arguments s env es vs n frames need) (w : 
       simp only [Nat.max_le, Nat.succ_le_succ_iff,
         Nat.zero_le, true_and]
       by_cases h : n ≤ m+1 <;> simp only [h, ↓reduceIte] <;> rfl
-  | @spread x c a b o bound live found snapshot native =>
+  | @spread x c a b o es vs n frames need bound live found snapshot native tail ih =>
     have read : readVar env x (linkState w d s) = .ok (.obj a) (linkState w d s) := by
       have cell : (linkState w d s).cellAt c = some ⟨some (.obj a), b⟩ := live
       simp only [readVar, bound, M.bind_apply, getState, cell]
@@ -37,15 +38,19 @@ private theorem Arguments.run (args : Arguments s env es vs n frames need) (w : 
       obtain ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩ := native
       exact ⟨⟨p, hp, pp, it⟩, ⟨q, hq, pq, next⟩⟩
     match fuel with
-    | 0 | 1 => rfl
+    | 0 => rfl
+    | 1 => rw [ite_eq_right (by omega)]; rfl
     | m+2 =>
       have record : (linkState w d s).objAt a = some o := found
       change (readVar env x >>= fun v => iteratorValues (m+1) (callFn (m+1)) v >>= fun xs =>
-        pure (xs ++ [])) (linkState w d s) = _
-      simp only [M.bind_apply, read, snapshot.iterate record iteration, List.append_nil]
+        evalArgs (m+1) env es >>= fun ys => pure (xs ++ ys)) (linkState w d s) = _
+      simp only [M.bind_apply, read, snapshot.iterate record iteration, ih]
       by_cases h : snapshot.texts.length < m+1
-      · rw [ite_eq_left h, ite_eq_left (by omega)]
-        rfl
+      · rw [ite_eq_left h]
+        by_cases enough : n ≤ m+1
+        · rw [ite_eq_left enough, ite_eq_left (by omega)]
+          rfl
+        · rw [ite_eq_right enough, ite_eq_right (by omega)]
       · rw [ite_eq_right h, ite_eq_right (by omega)]
 
 private theorem Value.run (value : Value s env e v t n cost) (w : World) (d : Display) (fuel : Nat) :
