@@ -101,16 +101,15 @@ theorem FunctionTagResult.absent_getFrom {s : State W} {name : String} (call : C
   simp only [getOrdinaryFromWith, M.bind_apply, lookup]
   rfl
 
+theorem functionTag?_absent_getFrom {s : State W} {name : String} (call : Call W)
+    (absent : functionTag? s name = some false) :
+    getFrom call functionProto (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok .undef s :=
+  FunctionTagResult.absent_getFrom call (functionTag?_evidence absent)
+
 theorem weakMapTag?_absent_getFrom {s : State W} {name : String} (call : Call W)
     (absent : weakMapTag? s name = some false) :
     getFrom call functionProto (.host name) (.symbol (.wellKnown .toStringTag)) s = .ok .undef s :=
   (weakMapTag?_evidence absent).2.absent_getFrom call
-
-/-- A fact about the inherited lookup never licenses a direct read on a
-host value. This remains a separate operation at the evaluator boundary. -/
-theorem getProp_host_tag (s : State W) (name : String) (call : Call W) :
-    getProp call (.host name) (.symbol (.wellKnown .toStringTag)) s =
-      .unknown (.model s!"a symbol property of host value {name}") s := rfl
 
 end CoreJS
 

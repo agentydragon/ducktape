@@ -95,6 +95,12 @@ def functionTag? (s : State W) (name : String) : Option Bool := do
   let key := PropertyKey.symbol (.wellKnown .toStringTag)
   return own || (fn.props.lookup key).isSome || (root.props.lookup key).isSome
 
+/-- A measured negative function tag makes the ordinary prototype walk for
+`Get(@@toStringTag)` side-effect free. The actual read still goes through the
+shared `[[Get]]` implementation after this premise is checked. -/
+def functionTagAbsent (name : String) : M W Bool := fun s =>
+  .ok (functionTag? s name == some false) s
+
 /-- Specialize the live lookup to the observed WeakMap constructor. -/
 def weakMapTag? (s : State W) (name : String) : Option Bool :=
   if name == CollectionKind.weakMap.identity then functionTag? s name else none

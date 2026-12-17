@@ -2216,9 +2216,9 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.FunctionTagResult.absent_getFrom",
+        "CoreJS.functionTag?_absent_getFrom",
         "CoreJS.functionTag?_evidence",
         "CoreJS.functionTag?_put",
-        "CoreJS.getProp_host_tag",
         "CoreJS.hasProp_host_symbol",
         "CoreJS.perform_has",
         "CoreJS.reachFrame_hasHostSymbol",

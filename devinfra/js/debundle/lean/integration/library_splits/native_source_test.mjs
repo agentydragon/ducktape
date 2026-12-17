@@ -350,7 +350,7 @@ const observed = await entryGraph(tagFile, { observe: weakMapTag });
 const tagged = observed.observations.deployment;
 const missingTag = "a symbol property of host value %WeakMap%";
 
-test("the measured constructor chain answers presence without authorizing a symbol read", async () => {
+test("the measured WeakMap tag supports presence and a safe Get, but no nearby symbol reads", async () => {
   assert.equal(observed.api.result, false);
   assert.equal(
     Object.getOwnPropertyDescriptor(observed.observations.ctor.prototype, Symbol.toStringTag).value,
@@ -366,8 +366,26 @@ test("the measured constructor chain answers presence without authorizing a symb
   assert.ok(installed.modules.has("inspect.mjs"));
   assert.deepEqual(installed.observations.deployment, tagged);
   assert.equal(installed.api.result, observed.api.result);
+  const read = input("const ctor = WeakMap; export const result = ctor[Symbol.toStringTag];");
+  assert.equal((await entryGraph(read)).api.result, undefined);
+  assert.equal(move(read, undefined, 1).verdict.reference.reason, missingTag);
+  const { entry: readEntry, verdict: readVerdict } = move(read, tagged, 0);
+  assert.equal(readVerdict.certificateStartup.candidateCertifiedNormal, true);
+  assert.equal((await entryGraph(readEntry, { observe: weakMapTag })).api.result, undefined);
+
+  const changed = input(`
+    Object.defineProperty(Function.prototype, Symbol.toStringTag, {
+      configurable: true,
+      get() { throw new Error("tag getter"); },
+    });
+    export const tag = WeakMap[Symbol.toStringTag];
+  `);
+  await assert.rejects(entryGraph(changed));
+  const refusal = move(changed, tagged, 1).verdict;
+  assert.equal(refusal.reference.cause, "model");
+  assert.equal(refusal.reference.reason, missingTag);
+
   for (const [expression, expected, reason] of [
-    ["ctor[Symbol.toStringTag]", undefined, missingTag],
     ["Symbol.iterator in ctor", false, missingTag],
     ['Symbol("Symbol.toStringTag") in ctor', false, missingTag],
     ['Symbol.for("Symbol.toStringTag") in ctor', false, missingTag],
