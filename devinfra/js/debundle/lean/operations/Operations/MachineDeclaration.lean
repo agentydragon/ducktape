@@ -22,9 +22,9 @@ produce the value, resume the statement frame and return. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl kind x e, env) => do
     let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
-    let some dest := (env.vars.lookup x).attach | none
-    guard (s.cellAt dest.val).isSome
-    let ⟨next, step⟩ ← SharedPrefix.lexicalValue? s id env kind x e dest.val lexical dest.property
+    let resolved ← SharedPrefix.resolve? env x e
+    guard (s.cellAt resolved.dest).isSome
+    let ⟨next, step⟩ ← SharedPrefix.lexicalValue? s id lexical resolved
     return ⟨4, next, by
       intro fuel w _ d
       match fuel with

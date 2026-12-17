@@ -3439,7 +3439,10 @@ executable_test(
     name = "operations_effect_bridge_test",
     src = "Operations/EffectBridgeTest.lean",
     module_system = True,
-    deps = [":operations_machine_exchange"],
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_stable_read",
+    ],
 )
 
 lean_proof_test(
@@ -6621,6 +6624,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_effect_bridge",
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )

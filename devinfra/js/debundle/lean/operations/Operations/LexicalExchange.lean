@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.ExactProjectedSwap
 
 public section
@@ -23,58 +24,48 @@ structure Step (u : LinkedUnit) where
     ∃ v, ∀ t : State w, CellsAgree (· ∈ reads) t s →
       unitStep (n+2) u t = .ok .normal {t.assign dest v with region := 0}
 
+/-- Resolve each write exactly as the machine does. Only the evaluator's
+two-tick cutoff and update law are specific to this consumer. -/
 private def step? : (u : LinkedUnit) → Option (Step u)
   | (id, .decl kind x e, env) => do
-    if lexical : kind ≠ .var then
-      match target : env.vars.lookup x with
-      | none => none
-      | some dest =>
-        have small : ∀ {w} n (s : State w), n < 2 →
-            unitStep n (id, .decl kind x e, env) s = .fuel := by
-          intro w n s hn
-          match n with
-          | 0 => rfl
-          | 1 => cases kind <;> rfl
-          | n+2 => omega
-        match lit : e.literalValue? with
-        | some v => return ⟨dest, [], small, by
-            intro w n s _
-            refine ⟨v, fun t _ => ?_⟩
-            cases kind with
-            | var => contradiction
-            | let_ | «const» =>
-              simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-                execStmt, evalExpr_literalValue lit, pure_bind, initVar, target]
-              rfl⟩
-        | none =>
-          match he : e with
-          | .var input =>
-            match source : env.vars.lookup input with
-            | none => none
-            | some src => return ⟨dest, [src], small, by
-                subst e
-                intro w n s live
-                obtain ⟨v, hv⟩ := live src (by simp)
-                refine ⟨v, fun t same => ?_⟩
-                have read : readVar env input {t with region := id+1} =
-                    .ok v {t with region := id+1} := by
-                  obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
-                  cases val with
-                  | none => contradiction
-                  | some a =>
-                    cases value
-                    have current := (same src (by simp)).trans found
-                    simp [readVar, source, getState, M.bind_apply, State.cellAt] at current ⊢
-                    rw [current]
-                    rfl
-                cases kind with
-                | var => contradiction
-                | let_ | «const» =>
-                  simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
-                    CoreJS.inRegion, execStmt, evalExpr, M.bind_apply, modifyState, read, initVar, target]
-                  rfl⟩
-          | _ => none
-    else none
+    let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
+    let ⟨dest, target, rhs⟩ ← SharedPrefix.resolve? env x e
+    return ⟨dest, rhs.reads, by
+      intro w n s hn
+      match n with
+      | 0 => rfl
+      | 1 => cases kind <;> rfl
+      | n+2 => omega, by
+      intro w n s live
+      cases rhs with
+      | literal v lit =>
+        refine ⟨v, fun t _ => ?_⟩
+        cases kind with
+        | var => contradiction
+        | let_ | «const» =>
+          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+            execStmt, evalExpr_literalValue lit, pure_bind, initVar, target]
+          rfl
+      | alias input src source =>
+        obtain ⟨v, hv⟩ := live src (by simp [SharedPrefix.Source.reads])
+        refine ⟨v, fun t same => ?_⟩
+        have read : readVar env input {t with region := id+1} =
+            .ok v {t with region := id+1} := by
+          obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
+          cases val with
+          | none => contradiction
+          | some a =>
+            cases value
+            have current := (same src (by simp [SharedPrefix.Source.reads])).trans found
+            simp [readVar, source, getState, M.bind_apply, State.cellAt] at current ⊢
+            rw [current]
+            rfl
+        cases kind with
+        | var => contradiction
+        | let_ | «const» =>
+          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
+            CoreJS.inRegion, execStmt, evalExpr, M.bind_apply, modifyState, read, initVar, target]
+          rfl⟩
   | _ => none
 
 def Live (s : State w) (xs : List Addr) : Prop :=

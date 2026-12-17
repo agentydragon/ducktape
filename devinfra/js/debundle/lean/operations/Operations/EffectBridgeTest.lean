@@ -1,6 +1,7 @@
 module
 
 import Operations.MachineExchange
+import Operations.StableRead
 
 public section
 
@@ -35,8 +36,30 @@ private def checkVarLiteral : IO Unit := do
   let .ok () reached := Machine.runUnits 48 [a] s | throw <| IO.userError "const prefix"
   require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
 
+private def checkLexicalScript : IO Unit := do
+  for input in ["copy", "left"] do
+    let p := Program.single [
+      .decl .const "seed" (.num 7),
+      .decl .let_ "copy" (.var "seed"),
+      .decl .const "left" (.var "copy"),
+      .decl .const "marker" (.bool true),
+      .decl .const "right" (.var input)]
+    let .ok linked ready := link p (initialState World.probe p.regions [])
+      | throw <| IO.userError "lexical link"
+    let us := unitsOf linked
+    let [seed, copy, left, marker, right] := us | throw <| IO.userError "lexical schedule"
+    -- Both scripts can cross marker. The second swap is legal only if
+    -- right reads the live copy instead of the left binding it crosses.
+    let result := StableRead.check [] ready us [seed, copy, right, left, marker] (some [3, 2])
+    if input == "copy" then
+      require result.isOk "both aliases read the live copy"
+    else
+      let .error refusal := result | throw <| IO.userError "read crossed its initializer"
+      require (refusal.units == [2, 4]) "expected the second exchange to fail"
+
 def main : IO Unit := do
   checkVarLiteral
+  checkLexicalScript
   let p := Program.single [
     .decl .const "source" (.obj []),
     .decl .const "left" (.var "source"),
