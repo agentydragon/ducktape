@@ -223,8 +223,8 @@ private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : A
       | _ => false
     match rest : pre.drop i with
     | (id, .decl .const x (.var f), env) :: after =>
-      let some supplier := env.vars.lookup f | none
-      if linked : env.vars.lookup f = some supplier ∧ env.vars.lookup x = some src then
+      let ⟨supplier, supplierLookup⟩ ← (env.vars.lookup f).attach
+      if saveDest : env.vars.lookup x = some src then
         match found : ready.cellAt supplier with
         | some ⟨some (.obj fn), _⟩ =>
           if safe : (pre.take i).all (CalleeReadPrefix.checkUnit supplier fn) = true ∧
@@ -233,7 +233,7 @@ private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : A
             return ⟨fn, false, ⟨by
               intro w display n t run
               rw [← List.take_append_drop i pre, rest] at run
-              exact savedAfterPrefix linked.1 linked.2 found binding safe.1 safe.2.1 safe.2.2
+              exact savedAfterPrefix supplierLookup saveDest found binding safe.1 safe.2.1 safe.2.2
                 w display n t run⟩⟩
           else none
         | _ => none
@@ -247,11 +247,10 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
       runUnits n (pre ++ [v, u]) (linkState w display ready)))
   | pre, (i, .decl .const result (.call (.var f) []), env),
       (j, .decl .const label (.str marker), other) => do
-    let some src := env.vars.lookup f | none
-    let some dst := env.vars.lookup result | none
-    let some mark := other.vars.lookup label | none
-    if linked : env.vars.lookup f = some src ∧ env.vars.lookup result = some dst ∧
-        other.vars.lookup label = some mark ∧ src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
+    let ⟨src, srcLookup⟩ ← (env.vars.lookup f).attach
+    let ⟨dst, dstLookup⟩ ← (env.vars.lookup result).attach
+    let ⟨mark, markLookup⟩ ← (other.vars.lookup label).attach
+    if distinct : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark then
       let ⟨a, writable, ⟨stable⟩⟩ ← callee? ready pre src
       match obj : ready.objAt a with
       | some o =>
@@ -261,7 +260,7 @@ def check? (ready : State World.probe) : (pre : List LinkedUnit) → (u v : Link
             intro w display n
             have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
               (writable := writable)
-              (marker := marker) linked.1 linked.2.1 linked.2.2.1 plain code linked.2.2.2 n
+              (marker := marker) srcLookup dstLookup markLookup plain code distinct n
             simp only [runUnits_append, M.bind_apply]
             cases run : runUnits n pre (linkState w display ready) with
             | ok _ t =>
