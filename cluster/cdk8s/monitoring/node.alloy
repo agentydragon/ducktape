@@ -147,3 +147,25 @@ prometheus.scrape "kubelet_probes" {
   }
   forward_to = [prometheus.remote_write.mimir.receiver]
 }
+
+// Local cgroup-exporter reports raw major:minor device IDs from io.stat.
+// Keep the runtime leaf only, excluding unrelated controllers and per-NUMA series.
+prometheus.scrape "talos_runtime" {
+  targets = [{
+    "__address__" = "127.0.0.1:13232",
+    "instance"    = sys.env("NODE_NAME"),
+    "node"        = sys.env("NODE_NAME"),
+  }]
+  job_name        = "talos-runtime"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.relabel.talos_runtime.receiver]
+}
+
+prometheus.relabel "talos_runtime" {
+  rule {
+    source_labels = ["__name__"]
+    regex         = "up|cgroup_memory_(pgmajfault|workingset_refault_file|(anon|file|file_mapped)_bytes)|cgroup_io_(pressure_(waiting|stalled)_seconds|(read|write)_(bytes|operations))_total"
+    action        = "keep"
+  }
+  forward_to = [prometheus.remote_write.mimir.receiver]
+}

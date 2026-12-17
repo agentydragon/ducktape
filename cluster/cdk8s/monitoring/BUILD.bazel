@@ -68,8 +68,21 @@ py_library(
 )
 
 py_library(
-    name = "talos_runtime",
-    srcs = ["talos_runtime.py"],
+    name = "stack",
+    srcs = ["stack.py"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":namespace",
+        "//cluster/cdk8s:flux",
+        "//cluster/cdk8s:helm",
+        "//cluster/cdk8s:manifest_roots",
+        "//cluster/cdk8s:node_scheduling",
+        "//cluster/cdk8s:ntfy",
+        "//cluster/cdk8s:piraeus_storage",
+        "//cluster/cdk8s/providers/flux:helmrelease",
+        "//cluster/cdk8s/providers/flux:kustomization",
+        "@pypi//cdk8s",
+    ],
 )
 
 py_test(
@@ -85,37 +98,13 @@ py_test(
         "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
     },
     deps = [
-        ":stack",
-        ":talos_runtime",
+        ":alloy",
         "//:conftest",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/testing:promtool",
         "@pypi//cdk8s",
         "@pypi//more_itertools",
-        "@pypi//prometheus_client",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "stack",
-    srcs = ["stack.py"],
-    data = ["talos_runtime.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        ":namespace",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:helm",
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:ntfy",
-        "//cluster/cdk8s:piraeus_storage",
-        "//cluster/cdk8s/providers/flux:helmrelease",
-        "//cluster/cdk8s/providers/flux:kustomization",
-        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
-        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
-        "@pypi//cdk8s",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -148,6 +137,8 @@ py_library(
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:telemetry",
         "//cluster/cdk8s/providers/flux:kustomization",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@rules_python//python/runfiles",

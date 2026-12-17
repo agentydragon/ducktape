@@ -2,12 +2,12 @@ rule_files:
   - runtime.yaml
 evaluation_interval: 1m
 tests:
-  - name: Only missing, stale or failing Talos collectors warn
+  - name: Only Talos nodes without runtime metrics warn
     interval: 1m
     input_series:
       - series: kube_node_info{job="kube-state-metrics",node="healthy",os_image="Talos (v1.14.0)"}
         values: 1x20
-      - series: kube_node_info{job="kube-state-metrics",node="stale",os_image="Talos (v1.14.0)"}
+      - series: kube_node_info{job="kube-state-metrics",node="wrong-group",os_image="Talos (v1.14.0)"}
         values: 1x20
       - series: kube_node_info{job="kube-state-metrics",node="missing",os_image="Talos (v1.14.0)"}
         values: 1x20
@@ -15,18 +15,12 @@ tests:
         values: 1x20
       - series: kube_node_info{job="kube-state-metrics",node="other",os_image="NixOS"}
         values: 1x20
-      - series: talos_runtime_collection_success{job="node-exporter",node="healthy",instance="a"}
-        values: 1x20
-      - series: talos_runtime_collection_success{job="node-exporter",node="stale",instance="b"}
-        values: 1x20
-      - series: talos_runtime_collection_success{job="node-exporter",node="failed",instance="c"}
+      - series: cgroup_memory_pgmajfault{job="talos-runtime",node="healthy",cgroup="podruntime/runtime"}
         values: 0x20
-      - series: node_textfile_mtime_seconds{job="node-exporter",file="/textfiles/talos_runtime.prom",instance="a"}
-        values: 0+60x20
-      - series: node_textfile_mtime_seconds{job="node-exporter",file="/textfiles/talos_runtime.prom",instance="b"}
-        values: 0x20
-      - series: node_textfile_mtime_seconds{job="node-exporter",file="/textfiles/talos_runtime.prom",instance="c"}
-        values: 0+60x20
+      - series: cgroup_memory_pgmajfault{job="talos-runtime",node="wrong-group",cgroup="podruntime/kubelet"}
+        values: 1x20
+      - series: up{job="talos-runtime",node="failed"}
+        values: 1x20
     promql_expr_test:
       - expr: ALERTS{alertname="TalosRuntimeMetricsMissing",alertstate="firing"}
         eval_time: 20m
@@ -35,5 +29,5 @@ tests:
             value: 1
           - labels: ALERTS{alertname="TalosRuntimeMetricsMissing",alertstate="firing",node="failed",severity="warning"}
             value: 1
-          - labels: ALERTS{alertname="TalosRuntimeMetricsMissing",alertstate="firing",node="stale",severity="warning"}
+          - labels: ALERTS{alertname="TalosRuntimeMetricsMissing",alertstate="firing",node="wrong-group",severity="warning"}
             value: 1
