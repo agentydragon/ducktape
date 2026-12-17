@@ -231,6 +231,10 @@ private def captureConflict? (source candidate : List LinkedUnit) : Option Nat :
       return some id
   return none
 
+private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
+    (rows : OrderedMachine.ScheduleRows pair) : LinkedRows pair.before pair.after :=
+  ⟨rows.before.full, rows.after.full, rows.before.all_eq, rows.after.all_eq⟩
+
 /-- A native spread can become a literal only at sufficient evaluator fuel.
 Keep the machine proof on the original installed rows at every fuel. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
@@ -245,7 +249,7 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
       | _ => false))
   let ⟨ready⟩ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
-  let holds ← checkDenseExchange? promises pair.before pair.after ready plan.get
+  let holds ← checkDenseExchange? promises pair.before pair.after ready plan.get (fullSchedules rows)
   let machine ← (MachineFamily.checkPair work promises (some ⟨exported, empty⟩)).toOption
   return (machine, holds)
 
@@ -320,7 +324,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if let some (machine, ⟨holds⟩) := checkDenseWork? promises work.get plan then
       return .exchanged allowed ⟨.allOutcomes, machine.sameExports, holds⟩ none (.machine machine)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
-        (initial := initial) with
+        (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>
       let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := match strength with
         | .allOutcomes => none

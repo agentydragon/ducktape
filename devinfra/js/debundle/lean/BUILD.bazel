@@ -3729,6 +3729,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.LinkedBehavior.exactAtDepth",
         "CoreJS.LinkedBehavior.checkDenseExchange?",
+        "CoreJS.LinkedBehavior.checkLinkedSchedules",
     ],
     deps = [
         ":corejs_linked_pivot_certificate",
