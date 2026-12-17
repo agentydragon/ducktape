@@ -710,7 +710,7 @@ function ConversationBody({
                     href={traceSearchUrl(traceSearch, { kind: "session", id: thread.metadata.threadId })}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<GrafanaIcon size={15} />}
+                    leftSection={<GrafanaIcon size={18} />}
                   >
                     Thread traces Grafana
                   </Menu.Item>
@@ -721,7 +721,7 @@ function ConversationBody({
                     href={langfuseTraceUrl}
                     target="_blank"
                     rel="noreferrer"
-                    leftSection={<LangfuseIcon size={15} />}
+                    leftSection={<LangfuseIcon size={18} />}
                   >
                     {llmTraceScope === "session" ? "Session" : "Identity"} LLM traces Langfuse
                   </Menu.Item>

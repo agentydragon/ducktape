@@ -390,7 +390,7 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<GrafanaIcon size={15} />}
+                  leftSection={<GrafanaIcon size={18} />}
                 >
                   Sandbox traces Grafana
                 </Menu.Item>
@@ -401,7 +401,7 @@ export function SandboxPage({
                   href={langfuseSandboxUrl}
                   target="_blank"
                   rel="noreferrer"
-                  leftSection={<LangfuseIcon size={15} />}
+                  leftSection={<LangfuseIcon size={18} />}
                 >
                   Identity LLM traces Langfuse
                 </Menu.Item>
