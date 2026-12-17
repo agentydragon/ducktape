@@ -44,14 +44,32 @@ private theorem enterScalar {env : Env} {e : Expr} (source : SharedPrefix.Source
   | alias => rfl
   | literal _ hit => cases e <;> simp only [Expr.literalValue?, reduceCtorEq] at hit <;> rfl
 
-/-- Both a discarded scalar and a lexical declaration enter the expression,
-produce the value, resume the statement frame and return. -/
+/-- A simple assignment reads the RHS in the state reached by this row.
+The destination must already be initialized and writable. -/
+private def assignment? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (rhs : Expr) :
+    Option (Budget s (id, .expr (.assign (.var x) rhs), env)) := do
+  let r ← SharedPrefix.resolve? env x rhs
+  let ⟨v, value⟩ ← r.source.value? s
+  match cell : s.cellAt r.dest with
+  | some ⟨some old, true⟩ =>
+    return ⟨8, {s.assign r.dest v with region := 0}, by
+      intro fuel w _ d
+      let t := {linkState w d s with region := id+1}
+      have live : t.cellAt r.dest = some ⟨some old, true⟩ := cell
+      change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
+      rw [inRegion_result, SharedPrefix.assignReadBudget r.bound live (r.source.run value w d id)]
+      by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+  | _ => none
+
+/-- Discarding a scalar or initializing a declaration takes four ticks.
+A name assignment also evaluates its reference and writes through it. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl kind x e, env) => do
     let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
     let resolved ← SharedPrefix.resolve? env x e
     let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
     return budget
+  | (id, .expr (.assign (.var x) rhs), env) => assignment? s id env x rhs
   | (id, .expr e, env) => do
     let source ← SharedPrefix.resolveSource? env e
     let ⟨v, hv⟩ ← source.value? s

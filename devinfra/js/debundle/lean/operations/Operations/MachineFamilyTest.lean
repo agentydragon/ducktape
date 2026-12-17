@@ -192,11 +192,49 @@ private def checkDiscardedRead : IO Unit := do
   if (checkPair (prepare tdz (OrderedMachine.scheduleRows tdz)) []).isOk then
     throw (IO.userError "accepted the read before initialization")
 
+/-- A marker may cross a name assignment; a consumer may not see
+the stale value. Compare the linked cell at the first successful tick. -/
+private def checkAssignment : IO Unit := do
+  let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let init := (0, Stmt.decl .let_ "x" (.num 0))
+  let seed := (1, Stmt.decl .const "seed" (.num 7))
+  let marker := (3, Stmt.decl .const "marker" (.num 2))
+  let consumer := (3, Stmt.decl .const "marker" (.var "x"))
+  for rhs in [Expr.num 7, .var "seed"] do
+    let write := (2, Stmt.expr (.assign (.var "x") rhs))
+    let source := program [init, seed, write, marker]
+    let target := program [init, seed, marker, write]
+    let pair ← IO.ofExcept (checkProbePair source target)
+    let family ← IO.ofExcept (checkPair (prepare pair (OrderedMachine.scheduleRows pair)) [])
+    let [row, _, _, _] := unitsOf pair.after.linked | throw (IO.userError "missing assignment rows")
+    let some dest := row.env.vars.lookup "x" | throw (IO.userError "missing assignment destination")
+    for fuel in [:9] do
+      have _same := small family World.probe [] fuel
+      match beforeJobs World.probe [] fuel target with
+      | .fuel => unless fuel < 8 do throw (IO.userError "assignment exhausted at eight ticks")
+      | .ok () final =>
+        unless fuel == 8 && final.cellAt dest == some ⟨some (.num 7), true⟩ do
+          throw (IO.userError "wrong assignment budget or cell value")
+      | _ => throw (IO.userError "unexpected assignment outcome")
+    let stale ← IO.ofExcept (checkProbePair (program [init, seed, write, consumer])
+      (program [init, seed, consumer, write]))
+    if (checkPair (prepare stale (OrderedMachine.scheduleRows stale)) []).isOk then
+      throw (IO.userError "moved an assignment past its consumer")
+    let frozen := (0, Stmt.decl .const "x" (.num 0))
+    let invalid ← IO.ofExcept (checkProbePair (program [frozen, seed, write, marker])
+      (program [frozen, seed, marker, write]))
+    if (checkPair (prepare invalid (OrderedMachine.scheduleRows invalid)) []).isOk then
+      throw (IO.userError "accepted a write to a constant")
+    let early ← IO.ofExcept (checkProbePair source (program [write, seed, init, marker]))
+    if (checkPair (prepare early (OrderedMachine.scheduleRows early)) []).isOk then
+      throw (IO.userError "accepted a write before initialization")
+
 public def main (args : List String) : IO Unit := do
   checkPlacement
   checkVarSeed .const
   checkVarSeed .var
   checkDiscardedRead
+  checkAssignment
   let [path] := args | throw (IO.userError "expected the denial fixture")
   let text ← IO.FS.readFile path
   let graph ← split text

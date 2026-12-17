@@ -123,11 +123,12 @@ theorem finishPut {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val}
     match k with
     | 0 | 1 | k+2 => rfl
 
-/-- Assignment evaluates the reference before the literal, then resumes
-the statement. The check is about this binding, not an arbitrary lvalue. -/
-theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val} {rhs : Expr} {v : Val}
+/-- Resolve the name reference before the one-tick read. The pending
+PutValue and discard frames consume the last three ticks. -/
+theorem assignReadBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val} {rhs : Expr} {v : Val}
     (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
-    (lit : rhs.literalValue? = some v) (fuel : Nat) :
+    (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) s)
+    (fuel : Nat) :
     Machine.execStmt fuel env (.expr (.assign (.var x) rhs)) s =
       if fuel < 8 then .fuel else .ok .normal (s.assign c v) := by
   match fuel with
@@ -135,12 +136,24 @@ theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val}
   | k+5 =>
     calc
       _ = (if k < 3 then .fuel else .ok .normal (s.assign c v)) := by
-        cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst lit <;> exact finishPut linked live _ k
+        change (Machine.run (k+1) (.expr env rhs, [.assignPut env (.name x), .exprStmt]) >>= Ret.flow?) s = _
+        rw [M.bind_apply, read, ← M.bind_apply]
+        exact finishPut linked live v k
       _ = _ := by
         by_cases low : k < 3
         · rw [ite_eq_left low, ite_eq_left (show k+5 < 8 by omega)]
         · rw [ite_eq_right low, ite_eq_right (show ¬k+5 < 8 by omega)]
+
+/-- A literal assignment has no additional read obligation. -/
+theorem assignBudget {env : Env} {x : Name} {c : Addr} {s : State w} {old : Val} {rhs : Expr} {v : Val}
+    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some old, true⟩)
+    (lit : rhs.literalValue? = some v) (fuel : Nat) :
+    Machine.execStmt fuel env (.expr (.assign (.var x) rhs)) s =
+      if fuel < 8 then .fuel else .ok .normal (s.assign c v) := by
+  refine assignReadBudget linked live ?_ fuel
+  intro k n
+  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst lit <;> rfl
 
 /-- Reading a live alias leaves the state intact for the declaration frame. -/
 theorem aliasInitializer {s : State w} {env : Env} {f : Name} {v : Val}

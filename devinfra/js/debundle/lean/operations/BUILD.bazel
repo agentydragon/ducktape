@@ -3771,6 +3771,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.writeLive",
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
+        "EsmSplit.Approaches.Operations.SharedPrefix.assignReadBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
