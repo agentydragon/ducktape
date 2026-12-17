@@ -60,7 +60,7 @@ theorem runs (checked : Checked [] source candidate false) (saved : checked.plac
   refine ⟨held, ?_⟩
   obtain ⟨pair, _, _, _, _, _⟩ := checked.orderedLinks
   have same := (checked.placement.machine.get saved).down.run
-    (pair.before.forWorld host []) (pair.after.forWorld host []) (n+15) (.inl (by omega))
+    (pair.before.forWorld host []) (pair.after.forWorld host []) (n+15) (by omega)
   have reply := forwarded (n := n) (raised := raised) (p := p) called
   have call := MachineDirectCall.dispatch callee argument route sent
   dsimp only
