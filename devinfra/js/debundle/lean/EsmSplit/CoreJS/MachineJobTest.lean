@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.MachineJob
+import EsmSplit.CoreJS.JobPrefix
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -9,24 +9,26 @@ open CoreJS CoreJS.Machine
 
 /-- The first handler queues another job on the same settled promise and
 throws. Rejecting its derived promise schedules a fourth job. -/
-private def prepare : M ECMAScriptStartup.world (Addr × Val × Addr) := do
+private def prepare : M ECMAScriptStartup.world (Addr × Val × Addr × Val) := do
   let invoke := Machine.call 256
   let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.num 5]
   let cell ← newCell ⟨some source, false⟩
   let env : Env := { vars := [("source", cell)], this := .undef }
-  let body := [Stmt.expr (.callMethod (.var "source") (.str "then") []), .throw (.num 7)]
-  let .val handler ← Machine.run 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
-    | unknown "expected a handler"
+  let thrower := fun (reason : Expr) =>
+    let body := [Stmt.expr (.callMethod (.var "source") (.str "then") []), .throw reason]
+    Machine.run 256 (.expr env (.func (.mk (.fixed "") .normal false [] body)), [])
+  let .val handler ← thrower (.num 7) | unknown "expected a handler"
+  let .val reject ← thrower (.num 11) | unknown "expected a throwing reject function"
   let thenFn := invoke (.host Promise.prototypeThen)
   let .obj derived ← thenFn source [handler] | unknown "missing derived promise"
   let waiting ← thenFn source []
   let .obj listener ← thenFn (.obj derived) [] | unknown "missing rejection listener"
-  pure (derived, waiting, listener)
+  pure (derived, waiting, listener, reject)
 
 def main : IO Unit := do
   let initial := initialState ECMAScriptStartup.world 1 []
   let .ok none _ := stepJob 0 initial | throw (IO.userError "empty step consumed fuel")
-  let .ok (derived, waiting, listener) before := prepare initial
+  let .ok (derived, waiting, listener, reject) before := prepare initial
     | throw (IO.userError "could not schedule the reactions")
   let [head, second] := before.jobs.toList | throw (IO.userError "expected two initial jobs")
   let .reaction .fulfill (some cap) (some handler) (.num 5) := head
@@ -85,6 +87,30 @@ def main : IO Unit := do
   let .ok () done := drainJobs 256 4 before | throw (IO.userError "four jobs should suffice")
   unless done.jobs.isEmpty && (done.objAt listener).bind Obj.promise == some (.rejected (.num 7)) do
     throw (IO.userError "the empty rejection handler did not forward the reason")
+
+  -- First settle the waiting promise. The next handler and its replacement
+  -- reject function both enqueue and throw. A wrong expectation at that
+  -- point must not mask the resolver throw or dispatch either enqueue.
+  let throwing := Job.reaction .fulfill (some { cap with reject := reject }) (some handler) (.num 5)
+  let queued := { before with jobs := #[second, throwing] }
+  match ran : runJobPrefix 256 [second, head, wrong] queued with
+  | .throw (.num 11) failed =>
+    have _drain := drainJobs_of_runJobPrefix_throw ran 1
+    let .obj settled := waiting | throw (IO.userError "expected the waiting promise")
+    let [.reaction .fulfill (some a) none (.num 5), .reaction .fulfill (some b) none (.num 5)] :=
+        failed.jobs.toList | throw (IO.userError "lost the handler or resolver enqueue")
+    unless a.promise == extra.promise && a.promise != b.promise &&
+        (failed.objAt settled).bind Obj.promise == some (.fulfilled (.num 5)) &&
+        (failed.objAt derived).bind Obj.promise == some (.pending [reaction]) do
+      throw (IO.userError "changed the accepted prefix or settled the throwing resolver's promise")
+  | _ => throw (IO.userError "a wrong second expectation masked a resolver throw")
+  let .fuel := drainJobs 256 1 queued | throw (IO.userError "ran past the first job")
+  let .throw (.num 11) residual := drainJobs 256 2 queued
+    | throw (IO.userError "the second dispatch did not throw")
+  unless residual.jobs.size == 2 do throw (IO.userError "drained work after a resolver throw")
+  let .unknown (.model "unexpected reaction or reordered queue") _ :=
+      runJobPrefix 256 [head, wrong] before
+    | throw (IO.userError "a mismatched successful dispatch was not refused")
 
   -- A resolver throw must escape. It cannot be caught as another handler throw.
   let bad := Job.reaction .fulfill (some { cap with reject := .num 0 }) (some handler) (.num 5)
