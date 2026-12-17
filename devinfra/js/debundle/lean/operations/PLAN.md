@@ -131,8 +131,10 @@ that use case, not a general interaction proof.
 ### One machine and one schedule
 
 1. **Done:** [startup transfer](https://github.com/agentydragon/ducktape/pull/25225)
-   consumes the accepted links and order proof. The machine still checks
-   scope compatibility. The staged decode checks a different input.
+   uses the accepted links. [Placement](Operations/Schedule.lean) checks
+   the ordered scopes on the same [rows](https://github.com/agentydragon/ducktape/pull/25383)
+   and saves the machine proof for startup. Intermediate layouts can
+   lack it; startup then refuses. The staged decode checks a different input.
 2. **In progress:** [scheduling](https://github.com/agentydragon/ducktape/pull/25230)
    shares one exchange script across layout, diagnostics and startup.
    Prove each exchange at its reached prefix on
@@ -168,12 +170,23 @@ from eagerly reading its value and distinguish a computed key from a
 getter. Keep dense spreads and native constructors separate until the
 corresponding iterator and constructor obligations have machine proofs.
 
-The machine always suspends at await. Require machine evidence at every bound for ordered
+The machine [always suspends at await](https://github.com/agentydragon/ducktape/pull/25371).
+Use the [first transition](https://github.com/agentydragon/ducktape/pull/25392)
+on the full rows to cover small budgets, including pairs with identical
+first actions. Require machine evidence at every bound for ordered
 and exchanged placement. Preserve a separate normal startup witness.
 Finally move the remaining preview pivot proofs onto the same machine.
 A throw may expose different private state after a reorder: compare
 the thrown value, retained roots and pending jobs before claiming an
 observational equivalence. Do not promote it to an exact placement.
+
+**Remaining callback clients.** [External calls](https://github.com/agentydragon/ducktape/pull/25390)
+already have a machine dispatch law. Use it for the saved registration in
+`NestedCallback`, the handoff to `ReentryPaths` and the open call behind
+`CallbackSimulation` and retained replies. Replace the old call budget
+and conversation suffix together: a callback may suspend or throw before
+control returns to the caller. Only then delete the two evaluator dispatch
+lemmas in [HostDispatch](../EsmSplit/CoreJS/HostDispatch.lean).
 
 **Factor by language operation.** Track known limits and duplicated
 derivations in the [shared proof inventory](PROOF_INVENTORY.md).

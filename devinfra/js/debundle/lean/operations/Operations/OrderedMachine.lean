@@ -12,8 +12,8 @@ open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 variable {w : World}
 
 /-- The graph supplies both checked starts, order and the export permutation.
-The extra executable check only inspects scopes and syntax. In particular
-it never compares executions. Both machines use the final display. -/
+Use the saved scope proof after checking the decode of the staged files.
+Both machines use the final display. -/
 theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Operation}
     {existing : List String} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
@@ -23,7 +23,7 @@ theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Op
     {actual : Except String Program} (decoded : actual = .ok next.checked.program)
     (l : CheckedLink state.installed w next.startupDisplay)
     (r : CheckedLink next.layout.installed w next.startupDisplay)
-    (ok : compatible (active l) (active r) = true) :
+    (ev : Evidence next.installed next.layout.installed) :
     reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
     Evidence state.installed next.layout.installed ∧
@@ -32,8 +32,9 @@ theorem stagedEvidence {ps entry input} {state next : GraphState} {ops : List Op
   obtain ⟨installed, before, after, ready, units, exports⟩ :=
     GraphState.applyKeepGoing_checkedLayout initialized runLog inOrder w next.startupDisplay
   rw [unique before l, unique after r] at ready units exports
+  have base := GraphState.applyKeepGoing_baseline runLog
   exact ⟨by rw [decoded]; exact installed, ready, units,
-    evidence (GraphState.applyKeepGoing_orderedLinks runLog inOrder) l r ok, exports⟩
+    Eq.mp (congrArg (fun p => Evidence p next.layout.installed) base) ev, exports⟩
 
 /-- Specialize the certified layout to the caller's startup bound. -/
 theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
@@ -45,7 +46,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     {actual : Except String Program} (decoded : actual = .ok next.checked.program)
     (l : CheckedLink state.installed w next.startupDisplay)
     (r : CheckedLink next.layout.installed w next.startupDisplay)
-    (ok : compatible (active l) (active r) = true) (n : Nat) :
+    (ev : Evidence next.installed next.layout.installed) (n : Nat) :
     reinstall actual next.templates = .ok next.layout.installed ∧
     l.ready = r.ready ∧ executableUnits l = executableUnits r ∧
     Machine.runProgram w next.startupDisplay (n+8) state.installed =
@@ -53,7 +54,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name l.linked = .ok cells →
       ∃ published, EntryExports.resolve m.name r.linked = .ok published ∧ cells.Perm published := by
   obtain ⟨installed, ready, units, ev, exports⟩ :=
-    stagedEvidence initialized runLog inOrder decoded l r ok
+    stagedEvidence initialized runLog inOrder decoded l r ev
   exact ⟨installed, ready, units, ev.run l r (n+8) (.inl (by omega)), exports⟩
 
 /-- A normal machine result, a live read at the requested export and

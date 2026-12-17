@@ -40,10 +40,9 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
   let ordered (ev : OrderedMachine.Evidence p q) :=
     PLift.up (ev.units l r (n+8) (.inl (by omega)))
-  if let some schedule := layout then
-    if schedule.proof matches .ordered _ then
-      let ⟨ev⟩ ← schedule.ordered?
-      return ordered ev
+  if let some ⟨_, .ordered saved⟩ := layout then
+    let ⟨ev⟩ ← saved.machine
+    return ordered ev
   let pair ← match layout with
     | some checked => some checked.pair
     | none => (checkProbePair p q).toOption
@@ -52,7 +51,7 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
     let checked ← (checkMoveNaming ps pair (rows := rows)).toOption
-    let ⟨ev⟩ ← OrderedMachine.certify checked.orderedLinks pair.before pair.after rows.before rows.after
+    let ⟨ev⟩ ← checked.placement.machine
     return ordered ev
   else
     let plan := match layout with

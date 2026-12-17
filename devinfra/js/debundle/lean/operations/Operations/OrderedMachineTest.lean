@@ -201,10 +201,9 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               | throw (IO.userError "missing ordered links")
             let left ← checkedLink graph.installed world next.startupDisplay
             let right ← checkedLink next.layout.installed world next.startupDisplay
-            let .isTrue ok := (inferInstance : Decidable
-                (OrderedMachine.compatible (OrderedMachine.active left) (OrderedMachine.active right) = true))
-              | throw (IO.userError "unsupported change to a machine scope")
-            have transfer := OrderedMachine.staged initialized log ordered decoded left right ok 248
+            let .ordered saved := next.layout.proof | throw (IO.userError "missing ordered placement")
+            let some ⟨ev⟩ := saved.machine | throw (IO.userError "unsupported change to a machine scope")
+            have transfer := OrderedMachine.staged initialized log ordered decoded left right ev 248
             match installed : reinstall actual next.templates with
             | .error why => throw (IO.userError why)
             | .ok candidate =>

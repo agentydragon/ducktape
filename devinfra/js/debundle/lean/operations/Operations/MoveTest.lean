@@ -90,8 +90,8 @@ private def testChain : IO Unit := do
   unless movedB.layout.installed.evalOrder == ["a.mjs", "b.mjs", "entry.mjs"] do
     throw (IO.userError "wrong module evaluation order")
   checkResult baseline movedB.layout.installed
-  let .ordered links := movedB.layout.proof | throw (IO.userError "the ordered moves discarded their link proof")
-  have _exports : SameExports movedB.installed movedB.layout.installed := links.sameExports
+  let .ordered saved := movedB.layout.proof | throw (IO.userError "the ordered moves discarded their link proof")
+  have _exports : SameExports movedB.installed movedB.layout.installed := saved.links.sameExports
   -- Only the entry export changes. Both cells contain 7 and every executable
   -- unit still captures the same addresses.
   let wrong := { movedB.layout.installed with modules := movedB.layout.installed.modules.map fun m =>

@@ -5,6 +5,22 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: retain the ordered machine decision
+
+[Layout](Operations/Schedule.lean) already has the two active schedules.
+Use them to check changed scopes once. [Startup](Operations/StartupTransfer.lean)
+consumes that result at the actual world and display, including the
+deployment path after installation and syntax equality. A saved refusal
+cannot fall through to an exchange. Independent decoding of emitted files
+remains necessary: the first proof concerns the intended program.
+
+The [alias test](Operations/OrderedAliasTest.lean) uses the saved proof
+across different scopes. Redirecting a retained closure to a cell with
+the same initial value still fails. The small-budget case demonstrates
+why this machine proof cannot replace the all-bounds guarantee yet:
+at one tick an inert row can hide a top-level pause. Compare the first
+transition on the original schedules before filtering.
+
 ## 2026-12-16: every machine activation can pause
 
 The [shared bridge](https://github.com/agentydragon/ducktape/pull/25355)
