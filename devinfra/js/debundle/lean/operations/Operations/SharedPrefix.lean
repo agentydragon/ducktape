@@ -85,17 +85,29 @@ structure ResolvedWrite (env : Env) (x : Name) (e : Expr) where
   bound : env.vars.lookup x = some dest
   source : Source env e
 
-def resolveSource? (scope : Env) : (rhs : Expr) → Option (Source scope rhs)
+abbrev IndexFor (env : Env) := {i : ScopeIndex // i.vars = env.vars}
+
+/-- The direct and indexed paths produce the same lexical binding witness. -/
+def binding? (env : Env) (index : Option (IndexFor env)) (name : Name) :
+    Option {addr // env.vars.lookup name = some addr} := do
+  let some ⟨i, vars⟩ := index | return ← (env.vars.lookup name).attach
+  let addr ← (i.map[name]?).attach
+  return ⟨addr.val, by rw [← vars, ← i.exact]; exact addr.property⟩
+
+def resolveSource? (scope : Env) (rhs : Expr) (index : Option (IndexFor scope) := none) :
+    Option (Source scope rhs) :=
+  match rhs with
   | .var name => do
-    let some addr := (scope.vars.lookup name).attach | none
+    let addr ← binding? scope index name
     return .alias name addr.val addr.property
-  | rhs => do
-    let some v := rhs.literalValue?.attach | none
+  | e => do
+    let some v := e.literalValue?.attach | none
     return .literal v.val v.property
 
-def resolve? (env : Env) (x : Name) (e : Expr) : Option (ResolvedWrite env x e) := do
-  let some dest := (env.vars.lookup x).attach | none
-  let source ← resolveSource? env e
+def resolve? (env : Env) (x : Name) (e : Expr) (index : Option (IndexFor env) := none) :
+    Option (ResolvedWrite env x e) := do
+  let dest ← binding? env index x
+  let source ← resolveSource? env e index
   return ⟨dest.val, dest.property, source⟩
 
 /-- Look up a source only after the preceding rows have run. A live
