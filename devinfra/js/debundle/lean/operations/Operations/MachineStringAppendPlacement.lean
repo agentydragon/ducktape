@@ -195,23 +195,25 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
   | 0, u :: v :: w :: us, x :: y :: z :: vs => do
     guard (u.stmt matches .decl _ _ (.str _))
     guard (v.stmt matches .expr (.assignOp (.var _) .add (.str (.text _))))
-    let ⟨rfl⟩ ← SyntaxMatch.listEq identical us vs
+    let ⟨sameTail⟩ ← SyntaxMatch.listEq identical us vs
     let ⟨left, before⟩ ← trace? s [u,v,w]
     let ⟨right, after⟩ ← trace? s [x,y,z]
     let ⟨same, placed⟩ ← MachinePrefix.compareBudgets? left right
     let ⟨tail, rest⟩ ← trace? left.next us
     -- Keep the old final-state comparability gate even when the tail writes.
     let ⟨_⟩ ← StateMatch.probe tail.next tail.next
-    return ⟨⟨⟨tail.next, before.append rest, after.append (same ▸ rest)⟩, by
+    return ⟨⟨⟨tail.next, before.append rest, after.append (same ▸ sameTail ▸ rest)⟩, by
       intro n world d
+      subst vs
       change Machine.runUnits n ([u,v,w] ++ us) _ = Machine.runUnits n ([x,y,z] ++ us) _
       rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed]⟩⟩
   | n+1, u :: us, v :: vs => do
-    let ⟨rfl⟩ ← identical u v
+    let ⟨sameHead⟩ ← identical u v
     let ⟨head, row⟩ ← row? s u
     let ⟨tail⟩ ← window? head.next n us vs
-    return ⟨⟨by obtain ⟨next, a, b⟩ := tail.rows; exact ⟨next, .cons row a, .cons row b⟩, by
+    return ⟨⟨by subst v; obtain ⟨next, a, b⟩ := tail.rows; exact ⟨next, .cons row a, .cons row b⟩, by
       intro fuel world d
+      subst v
       rw [MachinePrefix.runCons u us (head.run fuel world trivial d),
         MachinePrefix.runCons u vs (head.run fuel world trivial d), tail.runs]⟩⟩
   | _, _, _ => none
