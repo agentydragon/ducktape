@@ -63,7 +63,6 @@ private theorem dispatch {name : String} (known : name = "save" ∨ name = "regi
     simp only [show (toW .undef : M (host propagate) WVal) = pure (.prim .undef) from rfl,
       List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
     erw [M.bind_apply, hand]
-    rfl
   have prefixNe : name.startsWith "get TypedArray.prototype." = false := by
     rcases known with rfl | rfl <;> exact String.startsWith_string_eq_false_iff.mpr (by decide)
   simp only [ExternalCall.eligible, hostAnswers, prefixNe, ExternalCall.worldArgs_object]
