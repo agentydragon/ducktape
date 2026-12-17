@@ -128,19 +128,22 @@ a deleted Sandbox's row once its teardown ends; it is woken by row notices and r
 the LISTEN connection returns. Rows have no admission, so EnvironmentService checks what the CRD did: an
 Identity changes only while nothing runs.
 
-### Rolling the Runtime assignment storage change
+### Runtime assignment storage
 
-Roll this intermediate release to every replica before applying the contract.
-On schema 15 the proxy and controller retain the JSON copy for older readers.
-After migration 16 installs the validated `runtime_assignment_only_in_columns`
-constraint, the same running replicas read and write assignments only through
-`runtime_assignment`. The switch happens in the database transaction, so a
-replica does not need a restart to notice it.
+Migration 16 makes `runtime_assignment` the only stored copy. Updates still take the
+Sandbox row lock, advance its resource version and notify watchers in the same
+transaction. A withdrawal retains its generation even after the endpoint is gone.
 
-Verify all replicas run the intermediate release and investigate assignment
-disagreement logs before rolling the contract. After the contract commits,
-roll back only to this intermediate release or newer. The earlier expand binary
-would interpret missing JSON as a withdrawal.
+**Deployment gate:** Roll the intermediate release to every replica before
+starting the contract. Its running readers and writers detect the validated
+`runtime_assignment_only_in_columns` constraint in their transaction and switch
+formats as migration 16 commits. The original expand binary interprets absent
+JSON as withdrawal and must be retired before this step.
+
+The migration locks both tables against writes and compares each assignment before
+removing the JSON copy. On disagreement it rolls back. Reconcile the reported UID
+on the intermediate release and retry. After commit, roll back only to the
+intermediate release or newer. Older binaries require restoring the JSON copy.
 
 ### Acting Identity UIDs
 

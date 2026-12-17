@@ -27,6 +27,7 @@ var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(8, &goose.GoFunc{RunTx: baseline}, nil),
 		goose.NewGoMigration(15, &goose.GoFunc{RunTx: migrateRuntimeAssignments}, nil),
+		goose.NewGoMigration(16, &goose.GoFunc{RunTx: contractRuntimeAssignments}, nil),
 	},
 }
 

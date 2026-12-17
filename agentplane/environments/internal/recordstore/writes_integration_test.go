@@ -406,9 +406,8 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	if err := store.WriteStatus(t.Context(), sb); err != nil {
 		t.Fatal(err)
 	}
-	var admission string
-	if err := store.db.QueryRowContext(t.Context(), `SELECT object::jsonb #>> '{status,runtimeAssignment,admission}' FROM sandbox_record WHERE uid=$1`, sb.UID).Scan(&admission); err != nil || admission != "SERVING" {
-		t.Fatalf("legacy JSON admission: %q, %v", admission, err)
+	if got := postgres.Count(t, store.db, `SELECT count(*) FROM sandbox_record WHERE object #> '{status,runtimeAssignment}' IS NOT NULL`); got != 0 {
+		t.Fatalf("found %d JSON assignments", got)
 	}
 	var assignmentGeneration int64
 	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&assignmentGeneration); err != nil || assignmentGeneration != 7 {
@@ -479,79 +478,6 @@ func TestRuntimeAssignmentWritesFenceGenerationsAndRetainWithdrawal(t *testing.T
 	}
 }
 
-func TestRuntimeAssignmentReadersFallBackToJSONAndWritesReconcileColumns(t *testing.T) {
-	store := openMigrated(t)
-	sb := create(t, store, "assignment-fallback")
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
-		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", Admission: sandboxapi.RuntimeServing,
-	}
-	if err := store.WriteStatus(t.Context(), sb); err != nil {
-		t.Fatal(err)
-	}
-
-	legacyWrite := get(t, store, sb)
-	legacyWrite.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
-		Generation: 8, IncarnationUID: "pod-8", Host: "10.0.0.8", Admission: sandboxapi.RuntimeObserveOnly,
-	}
-	object, err := record(legacyWrite)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE sandbox_record SET object=$2, resource_version=resource_version+1 WHERE uid=$1`, sb.UID, object); err != nil {
-		t.Fatal(err)
-	}
-
-	got := get(t, store, sb)
-	if got.Status.RuntimeAssignment == nil || got.Status.RuntimeAssignment.Generation != 8 || got.Status.RuntimeAssignment.Host != "10.0.0.8" {
-		t.Fatalf("JSON fallback assignment = %+v", got.Status.RuntimeAssignment)
-	}
-	items, _, err := store.List(t.Context(), testNamespace, "", 10)
-	if err != nil || len(items) != 1 || items[0].Status.RuntimeAssignment == nil || items[0].Status.RuntimeAssignment.Generation != 8 {
-		t.Fatalf("list fallback assignment = %+v, %v", items, err)
-	}
-	if err := store.WriteStatus(t.Context(), got); err != nil {
-		t.Fatalf("repair typed columns from newer JSON assignment: %v", err)
-	}
-	var generation int64
-	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&generation); err != nil || generation != 8 {
-		t.Fatalf("reconciled typed generation = %d, %v", generation, err)
-	}
-}
-
-func TestRuntimeAssignmentReadPreservesGenerationWhenLegacyJSONDropsIt(t *testing.T) {
-	store := openMigrated(t)
-	sb := create(t, store, "assignment-withdrawal-fallback")
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{
-		Generation: 7, IncarnationUID: "pod-7", Host: "10.0.0.7", Admission: sandboxapi.RuntimeServing,
-	}
-	if err := store.WriteStatus(t.Context(), sb); err != nil {
-		t.Fatal(err)
-	}
-
-	legacyWrite := get(t, store, sb)
-	legacyWrite.Status.RuntimeAssignment = nil
-	object, err := record(legacyWrite)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE sandbox_record SET object=$2, resource_version=resource_version+1 WHERE uid=$1`, sb.UID, object); err != nil {
-		t.Fatal(err)
-	}
-
-	got := get(t, store, sb)
-	if got.Status.RuntimeAssignment == nil || got.Status.RuntimeAssignment.Generation != 8 || got.Status.RuntimeAssignment.IncarnationUID != "" {
-		t.Fatalf("legacy field removal did not become a fenced withdrawal: %+v", got.Status.RuntimeAssignment)
-	}
-	if err := store.WriteStatus(t.Context(), got); err != nil {
-		t.Fatalf("persist withdrawal marker: %v", err)
-	}
-	var generation int64
-	var incarnation sql.NullString
-	if err := store.db.QueryRowContext(t.Context(), `SELECT generation, incarnation_uid FROM runtime_assignment WHERE environment_uid=$1`, sb.UID).Scan(&generation, &incarnation); err != nil || generation != 8 || incarnation.Valid {
-		t.Fatalf("retained typed withdrawal = generation %d, incarnation %v, %v", generation, incarnation, err)
-	}
-}
-
 func TestRuntimeAssignmentWriteRollsBackJSONWhenTypedWriteFails(t *testing.T) {
 	store := openMigrated(t)
 	sb := create(t, store, "assignment-transaction")
@@ -572,82 +498,5 @@ func TestRuntimeAssignmentWriteRollsBackJSONWhenTypedWriteFails(t *testing.T) {
 	}
 	if count := postgres.Count(t, store.db, `SELECT count(*) FROM runtime_assignment WHERE environment_uid=$1`, sb.UID); count != 0 {
 		t.Fatalf("failed transaction left %d typed assignment rows", count)
-	}
-}
-
-func TestWithdrawAfterLegacyWriterResumes(t *testing.T) {
-	store := openMigrated(t)
-	sb := create(t, store, "legacy-resume")
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7}
-	if err := store.WriteStatus(t.Context(), sb); err != nil {
-		t.Fatal(err)
-	}
-	// The old writer only updates JSON. The typed row still records withdrawal 7.
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 8, IncarnationUID: "pod-8", Host: "10.0.0.8", Admission: sandboxapi.RuntimeObserveOnly}
-	object, err := record(sb)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE sandbox_record SET object=$2, resource_version=resource_version+1 WHERE uid=$1`, sb.UID, object); err != nil {
-		t.Fatal(err)
-	}
-	resumed := get(t, store, sb)
-	resumed.Status.RuntimeAssignment = nil
-	if err := store.WriteStatus(t.Context(), resumed); err != nil {
-		t.Fatal(err)
-	}
-	if got := get(t, store, sb).Status.RuntimeAssignment; got == nil || got.Generation != 9 || got.IncarnationUID != "" {
-		t.Fatalf("withdrawal after resume: %+v", got)
-	}
-	var generation int64
-	if err := store.db.QueryRowContext(t.Context(), `SELECT generation FROM runtime_assignment WHERE environment_uid=$1 AND incarnation_uid IS NULL`, sb.UID).Scan(&generation); err != nil || generation != 9 {
-		t.Fatalf("typed withdrawal: %d, %v", generation, err)
-	}
-}
-
-func TestLiveReplicaAcrossAssignmentContract(t *testing.T) {
-	store := openMigrated(t)
-	ctx := t.Context()
-	sb := create(t, store, "live-replica")
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Host: "10.0.0.1", AcceptedBootID: "boot", Admission: sandboxapi.RuntimeServing}
-	if err := store.WriteStatus(ctx, sb); err != nil {
-		t.Fatal(err)
-	}
-	if legacy := recorded(t, store.db, sb.UID); legacy.Status.RuntimeAssignment == nil {
-		t.Fatal("expand replica cannot see assignment")
-	}
-	// Simulate the next release removing the duplicate and installing its
-	// constraint atomically. Keep using this replica's existing connection pool.
-	postgres.Exec(t, store.db, `UPDATE sandbox_record SET object=object::jsonb #- '{status,runtimeAssignment}';
- ALTER TABLE sandbox_record ADD CONSTRAINT runtime_assignment_only_in_columns
- CHECK ((object #> '{status,runtimeAssignment}') IS NULL)`)
-	current := get(t, store, sb)
-	if a := current.Status.RuntimeAssignment; a == nil || a.Generation != 1 || a.AcceptedBootID != "boot" {
-		t.Fatalf("spurious withdrawal: %+v", a)
-	}
-	rows, _, err := store.List(ctx, testNamespace, "", 10)
-	if err != nil || len(rows) != 1 || rows[0].Status.RuntimeAssignment == nil || rows[0].Status.RuntimeAssignment.AcceptedBootID != "boot" {
-		t.Fatalf("assignment list across contract: %v, %v", rows, err)
-	}
-	if err := store.RequestDeletion(ctx, current); err != nil {
-		t.Fatal(err)
-	}
-	if a := get(t, store, sb).Status.RuntimeAssignment; a == nil || a.Generation != 2 || a.Admission != sandboxapi.RuntimeDraining {
-		t.Fatalf("delete lost assignment: %+v", a)
-	}
-	other := create(t, store, "after-contract")
-	other.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "next", Admission: sandboxapi.RuntimeObserveOnly}
-	if err := store.WriteStatus(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	if a := get(t, store, other).Status.RuntimeAssignment; a == nil || a.IncarnationUID != "next" {
-		t.Fatalf("new assignment: %+v", a)
-	}
-	other.Status.RuntimeAssignment = nil
-	if err := store.WriteStatus(ctx, other); err != nil {
-		t.Fatal(err)
-	}
-	if a := get(t, store, other).Status.RuntimeAssignment; a == nil || a.Generation != 2 || a.IncarnationUID != "" {
-		t.Fatalf("withdrawal: %+v", a)
 	}
 }
