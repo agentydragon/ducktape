@@ -8498,8 +8498,11 @@ executable_test(
     src = "Operations/PrivateRegistrationComparisonTest.lean",
     module_system = True,
     deps = [
+        ":operations_interactive_call",
         ":operations_machine_direct_call",
+        ":operations_machine_private",
         ":operations_private_registration_fixture",
+        "//devinfra/js/debundle/lean:corejs_call_isolation",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
