@@ -3392,6 +3392,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_initializer_outcome",
+    testonly = False,
+    srcs = ["Operations/InitializerOutcome.lean"],
+    module_system = True,
+    deps = [
+        ":operations_initializer_startup",
+        "//devinfra/js/debundle/lean:corejs_abrupt_region",
+    ],
+)
+
+lean_proof_test(
+    name = "initializer_outcome_axioms_test",
+    modules = ["Operations.InitializerOutcome"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.run",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Stopped.noCompletion",
+    ],
+    deps = [":operations_initializer_outcome"],
+)
+
+lean_library(
     name = "operations_initializer_startup",
     testonly = False,
     srcs = ["Operations/InitializerStartup.lean"],
@@ -5568,14 +5589,22 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_initializer_output",
+    name = "operations_initializer_equivalence",
     testonly = False,
-    srcs = ["Operations/InitializerOutput.lean"],
+    srcs = ["Operations/InitializerEquivalence.lean"],
     module_system = True,
     deps = [
         ":operations_initializer_readback",
         "//devinfra/js/debundle/lean:corejs_linked_initializer",
     ],
+)
+
+lean_library(
+    name = "operations_initializer_output",
+    testonly = False,
+    srcs = ["Operations/InitializerOutput.lean"],
+    module_system = True,
+    deps = [":operations_initializer_outcome"],
 )
 
 executable_test(
@@ -5612,6 +5641,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_initializer_equivalence",
         ":operations_initializer_output",
         ":operations_initializer_startup",
         ":operations_initializer_wrapper_cut",
