@@ -120,36 +120,52 @@ theorem Checked.run (c : Checked p q) (w : World) (d : Display) (fuel : Nat) :
     Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
   MachineCheckpoint.transfer (c.before w d fuel)
 
+/-- Exact placement has already checked the public cells and both full
+schedules. These facts say nothing about the one-tick transition. -/
+structure Boundary (pair : CheckedProbePair p q) : Prop where
+  exported : SameExports p q
+  empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty
+
+private def checkedSuffix (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
+    Except String (PLift (Schedule work.pair work.count ∧ Boundary work.pair)) := do
+  let pair := work.pair
+  let rows := work.rows
+  if let some ⟨boundary⟩ := saved then
+    let ⟨checked⟩ ← work.suffix.get
+    return ⟨checked, boundary⟩
+  let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
+    | throw "changed public cells"
+  let ⟨checked⟩ ← work.suffix.get
+  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty))
+    | throw "different empty schedules"
+  return ⟨checked, pair.sameExports publicNames, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
+
 /-- Only the displaced prefix needs a specialized proof. Check the link,
 original first tick and ordered suffix once for either prefix rule. -/
 def checkWith (work : Prepared p q)
     (verify : ∀ us vs : List LinkedUnit, Except String (PLift (∀ w d n,
       Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
-      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready)))) :
+      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready))))
+    (saved : Option (PLift (Boundary work.pair)) := none) :
     Except String (Checked p q) := do
-  let pair := work.pair
   let rows := work.rows
   let count := work.count
-  let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
-    | throw "changed public cells"
-  let ⟨checked⟩ ← work.suffix.get
+  let ⟨checked, boundary⟩ ← checkedSuffix work saved
   let left := rows.before.full
   let right := rows.after.full
-  let .isTrue empty := (inferInstance : Decidable (left.isEmpty = right.isEmpty))
-    | throw "different empty schedules"
   let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
     | throw "unsupported initial machine transition"
   let ⟨runs⟩ ← verify (rows.before.units.take count) (rows.after.units.take count)
-  return ⟨pair.sameExports publicNames, checked.beforeAll
-    (by rwa [rows.before.all_eq, rows.after.all_eq])
+  return ⟨boundary.exported, checked.beforeAll boundary.empty
     (by rwa [rows.before.all_eq, rows.after.all_eq])
     (by rwa [rows.before.active_eq, rows.after.active_eq])⟩
 
 /-- Only spreads need native iteration. The prefix check itself
 validates each lexical read and allocation in the reached state. -/
-def checkPair (work : Prepared p q) (ps : List HostPromise) :
+def checkPair (work : Prepared p q) (ps : List HostPromise)
+    (saved : Option (PLift (Boundary work.pair)) := none) :
     Except String (Checked p q) :=
-  checkWith work fun us vs => do
+  checkWith work (saved := saved) fun us vs => do
     let rows := work.rows
     let nativeSpread := ps.contains .nativeArrayIteration &&
       MachineDenseSpread.closedSpread rows.before.units && MachineDenseSpread.closedSpread rows.after.units

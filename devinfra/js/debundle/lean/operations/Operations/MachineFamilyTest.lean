@@ -115,6 +115,17 @@ private def checkPlacement : IO Unit := do
   let bad ← IO.ofExcept (checkProbePair source changed)
   if (checkPair (prepare bad (OrderedMachine.scheduleRows bad)) []).isOk then
     throw (IO.userError "accepted a changed suffix")
+  -- Without placement evidence the standalone checker must resolve the
+  -- exported cell itself, even when both initializers write the same value.
+  let a := (0, Stmt.decl .const "a" (.num 7))
+  let b := (1, Stmt.decl .const "b" (.num 7))
+  let publish := fun body name => Program.mk "main" [⟨"main", [], body, [("result", name)]⟩]
+  let original := publish [a, b] "a"
+  let swapped ← IO.ofExcept (checkProbePair original (publish [b, a] "a"))
+  discard <| IO.ofExcept (checkPair (prepare swapped (OrderedMachine.scheduleRows swapped)) [])
+  let redirected ← IO.ofExcept (checkProbePair original (publish [b, a] "b"))
+  let .error "changed public cells" := checkPair (prepare redirected (OrderedMachine.scheduleRows redirected)) []
+    | throw (IO.userError "missed a redirected public cell")
   let table := (0, Stmt.decl .const "table" (.arr [.str "item"]))
   let copy := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table")]))
   let dense ← IO.ofExcept (checkProbePair (program [table, text, copy]) (program [table, copy, text]))

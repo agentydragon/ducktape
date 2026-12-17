@@ -101,10 +101,11 @@ evaluator proof still discharges the published baseline guarantee. -/
 private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
     (level : Strength)
-    (script : Thunk (Option (List Nat))) : ExchangePlan p q := Id.run do
+    (script : Thunk (Option (List Nat)))
+    (saved : Option (PLift (MachineFamily.Boundary pair)) := none) : ExchangePlan p q := Id.run do
   let work := MachineFamily.prepare pair rows initial
   if level == .allOutcomes then
-    if let .ok checked := MachineFamily.checkPair work ps then
+    if let .ok checked := MachineFamily.checkPair work ps saved then
       return .machine checked
   return .script work script.get
 
@@ -143,7 +144,8 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         have ran := runs w hw display (fuel + 1)
         unfold first second at ran
         rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran⟩ none (exchangePlan promises pair rows initial .allOutcomes plan)
+        exact ran⟩ none (exchangePlan promises pair rows initial .allOutcomes plan
+          (some ⟨exported, fullEmpty⟩))
   else
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
 
