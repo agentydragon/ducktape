@@ -1,6 +1,7 @@
 module
 
 import Operations.Schedule
+import Operations.PrivateThrowAudit
 import EsmSplit.CoreJS.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
 
@@ -36,8 +37,19 @@ private def primitive : IO Unit := do
   let q := program true (.str "interrupted")
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  if checked.proof matches .behavioral _ _ (.machine _) then
-    throw (IO.userError "published an exact machine placement across a private throw")
+  let .exchanged _ result (some refusal) (.script work steps) := checked |
+    throw (IO.userError "expected the private throw's bounded script and first failure")
+  unless result.strength == .upToStop && steps == some [0] do
+    throw (IO.userError "changed primitive-throw publication")
+  let .privateThrow _ := result | throw (IO.userError "private throw used the legacy comparison")
+  let some ⟨cert⟩ := PrivateThrow.check? work steps | throw (IO.userError "missing private throw certificate")
+  have _recursive := cert.holds []
+  have _machine := cert.rows.machine World.probe [] 0
+  if (PrivateThrow.check? work none).isSome || (PrivateThrow.check? work (some [1])).isSome then
+    throw (IO.userError "accepted an absent or stale swap script")
+  let some inventory := refusal.get.exchangeInventory.get | throw (IO.userError "lost exchange diagnostics")
+  unless inventory.checked == 1 && inventory.refusals == #[(0,1)] do
+    throw (IO.userError "changed refused exchange identities")
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
   let allowed : HeapNode → Bool := fun
@@ -71,6 +83,9 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
+  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
+  if (PrivateThrow.check? work (some [0])).isSome then
+    throw (IO.userError "accepted a throw rooted in the moved declaration")
   if (checkLinkedMove [] pair true).isOk then
     throw (IO.userError "accepted a throw that reads the moved declaration")
   for n in [:4] do

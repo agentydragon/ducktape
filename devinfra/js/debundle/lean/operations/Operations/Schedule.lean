@@ -9,6 +9,7 @@ public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.PropertyRead
 public import Operations.SeedReadPivot
+public import Operations.PrivateThrow
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
@@ -58,6 +59,7 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
       (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
       BehaviorEvidence ps a b .allOutcomes
   | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : BehaviorEvidence ps a b .upToStop
+  | privateThrow {pair : CheckedProbePair a b} (hit : PrivateThrow.Checked pair) : BehaviorEvidence ps a b .upToStop
   | legacy {level : Strength} (holds : level.Holds (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
 theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
@@ -70,6 +72,7 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
     exact .replayed (work := work) ready boundary replay (fun w hw => admitted w (admit w hw))
   | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
   | seed hit => exact .seed hit
+  | privateThrow hit => exact .privateThrow hit
   | legacy holds => exact .legacy (holds.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
@@ -96,6 +99,7 @@ inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
       RecordScalar.Witness work.pair.before.ready work.left work.right)
   | retained (hit : RetainedAppend a b)
   | seed (hit : ∃ pair : CheckedProbePair a b, SeedReadPivot.Checked pair)
+  | privateThrow (hit : ∃ pair : CheckedProbePair a b, PrivateThrow.Checked pair)
 
 def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
   | .recordScalar hit => ⟨.allOutcomes, by obtain ⟨_, saved, _⟩ := hit; exact saved.boundary.exported,
@@ -103,6 +107,8 @@ def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
       by obtain ⟨_, h⟩ := hit; exact .seed h⟩
+  | .privateThrow hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
+      by obtain ⟨_, h⟩ := hit; exact .privateThrow h⟩
   | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
       by cases hit with | found saved rows => exact .placed ⟨saved, .append rows⟩ (fun _ _ => trivial)⟩
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
@@ -116,6 +122,7 @@ def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
   match choice with
   | .recordScalar hit => .recordScalar hit
   | .seed hit => .seed hit
+  | .privateThrow hit => .privateThrow hit
   | .retained hit => .retained hit
   | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
   | .record hit => .record (by
@@ -467,6 +474,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
     if initial.get.isSome then
       if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
+      if let some ⟨hit⟩ := PrivateThrow.check? work.get plan.get then
+        return .exchanged allowed (.privateThrow ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>
