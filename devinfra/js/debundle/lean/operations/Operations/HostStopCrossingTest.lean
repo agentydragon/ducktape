@@ -68,8 +68,7 @@ private def checkLiteral (a b : Program) (name : String) : IO Unit := do
       ("object instead of string", (check .tdz .object "hook" a b name 128).isSome),
       ("different string", (check .tdz (.string "x") "hook" a b name 128).isSome)] do
     if hit then throw (IO.userError s!"unexpected literal crossing witness for {why}")
-  letI : Subsingleton World.probe.σ := inferInstanceAs (Subsingleton Unit)
-  let ⟨(s, t), _same⟩ ← quietPair World.probe a b
+  let ⟨(s, t), _same⟩ ← @quietPair World.probe (inferInstanceAs (Subsingleton Unit)) a b
   let some ⟨cell, _⟩ := NormalExport.sharedAddress? World.probe a b name
     | throw (IO.userError "lost the public tag cell")
   unless s.region == 1 && t.region == 1 && s.cellAt cell == some ⟨none, false⟩ &&
