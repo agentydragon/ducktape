@@ -4521,6 +4521,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader_after_write",
         "EsmSplit.Approaches.Operations.MachineRegExp.directReader?",
         "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.runs",
+        "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.timing",
         "EsmSplit.Approaches.Operations.MachineRegExp.ReaderSwap.directRuns",
     ],
     deps = [":operations_regexp_reader_audit"],

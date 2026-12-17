@@ -114,17 +114,16 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
     if (resolve (some (box.id+1)) (some (lit.id+1)) readerBudget.next aliasCall).isSome ||
         (RegExpFactory.check? moved.promises initial [box] aliasCall lit).isSome then
       throw (IO.userError "accepted a callee cell in the reader region")
+    have _reader : MachineRegExp.AtCost [box] ready (linkState world [] budget.next) 4 := by
+      intro n
+      rw [runUnits_cons_apply, savedReader.run world [] n]
+      by_cases low : n < 4 <;> simp only [low, ↓reduceIte] <;> rfl
     for n in [:13] do
-      have _audit := savedReader.run world [] n
       have _machine := budget.run n world trivial []
       match Machine.runUnits n [box] ready with
       | .fuel => unless n < 12 do throw (IO.userError "reader machine exhausted at 12")
       | .ok () _ => unless n == 12 do throw (IO.userError "reader machine finished early")
       | _ => throw (IO.userError "unexpected reader machine result")
-      match runUnits n [box] ready with
-      | .fuel => unless n < 4 do throw (IO.userError "reader audit exhausted at 4")
-      | .ok () _ => unless n ≥ 4 do throw (IO.userError "reader audit finished early")
-      | _ => throw (IO.userError "unexpected reader audit result")
     let us := work.rows.before.units
     let vs := work.rows.after.units
     let script := ExactProjectedSwap.scriptFor us vs
@@ -138,14 +137,10 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat)
       throw (IO.userError "accepted a reversed exchange script")
     if (MachineRegExp.factoryReader? moved.promises initial [box,aliasCall,lit] [lit,box,aliasCall] plan).isSome then
       throw (IO.userError "accepted a cross-region callee")
-    for n in [:28] do
-      have _machine := swap.machine world admitted [] n
-      have _audit := swap.factoryRuns world admitted [] n
-      for rows in [work.left,work.right] do
-        match runUnits n rows ready with
-        | .fuel => unless n < 8 do throw (IO.userError "factory evaluator exhausted at 8")
-        | .ok () _ => unless n ≥ 8 do throw (IO.userError "factory evaluator finished early")
-        | _ => throw (IO.userError "unexpected factory evaluator result")
+    have _factory : ∃ t, MachineRegExp.AtCost work.left ready t 8 ∧
+        MachineRegExp.AtCost work.right ready t 8 := by
+      obtain ⟨t, timing⟩ := swap.timing 8 (fun step _ hw d n => step.run hw d n)
+      exact ⟨_, timing world admitted []⟩
   let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
   unless (compare moved.promises).isSome do
     throw (IO.userError "lost the RegExp budget on the actual move")

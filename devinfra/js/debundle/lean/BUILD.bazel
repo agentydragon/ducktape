@@ -4642,9 +4642,9 @@ assert_no_deps(
 executable_test(
     name = "self_fallback_window_test",
     src = "SelfFallbackWindowTest.lean",
-    meta_deps = [":corejs_linked_step"],
+    meta_deps = [":corejs_machine"],
     module_system = True,
-    deps = [":corejs_linked_step"],
+    deps = [":corejs_machine"],
 )
 
 lean_library(
