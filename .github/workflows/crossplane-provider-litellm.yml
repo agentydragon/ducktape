@@ -1,5 +1,5 @@
 # Build the patched LiteLLM Crossplane package on pull requests, and publish it
-# to Forgejo, then copy it to GitLab, only after the change lands on devel.
+# to GitLab only after the change lands on devel.
 name: LiteLLM Crossplane Provider
 
 on:
@@ -36,10 +36,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release=cluster/cdk8s/providers/litellm/release.py
-          for field in go_version package_tag package_reference; do
-            echo "$field=$(python3 "$release" "$field")" >> "$GITHUB_OUTPUT"
-          done
+          echo "go_version=$(python3 cluster/cdk8s/providers/litellm/release.py go_version)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@v7
         with:
@@ -48,16 +45,11 @@ jobs:
 
       - uses: docker/setup-buildx-action@v4
 
-      - name: Authenticate to Forgejo registry
-        env:
-          FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
-        if: env.PUBLISH == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "$FORGEJO_IMAGES_PASSWORD" | docker login git.allegedly.works \
-            -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
+      - if: env.PUBLISH == 'true'
+        uses: ./.github/actions/gitlab-registry-login
+        with:
+          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
 
       - name: Build and test package
         shell: bash
@@ -69,12 +61,3 @@ jobs:
           else
             cluster/cdk8s/providers/litellm/build_xpkg.sh "$output_dir"
           fi
-
-      - if: env.PUBLISH == 'true'
-        uses: ./.github/actions/push-to-gitlab
-        with:
-          source: ${{ steps.release.outputs.package_reference }}
-          name: provider-litellm
-          tags: ${{ steps.release.outputs.package_tag }}
-          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}

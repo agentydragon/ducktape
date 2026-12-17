@@ -3063,15 +3063,7 @@ spec:
   dependsOn:
     - name: crossplane
       namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: forgejo-images
-      namespace: ducktape-flux
   healthCheckExprs:
-    - apiVersion: external-secrets.io/v1
-      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
-      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')
-      kind: ExternalSecret
     - apiVersion: pkg.crossplane.io/v1
       current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
       failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
