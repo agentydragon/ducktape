@@ -1159,7 +1159,7 @@ lean_library(
     name = "corejs_window_guard",
     srcs = ["EsmSplit/CoreJS/WindowGuard.lean"],
     module_system = True,
-    deps = [":corejs_eval_fuel"],
+    deps = [":corejs_machine"],
 )
 
 lean_proof_test(
@@ -1167,6 +1167,7 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.WindowGuard"],
     required_theorems = [
         "CoreJS.WindowGuard.probe_ok",
+        "CoreJS.WindowGuard.probe_unanswered",
         "CoreJS.WindowGuard.run_guard",
     ],
     deps = [":corejs_window_guard"],
