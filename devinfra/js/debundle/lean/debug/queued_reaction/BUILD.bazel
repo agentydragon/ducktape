@@ -48,6 +48,7 @@ lean_proof_test(
         "QueuedReaction.reversed",
         "QueuedReaction.wrong_handler",
         "QueuedReaction.after_settlement",
+        "QueuedReaction.reversed_step",
     ],
     deps = [":resume"],
 )

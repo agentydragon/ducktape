@@ -3197,7 +3197,7 @@ lean_library(
     name = "corejs_await_fulfillment",
     srcs = ["EsmSplit/CoreJS/AwaitFulfillment.lean"],
     module_system = True,
-    deps = [":corejs_machine"],
+    deps = [":corejs_machine_job"],
 )
 
 lean_proof_test(
@@ -3206,6 +3206,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.AwaitFulfillment.capability_blocks",
         "CoreJS.AwaitFulfillment.resume_head",
+        "CoreJS.AwaitFulfillment.stepJob_return_iff",
         "CoreJS.AwaitFulfillment.return_live",
     ],
     deps = [":corejs_await_fulfillment"],
