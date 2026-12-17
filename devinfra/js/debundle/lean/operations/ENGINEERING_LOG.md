@@ -343,9 +343,13 @@ replaces a sibling with the renamed reader in a queued job or just
 before throwing. It also checks rejection of a pending job, an engine
 diagnostic and exhaustion.
 
-The [recursive comparison](Operations/RecursiveSharedPresentation.lean)
-still allows a helper to read the verified source during startup. Both
-paths check the same physical spelling, live receiver and name descriptor.
+When a helper reads the verified source during startup,
+[inspectPresented](Operations/MachineSharedPresentation.lean) checks the
+ordered scopes and first actions before transferring the call and job
+drain. The [test](Operations/SharedPresentationTest.lean) reflects the
+renamed function after a normal return and after its name becomes the
+message of a thrown TypeError. The [recursive proof](Operations/RecursiveSharedPresentation.lean)
+retains its own audit.
 
 ## 2026-12-17: reflecting a live export after startup
 

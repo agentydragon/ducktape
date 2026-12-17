@@ -1,7 +1,7 @@
 module
 
 import Operations.Reference
-import Operations.RecursiveSharedPresentation
+import Operations.MachineSharedPresentation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -32,7 +32,7 @@ private def plan (tag : String) (raises : Bool) : Except String CallableReceiver
 
 private def exercise {p tree} (c : SharedPresentation.Checked p tree 1) (raises : Bool) : IO Unit := do
   let w := referenceWorld [] (some .node)
-  let r ← IO.ofExcept (inspect c w 200 "reader")
+  let r ← IO.ofExcept (inspectPresented c w 200 "reader")
   let _proof := r.reflection
   match raises, r.ending with
   | false, .ok () => pure ()
@@ -49,9 +49,9 @@ private def exercise {p tree} (c : SharedPresentation.Checked p tree 1) (raises 
     | throw (IO.userError "failed to change intrinsic after startup")
   let .unknown (.model "unverified startup receiver") _ := c.source.reflect 20 r.cell stale
     | throw (IO.userError "replayed source after the intrinsic changed")
-  let .error "wrong callable origin" := inspect c w 200 "other" |
+  let .error "wrong callable origin" := inspectPresented c w 200 "other" |
     throw (IO.userError "accepted another function with the same return value")
-  let .error "startup did not complete or throw" := inspect c w 0 "reader" |
+  let .error "startup did not complete or throw" := inspectPresented c w 0 "reader" |
     throw (IO.userError "treated exhaustion as a client")
 
 private def stage (root : System.FilePath) (name : String) (raises tamper : Bool) : IO Unit := do
