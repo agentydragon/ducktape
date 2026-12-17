@@ -87,6 +87,10 @@ theorem UnitSummaries.toArray_getD (B : UnitSummaries) (i : Nat) : B.toArray.get
 def UnitSummaries.declarers (B : UnitSummaries) (u : Name) : List UnitSummary :=
   B.filter (·.defs.contains u)
 
+/-- The statements that declare each name, ascending. -/
+def UnitSummaries.declIdx (B : UnitSummaries) : Std.TreeMap Name (List Nat) :=
+  B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
+
 /-! ## The read closure
 
 Running a statement may call any function value it can read, and a function body reads its `lazy`

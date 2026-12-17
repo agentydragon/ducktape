@@ -51,7 +51,7 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import cilium, node_scheduling, piraeus_storage
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine_pool import container_disk_pool_template
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints, mimir
@@ -113,7 +113,7 @@ _DEMAND_QUERY = (
 _MEMORY = Size.gibibytes(8)
 _NESTED_VIRT_FEATURES = ("svm", "vmx")
 # Fresh-boot and workload evidence for this manual pin: devinfra/buildbuddy/kvm/x/nixos_worker_qualification/results.md.
-_IMAGE = "git.allegedly.works/ducktape-ci/buildbuddy-kvm-worker-spike@sha256:21df8d193ec6d68d5b1a596b49ef18318cc26019560694ed16462aa6e64a87ff"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/buildbuddy-kvm-worker-spike@sha256:21df8d193ec6d68d5b1a596b49ef18318cc26019560694ed16462aa6e64a87ff"
 _HTTPS_HOSTS = ("remote.buildbuddy.io",)
 
 
@@ -322,9 +322,6 @@ def chart(app: App) -> Chart:
             ),
         },
     )
-    registry_credentials = pull_credentials.forgejo_images_creds_external_secret(
-        chart, "registry-credentials", namespace=NAMESPACE
-    )
     # Each worker registers its own executor in pool `kvm-vm` and runs one action at a time.
     VirtualMachinePool(
         chart,
@@ -332,7 +329,7 @@ def chart(app: App) -> Chart:
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE, labels=_WORKER_LABELS),
         spec=VirtualMachinePoolSpec(
             selector=VirtualMachinePoolSpecSelector(match_labels=_WORKER_LABELS),
-            virtual_machine_template=_pool_worker_template(image_pull_secret=registry_credentials.name),
+            virtual_machine_template=_pool_worker_template(image_pull_secret=image_automation.GITLAB_PULL_SECRET),
             # Set the initial count to KEDA's minimum; /scale fails if this field is absent.
             # Flux ignores subsequent HPA updates to it.
             replicas=_MIN_REPLICA_COUNT,

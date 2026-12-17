@@ -2742,7 +2742,8 @@ flowchart TD
     HTTP_BODY_MIGRATION -->|complete scans, resolve skips, then repeat exact audit| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|eligible prefix for a trial| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
-    PROVIDER_EVIDENCE_INVENTORY -->|readers and trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
+    PROVIDER_EVIDENCE_INVENTORY -->|readers and lifetimes for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
+    LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
     PROVIDER_EVIDENCE_INVENTORY -->|required fields per API| SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
@@ -2779,10 +2780,26 @@ retirement gated until the operator changes direction and fresh recovery evidenc
 
 **Ready.** For each [provider API](storage_representations.md#inventory-completed-provider-attempts),
 report retained bytes, readers and required lifetimes by representation. Identify what can
-be referenced or omitted safely. Check whether an authorized operator can find one attempt
-in Langfuse, distinguishing retries, broken streams and routes that bypass tracing.
-Account for [trace retention](storage_representations.md#restore-archive-headroom) and
-copies left after HTTP expiry. Independent of the historical cleanup.
+be referenced or omitted safely. Account for
+[trace retention](storage_representations.md#restore-archive-headroom) and copies left after HTTP
+expiry. Independent of the historical cleanup.
+
+### `LANGFUSE_ATTEMPT_LINKS` — open one Sampler attempt in Langfuse
+
+**Ready for evaluation. No prerequisites.** Starting from a Session or journal entry, can an
+authorized operator open the matching request and response in Langfuse? Compare extending the
+[Session search](../app/frontend/SPEC.md#langfuse-trace-links) with printing a link for an intent
+in the Sampler CLI. Check whether a metadata filter suffices or a direct link needs a trace ID.
+Use the [ingress attribution](../llm_ingress/README.md#trusted-central-session-attribution) under
+`attributes.litellm.metadata.spend_logs_metadata.agentplane`. Retries share `step_id`. Match
+`session_id` and `attempt_id` (the Sampler intent ID) and check `attempt_no`.
+
+**Exit.** Demonstrate that an attempt and its retry resolve separately, even when another Session
+shares the Identity. Record what a broken stream leaves visible and how to report an unavailable
+trace for a call rejected before LiteLLM, a route that bypasses it, or an expired trace. Respect
+Langfuse access controls and keep prompts and responses out of URLs. Recommend a link format
+and entry point. Bring [coverage gaps](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
+to the diagnostics review without waiting for a UI rollout.
 
 ### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
 
@@ -2792,10 +2809,10 @@ Prefer no extra body capture by default. Where needed, choose one owner per atte
 outcomes usable after expiry. Distinguish reconstructed requests from exact wire bytes.
 
 Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-now. Use the inventory for final review. Record what Claude Code, Codex and central Sampler
-expose, who can inspect each copy, how handoff, expiry and Session deletion work, and which
-records must survive for continuation and recovery. Decide the lifetime of completed intents
-separately from their diagnostic payloads.
+now. Use the inventory and Langfuse coverage for final review. Record what Claude Code, Codex
+and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
+work, and which records must survive for continuation and recovery. Decide the lifetime of
+completed intents separately from their diagnostic payloads.
 
 ### `SAMPLER_RESULT_DEDUP` — evaluate smaller completed provider results
 

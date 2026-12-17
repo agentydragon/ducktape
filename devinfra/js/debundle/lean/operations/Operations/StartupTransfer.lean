@@ -21,6 +21,18 @@ def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRout
   | .behavioral _ _ (.script work plan) => .script work plan
   | .behavioral _ _ (.initial same) => .initial same
 
+/-- Reuse a saved schedule at every fuel in admitted worlds. A script
+only checks a particular bound and cannot supply this certificate. -/
+def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
+    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
+  match layout.proof with
+  | .ordered saved => MachineFamily.orderedFor? ps layout.pair saved
+  | .behavioral _ _ (.machine checked) =>
+    some ⟨checked.sameExports, fun w _ => checked.before w⟩
+  | .behavioral _ _ (.conditional proof _ _) => some ⟨proof⟩
+  | .behavioral _ _ (.initial same) => MachineFamily.initialFor? ps layout.pair same
+  | .behavioral _ _ (.script ..) => none
+
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
     (contract : MachineProjection.Contract w := .empty) :
@@ -61,6 +73,8 @@ def checkStartupAt
     (layout : CheckedSchedule ps p q)
     (_exactLevel : layout.proof.strength = .allOutcomes) :
     Except String (PLift (StartupAt ps p q d w referenceFuel)) := do
+  if let some ⟨checked⟩ := layout.checkedFor? then
+    return ⟨completed.transfer (checked.before w completed.1 d referenceFuel)⟩
   let l := layout.pair.before.forWorld w d
   let r := layout.pair.after.forWorld w d
   let ⟨same⟩ ← checkMachineTransfer completed.1 l r (referenceFuel - 8) (some layout)

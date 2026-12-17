@@ -104,17 +104,30 @@ def pendingCapture (mode : Exit) (closed : Env) (s : State World.probe) :
     return ⟨⟨a, bound, uninit⟩⟩
   | .normal | .raise _ => .ok ⟨trivial⟩
 
+/-- Discovery and validation use the same original link and public cells. -/
+structure ResolvedEntry (state : GraphState) where
+  link : CheckedLink state.installed World.probe []
+  names : EntryExports.Bindings
+  resolved : EntryExports.resolve state.installed.entry link.linked = .ok names
+
+def resolveEntry (state : GraphState) : Except String (ResolvedEntry state) := do
+  let link := (← state.originalLink).link
+  let ⟨names, resolved⟩ ← result (EntryExports.resolve state.installed.entry link.linked)
+  return ⟨link, names, resolved⟩
+
 /-- Inspect either the whole startup or the linked prefix preceding a
 registration. The renamed Boolean must be the callback's captured export. -/
 def check (state : GraphState) (valueName callback : Name) (mode := Exit.normal)
-    (cut : Option Nat := none) (param : Option Name := none) (guarded : Bool := false) :
+    (cut : Option Nat := none) (param : Option Name := none) (guarded : Bool := false)
+    (entry : Option (ResolvedEntry state) := none) :
     Except String (Checked state valueName callback mode cut param) := do
   if state.layout.moves.isEmpty then throw "expected a move"
   let ⟨ordered⟩ ← verify ((state.layout.proof matches .ordered _) = true) "expected an ordered move"
   let ⟨(scalar, printed), table⟩ ← result (presentation state)
   let ⟨changed⟩ ← verify (printed ≠ scalar.spelling) "rename is a no-op"
-  let link ← checkLink state.installed
-  let ⟨names, resolved⟩ ← result (EntryExports.resolve state.installed.entry link.linked)
+  let ⟨link, names, resolved⟩ ← match entry with
+    | some saved => pure saved
+    | none => resolveEntry state
   let some cell := names.lookup valueName | throw "missing value export"
   let some fnCell := names.lookup callback | throw "missing callback export"
   let ⟨exported⟩ ← verify ((valueName, cell) ∈ names) "value not exported"

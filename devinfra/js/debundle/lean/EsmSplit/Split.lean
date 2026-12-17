@@ -30,10 +30,6 @@ def dedup {α : Type} [Ord α] (l : List α) : List α :=
         if acc.2.contains x then acc else (x :: acc.1, acc.2.insert x))
       ([], ∅)).1.reverse
 
-/-- The statements that declare each name, ascending. -/
-def UnitSummaries.declIdx (B : UnitSummaries) : Std.TreeMap Name (List Nat) :=
-  B.zipIdx.foldl (fun m (s, i) => s.defs.foldl (fun m d => m.insert d (m.getD d [] ++ [i])) m) ∅
-
 /-- The `k`-th other name for `u`. -/
 def aliasName (u : Name) (k : Nat) : Name :=
   s!"{u}${k}"
