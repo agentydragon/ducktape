@@ -26,7 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -102,13 +102,28 @@ func postSignedGitHubDelivery(t *testing.T, service running, event string, paylo
 
 func githubSubscription(t *testing.T, service running, id string) map[string]any {
 	t.Helper()
-	code, result := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.GetSubscription(ctx, &notificationspb.GetSubscriptionRequest{SubscriptionId: id})
-	})
-	if code != codes.OK {
-		t.Fatalf("get GitHub subscription = %s %v", code, result)
+	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
+	defer cancel()
+	stream, err := service.operator.WatchProviderSubscriptionStatus(ctx, &notificationspb.WatchProviderSubscriptionStatusRequest{SubscriptionIds: []string{id}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return at(t, result, "subscription").(map[string]any)
+	frame, err := stream.Recv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frame.GetSnapshot().GetSubscriptions()) == 0 {
+		return nil
+	}
+	data, err := protojson.Marshal(frame.GetSnapshot().GetSubscriptions()[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result map[string]any
+	if err := json.Unmarshal(data, &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
 }
 
 func mailboxEvents(t *testing.T, dispatcher *mailboxDispatcher) []mailboxtesting.Entry {
@@ -200,18 +215,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	api.Respond(acceptancePRPath, http.StatusOK, nil, acceptanceOpenPullRequest())
 	apiSettings := api.Serve()
 
-	dispatcher := &mailboxDispatcher{}
-	peers := peertlstesting.NewCA(t)
-	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
-	tune := func(c *config) {
-		apiSettings.AsyncReceipts = proto.Bool(true)
-		c.githubApp = apiSettings
-		c.githubPrivateKey = fixture.KeyPEM()
-		c.githubWebhookSecret = acceptanceWebhookKey
-		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)
-	}
-	service := start(t, tune)
-
+	dispatcher := &mailboxDispatcher{provider: "github"}
 	request := &notificationspb.CreateSubscriptionRequest{
 		SessionId: testSession, IdempotencyKey: "pending-github-catchup",
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{
@@ -221,14 +225,18 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 			}},
 		}}},
 	}
-	code, created := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.CreateSubscription(ctx, request)
-	})
-	if code != codes.OK {
-		t.Fatalf("subscribe to GitHub pull request = %s %v", code, created)
+	subscriptionID := dispatcher.watch(t, request.Source)
+	peers := peertlstesting.NewCA(t)
+	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
+	tune := func(c *config) {
+		apiSettings.AsyncReceipts = proto.Bool(true)
+		c.settings.OperatorReaderServices = []string{peertls.AppURI}
+		c.githubApp = apiSettings
+		c.githubPrivateKey = fixture.KeyPEM()
+		c.githubWebhookSecret = acceptanceWebhookKey
+		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)
 	}
-	subscription := at(t, created, "subscription").(map[string]any)
-	subscriptionID := subscription["id"].(string)
+	service := start(t, tune)
 
 	// The OPEN snapshot and empty GitHub collections establish a quiet baseline without webhook history.
 	eventually.Eventually(t, "an empty GitHub baseline", func() bool {

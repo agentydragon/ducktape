@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -78,11 +79,65 @@ func (a ownedActions) ListActionRequestEvents(_ context.Context, request *action
 
 type mailboxDispatcher struct {
 	openingDispatcher
-	mailbox mailboxtesting.Fake
+	mailbox   mailboxtesting.Fake
+	provider  string
+	watches   []*dispatcherpb.ProviderSubscription
+	decisions sync.Map
 }
 
-func (d *mailboxDispatcher) AppendMailboxEvent(ctx context.Context, in *dispatcherpb.AppendMailboxEventRequest) (*dispatcherpb.AppendMailboxEventResponse, error) {
-	return d.mailbox.AppendMailboxEvent(ctx, in)
+func (d *mailboxDispatcher) watch(t *testing.T, source *notificationspb.Source) string {
+	t.Helper()
+	data, err := proto.Marshal(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.NewString()
+	d.watches = append(d.watches, &dispatcherpb.ProviderSubscription{SubscriptionId: id, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))})
+	return id
+}
+
+func (d *mailboxDispatcher) ListProviderSubscriptions(ctx context.Context, r *dispatcherpb.ListProviderSubscriptionsRequest) (*dispatcherpb.ListProviderSubscriptionsResponse, error) {
+	out := new(dispatcherpb.ListProviderSubscriptionsResponse)
+	if r.Provider != d.provider {
+		return out, nil
+	}
+	session, err := d.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: testSession})
+	if err != nil {
+		return nil, err
+	}
+	for _, watch := range d.watches {
+		w := proto.CloneOf(watch)
+		w.Identity = session.Session.Identity
+		if accepted, ok := d.decisions.Load(w.SubscriptionId); ok {
+			if !accepted.(bool) {
+				continue
+			}
+			w.Accepted = true
+		}
+		out.Subscriptions = append(out.Subscriptions, w)
+	}
+	return out, nil
+}
+
+func (d *mailboxDispatcher) DecideProviderSubscription(_ context.Context, r *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {
+	d.decisions.Store(r.SubscriptionId, r.GetAccepted())
+	return &dispatcherpb.DecideProviderSubscriptionResponse{Accepted: r.GetAccepted()}, nil
+}
+
+func (d *mailboxDispatcher) DeliverProviderObservation(ctx context.Context, r *dispatcherpb.DeliverProviderObservationRequest) (*dispatcherpb.DeliverProviderObservationResponse, error) {
+	id := r.SubscriptionIds[0]
+	if accepted, _ := d.decisions.Load(id); accepted != true {
+		return nil, status.Error(codes.FailedPrecondition, "unaccepted watch")
+	}
+	_, err := d.mailbox.AppendMailboxEvent(ctx, &dispatcherpb.AppendMailboxEventRequest{SessionId: testSession, Event: &dispatcherpb.MailboxEvent{Provider: r.Provider, SourceEventKey: r.SourceEventKey, SubscriptionIds: r.SubscriptionIds, Payload: r.Payload}})
+	if err != nil {
+		return nil, err
+	}
+	return &dispatcherpb.DeliverProviderObservationResponse{Deliveries: []*dispatcherpb.ProviderDelivery{{SubscriptionId: id, Outcome: dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED}}}, nil
+}
+
+func (openingDispatcher) ListSubscriptions(context.Context, *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {
+	return &dispatcherpb.ListSubscriptionsResponse{}, nil
 }
 
 type openingDispatcher struct {
@@ -102,49 +157,6 @@ func (openingDispatcher) GetSession(ctx context.Context, request *dispatcherpb.G
 	}}, nil
 }
 
-// agentGRPC calls a workload RPC as the given Identity and returns the protobuf JSON view used by the CLI.
-func agentGRPC(t *testing.T, caller string, call func(context.Context) (proto.Message, error)) (codes.Code, map[string]any) {
-	t.Helper()
-	response, err := call(asCaller(t, caller))
-	if err != nil {
-		return status.Code(err), nil
-	}
-	encoded, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(response)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal(encoded, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	return codes.OK, decoded
-}
-
-// at follows object keys and list indexes into decoded JSON.
-func at(t *testing.T, document any, path ...any) any {
-	t.Helper()
-	for _, step := range path {
-		switch step := step.(type) {
-		case string:
-			object, _ := document.(map[string]any)
-			value, present := object[step]
-			if !present {
-				t.Fatalf("no key %q on the way to %v in %v", step, path, document)
-			}
-			document = value
-		case int:
-			list, ok := document.([]any)
-			if !ok || step >= len(list) {
-				t.Fatalf("no element %d on the way to %v in %v", step, path, document)
-			}
-			document = list[step]
-		}
-	}
-	return document
-}
-
-// wake makes the subscriptions due now, as the passing of their retry delay does. A subscription a worker holds stays
-// its own until it releases it.
 func wake(t *testing.T, service running) {
 	t.Helper()
 	for _, query := range []string{
@@ -165,63 +177,30 @@ func TestAnAgentFollowsAnActionIntoTheSessionsMailbox(t *testing.T) {
 	actionService := servePeer(t, peers, peertls.ActionsURI, func(server *grpc.Server) {
 		actionpb.RegisterActionServiceServer(server, ownedActions{owners: map[string]string{mine: sandboxName, theirs: otherName}})
 	})
-	dispatcher := &mailboxDispatcher{}
+	dispatcher := &mailboxDispatcher{provider: "actions"}
+	follow := func(request string) string {
+		return dispatcher.watch(t, &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: request}}})
+	}
+	denied, id := follow(theirs), follow(mine)
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })
 	service := start(t, func(c *config) {
 		c.settings.Actions = actionsPeer(t, peers, actionService)
 		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)
 	})
 
-	subscribeTo := func(request string) *notificationspb.CreateSubscriptionRequest {
-		return &notificationspb.CreateSubscriptionRequest{
-			SessionId: testSession, IdempotencyKey: "listen",
-			Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{RequestId: request}}},
-		}
-	}
-	// The Sandbox is the owner's alone, and so is the Action request, though the service can read every request.
-	if code, _ := agentGRPC(t, otherName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
-	}); code != codes.NotFound {
-		t.Errorf("another account subscribing to the Sandbox = %s, want NOT_FOUND", code)
-	}
-	if code, _ := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.CreateSubscription(ctx, subscribeTo(theirs))
-	}); code != codes.PermissionDenied {
-		t.Errorf("subscribing to another account's Action request = %s, want PERMISSION_DENIED", code)
-	}
-	code, created := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
-	})
-	if code != codes.OK {
-		t.Fatalf("subscribe = %s %v", code, created)
-	}
-	subscription := at(t, created, "subscription").(map[string]any)
-	if subscription["idempotencyKey"] != "listen" || at(t, subscription, "source", "actions", "requestId") != mine ||
-		at(t, subscription, "source", "actions", "afterSequence") != "0" {
-		t.Errorf("subscription = %v", subscription)
-	}
-	// A subscription without GitHub observations says so, rather than leaving the key out.
-	if github, present := subscription["github"]; !present || github != nil {
-		t.Errorf("github = %v, present %v; want null", github, present)
-	}
-	_, replayed := agentGRPC(t, sandboxName, func(ctx context.Context) (proto.Message, error) {
-		return service.notifications.CreateSubscription(ctx, subscribeTo(mine))
-	})
-	if at(t, replayed, "subscription", "id") != subscription["id"] || at(t, replayed, "subscription", "sessionId") != subscription["sessionId"] {
-		t.Errorf("an identical retry = %v, want the subscription %v", replayed, subscription)
-	}
-
-	eventually.Eventually(t, "both events to reach the mailbox", func() bool {
+	eventually.Eventually(t, "both accepted events and the refusal", func() bool {
 		wake(t, service)
-		return len(dispatcher.mailbox.Requests()) >= 2
+		accepted, ok := dispatcher.decisions.Load(denied)
+		return ok && accepted == false && len(dispatcher.mailbox.Requests()) >= 2
 	})
+
 	var states []any
 	for i, appended := range dispatcher.mailbox.Requests() {
 		event := appended.GetEvent()
 		if appended.GetSessionId() != testSession || event.GetProvider() != "actions" ||
 			event.GetSourceEventKey() != mine+":"+strconv.Itoa(i+1) ||
-			!reflect.DeepEqual(event.GetSubscriptionIds(), []string{subscription["id"].(string)}) {
-			t.Errorf("appended %d = %v, want event %d of request %s for subscription %v", i, appended, i+1, mine, subscription["id"])
+			!reflect.DeepEqual(event.GetSubscriptionIds(), []string{id}) {
+			t.Errorf("appended %d = %v, want event %d of request %s for subscription %v", i, appended, i+1, mine, id)
 		}
 		var payload map[string]any
 		if err := json.Unmarshal(event.GetPayload(), &payload); err != nil {

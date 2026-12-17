@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -76,12 +79,9 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
 	defer stopCall()
-	response, err := notificationspb.NewNotificationsClient(connection).ListSubscriptions(callCtx,
+	_, err := notificationspb.NewNotificationsClient(connection).ListSubscriptions(callCtx,
 		&notificationspb.ListSubscriptionsRequest{})
-	if err != nil {
-		t.Fatalf("authenticated Notifications call: %v", err)
-	}
-	if len(response.GetSubscriptions()) != 0 {
-		t.Fatalf("authenticated Notifications call returned %d subscriptions, want an empty list", len(response.GetSubscriptions()))
+	if status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("expected authenticated retired RPC: %v", err)
 	}
 }

@@ -441,11 +441,3 @@ func (s *Store) RefreshFollow(ctx context.Context, id uuid.UUID, owner Owner, ex
 	n, err := r.RowsAffected()
 	return n == 1, err
 }
-
-// RetireLegacyWatches runs at the explicit cutover, after old writers drain.
-// Provider checkpoints use a non-Session key, so retries leave them alone.
-func (s *Store) RetireLegacyWatches(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE subscription SET cancelled=true,version=version+1
-        WHERE NOT cancelled AND session_id <> ('dispatcher:' || id::text)`)
-	return err
-}
