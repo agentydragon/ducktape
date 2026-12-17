@@ -185,9 +185,9 @@ private def unchanged : IO Unit := do
       throw (IO.userError "wrong export check for an unchanged layout")
 
 -- The reader closes over a cell, even when the store has not run yet.
-private def closure : IO Unit := do
+private def closure (kind : DeclKind) : IO Unit := do
   let read := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "value")])
-  let p := Program.single [.decl .var "value" .null, .decl .var "reader" read]
+  let p := Program.single [.decl kind "value" .null, .decl kind "reader" read]
   let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }
   for (source, candidate) in [(p, q), (q, p)] do
     let pair ← IO.ofExcept (checkProbePair source candidate)
@@ -204,10 +204,19 @@ private def closure : IO Unit := do
   if (MachinePrefix.compare? link.ready [store, reader] [wrong, store]).isSome then
     throw (IO.userError "accepted closure capturing the wrong live cell")
 
+  if kind != .var then
+    -- A free variable may be captured here but cannot yet be read.
+    let eager : LinkedUnit := (reader.id, .decl kind "reader" (.var "value"), reader.env)
+    unless (MachinePrefix.prefixBudget? link.ready [store, eager]).isSome do
+      throw (IO.userError "refused a read of the initialized cell")
+    if (MachinePrefix.prefixBudget? link.ready [eager, store]).isSome then
+      throw (IO.userError "treated an eager TDZ read as a capture")
+    return
+
   let uninitialized := Program.single [.decl .let_ "reader" .undef]
   let tdz ← IO.ofExcept (checkLink uninitialized)
   let [row] := unitsOf tdz.linked | throw (IO.userError "unexpected lexical declaration")
-  if (MachineDeclaration.varFunction? tdz.ready (row.id, reader.stmt, row.env)).isSome then
+  if (MachineDeclaration.function? tdz.ready (row.id, reader.stmt, row.env)).isSome then
     throw (IO.userError "wrote a closure into an uninitialized cell")
 
 private def ordered : IO Unit := do
@@ -221,7 +230,7 @@ private def ordered : IO Unit := do
   if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
 
 public def main : IO Unit := do
-  closure
+  for kind in [DeclKind.var, .let_, .const] do closure kind
   ordered
   unchanged
   promised
