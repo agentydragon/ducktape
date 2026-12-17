@@ -2,9 +2,6 @@ package workloadgrpc_test
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -21,8 +18,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const delegatedToken = "projected-action-audience-token"
-
 var connectionDelegation = &delegationpb.Delegation{
 	EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "agent", Uid: "identity-uid"}},
 	Provenance: &delegationpb.Delegation_Connection{Connection: &delegationpb.ConnectionProvenance{
@@ -32,41 +27,18 @@ var connectionDelegation = &delegationpb.Delegation{
 }
 
 func TestDialDelegatedInterceptorsUseActorProofForUnaryAndStream(t *testing.T) {
-	for _, svid := range []bool{false, true} {
-		name := "bearer"
-		if svid {
-			name = "svid"
-		}
-		t.Run(name, func(t *testing.T) { testDelegatedActor(t, svid) })
+	ca := peertlstesting.NewCA(t)
+	creds, err := ca.Issue(t, peertls.ActionsURI).ServerCredentials(peertls.MCPEdgeURI)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func testDelegatedActor(t *testing.T, svid bool) {
-	var wantAuthorization []string
-	var tokenPath string
-	var transport *peertls.ClientTLS
-	var serverOptions []grpc.ServerOption
-	if svid {
-		ca := peertlstesting.NewCA(t)
-		creds, err := ca.Issue(t, peertls.ActionsURI).ServerCredentials(peertls.MCPEdgeURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		serverOptions = append(serverOptions, grpc.Creds(creds))
-		transport = ca.IssueClientTLS(t, peertls.MCPEdgeURI, peertls.ActionsURI)
-	} else {
-		wantAuthorization = []string{auth.DelegatedScheme + " " + delegatedToken}
-		tokenPath = filepath.Join(t.TempDir(), "action-token")
-		if err := os.WriteFile(tokenPath, []byte(delegatedToken), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	server := grpc.NewServer(serverOptions...)
+	transport := ca.IssueClientTLS(t, peertls.MCPEdgeURI, peertls.ActionsURI)
+	server := grpc.NewServer(grpc.Creds(creds))
 	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
 		method, _ := grpc.Method(ctx)
 		md, _ := metadata.FromIncomingContext(ctx)
-		if !slices.Equal(md.Get("authorization"), wantAuthorization) {
-			t.Errorf("%s received unexpected authorization metadata", method)
+		if len(md.Get("authorization")) != 0 {
+			t.Errorf("%s received authorization metadata", method)
 		}
 		values := md.Get(auth.DelegationMetadataKey)
 		if len(values) != 1 {
@@ -87,7 +59,7 @@ func testDelegatedActor(t *testing.T, svid bool) {
 	attach := func(ctx context.Context) (context.Context, error) {
 		return workloadgrpc.WithDelegation(ctx, connectionDelegation)
 	}
-	connection, err := workloadgrpc.DialDelegated(address, tokenPath, time.Second, transport,
+	connection, err := workloadgrpc.DialDelegated(address, time.Second, transport,
 		workloadgrpc.ClientInterceptors{
 			Unary: func(ctx context.Context, method string, request, reply any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 				if deadline, ok := ctx.Deadline(); !ok || !deadline.Before(callerDeadline) {
@@ -114,7 +86,7 @@ func testDelegatedActor(t *testing.T, svid bool) {
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	bare, err := workloadgrpc.DialDelegated(address, tokenPath, time.Second, transport, workloadgrpc.ClientInterceptors{})
+	bare, err := workloadgrpc.DialDelegated(address, time.Second, transport, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}

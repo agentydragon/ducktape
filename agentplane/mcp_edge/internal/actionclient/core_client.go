@@ -39,7 +39,7 @@ func (c Config) Dial(target string, timeout time.Duration, tls *peertls.ClientTL
 	if c.RecheckPeriod <= 0 {
 		c.RecheckPeriod = 5 * time.Second
 	}
-	return workloadgrpc.DialDelegated(target, "", timeout, tls, workloadgrpc.ClientInterceptors{
+	return workloadgrpc.DialDelegated(target, timeout, tls, workloadgrpc.ClientInterceptors{
 		Unary: c.unary, Stream: c.stream,
 	})
 }

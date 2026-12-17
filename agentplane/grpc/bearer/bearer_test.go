@@ -2,8 +2,6 @@ package bearer
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,112 +15,46 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-func start(t *testing.T, tokenPath string, timeout time.Duration, probe func(context.Context) error) healthpb.HealthClient {
+// serve starts a History ingress health server that admits the app SVID and returns the app's client transport.
+func serve(t *testing.T, probe func(context.Context) error) (string, *peertls.ClientTLS) {
 	t.Helper()
-	server := grpc.NewServer()
-	grpcserver.RegisterHealthProbe(server, probe)
-	connection, err := Dial(grpcserver.Serve(t, server), tokenPath, timeout, nil)
+	ca := peertlstesting.NewCA(t)
+	credentials, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.AppURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { connection.Close() })
-	return healthpb.NewHealthClient(connection)
-}
-
-func writeToken(t *testing.T, path, token string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(token), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestEachCallCarriesTheTokenFileAsItIsThen(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	seen := make(chan []string, 1)
-	client := start(t, path, time.Minute, func(ctx context.Context) error {
-		select {
-		case seen <- metadata.ValueFromIncomingContext(ctx, "authorization"):
-		default:
-			t.Error("unexpected additional call")
-		}
-		return nil
-	})
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	for _, token := range []string{"test-token-one", "test-token-two"} {
-		writeToken(t, path, token+"\n")
-		for _, rpc := range grpcserver.HealthCalls(client) {
-			if err := rpc.Call(ctx); err != nil {
-				t.Fatalf("%s: %v", rpc.Method, err)
-			}
-			select {
-			case got := <-seen:
-				if len(got) != 1 || got[0] != "Bearer "+token {
-					t.Errorf("%s did not send exactly the current token", rpc.Method)
-				}
-			default:
-				t.Fatalf("%s never reached the server", rpc.Method)
-			}
-		}
-	}
-}
-
-func TestAnUnreadableTokenFailsTheCallAsUnavailableBeforeItIsSent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	client := start(t, path, time.Minute, func(context.Context) error {
-		t.Error("a call without a token reached the server")
-		return nil
-	})
-	for _, name := range []string{"missing", "empty"} {
-		t.Run(name, func(t *testing.T) {
-			if name == "empty" {
-				writeToken(t, path, " \n")
-			}
-			for _, rpc := range grpcserver.HealthCalls(client) {
-				if err := rpc.Call(t.Context()); status.Code(err) != codes.Unavailable || !IsTokenFileError(err) {
-					t.Errorf("%s returned %v, want local token-file failure with Unavailable", rpc.Method, err)
-				}
-			}
-		})
-	}
-}
-
-func TestRemoteUnavailableCannotBeMistakenForATokenFileError(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	writeToken(t, path, "test-token")
-	client := start(t, path, time.Minute, func(context.Context) error {
-		return status.Error(codes.Unavailable, tokenFileEmptyError)
-	})
-	for _, rpc := range grpcserver.HealthCalls(client) {
-		err := rpc.Call(t.Context())
-		got := status.Convert(err)
-		if got.Code() != codes.Unavailable || got.Message() != tokenFileEmptyError || IsTokenFileError(err) {
-			t.Errorf("%s returned %v, want remote Unavailable even with the same message as a local failure", rpc.Method, err)
-		}
-	}
+	server := grpc.NewServer(grpc.Creds(credentials))
+	grpcserver.RegisterHealthProbe(server, probe)
+	return grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.AppURI, peertls.HistoryIngressURI)
 }
 
 func TestACallEndsWithDeadlineExceededOnceItsTimeoutPasses(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	writeToken(t, path, "test-token")
-	client := start(t, path, 50*time.Millisecond, func(ctx context.Context) error {
+	address, transport := serve(t, func(ctx context.Context) error {
 		if _, ok := ctx.Deadline(); !ok {
 			return status.Error(codes.FailedPrecondition, "unary call arrived without a deadline")
 		}
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	_, err := client.Check(t.Context(), &healthpb.HealthCheckRequest{})
+	connection, err := Dial(address, 50*time.Millisecond, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	_, err = healthpb.NewHealthClient(connection).Check(t.Context(), &healthpb.HealthCheckRequest{})
 	if status.Code(err) != codes.DeadlineExceeded {
 		t.Fatalf("code %v, want DeadlineExceeded: %v", status.Code(err), err)
 	}
 }
 
 func TestDialRefusesWhatEveryCallNeeds(t *testing.T) {
+	transport := peertlstesting.NewCA(t).IssueClientTLS(t, peertls.AppURI, peertls.HistoryIngressURI)
+	serverOnly := &peertls.ClientTLS{CAFile: transport.CAFile, ServerURI: transport.ServerURI}
 	for name, dial := range map[string]func() error{
-		"no target":  func() error { _, err := Dial("", "/token", time.Second, nil); return err },
-		"no token":   func() error { _, err := Dial("test-host:1", "", time.Second, nil); return err },
-		"no timeout": func() error { _, err := Dial("test-host:1", "/token", 0, nil); return err },
+		"no target":      func() error { _, err := Dial("", time.Second, transport); return err },
+		"no timeout":     func() error { _, err := Dial("test-host:1", 0, transport); return err },
+		"no transport":   func() error { _, err := Dial("test-host:1", time.Second, nil); return err },
+		"no caller SVID": func() error { _, err := Dial("test-host:1", time.Second, serverOnly); return err },
 	} {
 		if dial() == nil {
 			t.Errorf("%s: dialing succeeded", name)
@@ -131,21 +63,13 @@ func TestDialRefusesWhatEveryCallNeeds(t *testing.T) {
 }
 
 func TestServiceSVIDCallsHaveNoBearerForUnaryAndStream(t *testing.T) {
-	ca := peertlstesting.NewCA(t)
-	credentials, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(grpc.Creds(credentials))
-	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
+	address, transport := serve(t, func(ctx context.Context) error {
 		if len(metadata.ValueFromIncomingContext(ctx, "authorization")) != 0 {
 			t.Error("SVID call sent authorization metadata")
 		}
 		return nil
 	})
-	serverAddr := grpcserver.Serve(t, server)
-	transport := ca.IssueClientTLS(t, peertls.AppURI, peertls.HistoryIngressURI)
-	conn, err := Dial(serverAddr, "", time.Second, transport)
+	conn, err := Dial(address, time.Second, transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,20 +85,11 @@ func TestServiceSVIDCallsHaveNoBearerForUnaryAndStream(t *testing.T) {
 			t.Errorf("%s with mixed outgoing auth = %v", rpc.Method, err)
 		}
 	}
-	if _, err := Dial(serverAddr, "/unused-token", time.Second, transport); err == nil {
-		t.Fatal("accepted configured bearer plus SVID")
-	}
 }
 
-func TestCallerInterceptorsKeepCredentialsAndUnaryTimeout(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "token")
-	writeToken(t, path, "test-token")
-	server := grpc.NewServer()
-	grpcserver.RegisterHealthProbe(server, func(ctx context.Context) error {
+func TestCallerInterceptorsKeepUnaryTimeout(t *testing.T) {
+	address, transport := serve(t, func(ctx context.Context) error {
 		method, _ := grpc.Method(ctx)
-		if got := metadata.ValueFromIncomingContext(ctx, "authorization"); len(got) != 1 || got[0] != "Bearer test-token" {
-			t.Errorf("%s lost the bearer", method)
-		}
 		if got := metadata.ValueFromIncomingContext(ctx, "test-method"); len(got) != 1 || got[0] != method {
 			t.Errorf("%s lost the caller's metadata", method)
 		}
@@ -183,7 +98,7 @@ func TestCallerInterceptorsKeepCredentialsAndUnaryTimeout(t *testing.T) {
 		}
 		return nil
 	})
-	conn, err := Dial(grpcserver.Serve(t, server), path, time.Second, nil,
+	conn, err := Dial(address, time.Second, transport,
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			return invoke(metadata.AppendToOutgoingContext(ctx, "test-method", method), method, req, reply, cc, opts...)
 		}),

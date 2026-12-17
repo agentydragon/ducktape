@@ -60,7 +60,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 // IDs reconcile uncertain replies. bearer.Dial disables retries and bounds
 // unary RPCs. Activity watches apply the timeout only until headers arrive.
 func (target harnessHostTarget) withClient(ctx context.Context, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
-	conn, err := bearer.Dial(target.address, "", target.timeout, target.tls)
+	conn, err := bearer.Dial(target.address, target.timeout, target.tls)
 	if err != nil {
 		return err
 	}

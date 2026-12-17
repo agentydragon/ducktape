@@ -110,7 +110,7 @@ func run(c config) error {
 	defer unsubscribe()
 	var environments policyrpc.EnvironmentReader
 	if peer := s.GetEnvironmentService(); peer != nil {
-		connection, err := bearer.Dial(peer.GetTarget(), "", environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
+		connection, err := bearer.Dial(peer.GetTarget(), environmentRequestTimeout(peer), peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("dial EnvironmentService: %w", err)
 		}

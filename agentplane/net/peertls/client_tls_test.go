@@ -118,7 +118,7 @@ func TestClientTLSInvalidConfigurationFailsWithoutDowngrade(t *testing.T) {
 
 func TestServiceSVIDCallerValidation(t *testing.T) {
 	valid := peertls.ClientTLS{CAFile: "/ca", ServerURI: peertls.ActionsURI, CertFile: "/cert", KeyFile: "/key", ClientURI: peertls.AppURI}
-	if err := valid.ValidateCaller("", peertls.AppURI); err != nil {
+	if err := valid.ValidateCaller(peertls.AppURI); err != nil {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*peertls.ClientTLS){
@@ -127,17 +127,18 @@ func TestServiceSVIDCallerValidation(t *testing.T) {
 		"missing identity":  func(c *peertls.ClientTLS) { c.ClientURI = "" },
 		"workload identity": func(c *peertls.ClientTLS) { c.ClientURI = "spiffe://agentplane/ns/test/sandbox/agent/uid/uid" },
 		"other role":        func(c *peertls.ClientTLS) { c.ClientURI = peertls.MCPEdgeURI },
+		"server-only TLS":   func(c *peertls.ClientTLS) { c.CertFile, c.KeyFile, c.ClientURI = "", "", "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := valid
 			mutate(&invalid)
-			if err := invalid.ValidateCaller("", peertls.AppURI); err == nil {
+			if err := invalid.ValidateCaller(peertls.AppURI); err == nil {
 				t.Fatal("accepted invalid SVID caller")
 			}
 		})
 	}
-	if err := valid.ValidateCaller("/token", peertls.AppURI); err == nil {
-		t.Fatal("accepted mixed SVID and bearer")
+	if err := (*peertls.ClientTLS)(nil).ValidateCaller(peertls.AppURI); err == nil {
+		t.Fatal("accepted a caller without TLS")
 	}
 }
 

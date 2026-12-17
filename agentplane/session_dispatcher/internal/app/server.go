@@ -108,7 +108,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	defer stopIdentities()
 	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
 	runnerTimeout := timing.runnerRequestTimeout
-	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), "", runnerTimeout, c.gatewayTLS())
+	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), runnerTimeout, c.gatewayTLS())
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
 	}
@@ -208,10 +208,10 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 		if tls == nil || tls.ServerURI != peertls.HistoryIngressURI {
 			return fmt.Errorf("handoff requires verified History ingress TLS")
 		}
-		if err := tls.ValidateCaller("", peertls.SessionsURI); err != nil {
+		if err := tls.ValidateCaller(peertls.SessionsURI); err != nil {
 			return err
 		}
-		conn, err := bearer.Dial(cfg.GetTarget(), "", runnerTimeout, tls)
+		conn, err := bearer.Dial(cfg.GetTarget(), runnerTimeout, tls)
 		if err != nil {
 			return err
 		}
