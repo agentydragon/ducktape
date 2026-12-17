@@ -79,7 +79,7 @@ def registration (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ]
 variable {w : World} {op : String}
 
 def Shared.point (c : Shared p q (h.world path) d n k op) : Point :=
-  ⟨c.site.atCall.region - 1, c.site.result, snapshot c.site.atCall, c.site.rest⟩
+  ⟨c.site.atCall.region - 1, c.site.result, snapshot c.site.atCall, c.site.rest, c.other.rest⟩
 
 def completed (site : MachineSites.Cut w n .lexical) (r : Res w Val) :=
   MachineSites.checkpoint (n + 15) (site.resume r)
@@ -256,7 +256,8 @@ def Halt (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
     e.key = key ∧ Decided e true after
 
 def checkObserved {w : World} : (r : Res w Unit) → Except String (PLift (Observed r))
-  | .ok () _ | .throw _ _ => .ok ⟨True.intro⟩
+  | .ok () s => InteractiveCall.checkEnded (.ok () s)
+  | .throw v s => InteractiveCall.checkEnded (.throw v s)
   | .fuel => .error "reply exhausted fuel"
   | .unknown _ _ => .error "unanswered reply branch"
   | .violated _ => .error "reply violated a premise"

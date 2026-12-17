@@ -342,6 +342,15 @@ private def tree (drift : Bool) : IO Unit := do
       return
     let ⟨covered⟩ ← IO.ofExcept (inspect ok)
     let _both := covered.installed files.certified
+    -- Alter only the target scope at the first call. The source suffix,
+    -- machine snapshot, request and actual answer all stay fixed.
+    let ⟨trace, _⟩ ← IO.ofExcept (TreePrefix.runRoute cut ok d 85 5 (.last opening.spec failure "open"))
+    let [first] := trace | throw (IO.userError "missing opening call")
+    let (id, stmt, env) :: rest := first.here.targetSuffix | throw (IO.userError "missing target tail")
+    let changed := { env with vars := ("idle", first.here.result) :: env.vars }
+    let other := { first.here with targetSuffix := (id, stmt, changed) :: rest }
+    unless TreePrefix.agree trace [{ first with here := other }] matches .error "different checkpoints" do
+      throw (IO.userError "target-only scope drift passed")
     let some cells := exports (ok.world approved) state.installed | throw (IO.userError "no exports")
     let some live := cells.lookup "live" | throw (IO.userError "missing public cell")
     for p in [state.installed, state.layout.installed] do

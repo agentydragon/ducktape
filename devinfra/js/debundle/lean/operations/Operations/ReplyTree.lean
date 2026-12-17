@@ -84,9 +84,10 @@ structure Point where
   result : Addr
   state : Snapshot
   suffix : List LinkedUnit
+  targetSuffix : List LinkedUnit
 
 def point (c : Cursor p q (family.world path) d n spec) : Point :=
-  ⟨c.atCall.region - 1, c.site.result, snapshot c.atCall, c.site.rest⟩
+  ⟨c.atCall.region - 1, c.site.result, snapshot c.atCall, c.site.rest, c.other.rest⟩
 
 def unitEq : SyntaxMatch.MatchEq LinkedUnit
   | (i, s, e), (j, t, f) => do
@@ -96,12 +97,13 @@ def unitEq : SyntaxMatch.MatchEq LinkedUnit
     return ⟨ids ▸ stmts ▸ envs ▸ rfl⟩
 
 def pointEq : SyntaxMatch.MatchEq Point
-  | ⟨i, a, s, us⟩, ⟨j, b, t, vs⟩ => do
+  | ⟨i, a, s, us, xs⟩, ⟨j, b, t, vs, ys⟩ => do
     let ⟨ids⟩ ← SyntaxMatch.scalarEq i j
     let ⟨cells⟩ ← SyntaxMatch.scalarEq a b
     let ⟨states⟩ ← snapshotEq s t
     let ⟨units⟩ ← SyntaxMatch.listEq unitEq us vs
-    return ⟨ids ▸ cells ▸ states ▸ units ▸ rfl⟩
+    let ⟨target⟩ ← SyntaxMatch.listEq unitEq xs ys
+    return ⟨ids ▸ cells ▸ states ▸ units ▸ target ▸ rfl⟩
 
 /-- A common certified value for all alternatives. The first member
 sets the reference, and every remaining member must match it. -/
