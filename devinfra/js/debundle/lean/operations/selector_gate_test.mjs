@@ -39,9 +39,17 @@ test("two public names follow a captured write, but the startup snapshot cannot 
 
   // Calls after startup exercise the public entry independently of the startup certificate.
   for (const api of [await import(entry), await importOutput()]) {
-    assert.deepEqual(Object.keys(api), ["available", "credit", "snapshot", "total"]);
+    assert.deepEqual(Object.keys(api), ["available", "credit", "detach", "read", "snapshot", "total"]);
     assert.equal(api.total, 5);
-    api.credit(4);
+    const saved = api.read;
+    const write = api.credit;
+    api.detach();
+    assert.notEqual(saved, api.read);
+    assert.equal(saved(), 5);
+    assert.equal(api.read(), 5);
+    await Promise.resolve(4).then(write);
+    assert.equal(saved(), 9);
+    assert.equal(api.read(), 5);
     assert.equal(api.available, 9);
     api.credit(1);
     assert.equal(api.total, 10);
