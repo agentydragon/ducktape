@@ -697,6 +697,8 @@ private def testMovedOpenCall : IO Unit := do
     | _ => throw (IO.userError "expected a direct initializer between two executable units")
   else throw (IO.userError "link did not finish in the root region")
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
 /-- Move the functions, then the first of two identical calls. A handler
 that observes the first result cell distinguishes the opposite order. -/
 private def testMovedPrefix : IO Unit := do
@@ -718,7 +720,6 @@ private def testMovedPrefix : IO Unit := do
       throw (IO.userError "the first call did not move")
     have _links := GraphState.apply_orderedLinks accepted ordered
     let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
-    letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
     let ⟨first, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 0)
     let ⟨movedFirst, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 0)
     let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts first movedFirst right)
