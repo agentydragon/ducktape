@@ -110,7 +110,7 @@ private structure ResolvedCall (ready : State World.probe) (pre : List LinkedUni
 private theorem Callee.resolve {ready : State World.probe} {pre : List LinkedUnit}
     {env : Env} {f : Name} {text : JSString} {data : RegExpData}
     (callee : Callee ready env f) (valid : regexpConstructorData [.str text] = .ok data)
-    (safe : pre.all (CalleeReadPrefix.checkUnit callee.src callee.fn) = true) :
+    (safe : CalleeReadPrefix.checkPrefix callee.src callee.fn pre = true) :
     ResolvedCall ready pre env f text data := by
   obtain ⟨mutability, binding⟩ := callee.binding
   obtain ⟨o, label, self, p, site, closed, found, plain, code, noArgs, noTarget⟩ := callee.closure
@@ -251,13 +251,11 @@ def check? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Wor
       | .error _ => none
       | .ok data =>
         let callee ← callee? ready env f
-        let preserves := CalleeReadPrefix.checkUnit callee.src callee.fn
-        if safe : pre.all preserves = true ∧ preserves b = true then
+        if safe : CalleeReadPrefix.checkPrefix callee.src callee.fn pre = true ∧
+            CalleeReadPrefix.checkUnit callee.src callee.fn b = true then
           let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
           have before := callee.resolve valid safe.1
-          have after := callee.resolve (pre := pre ++ [b]) valid (by
-            change (pre ++ [b]).all preserves = true
-            simp [List.all_append, safe.1, safe.2])
+          have after := callee.resolve valid (CalleeReadPrefix.checkPrefix_snoc safe.1 safe.2)
           return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
             (read w hw) d n (settles w n d)⟩
         else none

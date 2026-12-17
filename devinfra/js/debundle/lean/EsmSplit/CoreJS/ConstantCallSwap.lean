@@ -175,9 +175,9 @@ theorem savedAfterPrefix {src dst fn : Addr} {env : Env} {x f : Name} {id : Nat}
     (source : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
     (binding : ready.cellAt src = some ⟨some (.obj fn), writable⟩)
     (pending : ready.cellAt dst = some ⟨none, false⟩)
-    (supplier : before.all (CalleeReadPrefix.checkUnit src fn) = true)
-    (empty : before.all (CalleeReadPrefix.checkUnit dst fn) = true)
-    (kept : after.all (CalleeReadPrefix.checkUnit dst fn) = true)
+    (supplier : CalleeReadPrefix.checkPrefix src fn before = true)
+    (empty : CalleeReadPrefix.checkPrefix dst fn before = true)
+    (kept : CalleeReadPrefix.checkPrefix dst fn after = true)
     (w : World) (display : Display) (n : Nat) (t : State w)
     (run : runUnits n (before ++ (id, .decl .const x (.var f), env) :: after)
       (linkState w display ready) = .ok () t) :
@@ -194,7 +194,7 @@ theorem savedAfterPrefix {src dst fn : Addr} {env : Env} {x f : Name} {id : Nat}
 private def stable? (ready : State World.probe) (pre : List LinkedUnit) (src fn : Addr) :
     Option (PLift (∀ w display n t, runUnits n pre (linkState w display ready) = .ok () t →
       t.cellAt src = ready.cellAt src ∧ t.objAt fn = ready.objAt fn)) := do
-  if framed : pre.all (CalleeReadPrefix.checkUnit src fn) then
+  if framed : CalleeReadPrefix.checkPrefix src fn pre then
     return ⟨fun _ _ _ _ run => CalleeReadPrefix.preserves framed run⟩
   if same : fn.region = src.region then
     let ⟨nonzero, access, safe⟩ ← checkIsolated? ready src.region (PreparedUnit.ofUnits pre)
@@ -227,9 +227,9 @@ private def callee? (ready : State World.probe) (pre : List LinkedUnit) (src : A
       if saveDest : env.vars.lookup x = some src then
         match found : ready.cellAt supplier with
         | some ⟨some (.obj fn), _⟩ =>
-          if safe : (pre.take i).all (CalleeReadPrefix.checkUnit supplier fn) = true ∧
-              (pre.take i).all (CalleeReadPrefix.checkUnit src fn) = true ∧
-              after.all (CalleeReadPrefix.checkUnit src fn) = true then
+          if safe : CalleeReadPrefix.checkPrefix supplier fn (pre.take i) = true ∧
+              CalleeReadPrefix.checkPrefix src fn (pre.take i) = true ∧
+              CalleeReadPrefix.checkPrefix src fn after = true then
             return ⟨fn, false, ⟨by
               intro w display n t run
               rw [← List.take_append_drop i pre, rest] at run

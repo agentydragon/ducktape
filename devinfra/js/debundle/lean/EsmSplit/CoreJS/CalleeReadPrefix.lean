@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CalleeInterference
 public import EsmSplit.CoreJS.MoveLocal
 
 public section
@@ -7,12 +8,6 @@ public section
 namespace CoreJS.CalleeReadPrefix
 
 variable {w : World}
-
-/-- Arbitrary binding reads are safe when the computation only changes
-its own region. Check the condition and both branches at smaller depth. -/
-private def readLocal : Expr → Bool
-  | .cond c t e => readLocal c && readLocal t && readLocal e
-  | e => e.allocOnly
 
 private theorem expr_local (r : Nat) (env : Env) (n : Nat) (e : Expr)
     (ok : readLocal e = true) :
@@ -34,14 +29,6 @@ private theorem expr_local (r : Nat) (env : Env) (n : Nat) (e : Expr)
       · exact ih f hf
       · exact ih t ht
     all_goals exact (alloc ok).elim
-
-def checkUnit (src fn : Addr) (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ x init =>
-    let r := u.id + 1
-    src.region != r && fn.region != r &&
-      (u.env.vars.lookup x).all (fun a => a.region == r) && readLocal init
-  | _ => false
 
 private theorem step {src fn : Addr} {u : LinkedUnit} {n : Nat} {s t : State w} {flow : Flow}
     (ok : checkUnit src fn u = true) (run : runUnit n u.env u.id u.stmt s = .ok flow t) :
@@ -75,8 +62,9 @@ private theorem step {src fn : Addr} {u : LinkedUnit} {n : Nat} {s t : State w} 
 /-- The prefix may copy the callee, but no successful path can change
 either its linked cell or the actual heap object the pair dispatches to. -/
 theorem preserves {src fn : Addr} {pre : List LinkedUnit} {n : Nat} {s t : State w}
-    (ok : pre.all (checkUnit src fn) = true) (run : runUnits n pre s = .ok () t) :
+    (ok : checkPrefix src fn pre = true) (run : runUnits n pre s = .ok () t) :
     t.cellAt src = s.cellAt src ∧ t.objAt fn = s.objAt fn := by
+  unfold checkPrefix at ok
   induction pre generalizing s with
   | nil => cases run; exact ⟨rfl, rfl⟩
   | cons u rest ih =>
