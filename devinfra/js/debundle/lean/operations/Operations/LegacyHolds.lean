@@ -5,6 +5,7 @@ public import Operations.JointPlacement
 public import Operations.StringAppendAudit
 public import Operations.DenseAudit
 public import Operations.RecordRotationAudit
+public import Operations.RecordScalarAudit
 public import Operations.SeedReadPivotAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
@@ -29,6 +30,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   apply placed.saved.extendRuns
   cases placed.rows with
   | factory rows => exact rows.runs
+  | recordScalar witness => exact fun w _ => witness.runs w
   | record comparison => exact comparison.runs
   | directReader rows => exact rows.directRuns
   | factoryReader rows => exact rows.factoryRuns

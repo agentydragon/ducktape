@@ -92,10 +92,14 @@ inductive RetainedAppend (a b : Program) : Prop where
 inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
   | ordinary (result : ExchangeResult ps a b)
   | record (hit : CheckedRecord ps a b)
+  | recordScalar (hit : ∃ work : MachineFamily.Prepared a b, ∃ _ : JointPlacement.Saved (fun _ => True) work,
+      RecordScalar.Witness work.pair.before.ready work.left work.right)
   | retained (hit : RetainedAppend a b)
   | seed (hit : ∃ pair : CheckedProbePair a b, SeedReadPivot.Checked pair)
 
 def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
+  | .recordScalar hit => ⟨.allOutcomes, by obtain ⟨_, saved, _⟩ := hit; exact saved.boundary.exported,
+      by obtain ⟨_, saved, rows⟩ := hit; exact .placed ⟨saved, .recordScalar rows⟩ (fun _ _ => trivial)⟩
   | .ordinary checked => checked
   | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
       by obtain ⟨_, h⟩ := hit; exact .seed h⟩
@@ -110,6 +114,7 @@ abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result
 def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
     (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : ExchangeChoice qs a b :=
   match choice with
+  | .recordScalar hit => .recordScalar hit
   | .seed hit => .seed hit
   | .retained hit => .retained hit
   | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
@@ -247,6 +252,9 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
       return .exchanged swap (.retained (.found saved rows)) none (.script work plan.get)
+  if let some (saved, ⟨rows⟩) := RecordScalar.check? work plan.get savedBoundary then
+    return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
+      (planFor promises work plan (some ⟨saved.boundary⟩))
   let replay ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
