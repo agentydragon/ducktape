@@ -73,6 +73,30 @@ private def fields : IO Unit := do
   let abrupt : LinkedUnit := (record.id, .decl .const "options" (.obj [.getter (.str "label") getter]), record.env)
   if accepts [abrupt, alias, spacing] threshold then throw (IO.userError "projected throwing getter")
 
+private def proxyAlias : IO Unit := do
+  let field := fun name => Expr.get (.var name) (.str "label")
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.ret (.num 2)])
+  let p := Program.single [
+    .decl .const "target" (.obj [.init (.str "label") (.num 1)]),
+    .decl .const "wrapper" (.new (.prim (.globalRef "Proxy") [])
+      [.var "target", .obj [.init (.str "get") trap]]),
+    .decl .const "alias" (.var "wrapper")]
+  let w := HostPremises.ecmascript.specialize World.probe
+  let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link proxy alias")
+  let units := unitsOf linked
+  let [_, _, alias] := units | throw (IO.userError "proxy alias schedule")
+  let .ok () reached := Machine.runUnits 100 units ready | throw (IO.userError "proxy alias prefix")
+  let project := MachineProjection.project .empty reached alias.env
+  let some targetField := project (field "target") | throw (IO.userError "missing target field")
+  unless targetField.value == .num 1 do throw (IO.userError "wrong target field")
+  let .ok (.obj wrapper) _ := readVar alias.env "wrapper" reached | throw (IO.userError "missing wrapper")
+  let some copy := project (.var "alias") | throw (IO.userError "missing proxy alias")
+  unless copy.value == .obj wrapper do throw (IO.userError "lost proxy identity")
+  if (project (field "alias")).isSome then throw (IO.userError "projected through a proxy")
+  let .ok (.val value) _ := Machine.run 100 (.expr alias.env (field "alias"), []) reached
+    | throw (IO.userError "proxy get did not return")
+  unless value == .num 2 do throw (IO.userError "proxy get missed the trap")
+
 private def nested : IO Unit := do
   let read := Expr.get (.get (.var "ui") (.str "button")) (.str "size")
   let accepts (root : Expr) (peer : Name) : IO Bool := do
@@ -122,5 +146,6 @@ private def strings : IO Unit := do
 public def main : IO Unit := do
   promised
   fields
+  proxyAlias
   nested
   strings
