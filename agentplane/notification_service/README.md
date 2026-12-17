@@ -1,6 +1,6 @@
-# Notification Service
+# GitHub observation service
 
-Notification Service processes Actions and GitHub App watches and serves provider status.
+The notifications deployment processes GitHub App watches, reconciles GitHub state and reports diagnostics to Dispatcher. Actions publishes its own request events. The existing deployment name, service identity, webhook URL and observation database preserve GitHub installation and replay state.
 Dispatcher owns subscriptions and supplies the execution Identity. Agents read, acknowledge
 and message through the Dispatcher's Session mailbox, not through this service.
 
@@ -20,7 +20,7 @@ falls back to paginated discovery.
 `:service_image` contains `notification-service`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
-Serving needs a PostgreSQL database, Actions, Dispatcher and PolicyService endpoints with client TLS.
+Serving needs a PostgreSQL database, Dispatcher and PolicyService endpoints with client TLS.
 PolicyService supplies live workload credential resolution and Identity attribution. Verify an Action
 subscription through a newly opened harness after rollout.
 
@@ -84,7 +84,7 @@ The file is the sole source for static settings; other environment variables can
 webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
 Configuration changes require a service restart.
 
-`actions` retains its `url`, plus optional `request_timeout_s` (default 5).
+The legacy `actions` setting is parsed for compatibility only. It retains its `url`, plus optional `request_timeout_s` (default 5).
 The URL must be an HTTP(S) origin; Go derives the gRPC host and port from it. The `tls` block, not the
 scheme, sets the transport.
 `session_dispatcher` contains a `target` (`request_timeout_s` is optional). The setting is required.

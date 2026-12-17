@@ -11,7 +11,6 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/cmd",
     deps = [
-        "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/grpc/bearer",
         "//agentplane/grpc/graceful",
         "//agentplane/identity/auth",
@@ -25,7 +24,6 @@ go_library(
         "//agentplane/notification_service/internal/mailbox",
         "//agentplane/notification_service/internal/rpc",
         "//agentplane/notification_service/internal/sources",
-        "//agentplane/notification_service/internal/sources/actions",
         "//agentplane/notification_service/internal/sources/github",
         "//agentplane/notification_service/internal/sources/github/client",
         "//agentplane/notification_service/internal/sources/github/publication",

@@ -13,6 +13,9 @@ func (s *Notifications) authorizeWatch(ctx context.Context, owner subscriptionst
 	var authorization sourceadapter.Authorization
 	switch source := watch.(type) {
 	case sourceadapter.ActionsSource:
+		if s.actions == nil {
+			return nil, errors.New("Actions subscriptions are handled by the Action service")
+		}
 		authorization = sourceadapter.ActionsAuthorization{}
 		if _, err := s.actions.Events(ctx, owner, source.RequestID, source.AfterSequence); err != nil {
 			return nil, err
