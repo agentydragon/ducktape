@@ -177,18 +177,7 @@ theorem call_frame (n : Nat)
           (dispatch (call n) (run n) (converse n) callee this args)) := by
     cases callee with
     | host name =>
-      have notReflectGet : name ≠ IntrinsicName.reflectGet :=
-        fun same => reflectedGet (congrArg Val.host same)
-      have notReflectSet : name ≠ IntrinsicName.reflectSet :=
-        fun same => reflectedSet (congrArg Val.host same)
-      have different : name ≠ Object.definePropertiesHandle :=
-        fun same => native (congrArg Val.host same)
-      have notReflected : name ≠ IntrinsicName.reflectDefineProperty :=
-        fun same => reflected (congrArg Val.host same)
-      have notDefine : name ≠ Object.definePropertyHandle :=
-        fun same => define (congrArg Val.host same)
-      have notRead : name ≠ IntrinsicName.objectGetOwnPropertyDescriptor :=
-        fun same => read (congrArg Val.host same)
+      simp only [Val.host.injEq] at reflectedGet reflectedSet native reflected define read
       simp [call]
     | _ => rfl
   rw [regular]

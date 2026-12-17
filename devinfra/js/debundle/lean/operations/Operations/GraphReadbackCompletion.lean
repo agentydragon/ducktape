@@ -2,7 +2,6 @@ module
 
 public import Operations.GraphReadbackDelivery
 public import Operations.GraphReadbackJobPrefix
-import EsmSplit.CoreJS.Frame
 
 @[expose] public section
 

@@ -2,6 +2,7 @@ module
 
 import EsmSplit.CoreJS.InitializerChain
 import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.InitializerCallBody CoreJS.LinkedBehavior
@@ -43,9 +44,8 @@ public def main : IO Unit := do
       secondChecked
   let _exports : PreservesOriginalExports original final ["entry.mjs"] :=
     PreservesOriginalExports.trans firstChecked.originalExports secondChecked.originalExports firstPair.after
-  let before := runProgram World.probe [] 64 original
-  let after := runProgram World.probe [] 64 final
-  let .ok () s := before | throw (IO.userError "source did not complete")
-  let .ok () t := after.eraseRows [5, 4] | throw (IO.userError "candidate did not complete")
+  let .ok () s := Machine.runProgram World.probe [] 64 original | throw (IO.userError "source did not complete")
+  let .ok () t := (Machine.runProgram World.probe [] 64 final).eraseRows [5, 4] |
+    throw (IO.userError "candidate did not complete")
   unless t.out == #["first", "second", "after"] && (StateMatch.probe s t).isSome do
     throw (IO.userError "clearing both helper rows failed to recover the complete source state")

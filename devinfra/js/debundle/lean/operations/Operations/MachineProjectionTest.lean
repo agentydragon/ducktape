@@ -86,14 +86,14 @@ private def promised : IO Unit := do
         for units in [rows.before.units, rows.after.units] do
           let some tail := units.getLast? | throw (IO.userError "missing suffix row")
           let some addr := tail.env.vars.lookup "tail" | throw (IO.userError "missing suffix cell")
-          for fuel in [3, 4] do
-            match runUnits fuel units ready with
-            | .fuel => unless fuel == 3 do throw (IO.userError "evaluator exhausted at four")
+          for fuel in [9, 10] do
+            match Machine.runUnits fuel units ready with
+            | .fuel => unless fuel == 9 do throw (IO.userError "capture exhausted at ten machine ticks")
             | .ok () final =>
-              unless fuel == 4 do throw (IO.userError "evaluator completed early")
+              unless fuel == 10 do throw (IO.userError "capture completed early")
               let some ⟨some (.num value), _⟩ := final.cellAt addr | throw (IO.userError "suffix did not run")
               unless value == 2 do throw (IO.userError "wrong suffix value")
-            | _ => throw (IO.userError "unexpected evaluator result")
+            | _ => throw (IO.userError "unexpected machine result")
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked

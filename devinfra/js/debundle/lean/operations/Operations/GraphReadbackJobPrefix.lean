@@ -3,7 +3,6 @@ module
 public import EsmSplit.CoreJS.JobSimulation
 public import Operations.GraphReadbackContinuation
 public import Operations.GraphReadbackDelivery
-import EsmSplit.CoreJS.Frame
 
 @[expose] public section
 

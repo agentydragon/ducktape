@@ -1,9 +1,9 @@
 module
 
-import EsmSplit.CoreJS.OpenCall
-import Operations.MachineOuter
+import EsmSplit.CoreJS.TerminalCall
+import Operations.MachineOuterRequests
 
-public section
+open EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
 
@@ -19,12 +19,11 @@ private def registration (abrupt : Bool) (arg : Expr) : List Stmt :=
 private def checkReply (abrupt : Bool) : IO Unit := do
   let program := Program.single (registration abrupt (.var "callback"))
   let linked ← IO.ofExcept (checkLink program)
-  let some site := terminalCall? linked | throw (IO.userError "missed the linked registration")
+  let ⟨first, _⟩ ← IO.ofExcept (MachineSites.terminal linked 87 3)
   let [(_, env)] := linked.linked | throw (IO.userError "expected the entry module")
   let some live := env.vars.lookup "live" | throw (IO.userError "missing live binding")
   let some result := env.vars.lookup "result" | throw (IO.userError "missing result binding")
-  let dispatch := site.pending.invoke (callFn 100) { linked.ready with region := site.id + 1 }
-  for run in [dispatch, runProgram World.probe [] 102 program] do
+  for run in [first.cut.resume first.cut.production, Machine.runProgram World.probe [] 102 program] do
     let state ← match abrupt, run with
       | false, .ok () s =>
         let .ok (.num 7) _ := readCell result s | throw (IO.userError "missing normal result")
@@ -43,27 +42,27 @@ private def checkPrefix (abrupt tdz : Bool) : IO Unit := do
      .decl .const "seen" (.call (.var "observe") [.var arg]),
      .throw (.var "seen")])
   let linked ← IO.ofExcept (checkLink program)
-  let [first, second, tail] := executableUnits linked | throw (IO.userError "unexpected schedule")
-  let some start := directInitializer? linked.ready first | throw (IO.userError "missed first call")
-  let step := start.pending.invoke (callFn 100) { linked.ready with region := start.id + 1 }
-  let full := runProgram World.probe [] 102 program
+  let first ← IO.ofExcept (MachineSites.first linked 87 3 .lexical)
+  let some ⟨none, false⟩ := first.cut.atCall.cellAt first.cut.result | throw (IO.userError "result already set")
+  let full := Machine.runProgram World.probe [] 102 program
   let [(_, env)] := linked.linked | throw (IO.userError "expected the entry module")
   if abrupt then
-    for run in [step, full] do
+    for run in [first.cut.resume first.cut.production, full] do
       let .throw (.num 7) s := run | throw (IO.userError "continued past first throw")
       let some (.bool true) := linkedValue s env "live" | throw (IO.userError "lost write on throw")
       if (linkedValue s env "seen").isSome then throw (IO.userError "ran observer after throw")
     return
-  let .ok () after := step | throw (IO.userError "first call failed")
-  let next := directInitializer? after second
+  let next := first.next 1 .lexical
   if tdz then
-    if next.isSome then throw (IO.userError "accepted a TDZ read after the prefix")
+    let .error "argument unavailable" := next | throw (IO.userError "expected a TDZ read after the prefix")
     let .throw (.error .reference _) s := full | throw (IO.userError "expected TDZ after prefix")
     let some (.bool true) := linkedValue s env "live" | throw (IO.userError "lost prefix write on TDZ")
     return
-  let some site := next | throw (IO.userError "missed second call")
-  let .bool true := site.argument | throw (IO.userError "read the pre-callback value")
-  let resumed := (site.withRest callFn 98 [tail]).invoke (callFn 100) { after with region := site.id + 1 }
+  let second ← IO.ofExcept next
+  let some ⟨none, false⟩ := second.cut.atCall.cellAt second.cut.result | throw (IO.userError "observer already set")
+  let .bool true := second.cut.argument | throw (IO.userError "read the pre-callback value")
+  have _suffix := second.reached.withRest
+  let resumed := second.cut.resume second.cut.production
   for run in [resumed, full] do
     let .throw (.bool true) s := run | throw (IO.userError "suffix did not throw the observed value")
     let some (.num 7) := linkedValue s env "live" | throw (IO.userError "observer lost first result")
@@ -74,40 +73,31 @@ private def checkRegistrationTrace : IO Unit := do
   let p := Program.single (registration false (.var "callback"))
   let linked ← IO.ofExcept (checkLink p)
   let [(_, env)] := linked.linked | throw (IO.userError "expected one module")
-  let .fuel := runProgram World.probe [] 4 p | throw (IO.userError "expected exhausted callback fuel")
+  let .fuel := Machine.runProgram World.probe [] 4 p | throw (IO.userError "expected exhausted callback fuel")
   let units := unitsOf linked.linked
-  let .fuel := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 4 units linked.ready
+  let .fuel := MachineOuter.run Machine.call 4 units linked.ready
     | throw (IO.userError "machine did not exhaust callback fuel")
-  let .ok () full := runProgram World.probe [] 102 p | throw (IO.userError "registration failed")
-  let some (.bool true) := linkedValue full env "live" | throw (IO.userError "callback did not write")
-  let .ok () machine := EsmSplit.Approaches.Operations.MachineOuter.run Machine.call 102 units linked.ready
-    | throw (IO.userError "machine registration failed")
-  let some (.bool true) := linkedValue machine env "live"
-    | throw (IO.userError "machine callback did not write")
-  let some (.num 7) := linkedValue machine env "result"
-    | throw (IO.userError "machine registration result was lost")
-  if root : linked.ready.region = 0 then
-    match split : executableUnits linked with
-    | [u] =>
-      have cursor : AfterPrefix p [] callFn 98 [u] linked.ready := by
-        rw [← split]
-        exact .start linked root
-      match checked : directInitializer? linked.ready u with
-      | some _ =>
-        match ran : DirectCallSchedule.run callFn 102 [u] linked.ready with
-        | .ok () next =>
-          let some (.bool true) := linkedValue next env "live" | throw (IO.userError "captured call lost write")
-          have _required : ¬ SuccessfulReplyPrefix p [] callFn 98 [u] linked.ready [] next [] := by
-            intro trace
-            cases trace with
-            | runUnit _ ordinary => rw [checked] at ordinary; contradiction
-          pure ()
-        | _ => throw (IO.userError "captured call failed")
-      | none => throw (IO.userError "missing direct registration")
-    | _ => throw (IO.userError "expected a single executable unit")
-  else throw (IO.userError "unexpected allocation region")
+  for run in [Machine.runProgram World.probe [] 102 p, MachineOuter.run Machine.call 102 units linked.ready] do
+    let .ok () s := run | throw (IO.userError "registration failed")
+    let some (.bool true) := linkedValue s env "live" | throw (IO.userError "callback did not write")
+    let some (.num 7) := linkedValue s env "result" | throw (IO.userError "missing registration result")
+  match rows : executableUnits linked with
+  | [(id, stmt, scope)] =>
+    match found : MachineOuter.inspectStmt 102 scope stmt {linked.ready with region := id + 1} with
+    | .atCall site spare state =>
+      let pending : MachineOuter.Pending := ⟨id, site, spare, []⟩
+      have hit : MachineOuter.Hit Machine.call 102 linked pending state :=
+        ⟨by decide, [], stmt, scope, linked.ready, rows, rfl, found⟩
+      let [_] := MachineOuter.requests Machine.call 102 linked | throw (IO.userError "expected one request")
+      have _required : MachineOuter.requests Machine.call 102 linked ≠ [] :=
+        List.ne_nil_of_mem ((MachineOuter.mem_requests Machine.call 102 linked).mpr hit)
+      let .ok () next := pending.invoke Machine.call 102 state | throw (IO.userError "captured call failed")
+      let some (.bool true) := linkedValue next env "live" | throw (IO.userError "captured call lost write")
+      let some (.num 7) := linkedValue next env "result" | throw (IO.userError "missing captured result")
+    | _ => throw (IO.userError "missing direct registration")
+  | _ => throw (IO.userError "expected a single executable unit")
 
-def main : IO Unit := do
+public def main : IO Unit := do
   checkRegistrationTrace
   checkReply false
   checkReply true
@@ -115,18 +105,16 @@ def main : IO Unit := do
   checkPrefix true false
   checkPrefix false true
   let tdz := Program.single (registration false (.var "result"))
-  let .throw (.error .reference _) _ := runProgram World.probe [] 102 tdz
+  let .throw (.error .reference _) _ := Machine.runProgram World.probe [] 102 tdz
     | throw (IO.userError "expected an argument read before initialization")
-  if (terminalCall? (← IO.ofExcept (checkLink tdz))).isSome then
-    throw (IO.userError "accepted a TDZ read before dispatch")
   let unanswered := Program.single (registration false (.prim (.globalRef "externalCallback") []))
   let .unknown (.unansweredHostRef (.binding "externalCallback")) _ :=
-      runProgram World.probe [] 102 unanswered
+      Machine.runProgram World.probe [] 102 unanswered
     | throw (IO.userError "expected an unanswered host lookup before dispatch")
-  if (terminalCall? (← IO.ofExcept (checkLink unanswered))).isSome then
-    throw (IO.userError "accepted an unanswered argument as a reachable call")
+  for program in [tdz, unanswered] do
+    let linked ← IO.ofExcept (checkLink program)
+    if (MachineSites.terminal linked 87 3).isOk || !(MachineOuter.requests Machine.call 102 linked).isEmpty then
+      throw (IO.userError "reached dispatch after an unavailable argument")
   let extra := Program.single (registration false (.var "callback") ++ [.throw .null])
-  if (terminalCall? (← IO.ofExcept (checkLink extra))).isSome then
+  if (MachineSites.terminal (← IO.ofExcept (checkLink extra)) 87 3).isOk then
     throw (IO.userError "ignored a trailing executable unit")
-
-end

@@ -122,22 +122,19 @@ def step? (rows : List Nat) (s : State World.probe) (u : LinkedUnit) (n : Nat) :
 
 /-- Each proof uses the actual state reached by the preceding units.
 No endpoint comparison is used to establish preservation. -/
-def prefix? (rows : List Nat) (n : Nat) (s : State World.probe) (xs : List LinkedUnit) :
-    Option (PLift (Bounded rows s (units (sourceCall view) (n + 7) xs))) := do
-  match shape : xs with
-  | [] => return ⟨by intro v t ran; rw [shape] at ran; cases ran; exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl⟩⟩
-  | u :: us =>
+def prefix? (rows : List Nat) (n : Nat) (s : State World.probe) : (xs : List LinkedUnit) →
+    Option {t // units (sourceCall view) (n + 7) xs s = .ok () t ∧ Kept rows s t}
+  | [] => some ⟨s, rfl, fun _ _ => rfl, fun _ _ => rfl, rfl⟩
+  | u :: us => do
     let ⟨head⟩ ← step? view rows s u n
     match ran : inRegion u.id (step (sourceCall view) (n + 7) u.env u.stmt) s with
     | .ok flow mid =>
-      let ⟨tail⟩ ← prefix? rows n mid us
-      return ⟨by
-        intro v t ok
-        rw [shape] at ok
+      let ⟨t, tail, kept⟩ ← prefix? rows n mid us
+      return ⟨t, by
         change (inRegion u.id (step (sourceCall view) (n + 7) u.env u.stmt) >>=
-          fun _ => units (sourceCall view) (n + 7) us) s = _ at ok
-        rw [M.bind_apply, ran] at ok
-        exact (head flow mid ran).trans (tail v t ok)⟩
+          fun _ => units (sourceCall view) (n + 7) us) s = _
+        rw [M.bind_apply, ran]
+        exact tail, (head flow mid ran).trans kept⟩
     | _ => none
 
 end EsmSplit.Approaches.Operations.SourceCallFrame
