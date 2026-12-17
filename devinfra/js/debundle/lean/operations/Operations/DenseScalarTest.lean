@@ -59,3 +59,19 @@ public def main : IO Unit := do
   let after := program [table, copy, z, y, x, discarded]
   compare before after true [3,2,3]
   compare after before true [3,2,3]
+
+  -- A discarded literal array still allocates and must be checked.
+  let late := program [table, x, discarded, copy]
+  let early := program [table, discarded, x, copy]
+  compare late early true
+  compare early late true
+
+  let other := (2, Stmt.expr (.arr [.str "other"]))
+  let one := program [table, discarded, other, copy]
+  let two := program [table, other, discarded, copy]
+  let pair ← IO.ofExcept (checkProbePair one two)
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  if (DenseDecision.joint? [.nativeArrayIteration] work (some [1]) ⟨exported, empty⟩).isSome then
+    throw (IO.userError "accepted two discarded arrays without a declaration")

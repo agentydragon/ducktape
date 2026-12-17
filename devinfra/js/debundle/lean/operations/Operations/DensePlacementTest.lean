@@ -6,6 +6,34 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
+private def copies (source : String) : IO GraphState := do
+  let text := "const xs = ['same']; const ys = ['same']; const a = [...xs]; " ++
+    "const b = [..." ++ source ++ "]; export {a, b};"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  IO.ofExcept (GraphState.init [.nativeArrayIteration] entry.name input)
+
+private def compareCopies (a b : Program) (expected : Bool) (sameSource : Bool := true) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair a b)
+  let rows := OrderedMachine.scheduleRows pair
+  let work := MachineFamily.prepare pair rows
+  let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  unless plan == some [2] do throw (IO.userError "unexpected copy exchange")
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  let some ⟨ready⟩ := work.initial | throw (IO.userError "different initial stores")
+  for (ps, offered) in [([HostPromise.ecmascript, .nativeArrayIteration], true), ([.ecmascript], false)] do
+    let ⟨effective, _⟩ := HostPromise.withoutReads [.binding "Object"] ps
+    let legacy := checkDenseExchange? effective pair.before pair.after ready plan
+    let caller := checkDensePlacement? effective pair rows work.initial (Thunk.mk fun _ => plan)
+    let joint := DenseDecision.joint? effective work plan ⟨exported, empty⟩
+    let published := checkLinkedMove effective pair true
+    let ok := expected && offered
+    unless legacy.isSome == ok && caller.isSome == ok && joint.isSome == (ok && sameSource) do
+      throw (IO.userError "unexpected copy exchange decision")
+    unless (published.toOption.any fun result => result.proof.strength == .allOutcomes) == ok do
+      throw (IO.userError "wrong installed copy strength")
+
 /-- Extract three copies across both a local marker and an allocation
 whose result is discarded. The graph move alone could use the fallback. -/
 public def main : IO Unit := do
@@ -33,3 +61,20 @@ public def main : IO Unit := do
   have _audit := checked.holds
   have _machine := checkpoint.before
   if (check []).isSome then throw (IO.userError "accepted without native iteration")
+
+  let graph ← copies "ys"
+  let liftB : MoveOperation :=
+    { source := graph.entry, target := "early.mjs", units := [0,1,3], importOrder := .exact [] }
+  let early ← IO.ofExcept ((graph.apply (.move liftB) []).mapError (·.reason))
+  compareCopies graph.installed early.layout.installed true
+  compareCopies early.layout.installed graph.installed true
+  let redirected ← copies "xs"
+  -- Projecting equal values erases the changed supplier. The shared
+  -- producer still has to compare the original linked captures.
+  compareCopies redirected.installed early.layout.installed true false
+  let dependent ← copies "a"
+  if (dependent.apply (.move liftB) []).isOk then throw (IO.userError "moved a copy before its supplier")
+  let [m] := dependent.installed.modules | throw (IO.userError "unexpected modules")
+  let [xs, ys, a, b] := m.body | throw (IO.userError "unexpected declarations")
+  let unsafeOrder := { dependent.installed with modules := [{m with body := [xs,ys,b,a]}] }
+  compareCopies dependent.installed unsafeOrder false
