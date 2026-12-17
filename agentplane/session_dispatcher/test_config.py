@@ -31,10 +31,7 @@ def _settings() -> config_pb2.Settings:
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target="test-policy-controller:8443", tls=_svid("spiffe://agentplane/policy-controller")
         ),
-        runner_token_file="/test/token",
-        gateway_tls=peertls_config_pb2.ClientTLS(
-            ca_file="/test/workload-ca", server_uri="spiffe://agentplane/session-dispatcher"
-        ),
+        gateway_tls=_svid("spiffe://agentplane/session-dispatcher"),
         rpc=listener_pb2.Listener(
             listen_address=":8080",
             tls=listener_pb2.TLS(cert_file="/test/workload-cert", key_file="/test/workload-key"),
@@ -57,24 +54,22 @@ def _claims(claims: str, *, interval: int | None = None, timeout: int | None = N
     return apply
 
 
-def _gateway_svid(server_uri: str, client_uri: str = _SESSIONS_URI, *, token: bool = False) -> Change:
+def _gateway_svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> Change:
     def apply(settings: config_pb2.Settings) -> None:
         settings.gateway_tls.CopyFrom(_svid(server_uri, client_uri))
-        if not token:
-            settings.ClearField("runner_token_file")
 
     return apply
 
 
-def _bearer_gateway_without_token(settings: config_pb2.Settings) -> None:
-    settings.ClearField("runner_token_file")
+def _gateway_without_caller_svid(settings: config_pb2.Settings) -> None:
+    settings.gateway_tls.CopyFrom(
+        peertls_config_pb2.ClientTLS(ca_file="/test/workload-ca", server_uri="spiffe://agentplane/session-dispatcher")
+    )
 
 
-def _central_sampler(*, tls: peertls_config_pb2.ClientTLS | None = None, token_file: str | None = None) -> Change:
+def _central_sampler(tls: peertls_config_pb2.ClientTLS | None) -> Change:
     def apply(settings: config_pb2.Settings) -> None:
         settings.central_sampler.CopyFrom(config_pb2.CentralSampler(target="test-sampler:8080", tls=tls))
-        if token_file is not None:
-            settings.central_sampler.token_file = token_file
 
     return apply
 
@@ -126,20 +121,10 @@ def _violations(change: Change) -> set[str]:
 @pytest.mark.parametrize(
     "change",
     [
-        pytest.param(lambda settings: None, id="bearer Environments caller, claims disabled"),
+        pytest.param(lambda settings: None, id="Sessions SVID to the Gateway, claims disabled"),
         pytest.param(_claims("enabled", interval=60, timeout=60), id="claims with timeout at the interval"),
-        pytest.param(_gateway_svid("spiffe://agentplane/session-dispatcher"), id="Sessions SVID to the Gateway"),
         pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="Sessions SVID to Environments"),
-        pytest.param(_central_sampler(tls=_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
-        pytest.param(
-            _central_sampler(
-                tls=peertls_config_pb2.ClientTLS(
-                    ca_file="/test/workload-ca", server_uri="spiffe://agentplane/central-sampler"
-                ),
-                token_file="/test/sampler-token",
-            ),
-            id="bearer sampler",
-        ),
+        pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
         pytest.param(_delegation(connection_provenance=False), id="Action-provenance delegation"),
         pytest.param(_set(mailbox_notice_quiet_seconds=0.0), id="no notice quiet period"),
         pytest.param(_subscription_limits(active_per_session=1, sessions_per_identity=1), id="subscriptions"),
@@ -166,32 +151,31 @@ def test_valid_settings(change: Change) -> None:
             id="unrelated Runtime proxy server",
         ),
         pytest.param(
-            _gateway_svid("spiffe://agentplane/session-dispatcher", token=True),
-            "settings.gateway_caller",
-            id="Gateway SVID with a token",
-        ),
-        pytest.param(
             _gateway_svid("spiffe://agentplane/session-dispatcher", "spiffe://agentplane/app"),
             "settings.gateway_caller",
             id="Gateway SVID of another service",
         ),
-        pytest.param(_bearer_gateway_without_token, "settings.gateway_caller", id="no Gateway caller credential"),
+        pytest.param(_gateway_without_caller_svid, "settings.gateway_caller", id="no Gateway caller SVID"),
         pytest.param(
-            _central_sampler(tls=_svid("spiffe://agentplane/policy-controller")),
+            _central_sampler(_svid("spiffe://agentplane/policy-controller")),
             "central_sampler.server_uri",
             id="sampler with another server identity",
         ),
         pytest.param(
-            _central_sampler(tls=_svid("spiffe://agentplane/central-sampler"), token_file="/test/sampler-token"),
-            "central_sampler.caller",
-            id="sampler SVID with a token",
-        ),
-        pytest.param(
-            _central_sampler(tls=_svid("spiffe://agentplane/central-sampler", "spiffe://agentplane/app")),
+            _central_sampler(_svid("spiffe://agentplane/central-sampler", "spiffe://agentplane/app")),
             "central_sampler.caller",
             id="sampler SVID of another service",
         ),
-        pytest.param(_central_sampler(), "central_sampler.caller", id="no sampler caller credential"),
+        pytest.param(
+            _central_sampler(
+                peertls_config_pb2.ClientTLS(
+                    ca_file="/test/workload-ca", server_uri="spiffe://agentplane/central-sampler"
+                )
+            ),
+            "central_sampler.caller",
+            id="no sampler caller SVID",
+        ),
+        pytest.param(_central_sampler(None), "required", id="no sampler TLS"),
         pytest.param(
             _policy_service_caller("spiffe://agentplane/session-dispatcher"),
             "settings.policy_service_caller",

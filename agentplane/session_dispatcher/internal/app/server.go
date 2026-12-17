@@ -108,7 +108,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	defer stopIdentities()
 	// The Environments listener serves EnvironmentService beside the Runtime proxy, under the same client TLS.
 	runnerTimeout := timing.runnerRequestTimeout
-	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), s.GetRunnerTokenFile(), runnerTimeout, c.gatewayTLS())
+	environmentConnection, err := bearer.Dial(c.environmentServiceTarget(), "", runnerTimeout, c.gatewayTLS())
 	if err != nil {
 		return fmt.Errorf("dial EnvironmentService: %w", err)
 	}
@@ -148,7 +148,7 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	}
 	defer hub.Close()
 	host := &dispatcher.HarnessHostClient{
-		Namespace: s.GetSandboxNamespace(), TokenFile: s.GetRunnerTokenFile(), Timeout: runnerTimeout,
+		Namespace: s.GetSandboxNamespace(), Timeout: runnerTimeout,
 		GatewayTLS:     c.gatewayTLS(),
 		TargetTemplate: s.GetRunnerControlTargetTemplate(),
 	}

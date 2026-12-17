@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -40,16 +38,12 @@ func (s openingFixture) GetSession(context.Context, string) (*store.Session, err
 	return s.opening, nil
 }
 
-// A host must see only Dispatcher credentials and routing. A nil Sandbox means
+// A host must see only Dispatcher routing; the SVID is the only caller credential. A nil Sandbox means
 // the central sampler, which must not receive any proxy headers.
-func checkHostMetadata(t *testing.T, ctx context.Context, sandbox *SandboxSnapshot, token string) {
+func checkHostMetadata(t *testing.T, ctx context.Context, sandbox *SandboxSnapshot) {
 	t.Helper()
 	md, _ := metadata.FromIncomingContext(ctx)
-	var authorization []string
-	if token != "" {
-		authorization = []string{"Bearer " + token}
-	}
-	if !slices.Equal(md.Get("authorization"), authorization) {
+	if len(md.Get("authorization")) != 0 {
 		t.Error("unexpected HarnessHost authorization metadata")
 	}
 	var route SandboxSnapshot
@@ -90,31 +84,26 @@ func serveSessionsTLS(t *testing.T, serverURI string, host harnesshostpb.Harness
 	return grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.SessionsURI, serverURI)
 }
 
-// centralSampler is the `central_sampler` settings block dialing target with tls or tokenFile.
-func centralSampler(target string, tls *peertls.ClientTLS, tokenFile string) *dispatcherconfig.CentralSampler {
-	sampler := &dispatcherconfig.CentralSampler{Target: proto.String(target)}
-	if tls != nil {
-		sampler.Tls = &peertlsconfig.ClientTLS{
+// centralSampler is the `central_sampler` settings block dialing target with tls.
+func centralSampler(target string, tls *peertls.ClientTLS) *dispatcherconfig.CentralSampler {
+	return &dispatcherconfig.CentralSampler{
+		Target: proto.String(target),
+		Tls: &peertlsconfig.ClientTLS{
 			CaFile: proto.String(tls.CAFile), ServerUri: proto.String(tls.ServerURI),
 			CertFile: proto.String(tls.CertFile), KeyFile: proto.String(tls.KeyFile), ClientUri: proto.String(tls.ClientURI),
-		}
+		},
 	}
-	if tokenFile != "" {
-		sampler.TokenFile = proto.String(tokenFile)
-	}
-	return sampler
 }
 
 type deliveryHost struct {
 	harnesshostpb.UnimplementedHarnessHostServer
 	t        *testing.T
 	sandbox  *SandboxSnapshot
-	token    string
 	requests chan proto.Message
 }
 
 func (h *deliveryHost) record(ctx context.Context, request proto.Message) {
-	checkHostMetadata(h.t, ctx, h.sandbox, h.token)
+	checkHostMetadata(h.t, ctx, h.sandbox)
 	if _, ok := ctx.Deadline(); !ok {
 		h.t.Errorf("missing RPC deadline on %T", request)
 	}
@@ -162,26 +151,13 @@ func (h *deliveryHost) InterruptTurn(ctx context.Context, r *harnesshostpb.Inter
 	return &harnesshostpb.InterruptTurnResponse{Admission: &eventlogpb.EventEntry{Cursor: 20}}, nil
 }
 
-func serveTokenHost(t *testing.T, h *deliveryHost, token string) (string, string) {
-	t.Helper()
-	h.token = token
-	file := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(file, []byte(token), 0600); err != nil {
-		t.Fatal(err)
-	}
-	return grpcserver.ServeRegistered(t, func(server *grpc.Server) {
-		harnesshostpb.RegisterHarnessHostServer(server, h)
-	}), file
-}
-
 func TestSessionDeliveryTargetsAndCommands(t *testing.T) {
 	for _, kind := range []placement.SessionPlacement{placement.EnvironmentHosted, placement.CentralSampler} {
-		t.Run(string(kind)+"/SVID", func(t *testing.T) { checkDelivery(t, kind, true) })
-		t.Run(string(kind)+"/token", func(t *testing.T) { checkDelivery(t, kind, false) })
+		t.Run(string(kind), func(t *testing.T) { checkDelivery(t, kind) })
 	}
 }
 
-func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) {
+func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	sandbox := SandboxSnapshot{PlacementGeneration: 7, Name: "test-executor", Namespace: "test", UID: "test-sandbox-uid", Incarnation: "test-pod-uid", Blocker: "sandbox_not_ready"}
 	proxy := &deliveryHost{t: t, sandbox: &sandbox, requests: make(chan proto.Message, 1)}
 	sampler := &deliveryHost{t: t, requests: make(chan proto.Message, 1)}
@@ -196,16 +172,9 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement, useSVID bool) 
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
 	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
-	var central *dispatcherconfig.CentralSampler
-	if useSVID {
-		host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.SessionDispatcherURI, proxy)
-		target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
-		central = centralSampler(target, tls, "")
-	} else {
-		host.TargetTemplate, host.TokenFile = serveTokenHost(t, proxy, "proxy-token")
-		target, tokenFile := serveTokenHost(t, sampler, "sampler-token")
-		central = centralSampler(target, nil, tokenFile)
-	}
+	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.SessionDispatcherURI, proxy)
+	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
+	central := centralSampler(target, tls)
 	var guard *harnesshostpb.DeliveryGuard
 	if kind == placement.EnvironmentHosted {
 		guard = &harnesshostpb.DeliveryGuard{PlacementGeneration: 7, EnvironmentUid: sandbox.UID}

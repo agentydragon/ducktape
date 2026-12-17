@@ -19,7 +19,7 @@ import (
 // centralHostTarget dials the deployment-owned Central Sampler; the Dispatcher selects it for new sessions.
 func centralHostTarget(c *dispatcherconfig.CentralSampler, timeout time.Duration) harnessHostTarget {
 	return harnessHostTarget{
-		address: c.GetTarget(), tokenFile: c.GetTokenFile(), tls: peertls.ClientTLSFromConfig(c.GetTls()), timeout: timeout,
+		address: c.GetTarget(), tls: peertls.ClientTLSFromConfig(c.GetTls()), timeout: timeout,
 	}
 }
 
