@@ -227,6 +227,21 @@ private def endingReadTest (raises : Bool) : IO Unit := do
   if (checkMoveSchedule [] source (split [("early", "a"), ("late", "a")]) true).isOk then
     throw (IO.userError "accepted the early cell for the late export")
 
+private def checkedDeploymentSource (state : GraphState) (deployment : WindowDeployment) :
+    IO (DeploymentSource state.promises state.installed state.layout.installed state.startupDisplay
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := do
+  let original ← IO.ofExcept state.originalLink
+  let retained := ReferenceRun.ofWithExecution original.link state.promises deployment.world state.startupDisplay
+  let ⟨completed⟩ ← IO.ofExcept retained.run.certificate
+  let .isTrue exactLevel := (inferInstance : Decidable (state.layout.proof.strength = .allOutcomes))
+    | throw (IO.userError "expected an exact layout")
+  let ⟨checked⟩ ← IO.ofExcept (checkStartupAt completed
+    ⟨⟨original.link, ← IO.ofExcept state.layout.link⟩, state.layout.proof⟩ exactLevel)
+  let some source := retained.deploymentSource? false (fun _ => checked)
+    | throw (IO.userError "lost the completed ordinary run")
+  unless source.checkpoint.isSome do throw (IO.userError "lost the checked deployment schedule")
+  return source
+
 private def publicationTest : IO Unit := do
   let name := "main.js"
   let file ← IO.ofExcept (GraphModule.fromAST name {body := #[], sourceType := .module, sourceText := some ""})
@@ -238,15 +253,14 @@ private def publicationTest : IO Unit := do
     throw (IO.userError "wrong installed program in the deployment startup witness")
   let original ← IO.ofExcept state.originalLink
   let retained := ReferenceRun.ofWithExecution original.link state.promises deployment.world state.startupDisplay
-  let some source := retained.startupExecution |
+  let some source := retained.deploymentSource? (q := state.layout.installed) true (by simp) |
     throw (IO.userError "ordinary deployment startup did not retain its concrete source result")
+  if source.checkpoint.isSome then throw (IO.userError "a preview supplied a schedule proof")
   let reused ← IO.ofExcept (state.checkDeploymentStartup deployment (some source))
   unless reused.units == startup.units && reused.observations == startup.observations do
     throw (IO.userError "reusing the source result changed startup observations")
   let replaying := {deployment with replay := {now := #[7]}}
-  let retainedReplay := ReferenceRun.ofWithExecution original.link state.promises replaying.world state.startupDisplay
-  let some replaySource := retainedReplay.startupExecution |
-    throw (IO.userError "replay deployment did not retain its concrete source result")
+  let replaySource ← checkedDeploymentSource state replaying
   match state.checkDeploymentStartup replaying (some replaySource) with
   | .error why => unless why == "unused Date.now deployment inputs" do throw (IO.userError why)
   | .ok _ => throw (IO.userError "reusing the source result skipped replay-consumption checks")
@@ -285,6 +299,37 @@ private def parseGraph (text : String) : IO GraphState := do
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   IO.ofExcept (GraphState.init [] file.name input)
+
+/-- Ordinary strict startup can reuse the checked schedule after a real
+move. Reinstallation and the candidate link are still required. -/
+private def deploymentReuseTest : IO Unit := do
+  let graph ← parseGraph "const seed = 3; export const result = seed + 1;"
+  let op := Operation.move ⟨graph.entry, "provider.mjs", [0], .exact []⟩
+  let state ← IO.ofExcept ((graph.apply op []).mapError (·.reason))
+  let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
+  let source ← checkedDeploymentSource state deployment
+  let fresh ← IO.ofExcept (state.checkDeploymentStartup deployment)
+  match accepted : state.checkDeploymentStartup deployment (some source) with
+  | .error why => throw (IO.userError why)
+  | .ok reused =>
+    have ⟨_, installed⟩ := GraphState.checkDeploymentStartup_fullLayout accepted
+    have _actual := reused.installed.trans (congrArg Except.ok installed)
+    unless reused.units == fresh.units && reused.units > 0 && reused.observations == fresh.observations do
+      throw (IO.userError "reusing the schedule changed deployment observations")
+  -- Change the files or the link result alone, keeping the checked display.
+  let sourceAt (d : Display) : IO (DeploymentSource state.promises state.installed state.layout.installed d
+      ((HostPromise.premisesFor state.promises).startupWorld deployment.world)) := do
+    let .isTrue same := (inferInstance : Decidable (state.startupDisplay = d))
+      | throw (IO.userError "the control changed the startup display")
+    return same ▸ source
+  let stale := { state with entry := "provider.mjs" }
+  let .error "published layout differs from the checked installed program" :=
+      stale.checkDeploymentStartup deployment (some (← sourceAt stale.startupDisplay))
+    | throw (IO.userError "reused the schedule for a different entry")
+  let missing := { state with layout := { state.layout with link := .error "missing split link" } }
+  let .error "missing split link" :=
+      missing.checkDeploymentStartup deployment (some (← sourceAt missing.startupDisplay))
+    | throw (IO.userError "reused the schedule without the candidate link")
 
 private abbrev requestWorld (raises : Bool) : World where
   σ := Nat
@@ -654,6 +699,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.endingReadTest false
   EsmSplit.Approaches.Operations.endingReadTest true
   EsmSplit.Approaches.Operations.publicationTest
+  EsmSplit.Approaches.Operations.deploymentReuseTest
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest
