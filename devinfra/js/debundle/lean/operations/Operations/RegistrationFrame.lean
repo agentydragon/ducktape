@@ -3,10 +3,10 @@ module
 public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.KeptPivot
+public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.PrivateFrame
-public import EsmSplit.CoreJS.Schedule
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.ThrowEquivalent
 
@@ -110,13 +110,9 @@ theorem Matched.normal {a v} (h : Matched a v early late) (t : State w) :
 
 private theorem reset {s t : State w} {us : List LinkedUnit} {n}
     (root : s.region = 0) (h : runUnits n us s = .ok () t) : t.region = 0 := by
-  induction us generalizing s with
-  | nil => cases h; exact root
-  | cons u us ih =>
-    obtain ⟨i, st, env⟩ := u
-    obtain ⟨_, _, step, rest⟩ := bind_ok h
-    apply ih _ rest
-    simpa using congrArg State.region (runUnit_region_zero step)
+  apply runUnits_preserve (P := fun t => t.region = 0) n us _ root h
+  intro u _ _ _ _ _ step
+  exact congrArg State.region (runUnit_region_zero step)
 
 private theorem literal {env : Env} {x : Name} {a : Addr} (link : env.vars.lookup x = some a)
     (b : Bool) (id n : Nat) (s : State w) (root : s.region = 0) :
