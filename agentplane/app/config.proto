@@ -70,11 +70,11 @@ message Settings {
     message: "every sandbox_preset_list entry has a unique non-empty name"
     expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
   };
-  // Each caller presents the app SVID or a bearer token file, never both, to the service its TLS block names.
+  // Each caller presents the app SVID to the service its TLS block names.
   option (buf.validate.message).cel = {
     id: "settings.session_dispatcher_caller"
-    message: "session_dispatcher needs either session_dispatcher_tls with the app SVID or session_dispatcher_token_file"
-    expression: "has(this.session_dispatcher_tls.client_uri) ? this.session_dispatcher_tls.client_uri == 'spiffe://agentplane/app' && !has(this.session_dispatcher_token_file) : has(this.session_dispatcher_token_file)"
+    message: "session_dispatcher_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.session_dispatcher_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.session_dispatcher_server"
@@ -83,8 +83,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.history_service_caller"
-    message: "history_service needs either history_service_tls with the app SVID or history_service_token_file"
-    expression: "has(this.history_service_tls.client_uri) ? this.history_service_tls.client_uri == 'spiffe://agentplane/app' && !has(this.history_service_token_file) : has(this.history_service_token_file)"
+    message: "history_service_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.history_service_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_service_server"
@@ -93,8 +93,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
-    message: "policy_service needs either policy_service_tls with the app SVID or policy_service_token_file"
-    expression: "has(this.policy_service_tls.client_uri) ? this.policy_service_tls.client_uri == 'spiffe://agentplane/app' && !has(this.policy_service_token_file) : has(this.policy_service_token_file)"
+    message: "policy_service_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.policy_service_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_server"
@@ -103,8 +103,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.egress_admin_caller"
-    message: "egress_admin needs either egress_admin_tls with the app SVID or egress_admin_token_file"
-    expression: "has(this.egress_admin_tls.client_uri) ? this.egress_admin_tls.client_uri == 'spiffe://agentplane/app' && !has(this.egress_admin_token_file) : has(this.egress_admin_token_file)"
+    message: "egress_admin_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.egress_admin_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.egress_admin_server"
@@ -113,8 +113,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.notifications_caller"
-    message: "notifications needs either notifications_tls with the app SVID or notifications_token_file"
-    expression: "has(this.notifications_tls.client_uri) ? this.notifications_tls.client_uri == 'spiffe://agentplane/app' && !has(this.notifications_token_file) : has(this.notifications_token_file)"
+    message: "notifications_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.notifications_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.notifications_server"
@@ -179,16 +179,12 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Explicit bearer token file; omit when the caller presents its service SVID.
-  string policy_service_token_file = 21;
   string history_service_target = 22 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
   // The Notification Service's endpoint; its host and port serve the operator gRPC API.
   string notifications_url = 23 [(buf.validate.field).required = true];
-  // Explicit bearer token file; omit when the caller presents its service SVID.
-  string notifications_token_file = 24;
   // Deprecated: use notifications_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
   // notifications_request_timeout (contract PRs).
   double notifications_request_timeout_s = 25 [
@@ -200,8 +196,6 @@ message Settings {
     }
   ];
   google.protobuf.Duration notifications_request_timeout = 41 [(buf.validate.field).duration.gt = {}];
-  // Bearer token file for the Session Dispatcher audience; omission selects the service SVID.
-  string session_dispatcher_token_file = 26;
   // Deprecated: use session_dispatcher_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
   // session_dispatcher_request_timeout (contract PRs).
   double session_dispatcher_request_timeout_s = 27 [
@@ -213,8 +207,6 @@ message Settings {
     }
   ];
   google.protobuf.Duration session_dispatcher_request_timeout = 42 [(buf.validate.field).duration.gt = {}];
-  // Explicit bearer token file; omit when the caller presents its service SVID.
-  string history_service_token_file = 28;
   // Deprecated: use history_service_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
   // history_service_request_timeout (contract PRs).
   double history_service_request_timeout_s = 29 [
@@ -272,8 +264,6 @@ message Settings {
   string kubeconfig = 34;
   // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
   string electric_url = 35;
-  // Explicit bearer token file; omit when the caller presents its service SVID.
-  string egress_admin_token_file = 36;
   // Deprecated: use egress_admin_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
   // egress_admin_request_timeout (contract PRs).
   double egress_admin_timeout = 37 [
@@ -301,6 +291,10 @@ message Settings {
 
   // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
   reserved token_subjects, token_audience, database_url;
+  // Retired bearer-token peer callers; every peer call presents the app SVID.
+  reserved 21, 24, 26, 28, 36;
+  reserved policy_service_token_file, notifications_token_file, session_dispatcher_token_file;
+  reserved history_service_token_file, egress_admin_token_file;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

@@ -16,13 +16,13 @@ from google.protobuf import json_format
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, SandboxesAccess, app_process
 from agentplane.history_service.testing.go_service import GoHistoryService
 from agentplane.net.peertls import config_pb2
 from agentplane.net.peertls.config import SESSION_DISPATCHER_URI
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2, session_dispatcher_pb2_grpc
-from agentplane.testing.tls import issue_workload_leaf, make_ca
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
@@ -118,7 +118,6 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
 class Peer:
     service: Dispatcher
     target: str
-    token: Path
     tls: config_pb2.ClientTLS
 
 
@@ -127,23 +126,11 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
     service = Dispatcher()
     server = grpc.aio.server()
     session_dispatcher_pb2_grpc.add_SessionDispatcherServicer_to_server(service, server)
-    token = tmp_path / "dispatcher-token"
-    token.write_text("test-dispatcher-token")
-    ca = make_ca("Dispatcher facade test")
-    ca_file = tmp_path / "ca.pem"
-    ca_file.write_bytes(ca.cert_pem)
-    certificate, key = issue_workload_leaf(ca, SESSION_DISPATCHER_URI, tmp_path)
-    port = server.add_secure_port(
-        "127.0.0.1:0", grpc.ssl_server_credentials([(key.read_bytes(), certificate.read_bytes())])
-    )
+    tls = app_peer_tls(tmp_path / "dispatcher", SESSION_DISPATCHER_URI)
+    port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
     await server.start()
     try:
-        yield Peer(
-            service,
-            f"127.0.0.1:{port}",
-            token,
-            config_pb2.ClientTLS(ca_file=str(ca_file), server_uri=SESSION_DISPATCHER_URI),
-        )
+        yield Peer(service, f"127.0.0.1:{port}", tls.client)
     finally:
         await server.stop(grace=0)
 
@@ -152,12 +139,11 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
 def app_config(peer: Peer) -> dict[str, object]:
     return {
         "session_dispatcher_target": peer.target,
-        "session_dispatcher_token_file": str(peer.token),
         "session_dispatcher_tls": json_format.MessageToDict(peer.tls, preserving_proto_field_name=True),
     }
 
 
-async def test_dispatcher_preserves_filters_reads_rotating_token_and_filters_headers(
+async def test_dispatcher_preserves_filters_presents_app_svid_and_filters_headers(
     http: httpx.AsyncClient, peer: Peer
 ) -> None:
     params = httpx.QueryParams("filter.sessionId=session-1&filter.commandIds=one&filter.commandIds=two")
@@ -166,7 +152,6 @@ async def test_dispatcher_preserves_filters_reads_rotating_token_and_filters_hea
     assert listed.json() == {"dispatches": []}
     assert peer.service.requests[0].filter.session_id == "session-1"
     assert list(peer.service.requests[0].filter.command_ids) == ["one", "two"]
-    peer.token.write_text("rotated-dispatcher-token\n")
     async with http.stream("GET", WATCH, params=params.add("resumeToken", "test-request-cursor")) as response:
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
@@ -176,7 +161,7 @@ async def test_dispatcher_preserves_filters_reads_rotating_token_and_filters_hea
         assert json.loads(await anext(lines)) == {"result": {"caughtUp": {}, "resumeToken": "test-dispatch-cursor"}}
     async with asyncio.timeout(5):
         await peer.service.cancelled.wait()
-    assert peer.service.authorization == ["Bearer test-dispatcher-token", "Bearer rotated-dispatcher-token"]
+    assert peer.service.authorization == []
     assert peer.service.watches[0].filter == peer.service.requests[0].filter
     assert peer.service.watches[0].resume_token == "test-request-cursor"
 

@@ -295,7 +295,6 @@ async def external_mcp(
                     "kubeconfig": str(api_server.kubeconfig),
                     "sandbox_namespace": policy.namespace,
                     "policy_service_target": policy.peer(APP_URI).target,
-                    "policy_service_token_file": None,
                     "policy_service_tls": json_format.MessageToDict(
                         policy.peer(APP_URI).tls, preserving_proto_field_name=True
                     ),

@@ -177,8 +177,7 @@ shows a bounded set of outstanding commands. Delivery history pages through olde
 The `/upstream/dispatcher/…` BFF routes expose generated Dispatcher HTTP reads and writes to a browser
 operator session. Agents and Agentplane services call the Dispatcher over native gRPC, not through the app.
 The BFF routes call generated gRPC methods
-with the app's service SVID; the staging settings name no `session_dispatcher_token_file`, so no bearer
-metadata is sent. Unary routes return ProtoJSON; the watch keeps a
+with the app's service SVID and send no bearer metadata. Unary routes return ProtoJSON; the watch keeps a
 bounded initial read before starting its streaming response and then relays frames until the operator
 session ends, the app drains or the browser goes. Reads carry no Thread check, so an operator can read
 the Dispatches of any Session id. Command writes do not check the app's History feed state or model

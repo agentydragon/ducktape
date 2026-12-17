@@ -142,6 +142,7 @@ go_test(
         "//agentplane/egress/api/rules:egress_rules_go_proto",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
+        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/testing/grpcserver",

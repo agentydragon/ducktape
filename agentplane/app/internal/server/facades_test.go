@@ -6,6 +6,11 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -28,4 +33,17 @@ func appFacadesForTest(t *testing.T, address string, s *appconfig.Settings) stre
 		t.Fatal(err)
 	}
 	return streams
+}
+
+func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertlsconfig.ClientTLS) {
+	t.Helper()
+	ca := peertlstesting.NewCA(t)
+	serverCredentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.AppURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(serverCredentials))
+	serve(server)
+	address := grpcserver.Serve(t, server)
+	return address, peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, serverURI))
 }

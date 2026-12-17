@@ -12,13 +12,11 @@ import (
 )
 
 // SessionDispatcherConfig controls one fresh, non-retrying connection per unary
-// Session Dispatcher call. A projected token is reread per RPC in bearer mode;
-// service SVID mode sends no bearer metadata.
+// Session Dispatcher call, authenticated with the app SVID.
 type SessionDispatcherConfig struct {
-	TLS       *peertls.ClientTLS
-	Target    string
-	TokenFile string
-	Timeout   time.Duration
+	TLS     *peertls.ClientTLS
+	Target  string
+	Timeout time.Duration
 }
 
 // SessionDispatcherClient is the generated Session Dispatcher transport adapter.
@@ -29,14 +27,14 @@ func NewSessionDispatcherClient(config SessionDispatcherConfig) (*SessionDispatc
 	if config.Target == "" || config.Timeout <= 0 {
 		return nil, errors.New("Session Dispatcher target and positive timeout are required")
 	}
-	if err := config.TLS.ValidateCaller(config.TokenFile, peertls.AppURI); err != nil {
+	if err := config.TLS.ValidateCaller("", peertls.AppURI); err != nil {
 		return nil, errors.New("Session Dispatcher caller authentication is invalid")
 	}
 	return &SessionDispatcherClient{config: config}, nil
 }
 
 func (c *SessionDispatcherClient) dial() (*grpc.ClientConn, error) {
-	return bearer.Dial(c.config.Target, c.config.TokenFile, c.config.Timeout, c.config.TLS)
+	return bearer.Dial(c.config.Target, "", c.config.Timeout, c.config.TLS)
 }
 
 // CreateSession calls the durable, idempotent Session RPC exactly once.

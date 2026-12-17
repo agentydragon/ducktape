@@ -14,7 +14,7 @@ import (
 
 func TestForwardHTTPForwardsOnlyAllowlistedHeaders(t *testing.T) {
 	var forwarded *http.Request
-	upstream := NewHandlerUpstream(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { forwarded = r }), "")
+	upstream := NewHandlerUpstream(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { forwarded = r }))
 	request := httptest.NewRequest(http.MethodPatch, "/upstream/v1/items/42?dry_run=true", nil)
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Content-Type", "application/json")

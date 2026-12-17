@@ -82,7 +82,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
 	historyConn, err := bearer.Dial(
-		s.GetHistoryServiceTarget(), s.GetHistoryServiceTokenFile(),
+		s.GetHistoryServiceTarget(), "",
 		config.HistoryServiceRequestTimeout(), peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
 	)
 	if err != nil {
@@ -93,8 +93,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	threadStore := threads.NewStore(db)
 	dispatcher, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
 		TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()), Target: s.GetSessionDispatcherTarget(),
-		TokenFile: s.GetSessionDispatcherTokenFile(),
-		Timeout:   config.SessionDispatcherRequestTimeout(),
+		Timeout: config.SessionDispatcherRequestTimeout(),
 	})
 	if err != nil {
 		return fmt.Errorf("configure Session Dispatcher: %w", err)
@@ -108,7 +107,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
 	policyConnection, err := bearer.Dial(
-		s.GetPolicyServiceTarget(), s.GetPolicyServiceTokenFile(), 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
+		s.GetPolicyServiceTarget(), "", 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
 	)
 	if err != nil {
 		return fmt.Errorf("configure Policy Service client: %w", err)

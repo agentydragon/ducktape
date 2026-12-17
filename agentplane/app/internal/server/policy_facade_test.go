@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -172,25 +170,23 @@ func TestGeneratedPolicyFacadeRelaysIdentityDeleteRefusal(t *testing.T) {
 
 type egressFacadeService struct {
 	egresspb.UnimplementedEgressAdminServer
-	authorization []string
+	authorization  []string
+	clientIdentity string
 }
 
 func (s *egressFacadeService) WatchCredentials(_ *egresspb.WatchCredentialsRequest, stream grpc.ServerStreamingServer[egresspb.WatchCredentialsResponse]) error {
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
 	return stream.Send(&egresspb.WatchCredentialsResponse{Frame: &egresspb.WatchCredentialsResponse_Snapshot{Snapshot: &egresspb.CredentialSnapshot{Credentials: []*rulespb.Credential{{Name: "github", Uid: "uid", Description: "GitHub access"}}}}})
 }
 
-func TestGeneratedEgressFacadeUsesAppToken(t *testing.T) {
-	server := grpc.NewServer()
+func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 	service := &egressFacadeService{}
-	egresspb.RegisterEgressAdminServer(server, service)
-	address := grpcserver.Serve(t, server)
-	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("egress-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTokenFile: proto.String(token), EgressAdminTimeout: proto.Float64(1)}).EgressHTTP
+	address, tls := appMTLSPeer(t, peertls.EgressProxyURI, func(server *grpc.Server) {
+		egresspb.RegisterEgressAdminServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminTimeout: proto.Float64(1)}).EgressHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/egress/v1/credentials:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/credentials:watch", ""); err != nil {
@@ -199,7 +195,7 @@ func TestGeneratedEgressFacadeUsesAppToken(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"description":"GitHub access"`) {
 		t.Fatalf("response = %d %s", response.Code, response.Body.String())
 	}
-	if len(service.authorization) != 1 || service.authorization[0] != "Bearer egress-token" {
-		t.Fatalf("authorization = %v", service.authorization)
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("authorization=%v peer=%q", service.authorization, service.clientIdentity)
 	}
 }

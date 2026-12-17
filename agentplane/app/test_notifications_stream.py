@@ -11,10 +11,13 @@ import grpc
 import httpx
 import pytest
 import pytest_bazel
+from google.protobuf import json_format
 
 from agentplane.app.testing.notifications import FakeNotifications
+from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.app.testing.replication_process import AppProcess
-from agentplane.grpc.serving import serving
+from agentplane.net.peertls import config_pb2
+from agentplane.net.peertls.config import NOTIFICATIONS_URI
 from agentplane.notification_service.api.notifications import notifications_pb2 as pb, notifications_pb2_grpc as rpc
 
 # gazelle:include_dep @pypi//protobuf
@@ -32,7 +35,7 @@ def watch(session_id: str) -> str:
 class Peer:
     service: FakeNotifications
     target: str
-    token: Path
+    tls: config_pb2.ClientTLS
 
 
 @pytest.fixture
@@ -40,28 +43,32 @@ async def peer(tmp_path: Path) -> AsyncIterator[Peer]:
     service = FakeNotifications()
     server = grpc.aio.server()
     rpc.add_NotificationsServicer_to_server(service, server)
-    token = tmp_path / "notifications-token"
-    token.write_text("test-notifications-token")
-    async with serving(server, "127.0.0.1:0", grace_s=0) as port:
-        yield Peer(service, f"http://127.0.0.1:{port}", token)
+    tls = app_peer_tls(tmp_path / "notifications", NOTIFICATIONS_URI)
+    port = server.add_secure_port("127.0.0.1:0", tls.server_credentials)
+    await server.start()
+    try:
+        yield Peer(service, f"http://127.0.0.1:{port}", tls.client)
+    finally:
+        await server.stop(grace=0)
 
 
 @pytest.fixture
 def app_config(peer: Peer) -> dict[str, object]:
-    return {"notifications_url": peer.target, "notifications_token_file": str(peer.token)}
+    return {
+        "notifications_url": peer.target,
+        "notifications_tls": json_format.MessageToDict(peer.tls, preserving_proto_field_name=True),
+    }
 
 
-async def test_session_watch_binds_session_and_renews_its_service_token(http: httpx.AsyncClient, peer: Peer) -> None:
+async def test_session_watch_binds_session_with_the_app_svid(http: httpx.AsyncClient, peer: Peer) -> None:
     session_id = str(uuid4())
-    for token in ("test-notifications-token", "rotated-notifications-token"):
-        peer.token.write_text(token)
-        peer.service.watch_script.put_nowait(pb.WatchSubscriptionsResponse(snapshot=pb.SubscriptionSnapshot()))
-        peer.service.watch_script.put_nowait(None)
-        response = await http.get(watch(session_id))
-        assert response.status_code == 200, response.text
-        assert json.loads(response.text.splitlines()[0])["result"]["snapshot"] == {"subscriptions": []}
-    assert peer.service.requests == [pb.WatchSubscriptionsRequest(session_id=session_id)] * 2
-    assert peer.service.tokens == ["Bearer test-notifications-token", "Bearer rotated-notifications-token"]
+    peer.service.watch_script.put_nowait(pb.WatchSubscriptionsResponse(snapshot=pb.SubscriptionSnapshot()))
+    peer.service.watch_script.put_nowait(None)
+    response = await http.get(watch(session_id))
+    assert response.status_code == 200, response.text
+    assert json.loads(response.text.splitlines()[0])["result"]["snapshot"] == {"subscriptions": []}
+    assert peer.service.requests == [pb.WatchSubscriptionsRequest(session_id=session_id)]
+    assert peer.service.tokens == [None]
 
 
 @pytest.mark.parametrize("ending", ["failure", "eof", "disconnect", "sigterm", "logout"])

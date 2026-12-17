@@ -31,7 +31,6 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		upstream      *streamhttp.Upstream
 		target        string
 		serviceURL    string
-		tokenFile     string
 		timeout       time.Duration
 		options       facade.HandlerOptions
 		registrations []facade.Registration
@@ -54,7 +53,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		},
 		{
 			name: "Session Dispatcher", upstream: &streams.DispatcherHTTP, target: s.GetSessionDispatcherTarget(),
-			tokenFile: s.GetSessionDispatcherTokenFile(), timeout: c.SessionDispatcherRequestTimeout(),
+			timeout:       c.SessionDispatcherRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls())},
 			registrations: []facade.Registration{session_dispatcherpb.RegisterSessionDispatcherHandlerFromEndpoint},
 		},
@@ -66,25 +65,25 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		},
 		{
 			name: "Policy Service", upstream: &streams.PolicyHTTP, target: s.GetPolicyServiceTarget(),
-			tokenFile: s.GetPolicyServiceTokenFile(), timeout: 10 * time.Second,
+			timeout:       10 * time.Second,
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetPolicyServiceTls())},
 			registrations: []facade.Registration{policypb.RegisterPolicyServiceHandlerFromEndpoint},
 		},
 		{
 			name: "History Service", upstream: &streams.HistoryHTTP, target: s.GetHistoryServiceTarget(),
-			tokenFile: s.GetHistoryServiceTokenFile(), timeout: c.HistoryServiceRequestTimeout(),
+			timeout:       c.HistoryServiceRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetHistoryServiceTls())},
 			registrations: []facade.Registration{historypb.RegisterHistoryServiceHandlerFromEndpoint},
 		},
 		{
 			name: "Notification Service", upstream: &streams.NotificationHTTP, serviceURL: s.GetNotificationsUrl(),
-			tokenFile: s.GetNotificationsTokenFile(), timeout: c.NotificationsRequestTimeout(),
+			timeout:       c.NotificationsRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetNotificationsTls()), RejectUnknownJSONFields: true},
 			registrations: []facade.Registration{notificationspb.RegisterNotificationsHandlerFromEndpoint},
 		},
 		{
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),
-			tokenFile: s.GetEgressAdminTokenFile(), timeout: c.EgressAdminRequestTimeout(),
+			timeout:       c.EgressAdminRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetEgressAdminTls())},
 			registrations: []facade.Registration{egress_adminpb.RegisterEgressAdminHandlerFromEndpoint},
 		},
@@ -101,7 +100,7 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 		if err != nil {
 			return fmt.Errorf("configure generated %s HTTP facade: %w", service.name, err)
 		}
-		*service.upstream = upstreamproxy.NewHandlerUpstream(handler, service.tokenFile)
+		*service.upstream = upstreamproxy.NewHandlerUpstream(handler)
 	}
 	return nil
 }
