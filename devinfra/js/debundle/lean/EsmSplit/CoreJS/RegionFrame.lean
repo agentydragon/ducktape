@@ -318,6 +318,86 @@ theorem Frames.atState {r R} {m : M W α} (hf : Frames r R m) (s : State W) (hr 
     FramesAt r R m s :=
   ⟨fun H C => hf.replace s H C hr, hf.preserves s hr⟩
 
+private theorem inRegion_region (id : Nat) (m : M W α) (s : State W) (k : Nat) :
+    inRegion id m { s with region := k } = inRegion id m s := rfl
+
+private theorem inRegion_region_zero {id : Nat} {m : M W α} {s t : State W} {v : α}
+    (ok : inRegion id m s = .ok v t) : t = { t with region := 0 } := by
+  obtain ⟨_, _, rfl⟩ := inRegion_ok_state ok
+  rfl
+
+/-- Running a framed unit ignores a replacement of the protected region at its starting state. -/
+theorem FramesAt.inRegion_replace {r j : Nat} {R : Addr → Prop} {m : M W β}
+    {s : State W} (hf : FramesAt r R m { s with region := j + 1 }) (H : Array Obj)
+    (C : Array Binding) : inRegion j m (s.put r H C) = (inRegion j m s).put r H C := by
+  simp only [inRegion_result]
+  have hs :
+    ({ s.put r H C with region := j + 1 } : State W) = { s with region := j + 1 }.put r H C := rfl
+  rw [hs, hf.replace H C]
+  cases m { s with region := j + 1 } <;> rfl
+
+/-- Running the framed unit preserves the view needed to replay a local unit. -/
+private theorem FramesAt.inRegion_sees {r j : Nat} {R : Addr → Prop} {m : M W β}
+    {s : State W} (hf : FramesAt r R m { s with region := j + 1 }) {t : State W}
+    {f : β} (h : inRegion j m s = .ok f t) :
+    Sees r R { s with region := r } { t with region := r } := by
+  obtain ⟨u, hu, rfl⟩ := inRegion_ok_state h
+  have hp := hf.preserves
+  rw [hu] at hp
+  exact ⟨rfl, rfl, hp.heap.symm, hp.cells.symm, fun c hc => (hp.reads c hc).symm⟩
+
+/-- An allocating local unit commutes past a unit that frames its region and its read bindings. -/
+theorem local_frame_inRegion_commuteOn {i j : Nat} {left : M W α} {right : M W β} {R : Addr → Prop}
+    {P : State W → Prop} (hl : Local (i + 1) R left)
+    (frame : ∀ s, P s → FramesAt (i + 1) R right { s with region := j + 1 }) :
+    CommuteOn P (inRegion i left) (inRegion j right) := by
+  intro s hP u v a b ha hb
+  have hf := frame s hP
+  obtain ⟨u0, hu0, rfl⟩ := inRegion_ok_state ha
+  obtain ⟨H, C, rfl, _⟩ := hl _ _ a u0 (Sees.refl rfl) hu0
+  have hb' : inRegion j right (s.put (i + 1) H C) = .ok b v := by
+    change inRegion j right { s.put (i + 1) H C with region := 0 } = .ok b v at hb
+    rw [inRegion_region] at hb
+    exact hb
+  rw [hf.inRegion_replace] at hb'
+  cases ht : inRegion j right s with
+  | ok b' t =>
+    rw [ht] at hb'
+    cases hb'
+    have hs := hf.inRegion_sees ht
+    obtain ⟨H', C', he, ha'⟩ := hl _ _ a _ hs hu0
+    have hp : t.put (i + 1) H C = t.put (i + 1) H' C' := State.put_congr_view hs.heap hs.cells he
+    refine ⟨t, rfl, ?_⟩
+    have hrun := inRegion_of ha'
+    exact
+      hrun.trans
+        (congrArg (Res.ok a)
+          ((congrArg (fun t : State W => { t with region := 0 }) hp.symm).trans
+            (congrArg (fun t : State W => t.put (i + 1) H C) (inRegion_region_zero ht)).symm))
+  | throw val t =>
+    rw [ht] at hb'; cases hb'
+  | unknown why t =>
+    rw [ht] at hb'; cases hb'
+  | fuel =>
+    rw [ht] at hb'; cases hb'
+  | violated _ =>
+    rw [ht] at hb'; cases hb'
+
+/-- The reverse direction: a framed unit can move after the local allocating unit. -/
+theorem frame_local_inRegion_commuteOn {i j : Nat} {left : M W α} {right : M W β} {R : Addr → Prop}
+    {P : State W → Prop} (hl : Local (i + 1) R left)
+    (frame : ∀ s, P s → FramesAt (i + 1) R right { s with region := j + 1 }) :
+    CommuteOn P (inRegion j right) (inRegion i left) := by
+  intro s hP u v b a hb ha
+  have hf := frame s hP
+  have hs := hf.inRegion_sees hb
+  obtain ⟨v0, hv0, rfl⟩ := inRegion_ok_state ha
+  obtain ⟨H, C, rfl, ha'⟩ := hl _ _ a v0 hs.symm hv0
+  refine ⟨_, inRegion_of ha', ?_⟩
+  rw [inRegion_region, FramesAt.inRegion_replace (s := { s with region := i + 1 }) hf, inRegion_region,
+    hb]
+  exact congrArg (fun t : State W => Res.ok b (t.put (i + 1) H C)) (inRegion_region_zero hb)
+
 end CoreJS
 
 end
