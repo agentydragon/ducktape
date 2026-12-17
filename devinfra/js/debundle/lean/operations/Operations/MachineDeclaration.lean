@@ -157,28 +157,58 @@ private theorem emptyRun {w : World} {s t : State w} {env : Env} {x : Name} {a d
     simp only [initVar, bound]
     cases k <;> rfl
 
-/-- A missing allocation region is a model stop, not fuel exhaustion.
-Only a successful allocation supplies a six-tick certificate. -/
-def emptyObject? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl .const x (.obj []), env) => do
-    let some dest := (env.vars.lookup x).attach | none
-    guard (s.cellAt dest.val).isSome
-    match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
-    | .ok a t =>
-      return ⟨6, {t.assign dest.val (.obj a) with region := 0}, by
-        intro fuel w _ d
-        match fuel with
-        | 0 | 1 => rfl
-        | n + 2 =>
-          have linked : alloc { proto := some objectProto, props := [] }
-              {linkState w d s with region := id+1} = .ok a (linkState w d t) := by
-            simp only [alloc, linkState] at made ⊢
-            cases found : s.heap[id+1]? <;> rw [found] at made <;> cases made
-            rfl
-          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
-            modifyState, M.bind_apply, emptyRun dest.property linked n, show n+2 < 6 ↔ n < 4 by omega]
-          by_cases low : n < 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩
-    | _ => none
+/-- A regexp literal allocates directly, without a global RegExp lookup.
+The remaining two ticks initialize the binding and return. -/
+private theorem regexpRun {w : World} {s t : State w} {env : Env} {x : Name} {a dest : Addr}
+    (data : RegExpData) (bound : env.vars.lookup x = some dest)
+    (made : alloc (regexpObject data) s = .ok a t) (n : Nat) :
+    Machine.execStmt (n+2) env (.decl .const x (.regexp data)) s =
+      if n < 2 then .fuel else .ok .normal (t.assign dest (.obj a)) := by
+  let enter : M w Next := do
+    give (.val (.obj (← alloc (regexpObject data))))
+  change ((Next.over [.declStmt env .const x] <$> guarded enter) >>= Machine.run n >>= Ret.flow?) s = _
+  simp only [enter, map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
+  cases n with
+  | zero => rfl
+  | succ k =>
+    change ((Next.over [] <$> guarded (do
+        initVar env x (.obj a)
+        give (.flow .normal))) >>= Machine.run k >>= Ret.flow?) t = _
+    simp only [initVar, bound]
+    cases k <;> rfl
+
+/-- Allocate in the declaration's region. A missing region stops the machine
+on the second tick, so only a successful allocation supplies a budget.
+The expression determines the cost after those first two ticks. -/
+def allocation? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr)
+    (o : Obj) (cost : Nat)
+    (run : ∀ {w : World} {s t : State w} {a dest : Addr}, env.vars.lookup x = some dest →
+      alloc o s = .ok a t → ∀ n, Machine.execStmt (n+2) env (.decl .const x e) s =
+        if n < cost then .fuel else .ok .normal (t.assign dest (.obj a))) :
+    Option (Budget s (id, .decl .const x e, env)) := do
+  let some dest := (env.vars.lookup x).attach | none
+  guard (s.cellAt dest.val).isSome
+  match made : alloc o {s with region := id+1} with
+  | .ok a t =>
+    return ⟨cost+2, {t.assign dest.val (.obj a) with region := 0}, by
+      intro fuel w _ d
+      match fuel with
+      | 0 | 1 => rw [if_pos (by omega)] <;> rfl
+      | n + 2 =>
+        have linked : alloc o {linkState w d s with region := id+1} = .ok a (linkState w d t) := by
+          simp only [alloc, linkState] at made ⊢
+          cases found : s.heap[id+1]? <;> rw [found] at made <;> cases made
+          rfl
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
+          modifyState, M.bind_apply, run dest.property linked n, show n+2 < cost+2 ↔ n < cost by omega]
+        by_cases low : n < cost <;> simp only [low, ↓reduceIte] <;> rfl⟩
+  | _ => none
+
+def literalObject? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
+  | (id, .decl .const x (.obj []), env) =>
+    allocation? s id env x (.obj []) { proto := some objectProto, props := [] } 4 emptyRun
+  | (id, .decl .const x (.regexp data), env) =>
+    allocation? s id env x (.regexp data) (regexpObject data) 2 (regexpRun data)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineDeclaration
