@@ -739,7 +739,7 @@ func TestBatchGetDispatchesChoosesLiveThenLatestDeletionInSession(t *testing.T) 
 		return r.Results[1]
 	}
 	live := read(sessionID).GetDispatch()
-	if live.GetCommand().GetSubmitInput().GetText() != "original" || live.GetReceiptVersion() <= 0 || live.SandboxUid != uid {
+	if live.GetCommand().GetSubmitInput().GetText() != "original" || live.GetReceiptVersion() <= 0 || live.GetEnvironmentUid() != uid {
 		t.Fatalf("live precedence: %v", live)
 	}
 	const reason = "runner effect unconfirmed"
@@ -756,7 +756,7 @@ func TestBatchGetDispatchesChoosesLiveThenLatestDeletionInSession(t *testing.T) 
 	foreignVersion := deleted(sourceID, "unrelated newer deletion")
 	legacy := read(sessionID).GetLegacyDeletionReceipt()
 	if legacy.GetReceiptVersion() != expectedVersion || legacy.GetReceiptVersion() <= live.GetReceiptVersion() || legacy.GetSessionId() != sessionID ||
-		legacy.GetReason() != reason || legacy.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN || legacy.Command != nil || legacy.Sandbox != "" || legacy.SandboxUid != "" || legacy.UpdatedAt == nil {
+		legacy.GetReason() != reason || legacy.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN || legacy.Command != nil || legacy.GetEnvironmentUid() != "" || legacy.UpdatedAt == nil {
 		t.Fatalf("scoped legacy evidence: %v", legacy)
 	}
 	if other := read(anotherSession).GetLegacyDeletionReceipt(); other.GetReceiptVersion() != foreignVersion || other.GetReason() != "unrelated newer deletion" {
