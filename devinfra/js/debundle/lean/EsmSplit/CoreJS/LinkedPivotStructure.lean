@@ -16,6 +16,12 @@ captured names; neither the evaluator nor the machine runs to establish them. -/
 
 namespace CoreJS.LinkedBehavior
 
+/-- `u` is an allocation-only declaration of the binding at `c`. -/
+@[expose] def declaresCell (c : Addr) (u : LinkedUnit) : Bool :=
+  match u.stmt with
+  | .decl _ x e => e.allocOnly && u.env.vars.lookup x == some c
+  | _ => false
+
 /-- The declaration allocates only and writes its own region. Its initializer may read foreign cells. -/
 @[expose] def ownedAllocDecl : LinkedUnit → Bool
   | (id, .decl _ name e, env) => e.allocOnly && inRegion (id + 1) env name

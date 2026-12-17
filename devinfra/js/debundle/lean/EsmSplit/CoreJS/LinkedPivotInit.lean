@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkedPivotReads
+public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.QuietAhead
 public import EsmSplit.CoreJS.ReadyCompletion
 
@@ -15,12 +16,6 @@ computed key also holds a `keyable` value: the linked one, or the value of its
 declarer's literal initializer. -/
 
 namespace CoreJS.LinkedBehavior
-
-/-- `u` is an allocation-only declaration of the binding at `c`. -/
-def declaresCell (c : Addr) (u : LinkedUnit) : Bool :=
-  match u.stmt with
-  | .decl _ x e => e.allocOnly && u.env.vars.lookup x == some c
-  | _ => false
 
 theorem declaresCell_spec {c : Addr} {u : LinkedUnit} (h : declaresCell c u = true) :
     ∃ kind x e, u.stmt = .decl kind x e ∧ e.allocOnly = true ∧
