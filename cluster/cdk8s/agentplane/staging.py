@@ -983,6 +983,10 @@ def environment() -> Environment:
                 ],
                 # LiteLLM's Langfuse exporter reports this header as the trace's Session.
                 headers=[config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)],
+                # LiteLLM reads this header before `x-litellm-session-id`, so a caller's copy would pick the
+                # trace and Session. Codex's and Claude Code's own session headers stay: sandboxed harnesses
+                # use them for their Langfuse Session (open paths: agentplane/TODO.md).
+                strip_headers=["x-litellm-trace-id"],
             ),
         ),
         egress=EgressProps(
