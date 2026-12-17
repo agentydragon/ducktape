@@ -751,6 +751,15 @@ async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture
     await view.page.wait_for_function(
         "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
     )
+    # A loaded SVG can still lose its labels during sanitization.
+    labels = await diagrams.evaluate_all(
+        """images => images.map(img => {
+          const svg = decodeURIComponent(img.src.split(',').slice(1).join(','));
+          return new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.textContent;
+        })"""
+    )
+    assert "Verify rollout" in labels[0]
+    assert "Attached" in labels[1]
     await view.capture(target=view.page.get_by_test_id("history-row-frame"))
     await view.page.locator(".ui-mermaid summary").first.click()
     await expect(view.page.locator(".ui-mermaid .cm-content").first).to_contain_text("flowchart LR")
