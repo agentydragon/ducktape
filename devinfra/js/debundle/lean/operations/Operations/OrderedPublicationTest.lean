@@ -1,6 +1,6 @@
 module
 
-import Operations.MachineCallBoundary
+import Operations.MachinePublication
 import Operations.MachineReplyPrefix
 import Operations.OrderedPublication
 import EsmSplit.CoreJS.Machine
@@ -71,37 +71,7 @@ private def repeatedCalls : IO Unit := do
       let .ok (.ok [.num 0, .num 0]) _ := run (ambiguous true) | throw (IO.userError "expected stale reads")
       let .ok (.ok [.num 1, .num 2]) _ := run (ambiguous false) | throw (IO.userError "expected live reads")
 
-/-- The original startup returns. A later choice of dispatch can throw
-after the initializer's callee writes an export and before its result is set. -/
-private def dispatch (raises : Bool) (fuel : Nat) : Call World.probe := fun callee receiver args => do
-  let result ← Machine.call fuel callee receiver args
-  -- Saving the callback returns an object. Only the call that ran it may throw.
-  let saved := (result matches .obj _)
-  modifyState fun s => { s with out := s.out.push (if saved then "saved" else "called") }
-  if raises && !saved then throwVal result else pure result
-
-/-- Use the evaluated arguments and remaining budget at the actual
-machine boundary. Only the event and the choice to raise are injected. -/
-private def instrument (raises : Bool) (a : MachineCallBoundary.Request World.probe) : M World.probe Val :=
-  dispatch raises (a.spare + 3) a.callee .undef a.args
-
-private def publication {units : List LinkedUnit} {s : State World.probe}
-    (site : MachineCallBoundary.Segment 62 units s) (raises : Bool) :=
-  MachineSites.checkpoint 64 (site.resume (instrument raises site.request))
-
-private def machineEnding (chain raises : Bool) (p : Program) : IO (Res World.probe Unit) := do
-  let linked ← IO.ofExcept (checkLink p)
-  let some count := (OrderedMachine.active linked).findIdx? (fun u =>
-      u.stmt matches .decl .const _ (.call _ _))
-    | throw (IO.userError "missing publication call")
-  let first ← IO.ofExcept (MachineCallBoundary.findCall linked 62 count)
-  if chain then
-    let saved ← IO.ofExcept (first.segment.next (instrument raises first.request) 0)
-    unless saved.later.request.args == [saved.value] && saved.returned.out == #["saved"] do
-      throw (IO.userError "lost saved callback or first event")
-    return publication saved.later raises
-  unless first.request.args.isEmpty do throw (IO.userError "unexpected direct arguments")
-  return publication first.segment raises
+open MachinePublication (dispatch)
 
 private def run (raises : Bool) (p : Program) :=
   attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
@@ -183,6 +153,12 @@ private def checkPublication (chain : Bool) : IO Unit := do
             | throw (IO.userError "machine startup did not complete")
           checkCells names p final false
         if chain then checkChain state.installed startup.candidate names
+        let other ← IO.ofExcept (checkLink startup.candidate)
+        let cert ← IO.ofExcept (MachinePublication.check before other 62 chain (.num 4))
+        if (MachinePublication.check before other 62 chain (.num 5)).isOk then
+          throw (IO.userError "accepted the wrong write")
+        if (MachinePublication.check before other 62 (!chain) (.num 4)).isOk then
+          throw (IO.userError "accepted the wrong callback route")
         let log := if chain then #["saved", "called"] else #["called"]
         for raises in [false, true] do
           match done : run raises state.installed with
@@ -193,14 +169,8 @@ private def checkPublication (chain : Bool) : IO Unit := do
               obtain ⟨_, exported, _, perm, same⟩ := observations
               exact ⟨exported, perm, (same _ _ _ _ _ _).mp ⟨final, done, rfl, rfl, fun _ _ => rfl⟩⟩
             for p in [state.installed, startup.candidate] do
-              let t ← match ← machineEnding chain raises p with
-                | .ok () t => do
-                  if raises then throw (IO.userError "machine lost post-write throw")
-                  pure t
-                | .throw (.num 4) t => do
-                  unless raises do throw (IO.userError "unexpected machine throw")
-                  pure t
-                | _ => throw (IO.userError "incomplete machine publication")
+              have _outcomes := cert.outcomes raises
+              let t := cert.state raises
               unless t.out == log do throw (IO.userError "wrong machine event order")
               checkCells names p t raises
               let .ok exit s := run raises p | throw (IO.userError "unexpected stop")
