@@ -7233,8 +7233,43 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
     ],
     targets = [
+        "//devinfra/js/debundle/lean/operations:machine_source_method_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_method",
         "//devinfra/js/debundle/lean/operations:operations_source_method",
         "//devinfra/js/debundle/lean/operations:source_method_test_runner",
+    ],
+)
+
+lean_library(
+    name = "operations_machine_source_method",
+    testonly = True,
+    srcs = ["Operations/MachineSourceMethod.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_sites",
+        ":operations_source_method",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_method_axioms_test",
+    modules = ["Operations.MachineSourceMethod"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSourceMethod.run",
+        "EsmSplit.Approaches.Operations.MachineSourceMethod.source",
+        "EsmSplit.Approaches.Operations.MachineSourceMethod.stock",
+    ],
+    deps = [":operations_machine_source_method"],
+)
+
+executable_test(
+    name = "machine_source_method_test",
+    src = "Operations/MachineSourceMethodTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_source_method",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
     ],
 )
 

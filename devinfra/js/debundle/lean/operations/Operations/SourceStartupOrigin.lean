@@ -61,7 +61,6 @@ theorem Position.resume (u : Position c n xs s) {after : S}
   simp only [units, M.bind_apply, stepOk]
 
 def init (name : Name) (arg : Float) : Expr := .call (.var name) [.num arg]
-def display (name : Name) : Expr := .callMethod (.var name) (.str "toString") []
 
 structure Startup (h : Hoist origin program) (k : Nat) where
   make : Position c (k + 6) (unitsOf h.linked.linked) h.linked.ready
@@ -75,7 +74,7 @@ structure Startup (h : Hoist origin program) (k : Nat) where
   initialized : initVar make.env readerName (.obj allocation.addr) allocation.state = .ok () saved
   read : Position c (k + 6) make.rest { saved with region := 0 }
   result : Name
-  source : read.stmt = .decl .const result (display readerName)
+  source : read.stmt = .decl .const result (SourceMethod.expression readerName)
   receiver : readVar read.env readerName read.inside = .ok (.obj allocation.addr) read.inside
   method : getProp (callFn (k + 4)) (.obj allocation.addr) (.str "toString") read.inside =
     .ok (.obj functionToString) read.inside
@@ -125,9 +124,9 @@ theorem Startup.created (r : Startup h k) :
   try rfl
 
 theorem Startup.sourceValue (r : Startup h k) :
-    rhs (invoke c) (k + 5) r.read.env (display r.readerName) r.read.inside =
+    rhs (invoke c) (k + 5) r.read.env (SourceMethod.expression r.readerName) r.read.inside =
       .ok (.str origin.text) r.read.inside := by
-  simp only [rhs, display, callSite, evalExpr, evalArgs, pure_bind, M.bind_apply, r.receiver,
+  simp only [rhs, SourceMethod.expression, callSite, evalExpr, evalArgs, pure_bind, M.bind_apply, r.receiver,
     r.method, r.intrinsic]
 
 /-- Anchor the whole trace at link and resume execution after storing the
@@ -197,7 +196,7 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
   | .ok () saved =>
     let read ← position? c (k + 6) make.rest { saved with region := 0 } readId
     let .decl .const result _ := read.stmt | none
-    let ⟨source⟩ ← SyntaxMatch.stmtEq read.stmt (.decl .const result (display name))
+    let ⟨source⟩ ← SyntaxMatch.stmtEq read.stmt (.decl .const result (SourceMethod.expression name))
     let ⟨receiver, live, capture, intrinsic⟩ ← (show Option (PLift (AtRead a read.inside read.env name k)) from
       match path with
       | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
