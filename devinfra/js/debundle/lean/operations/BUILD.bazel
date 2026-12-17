@@ -1951,6 +1951,13 @@ _CLI_FIXTURE_DATA = _PARSE_DATA + [
     "//devinfra/js/debundle/lean:operations",
 ]
 
+js_test(
+    name = "alias_local_test",
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/alias_local/**"]),
+    entry_point = "alias_local_test.mjs",
+    env = _PARSE_ENV,
+)
+
 filegroup(
     name = "cli_sources",
     srcs = glob(["fixtures/cli/**/*.mjs"]),
