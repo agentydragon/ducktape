@@ -20,13 +20,18 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
+/-- The declaration allocates only and writes its own region. Its initializer may read foreign cells. -/
+@[expose] def ownedAllocDecl : LinkedUnit → Bool
+  | (id, .decl _ name e, env) => e.allocOnly && inRegion (id + 1) env name
+  | _ => false
+
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
 closure declaration has the same property when its written cells are local. -/
 @[expose] def localPivotOk (pivot : LinkedUnit) : Bool :=
   let owns := inRegion (pivot.id + 1) pivot.env
   match pivot.stmt with
-  | .decl _ name e => e.allocOnly && owns name && e.readsNow.all owns
+  | .decl _ _ e => ownedAllocDecl pivot && e.readsNow.all owns
   | .opaque _ decls _ _ (.closures _) => decls.all (owns ·.1)
   | _ => false
 
@@ -34,7 +39,7 @@ theorem localPivotOk_sound {W : World} {pivot : LinkedUnit} (ok : localPivotOk p
     (fuel : Nat) :
     Local (pivot.id + 1) (fun _ => False) (execStmt fuel pivot.env pivot.stmt : M W Flow) := by
   obtain ⟨id, stmt, env⟩ := pivot
-  cases stmt <;> simp only [localPivotOk] at ok
+  cases stmt <;> simp only [localPivotOk, ownedAllocDecl] at ok
   case decl kind name
     initial =>
     simp only [Bool.and_eq_true, List.all_eq_true] at ok
