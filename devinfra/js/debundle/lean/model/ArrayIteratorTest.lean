@@ -1,16 +1,16 @@
 module
 
-import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
+import ModelMachineExpr
 
 public section
 
 open CoreJS
 
 private def scenario : M ECMAScriptStartup.world (List Bool) := do
-  let call := callFn 30
-  let eval := evalExpr 30 ⟨[], .undef, none⟩
+  let call := Machine.call 30
+  let eval := ModelTest.runValue 30 ⟨[], .undef, none⟩
   let iterator ← eval (.callMethod (.arr [.num 37]) (.str "values") [])
   let saved ← getProp call iterator (.str "next")
   let replacement ← eval (.func (.mk (.fixed "replacement") .normal false [] [.ret (.num 99)]))

@@ -306,7 +306,7 @@ test_runner(
     src = "ArrayIteratorTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
@@ -384,7 +384,7 @@ test_runner(
     name = "array_sort_test_runner",
     src = "ArraySortTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = [":model_machine_expr"],
 )
 
 executable_test(
@@ -606,7 +606,7 @@ executable_test(
     name = "dense_spread_depth_test",
     src = "DenseSpreadDepthTest.lean",
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_eval"],
+    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
 )
 
 executable_test(
@@ -708,7 +708,7 @@ test_runner(
     src = "ArrayCallbacksTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        ":model_machine_expr",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
