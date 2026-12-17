@@ -37,7 +37,7 @@ theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
   | var => exact done (writeVar env x v)
   | let_ | «const» => exact done (initVar env x v)
 
-private theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
+theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
     (k : List Frame) :
     (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) s := by
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
