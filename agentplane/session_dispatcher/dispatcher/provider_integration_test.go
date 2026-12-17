@@ -21,21 +21,26 @@ import (
 
 func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcherClient) {
 	t.Helper()
+	return providerFixtureFor(t, peertls.NotificationsURI)
+}
+
+func providerFixtureFor(t *testing.T, principal string) (*store.Store, dispatcherpb.SessionDispatcherClient) {
+	t.Helper()
 	queue := testStore(t, 5)
 	for _, id := range []string{"a", "b", "closed"} {
 		if _, err := createSession(queue, t.Context(), id, "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.NotificationsURI)}
-	rule, err := auth.Services([]string{peertls.NotificationsURI})
+	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.NotificationsURI, peertls.ActionsURI)}
+	rule, err := auth.Services([]string{peertls.NotificationsURI, peertls.ActionsURI})
 	if err != nil {
 		t.Fatal(err)
 	}
 	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, ProviderMethods(rule), func(server *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	}, peertls.NotificationsURI)
-	return queue, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.NotificationsURI))
+	}, principal)
+	return queue, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, principal))
 }
 
 func providerWatch(t *testing.T, queue *store.Store, session, provider, principal string) string {
@@ -227,5 +232,27 @@ func TestProviderAtomicRetry(t *testing.T) {
 	request.SourceEventKey = "subscription-decision:" + a
 	if _, err := client.DeliverProviderObservation(ctx, request); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("decision key admitted: %v", err)
+	}
+}
+
+func TestProviderHandoffIsolation(t *testing.T) {
+	queue, actions := providerFixtureFor(t, peertls.ActionsURI)
+	ctx := t.Context()
+	other := providerWatch(t, queue, "a", "actions", peertls.NotificationsURI)
+	own := providerWatch(t, queue, "b", "actions", peertls.ActionsURI)
+	page, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"})
+	if err != nil || len(page.Subscriptions) != 1 || page.Subscriptions[0].SubscriptionId != own {
+		t.Fatalf("discovery: %v %v", page, err)
+	}
+	if _, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "github"}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("cross-provider list: %v", err)
+	}
+	if _, err := actions.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: other, Accepted: proto.Bool(true)}); status.Code(err) != codes.NotFound {
+		t.Fatalf("wrong owner: %v", err)
+	}
+	providerAccept(t, actions, own)
+	r := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "x", Payload: []byte("x"), SubscriptionIds: []string{own}}
+	if _, err := actions.DeliverProviderObservation(ctx, r); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("cross-provider delivery: %v", err)
 	}
 }
