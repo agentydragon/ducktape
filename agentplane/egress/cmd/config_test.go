@@ -357,10 +357,10 @@ func TestGitHubAPIReadsEitherFormButNotBoth(t *testing.T) {
 	}
 	const current = "github_api: {stack_pr_lookup_parallelism: 2}\n"
 	for contents, rule := range map[string]string{
-		current + "feature_gates: {github_api: true}\n":     "settings.github_api_once",
-		current + "github_author_timeout: 4s\n":             "settings.github_api_once",
-		current + "github_author_timeout_seconds: 4\n":      "settings.github_api_once",
-		current + "github_stack_pr_lookup_parallelism: 2\n": "settings.github_api_once",
+		current + "feature_gates: {github_api: true}\ngithub_stack_pr_lookup_parallelism: 2\n": "settings.github_api_once",
+		current + "github_author_timeout: 4s\n":                                                "settings.github_api_once",
+		current + "github_author_timeout_seconds: 4\n":                                         "settings.github_api_once",
+		current + "github_stack_pr_lookup_parallelism: 2\n":                                    "settings.github_api_once",
 		"github_api: {}\n": "required",
 		"github_api: {stack_pr_lookup_parallelism: 17}\n":                    "int32.gte_lte",
 		"github_api: {stack_pr_lookup_parallelism: 2, author_timeout: 0s}\n": "duration.gt",
