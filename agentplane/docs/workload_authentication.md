@@ -197,8 +197,9 @@ proof. The cluster has no CRL or OCSP.
 ### PolicyService lookup
 
 PolicyService exposes native gRPC `ResolveWorkloadCredential`. The
-`workload_reader_namespaces` setting maps each verified service SPIFFE ID to its allowed workload
-namespaces. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
+`workload_reader_scopes` setting maps each verified service SPIFFE ID to its allowed workload
+namespaces, as `caller: {namespaces: [...]}`; the deprecated `workload_reader_namespaces` form is
+`caller: [...]`. Each scope contains at least one namespace from `workload_namespaces`. PolicyService
 parses the workload URI and checks the calling service's grant before reading the registration.
 Every reader must have an explicit namespace scope; there is no service-wide fallback.
 The verifier still verifies the presenting TLS peer and checks its own
@@ -228,7 +229,7 @@ API token, direct-reader RBAC and API-server egress. History rejects the retired
 
 Embedded inference uses the egress process's PolicyService client when both listeners run together. Standalone
 inference uses the inference service client. Authorize the actual calling service in
-`workload_reader_namespaces`.
+`workload_reader_scopes`.
 
 Egress always resolves workload credentials through PolicyService and rejects the retired
 `resolve_workloads_via_policy_service` key. Standalone inference rejects the retired

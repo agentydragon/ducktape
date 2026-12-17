@@ -59,7 +59,8 @@ func (c config) validate() error {
 			return errors.New("invalid PolicyService service allowlist")
 		}
 	}
-	// A CEL rule can't state this: protovalidate-py misreads ListValue items, so cdk8s could not evaluate it.
+	// config.proto checks workload_reader_scopes' namespaces but can't check the deprecated ListValue form's:
+	// protovalidate-py misreads ListValue items, so cdk8s could not evaluate it.
 	return policyrpc.ValidateWorkloadReaders(c.workloadReaderNamespaces(), s.GetWorkloadNamespaces())
 }
 
@@ -94,9 +95,17 @@ func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {
 	return owners
 }
 
-// workloadReaderNamespaces reads the ListValue scopes. A non-string item reads as "", which no issuer namespace is, so
-// validate rejects it.
+// workloadReaderNamespaces reads workload_reader_scopes, else the deprecated ListValue scopes. A non-string item reads
+// as "", which no issuer namespace is, so validate rejects it.
+// CLEANUP(added 2026-12-17): read workload_reader_scopes alone once workload_reader_namespaces is reserved.
 func (c config) workloadReaderNamespaces() map[string][]string {
+	if typed := c.settings.GetWorkloadReaderScopes(); len(typed) > 0 {
+		scopes := make(map[string][]string, len(typed))
+		for caller, namespaces := range typed {
+			scopes[caller] = slices.Clone(namespaces.GetNamespaces())
+		}
+		return scopes
+	}
 	scopes := make(map[string][]string, len(c.settings.GetWorkloadReaderNamespaces()))
 	for caller, namespaces := range c.settings.GetWorkloadReaderNamespaces() {
 		// Kept even when empty, so validate refuses an empty scope.
