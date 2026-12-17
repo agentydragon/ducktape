@@ -21,6 +21,7 @@ from agentplane.system_tests.driver.scripted_turn import drive_scripted_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.session import Session
 from agentplane.system_tests.driver.session_spec import environment_session_spec
+from agentplane.testing.scripted_model import Text
 
 # gazelle:include_dep @pypi//protobuf
 
@@ -36,6 +37,7 @@ class LiveWorkloadSession:
     pod_name: str
     session_id: UUID
     check_next_turn: Callable[[str, str], Awaitable[None]]
+    receive_inbox_notice: Callable[[], Awaitable[None]]
 
 
 @asynccontextmanager
@@ -209,7 +211,26 @@ async def live_workload_session(
             assert terminal["event"]["turnCompleted"]["status"] == "TURN_STATUS_COMPLETED"
         command_ids.append(command_id)
 
-    yield LiveWorkloadSession(view.name, pod.name, session.session_id, check_next_turn)
+    async def receive_inbox_notice() -> None:
+        previous_cursor = session.cursor
+        async with asyncio.TaskGroup() as turns:
+            turns.create_task(session.next_turn())
+            request = await model.request()
+            await model.reply(request, Text("Received the inbox notice."))
+            assert any("Agentplane inbox notice: " in text for text in request.user_texts)
+
+        history = await platform.history.read_session_events(
+            str(session.session_id), after_cursor=previous_cursor, limit=1000
+        )
+        (notice,) = [
+            row.event.command_admitted.command
+            for row in history.entries
+            if row.event.HasField("command_admitted") and row.event.command_admitted.command.HasField("submit_input")
+        ]
+        assert notice.submit_input.text.startswith("Agentplane inbox notice: ")
+        command_ids.append(notice.command_id)
+
+    yield LiveWorkloadSession(view.name, pod.name, session.session_id, check_next_turn, receive_inbox_notice)
 
     await check_incarnation(after_roll=True)
     retained = await platform.history.read_session_events(str(session.session_id), limit=1000)

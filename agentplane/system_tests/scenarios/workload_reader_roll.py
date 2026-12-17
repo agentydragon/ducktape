@@ -292,12 +292,13 @@ async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) ->
             body={
                 "sessionId": session_id,
                 "idempotencyKey": subscription_key,
-                # Start beyond the Action's events so the scripted Session receives no deliveries.
+                # Skip Action events so only the provider decision triggers a turn.
                 "source": {"actions": {"requestId": request_id, "afterSequence": 2**31 - 1}},
             },
         )
     )
     subscription_id = subscription["id"]
+    await running.receive_inbox_notice()
 
     async def check() -> None:
         current = json.loads(
