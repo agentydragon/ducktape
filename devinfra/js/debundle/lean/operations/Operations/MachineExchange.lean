@@ -422,23 +422,20 @@ destination binding. Require a live mutable cell and keep it in the
 footprint; lexical initialization only needs the source. -/
 private def aliasEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
   | (id, .decl kind x (.var source), env) => do
-    let some dest := env.vars.lookup x | none
-    let some src := env.vars.lookup source | none
-    let some v := (s.cellAt src).bind Binding.value | none
-    if linked : env.vars.lookup x = some dest ∧ env.vars.lookup source = some src ∧
-        (s.cellAt src).bind Binding.value = some v then
-      if lexical : kind ≠ .var then
-        return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
-          aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
-            (fun h => (lexical h).elim)⟩
-      else
-        match ready : s.cellAt dest with
-        | some ⟨some old, true⟩ =>
-          return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ linked.2.2⟩, fun t agree _ =>
-            aliasStep linked.1 linked.2.1 n t v (by rw [agree src (by simp), linked.2.2])
-              (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
-        | _ => none
-    else none
+    let ⟨dest, destLookup⟩ ← (env.vars.lookup x).attach
+    let ⟨src, srcLookup⟩ ← (env.vars.lookup source).attach
+    let ⟨v, live⟩ ← ((s.cellAt src).bind Binding.value).attach
+    if lexical : kind ≠ .var then
+      return ⟨[src], dest, v, fun _ eq => ⟨src, by simp, eq ▸ live⟩, fun t agree _ =>
+        aliasStep destLookup srcLookup n t v (by rw [agree src (by simp), live])
+          (fun h => (lexical h).elim)⟩
+    else
+      match ready : s.cellAt dest with
+      | some ⟨some old, true⟩ =>
+        return ⟨[src, dest], dest, v, fun _ eq => ⟨src, by simp, eq ▸ live⟩, fun t agree _ =>
+          aliasStep destLookup srcLookup n t v (by rw [agree src (by simp), live])
+            (fun _ => ⟨old, (agree dest (by simp)).trans ready⟩)⟩
+      | _ => none
   | _ => none
 
 /-- A scalar has no input bindings. [PutValue](https://tc39.es/ecma262/#sec-putvalue)
