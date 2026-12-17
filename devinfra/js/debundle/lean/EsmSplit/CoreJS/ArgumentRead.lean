@@ -63,6 +63,38 @@ def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
     else none
   | none => none
 
+/-- Values already read by a direct call. Only the remaining operands
+need the lexical environment. Keep the source address and the envelope
+so the evaluator and the machine check the same live inputs. -/
+structure ArgumentSite (s : State W) (r : Nat) (source : Addr) (env : Env)
+    (fn x : Name) (tail : List Expr) where
+  callee : Val
+  first : Val
+  resolves : env.vars.lookup x = some source
+  fnRead : ArgumentRead r s env fn callee
+  firstRead : ArgumentRead r s env x first
+  region : r ≠ 0 ∧ s.region ≠ r ∧ s.region ≠ source.region
+  access : Access [] (ArgumentEnvelope r source) s
+  fnSafe : ∀ node ∈ callee.nodes, ArgumentEnvelope r source node
+  firstSafe : ∀ node ∈ first.nodes, ArgumentEnvelope r source node
+  tailSafe : ∀ node ∈ (env.capture (freeExprs tail)).nodes, ArgumentEnvelope r source node
+
+def argumentSite? (s : State W) (r : Nat) (source : Addr) (env : Env)
+    (fn x : Name) (tail : List Expr) : Option (ArgumentSite s r source env fn x tail) := do
+  if resolves : env.vars.lookup x = some source then
+    let allowed := readArgumentAllowed r source
+    if region : r ≠ 0 ∧ s.region ≠ r ∧ s.region ≠ source.region then
+      let ⟨f, ⟨callee⟩⟩ ← liveRead? r env s fn
+      let ⟨v, ⟨receiver⟩⟩ ← liveRead? r env s x
+      if checked : accessOk s [] allowed = true ∧ f.nodes.all allowed = true ∧
+          v.nodes.all allowed = true ∧ (env.capture (freeExprs tail)).nodes.all allowed = true then
+        have ⟨access, fsafe, vsafe, scope⟩ := checked
+        return ⟨f, v, resolves, callee, receiver, region, accessOk_sound access,
+          List.all_eq_true.mp fsafe, List.all_eq_true.mp vsafe, List.all_eq_true.mp scope⟩
+      else none
+    else none
+  else none
+
 /-- The declaration reads the source through its own scope, and writes a cell
 owned by its allocation region. The caller checks its argument against this
 same source address, even if its local spelling is different. -/
