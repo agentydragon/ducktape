@@ -75,6 +75,24 @@ theorem StartupTraceReadback.observes {p w d fuel module name addr final ending 
   | error _ =>
     exact checkpointRun_observesAt (point := .beforeDrain) run (by simp) obs
 
+/-- A staged throw bypasses the drain, preserving the exact state. -/
+theorem StartupTraceReadback.threw {p w d fuel module name addr final v reading}
+    (checked : StartupTraceReadback (w := w) p d fuel module name addr final (.error v) reading) :
+    Machine.runProgram w d fuel p = .throw v final := by
+  obtain ⟨_, _, _, _, _, run, _⟩ := checked
+  exact MachineCheckpoint.production (error := some v) (s := final) run
+
+open CoreJS.LinkedBehavior.JobObservation in
+/-- The completed program exposes the work retained at the staged throw,
+including captures beyond the public binding that was read. -/
+theorem StartupTraceReadback.throw_retained {p w d fuel module name addr final v reading node}
+    (checked : StartupTraceReadback (w := w) p d fuel module name addr final (.error v) reading)
+    (kept : Retained final node) (exit : Exit) (jobs : Array Job) (expected : Option (Obj ⊕ CoreJS.Binding)) :
+    (∃ n obs, Observes (Machine.runProgram w d n p) exit obs ∧
+      obs.jobs = jobs ∧ obs.retained node = expected) ↔
+    exit = (if v.engineError then .stop else .user v) ∧ jobs = final.jobs ∧ expected = content final node :=
+  checkpointRun_retained (point := .completed) (v := v) checked.threw ⟨rfl, rfl⟩ kept exit jobs expected
+
 /-- Transfer the pre-drain checkpoint to the decoded installation, keeping
 the export address as well as its value. The checkpoint equality is checked
 separately from the post-drain startup verdict by `checkBeforeJobs`. -/

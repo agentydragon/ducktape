@@ -1,6 +1,7 @@
 module
 
 import Operations.Graph
+import Operations.GraphReadbackTrace
 import Operations.PublicIdentity
 import EsmSplit.CoreJS.JobObservation
 import EsmSplit.CoreJS.Reachability
@@ -10,7 +11,7 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-open CoreJS.LinkedBehavior.JobObservation (Retained snapshot)
+open CoreJS.LinkedBehavior.JobObservation (Observes Retained snapshot)
 open CoreJS.Machine.Suspending (Reaches Equivalent)
 open PublicIdentity (need requireFact)
 
@@ -19,7 +20,12 @@ private structure AtThrow where
   state : State World.probe
   env : Env
   seen : Addr
-  reached : Reaches World.probe [] program (.user (.num 3)) (snapshot state (.num 3))
+  readback : StartupTraceReadback program [] 128 program.entry "seen" seen state
+    (.error (.num 3)) (readCell seen state)
+
+private theorem AtThrow.reached (a : AtThrow) :
+    Reaches World.probe [] a.program (.user (.num 3)) (snapshot a.state (.num 3)) :=
+  ⟨_, ⟨128, a.readback.threw, by simp⟩, rfl, rfl⟩
 
 private structure Pending (replaceFirst : Bool) extends AtThrow where
   hidden : Addr
@@ -80,13 +86,14 @@ private def atThrow (source : String) (expected : Val) : IO AtThrow := do
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
   let link := (← IO.ofExcept graph.originalLink).link
   let some (_, env) := link.linked.head? | throw (IO.userError "missing entry")
-  let [("seen", seen)] ← IO.ofExcept (EntryExports.resolve file.name link.linked)
+  let ⟨[("seen", seen)], ⟨resolved⟩⟩ ← IO.ofExcept
+      (PublicIdentity.exportsOf (EntryExports.resolve graph.installed.entry link.linked))
     | throw (IO.userError "only seen should be public")
 
-  let ⟨s, reached⟩ ← IO.ofExcept (show Except String { s : State World.probe //
-      Reaches World.probe [] graph.installed (.user (.num 3)) (snapshot s (.num 3)) } from
-    match hit : Machine.runProgram World.probe [] 128 graph.installed with
-    | .throw (.num 3) s => .ok ⟨s, ⟨_, ⟨128, hit, by simp⟩, rfl, rfl⟩⟩
+  let ⟨s, hit⟩ ← IO.ofExcept (show Except String { s : State World.probe //
+      beforeJobs World.probe [] 128 graph.installed = .throw (.num 3) s } from
+    match beforeJobs World.probe [] 128 graph.installed with
+    | .throw (.num 3) s => .ok ⟨s, rfl⟩
     | _ => .error "expected the module throw")
   unless s.world.handed.isEmpty && s.out.isEmpty && s.cellAt seen == some ⟨some (.num 0), true⟩ do
     throw (IO.userError "wrong state at the throw")
@@ -96,7 +103,8 @@ private def atThrow (source : String) (expected : Val) : IO AtThrow := do
   let .ok value _ := readCell seen resumed | throw (IO.userError "missing resumed write")
   unless resumed.jobs.isEmpty && value == expected do
     throw (IO.userError "resume lost the saved call or read a stale value")
-  return ⟨graph.installed, s, env, seen, reached⟩
+  return ⟨graph.installed, s, env, seen,
+    ⟨link, _, resolved, by simp, machineTrace_beforeJobs link 128, hit, rfl⟩⟩
 
 /-- EvaluateCall saves the callee before awaiting the argument. Only that
 saved object can still reach hidden once the read binding is overwritten. -/
@@ -164,14 +172,25 @@ public def main : IO Unit := do
   for replaceFirst in [false, true] do
     let before ← pending replaceFirst false
     let after ← pending replaceFirst true
-    unless before.state.jobs == after.state.jobs && before.hidden == after.hidden && before.seen == after.seen do
-      throw (IO.userError "moving the private write changed the FIFO or cell addresses")
+    unless before.state.jobs == after.state.jobs && before.seen == after.seen do
+      throw (IO.userError "moving the private write changed the FIFO or export address")
+    let ⟨shared⟩ ← IO.ofExcept (requireFact (before.hidden = after.hidden) "different private cell")
     let ⟨binding, ⟨live⟩⟩ ← IO.ofExcept (need (before.state.cellAt before.hidden) "missing private cell")
     let ⟨different⟩ ← IO.ofExcept (requireFact (after.state.cellAt before.hidden ≠ some binding)
       "moving the private write had no effect")
     if late : replaceFirst = false then
       let .error "different visible cells" := comparePending before after
         | throw (IO.userError "expected a mismatch in the retained cell")
+      -- Even a different budget cannot recover the old binding through
+      -- the saved callee. No frame points at the private cell directly.
+      have _noReplay : ¬ ∃ n obs, Observes (Machine.runProgram World.probe [] n after.program)
+          (.user (.num 3)) obs ∧ obs.jobs = before.state.jobs ∧
+          obs.retained (.cell before.hidden) = some (.inr binding) := by
+        intro replay
+        have kept : Retained after.state (.cell before.hidden) := shared.symm ▸ after.kept.mpr late
+        have value := (after.readback.throw_retained kept _ _ _).mp replay
+        apply different
+        simpa [content] using value.2.2.symm
       have _different : ¬ Equivalent .endings (HostPromise.Worlds []) before.program after.program := by
         intro same
         have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]

@@ -482,6 +482,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_graph_readback_trace",
         ":operations_public_identity",
         "//devinfra/js/debundle/lean:corejs_job_observation",
         "//devinfra/js/debundle/lean:corejs_reachability",
@@ -4098,6 +4099,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StartupTrace.transfer",
         "EsmSplit.Approaches.Operations.StartupTraceReadback.observes",
+        "EsmSplit.Approaches.Operations.StartupTraceReadback.threw",
+        "EsmSplit.Approaches.Operations.StartupTraceReadback.throw_retained",
         "EsmSplit.Approaches.Operations.checkReactionHead_same",
         "EsmSplit.Approaches.Operations.observeReaction_calls",
         "EsmSplit.Approaches.Operations.observeReaction_success",
@@ -4686,6 +4689,7 @@ lean_proof_test(
     modules = ["Operations.TraceObservation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.checkpointRun_observesAt",
+        "EsmSplit.Approaches.Operations.checkpointRun_retained",
         "EsmSplit.Approaches.Operations.machineTrace_checkpoint",
         "EsmSplit.Approaches.Operations.machineTrace_observesAt",
         "EsmSplit.Approaches.Operations.machineTrace_normalAt",
