@@ -340,6 +340,27 @@ private def testInitializerPlacement : IO Unit := do
     throw (IO.userError "accepted a changed object")
 
 private def testSpreadPlacement : IO Unit := do
+  -- ArrayAccumulation copies a live producer. The generic pivot also
+  -- accepts this layout, so check the direct rule on the installed pair.
+  let native := [HostPromise.nativeArrayIteration]
+  let request := extract "early.mjs" [0, 2]
+  let graph ← graphSource
+    "const xs = [\"a\"]; const marker = 7; const copy = [...xs]; export { copy, marker };" native
+  let moved ← IO.ofExcept (moveIn graph request)
+  let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
+  let rows := OrderedMachine.scheduleRows pair
+  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+  let initial := StateMatch.probe pair.before.ready pair.after.ready
+  unless (checkDensePlacement? native pair rows initial plan).isSome do
+    throw (IO.userError "missed the direct dense marker exchange")
+  if (checkDensePlacement? [] pair rows initial plan).isSome then
+    throw (IO.userError "used native iteration without its promise")
+  let .behavioral .allOutcomes _ (.machine _) := moved.layout.proof
+    | throw (IO.userError "discarded the native marker exchange")
+  let changed ← graphSource
+    "const xs = [\"a\"]; xs[0] = \"b\"; const copy = [...xs]; export { copy };" native
+  if (moveIn changed request).isOk then
+    throw (IO.userError "moved a spread before its producer's write")
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
   let text := "const empty = []; [\"retained\"]; const copy = [...empty]; export { copy };"
