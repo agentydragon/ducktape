@@ -110,6 +110,12 @@ private def tinyBounds : IO Unit := do
   let tail : Nat × Stmt := (2, .expr (.num 1))
   let a : Program := ⟨"entry", [⟨"entry", [], [pause, idle, tail], []⟩]⟩
   let b : Program := ⟨"entry", [⟨"entry", [], [pause, tail, idle], []⟩]⟩
+  let reversed : Program := ⟨"entry", [⟨"entry", [], [tail, idle, pause], []⟩]⟩
+  let changed ← IO.ofExcept (checkProbePair a reversed)
+  let .error why := checkLinkedMove [] changed
+    | throw (IO.userError "accepted a change of active order across an inert row")
+  unless why.contains "move changes executable source order" do
+    throw (IO.userError s!"expected an active-order refusal, got {why}")
   let common ← IO.ofExcept (checkProbePair a b)
   let ordered ← IO.ofExcept (checkLinkedMove [] common)
   let shared : CheckedSchedule [] a b := ⟨common, ordered.proof⟩

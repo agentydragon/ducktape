@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkAllocation
+public import EsmSplit.CoreJS.InertStep
 public import EsmSplit.CoreJS.InertExchange
 public import EsmSplit.CoreJS.MoveLocal
 public import EsmSplit.CoreJS.Split
@@ -144,8 +145,8 @@ theorem mayMove_commute {i j : Nat} {a b : Stmt} (hij : i ≠ j) (ha : ss[i]? = 
               (allocs_unit_local hfp hF hreg hud hb hdb n)
               (fun c hc => readCells_other hfp hF hreg hud hb hdb hm.1 hc)
               (fun c hc => readCells_other hfp hF hreg hud ha hda hm.2 hc)
-    · exact commute_inert hbi
-  · exact inert_commute hai
+    · exact commute_inert (execStmt_inert_action hbi n)
+  · exact inert_commute (execStmt_inert_action hai n)
 
 end commute
 

@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.LinkedRun
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.OrderedRun
+public import EsmSplit.CoreJS.Scope
 
 public section
 
@@ -20,7 +21,8 @@ theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLink
     | nil => rfl
     | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
   · intro n
-    exact congrFun (runUnits_same (n+1) same) _
+    exact congrFun (OrderedRows.same (runUnits (n+1)) (execStmt (n+1)) (fun _ _ => rfl)
+      same (fun p _ agree => (CoreJS.same (n+1)).stmt _ _ _ agree)) _
 
 end CoreJS.HoistedFunctionLink
 

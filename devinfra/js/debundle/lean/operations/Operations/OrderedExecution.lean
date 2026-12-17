@@ -7,7 +7,7 @@ public import Operations.OrderedGlobalRead
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
-public import EsmSplit.CoreJS.ScheduleLaws
+public import EsmSplit.CoreJS.OrderedRows
 public import EsmSplit.CoreJS.SuspendingEquivalence
 public import EsmSplit.CoreJS.UnitMatch
 
@@ -22,35 +22,18 @@ variable {w : World}
 private theorem inert_step {stmt : Stmt} (idle : stmt.inert = true) (env : Env) (n : Nat) :
     (Machine.execStmt (n+1) env stmt : M w Flow) =
       Machine.run n (.ret (.flow .normal), []) >>= Machine.Ret.flow? := by
-  cases stmt with
-  | varDecl _ | funDecl _ => rfl
-  | «opaque» code decls funs free action =>
-    simp only [Stmt.inert] at idle
-    cases decls with
-    | nil =>
-      cases action with
-      | closures fs => cases fs with
-        | nil => rfl
-        | cons => simp at idle
-      | world => simp at idle
-    | cons => simp at idle
-  | _ => simp [Stmt.inert] at idle
+  apply Stmt.inertCases (P := fun row => (Machine.execStmt (n+1) env row : M w Flow) =
+    (Machine.run n (.ret (.flow .normal), []) >>= Machine.Ret.flow?)) idle <;>
+    intros <;> rfl
 
 /-- Inert statements cost two machine ticks (enter and return). -/
 theorem filter_inert (n : Nat) (us : List LinkedUnit) (s : State w) (root : s.region = 0) :
     Machine.runUnits (n + 2) us s =
       Machine.runUnits (n + 2) (us.filter fun u => !u.stmt.inert) s := by
-  refine ScheduleLaws.filterIdle (Machine.runUnits (n+2))
-    (fun u => inRegion u.id (Machine.execStmt (n+2) u.env u.stmt)) (fun _ _ => rfl)
-    (fun u => u.stmt.inert) ?_ ?_ us s root
-  · intro u idle t root
-    rw [inert_step idle u.env (n+1)]
-    change Res.ok Flow.normal { t with region := 0 } = .ok .normal t
-    cases t
-    simp_all
-  · intro u t flow next _ ran
-    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
-    rfl
+  refine OrderedRows.filterInert (Machine.runUnits (n+2)) (Machine.execStmt (n+2)) (fun _ _ => rfl) ?_ us s root
+  intro u idle
+  rw [inert_step idle u.env (n+1)]
+  rfl
 
 open Machine
 
@@ -217,11 +200,7 @@ theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
       (Machine.execStmt n p.1.env p.1.stmt : M w Flow) =
         Machine.execStmt n p.2.env p.1.stmt) :
     (Machine.runUnits n us : M w Unit) = Machine.runUnits n vs := by
-  refine ScheduleLaws.sameRows (Machine.runUnits n)
-    (fun u => inRegion u.id (Machine.execStmt n u.env u.stmt)) (fun _ _ => rfl) same ?_
-  intro pair mem matched
-  obtain ⟨ids, stmts, agree⟩ := matched
-  rw [← ids, ← stmts, step pair mem agree]
+  exact OrderedRows.same (Machine.runUnits n) (Machine.execStmt n) (fun _ _ => rfl) same step
 
 theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
