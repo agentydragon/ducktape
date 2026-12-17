@@ -31,6 +31,15 @@ public def main : IO Unit := do
   let vs := rows.after.units
   let plan := ExactProjectedSwap.scriptFor us vs
   unless plan == some [0] do throw (IO.userError "missing installed property exchange")
+  let [marker, (id, .decl .var x e, env)] := work.left | throw (IO.userError "expected a var read")
+  let some first := MachineIntrinsicBudget.capture? moved.promises original.link.ready id env x e
+    | throw (IO.userError "missing initial descriptor")
+  let .ok () reached := Machine.runUnits 10 [marker] original.link.ready
+    | throw (IO.userError "marker failed")
+  unless (first.after? reached).isSome do throw (IO.userError "lost descriptor after marker")
+  let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
+  if (first.after? {reached with cells}).isSome then
+    throw (IO.userError "reused initial writability after the marker")
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   for (writes, expected) in [([], true), ([HostRef.property owner "freeze"], true),
       ([HostRef.binding "Object"], false), ([HostRef.property owner "defineProperty"], false)] do
@@ -42,5 +51,7 @@ public def main : IO Unit := do
     if let some (placement, ⟨facts⟩) := current then
       have _audit := placement.extendRuns facts.runs
       pure ()
-    unless (checkLinkedMove ps layout.pair true).isOk == expected do
-      throw (IO.userError s!"installed placement ignored {repr writes}")
+    -- Refusing the exact exchange may still allow a weaker pivot proof.
+    let published ← IO.ofExcept (checkLinkedMove ps layout.pair true)
+    unless (published.proof.strength == .allOutcomes) == expected do
+      throw (IO.userError s!"wrong installed proof strength for {repr writes}")

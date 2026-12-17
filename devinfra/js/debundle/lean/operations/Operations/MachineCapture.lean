@@ -58,8 +58,7 @@ private def captureFirst? (allowMarker : DeclKind → Expr → Bool) (ps : List 
     let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest.val)) | none
     let afterCapture ← marker? ps capture.budget.next j scope y rhs
     let marker ← marker? ps s j scope y rhs
-    let afterMarker ← MachineIntrinsicBudget.capture? ps marker.next i env x e kind
-    guard (dest.val != afterMarker.dest)
+    let afterMarker ← capture.after? marker.next
     let left := pair capture.budget afterCapture
     let right := pair marker afterMarker.budget
     let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
