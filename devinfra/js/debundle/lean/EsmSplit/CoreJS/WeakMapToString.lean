@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.WeakMapTag
 
 public section
@@ -57,22 +57,22 @@ theorem hostAnswers_objectToString (s : State W) (this : Val) (args : List Val) 
   rw [untyped, skipped]
   cases callableToStringEligible s this args <;> rfl
 
-/-- The evaluator reads the live tag on a branded arguments object.
+/-- The machine reads the live tag on a branded arguments object.
 Otherwise it retains the guarded callable case and the complete fallback
 conversation, including the original receiver and evaluated arguments. -/
-theorem callFn_objectToString (s : State W) (n : Nat) (this : Val) (args : List Val) :
-    callFn (n + 1) (.host Object.prototypeToStringHandle) this args s =
+theorem Machine.call_objectToString (s : State W) (n : Nat) (this : Val) (args : List Val) :
+    Machine.call (n + 1) (.host Object.prototypeToStringHandle) this args s =
       match strictArgumentsReceiver s this with
-      | some a => (getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult) s
+      | some a => (getFrom (Machine.call n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult) s
       | none =>
         if callableToStringEligible s this args then .ok (.str "[object Function]") s
         else (do
           let receiver ← toW this
           let argv ← args.mapM toW
-          converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
+          Machine.converse n hostCode [] (.host Object.prototypeToStringHandle receiver argv false)) s := by
   change (match strictArgumentsReceiver s this with
-    | some a => getFrom (callFn n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
-    | none => hostInvoke (fun run => run) (converse n) Object.prototypeToStringHandle this args) s = _
+    | some a => getFrom (Machine.call n) a this (.symbol (.wellKnown .toStringTag)) >>= argumentsTagResult
+    | none => hostInvoke (fun run => run) (Machine.converse n) Object.prototypeToStringHandle this args) s = _
   cases strictArgumentsReceiver s this
   case some => rfl
   have other : CollectionCall.local? Object.prototypeToStringHandle this args = none := by cases this <;> rfl
