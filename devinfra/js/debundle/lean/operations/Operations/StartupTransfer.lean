@@ -49,8 +49,9 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
   let count := MachineFamily.exchangeCount rows.before.units rows.after.units
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
-    let checked ← (checkMoveNaming ps pair (rows := rows)).toOption
-    let ⟨ev⟩ ← checked.placement.machine
+    let ⟨ready⟩ ← StateMatch.probe pair.before.ready pair.after.ready
+    let placement ← (checkOrderedPlacement pair rows ready false).toOption
+    let ⟨ev⟩ ← placement.machine
     return ordered pair ev
   else
     let plan := match layout with
