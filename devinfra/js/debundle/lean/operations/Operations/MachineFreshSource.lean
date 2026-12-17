@@ -181,7 +181,8 @@ theorem Entry.stock {n : Nat} (e : Entry c program (Machine.runUnits (n + 21))) 
   refine e.segment.run.trans ?_
   have reply : e.segment.request.dispatch e.segment.request.state =
       applyBinary (Machine.call (n + 3)) .add (.obj e.addr) (.str "") e.state := e.stockCall n
-  simp only [Entry.resume, MachineCallBoundary.Segment.resume, M.bind_apply, reply]
+  rw [MachineCallBoundary.Segment.resume, M.bind_apply, reply]
+  rfl
 
 abbrev lookup (e : Entry c program runPrefix) (call : Call World.probe) (key : PropertyKey) : M World.probe Val :=
   getOrdinaryFromWith (fun x => x) call e.addr (.obj e.addr) key
@@ -246,7 +247,7 @@ theorem Independent.resumed {n : Nat} {e : Entry c program (Machine.runUnits (n 
     e.resume (dispatch c.view (n + 3)) = e.segment.resume (fun _ => .ok (.str text) e.state) := by
   have actual : applyBinary (dispatch c.view (n + 3)) .add (.obj e.addr) (.str "") e.state =
       .ok (.str text) e.state := h.machine (n + 2)
-  simp only [Entry.resume, MachineCallBoundary.Segment.resume, M.bind_apply, actual]
+  simp only [Entry.resume, actual]
 
 end EsmSplit.Approaches.Operations.FreshSource
 
