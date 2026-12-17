@@ -68,6 +68,24 @@ const structural = `source_matches:
     bindings: [first]
 `;
 
+test("pin a public alias to its local declaration and require every export", async () => {
+  const source = "const result = 5; const x = result + 9; export { x as result };";
+  const spec = `members:
+  - name: answer
+    selector: {export: result}
+`;
+  const accepted = await runSpec("export-pin", source, [["part", spec]], []);
+  assert.equal(accepted.status, 0, JSON.stringify(accepted.verdict));
+  assert.deepEqual(accepted.verdict.moves[0].members, { 1: { x: "answer" } });
+  assert.equal((await import(pathToFileURL(path.join(accepted.out, "main.mjs")))).result, 14);
+
+  const missing = spec + "  - selector: {export: x}\n";
+  const refused = await runSpec("missing-export", source, [["part", missing]], ["--keep-going"]);
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /missing public export "x"/);
+  assert.equal(existsSync(refused.out), false);
+});
+
 test("pin the declaration that uses an import, not the imported binding", async () => {
   const source = 'import { helper as h } from "./dep.mjs"; const result = h; export { result };';
   const attempt = (label, binding) => {

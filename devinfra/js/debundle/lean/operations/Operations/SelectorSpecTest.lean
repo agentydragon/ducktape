@@ -91,6 +91,8 @@ private def testModule : IO Unit := do
   let emptyCollections ← IO.ofExcept <| parseModule "members:\nsource_matches:\n"
   check (emptyCollections.members.isEmpty && emptyCollections.sourceMatches.isEmpty)
     "empty authored module collections were not accepted"
+  check (!(parseModule "members: [{selector: {export: result, binding: {name: x}}}]").isOk)
+    "accepted a selector with both public and local anchors"
 
 private def testConfig : IO Unit := do
   let asciiOnly ← IO.ofExcept <| canonicalModulePath "/Ä/Widgets/"

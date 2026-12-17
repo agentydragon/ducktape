@@ -1473,6 +1473,20 @@ published. `--exclude`, `--sequential`, and `--renames` apply to these authored
 selectors. Regex selectors support the syntax used by the current specs;
 other regex constructs are rejected.
 
+Use a public ESM name to pin a declaration whose local spelling is minified.
+For example, given `export { a as median }`, this selector claims `a` and
+uses `median` as its readable name:
+
+```yaml
+members:
+  - selector: { export: median }
+```
+
+The lookup uses the original chunk's export table. A missing export fails
+even if a private binding has that name. To change the readable name, set
+`name` beside `selector`. Select only one alias per local binding. The same
+declaration, ownership and coverage checks apply as for `selector.binding`.
+
 Use lowercase owner paths for portability. The YAML reader lowercases ASCII
 letters in owner paths, including `import_order` and `imports`. For example,
 `Core/Base.yaml` under a module root for chunk `main` defines `core/base`.

@@ -591,6 +591,7 @@ private def pinCandidates (chunk : String) (context : SourceContext)
   let mut pins := #[]
   for (member, memberIndex) in module.spec.members.zipIdx do
     let binding := member.binding
+    if binding.byExport then throw s!"{module.path}: unresolved public export {repr binding.name}"
     let place := if binding.kind == some .import_specifier then
       (context.index.imports.get? binding.name).map fun unit => { unit, binding := some binding.name }
     else pinPlace context binding.name binding.kind
