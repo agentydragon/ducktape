@@ -310,7 +310,8 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 						return err
 					}
 					current.executionSnapshots[bare] = current.executionSnapshots[current.Transcript]
-					current.Transcript = bare
+					// Swap the active view. Original transcript occurrences are immutable.
+					current.ActiveContext = bare
 				}
 				return store.updateConversation(ctx, tx, current)
 			}); err != nil {
@@ -345,7 +346,7 @@ func TestPreparedSamplingFinishReloadsChangedContext(t *testing.T) {
 				t.Fatal("finish replaced the current context control with the snapshot control")
 			}
 			providerOrigin := protocol.RecordOrigin{Kind: protocol.RecordOriginProviderResult, SourceID: id}
-			if change == "origins" && (after.Transcript.OriginAt(0).Kind != protocol.RecordOriginUnknown || after.Transcript.OriginAt(after.Transcript.RecordCount()-1) != providerOrigin) {
+			if change == "origins" && (after.Context().OriginAt(0).Kind != protocol.RecordOriginUnknown || after.Context().OriginAt(after.Context().RecordCount()-1) != providerOrigin) {
 				t.Fatal("finish restored an origin root from the stale snapshot")
 			}
 		})

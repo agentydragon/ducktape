@@ -50,18 +50,31 @@ func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bo
 		if err != nil {
 			return err
 		}
-		head := conversation.transcriptContextID
-		if !transcript && len(conversation.activeControl) > 0 {
-			head = conversation.activeContextID
+		if index < 0 {
+			return protocol.ErrMissing
 		}
-		refs, err := nativeContextReferences(newContentDB(ctx, tx), head, transcriptBoundary{})
+		store := newContentDB(ctx, tx)
+		var id content.ContentID
+		if transcript || len(conversation.activeControl) == 0 {
+			id, err = store.TranscriptRecord(conversation.ID, conversation.API, index+1)
+			if err != nil {
+				return err
+			}
+		} else {
+			ids, err := store.LoadContext(conversation.activeContextID)
+			if err != nil {
+				return err
+			}
+			if index >= len(ids) {
+				return protocol.ErrMissing
+			}
+			id = ids[index]
+		}
+		refs, err := nativeContextReferences(store, []content.ContentID{id})
 		if err != nil {
 			return err
 		}
-		if index < 0 || index >= len(refs) {
-			return protocol.ErrMissing
-		}
-		origin := refs[index].Origin
+		origin := refs[0].Origin
 		if origin.ObjectID == "" {
 			return protocol.ErrMissing
 		}
@@ -74,7 +87,7 @@ func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bo
 		default:
 			return protocol.ErrMissing
 		}
-		payload, err := content.GetPayload(newContentDB(ctx, tx), content.ContentID(origin.ObjectID), wantKind)
+		payload, err := content.GetPayload(store, content.ContentID(origin.ObjectID), wantKind)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("missing semantic object %q: %w", origin.ObjectID, protocol.ErrInvalid)
 		}

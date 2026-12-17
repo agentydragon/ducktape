@@ -1090,6 +1090,13 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 	if err != nil || !sameNativeContext(current.Context(), original.Context()) {
 		t.Fatalf("compaction retry changed original context: err=%v", err)
 	}
+	if err := store.FinishCompaction(t.Context(), owner, newID, map[string]any{}, original.Context(), current.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_compaction_adoption") != 1 ||
+		postgres.Count(t, store.DB(), "SELECT count(*) FROM sampler_conversation WHERE id=$1 AND current_adoption_id=$2", owner.ConversationID, newID) != 1 {
+		t.Fatal("only the successful retry should own the adoption")
+	}
 }
 
 func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
@@ -1147,7 +1154,8 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 					}
 				}
 				current.executionSnapshots[replacement] = current.executionSnapshots[current.Context()]
-				current.Transcript = replacement
+				// Change the model-visible source without rewriting transcript history.
+				current.ActiveContext = replacement
 				return store.updateConversation(ctx, tx, current)
 			}); err != nil {
 				t.Fatal(err)

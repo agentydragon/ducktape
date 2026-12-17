@@ -79,11 +79,16 @@ CREATE TRIGGER sampler_publish_transcript AFTER INSERT OR UPDATE OF transcript_c
 -- +goose StatementBegin
 CREATE FUNCTION sampler_clear_adoption() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    NEW.current_adoption_id := NULL;
+    -- Rejection and recovery can persist the unchanged active view while
+    -- settling a failed attempt. They must keep the preceding adoption.
+    IF EXISTS (SELECT FROM sampler_intent WHERE id=OLD.pending_intent_id
+        AND result_json IS NOT NULL AND provider_result_status IS NULL AND provider_failure_class IS NULL) THEN
+        NEW.current_adoption_id := NULL;
+    END IF;
     RETURN NEW;
 END $$;
 -- +goose StatementEnd
 
 CREATE TRIGGER sampler_clear_adoption BEFORE UPDATE OF active_context_id ON sampler_conversation
-    FOR EACH ROW WHEN (OLD.pending_intent_kind = 'compaction' AND NEW.pending_intent_id IS NULL)
+    FOR EACH ROW WHEN (OLD.current_adoption_id IS NOT NULL AND OLD.pending_intent_kind = 'compaction' AND NEW.pending_intent_id IS NULL)
     EXECUTE FUNCTION sampler_clear_adoption();

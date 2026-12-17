@@ -3,7 +3,6 @@ package migratetest
 
 import (
 	"database/sql"
-	"fmt"
 	"io/fs"
 	"path"
 	"testing"
@@ -35,9 +34,13 @@ func Through(t testing.TB, schema migrate.Schema, version int64) migrate.Schema 
 		t.Fatal(err)
 	}
 	files := fstest.MapFS{}
-	bound := fmt.Sprintf("%05d_", version+1)
 	for _, entry := range entries {
-		if entry.Name() >= bound {
+		// Services use different widths for the numeric prefix.
+		number, err := goose.NumericComponent(entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if number > version {
 			continue
 		}
 		name := path.Join(schema.Dir, entry.Name())

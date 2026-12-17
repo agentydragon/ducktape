@@ -107,7 +107,7 @@ func TestContentAndContextShareHashesAndFollowCallerRollback(t *testing.T) {
 	}
 }
 
-func TestLoadContextAfterStopsBeforeCorruptedPrefix(t *testing.T) {
+func TestLoadTranscriptAfterStopsBeforeCorruptedPrefix(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -133,21 +133,29 @@ func TestLoadContextAfterStopsBeforeCorruptedPrefix(t *testing.T) {
 	if _, err := tx.ExecContext(t.Context(), `UPDATE sampler_context SET content_id=$2 WHERE id=$1`, contextChain(api, "", ids)[1], ids[1]); err != nil {
 		t.Fatal(err)
 	}
+	var cid string
+	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sampler_conversation(id,api,transcript_context_id)
+		VALUES(gen_random_uuid(),$1,$2) RETURNING id`, api, root).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
-	got, err := reader.LoadContextAfter(root, boundary, boundaryCount)
+	got, err := reader.LoadTranscriptAfter(cid, api, root, boundary, boundaryCount)
 	if err != nil || !reflect.DeepEqual(got, ids[boundaryCount:]) {
-		t.Fatalf("LoadContextAfter() = %d records, %v; want %d suffix records", len(got), err, len(ids)-boundaryCount)
+		t.Fatalf("LoadTranscriptAfter() = %d records, %v; want %d suffix records", len(got), err, len(ids)-boundaryCount)
 	}
-	got, err = reader.LoadContextAfter(boundary, boundary, boundaryCount)
+	got, err = reader.LoadTranscriptAfter(cid, api, boundary, boundary, boundaryCount)
 	if err != nil || len(got) != 0 {
-		t.Fatalf("LoadContextAfter(head == boundary) = %v, %v; want empty suffix", got, err)
+		t.Fatalf("LoadTranscriptAfter(head == boundary) = %v, %v; want empty suffix", got, err)
 	}
-	if _, err := reader.LoadContext(root); err == nil || !strings.Contains(err.Error(), "invalid provider context") {
+	if got, err := reader.TranscriptRecord(cid, api, boundaryCount); err != nil || got != ids[boundaryCount-1] {
+		t.Fatalf("point read = %s, %v", got, err)
+	}
+	if _, err := reader.LoadTranscriptAfter(cid, api, root, "", 0); err == nil || !strings.Contains(err.Error(), "invalid provider context") {
 		t.Fatalf("LoadContext() error = %v, want corrupted prefix rejection", err)
 	}
 }
 
-func TestLoadContextAfterRejectsIncorrectBoundaryAndCount(t *testing.T) {
+func TestLoadTranscriptAfterRejectsIncorrectBoundaryAndCount(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -179,6 +187,11 @@ func TestLoadContextAfterRejectsIncorrectBoundaryAndCount(t *testing.T) {
 	}
 	chain := contextChain(api, "", ids)
 	otherChain := contextChain(api, "", otherIDs)
+	var cid string
+	if err := tx.QueryRowContext(t.Context(), `INSERT INTO sampler_conversation(id,api,transcript_context_id)
+		VALUES(gen_random_uuid(),$1,$2) RETURNING id`, api, root).Scan(&cid); err != nil {
+		t.Fatal(err)
+	}
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
 	for _, check := range []struct {
 		name          string
@@ -190,16 +203,22 @@ func TestLoadContextAfterRejectsIncorrectBoundaryAndCount(t *testing.T) {
 		{name: "missing boundary", boundary: "missing-boundary", boundaryCount: 3},
 	} {
 		t.Run(check.name, func(t *testing.T) {
-			if _, err := reader.LoadContextAfter(root, check.boundary, check.boundaryCount); err == nil {
-				t.Fatalf("LoadContextAfter(%q, %d) succeeded; want rejection", check.boundary, check.boundaryCount)
+			if _, err := reader.LoadTranscriptAfter(cid, api, root, check.boundary, check.boundaryCount); err == nil {
+				t.Fatalf("LoadTranscriptAfter(%q, %d) succeeded; want rejection", check.boundary, check.boundaryCount)
 			}
 		})
+	}
+	if _, err := tx.ExecContext(t.Context(), `DELETE FROM sampler_transcript_record WHERE conversation_id=$1 AND sequence=2`, cid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.LoadTranscriptAfter(cid, api, root, "", 0); err == nil {
+		t.Fatal("accepted a missing occurrence")
 	}
 	if _, err := tx.ExecContext(t.Context(), `UPDATE sampler_context SET item_count=item_count+1 WHERE id=$1`, root); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := reader.LoadContextAfter(root, chain[3], 3); err == nil {
-		t.Fatal("LoadContextAfter() accepted a chain with an invalid head count")
+	if _, err := reader.LoadTranscriptAfter(cid, api, root, chain[3], 3); err == nil {
+		t.Fatal("LoadTranscriptAfter() accepted a chain with an invalid head count")
 	}
 }
 

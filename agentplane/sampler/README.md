@@ -50,7 +50,8 @@ The [HarnessHost API](../harness_host/harness_host.proto) and
 for Session ownership. Use HarnessHost for current status and History for exported evidence.
 [CommandOutcome](api/sampler.proto) fixes the numeric values stored in the command table.
 [SPEC.md](SPEC.md) defines admission, recovery and evidence.
-The [SQL schema review](plans/sql_schema.md) maps these operations to stored entities and proposes follow-up migrations.
+[Continuation storage](docs/continuation_storage.md) describes transcript inspection, compaction
+provenance and retention roots. The [SQL schema review](plans/sql_schema.md) tracks remaining work.
 
 Agentplane owns the sampler's provider loop and stores provider and tool-effect evidence in its
 database. Official Claude and native Codex remain independently usable backends with their existing

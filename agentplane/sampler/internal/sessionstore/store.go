@@ -235,6 +235,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		owner             sql.NullString
 		pending           pendingIntentColumns
 		executor          sql.NullString
+		adoptionID        sql.NullString
 		transcriptID      sql.NullString
 		activeID          sql.NullString
 		transcriptControl []byte
@@ -245,7 +246,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 		environment       []byte
 	)
 	if err := row.Scan(&conversation.ID, &conversation.Generation, &owner, &pending.id, &pending.kind,
-		&conversation.Stopped, &executor, &transcriptID, &activeID, &transcriptControl, &activeControl, &instructions, &contextTokens, &shell, &environment, &conversation.API); err != nil {
+		&conversation.Stopped, &executor, &transcriptID, &activeID, &transcriptControl, &activeControl, &instructions, &contextTokens, &shell, &environment, &conversation.API, &adoptionID); err != nil {
 		return nil, err
 	}
 	if shell.Valid {
@@ -274,6 +275,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 	if conversation.Pending, err = pending.value(); err != nil {
 		return nil, err
 	}
+	conversation.currentAdoptionID = adoptionID.String
 	conversation.transcriptContextID = transcriptID.String
 	conversation.activeContextID = activeID.String
 	conversation.transcriptControl = transcriptControl
@@ -284,7 +286,7 @@ func scanConversation(row rowScanner) (*Conversation, error) {
 var conversationFields = []string{
 	"id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped",
 	"executor_session", "transcript_context_id", "active_context_id", "transcript_control", "active_control",
-	"instructions", "context_tokens", "executor_shell", "environment_context", "api",
+	"instructions", "context_tokens", "executor_shell", "environment_context", "api", "current_adoption_id",
 }
 
 var conversationColumns = strings.Join(conversationFields, ", ")
