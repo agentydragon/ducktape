@@ -87,7 +87,30 @@ private def check (flag report : Bool) : IO (Array Job) := do
   | _ => throw (IO.userError "expected all three jobs")
   pure before.jobs
 
+private def enqueueThrow (reason : Val) : M window Unit := do
+  let cell ← newCell ⟨some reason, false⟩
+  let env : Env := { vars := [("reason", cell)], this := .undef }
+  let .val callback ← Machine.run 256
+      (.expr env (.func (.mk (.fixed "") .normal false [] [.throw (.var "reason")])), [])
+    | unknown "expected a throwing callback"
+  let _ ← Machine.call 256 (.host WebName.queueMicrotask) .undef [callback]
+  pure ()
+
+/-- The second callback exposes an object after an earlier scalar report.
+Both callback handles themselves are outside the private row. -/
+private def laterError : IO Unit := do
+  let setup : M window Unit := do
+    let hidden ← inRegion 0 (alloc { proto := none, props := [] })
+    enqueueThrow (.num 7)
+    enqueueThrow (.obj hidden)
+  let .ok () s := setup (initialState window 1 []) | throw (IO.userError "failed to queue exceptions")
+  let .error "checkpoint traversal exhausted with pending jobs" := CheckedQueue.check 256 1 1 s
+    | throw (IO.userError "the first callback must leave the other one pending")
+  let .error "callback error exposes private state" := CheckedQueue.check 256 1 2 s
+    | throw (IO.userError "missed the second callback error")
+
 def main : IO Unit := do
+  laterError
   -- The handler is held by the pending promise, not by either initial
   -- job. It enters the queue only when the thenable resolves.
   let .ok _ before := prepare true false true (initialState window 1 [])
