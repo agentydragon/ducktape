@@ -24,3 +24,17 @@ test("extracting a read of the intervening alias would precede its initializatio
   assert.match(verdict.reason, /import cycle|cannot exchange/);
   assert.equal(existsSync(out), false);
 });
+
+test("a computed marker can move before an independent constant call", async () => {
+  const { entry, importOutput } = runSpec("alias_local", { entry: "call.mjs" });
+  assert.equal((await importOutput("main/values.mjs")).marker, 12);
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual({ ...api }, { copy: 1, marker: 12 });
+  }
+});
+
+test("a marker computed from the call result must stay after the call", async () => {
+  const { entry, verdict } = runSpec("alias_local", { entry: "call_dependent.mjs", expected: 1 });
+  assert.deepEqual({ ...(await import(entry)) }, { copy: 1, marker: 2 });
+  assert.match(verdict.reason, /import cycle|cannot exchange/);
+});
