@@ -75,20 +75,18 @@ func (s *ShadowInventory) FollowWithTimeout(timeout time.Duration, recv func() (
 	}
 	defer func() { s.mu.Lock(); s.synced = false; s.mu.Unlock() }()
 	staged := map[string]*environmentpb.RuntimeAssignment{}
-	var snapshotStarted time.Time
+	// Partial frames must never extend the lifetime of the last complete snapshot.
+	deadline := time.Now().Add(timeout)
 	for {
-		frame, err := receiveAssignmentFrame(timeout, recv)
+		frame, err := receiveAssignmentFrame(time.Until(deadline), recv)
 		if err != nil {
 			return err
 		}
-		if !snapshotStarted.IsZero() && time.Since(snapshotStarted) >= timeout {
+		if !time.Now().Before(deadline) {
 			return status.Error(codes.DeadlineExceeded, "Runtime assignment snapshot did not complete in time")
 		}
 		switch {
 		case frame.GetSnapshot() != nil:
-			if snapshotStarted.IsZero() {
-				snapshotStarted = time.Now()
-			}
 			for _, a := range frame.GetSnapshot().Assignments {
 				if a.GetEnvironmentUid() == "" || a.Generation == 0 || staged[a.EnvironmentUid] != nil {
 					return status.Error(codes.InvalidArgument, "invalid assignment snapshot")
@@ -101,7 +99,7 @@ func (s *ShadowInventory) FollowWithTimeout(timeout time.Duration, recv func() (
 			s.assignments = staged
 			s.synced = true
 			s.mu.Unlock()
-			snapshotStarted = time.Time{}
+			deadline = time.Now().Add(timeout)
 			if s.changed != nil {
 				for uid, a := range previous {
 					if staged[uid].GetEnvironmentName() != a.EnvironmentName {
