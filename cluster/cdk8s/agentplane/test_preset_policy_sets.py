@@ -42,7 +42,7 @@ def test_no_launch_preset_grants_public_internet() -> None:
 def test_financial_api_grants_are_limited_to_finance_and_haku() -> None:
     env = staging.ENV
     assert env.app is not None
-    for policy in ("aiquota-read", "coinbase-identity", "ovh-billing-identity"):
+    for policy in ("aiquota-read", "coinbase", "ovh-billing"):
         holders = {preset.name for preset in env.app.config.sandbox_preset_list if policy in preset.policy_sets}
         assert holders == {"finance-agent", "haku"}, policy
 
@@ -142,7 +142,7 @@ def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, 
         "orchestration-presets",
         kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name,
     }
-    haku_only = {"cluster-diagnostics-identity", "ovh-billing-identity"}
+    haku_only = {"cluster-diagnostics", "ovh-billing"}
     haku, claude = bindings["haku-agent"], bindings["claude-ai"]
     haku_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "haku").credential_name
     claude_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name

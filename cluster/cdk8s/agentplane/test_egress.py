@@ -400,11 +400,10 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         assert (ref.namespace, ref.name) in account_grants
 
     for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
-        assert name not in policies
         find_resource(staging_manifests, "KubernetesRoleSet", name)
-        identity_rules = policies[f"{name}-identity"]
-        assert identity_rules
-        assert all(rule["type"] == "egress" for rule in identity_rules)
+        assert policies[name]
+        assert all(rule["type"] == "egress" for rule in policies[name])
+        assert policies[f"{name}-identity"] == policies[name]
 
 
 def test_ovh_billing_is_a_named_read_only_credential_with_scoped_egress(
@@ -420,7 +419,7 @@ def test_ovh_billing_is_a_named_read_only_credential_with_scoped_egress(
     assert role["rules"] == [
         {"apiGroups": [""], "resources": ["secrets"], "resourceNames": ["ovh-billing-credentials"], "verbs": ["get"]}
     ]
-    policy = find_resource(staging_manifests, "PolicySet", "ovh-billing-identity")
+    policy = find_resource(staging_manifests, "PolicySet", "ovh-billing")
     egress = one(rule for rule in policy["spec"]["forProvider"]["rules"] if rule["type"] == "egress")
     assert egress["hosts"] == ["api.us.ovhcloud.com"]
     assert egress["methods"] == ["GET"]

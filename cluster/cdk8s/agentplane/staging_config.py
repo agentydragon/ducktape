@@ -25,7 +25,6 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     HAKU_SHARED_GITHUB_POLICIES,
     SANDBOX_SELF_SET,
     SSH_READS_SET,
-    identity_egress_set_name,
 )
 from cluster.cdk8s.agentplane.app_settings import (
     DUCKTAPE_PR_INSTRUCTIONS,
@@ -86,7 +85,7 @@ def _launch_sets(preset: str, *, namespace: str) -> list[str]:
     """Identity-supported egress sets for a preset, plus its own Kubernetes account use set."""
     sets = agent_access_profiles.PRESET_ROLE_SETS[preset]
     return [
-        *(identity_egress_set_name(name) for name in sets if name in ASSIGNABLE_EGRESS_RULES),
+        *(name for name in sets if name in ASSIGNABLE_EGRESS_RULES),
         kubernetes_account_ref.account(namespace, preset).credential_name,
     ]
 

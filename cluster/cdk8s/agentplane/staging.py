@@ -100,7 +100,7 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     HAKU_AGENT,
     add_staging_action_policies,
     caller_role_sets,
-    identity_egress_set_name,
+    legacy_identity_set_name,
 )
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
@@ -1246,13 +1246,13 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             ),
         )
         if name in ASSIGNABLE_EGRESS_RULES:
-            policy_name = identity_egress_set_name(name)
-            PolicySet(
-                chart,
-                f"policy-set-{policy_name}",
-                metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
-                spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
-            )
+            for policy_name in (name, legacy_identity_set_name(name)):
+                PolicySet(
+                    chart,
+                    f"policy-set-{policy_name}",
+                    metadata=ApiObjectMetadata(name=policy_name, namespace=env.namespace),
+                    spec=PolicySetSpec(for_provider=PolicySetSpecForProvider(rules=ASSIGNABLE_EGRESS_RULES[name])),
+                )
     role_sets[agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET] = KubernetesRoleSet(
         chart,
         "kubernetes-role-set-claude-ai-static",
