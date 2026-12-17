@@ -57,14 +57,16 @@ intervening reads. Check their linked cells and the entire insertion script. -/
 private def recordWindow? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s)))
     (plan : List Nat) : (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
   | (seed,.decl .const x (.num v),writer) :: first :: tail, vs => do
-    let (id,.decl .const name (.obj [.init (.str key) (.num k)]),env) :: rev := h : tail.reverse | none
-    let rest := rev.reverse
-    guard (plan == (List.range (rest.length+1)).reverse.map (·+1))
-    let pivot : LinkedUnit := (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)
-    have split : tail = rest ++ [pivot] := by simpa [rest, pivot] using congrArg List.reverse h
-    let ⟨hit⟩ ← insert? s incoming seed x v writer first rest id .const name
-      (.obj [.init (.str key) (.num k)]) env vs
-    return ⟨by simpa only [List.cons_append, ← split] using hit⟩
+    match h : tail.reverse with
+    | (id,.decl .const name (.obj [.init (.str key) (.num k)]),env) :: rev => do
+      let rest := rev.reverse
+      guard (plan == (List.range (rest.length+1)).reverse.map (·+1))
+      let pivot : LinkedUnit := (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)
+      have split : tail = rest ++ [pivot] := by simpa [rest, pivot] using congrArg List.reverse h
+      let ⟨hit⟩ ← insert? s incoming seed x v writer first rest id .const name
+        (.obj [.init (.str key) (.num k)]) env vs
+      return ⟨by rw [split]; exact hit⟩
+    | _ => none
   | _, _ => none
 
 /-- Keep the script length tied to the full linked window; never treat a
