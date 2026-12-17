@@ -29,7 +29,7 @@ private def linkedCut (source target : Program) (blocked : Bool) : IO Unit := do
   let proof := MachineStringAppendPlacement.check? pair.before.ready work.left work.right plan
   let cut := proof.any fun c => match c.proof with
     | .cut .. => true
-    | .rows .. => false
+    | _ => false
   unless admitted == !blocked && cut == !blocked && proof.isSome == !blocked do
     throw (IO.userError s!"linked append: blocked={blocked} admitted={admitted} cut={cut}")
   if blocked then
