@@ -7,6 +7,7 @@ import Operations.Graph
 import Operations.GraphReadbackTrace
 import Operations.GraphTrace
 import Operations.MachineDirectCall
+import Operations.MachineTerminalExport
 import Operations.Reference
 import EsmSplit.CoreJS.EntryExports
 import EsmSplit.CoreJS.LinkedBehavior
@@ -470,19 +471,32 @@ private def terminalExportTest : IO Unit := do
   let original ← IO.ofExcept graph.originalLink
   let ops := [Operation.batch [{ source := graph.entry, target := "functions.mjs", units := [0, 1] }] [] .preserve,
     .batch [{ source := graph.entry, target := "call.mjs", units := [2] }] [] .preserve]
-  match accepted : applyAll (·.apply · []) graph ops, found : terminalCall? original.link,
+  match accepted : applyAll (·.apply · []) graph ops,
       resolved : EntryExports.resolve graph.installed.entry original.link.linked with
-  | .error why, _, _ => throw (IO.userError (toString why))
-  | .ok moved, some site, .ok cells =>
+  | .error why, _ => throw (IO.userError (toString why))
+  | .ok moved, .ok cells =>
     let .isTrue ordered := (inferInstance : Decidable ((moved.layout.proof matches .ordered _) = true))
       | throw (IO.userError "the last phase lost ordered evidence")
+    let output := moved.layout.installed
+    let pair ← IO.ofExcept (checkProbePair graph.installed output)
+    let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair World.probe [] 85 0)
+    let .isTrue last := (inferInstance : Decidable (site.rest = []))
+      | throw (IO.userError "call had a trailing executable row")
     let .isTrue exported := (inferInstance : Decidable (("result", site.result) ∈ cells))
       | throw (IO.userError "the entry did not export the terminal call")
-    have _delivery := GraphState.applyAll_terminalExport accepted ordered found resolved exported
-      [] (w := World.probe) callFn 96
-    let output := moved.layout.installed
+    -- The handler may already have written to the state when it throws.
+    let written := { site.atCall with out := site.atCall.out.push "handler write" }
+    have _throw : ∃ rest, let target : MachineSites.Cut World.probe 85 .lexical := {site with rest}
+        MachineSites.Reached output [] target ∧ target.resume (.throw .null written) = .throw .null written := by
+      obtain ⟨_, _, rest, reached, replies⟩ :=
+        GraphState.applyAll_machineTerminalExport accepted ordered resolved exported left right last
+      exact ⟨rest, reached, replies (.throw .null written)⟩
+    let .ok () paused := beforeJobs World.probe [] 100 output
+      | throw (IO.userError "terminal call did not return before the drain")
+    let .ok returned _ := readCell site.result paused | throw (IO.userError "terminal result was uninitialized")
+    unless returned == site.argument do throw (IO.userError "wrong terminal result at the checkpoint")
     let units := fun name => (output.find name).map fun m => m.body.map Prod.fst
-    unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [site.id] &&
+    unless units "functions.mjs" == some [0, 1] && units "call.mjs" == some [2] &&
         units output.entry == some [] do
       throw (IO.userError "expected two extracted phases and an empty entry body")
     let wrong := { output with modules := output.modules.map fun m =>
@@ -501,7 +515,7 @@ private def terminalExportTest : IO Unit := do
       | throw (IO.userError "accepted the callback cell in place of the result cell")
     unless refusal.reason.startsWith "entry exports do not resolve to the same live cells" do
       throw (IO.userError refusal.reason)
-  | _, _, _ => throw (IO.userError "expected a linked terminal call and entry exports")
+  | _, _ => throw (IO.userError "expected entry exports")
 
 -- A diagnostic cannot supply a certificate for a different world, bound
 -- or display, even with the same original and promise profile.

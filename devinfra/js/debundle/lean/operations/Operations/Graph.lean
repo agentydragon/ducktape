@@ -2074,6 +2074,19 @@ theorem GraphState.applyAll_orderedLinks {state next : GraphState} {ops : List O
   rw [← (GraphState.applyAll_installed accepted).1]
   exact next.orderedLinks ordered
 
+/-- The ordered installation publishes the same address for each resolved entry binding. -/
+theorem GraphState.applyAll_exportCell {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {linked : CheckedLink state.installed World.probe []} {cells : EntryExports.Bindings}
+    (resolved : EntryExports.resolve state.installed.entry linked.linked = .ok cells)
+    {name : Name} {addr : Addr} (exported : (name, addr) ∈ cells) (w : World) :
+    ∃ published, exports w next.layout.installed = some published ∧ (name, addr) ∈ published := by
+  obtain ⟨before, published, original, output, same⟩ := (applyAll_orderedLinks accepted ordered).sameExports w
+  rw [exports, link_from_probe linked w [], readExports, resolved] at original
+  cases original
+  exact ⟨published, output, same.mem_iff.mp exported⟩
+
 open HoistedFunctionLink in
 /-- An exported terminal call keeps its public cell after a checked log.
 A return writes only that cell, provided the handler left it allocated.
@@ -2100,16 +2113,12 @@ theorem GraphState.applyAll_terminalExport {state next : GraphState} {ops : List
     (∀ e after, reply = .throw e after → run = .throw e after) := by
   have links := GraphState.applyAll_orderedLinks accepted ordered
   obtain ⟨returns, throws⟩ := links.terminalReplies checked display dispatch n
-  refine ⟨?_, ?_, fun e after h => (throws e after h).2⟩
-  · obtain ⟨before, published, original, output, same⟩ := links.sameExports w
-    rw [exports, link_from_probe linked w [], readExports, resolved] at original
-    cases original
-    exact ⟨published, output, same.mem_iff.mp exported⟩
-  · intro v after h
-    obtain ⟨final, resumed, _, run⟩ := returns v after h
-    refine ⟨final, run, ?_⟩
-    cases resumed
-    exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
+  refine ⟨applyAll_exportCell accepted ordered resolved exported w, ?_, fun e after h => (throws e after h).2⟩
+  intro v after h
+  obtain ⟨final, resumed, _, run⟩ := returns v after h
+  refine ⟨final, run, ?_⟩
+  cases resumed
+  exact ⟨after.cellAt_assign_self site.result v, after.cellAt_assign_other site.result v⟩
 
 /-- Apply `step` to each operation in order, skipping refused ones. A refusal
 leaves the state as it was, so the result is the state `applyAll` reaches on
