@@ -11,7 +11,7 @@ private def plan : Two.Plan :=
    ⟨"report", [.ok (.num 0)]⟩⟩
 
 /-- Reenter before replying. Both report arguments yield the same receipt. -/
-private abbrev host (reply : Answer) : World where
+private abbrev host (reply : Answer) (queued := false) : World where
   σ := Unit
   init := ()
   step := fun _ _ _ s => (.unknown "unexpected primitive", s)
@@ -22,13 +22,19 @@ private abbrev host (reply : Answer) : World where
       | .ok v => (.done (.prim v), s)
       | .error e => (.throw (.prim e), s)
     | .host "report" (.prim .undef) [.prim (.bool _)] false, s => (.done (.prim (.num 0)), s)
+    | .host "queueMicrotask" (.prim .undef) [.handle k] false, s =>
+      if queued then (.enqueueMicrotask (.handle k), s) else (.unknown "unexpected enqueue", s)
+    | .value (.prim .undef), s =>
+      if queued then (.done (.prim .undef), s) else (.unknown "unexpected acknowledgement", s)
     | _, s => (.unknown "unexpected interaction", s)
 
-private def program (binding : String) (computed : Bool) (operand := "selected") : Program :=
+private def program (binding : String) (computed : Bool) (operand := "selected") (queued := false) : Program :=
+  let reset := Expr.func (.mk (.fixed "") .arrow false [] [.expr (.assign (.var "live") (.bool false))])
+  let later := if queued then [Stmt.expr (.call (.host "queueMicrotask") [reset])] else []
   let provider : List (Nat × Stmt) :=
     [(0, .decl .let_ "live" (.bool false)), (1, .decl .const "snapshot" (.var "live")),
      (2, .funDecl (.mk (.fixed "write") .normal false []
-       [.expr (.assign (.var "live") (.bool true)), .ret (.num 7)]))]
+       (.expr (.assign (.var "live") (.bool true)) :: later ++ [.ret (.num 7)])))]
   -- Spend different amounts of fuel reaching each dispatch.
   let callee (name : String) : Expr :=
     if computed then .cond (.bool true) (.host name) (.host "unused") else .host name
@@ -39,12 +45,13 @@ private def program (binding : String) (computed : Bool) (operand := "selected")
     ⟨"provider", [], provider, [("write", "write"), ("live", "live"), ("snapshot", "snapshot")]⟩,
     ⟨"entry", [⟨"provider", [("write", "write"), (binding, "selected")]⟩], entry, [("receipt", "receipt")]⟩]⟩
 
-private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
-  let p := program "live" false
-  let q := program (if stale then "snapshot" else "live") true
+private def exercise (n : Nat) (stale : Bool) (r : Answer) (queued := false) : IO Unit := do
+  let p := program "live" false (queued := queued)
+  let q := program (if stale then "snapshot" else "live") true (queued := queued)
+  let w := host r queued
   let links ← IO.ofExcept (checkProbePair p q)
   -- The primitive protocol alone sees two false cells, even on a truthy reply.
-  let cert ← IO.ofExcept (Two.checkLinked links (host r) [] n (2, 0) (2, 0) plan)
+  let cert ← IO.ofExcept (Two.checkLinked links w [] n (2, 0) (2, 0) plan)
   let a := cert.source.cut.reached
   let b := cert.target.cut.reached
   unless b.request.spare < a.request.spare do throw (IO.userError "computed register did not spend more fuel")
@@ -76,10 +83,17 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
   unless checkReply actual (answer r rolledBack) matches .error "reply changed state" do
     throw (IO.userError "same scalar hid the lost write")
 
+  if queued then
+    let [.microtask (.obj job)] := written.jobs.toList | throw (IO.userError "expected one queued reset")
+    unless written.world.handed[1]? == some job && job != fn do
+      throw (IO.userError "wrong queued callback")
+    unless checkReply actual (answer r {written with jobs := #[]}) matches .error "reply changed state" do
+      throw (IO.userError "dropping only the pending job passed the reply check")
+
   let left := a.segment.next a.request.dispatch 0
   let right := b.segment.next b.request.dispatch 0
-  let result := Machine.runProgram (host r) [] (n+2) p
-  let ⟨_⟩ ← IO.ofExcept (checkEnd result (Machine.runProgram (host r) [] (n+2) q))
+  let result := Machine.runProgram w [] (n+2) p
+  let ⟨_⟩ ← IO.ofExcept (checkEnd result (Machine.runProgram w [] (n+2) q))
   match r with
   | .error e =>
     unless (left matches .error "prior call did not return") &&
@@ -92,14 +106,17 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
     pure ()
   | .ok v =>
     let .ok () done := result | throw (IO.userError "report did not complete")
-    unless done.cellAt receipt == some ⟨some (.num 0), false⟩ && done.cellAt live == written.cellAt live do
-      throw (IO.userError "lost the report receipt or callback write")
+    let .ok () sync := beforeJobs w [] (n+2) p | throw (IO.userError "missing synchronous return")
+    unless sync.jobs == written.jobs && sync.cellAt live == written.cellAt live &&
+        sync.cellAt receipt == some ⟨some (.num 0), false⟩ && done.cellAt receipt == sync.cellAt receipt &&
+        done.jobs.isEmpty && done.cellAt live == some ⟨some (.bool (!queued)), true⟩ do
+      throw (IO.userError "wrong checkpoint order for the report and live write")
     let x ← IO.ofExcept left
     let y ← IO.ofExcept right
     -- Even the stale import agrees through the first dispatch.
     have _successor := Two.sameReturn cert.source.cut cert.target.cut cert.initial x y
-    let l : Two.Pending (host r) n := ⟨_, _, x.later⟩
-    let k : Two.Pending (host r) n := ⟨_, _, y.later⟩
+    let l : Two.Pending w n := ⟨_, _, x.later⟩
+    let k : Two.Pending w n := ⟨_, _, y.later⟩
     let .bool chosen := v | throw (IO.userError "expected Boolean reply")
     unless k.call.spare < l.call.spare && l.request.callee == .host "report" &&
         k.request.callee == .host "report" && l.request.args == [.bool chosen] &&
@@ -108,6 +125,20 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
     let replay ← IO.ofExcept (a.segment.next (fun _ => answer r rolledBack) 0)
     unless replay.later.request.args == [.bool false] do
       throw (IO.userError "report ignored the rollback of the live cell")
+    if queued then
+      -- Drain the actual returned store too early. Both runs end in the
+      -- same state, even though the report or its pending queue differs.
+      let .ok () early := Machine.drainJobs (n+2) (n+2) written | throw (IO.userError "early drain stopped")
+      let wrong ← IO.ofExcept (a.segment.next (fun _ => answer r early) 0)
+      unless l.call.state.jobs == written.jobs && wrong.later.request.state.jobs.isEmpty &&
+          wrong.later.request.args == [.bool false] do
+        throw (IO.userError "expected the early reset to precede report")
+      let refused := Two.checkRelated plan.second (Two.afterReturn x) (.waiting ⟨_, _, wrong.later⟩)
+      let reason := if chosen then "request changed" else "state at request changed"
+      let .error msg := refused | throw (IO.userError "premature drain passed the continuation check")
+      unless msg == reason do throw (IO.userError msg)
+      let earlyEnd := MachineSites.checkpoint (n+2) (wrong.later.resume wrong.later.request.dispatch)
+      let ⟨_⟩ ← IO.ofExcept (checkEnd result earlyEnd)
     let compared := Two.checkRelated plan.second (Two.afterReturn x) (Two.afterReturn y)
     if chosen && stale then
       unless compared matches .error "request changed" do
@@ -183,6 +214,7 @@ private def selfRead (n : Nat) (chosen : Bool) : IO Unit := do
 public def main : IO Unit := do
   for n in [62, 98] do
     for chosen in [false, true] do selfRead (n-17) chosen
+    for r in plan.first.answers do exercise n false r (queued := true)
     for stale in [false, true] do
       for r in plan.first.answers do
         exercise n stale r
