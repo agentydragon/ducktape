@@ -81,8 +81,20 @@ cluster may already be fixed. For each cluster, answer against the current state
    `agentplane/*/docs/agents/`, platform instructions in `cluster/cdk8s/agentplane/*instructions*`)
    and whether its kubectl account can list sets.
 
-Weight recent requests above old ones. Report a cluster that a newer change already fixed under
-"already addressed", with the change that fixed it, and not as a proposal.
+**Date every fix.** A fix that exists today may have landed mid-window. For each cluster whose fix
+names an existing set, credential, Kubernetes account, guide line or tool default, find when it
+appeared: `policy_object.object->'metadata'->>'creationTimestamp'` for policy records, `git log -S`
+for guide text and defaults. Split the cluster's requests into before and after that time. The
+before share is "already addressed", naming the change. Project clicks saved, and draw supporting
+evidence ("N requests needed stats views"), from after-fix requests only.
+
+**A sharp drop within a cluster is a signal.** Look for a fix that landed just before it before
+explaining it as the work ending.
+
+**Measure adoption; don't infer it from bindings.** Expired bindings are deleted, so "no current
+binding" doesn't mean "never used". Count use directly: `egress_decision` rows by policy and
+subject Identity for egress and credential routes, `action_decision` auto-approvals by set for
+Action sets.
 
 ## 3. Iterate until diminishing returns
 
@@ -104,7 +116,7 @@ fields stay constant and which vary. Assign one bucket:
 | Bucket                    | Signal                                                                                | Typical fix                                                                                                                                                            |
 | ------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Would match now**       | A set the Identity holds matches it today                                             | None if the set was added later; otherwise a bug (wrong profile selector, refused set)                                                                                 |
-| **Requestable, unused**   | A set an agent could bind covers it, but agents ask per call                          | Guide/instruction fix so agents request the binding; check how they discover sets                                                                                      |
+| **Requestable, unused**   | A set an agent could bind covers it, but agents ask per call after it existed         | Guide/instruction fix so agents request the binding; check how they discover sets                                                                                      |
 | **Not bound**             | An existing set covers it; this Identity/preset lacks it                              | Add the set to the preset                                                                                                                                              |
 | **Standing, constant**    | Always approved; the risky fields are constant                                        | `argument_schema` / `github_repository` set pinning them                                                                                                               |
 | **Bursty / task-scoped**  | Approval bursts within one Session                                                    | Requestable set, bound with `expiresAt` per task                                                                                                                       |
@@ -143,14 +155,15 @@ reuse. Where the system's credential or protocol doesn't fit them, say what new 
 - **Cost**: config only, new credential route, new policy kind (Go), or new Action. Give a rough
   LOC/files estimate. Staging risk per
   [agentplane AGENTS.md § Changes that can break staging](../../AGENTS.md#changes-that-can-break-staging).
-- **Clicks saved/month.**
+- **Clicks saved/month**, from the after-fix rate when part of the cluster is already addressed.
 
 ## 5. Report
 
 Write a Markdown report in the task scratch dir:
 
 1. Window, sources, totals, median operator wait, coverage curve.
-2. Cluster table with IDs `A`, `B`, …: group/action, count, Identities/presets, bucket, fix, clicks saved, risk.
+2. Cluster table with IDs `A`, `B`, …: group/action, count, Identities/presets, bucket, fix, fix
+   existed since, requests before/after it, clicks saved, risk.
 3. One section per proposal (§ 4).
 4. Keep-human, agent-behaviour and already-addressed lists.
 5. Gaps.
