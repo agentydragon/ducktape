@@ -9955,6 +9955,7 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:host_exchange_test_runner_modules",
+        "//devinfra/js/debundle/lean/operations:operations_move_test_runner_modules",
         "//devinfra/js/debundle/lean/operations:private_registration_comparison_test_runner_modules",
     ],
 )
@@ -9986,13 +9987,12 @@ executable_test(
         ":operations_machine_export_read",
         ":operations_machine_outer_rows",
         ":operations_machine_private_numeric",
-        ":operations_machine_private_registration",
+        ":operations_machine_private_observation",
         ":operations_move",
         ":operations_private_registration_fixture",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_intrinsic_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_private_chain",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",

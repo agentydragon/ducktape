@@ -1,10 +1,10 @@
 module
 
-import EsmSplit.CoreJS.EqualArguments
+import EsmSplit.CoreJS.Machine
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink.EqualArguments
+open CoreJS
 
 private def program (arg : Expr) (abrupt : Bool) : Program :=
   let callback := Expr.call (.var "write") [.var "x"]
@@ -17,30 +17,25 @@ private def program (arg : Expr) (abrupt : Bool) : Program :=
     .decl .const "result" (.call (.var "f") [arg]),
     .throw .null]
 
-private def exercise (abrupt : Bool) : IO Unit := do
-  let literal := program (.num 2) abrupt
-  let sum := program (.binary .add (.num 1) (.num 1)) abrupt
-  let a ← IO.ofExcept (checkLink literal)
-  let b ← IO.ofExcept (checkLink sum)
-  let some e := check a b | throw (IO.userError "missed equal arguments")
-  let .num 2 := e.cut.site.argument | throw (IO.userError "wrong argument")
-  let [(_, env)] := a.linked | throw (IO.userError "missing entry")
-  let some live := env.vars.lookup "live" | throw (IO.userError "missing live cell")
-  let call := (e.cut.site.withRest callFn 98 e.cut.rest).invoke (callFn 100)
-    { a.ready with region := e.cut.site.id + 1 }
-  for run in [call, runProgram World.probe [] 102 literal, runProgram World.probe [] 102 sum] do
-    let .throw v state := run | throw (IO.userError "expected callback or suffix throw")
-    let .ok (.num 2) _ := readCell live state | throw (IO.userError "lost callback effect")
-    match abrupt, v, state.cellAt e.cut.site.result with
-    | true, .num 2, some ⟨none, false⟩ | false, .null, some ⟨some (.num 2), false⟩ => pure ()
-    | _, _, _ => throw (IO.userError "wrong continuation after callback")
-  let different ← IO.ofExcept (checkLink (program (.binary .add (.num 1) (.num 2)) abrupt))
-  if (check a different).isSome then throw (IO.userError "accepted mismatched argument")
-  let some wrong := cut? different | throw (IO.userError "control did not reach a supported cut")
-  let .num 3 := wrong.site.argument | throw (IO.userError "control did not evaluate to three")
+private def exercise (arg : Expr) (expected : Float) (abrupt : Bool) : IO Unit := do
+  let p := program arg abrupt
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link failed")
+  let [(_, env)] := linked | throw (IO.userError "missing entry")
+  let some dest := env.vars.lookup "result" | throw (IO.userError "missing result cell")
+  let .throw reason s := Machine.runUnits 128 (unitsOf linked) ready | throw (IO.userError "expected a throw")
+  let .ok (.num written) _ := readVar env "live" s | throw (IO.userError "callback did not write live")
+  unless written == expected do throw (IO.userError "wrong callback argument")
+  match abrupt, reason, s.cellAt dest with
+  | true, .num v, some ⟨none, false⟩ =>
+    unless v == expected do throw (IO.userError "wrong value thrown by callback")
+  | false, .null, some ⟨some (.num v), false⟩ =>
+    unless v == expected do throw (IO.userError "wrong result before suffix throw")
+  | _, _, _ => throw (IO.userError "wrong continuation after callback")
 
 def main : IO Unit := do
-  exercise false
-  exercise true
+  for abrupt in [false, true] do
+    exercise (.num 2) 2 abrupt
+    exercise (.binary .add (.num 1) (.num 1)) 2 abrupt
+    exercise (.binary .add (.num 1) (.num 2)) 3 abrupt
 
 end
