@@ -103,7 +103,7 @@ func processPolicy(t *testing.T, databaseURL, namespace string) *policyservice.F
 	)
 }
 
-func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
+func TestProductionNotificationProcessRejectsLegacyListAfterAuthentication(t *testing.T) {
 	database := processPostgres(t)
 	databaseURL := database.Clone(t)
 	if err := migrations.Up(t.Context(), postgres.Open(t, databaseURL)); err != nil {
@@ -158,24 +158,22 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	}
 
 	client := connect(workload.URI)
-	var listed *notificationspb.ListSubscriptionsResponse
 	deadline := time.Now().Add(20 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		listed, lastErr = list(client, 2*time.Second)
-		if lastErr == nil {
+		_, lastErr = list(client, 2*time.Second)
+		if status.Code(lastErr) == codes.FailedPrecondition {
 			break
 		}
 		select {
 		case <-process.done:
-			t.Fatalf("Notification Service process exited before ListSubscriptions succeeded: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
+			t.Fatalf("Notification Service process exited before ListSubscriptions was admitted: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if lastErr != nil {
+	if status.Code(lastErr) != codes.FailedPrecondition {
 		t.Fatalf("ListSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
 	}
-	process.ready.Subscription.checkListed(t, listed)
 
 	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: workload.Record.Status.CredentialID}).URI()
 	if err != nil {
@@ -189,22 +187,8 @@ func TestProductionNotificationProcessListsOwnedSubscription(t *testing.T) {
 	if _, err := list(client, 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("rotated workload credential still accepted its old SVID: %v", err)
 	}
-	rotated, err := list(connect(rotatedURI), 5*time.Second)
-	if err != nil {
+	if _, err := list(connect(rotatedURI), 5*time.Second); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("ListSubscriptions with the rotated SVID: %v", err)
-	}
-	process.ready.Subscription.checkListed(t, rotated)
-}
-
-func (want seededSubscription) checkListed(t *testing.T, listed *notificationspb.ListSubscriptionsResponse) {
-	t.Helper()
-	if len(listed.GetSubscriptions()) != 1 {
-		t.Fatalf("ListSubscriptions returned %d subscriptions, want the one preseeded row", len(listed.GetSubscriptions()))
-	}
-	row := listed.GetSubscriptions()[0]
-	got := seededSubscription{ID: row.GetId(), IdempotencyKey: row.GetIdempotencyKey(), RequestID: row.GetSource().GetActions().GetRequestId()}
-	if got != want {
-		t.Fatalf("ListSubscriptions returned %+v, want owned row %+v", got, want)
 	}
 }
 
