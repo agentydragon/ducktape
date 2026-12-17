@@ -61,7 +61,7 @@ theorem Reaches.retainedReplies {source candidate : Program} {display : Display}
     RetainedReplyTransfer (source := source) (candidate := candidate) display n site rest s name a o := by
   obtain ⟨k, handed, sent, held⟩ := CallbackHandle.handoff atObj
   let c := site.withRest (w := w) callFn n rest
-  have before : runProgram w display (n + 4) source =
+  have before : CoreJS.runProgram w display (n + 4) source =
       (converse (n + 1) hostCode [] (.host name (.prim .undef) [.handle k] false) >>= c.resume) handed := by
     rw [hit.runProgram, OpenCall.invoke_host (c := c) callee (congrArg (fun v => [v]) arg) route (n + 1)]
     simp only [M.bind_apply, sent]
