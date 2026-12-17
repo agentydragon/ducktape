@@ -2790,6 +2790,7 @@ executable_test(
     src = "PrivateRootTest.lean",
     module_system = True,
     deps = [
+        ":corejs_machine",
         ":corejs_private_call",
         ":corejs_private_prefix",
         ":corejs_private_root",
@@ -3881,7 +3882,10 @@ executable_test(
     name = "corejs_private_prefix_test",
     src = "PrivatePrefixTest.lean",
     module_system = True,
-    deps = [":corejs_private_prefix"],
+    deps = [
+        ":corejs_machine",
+        ":corejs_private_prefix",
+    ],
 )
 
 lean_proof_test(
