@@ -206,6 +206,19 @@ def first (link : CheckedLink p w d) (n count : Nat) (k : Kind := .global) :
   let a ← locate n count (unitsOf link.linked) link.ready k
   return ⟨a.cut, .first link a⟩
 
+/-- A final lexical initializer must still have its uninitialized constant
+at dispatch. Never discard a trailing unit to make the call terminal. -/
+def terminal (link : CheckedLink p w d) (n count : Nat) :
+    Except String {c : Cursor p w d n .lexical //
+      c.cut.rest = [] ∧ c.cut.atCall.cellAt c.cut.result = some ⟨none, false⟩} := do
+  let c ← first link n count .lexical
+  match rest : c.cut.rest with
+  | [] =>
+    if fresh : c.cut.atCall.cellAt c.cut.result = some ⟨none, false⟩ then
+      return ⟨c, rest, fresh⟩
+    else throw "expected an uninitialized constant"
+  | _ :: _ => throw "unexpected units after the call"
+
 def Cursor.next (a : Cursor p w d n k) (count : Nat) (nextKind : Kind := .global) :
     Except String (Cursor p w d n nextKind) :=
   match ok : a.cut.production with
@@ -235,6 +248,16 @@ theorem Reached.program {c : Cut w n k} (h : Reached p d c) :
     Machine.runProgram w d (n+15) p = checkpoint (n+15) (c.resume c.production) := by
   rw [← h.before]
   exact MachineCheckpoint.finish w d (n+15) p
+
+/-- Publish a normal reply in the call's region, then return to the root
+for the actual suffix. Abrupt replies bypass publication and the suffix. -/
+theorem Reached.withRest {c : Cut w n k} (h : Reached p d c) :
+    Machine.runProgram w d (n+15) p = checkpoint (n+15) (c.production.bindM fun v => do
+      setCell c.result v
+      modifyState fun s => { s with region := 0 }
+      Machine.runUnits (n+15) c.rest) := by
+  rw [h.program]
+  cases c.production <;> rfl
 
 /-- Check the evaluated request, rather than trusting a source spelling
 or a slot number in a plan. The direct-call receiver is always undefined. -/

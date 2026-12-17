@@ -127,7 +127,7 @@ private def linkedReads {p tree} {cert : SourceReplayWorld.Certified p tree}
   -- qualify for the frame even though normal startup succeeds.
   if (SourceStartupOrigin.startup? h 194 23 25 .checkedCalls).isSome then
     throw (IO.userError "accepted a write through the reader alias")
-  if (SourceStartupOrigin.startup? wrong 194 4 9).isSome then
+  if (SourceLinkOrigin.resolve? wrong a.make.inside a.make.env a.factory).isSome then
     throw (IO.userError "accepted wrong linked factory")
   if (a.allocation.check? a.read.inside b.allocation.addr 197).isSome then
     throw (IO.userError "accepted same-code different receiver")

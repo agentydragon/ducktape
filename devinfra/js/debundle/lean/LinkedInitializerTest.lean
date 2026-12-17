@@ -2,6 +2,7 @@ module
 
 import EsmSplit.CoreJS.LinkedInitializer
 import EsmSplit.CoreJS.LinkWorld
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 
 open CoreJS CoreJS.InitializerCallBody CoreJS.LinkedBehavior
@@ -44,16 +45,12 @@ private def require (yes : Bool) (why : String) : IO Unit :=
   unless yes do throw (IO.userError why)
 
 private def checked (source candidate : Program) (helperId : Nat := 5)
-    (originalPaths := ["entry.mjs", "owners.mjs"]) : IO Bool :=
-  match checkProbePair source candidate with
-  | .ok pair => pure (checkLinkedInitializer? pair originalPaths helperId 7).isSome
-  | .error reason => throw (IO.userError reason)
+    (originalPaths := ["entry.mjs", "owners.mjs"]) : IO Bool := do
+  let pair ← IO.ofExcept (checkProbePair source candidate)
+  return (checkLinkedInitializer? pair originalPaths helperId 7).isSome
 
 private def effect : Expr :=
   .callMethod (.var "owner") (.str "make") [.seq (log "argument") (.obj [])]
-
-private def run (p : Program) (fuel : Nat) : Res World.probe Unit :=
-  runProgram World.probe [] fuel p
 
 private def sameVisible (a b : State World.probe) : Bool :=
   (StateMatch.probe a (b.put 6 #[] #[])).isSome
@@ -70,8 +67,8 @@ private def normal : IO Unit := do
   require (← checked previousSplit candidate) "a generated owner could not acquire a private helper export"
   require (← checked previousSplit candidate (originalPaths := ["entry.mjs", "owners.mjs", "initializer.mjs"])).not
     "accepted a helper export from a declared original module"
-  let .ok () sb := run source 64 | throw (IO.userError "source did not complete")
-  let .ok () sc := run candidate 68 | throw (IO.userError "candidate did not complete")
+  let .ok () sb := Machine.runProgram World.probe [] 64 source | throw (IO.userError "source did not complete")
+  let .ok () sc := Machine.runProgram World.probe [] 68 candidate | throw (IO.userError "candidate did not complete")
   require (sb.out == #["prefix", "middle", "argument", "factory", "suffix"]) "effects ran at the wrong site"
   require (sameVisible sb sc) "the visible result or allocation addresses changed"
   require (StateMatch.probe sb sc).isNone "the new row unexpectedly vanished from the full state"
@@ -86,8 +83,8 @@ private def earlyThrow : IO Unit := do
   let source := original effect true
   let candidate := split effect true
   require (← checked source candidate) "the checked schedule refused an early throw"
-  let .throw a sb := run source 64 | throw (IO.userError "source did not throw")
-  let .throw b sc := run candidate 68 | throw (IO.userError "candidate did not throw")
+  let .throw a sb := Machine.runProgram World.probe [] 64 source | throw (IO.userError "source did not throw")
+  let .throw b sc := Machine.runProgram World.probe [] 68 candidate | throw (IO.userError "candidate did not throw")
   require (a == .str "early" && a == b && sameVisible sb sc) "the candidate changed the prefix throw"
   require ((sc.cellAt ⟨6, 0⟩).bind (·.value)).isNone "the helper ran after the prefix threw"
 
@@ -97,8 +94,8 @@ private def throwsAtSite : IO Unit := do
   let source := original initial
   let candidate := split initial
   require (← checked source candidate) "the checked schedule refused a throwing initializer"
-  let .throw a sb := run source 64 | throw (IO.userError "source did not throw")
-  let .throw b sc := run candidate 68 | throw (IO.userError "candidate did not throw")
+  let .throw a sb := Machine.runProgram World.probe [] 64 source | throw (IO.userError "source did not throw")
+  let .throw b sc := Machine.runProgram World.probe [] 68 candidate | throw (IO.userError "candidate did not throw")
   require (a == .str "site" && a == b && sameVisible sb sc) "the candidate changed the initializer throw"
   require (sc.region == 8 && sc.out == #["prefix", "middle", "argument"])
     "throw moved from its original region or ran the suffix"
@@ -109,8 +106,8 @@ private def stopsAtSite : IO Unit := do
   let source := original initial
   let candidate := split initial
   require (← checked source candidate) "the checked schedule refused a stopped host call"
-  let .unknown a sb := run source 64 | throw (IO.userError "source did not stop")
-  let .unknown b sc := run candidate 68 | throw (IO.userError "candidate did not stop")
+  let .unknown a sb := Machine.runProgram World.probe [] 64 source | throw (IO.userError "source did not stop")
+  let .unknown b sc := Machine.runProgram World.probe [] 68 candidate | throw (IO.userError "candidate did not stop")
   require (a == b && sameVisible sb sc && sc.world.handed == #[⟨8, 0⟩])
     "the candidate changed the host stop, argument identity or visible state"
   require ((sc.cellAt ⟨8, 0⟩).bind (·.value)).isNone "stopping initialized the result cell"

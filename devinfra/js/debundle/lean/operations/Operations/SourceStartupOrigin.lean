@@ -30,17 +30,31 @@ structure Position (c : SourceReplayWorld.Certified p tree) (n : Nat)
   schedule : xs = pre ++ (id, stmt, env) :: rest
   reached : units (invoke c) n pre s = .ok () before
 
-def position? (c : SourceReplayWorld.Certified p tree) (n : Nat) (xs : List LinkedUnit)
-    (s : S) (unit : Nat) : Option (Position c n xs s) := do
+def reached? (c : SourceReplayWorld.Certified p tree) (n : Nat) (s : S) (pre : List LinkedUnit) :
+    Option {t // units (invoke c) n pre s = .ok () t} :=
+  match units (invoke c) n pre s with
+  | .ok () t => some ⟨t, rfl⟩
+  | _ => none
+
+/-- The prefix checker supplies the reached state and any facts needed at that position. -/
+def positionWith? {P : Nat → Env → S → Prop} (c : SourceReplayWorld.Certified p tree)
+    (n : Nat) (xs : List LinkedUnit) (s : S) (unit : Nat)
+    (check : ∀ id env pre, Option {t // units (invoke c) n pre s = .ok () t ∧ P id env t}) :
+    Option {r : Position c n xs s // P r.id r.env r.before} := do
   let i := xs.findIdx (·.id == unit)
   match cut : xs.drop i with
   | [] => none
   | (id, stmt, env) :: rest =>
     guard (id == unit)
-    match ran : units (invoke c) n (xs.take i) s with
-    | .ok () before =>
-      return ⟨xs.take i, id, stmt, env, rest, before, by rw [← cut, List.take_append_drop], ran⟩
-    | _ => none
+    let ⟨before, ran, ok⟩ ← check id env (xs.take i)
+    return ⟨⟨xs.take i, id, stmt, env, rest, before, by rw [← cut, List.take_append_drop], ran⟩, ok⟩
+
+def position? (c : SourceReplayWorld.Certified p tree) (n : Nat) (xs : List LinkedUnit)
+    (s : S) (unit : Nat) : Option (Position c n xs s) := do
+  let ⟨pos, _⟩ ← positionWith? (P := fun _ _ _ => True) c n xs s unit fun _ _ pre => do
+    let ⟨t, ran⟩ ← reached? c n s pre
+    return ⟨t, ran, trivial⟩
+  return pos
 
 variable {n : Nat} {xs : List LinkedUnit} {s : S}
 
@@ -154,34 +168,28 @@ inductive Path where
   | checkedCalls
   | revalidate
 
-/-- Reached call checks and syntax-only declaration checks both produce
-the same preservation certificate. Neither falls back to revalidation. -/
-def kept? (path : Path) (rows : List Nat) (read : Position c (k + 6) xs s) :
-    Option (PLift (Kept rows s read.before)) := do
-  match path with
-  | .independentDecls =>
-    if ok : read.pre.all (independent rows) then
-      return ⟨preserves (invoke c) ok read.reached⟩
-    else none
-  | .checkedCalls =>
-    match hk : k with
-    | 0 => none
-    | n + 1 =>
-      let ⟨bound⟩ ← SourceCallFrame.prefix? c.view rows n s read.pre
-      return ⟨by subst k; exact bound () read.before read.reached⟩
-  | .revalidate => none
-
-/-- Establish the reader facts at the initializer. The intervening operations
-must certify confinement. No lookup of the receiver object, binding
-value or captured parameter is performed on the endpoint state. -/
+/-- Return the endpoint and carry the initializer's reader evidence to it. Checked
+calls certify each unit at the state reached by the preceding unit in this same pass. -/
 def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
     (env : Env) (name : Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
-    (read : Position c (k + 6) xs { saved with region := 0 }) :
-    Option (PLift (AtRead a read.inside read.env name k)) :=
-  carriedWith? a env name saved initialized read.env read.inside k fun rows => do
-    let ⟨frame⟩ ← kept? path rows read
-    return ⟨⟨frame.cell, frame.obj, frame.display⟩⟩
+    (id : Nat) (dest : Env) (pre : List LinkedUnit) :
+    Option {t // units (invoke c) (k + 6) pre { saved with region := 0 } = .ok () t ∧
+      AtRead a { t with region := id + 1 } dest name k} := do
+  let ⟨rows, carry⟩ ← protectedRows? a env name saved initialized dest k
+  let s := { saved with region := 0 }
+  let ⟨t, reached, kept⟩ ← (show Option {t // units (invoke c) (k + 6) pre s = .ok () t ∧ Kept rows s t} from
+    match path with
+    | .independentDecls => do
+      if ok : pre.all (independent rows) then
+        let ⟨t, ran⟩ ← reached? c (k + 6) s pre
+        return ⟨t, ran, preserves (invoke c) ok ran⟩
+      else none
+    | .checkedCalls => match k with
+      | 0 => none
+      | n + 1 => SourceCallFrame.prefix? c.view rows n s pre
+    | .revalidate => none)
+  return ⟨t, reached, carry _ ⟨kept.cell, kept.obj, kept.display⟩⟩
 
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/
@@ -194,16 +202,21 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
   let a ← allocate? origin make.inside h.fn (.num arg)
   match initialized : initVar make.env name (.obj a.addr) a.state with
   | .ok () saved =>
-    let read ← position? c (k + 6) make.rest { saved with region := 0 } readId
+    let checked ← positionWith?
+        (P := fun id env t => AtRead a { t with region := id + 1 } env name k)
+        c (k + 6) make.rest { saved with region := 0 } readId fun id dest pre => do
+      match path with
+      | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized id dest pre
+      | .revalidate =>
+        let ⟨t, reached⟩ ← reached? c (k + 6) { saved with region := 0 } pre
+        let inside := { t with region := id + 1 }
+        let ⟨receiver⟩ ← SourceMethod.returns? (readVar dest name) inside (.obj a.addr) inside
+        let ⟨live, capture, intrinsic⟩ ← a.observe? inside a.addr k
+        return ⟨t, reached, receiver, live, capture, intrinsic⟩
+    let read := checked.val
+    let ⟨receiver, live, capture, intrinsic⟩ := checked.property
     let .decl .const result _ := read.stmt | none
     let ⟨source⟩ ← SyntaxMatch.stmtEq read.stmt (.decl .const result (SourceMethod.expression name))
-    let ⟨receiver, live, capture, intrinsic⟩ ← (show Option (PLift (AtRead a read.inside read.env name k)) from
-      match path with
-      | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
-      | .revalidate => do
-        let ⟨receiver⟩ ← SourceMethod.returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
-        let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr k
-        return ⟨receiver, live, capture, intrinsic⟩)
     let ⟨method⟩ ← SourceMethod.checked? (callFn (k + 4)) a.addr read.inside
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>

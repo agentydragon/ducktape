@@ -1512,6 +1512,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_callback_choices_test",
         "//devinfra/js/debundle/lean:corejs_callback_object_reply_test",
         "//devinfra/js/debundle/lean:corejs_interleaved_callbacks_test",
+        "//devinfra/js/debundle/lean:corejs_open_call_test",
     ],
 )
 
@@ -3675,6 +3676,7 @@ executable_test(
     module_system = True,
     deps = [
         ":corejs_link_world",
+        ":corejs_machine",
         ":corejs_private_frame",
     ],
 )
@@ -3928,6 +3930,7 @@ executable_test(
     deps = [
         ":corejs_link_world",
         ":corejs_linked_initializer",
+        ":corejs_machine",
         ":corejs_state_match",
     ],
 )
@@ -3979,6 +3982,7 @@ executable_test(
     deps = [
         ":corejs_initializer_chain",
         ":corejs_link_world",
+        ":corejs_machine",
         ":corejs_state_match",
     ],
 )
@@ -5360,8 +5364,8 @@ executable_test(
     src = "OpenCallTest.lean",
     module_system = True,
     deps = [
-        ":corejs_open_call",
-        "//devinfra/js/debundle/lean/operations:operations_machine_outer",
+        ":corejs_terminal_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_requests",
     ],
 )
 

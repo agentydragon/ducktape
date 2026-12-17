@@ -4103,6 +4103,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineSites.Found.prepend",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.before",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.program",
+        "EsmSplit.Approaches.Operations.MachineSites.Reached.withRest",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.returned",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.thrown",
         "EsmSplit.Approaches.Operations.MachineSites.Reached.exhausted",
@@ -6150,7 +6151,6 @@ lean_library(
     deps = [
         ":operations_graph_readback_continuation",
         ":operations_graph_readback_delivery",
-        "//devinfra/js/debundle/lean:corejs_frame",
         "//devinfra/js/debundle/lean:corejs_job_simulation",
     ],
 )
@@ -6177,7 +6177,6 @@ lean_library(
     deps = [
         ":operations_graph_readback_delivery",
         ":operations_graph_readback_job_prefix",
-        "//devinfra/js/debundle/lean:corejs_frame",
     ],
 )
 
@@ -6198,10 +6197,7 @@ lean_library(
     testonly = True,
     srcs = ["Operations/GraphReadbackContinuation.lean"],
     module_system = True,
-    deps = [
-        ":operations_graph_readback_rejection",
-        "//devinfra/js/debundle/lean:corejs_frame",
-    ],
+    deps = [":operations_graph_readback_rejection"],
 )
 
 lean_proof_test(

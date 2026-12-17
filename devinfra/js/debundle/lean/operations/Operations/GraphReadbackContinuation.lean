@@ -1,7 +1,6 @@
 module
 
 public import Operations.GraphReadbackRejection
-import EsmSplit.CoreJS.Frame
 
 @[expose] public section
 
