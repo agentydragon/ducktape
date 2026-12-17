@@ -217,7 +217,7 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
         MachinePrefix.runCons u vs (head.run fuel world trivial d), tail.runs]⟩⟩
   | _, _, _ => none
 
-structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
+structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Type where
   rows : ∃ next, Trace s us next ∧ Trace s vs next
   sameDepth : depth us = depth vs
   machine (w : World) (d : Display) (fuel : Nat) :
