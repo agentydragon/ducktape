@@ -68,3 +68,15 @@ public def main : IO Unit := do
     throw (IO.userError "accepted an exposed TDZ at six ticks")
   unless (MachineLiteralScript.check? ready left right 5 script).isSome do
     throw (IO.userError "refused the identical throw at seven ticks")
+  -- Use the actual prepared plans for the same TDZ control. The bounded
+  -- seven-tick equality above cannot stand in for an all-bounds comparison.
+  let unsafeP := program [plain, comma, decl, scope, suffix]
+  let unsafeQ := program [decl, plain, comma, scope, suffix]
+  let unsafePair ← IO.ofExcept (checkProbePair unsafeP unsafeQ)
+  let unsafeWork := MachineFamily.prepare unsafePair (OrderedMachine.scheduleRows unsafePair)
+  let unsafePlan := Thunk.mk fun _ => ExchangeScript.scriptFor unsafeWork.rows.before.units unsafeWork.rows.after.units
+  unless unsafePlan.get == script do throw (IO.userError "expected the same TDZ script")
+  if (MachineLiteralScript.prepared? unsafeWork unsafePlan).isSome then
+    throw (IO.userError "prepared comparison hid the six-tick TDZ discrepancy")
+  if (checkLinkedMove [] unsafePair true).isOk then
+    throw (IO.userError "schedule checker admitted the TDZ declaration")
