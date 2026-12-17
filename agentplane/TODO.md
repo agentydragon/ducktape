@@ -119,3 +119,7 @@
       The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
       volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
       and show the lowest headroom per bucket.
+
+- [ ] Consider packaging `agentplane/skills/approval_friction` (`skill_package` in a `BUILD.bazel` plus a
+      `skills/skills_registry.json` entry, per [skills README](../skills/README.md)) so Nix installs it into
+      agent homes. Until then it is read from the repository.
