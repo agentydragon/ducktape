@@ -112,10 +112,10 @@ ASSIGNABLE_EGRESS_RULES = {
 }
 
 
-# CLEANUP(added 2026-12-17): Delete these `-identity` twins of the assignable egress sets once no
-#   launched Sandbox's PolicyBinding still names one (sandboxes launched before the rename).
-def legacy_identity_set_name(name: str) -> str:
-    return f"{name}-identity"
+# CLEANUP(added 2026-12-17): Delete this twin of the `cluster-diagnostics` egress set once the
+#   `policy` database's PolicyBinding `public-coder-ducktape-ssd-8-cluster-diagnostics` no longer
+#   names it (check: `policy_object` rows of kind PolicyBinding mentioning it).
+LEGACY_CLUSTER_DIAGNOSTICS_SET = "cluster-diagnostics-identity"
 
 
 # The Action PolicySets created below that the launch presets bind, named because a

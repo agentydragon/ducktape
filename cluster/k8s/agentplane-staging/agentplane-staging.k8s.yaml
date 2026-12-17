@@ -16650,20 +16650,6 @@ spec:
         type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: coinbase-identity
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - hosts:
-          - api.coinbase.com
-        methods:
-          - GET
-        type: egress
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: KubernetesRoleSet
 metadata:
   name: haku-sandbox-write
@@ -16697,26 +16683,6 @@ apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: ovh-billing
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - hosts:
-          - api.us.ovhcloud.com
-        methods:
-          - GET
-        paths:
-          - /1.0/auth/time
-          - /1.0/me/bill
-          - /1.0/me/bill/**
-          - /1.0/service
-          - /1.0/service/**
-        type: egress
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: ovh-billing-identity
   namespace: agentplane-staging
 spec:
   forProvider:

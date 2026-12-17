@@ -399,11 +399,13 @@ def test_staging_launch_presets_bind_identity_compatible_rules_and_keep_account_
         assert ref.credential_name in presets[preset].policy_sets
         assert (ref.namespace, ref.name) in account_grants
 
+    # Still named by a live PolicyBinding in the `policy` database; see the CLEANUP in actions_staging_policies.py.
+    assert policies["cluster-diagnostics-identity"] == policies[agent_access_profiles.CLUSTER_DIAGNOSTICS_POLICY]
     for name in (agent_access_profiles.COINBASE_POLICY, agent_access_profiles.OVH_BILLING_POLICY):
         find_resource(staging_manifests, "KubernetesRoleSet", name)
         assert policies[name]
         assert all(rule["type"] == "egress" for rule in policies[name])
-        assert policies[f"{name}-identity"] == policies[name]
+        assert f"{name}-identity" not in policies
 
 
 def test_ovh_billing_is_a_named_read_only_credential_with_scoped_egress(
