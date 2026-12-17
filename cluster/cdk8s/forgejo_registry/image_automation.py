@@ -39,7 +39,6 @@ IMAGES = (
     "cpap-gateway",
     "environment-tools",
     "public-coder-agent",
-    "tana-mcp",
     # keep-sorted end
 )
 
@@ -109,6 +108,7 @@ GITLAB_IMAGES = (
     "tabbyapi",
     "tana-firebase-resigner",
     "tana-litellm-proxy",
+    "tana-mcp",
     "vm-image-restart",
     "website",
     # keep-sorted end

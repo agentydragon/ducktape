@@ -137,7 +137,6 @@ spec:
         - platform-sessions
         - public-coder-agent
         - quest-diagnostics
-        - tana-mcp
         - thrive-scraper
         - wayback-cache
   provider:

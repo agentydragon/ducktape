@@ -127,7 +127,6 @@ def chart(app: App) -> Chart:
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "public-coder-agent",
             "quest-diagnostics",  # gaffer-private; ESO lives in that repo's k8s/
-            "tana-mcp",
             "thrive-scraper",  # gaffer-private (not cdk8s); ESO lives in that repo's k8s/
             "wayback-cache",
             # keep-sorted end

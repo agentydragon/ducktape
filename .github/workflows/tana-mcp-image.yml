@@ -1,4 +1,4 @@
-# Build and push the Tana MCP Desktop image to the Forgejo OCI registry, and copy it to GitLab.
+# Build and push the Tana MCP Desktop image to the GitLab registry.
 name: Tana MCP Image
 
 on:
@@ -21,25 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      IMAGE: git.allegedly.works/ducktape-ci/tana-desktop
+      IMAGE: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-desktop
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/oci-build-push
-        id: build
         with:
           image: ${{ env.IMAGE }}
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: tana/mcp_server
           cache_from: type=registry,ref=${{ env.IMAGE }}:buildcache
           cache_to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
-
-      - uses: ./.github/actions/push-to-gitlab
-        with:
-          source: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          name: tana-desktop
-          tags: ${{ steps.build.outputs.tags }}
-          username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
-          password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
