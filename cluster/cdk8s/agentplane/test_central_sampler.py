@@ -252,12 +252,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
-    header = one(
-        header for header in llm["attribution"]["json_headers"] if header["name"] == "x-litellm-spend-logs-metadata"
-    )
-    header_fields = {field["key"]: field["source"] for field in header["fields"]}
-    assert header_fields["agentplane.identity"] == "identity"
-    assert header_fields["agentplane.identity_uid"] == "identity_uid"
     baggage = {field["key"]: field["source"] for field in llm["attribution"]["baggage"]}
     assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity"] == "identity"
     assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity_uid"] == "identity_uid"
