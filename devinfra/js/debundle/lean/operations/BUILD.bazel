@@ -2450,10 +2450,30 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "constant_call_placement_test",
+    src = "Operations/ConstantCallPlacementTest.lean",
+    module_system = True,
+    deps = [":operations_constant_call_placement"],
+)
+
+assert_no_deps(
+    name = "constant_call_placement_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_constant_call_placement"],
+)
+
 lean_proof_test(
     name = "operations_constant_call_placement_axioms_test",
     modules = ["Operations.ConstantCallPlacement"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ConstantCallPlacement.check?"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ConstantCallPlacement.check?",
+        "EsmSplit.Approaches.Operations.ConstantCallPlacement.exchanged?",
+    ],
     deps = [":operations_constant_call_placement"],
 )
 
