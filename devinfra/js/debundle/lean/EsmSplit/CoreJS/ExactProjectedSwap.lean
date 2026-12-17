@@ -1428,7 +1428,8 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
     (append : AppendExchange.Certificate ready pre a b → α)
     (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs)
-    (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
+    (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs)
+    (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre)) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
@@ -1443,8 +1444,8 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     use (CaughtAllocation.check? ready pre a b) <|>
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
-    use (checkAliasPair ready pre a b <|>
-    checkAliasSwap ready pre a b <|>
+    ((aliasPair? ready a b).map fun ⟨cert⟩ => aliases cert) <|>
+    use (checkAliasSwap ready pre a b <|>
     ((checkAliasSwap ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     checkKeyedWrite ready pre a b <|>
     (do
@@ -1540,6 +1541,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (group : ∀ {us vs}, VarCallBatch ready us vs → Step us vs)
     (single : ∀ {pre a b}, VarCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (constant : ∀ {pre a b}, ConstantCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
+    (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
@@ -1552,7 +1554,8 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (groupedVarCallBatch? ready group)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩))
+        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩)
+        (fun cert => ⟨aliases pre cert⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
@@ -1562,7 +1565,7 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
     (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
-    (fun cert w _ => certReplay cert w) (extra ready) before after plan
+    (fun pre cert w _ => cert.runs pre w) (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
