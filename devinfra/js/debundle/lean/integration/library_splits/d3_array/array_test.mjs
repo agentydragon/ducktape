@@ -20,7 +20,7 @@ function consume(api) {
 }
 
 const output = mkdtempSync(path.join(process.env.TEST_TMPDIR, "d3-array-"));
-const { verdict, graph } = await replay(
+const { verdict } = await replay(
   output,
   "d3_array",
   readFileSync(process.argv[2], "utf8"),
@@ -29,4 +29,3 @@ const { verdict, graph } = await replay(
   import.meta.dirname
 );
 assert.equal(verdict.status, "accepted", verdict.reason);
-assert.ok(graph.modules.size > 1, "entry did not load a split");

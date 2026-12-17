@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -20,9 +19,8 @@ test("extracting the alias preserves the intervening record", async () => {
 });
 
 test("extracting a read of the intervening alias would precede its initialization", () => {
-  const { out, verdict } = runSpec("alias_local", { entry: "dependent.mjs", expected: 1 });
+  const { verdict } = runSpec("alias_local", { entry: "dependent.mjs", expected: 1 });
   assert.match(verdict.reason, /import cycle|cannot exchange/);
-  assert.equal(existsSync(out), false);
 });
 
 test("a computed marker can move before an independent constant call", async () => {

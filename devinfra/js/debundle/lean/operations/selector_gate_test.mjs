@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
 import { runSpec } from "./cli_fixture.mjs";
 
 test("standalone selectors keep both duplicate claims refused, and publish the surviving alias", async () => {
@@ -10,8 +8,8 @@ test("standalone selectors keep both duplicate claims refused, and publish the s
   assert.match(strict.reason, /number/);
 
   async function check(options, name) {
-    const { out, verdict } = runSpec(claims, options);
-    const { read } = await import(pathToFileURL(path.join(out, "entry.mjs")));
+    const { importOutput, verdict } = runSpec(claims, options);
+    const { read } = await importOutput();
     assert.equal(read(), 7);
     assert.equal(read.name, name);
     return verdict;
@@ -30,7 +28,7 @@ test("standalone selectors keep both duplicate claims refused, and publish the s
 
 test("two public names follow a captured write, but the startup snapshot cannot precede it", async () => {
   const live = "selector_gate/live";
-  const { entry, out, verdict, ast } = runSpec(live);
+  const { entry, importOutput, verdict, ast } = runSpec(live);
   // The entry may change its order, but post must keep its authored list.
   const requests = ast("main/post.mjs").body.filter((s) => s.type === "ImportDeclaration");
   assert.deepEqual(
@@ -40,8 +38,7 @@ test("two public names follow a captured write, but the startup snapshot cannot 
   assert.deepEqual(verdict.modules.sort(), ["entry.mjs", "main/post.mjs", "main/report.mjs", "main/state.mjs"]);
 
   // Calls after startup exercise the public entry independently of the startup certificate.
-  for (const file of [entry, path.join(out, "entry.mjs")]) {
-    const api = await import(pathToFileURL(file));
+  for (const api of [await import(entry), await importOutput()]) {
     assert.deepEqual(Object.keys(api), ["available", "credit", "snapshot", "total"]);
     assert.equal(api.total, 5);
     api.credit(4);
