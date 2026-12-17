@@ -23,6 +23,7 @@ public def main : IO Unit := do
     unless plan == some [1] && (ExactProjectedSwap.checkSchedule pair.before.ready rows.before.units rows.after.units plan).isOk do
       throw (IO.userError "expected original [1] raw replay")
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "prefix bypassed record witness")
     let .behavioral .allOutcomes _ (.machine _) := checked.proof
       | throw (IO.userError "nonempty-prefix record exchange lost its unconditional machine route")
     let work := MachineFamily.prepare pair rows
@@ -54,3 +55,30 @@ public def main : IO Unit := do
   refused (source prior) (target (0,.decl .const "first" (.num 8)))
   let late : Nat × Stmt := (0,.decl .const "first" (.var "marker"))
   refused (source late) (target late)
+
+  -- Each module sees a different scope; the common declarations still write
+  -- the same cells. Vary the displacement so no fixed head count can pass.
+  for width in [2,4] do
+    let pre : List (Nat × Stmt) := (List.range width).map fun i =>
+      (i+10, .decl .const s!"seed{i}" (.str "seed"))
+    let exports := [("r","r"),("marker","marker")]
+    let single : Program := ⟨"entry",[⟨"entry",[],pre ++ [r,m],exports⟩]⟩
+    let extracted : Program := ⟨"entry",[
+      ⟨"provider",[],pre ++ [m],[("marker","marker")]⟩,
+      ⟨"entry",[⟨"provider",[("marker","marker")]⟩],[r],exports⟩]⟩
+    for (p,q) in [(single,extracted),(extracted,single)] do
+      let pair ← IO.ofExcept (checkProbePair p q)
+      let rows := OrderedMachine.scheduleRows pair
+      let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+      unless plan == some [width] && (ExactProjectedSwap.checkSchedule pair.before.ready
+          rows.before.units rows.after.units plan).isOk do throw (IO.userError "missing original literal-prefix exchange")
+      let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+      let .exchanged _ (.recordScalar _) _ _ := checked | throw (IO.userError "longer prefix bypassed saved witness")
+      let .behavioral .allOutcomes _ (.machine _) := checked.proof | throw (IO.userError "changed public route")
+      let work := MachineFamily.prepare pair rows
+      let ⟨empty,_,exports⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+      let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exports empty))
+      if (RecordScalar.check? work (some [width-1]) boundary).isSome ||
+          (RecordScalar.check? work (some [width+1]) boundary).isSome ||
+          (RecordScalar.check? work (some [0,width]) boundary).isSome then
+        throw (IO.userError "accepted wrong cut or multiple exchanges")
