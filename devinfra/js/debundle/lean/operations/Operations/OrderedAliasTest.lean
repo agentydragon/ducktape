@@ -24,6 +24,24 @@ private def checkDelivery {p : Program} {w : World} {d : Display}
   unless OrderedMachine.observed cells live result promise (.num answer) (.num answer) out do
     throw (IO.userError "wrong resumed write or promise settlement")
 
+-- The inert module reserves the same region in both programs. Importing it
+-- adds no cells or active statements, but its full row still needs fuel.
+private def emptyAtZero : IO Unit := do
+  let idle : Module := ⟨"idle", [], [(0, .opaque 0 [] [] [] (.closures []))], []⟩
+  let program (imports : List Import) : Program := ⟨"entry", [⟨"entry", imports, [], []⟩, idle]⟩
+  let empty := program []
+  let loaded := program [⟨"idle", []⟩]
+  let left ← IO.ofExcept (checkLink empty)
+  let right ← IO.ofExcept (checkLink loaded)
+  let .ok () _ := Machine.runUnits 0 (unitsOf left.linked) left.ready
+    | throw (IO.userError "an empty schedule needed fuel")
+  let .fuel := Machine.runUnits 0 (unitsOf right.linked) right.ready
+    | throw (IO.userError "an inert full row ran at zero fuel")
+  let .error refusal := checkMoveSchedule [] empty loaded
+    | throw (IO.userError "ordered placement dropped the only full row")
+  unless refusal.reason.contains "one linked schedule is empty" do
+    throw (IO.userError s!"expected the full-row refusal, got {refusal.reason}")
+
 -- With only one tick an await statement can stop before the inert
 -- declaration would return. The same filtered schedule is not enough.
 private def tinyBounds : IO Unit := do
@@ -104,6 +122,7 @@ private def bareRead : IO Unit := do
     throw (IO.userError "bare pair accepted the shadowing cell")
 
 public def main (args : List String) : IO Unit := do
+  emptyAtZero
   tinyBounds
   bareRead
   let file :: flags := args | throw (IO.userError "expected an entry file")
