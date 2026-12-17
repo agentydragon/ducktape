@@ -3229,6 +3229,7 @@ lean_library(
     deps = [
         ":operations_machine_projection",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_function_entry",
     ],
 )
 
