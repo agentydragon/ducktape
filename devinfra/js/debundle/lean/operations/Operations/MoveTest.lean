@@ -291,6 +291,38 @@ private def testHostBranch : IO Unit := do
 private def placementEntry (rows : List (Nat × CoreJS.Stmt)) : Program :=
   ⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩
 
+private def testEmptyClassPlacement : IO Unit := do
+  let graph ← graphSource "class retained {} const moved = 'marker'; export { moved };"
+  let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" [1]))
+  let original ← IO.ofExcept moved.originalLink
+  let saved ← IO.ofExcept moved.layout.link
+  let layout : CheckedSchedule moved.promises moved.installed moved.layout.installed :=
+    ⟨⟨original.link, saved⟩, moved.layout.proof⟩
+  let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost empty class proof")
+  let .isTrue empty := (inferInstance : Decidable (moved.promises.isEmpty = true))
+    | throw (IO.userError "empty class required a host promise")
+  have admitted : HostPromise.Worlds moved.promises World.probe := by
+    simp [HostPromise.Worlds, List.isEmpty_iff.mp empty]
+  for fuel in [0, 1, 2, 3, 4, 5, 6] do
+    have _same := proof.before World.probe admitted [] fuel
+    match beforeJobs World.probe [] fuel moved.layout.installed with
+    | .fuel => unless fuel < 6 do throw (IO.userError "class exhausted at six ticks")
+    | .ok () _ => unless fuel == 6 do throw (IO.userError "class completed early")
+    | _ => throw (IO.userError "unexpected class outcome")
+  let [cls, _] := unitsOf original.link.linked | throw (IO.userError "missing class")
+  let ready := original.link.ready
+  let missing := {ready with heap := ready.heap.extract 0 (cls.id+1)}
+  if (MachineDeclaration.emptyClass? missing cls).isSome then
+    throw (IO.userError "accepted a missing class allocation region")
+
+  let changed ← graphSource "class retained { static value = moved; } const moved = 'marker'; export { moved };"
+  let linked ← IO.ofExcept changed.originalLink
+  let [effect, _] := unitsOf linked.link.linked | throw (IO.userError "missing static initializer")
+  if (MachineDeclaration.emptyClass? linked.link.ready effect).isSome then
+    throw (IO.userError "treated a static read as an empty class")
+  if (moveIn changed (extract "moved.mjs" [1])).isOk then
+    throw (IO.userError "moved a write ahead of a static read in the TDZ")
+
 private def testInitializerPlacement : IO Unit := do
   let seed : Nat × CoreJS.Stmt := (0, .decl .const "seed" (.num 7))
   let moved : Nat × CoreJS.Stmt := (1, .decl .const "moved" (.num 9))
@@ -918,6 +950,7 @@ def test : IO Unit := do
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
+  testEmptyClassPlacement
   testInitializerPlacement
   testVarSeedMachineMove
   testDiscardedArrayPrefix
