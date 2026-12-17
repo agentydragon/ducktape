@@ -130,7 +130,7 @@ func (s *Store) AuditJournalHistory(ctx context.Context, historyDB *sql.DB, opti
 		SessionListTruncated: truncated,
 	}
 	for _, id := range ids {
-		session, err := s.auditJournalSession(ctx, historyDB, id, options, nil)
+		session, err := s.auditJournalSession(ctx, historyDB, id, options)
 		if err != nil {
 			return JournalAuditResult{}, fmt.Errorf("audit sampler Session %q: %w", id, err)
 		}
@@ -230,7 +230,7 @@ type auditHeader struct {
 	interrupt     bool
 }
 
-func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id string, o JournalAuditOptions, legacy *legacyWriterComparison) (JournalAuditSession, error) {
+func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id string, o JournalAuditOptions) (JournalAuditSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	options := postgres.SnapshotOptions()
@@ -248,16 +248,6 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 	header, err := readAuditHeader(ctx, samplerTx, id)
 	if err != nil {
 		return JournalAuditSession{}, err
-	}
-	if legacy != nil {
-		legacy.header = header
-		var replica bool
-		if err := historyTx.QueryRowContext(ctx, "SELECT pg_is_in_recovery()").Scan(&replica); err != nil {
-			return JournalAuditSession{}, err
-		}
-		if replica {
-			return JournalAuditSession{}, errors.New("legacy HTTP comparison requires the History primary")
-		}
 	}
 	result := JournalAuditSession{
 		SessionID: id, HistoryProtection: "absent",
@@ -297,16 +287,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 		return result, nil
 	}
 
-	var pendingBody sql.NullInt64
-	if err := samplerTx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body
-		WHERE session_id=$1 AND sequence<=$2`, id, through).Scan(&pendingBody); err != nil {
-		return JournalAuditSession{}, err
-	}
-	if o.quiescentOnly && pendingBody.Valid && uint64(pendingBody.Int64) <= max(bounds.floor, o.after) {
-		result.Blocker, result.BlockedAt = "pending_http_body", uint64(pendingBody.Int64)
-		return result, nil
-	}
-	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through, legacy)
+	meta, reason, err := auditHistoryBinding(ctx, historyTx, header, through)
 	if err != nil {
 		return JournalAuditSession{}, err
 	}
@@ -357,10 +338,6 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 				result.InspectionTruncated, result.Blocker, result.BlockedAt = true, "inspection_budget", record.first
 				break
 			}
-			if pendingBody.Valid && uint64(pendingBody.Int64) >= record.first && uint64(pendingBody.Int64) <= record.last {
-				result.Blocker, result.BlockedAt = "pending_http_body", uint64(pendingBody.Int64)
-				break
-			}
 			selected = append(selected, record)
 			pageEntries += count
 			pageBytes += record.storedBytes
@@ -406,7 +383,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			if originMismatch {
 				break
 			}
-			if cursor := auditInlineBodyCursor(entries); legacy == nil && cursor != 0 {
+			if cursor := auditInlineBodyCursor(entries); cursor != 0 {
 				result.Blocker, result.BlockedAt = "inline_diagnostic_payload", cursor
 				selected = selected[:i]
 				break
@@ -453,7 +430,7 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 					result.BlockedAt = cursor
 					break
 				}
-				if !sameAuditEntry(local, remote) && (legacy == nil || !matchesReleasedHTTPBody(local, remote)) {
+				if !sameAuditEntry(local, remote) {
 					matched = false
 					result.HistoryMismatchedEntries++
 					result.Blocker, result.BlockedAt = "history_entry_mismatch", cursor
@@ -462,11 +439,6 @@ func (s *Store) auditJournalSession(ctx context.Context, historyDB *sql.DB, id s
 			}
 			if !matched {
 				break
-			}
-			if legacy != nil {
-				legacy.sources = append(legacy.sources, repackStorage{
-					first: record.first, last: record.last, block: record.kind == "block", payload: localPayloads[record.first],
-				})
 			}
 			result.ExactMatchedEntries += int64(record.last - record.first + 1)
 			result.ExactMatchedEncodedBytes += record.storedBytes
@@ -556,21 +528,19 @@ type auditHistoryMetadata struct {
 	cursor uint64
 }
 
-func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64, legacy *legacyWriterComparison) (auditHistoryMetadata, string, error) {
+func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through uint64) (auditHistoryMetadata, string, error) {
 	identity, executor := h.configuration.GetExecutionIdentity(), h.configuration.GetExecutor().GetTarget()
 	if h.sourceID == "" || identity == nil || identity.GetName() == "" || identity.GetUid() == "" ||
 		executor == nil || executor.GetNamespace() == "" || executor.GetName() == "" || executor.GetUid() == "" {
 		return auditHistoryMetadata{}, "history_sampler_identity_incomplete", nil
 	}
-	var writerNamespace, writerName, writerUID, writerIdentityUID sql.NullString
 	var source, writer, ownerName, ownerUID, environmentName, environmentUID sql.NullString
 	var cursor int64
 	var feedState []byte
 	err := tx.QueryRowContext(ctx, `SELECT source_id,last_cursor,feed_state,writer_service_uri,execution_identity_name,execution_identity_uid,
-		environment_name,environment_uid,writer_namespace,writer_name,writer_uid,writer_identity_uid
+		environment_name,environment_uid
 		FROM session_history WHERE id=$1::uuid`, h.id).
-		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &environmentName, &environmentUID,
-			&writerNamespace, &writerName, &writerUID, &writerIdentityUID)
+		Scan(&source, &cursor, &feedState, &writer, &ownerName, &ownerUID, &environmentName, &environmentUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return auditHistoryMetadata{}, "history_session_missing", nil
 	}
@@ -582,11 +552,6 @@ func auditHistoryBinding(ctx context.Context, tx *sql.Tx, h auditHeader, through
 	}
 	meta := auditHistoryMetadata{found: true, cursor: uint64(cursor)}
 	writerMatches := writer.Valid && writer.String == journalAuditWriter
-	if legacy != nil {
-		account := legacy.writer.GetAccount()
-		writerMatches = !writer.Valid && !writerIdentityUID.Valid && writerNamespace.String == account.GetNamespace() &&
-			writerName.String == account.GetName() && writerUID.String == legacy.writer.GetUid()
-	}
 	if !source.Valid || source.String != h.sourceID || !writerMatches ||
 		!ownerName.Valid || ownerName.String != identity.GetName() || !ownerUID.Valid || ownerUID.String != identity.GetUid() ||
 		!environmentName.Valid || environmentName.String != executor.GetName() ||
@@ -708,7 +673,9 @@ func decodeAuditLocalRecord(meta auditLocalMetadata, payload []byte) ([]*eventlo
 
 func auditInlineBodyCursor(entries []*eventlogpb.EventEntry) uint64 {
 	for _, entry := range entries {
-		if isLegacyInlineProviderHTTPBody(entry) {
+		boundary := entry.GetEvent().GetBoundaryRecord()
+		if boundary.GetBoundary() == "provider_wire" && boundary.GetDirection() == "received" &&
+			len(boundary.GetPayload()) != 0 {
 			return entry.GetCursor()
 		}
 	}

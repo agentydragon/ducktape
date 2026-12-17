@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
+	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -184,9 +184,8 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		running.Go(func() error {
 			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
 				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
-				PendingScanInterval: settings.HTTPBodyGCInterval(),
-				CoalesceWindow:      settings.ExportCoalesceWindow(),
-				CoalesceEntries:     settings.ExportCoalesceEntries(),
+				CoalesceWindow:  settings.ExportCoalesceWindow(),
+				CoalesceEntries: settings.ExportCoalesceEntries(),
 			})
 		})
 	}
@@ -276,9 +275,9 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
-		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
-			slog.Error("HTTP body cleanup monitor stopped", "error", err)
+	if len(os.Args) > 1 && os.Args[1] == "monitor-journal-maintenance" {
+		if err := journalmaintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+			slog.Error("journal maintenance monitor stopped", "error", err)
 			os.Exit(1)
 		}
 		return
@@ -286,13 +285,6 @@ func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "protect-journal" || os.Args[1] == "reclaim-journal") {
 		if err := runJournalMaintenance(ctx, os.Args[1], os.Args[2:]); err != nil {
 			slog.Error("central sampler journal maintenance stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
-		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
-			slog.Error("central sampler HTTP body pruning stopped", "error", err)
 			os.Exit(1)
 		}
 		return

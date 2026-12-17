@@ -210,108 +210,16 @@ container limits stop meeting the production resource contract.
 
 ## Provider HTTP diagnostics
 
-The sampler reconstructs requests from the saved context and request recipe. It captures raw
-response reads by default, including HTTP error bodies and incomplete streams. These diagnostics
-are optional for Responses, Chat Completions and Anthropic Messages, including retries and
-compaction. Parsed provider events, model context, usage and tool outcomes remain available.
+Sampler reconstructs provider requests from the saved context and request recipe for retries.
+For Responses, Chat Completions and Anthropic Messages, the journal records the HTTP response
+status and provider request ID, parsed events, usage and outcomes. It omits raw HTTP bodies,
+SSE framing and incomplete transport reads. This also applies to retries and compaction.
+An attempt's `correlation_id` links its dispatch, events and result.
 
-| Sampler `keep_http_bodies_after_export` | History `ingress.http_body_retention` | Where new response bodies remain                                                                    |
-| --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `true` or omitted                       | `indefinite` or omitted               | Both databases                                                                                      |
-| `true` or omitted                       | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration.                 |
-| `false`                                 | `indefinite` or omitted               | Only History after acknowledgement                                                                  |
-| `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
-| `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
-
-New `provider_wire/received` records carry the bytes read from the HTTP response directly in
-the protobuf payload (`application/octet-stream`). Sampler splits reads over 1 MiB at byte
-boundaries. The digest covers each fragment’s original bytes. Older `application/json` records
-retain their base64 wrapper. Use the record’s `media_type` when inspecting mixed journals.
-
-Each new detached `payload` is a standard zstd frame. The `payload_format` column records
-`zstd` or `identity` for older uncompressed rows. Sampler bounds decompression by
-`original_bytes` and checks the digest before serving or exporting the fragment.
-
-Without a History target, `false` skips capture. With an independently configured target, set
-`omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
-Pending bodies can outlive History's retention period while the sampler waits for handoff.
-`http_body_gc_batch_size` bounds each acknowledgement-driven deletion batch and defaults to
-`history_export_page_entries`. When body release is enabled, `http_body_gc_interval_s` also rescans
-the pending export queue for missed notifications. Deletion still requires a handoff acknowledgement.
-Changing the settings leaves existing inline evidence and backups intact. The separate
-[LLM ingress debug log](../llm_ingress/README.md) is governed by `log_llm_requests`.
-
-Deploy the updated readers and History ingress everywhere before enabling release or expiry.
-During rollback, drain pending rows in `sampler_http_body` against their original destination
-before disabling release. Keep readers that understand detached bodies while references exist.
-Changing the target cannot acknowledge the old target's pending rows. See the
-[evidence contract](SPEC.md#evidence-and-continuation) for replay and recovery.
-
-To check a backlog or verify that an old destination has drained, run this read-only query
-against the sampler database. It counts the stored fragment bytes, excluding table overhead.
-
-```sql
-SELECT destination, count(*) AS fragments, sum(octet_length(payload)) AS pending_bytes,
-       statement_timestamp() - min(queued_at) AS oldest_pending_age
-FROM sampler_http_body
-GROUP BY destination;
-```
-
-### Historical inline HTTP body cleanup
-
-Use the temporary `prune-http-bodies` maintenance command with the serving Sampler settings.
-It scans one Session or all retained Sessions, including inactive ones. It replaces legacy
-inline `provider_wire/received` payloads with SHA-256 digests of their original fragment bytes,
-including original JSON wrappers. Other journal fields, cursor ordering, and provider
-continuation are preserved. The command leaves detached bodies to normal acknowledgement-driven
-cleanup.
-
-```text
-central-sampler prune-http-bodies --config PATH --session ID --dry-run
-central-sampler prune-http-bodies --config PATH --session ID --apply --guard-file PATH
-central-sampler prune-http-bodies --config PATH --all --apply --guard-file PATH
-```
-
-By default dry runs read the Sampler database only. They estimate eligibility and savings from
-the local export checkpoint for the configured destination. The estimates can differ from a
-live acknowledgement. Ordinary apply requires `keep_http_bodies_after_export: false`, a configured
-History target with verified History Ingress TLS, and a fresh
-[maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
-rate apply to both modes.
-
-Ordinary apply calls History's read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` as the configured
-Sampler service. The lookup checks the retained Session, source ID, executor and execution
-Identity, including UIDs. It works after the Identity retires. History returns only the durable
-prefix for that binding. Sampler checks the handoff flag, seal and cursor bounds before releasing
-bytes. Any newer fragments stay pending.
-
-Roll out History support before running Sampler maintenance. A missing RPC, mismatched binding
-or unavailable receiver leaves the bytes in Sampler. Never substitute the local checkpoint for
-this proof. The regular exporter still delegates to the live Identity and owns all uploads and
-checkpoint advancement.
-
-Ordinary apply changes one row or one APB block per transaction. It compresses replacements
-before taking the Session lock, then checks the original bytes under the lock. The scan restarts
-at the beginning on a new invocation and skips fragments already reduced to digests. Review the
-logs for pending fragments, oversized sources, blocks whose replacements could not fit the APB
-limit, and failed Sessions before declaring the cleanup complete. Compare `source_bytes` and
-`replacement_bytes` for the changed journal payloads. These byte counts exclude PostgreSQL
-table overhead, WAL, and filesystem reclamation.
-
-#### Former ServiceAccount writer
-
-For the [one-time ServiceAccount cleanup](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount),
-add `--legacy-sampler-writer=namespace/name/uid` and use `--session UUID`. Both modes require
-body release and a read-only login for the corresponding History primary in
-`AGENTPLANE_HISTORY_DATABASE_URL`. They compare the entire quiescent Session directly,
-including each inline payload. The comparison stops at 1,024 events or 8 MiB of encoded
-input per database. A partial match authorizes no writes.
-
-Apply rechecks the local Session, checkpoint, pending bodies and original storage in one
-guarded transaction. It replaces only the inline HTTP bytes. A repeat run accepts a local
-digest if History still holds the matching original and all other fields agree. Complete
-this step before expiring those bytes in History. The regular audit, RPC and export paths
-never use the historical writer pin.
+Historical `provider_wire/received` records retain their cursors and fragment digests after
+[inline cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration).
+An empty payload with a digest means that the original bytes are unavailable. No retry,
+recovery or continuation depends on those bytes.
 
 ## APB v1 journal repacking and verification
 
@@ -424,8 +332,8 @@ The command starts after Sampler's last locally verified cursor. Before the firs
 request it pins the History store UUID, destination, writer and exact Session binding. It sends
 up to 256 digests from the stored entries, bounded by the completed export checkpoint and an
 8 MiB page budget. `--max-entries` can reduce the page size. A gap or malformed local entry
-fails the page. Inline provider diagnostics stop the page before the diagnostic. The separate
-HTTP-body retention policies govern when those diagnostics can become detached references.
+fails the page. Inline provider diagnostics stop the page before the diagnostic. Complete the
+[legacy cleanup](../plans/storage_representations.md#complete-the-historical-http-body-migration) first.
 
 The log reports the opening cursor, the number of digests sent and the locally committed
 `verified_through` cursor. Repeat the same command after a partial or lost reply. Sampler
@@ -453,8 +361,8 @@ central-sampler reclaim-journal --session "$SESSION_ID" --expected-floor "$FLOOR
 ```
 
 The command keeps at least 4,096 entries (`--recent-tail` can increase this) and removes
-at most 256 entries (`--max-entries` can reduce this). It stops before pending bodies,
-inline diagnostics or a block crossing a limit. It asks the pinned History store to verify
+at most 256 entries (`--max-entries` can reduce this). It stops before inline
+diagnostics or a block crossing a limit. It asks the pinned History store to verify
 the exact page again before taking locks. The transaction rechecks local work, checkpoint,
 binding and bytes, then deletes complete rows and advances the floor together.
 
@@ -469,7 +377,7 @@ requires the full journal, first rehydrate and verify the missing entries.
 
 ### Preview and reclaim multiple journal pages
 
-Use the [guarded Job renderer](../httpbody/maintenance/README.md) for staging. The Job runs
+Use the [guarded Job renderer](../journalmaintenance/README.md) for staging. The Job runs
 one explicit mode of `central-sampler bulk-reclaim-journal`. It can process many Sessions
 sequentially without an operator launching each page. It never runs on service startup.
 Keep the [trial gates](../plans/sampler_journal_retention.md#implementation-and-validation-gates)

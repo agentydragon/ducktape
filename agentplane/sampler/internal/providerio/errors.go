@@ -49,11 +49,9 @@ func ParseProviderRetryAfter(value string) time.Duration {
 
 // ProviderStatusError reports a non-success provider HTTP response as a ProviderFailure whose
 // kind comes from the status and any recognized error code. requestIDHeader identifies the
-// provider's request ID header. Raw bodies remain in WireBytes evidence when capture is enabled;
-// the message carries only a bounded error summary.
+// provider's request ID header. Only a bounded error summary survives the call.
 func ProviderStatusError(ctx context.Context, response *http.Response, api protocol.APIStyle, requestIDHeader string, limit int64) error {
-	// Drain through the normal capture path even when only a prefix is needed
-	// for classification. Keep the original per-API response size limits.
+	// Classify a bounded prefix and drain the remainder up to the API's size limit.
 	reader := io.LimitReader(response.Body, limit)
 	body, err := io.ReadAll(io.LimitReader(reader, 1<<20))
 	if err != nil {

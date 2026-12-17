@@ -1,5 +1,4 @@
-// Package journalmaintenance parses the scope for guarded Sampler journal
-// reclamation.
+// Package journalmaintenance scopes and guards operator-run Sampler journal maintenance.
 package journalmaintenance
 
 import (

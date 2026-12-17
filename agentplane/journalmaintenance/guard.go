@@ -1,6 +1,4 @@
-// Package maintenance paces operator-run Sampler and History maintenance
-// commands. It is never started by the serving processes.
-package maintenance
+package journalmaintenance
 
 import (
 	"context"

@@ -608,25 +608,22 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 type observedProviderEvidence struct {
 	providertest.EvidenceRecorder
 	observations []*eventpb.Event
-	payloads     []protocol.ProviderEvidence
 	progress     []bool
 }
 
-func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
-	records = next.AppendTo(records)
+func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
 	for _, record := range records {
 		r.observations = append(r.observations, record.Observations...)
-		r.payloads = append(r.payloads, record.Payload)
 		r.progress = append(r.progress, record.SemanticProgress)
 	}
-	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+	return r.EvidenceRecorder.RecordBatch(ctx, records)
 }
 
 // streamEventProgress returns the semantic progress of each recorded stream event whose raw wire
 // event contains marker.
 func (r *observedProviderEvidence) streamEventProgress(marker string) []bool {
 	var progress []bool
-	for index, payload := range r.payloads {
+	for index, payload := range r.Payloads {
 		if event, ok := payload.(streamEvent); ok && strings.Contains(event.WireEvent, marker) {
 			progress = append(progress, r.progress[index])
 		}
@@ -685,7 +682,7 @@ func TestAnthropicIgnoresUnknownStreamEvents(t *testing.T) {
 	}
 }
 
-func TestAnthropicCanOmitRawHTTPBodyCapture(t *testing.T) {
+func TestAnthropicPersistsParsedStreamEvidence(t *testing.T) {
 	const stream = "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_capture\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":1}}}\n\n" +
 		"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
 		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"parsed\"}}\n\n" +
@@ -699,53 +696,50 @@ func TestAnthropicCanOmitRawHTTPBodyCapture(t *testing.T) {
 	defer server.Close()
 
 	recorder := &observedProviderEvidence{}
-	response, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
-		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	response, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, protocol.ProviderHooks{})
 	if err != nil || response == nil {
 		t.Fatalf("response=%+v error=%v", response, err)
 	}
-	if !recorder.HeadRecorded || len(recorder.Wire) != 0 || recorder.SemanticProgress == 0 {
-		t.Fatalf("head=%t wire=%q semantic progress=%d", recorder.HeadRecorded, recorder.Wire, recorder.SemanticProgress)
+	if !recorder.HeadRecorded || recorder.SemanticProgress == 0 {
+		t.Fatalf("head=%t semantic progress=%d", recorder.HeadRecorded, recorder.SemanticProgress)
 	}
 	if !strings.Contains(string(response.Message), "parsed") || !slices.ContainsFunc(recorder.observations, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
 		t.Fatalf("native response or observations were lost: response=%s observations=%v", response.Message, recorder.observations)
 	}
-	for _, payload := range recorder.payloads {
-		if _, ok := payload.(protocol.WireBytes); ok {
-			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+	if len(recorder.Payloads) != 7 {
+		t.Fatalf("expected only the response head and six parsed events, got %v", recorder.Payloads)
+	}
+	for _, payload := range recorder.Payloads[1:] {
+		if _, ok := payload.(streamEvent); !ok {
+			t.Fatalf("unexpected evidence %T", payload)
 		}
 	}
 }
 
-func TestAnthropicHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+func TestAnthropicHTTPErrorDoesNotPersistResponseBody(t *testing.T) {
 	const body = "malformed private provider diagnostic"
-	for _, omitCapture := range []bool{false, true} {
-		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("request-id", "req_anthropic_fixture")
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, body)
-			}))
-			defer server.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("request-id", "req_anthropic_fixture")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
 
-			recorder := &providertest.EvidenceRecorder{}
-			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
-				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
-			var failure *protocol.ProviderFailure
-			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
-				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
-			}
-			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_anthropic_fixture") || strings.Contains(reason, body) {
-				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
-			}
-			wantWire := body
-			if omitCapture {
-				wantWire = ""
-			}
-			if string(recorder.Wire) != wantWire || !recorder.HeadRecorded {
-				t.Fatalf("wire=%q head=%t, want wire=%q and durable response head", recorder.Wire, recorder.HeadRecorded, wantWire)
-			}
-		})
+	recorder := &providertest.EvidenceRecorder{}
+	_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+	}
+	if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_anthropic_fixture") || strings.Contains(reason, body) {
+		t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
+	}
+	if !recorder.HeadRecorded || len(recorder.Payloads) != 1 {
+		t.Fatalf("head=%t payloads=%v, want only durable response metadata", recorder.HeadRecorded, recorder.Payloads)
+	}
+	head, ok := recorder.Payloads[0].(protocol.HTTPResponseHead)
+	if !ok || head.HTTPStatus != http.StatusBadRequest || head.ProviderRequestID != "req_anthropic_fixture" {
+		t.Fatalf("response metadata=%+v (%T), want HTTP 400 and request ID", recorder.Payloads[0], recorder.Payloads[0])
 	}
 }
 
@@ -799,7 +793,7 @@ func TestAnthropicPingsAndEmptyDeltasDoNotResetIdleBudget(t *testing.T) {
 	})
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
-	recorder := &providertest.EvidenceRecorder{}
+	recorder := &observedProviderEvidence{}
 	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
@@ -808,8 +802,8 @@ func TestAnthropicPingsAndEmptyDeltasDoNotResetIdleBudget(t *testing.T) {
 	if recorder.SemanticProgress != 2 || progress.Load() != 2 {
 		t.Fatalf("ping/empty-delta stream reported %d progress writes and %d idle callbacks, want only message and block start", recorder.SemanticProgress, progress.Load())
 	}
-	if !recorder.HeadRecorded || !strings.Contains(string(recorder.Wire), `"type":"ping"`) {
-		t.Fatalf("timeout lost raw response evidence: head=%t bytes=%q", recorder.HeadRecorded, recorder.Wire)
+	if !recorder.HeadRecorded || len(recorder.streamEventProgress(`"type":"ping"`)) == 0 {
+		t.Fatalf("timeout lost parsed ping evidence: head=%t payloads=%v", recorder.HeadRecorded, recorder.Payloads)
 	}
 }
 

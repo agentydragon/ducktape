@@ -8,13 +8,11 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -1014,11 +1012,11 @@ func TestLegacyHistoryCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
 
 const testSamplerSPIFFEID = "spiffe://agentplane/central-sampler"
 
-func samplerHTTPBodyStore(t *testing.T, policy *HTTPBodyRetentionPolicy) (*Store, uuid.UUID, Identity) {
+func samplerHTTPBodyStore(t *testing.T) (*Store, uuid.UUID, Identity) {
 	t.Helper()
-	store := NewStore(testDB(t), Options{HTTPBodyRetention: policy, SamplerServiceActor: testSamplerSPIFFEID})
+	store := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
 	sessionID := uuid.New()
-	identity := Identity{Name: "http-body-test", UID: uuid.NewString()}
+	identity := Identity{Name: "provider-body-test", UID: uuid.NewString()}
 	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, &identity); err != nil {
 		t.Fatal(err)
 	}
@@ -1043,7 +1041,7 @@ func samplerHTTPBodyEntry(cursor uint64, payload []byte, withDigest bool, captur
 	}
 }
 
-func storedHTTPBodyReference(t *testing.T, store *Store, sessionID uuid.UUID, cursor uint64) *eventlogpb.EventEntry {
+func storedEntry(t *testing.T, store *Store, sessionID uuid.UUID, cursor uint64) *eventlogpb.EventEntry {
 	t.Helper()
 	var encoded []byte
 	if err := store.db.QueryRowContext(t.Context(), `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=$2`, sessionID, cursor).
@@ -1057,360 +1055,80 @@ func storedHTTPBodyReference(t *testing.T, store *Store, sessionID uuid.UUID, cu
 	return entry
 }
 
-func httpBodyCount(t *testing.T, store *Store, sessionID uuid.UUID) int {
-	t.Helper()
-	return postgres.Count(t, store.db, `SELECT count(*) FROM session_http_body WHERE session_id=$1`, sessionID)
-}
-
-func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferences(t *testing.T) {
-	policy, err := ParseHTTPBodyRetention("1h")
-	if err != nil {
-		t.Fatal(err)
+func TestProviderHTTPBodyIsCanonicalizedAtIngressAndOnRead(t *testing.T) {
+	ctx := t.Context()
+	store, sessionID, _ := samplerHTTPBodyStore(t)
+	payloads := [][]byte{
+		bytes.Repeat([]byte{0, 0xff, 'x'}, 4096),
+		bytes.Repeat([]byte{0xff, 0, 'y'}, 2048),
 	}
-	store, sessionID, identity := samplerHTTPBodyStore(t, &policy)
-	payload := []byte(`{"bytes":"` + strings.Repeat("YWFh", 512) + `"}`)
-	original := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC().Truncate(time.Millisecond))
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
-		t.Fatal(err)
+	originals := []*eventlogpb.EventEntry{
+		samplerHTTPBodyEntry(1, payloads[0], false, time.Now().UTC()),
+		samplerHTTPBodyEntry(2, payloads[1], false, time.Now().UTC()),
 	}
-	reference := storedHTTPBodyReference(t, store, sessionID, 1)
-	digest := sha256.Sum256(payload)
-	if len(reference.GetEvent().GetBoundaryRecord().GetPayload()) != 0 ||
-		!slices.Equal(reference.GetEvent().GetBoundaryRecord().GetHttpBodySha256(), digest[:]) {
-		t.Fatalf("stored event is not a hash-only reference: %v", reference.GetEvent().GetBoundaryRecord())
+	wants := make([]*eventlogpb.EventEntry, len(originals))
+	for i, original := range originals {
+		wants[i] = proto.CloneOf(original)
+		wants[i].GetEvent().GetBoundaryRecord().Payload = nil
+		digest := sha256.Sum256(payloads[i])
+		wants[i].GetEvent().GetBoundaryRecord().HttpBodySha256 = digest[:]
 	}
-	if count := httpBodyCount(t, store, sessionID); count != 1 {
-		t.Fatalf("retained HTTP bodies = %d, want 1", count)
-	}
-	var storedPayload []byte
-	var format httpbody.Format
-	var originalBytes int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
-		Scan(&storedPayload, &format, &originalBytes); err != nil {
-		t.Fatal(err)
-	}
-	if format != httpbody.Zstd || bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
-		t.Fatalf("stored HTTP body is not compressed with its original size: stored=%d original_bytes=%d input=%d", len(storedPayload), originalBytes, len(payload))
-	}
-	decoded, err := httpbody.Decode(storedPayload, format, originalBytes)
-	if err != nil || !bytes.Equal(decoded, payload) {
-		t.Fatalf("stored canonical JSON body did not decode exactly: err=%v", err)
-	}
-
-	reader := store.WithReadScope(OwnedByIdentity(identity))
-	page := readPage(t, reader, sessionID, 0, 10)
-	assertEntries(t, page.GetEntries(), original)
-	follow, err := reader.ReadFollowEntries(t.Context(), sessionID, 0, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertEntries(t, follow.Entries, original)
-	sequences, err := reader.ReadSequences(t.Context(), sessionID, []uint64{1}, 1)
-	if err != nil || len(sequences.Reads) != 1 || !proto.Equal(sequences.Reads[0].NextEntry, original) {
-		t.Fatalf("sequence read = %+v, err=%v; want rehydrated entry", sequences, err)
-	}
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
-		t.Fatalf("compressed body replay: %v", err)
-	}
-	var replayPayload []byte
-	var replayFormat httpbody.Format
-	var replayOriginalBytes int
-	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
-		Scan(&replayPayload, &replayFormat, &replayOriginalBytes); err != nil {
-		t.Fatal(err)
-	}
-	if replayFormat != format || !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
-		t.Fatal("replay rewrote the compressed HTTP body")
-	}
-	if _, err := store.WithReadScope(OwnedByIdentity(Identity{Name: "other", UID: "other-uid"})).
-		ReadPage(t.Context(), sessionID, 0, 10); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unauthorized body read returned %v, want ErrNotFound", err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
-		t.Fatal("read a malformed compressed HTTP body")
-	}
-	wrongPayload := bytes.Clone(payload)
-	wrongPayload[len(`{"bytes":"`)] = 'x'
-	wrongStoredPayload, err := httpbody.Encode(wrongPayload)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, wrongStoredPayload); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
-		t.Fatal("read compressed HTTP body whose content disagrees with its journal digest")
-	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, storedPayload); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 hours'
-		WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
-		t.Fatal(err)
-	}
-	assertExpired := func() {
+	foldEntries := func() []*eventlogpb.EventEntry {
 		t.Helper()
-		page := readPage(t, reader, sessionID, 0, 10)
-		if got := page.GetEntries()[0].GetEvent().GetBoundaryRecord(); len(got.GetPayload()) != 0 ||
-			!slices.Equal(got.GetHttpBodySha256(), digest[:]) {
-			t.Fatalf("expired read = %v, want hash reference without body", got)
+		fold, err := store.ReadFoldPage(ctx, sessionID, 0, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fold.GetEntries()
+	}
+
+	appendEntries(t, store, sessionID, originals...)
+	for cursor, want := range wants {
+		if got := storedEntry(t, store, sessionID, uint64(cursor+1)); !proto.Equal(got, want) {
+			t.Fatalf("stored event retained provider bytes at %d: got %v want %v", cursor+1, got.GetEvent().GetBoundaryRecord(), want.GetEvent().GetBoundaryRecord())
 		}
 	}
-	assertExpired()
-	expiredFollow, err := reader.ReadFollowEntries(t.Context(), sessionID, 0, nil, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(expiredFollow.Entries) != 1 || len(expiredFollow.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
-		t.Fatalf("follow read rehydrated expired body: %v", expiredFollow.Entries)
-	}
-	if sequences, err = reader.ReadSequences(t.Context(), sessionID, []uint64{1}, 1); err != nil ||
-		len(sequences.Reads) != 1 || len(sequences.Reads[0].NextEntry.GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
-		t.Fatalf("expired sequence read = %+v, err=%v", sequences, err)
+	assertEntries(t, readPage(t, store, sessionID, 0, 2).GetEntries(), wants...)
+	assertEntries(t, foldEntries(), wants...)
+	assertEntries(t, followPage(t, store, sessionID, 0).Entries, wants...)
+	sequence, err := store.ReadSequences(ctx, sessionID, []uint64{1, 2}, 2)
+	if err != nil || len(sequence.Reads) != 2 || !proto.Equal(sequence.Reads[0].NextEntry, wants[0]) || !proto.Equal(sequence.Reads[1].NextEntry, wants[1]) {
+		t.Fatalf("sequence read = %v, want both digest references, err=%v", sequence, err)
 	}
 
-	// A replay carrying the original bytes compares through its immutable digest but cannot recreate
-	// an expired copy, either before or after bounded cleanup deletes the side row.
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
-		t.Fatalf("replay before body deletion: %v", err)
-	}
-	if count := httpBodyCount(t, store, sessionID); count != 1 {
-		t.Fatalf("replay refreshed expired HTTP body, count=%d", count)
-	}
-	deleted, err := store.DeleteExpiredHTTPBodies(t.Context(), 1)
-	if err != nil || deleted != 1 {
-		t.Fatalf("expired body deletion = %d, err=%v; want one", deleted, err)
-	}
-	if count := postgres.Count(t, store.db, `SELECT count(*) FROM session_event WHERE session_id=$1`, sessionID); count != 1 {
-		t.Fatalf("body cleanup changed ordinary journal rows: count=%d", count)
-	}
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
-		t.Fatalf("replay after body deletion: %v", err)
-	}
-	if count := httpBodyCount(t, store, sessionID); count != 0 {
-		t.Fatalf("replay resurrected deleted HTTP body, count=%d", count)
-	}
-	assertExpired()
-	changed := proto.CloneOf(original)
-	changed.GetEvent().GetBoundaryRecord().Payload = []byte(`{"different":true}`)
-	changedDigest := sha256.Sum256(changed.GetEvent().GetBoundaryRecord().GetPayload())
-	changed.GetEvent().GetBoundaryRecord().HttpBodySha256 = changedDigest[:]
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{changed}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("conflicting HTTP replay = %v, want ErrConflict", err)
-	}
-}
-
-func TestLegacyInlineSamplerReplayRemainsCompatibleAndDoesNotRewriteRows(t *testing.T) {
-	store, sessionID, _ := samplerHTTPBodyStore(t, nil)
-	payload := []byte(`{"legacy":"inline"}`)
-	legacy := samplerHTTPBodyEntry(1, payload, false, time.Now().UTC())
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{legacy}); err != nil {
-		t.Fatal(err)
-	}
-	digestBearing := samplerHTTPBodyEntry(1, payload, true, legacy.GetEvent().GetAt().AsTime())
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{digestBearing}); err != nil {
-		t.Fatalf("old inline event did not compare against its digest-bearing replay: %v", err)
-	}
-	if stored := storedHTTPBodyReference(t, store, sessionID, 1); !proto.Equal(stored, legacy) {
-		t.Fatalf("replay rewrote the old inline row: got %v, want %v", stored, legacy)
-	}
-	if count := httpBodyCount(t, store, sessionID); count != 0 {
-		t.Fatalf("legacy replay created an HTTP body row: %d", count)
-	}
-
-	otherStore := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
-	otherID := uuid.New()
-	otherActor := ServiceWriter{SPIFFEID: "spiffe://agentplane/another-service"}
-	if _, err := otherStore.BindServiceWriter(t.Context(), otherID, otherActor, Environment{}, nil); err != nil {
-		t.Fatal(err)
-	}
-	otherLegacy := samplerHTTPBodyEntry(1, payload, false, time.Now().UTC())
-	if _, err := otherStore.Append(t.Context(), otherID, []*eventlogpb.EventEntry{otherLegacy}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := otherStore.Append(t.Context(), otherID, []*eventlogpb.EventEntry{samplerHTTPBodyEntry(1, payload, true, otherLegacy.GetEvent().GetAt().AsTime())}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("non-Sampler replay equivalence = %v, want ErrConflict", err)
-	}
-}
-
-func TestRetentionNoneAndExpiredOnArrivalKeepOnlyTheDigestReference(t *testing.T) {
-	none, err := ParseHTTPBodyRetention("none")
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, sessionID, _ := samplerHTTPBodyStore(t, &none)
-	payload := []byte(`{"body":"drop"}`)
-	entry := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC())
-	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{entry}); err != nil {
-		t.Fatal(err)
-	}
-	ref := readPage(t, store, sessionID, 0, 10).GetEntries()[0].GetEvent().GetBoundaryRecord()
-	if len(ref.GetPayload()) != 0 || !slices.Equal(ref.GetHttpBodySha256(), entry.GetEvent().GetBoundaryRecord().GetHttpBodySha256()) || httpBodyCount(t, store, sessionID) != 0 {
-		t.Fatalf("none policy returned body %q, hash %x, side rows %d", ref.GetPayload(), ref.GetHttpBodySha256(), httpBodyCount(t, store, sessionID))
-	}
-
-	duration, err := ParseHTTPBodyRetention("1h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	lateStore, lateID, _ := samplerHTTPBodyStore(t, &duration)
-	late := samplerHTTPBodyEntry(1, payload, true, time.Now().Add(-2*time.Hour))
-	if _, err := lateStore.Append(t.Context(), lateID, []*eventlogpb.EventEntry{late}); err != nil {
-		t.Fatal(err)
-	}
-	if count := httpBodyCount(t, lateStore, lateID); count != 0 {
-		t.Fatalf("expired-on-arrival body rows = %d, want 0", count)
-	}
-	lateRef := readPage(t, lateStore, lateID, 0, 10).GetEntries()[0].GetEvent().GetBoundaryRecord()
-	if len(lateRef.GetPayload()) != 0 || len(lateRef.GetHttpBodySha256()) != sha256.Size {
-		t.Fatalf("expired-on-arrival entry = %v", lateRef)
-	}
-}
-
-func TestHTTPBodyCleanupDeletesBoundedExpiredBatchesOnly(t *testing.T) {
-	policy, err := ParseHTTPBodyRetention("1h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	store, sessionID, _ := samplerHTTPBodyStore(t, &policy)
-	for cursor := uint64(1); cursor <= 2; cursor++ {
-		entry := samplerHTTPBodyEntry(cursor, []byte(`{"cursor":1}`), true, time.Now().UTC())
-		if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{entry}); err != nil {
+	// Simulate pre-canonicalization rows, including one packed block. Public
+	// readers must redact both forms while internal journal verification keeps
+	// the original bytes available for exact checks.
+	for i, original := range originals {
+		encodedOriginal, err := marshal(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db.ExecContext(ctx, `UPDATE session_event SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, i+1, encodedOriginal); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
-		SET captured_at=statement_timestamp()-interval '2 hours'
-		WHERE session_id=$1`, sessionID); err != nil {
-		t.Fatal(err)
+	seedBlockFromRows(t, store.db, sessionID, []int64{2}, false)
+	assertEntries(t, readPage(t, store, sessionID, 0, 2).GetEntries(), wants...)
+	assertEntries(t, foldEntries(), wants...)
+	assertEntries(t, followPage(t, store, sessionID, 0).Entries, wants...)
+	sequence, err = store.ReadSequences(ctx, sessionID, []uint64{1, 2}, 2)
+	if err != nil || len(sequence.Reads) != 2 || !proto.Equal(sequence.Reads[0].NextEntry, wants[0]) || !proto.Equal(sequence.Reads[1].NextEntry, wants[1]) {
+		t.Fatalf("historical inline rows escaped through sequence read: %v, err=%v", sequence, err)
 	}
-	for range 2 {
-		deleted, err := store.DeleteExpiredHTTPBodies(t.Context(), 1)
-		if err != nil || deleted != 1 {
-			t.Fatalf("bounded cleanup deleted %d, err=%v; want one", deleted, err)
-		}
-		if count := postgres.Count(t, store.db, `SELECT count(*) FROM session_event WHERE session_id=$1`, sessionID); count != 2 {
-			t.Fatalf("cleanup changed ordinary journal row count: %d", count)
-		}
-	}
-	if count := httpBodyCount(t, store, sessionID); count != 0 {
-		t.Fatalf("expired body rows remain after two batches: %d", count)
-	}
-}
 
-func TestHTTPBodyDeadlineUsesCaptureTime(t *testing.T) {
-	policy := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: time.Hour}
-	store, id, _ := samplerHTTPBodyStore(t, &policy)
-	captured := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Millisecond)
-	dated := samplerHTTPBodyEntry(1, []byte("dated"), false, captured)
-	undated := samplerHTTPBodyEntry(2, []byte("undated"), false, captured)
-	undated.Event.At = nil
-	appendEntries(t, store, id, dated, undated)
-	var deadline time.Time
-	if err := store.db.QueryRowContext(t.Context(), "SELECT expires_at FROM session_http_body WHERE session_id=$1 AND cursor=1", id).Scan(&deadline); err != nil {
-		t.Fatal(err)
+	// Replays from old producers may still include bytes; canonical comparison
+	// preserves the cursor while changed content and mismatched hashes conflict.
+	appendEntries(t, store, sessionID, originals...)
+	appendEntries(t, store, sessionID, wants...)
+	changed := proto.CloneOf(originals[0])
+	changed.GetEvent().GetBoundaryRecord().Payload[0] = 1
+	if _, err := store.Append(ctx, sessionID, []*eventlogpb.EventEntry{changed}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("changed raw replay error = %v, want ErrConflict", err)
 	}
-	if !deadline.Equal(captured.Add(time.Hour)) || httpBodyCount(t, store, id) != 1 {
-		t.Fatalf("expected only the dated body with a capture-based deadline, got deadline=%s, rows=%d", deadline, httpBodyCount(t, store, id))
-	}
-}
-
-func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
-	store, id, _ := samplerHTTPBodyStore(t, nil)
-	body := make([]byte, FollowBytesLimit/2)
-	first := samplerHTTPBodyEntry(1, body, true, time.Now())
-	second := samplerHTTPBodyEntry(2, body, true, time.Now())
-	appendEntries(t, store, id, first, second)
-	// Model a pre-codec row: its bytes are raw and original_bytes was not present.
-	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, payload_format='identity', original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
-		t.Fatal(err)
-	}
-	page := followPage(t, store, id, 0)
-	if page.ThroughCursor != 1 || len(page.Entries) != 1 || !proto.Equal(page.Entries[0], first) {
-		t.Fatalf("hydrated Follow budget returned %d entries through %d", len(page.Entries), page.ThroughCursor)
-	}
-	if _, err := store.db.ExecContext(t.Context(), "UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=2", id); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ReadPage(t.Context(), id, 1, 1); err == nil {
-		t.Fatal("read a body that disagrees with its journal digest")
-	}
-	fold, err := store.ReadFoldPage(t.Context(), id, 0, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(fold.Entries) != 2 || len(fold.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
-		t.Fatal("fold should read both references without loading diagnostic copies")
-	}
-}
-
-func TestHTTPBodyRetentionAppliesToSurvivingCopies(t *testing.T) {
-	ctx := t.Context()
-	long := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 14 * 24 * time.Hour}
-	short := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}
-	forever := HTTPBodyRetentionPolicy{Retain: true}
-	none := HTTPBodyRetentionPolicy{}
-	store, id, identity := samplerHTTPBodyStore(t, &long)
-	captured := time.Now().Add(-10 * 24 * time.Hour)
-	entry := samplerHTTPBodyEntry(1, []byte(`{"bytes":"YQ=="}`), true, captured)
-	appendEntries(t, store, id, entry)
-
-	// Reopen the same database as a separate read store for each configuration.
-	check := func(policy *HTTPBodyRetentionPolicy, visible bool) {
-		t.Helper()
-		reader := NewStore(store.db, Options{HTTPBodyRetention: policy}).WithReadScope(OwnedByIdentity(identity))
-		want := entry
-		if !visible {
-			want = proto.CloneOf(entry)
-			want.GetEvent().GetBoundaryRecord().Payload = nil
-		}
-		assertEntries(t, readPage(t, reader, id, 0, 1).GetEntries(), want)
-		assertEntries(t, followPage(t, reader, id, 0).Entries, want)
-		result, err := reader.ReadSequences(ctx, id, []uint64{1}, 1)
-		if err != nil || len(result.Reads) != 1 || !proto.Equal(result.Reads[0].NextEntry, want) {
-			t.Fatalf("sequence visibility = %v, want visible=%v, err=%v", result, visible, err)
-		}
-	}
-	check(&long, true)
-	check(&short, false)
-	check(&none, false)
-	check(&forever, true)
-	// A lengthened window must also override an already elapsed original
-	// deadline, right up until a cleanup transaction actually removes the row.
-	if _, err := store.db.ExecContext(ctx, `UPDATE session_http_body SET expires_at=captured_at + interval '1 day' WHERE session_id=$1`, id); err != nil {
-		t.Fatal(err)
-	}
-	check(nil, false)
-	check(&long, true)
-	for _, policy := range []*HTTPBodyRetentionPolicy{&forever, &long} {
-		worker := NewStore(store.db, Options{HTTPBodyRetention: policy})
-		if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 0 {
-			t.Fatalf("extended policy removed a surviving copy: deleted=%d err=%v", deleted, err)
-		}
-	}
-	worker := NewStore(store.db, Options{HTTPBodyRetention: &short})
-	if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 1 {
-		t.Fatalf("shortened policy deleted=%d err=%v", deleted, err)
-	}
-	appendEntries(t, store, id, entry)
-	check(&forever, false)
-}
-
-func TestNoHTTPBodyRetentionClearsDetachedCopiesOnly(t *testing.T) {
-	store, id, _ := samplerHTTPBodyStore(t, nil)
-	inline := samplerHTTPBodyEntry(1, []byte("inline"), false, time.Now())
-	detached := samplerHTTPBodyEntry(2, []byte("detached"), true, time.Now())
-	appendEntries(t, store, id, inline, detached)
-	worker := NewStore(store.db, Options{HTTPBodyRetention: &HTTPBodyRetentionPolicy{}})
-	if deleted, err := worker.DeleteExpiredHTTPBodies(t.Context(), 1); err != nil || deleted != 1 {
-		t.Fatalf("none deleted=%d err=%v", deleted, err)
-	}
-	if !proto.Equal(storedHTTPBodyReference(t, store, id, 1), inline) {
-		t.Fatal("expiry changed legacy inline evidence")
+	badDigest := proto.CloneOf(originals[1])
+	badDigest.GetEvent().GetBoundaryRecord().HttpBodySha256 = bytes.Repeat([]byte{1}, sha256.Size)
+	if _, err := store.Append(ctx, sessionID, []*eventlogpb.EventEntry{badDigest}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("mismatched digest error = %v, want ErrConflict", err)
 	}
 }

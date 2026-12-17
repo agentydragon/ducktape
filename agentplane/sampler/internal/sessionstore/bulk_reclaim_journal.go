@@ -48,7 +48,7 @@ func (s *Store) PreviewJournalPrefix(ctx context.Context, historyDB *sql.DB, id 
 		if err := o.BeforeBatch(ctx, 0); err != nil {
 			return result, err
 		}
-		page, err := s.auditJournalSession(ctx, historyDB, id, audit, nil)
+		page, err := s.auditJournalSession(ctx, historyDB, id, audit)
 		if err != nil {
 			return result, err
 		}
@@ -166,12 +166,8 @@ func (s *Store) planJournalPage(ctx context.Context, id string, after, through u
 		if state.reclaimed != after || through > state.checkpoint || state.tail-through < o.RecentTail {
 			return ErrJournalBatchChanged
 		}
-		bound, err := reclaimBoundary(ctx, tx, state, through)
-		if err != nil {
+		if err := requireQuiescentJournal(ctx, tx, id); err != nil {
 			return err
-		}
-		if bound != through {
-			return fmt.Errorf("pending HTTP body at %d", bound+1)
 		}
 		last := min(through, after+uint64(o.MaxEntries))
 		if opening && last < through {

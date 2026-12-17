@@ -543,14 +543,3 @@ func TestSendTiming(t *testing.T) {
 		t.Fatal(want)
 	}
 }
-
-func TestCoalescedReadsCountOnlyCommittedWire(t *testing.T) {
-	reader, _ := testInstruments(t)
-	Transaction(t.Context(), time.Now(), 2, true, context.Canceled)
-	Transaction(t.Context(), time.Now(), 2, false, nil)
-	Transaction(t.Context(), time.Now(), 2, true, nil)
-	got := metrics.Collect(t, reader)["sampler_evidence_coalesced_reads_total"].Data.(metricdata.Sum[int64])
-	if len(got.DataPoints) != 1 || got.DataPoints[0].Value != 1 {
-		t.Fatal(got)
-	}
-}

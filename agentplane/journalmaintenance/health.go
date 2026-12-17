@@ -1,4 +1,4 @@
-package maintenance
+package journalmaintenance
 
 import (
 	"context"
@@ -24,16 +24,16 @@ func monitorDB(uri string) (*sql.DB, error) {
 	u, err := url.Parse(uri)
 	if err != nil || (u.Scheme != "postgresql" && u.Scheme != "postgres") || u.Host == "" ||
 		u.User.Username() != "http_body_monitor" || u.Path != "/postgres" {
-		return nil, errors.New("expected the HTTP body monitor database URL")
+		return nil, errors.New("expected the journal monitor database URL")
 	}
 	q := u.Query()
-	q.Set("application_name", "http-body-prune-monitor")
+	q.Set("application_name", "journal-maintenance-monitor")
 	q.Set("connect_timeout", "5")
 	q.Set("options", "-c default_transaction_read_only=on -c statement_timeout=5000")
 	u.RawQuery = q.Encode()
 	db, err := sql.Open("postgres", u.String())
 	if err != nil {
-		return nil, errors.New("invalid HTTP body monitor database configuration")
+		return nil, errors.New("invalid journal monitor database configuration")
 	}
 	db.SetMaxOpenConns(1)
 	return db, nil

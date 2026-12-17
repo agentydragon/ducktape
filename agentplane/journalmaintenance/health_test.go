@@ -1,4 +1,4 @@
-package maintenance
+package journalmaintenance
 
 import (
 	"database/sql"

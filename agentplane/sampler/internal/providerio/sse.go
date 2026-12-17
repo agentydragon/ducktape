@@ -31,8 +31,8 @@ func (b *Batch) Add(r protocol.EvidenceRecord, terminal json.RawMessage) {
 	b.records = append(b.records, r)
 }
 
-func (b *Batch) flush(ctx context.Context, sink protocol.EvidenceSink, hooks protocol.ProviderHooks, next protocol.ReadyWire) error {
-	if err := protocol.RecordProviderBatch(ctx, sink, b.records, next); err != nil {
+func (b *Batch) flush(ctx context.Context, sink protocol.EvidenceSink, hooks protocol.ProviderHooks) error {
+	if err := protocol.RecordProviderBatch(ctx, sink, b.records); err != nil {
 		return err
 	}
 	if b.metrics != nil {
@@ -62,14 +62,12 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 	var batch Batch
 	var stream *streamBody
 	maxEvents, bufferBytes := hooks.BatchLimits()
-	// HTTP samples capture raw reads before parsing. Direct transcript readers
-	// already have their bytes and must not create extra wire evidence.
-	if captured, ok := reader.(capturedBody); ok && sink != nil {
-		captured.omitWireCapture = captured.omitWireCapture || hooks.OmitHTTPBodyCapture
-		batch.metrics = samplermetrics.NewStream(ctx, newStreamLimitReader(captured.Reader, protocol.MaxProviderStreamBytes))
+	// HTTP streams can overlap one transport read with persistence of the previous
+	// parsed batch. Direct transcript readers already own their bytes.
+	if body, ok := reader.(*providerResponseBody); ok && sink != nil {
+		batch.metrics = samplermetrics.NewStream(ctx, newStreamLimitReader(body.ReadCloser, protocol.MaxProviderStreamBytes))
 		defer batch.metrics.Close()
-		captured.Reader = batch.metrics
-		stream = &streamBody{capturedBody: captured}
+		stream = &streamBody{Reader: batch.metrics, close: body.Close}
 		defer stream.stop()
 		reader = stream
 	} else {
@@ -85,14 +83,10 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				// Only overlap after first projection and a fully drained read.
 				// A partial line may leave less space on refill. Never read past
 				// an unparsed terminal, or past a read that already returned EOF.
-				var next protocol.ReadyWire
 				if stream != nil && batch.projected && len(buffered) == 0 && stream.err == nil {
-					ready := stream.start(lines.Size())
-					if !hooks.OmitHTTPBodyCapture {
-						next = ready
-					}
+					stream.start(lines.Size())
 				}
-				if err := batch.flush(ctx, sink, hooks, next); err != nil {
+				if err := batch.flush(ctx, sink, hooks); err != nil {
 					return err
 				}
 			}
@@ -113,7 +107,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 				if eventErr != nil {
 					batch.terminal = api == protocol.APIStyleResponses && errors.Is(eventErr, ErrComplete)
 					// Preserve the valid prefix on parse failure. A failed write takes precedence.
-					if err := batch.flush(ctx, sink, hooks, nil); err != nil {
+					if err := batch.flush(ctx, sink, hooks); err != nil {
 						return err
 					}
 					if errors.Is(eventErr, ErrComplete) {
@@ -127,7 +121,7 @@ func ReadSSE(ctx context.Context, reader io.Reader, sink protocol.EvidenceSink, 
 			}
 		}
 		if err != nil {
-			if flushErr := batch.flush(ctx, sink, hooks, nil); flushErr != nil {
+			if flushErr := batch.flush(ctx, sink, hooks); flushErr != nil {
 				return flushErr
 			}
 			if errors.Is(err, io.EOF) {
@@ -170,44 +164,36 @@ func (l *streamLimitReader) Read(p []byte) (int, error) {
 
 // streamBody overlaps one HTTP read with the previous parsed batch's write.
 // Only the reader goroutine touches the transport until ready closes. The
-// parser cannot consume the buffer until the owning transaction succeeds.
+// parser consumes the buffer after the previous batch commits.
 type streamBody struct {
-	capturedBody
+	io.Reader
+	close  func() error
 	buffer []byte
-	ready  protocol.ReadyWire
+	ready  chan struct{}
 	n      int
 	err    error
 }
 
-func (s *streamBody) start(size int) protocol.ReadyWire {
+func (s *streamBody) start(size int) {
 	if s.buffer == nil {
 		s.buffer = make([]byte, size)
 	}
-	ready := make(chan []byte, 1)
+	ready := make(chan struct{})
 	s.ready = ready
 	go func() {
 		s.n, s.err = s.Reader.Read(s.buffer)
-		ready <- s.buffer[:s.n]
 		close(ready)
 	}()
-	return ready
 }
 
 func (s *streamBody) Read(p []byte) (int, error) {
 	if s.ready == nil {
-		n, err := s.capturedBody.Read(p)
+		n, err := s.Reader.Read(p)
 		s.err = err
 		return n, err
 	}
-	// If the transaction took the sole message, the closed channel
-	// confirms that the read finished and the buffer is already durable.
-	wire, pending := <-s.ready
+	<-s.ready
 	s.ready = nil
-	if pending && len(wire) > 0 && !s.omitWireCapture {
-		if err := protocol.RecordProviderEvidence(s.ctx, s.sink, protocol.WireBytes{Bytes: wire}, false); err != nil {
-			return 0, err
-		}
-	}
 	// start is only called at an empty bufio buffer, so the entire read fits.
 	return copy(p, s.buffer[:s.n]), s.err
 }
@@ -216,8 +202,7 @@ func (s *streamBody) stop() {
 	if s.ready != nil {
 		// A write or progress hook failed. Cancel the transport and join the
 		// reader before releasing its metrics or returning to the caller.
-		_ = s.Close()
-		for range s.ready {
-		}
+		_ = s.close()
+		<-s.ready
 	}
 }

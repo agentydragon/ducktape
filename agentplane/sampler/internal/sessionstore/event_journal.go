@@ -43,10 +43,7 @@ func (s *Store) Events(ctx context.Context, id string, after uint64, limit int) 
 		}
 		last := min(after+uint64(limit), bounds.tail)
 		entries, err = readJournalRange(ctx, tx, id, after+1, last)
-		if err != nil {
-			return err
-		}
-		return attachHTTPBodies(ctx, tx, id, entries)
+		return err
 	})
 	if err != nil {
 		return nil, err

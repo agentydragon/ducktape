@@ -1,4 +1,4 @@
-package maintenance
+package journalmaintenance
 
 import (
 	"context"

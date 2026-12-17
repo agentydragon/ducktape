@@ -1,7 +1,6 @@
 """config.proto's rules hold under protovalidate-py, which checks what cdk8s renders."""
 
 from collections.abc import Callable
-from datetime import timedelta
 
 import protovalidate
 import pytest
@@ -43,21 +42,6 @@ def _set_sampler(settings: config_pb2.Settings) -> None:
     settings.ingress.allow_sampler_protection = True
 
 
-def _set_retention(value: str) -> Callable[[config_pb2.Settings], None]:
-    def apply(settings: config_pb2.Settings) -> None:
-        settings.ingress.http_body_retention = value
-
-    return apply
-
-
-def _retain_indefinitely(settings: config_pb2.Settings) -> None:
-    settings.ingress.retain_http_bodies.indefinite.SetInParent()
-
-
-def _retain_for_a_week(settings: config_pb2.Settings) -> None:
-    settings.ingress.retain_http_bodies.duration.FromTimedelta(timedelta(days=7))
-
-
 def _spiffe_listener(settings: config_pb2.Settings) -> None:
     settings.rpc.ClearField("auth")
     settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
@@ -69,12 +53,6 @@ def _spiffe_listener(settings: config_pb2.Settings) -> None:
         pytest.param(lambda settings: None, id="required only"),
         pytest.param(_set_sampler, id="protection with sampler"),
         pytest.param(_spiffe_listener, id="spiffe listener message"),
-        *(
-            pytest.param(_set_retention(value), id=f"retention {value}")
-            for value in ("none", "indefinite", "24h", "7d")
-        ),
-        pytest.param(_retain_indefinitely, id="retain indefinitely"),
-        pytest.param(_retain_for_a_week, id="retain for a week"),
     ],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
@@ -99,11 +77,6 @@ def _nan_fold_interval(settings: config_pb2.Settings) -> None:
     settings.fold_interval_s = float("nan")
 
 
-def _both_retention_forms(settings: config_pb2.Settings) -> None:
-    settings.ingress.http_body_retention = "indefinite"
-    _retain_indefinitely(settings)
-
-
 def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
     settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
 
@@ -115,9 +88,7 @@ def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
         pytest.param(_policy_service_as_app, id="policy service as another caller"),
         pytest.param(_agent_reader, id="agent identity as reader service"),
         pytest.param(_nan_fold_interval, id="NaN fold interval"),
-        pytest.param(_both_retention_forms, id="both retention forms"),
         pytest.param(_both_listener_auth_forms, id="spiffe beside auth"),
-        *(pytest.param(_set_retention(value), id=f"retention {value!r}") for value in ("", "0s", "1.5h", "1d2h", "1w")),
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:

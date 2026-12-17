@@ -107,11 +107,6 @@ func TestBulkJournalRangeRespectsReviewedBoundsAndRetries(t *testing.T) {
 		t.Fatalf("protected busy Session: %v", err)
 	}
 	postgres.Exec(t, store.DB(), "UPDATE sampler_session SET blocked=false WHERE id=$1", id)
-	postgres.Exec(t, store.DB(), "INSERT INTO sampler_http_body(session_id,sequence,destination,payload) VALUES($1,5,'old-target','body')", id)
-	if _, err := store.ReclaimJournalRange(ctx, history, id, 0, 6, o); err == nil || history.protected != 0 {
-		t.Fatalf("protected beyond pending body: %v", err)
-	}
-	postgres.Exec(t, store.DB(), "DELETE FROM sampler_http_body WHERE session_id=$1", id)
 
 	// Pause after proof of the second page, before its local transaction.
 	var charged int64

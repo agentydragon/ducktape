@@ -1,7 +1,6 @@
 package sessionstore
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/eventblock"
-	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -48,7 +45,6 @@ type fixtureHistory struct {
 	cursor              uint64
 	initialACK          *uint64
 	loseAcknowledgement bool
-	httpBodyHandoff     bool
 	onEntry             func() error
 	snapshots           []*sessionpb.Attached
 	received            chan uint64
@@ -86,12 +82,12 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 		return status.Error(codes.Unauthenticated, "fixture delegated Session provenance mismatch")
 	}
 	h.mu.Lock()
-	cursor, handoff := h.cursor, h.httpBodyHandoff
+	cursor := h.cursor
 	if h.initialACK != nil {
 		cursor = *h.initialACK
 	}
 	h.mu.Unlock()
-	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor, HttpBodyHandoff: handoff}); err != nil {
+	if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor}); err != nil {
 		return err
 	}
 	for {
@@ -144,7 +140,7 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 			if lose {
 				return status.Error(codes.Unavailable, "fixture lost acknowledgement")
 			}
-			if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor, HttpBodyHandoff: handoff}); err != nil {
+			if err := stream.Send(&ingresspb.Acknowledgement{Cursor: cursor}); err != nil {
 				return err
 			}
 		}
@@ -518,249 +514,6 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	}
 }
 
-func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
-	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024)}
-	target, tls := startFixtureHistory(t, history)
-	store := newTestStore(t)
-	store.httpBodyReleaseTarget = target
-	store.httpBodyDeleteBatch = 1
-	session := exportFixtureSession(t, store)
-	ctx := t.Context()
-	owner := claim(t, store, session)
-	intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	before, err := store.CurrentCursor(ctx, session.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	store.eventBlockV2Writes = true
-	// The provider read appends two references and a progress event.
-	store.eventBlockProfile = eventblock.DefaultProfile(int(before) + 3)
-	traceLiveJournalInserts(t, store)
-	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intent}
-	frame := protocol.WireBytes{Bytes: bytes.Repeat([]byte{0, 0xff, 'x'}, BoundaryBytes/2)}
-	if err := evidence.Record(ctx, frame, false); err != nil {
-		t.Fatal(err)
-	}
-	assertLiveJournalInserts(t, store)
-	read := func() []*eventlogpb.EventEntry {
-		t.Helper()
-		entries, err := store.Events(ctx, session.ID, 0, 64)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return entries
-	}
-	checkPending := func(want int) {
-		t.Helper()
-		if n := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_http_body WHERE session_id=$1`, session.ID); n != want {
-			t.Fatalf("pending bodies=%d, want %d", n, want)
-		}
-	}
-	checkPending(2)
-	rows, err := store.DB().QueryContext(ctx, `SELECT payload,payload_format,original_bytes FROM sampler_http_body
-		WHERE session_id=$1 ORDER BY sequence`, session.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fragmentIndex := 0
-	for rows.Next() {
-		var stored []byte
-		var format httpbody.Format
-		var originalBytes int
-		if err := rows.Scan(&stored, &format, &originalBytes); err != nil {
-			rows.Close()
-			t.Fatal(err)
-		}
-		start := fragmentIndex * BoundaryBytes
-		end := min(start+BoundaryBytes, len(frame.Bytes))
-		if start >= len(frame.Bytes) || originalBytes != end-start {
-			rows.Close()
-			t.Fatalf("stored fragment %d declares %d bytes, want %d", fragmentIndex, originalBytes, end-start)
-		}
-		if format != httpbody.Zstd {
-			rows.Close()
-			t.Fatalf("fragment %d stored as %q", fragmentIndex, format)
-		}
-		decoded, err := httpbody.Decode(stored, format, originalBytes)
-		if err != nil || !bytes.Equal(decoded, frame.Bytes[start:end]) {
-			rows.Close()
-			t.Fatalf("stored fragment %d did not decode to the HTTP response bytes: %v", fragmentIndex, err)
-		}
-		if bytes.Equal(stored, frame.Bytes[start:end]) || len(stored) >= originalBytes {
-			rows.Close()
-			t.Fatalf("stored fragment %d is not compressed: stored=%d original=%d", fragmentIndex, len(stored), originalBytes)
-		}
-		fragmentIndex++
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		t.Fatal(err)
-	}
-	if err := rows.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if fragmentIndex != 2 {
-		t.Fatalf("stored %d compressed fragments, want 2", fragmentIndex)
-	}
-	original := read()
-	var payload []byte
-	var first uint64
-	for _, entry := range original {
-		b := entry.GetEvent().GetBoundaryRecord()
-		if len(b.GetHttpBodySha256()) > 0 {
-			if b.GetMediaType() != "application/octet-stream" || b.GetFragmentCount() != 2 {
-				t.Fatalf("unexpected HTTP media type %q or fragment count %d", b.GetMediaType(), b.GetFragmentCount())
-			}
-			if first == 0 {
-				first = entry.GetCursor()
-			}
-			payload = append(payload, b.Payload...)
-		}
-	}
-	if !bytes.Equal(payload, frame.Bytes) {
-		t.Fatalf("read %d body bytes, want %d", len(payload), len(frame.Bytes))
-	}
-	stored, err := readJournalRange(ctx, store.DB(), session.ID, first, first)
-	if err != nil || len(stored) != 1 || len(stored[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
-		t.Fatalf("journal duplicated pending bytes at %d, err=%v", first, err)
-	}
-	if err := store.AcknowledgeHTTPBodies(ctx, session.ID, "other-history", first); err != nil {
-		t.Fatal(err)
-	}
-	// A pre-handoff receiver cannot safely accept the new representation.
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
-		t.Fatal("sent a detached body to a legacy receiver")
-	}
-	checkPending(2)
-	history.mu.Lock()
-	history.httpBodyHandoff, history.loseAcknowledgement = true, true
-	history.mu.Unlock()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
-		t.Fatal("expected a lost acknowledgement")
-	}
-	checkPending(2)
-	history.mu.Lock()
-	received := proto.Equal(history.entries[first], original[first-1])
-	history.mu.Unlock()
-	if !received {
-		t.Fatal("History did not receive the pending payload with its reference")
-	}
-	// A peer with release disabled can finish the snapshot before this process
-	// restarts. Pending bodies must still trigger a push without another turn.
-	if err := store.CommitCheckpoint(ctx, session.ID, target, original[len(original)-1].GetCursor()); err != nil {
-		t.Fatal(err)
-	}
-	// A fresh exporter gets the committed cursor in its initial ACK.
-	restarted := New(store.DB(), store.operationTimeout, nil)
-	restarted.httpBodyReleaseTarget, restarted.httpBodyDeleteBatch = target, 1
-	if pending, err := restarted.PendingSessions(ctx, target, "", 10, false); err != nil || len(pending) != 1 || pending[0].ID != session.ID {
-		t.Fatalf("missing pending cleanup after restart: sessions=%v err=%v", pending, err)
-	}
-	if err := historyexport.ExportSession(ctx, restarted, session.ID, target, tls, fixturePaging); err != nil {
-		t.Fatal(err)
-	}
-	checkPending(0)
-	if pending, err := restarted.PendingSessions(ctx, target, "", 10, false); err != nil || len(pending) != 0 {
-		t.Fatalf("completed cleanup still pending: sessions=%v err=%v", pending, err)
-	}
-	after := read()
-	if len(after) != len(original) {
-		t.Fatalf("journal length changed from %d to %d", len(original), len(after))
-	}
-	for i, entry := range after {
-		expected := original[i]
-		if b := expected.GetEvent().GetBoundaryRecord(); len(b.GetHttpBodySha256()) > 0 {
-			b.Payload = nil
-		}
-		if !proto.Equal(entry, expected) {
-			t.Fatalf("journal changed at cursor %d beyond releasing its body", entry.GetCursor())
-		}
-	}
-}
-
-func TestLegacyHTTPBodyRowsRemainReadable(t *testing.T) {
-	store := newTestStore(t)
-	store.httpBodyReleaseTarget = "history"
-	session := exportFixtureSession(t, store)
-	ctx := t.Context()
-	owner := claim(t, store, session)
-	intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	frame := protocol.WireBytes{Bytes: []byte("legacy uncompressed marker")}
-	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intent}
-	if err := evidence.Record(ctx, frame, false); err != nil {
-		t.Fatal(err)
-	}
-	var sequence uint64
-	if err := store.DB().QueryRowContext(ctx, `SELECT sequence FROM sampler_http_body WHERE session_id=$1`, session.ID).Scan(&sequence); err != nil {
-		t.Fatal(err)
-	}
-	postgres.Exec(t, store.DB(), `UPDATE sampler_http_body SET payload=$1,payload_format='identity',original_bytes=NULL WHERE session_id=$2`, frame.Bytes, session.ID)
-	entries, err := store.Events(ctx, session.ID, sequence-1, 1)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("read legacy body fragment: entries=%d err=%v", len(entries), err)
-	}
-	boundary := entries[0].GetEvent().GetBoundaryRecord()
-	if !bytes.Equal(boundary.GetPayload(), frame.Bytes) {
-		t.Fatalf("legacy body changed: got %q, want %q", boundary.GetPayload(), frame.Bytes)
-	}
-}
-
-func TestHTTPBodyHandoffDuringPartialExport(t *testing.T) {
-	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024), httpBodyHandoff: true}
-	target, tls := startFixtureHistory(t, history)
-	store := newTestStore(t)
-	session := exportFixtureSession(t, store)
-	ctx := t.Context()
-	owner := claim(t, store, session)
-	intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
-	if err != nil {
-		t.Fatal(err)
-	}
-	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intent}
-	frame := protocol.WireBytes{Bytes: []byte("raw-only marker")}
-	// The first read uses the default keep policy and must survive a later switch.
-	if err := evidence.Record(ctx, frame, false); err != nil {
-		t.Fatal(err)
-	}
-	store.httpBodyReleaseTarget = target
-	for range 2 {
-		if err := evidence.Record(ctx, frame, false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var first int
-	if err := store.DB().QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body WHERE session_id=$1`, session.ID).Scan(&first); err != nil {
-		t.Fatal(err)
-	}
-	paging := historyexport.Paging{PageEntries: first, PagesPerTurn: 1}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, paging); err != nil {
-		t.Fatal(err)
-	}
-	if cp, err := store.Checkpoint(ctx, session.ID, target); err != nil || cp != nil {
-		t.Fatalf("partial export checkpoint %v, err=%v", cp, err)
-	}
-	entries, err := store.Events(ctx, session.ID, uint64(first-3), 5)
-	if err != nil || len(entries) != 5 {
-		t.Fatalf("read %d entries, err=%v", len(entries), err)
-	}
-	for i, want := range []bool{true, false, true} {
-		b := entries[2*i].GetEvent().GetBoundaryRecord()
-		if b.GetBoundary() != "provider_wire" || (len(b.GetPayload()) > 0) != want {
-			t.Fatalf("wire record %d: %v, want payload=%t", i, b, want)
-		}
-	}
-	postgres.Exec(t, store.DB(), `UPDATE sampler_http_body SET payload='corrupt' WHERE session_id=$1`, session.ID)
-	if _, err := store.Events(ctx, session.ID, 0, 64); err == nil {
-		t.Fatal("corrupt HTTP fragment was served")
-	}
-}
-
 // Simulate a future GC transaction at a standalone-row boundary.
 func simulateReclaimedRows(t *testing.T, store *Store, id string, floor int) {
 	t.Helper()
@@ -788,14 +541,6 @@ func TestJournalReclaimedPrefixAndCorruptSuffix(t *testing.T) {
 	inv, err := store.VerifyJournalInventory(ctx)
 	if err != nil || inv.Totals().ReclaimedEntries != 2 || inv.Totals().VerificationError() != nil {
 		t.Fatalf("inventory: %+v %v", inv, err)
-	}
-	work, err := store.HTTPBodyPruneWorkEstimate(ctx)
-	if err != nil || work != 7 {
-		t.Fatalf("estimated work: %d %v", work, err)
-	}
-	prune, err := store.PruneLegacyHTTPBodies(ctx, id, HTTPBodyPruneOptions{})
-	if err != nil || prune.ScannedEvents != 6 {
-		t.Fatalf("prune: %+v %v", prune, err)
 	}
 	result, err := store.CompactJournal(ctx, id, false)
 	if err != nil || result.Events != 6 {

@@ -70,7 +70,7 @@ func NewAppendMetrics(meter metric.Meter) (*AppendMetrics, error) {
 		return nil, fmt.Errorf("create History append entries histogram: %w", err)
 	}
 	appendWireBytes, err := meter.Int64Histogram("agentplane_history_append_wire_bytes",
-		metric.WithDescription("Serialized EventEntry bytes for newly committed cursors per append, before HTTP body normalization."),
+		metric.WithDescription("Serialized EventEntry bytes for newly committed cursors per append, before provider body canonicalization."),
 		metric.WithUnit("By"),
 		metric.WithExplicitBucketBoundaries(1<<10, 4<<10, 16<<10, 64<<10, 256<<10, 1<<20, 4<<20, 8<<20))
 	if err != nil {

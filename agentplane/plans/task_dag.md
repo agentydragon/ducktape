@@ -2726,8 +2726,10 @@ flowchart TD
     SAMPLER_JOURNAL_AUDIT[Blocked: exact current journal coverage and exclusions]
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
     HTTP_BODY_MIGRATION[In progress: guarded History-only HTTP cleanup]
-    BACKUP_RESTORE_HOLD -. restore coverage unavailable .-> HTTP_BODY_LEGACY_RETIREMENT
-    HTTP_BODY_MIGRATION -->|verified coverage and rollback| HTTP_BODY_LEGACY_RETIREMENT[Blocked: retire temporary HTTP migration paths]
+    BACKUP_RESTORE_HOLD -. no proof or deletion trial .-> SAMPLER_JOURNAL_RETENTION_DESIGN
+    HTTP_CAPTURE_STOP[Roll out capture-free Sampler and History]
+    HTTP_CAPTURE_STOP -->|old binaries drained| HTTP_BODY_LEGACY_RETIREMENT[Drop detached body tables and obsolete configuration]
+    HTTP_BODY_MIGRATION -->|verified inline cleanup| HTTP_BODY_LEGACY_RETIREMENT
     HTTP_BODY_MIGRATION -->|complete scans, resolve skips, then repeat exact audit| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|eligible prefix for a trial| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
@@ -2762,16 +2764,15 @@ Automatic titles remain deferred under
 Do not re-enable them without new operator direction. The December 14–15 archive and restore measurements
 in [the storage plan](storage_representations.md#restore-archive-headroom) are historical; they do
 not establish current backup coverage or recoverability. The current cleanup guard's `archive OK`
-reading is not a base-backup or restore check. Keep Sampler journal deletion and rollback-path
-retirement gated until the operator changes direction and fresh recovery evidence exists.
+reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
+gated until the operator changes direction and fresh recovery evidence exists.
 
 ### `PROVIDER_EVIDENCE_INVENTORY` — measure duplicate provider evidence
 
 **Ready.** For each [provider API](storage_representations.md#inventory-completed-provider-attempts),
 report retained bytes, readers and required lifetimes by representation. Identify what can
 be referenced or omitted safely. Account for
-[trace retention](storage_representations.md#restore-archive-headroom) and copies left after HTTP
-expiry. Independent of the historical cleanup.
+[trace retention](storage_representations.md#restore-archive-headroom) and copies left after retiring raw HTTP capture. Independent of the historical cleanup.
 
 ### `LANGFUSE_ATTEMPT_LINKS` — open one Sampler attempt in Langfuse
 
@@ -2792,10 +2793,10 @@ to the diagnostics review without waiting for a UI rollout.
 
 ### `PROVIDER_DIAGNOSTICS_DESIGN` — decide whether to retain provider exchanges and where
 
-**Operator decision.** Which request–response pairs do we need for debugging, if any?
-Prefer no extra body capture by default. Where needed, choose one owner per attempt
-(producer, History or Langfuse) and a debugging window. Keep attempt IDs and
-outcomes usable after expiry. Distinguish reconstructed requests from exact wire bytes.
+**Partly decided, December 17.** Retire raw HTTP recording in Sampler and History.
+Use parsed evidence and Langfuse where available. A [short-lived ingress recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
+is deferred until a debugging case requires it. The ownership and lifetimes of parsed
+records and completed intents remain open. Distinguish reconstructed requests from exact bytes.
 
 Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
 now. Use the inventory and Langfuse coverage for final review. Record what Claude Code, Codex
@@ -2867,8 +2868,7 @@ before issuing any proof. No Sampler journal entries are authorized for deletion
 
 **Operator decision.** Keep both journals, rely on the producer for old reads, or let
 History own the exported prefix? Prefer a [bounded Sampler tail](sampler_journal_retention.md#implementation-and-validation-gates)
-where History can protect the original entries. Keep unexported work, pending diagnostics
-and recovery state local. Review independent restores, export-disabled deployments,
+where History can protect the original entries. Keep unexported work and recovery state local. Review independent restores, export-disabled deployments,
 Session deletion and rollback before transferring ownership.
 
 **Current hold, December 17.** The operator disabled and deleted Agentplane backups and directed
@@ -2882,30 +2882,32 @@ would allow zero local tail after verified handoff in the minimal deployment.
 A checkpoint alone cannot justify deletion.
 The audit authorizes neither protection nor reclamation.
 
+### `HTTP_CAPTURE_STOP` — stop recording provider HTTP bodies
+
+**Staging, December 17.** [Capture and retention are disabled](https://github.com/agentydragon/ducktape/pull/25726).
+Both Deployments rolled. At 10:44 UTC the caught-up replica reported zero rows in both
+detached body tables. The legacy inline scan is separate and still running.
+Roll out the capture-free binaries while the old configuration still parses. Verify that
+new attempts retain parsed evidence and can continue without creating wire events. Keep
+the pinned cleanup image available through verification.
+
 ### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
 
-**Staging status, December 17 UTC.** The former-writer preview, apply and verification jobs are
-complete. The earlier History-only `prune-http-bodies` apply stopped after the primary changed at
-03:07 UTC: it reached 25.6%, with zero failures and 234 skipped ranges. A guarded History-only apply
-resumed at 06:09 UTC with the initial readings `archive OK`, zero replica lag and the configured
-1 MiB/s rate. These readings do not establish scan completion or backup recoverability.
+**Staging, December 17 UTC.** Former-writer repair and verification finished. After a
+primary change the History-only apply restarted at 06:09 UTC. At 10:31 UTC the Job reported
+32% of estimated work and zero failures. Inspect the final counters for unmatched writers,
+retained inline bodies and skipped ranges. The running process loaded the earlier seven-day
+window. Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration)
+to verify coverage with retention disabled. This does not authorize deleting journal entries.
 
-After a primary change or restart, follow the
-[maintenance restart procedure](../httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job):
-save the prior phase summaries and logs, confirm its Job and Pod have stopped, recheck the current
-primary and guard readings, and create a fresh guarded Job. It rescans from the beginning while
-leaving committed replacements intact. Review the new summary and every skipped range; do not use
-the earlier zero-failure count as proof of full coverage. Agentplane backups remain disabled and
-deleted; do not re-enable them. This HTTP-body cleanup does not authorize Sampler journal deletion.
-Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
+### `HTTP_BODY_LEGACY_RETIREMENT` — drop detached bodies and old settings
 
-### `HTTP_BODY_LEGACY_RETIREMENT` — remove temporary HTTP migration paths
-
-**Blocked on migration and recovery verification.** Require zero legacy inline bodies, pending
-legacy exports and unresolved skips in both stores. Verify compatible rollback and current restore
-coverage, then
-remove the [temporary readers, commands, RPC and grants](storage_representations.md#complete-the-historical-http-body-migration).
-Verify current capture, handoff, expiry and replay still work.
+**Hold the schema rollout** until both serving images have stopped accessing body tables,
+the pinned Jobs have exited and the legacy scan has been verified. Remove the obsolete settings,
+reader grants and detached tables. Check that both tables are absent and retained cursors,
+digests and replay still work. Roll back only to capture-free binaries. This irreversible
+diagnostic cleanup was requested separately from journal reclamation. Backups remain disabled
+and deleted. Do not re-enable them or issue journal protections.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 

@@ -28,6 +28,11 @@ type Protection struct {
 	ProtectedThrough uint64
 }
 
+func (s *Store) isSamplerWriter(writer Writer) bool {
+	service, ok := writer.(ServiceWriter)
+	return ok && s.options.SamplerServiceActor != "" && service.SPIFFEID == s.options.SamplerServiceActor
+}
+
 // SamplerJournalStatus checks the retained binding in one snapshot, even if the
 // original Identity has retired. No maintenance lookup may call bindWriter.
 func (s *Store) SamplerJournalStatus(ctx context.Context, journal SamplerJournal) (Protection, error) {
@@ -131,8 +136,6 @@ func verifyPrefix(ctx context.Context, tx *sql.Tx, j SamplerJournal, after, thro
 	}
 	verified := after
 	for i, entry := range entries {
-		// Inline diagnostics are eligible for a later destructive policy change.
-		// Only protect the immutable journal representation after detachment.
 		if entry.GetEvent() == nil || entry.GetOrigin().GetSourceId() != j.Source ||
 			entry.GetOrigin().GetSequence() != entry.Cursor || len(httpBodyBoundary(entry).GetPayload()) != 0 {
 			break

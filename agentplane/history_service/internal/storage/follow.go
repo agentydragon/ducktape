@@ -111,22 +111,9 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 		if err != nil {
 			return err
 		}
-		var boundaryCursors []int64
-		for _, reference := range references {
-			if reference.kind == historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD {
-				boundaryCursors = append(boundaryCursors, int64(reference.cursor))
-			}
-		}
-		bodySizes, err := s.activeHTTPBodySizes(ctx, tx, sessionID, boundaryCursors)
-		if err != nil {
-			return err
-		}
 		count, size := 0, 32
 		for _, reference := range references {
 			indexedSize := reference.size
-			if payloadBytes, ok := bodySizes[reference.cursor]; ok {
-				indexedSize += bodySize(payloadBytes)
-			}
 			if count == FollowEntriesLimit || (count > 0 && size+indexedSize+6 > FollowBytesLimit) {
 				break
 			}
@@ -136,7 +123,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references[:count]); err != nil {
 			return err
 		}
-		if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
+		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
 			return err
 		}
 		page.ThroughCursor = page.LastCursor

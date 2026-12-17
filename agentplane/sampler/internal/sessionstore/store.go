@@ -50,8 +50,6 @@ type Store struct {
 	eventBlockProfile          eventblock.Profile
 	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
-	httpBodyReleaseTarget      string
-	httpBodyDeleteBatch        int
 	// now dates the model-visible environment context.
 	now func() time.Time
 }
@@ -68,12 +66,10 @@ func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.S
 			initialBackoff: settings.ProviderRetryInitialBackoff(), maxBackoff: settings.ProviderRetryMaxBackoff(),
 			window: settings.ProviderRetryWindow(),
 		},
-		eventBlockV2Writes:    settings.GetEventBlockV2Writes(),
-		eventBlockProfile:     settings.PackingProfile(),
-		idleJournalPacker:     new(atomic.Pointer[eventblock.Packer]),
-		contextSourceWrites:   settings.GetContextSourceWrites(),
-		httpBodyReleaseTarget: settings.HTTPBodyReleaseTarget(),
-		httpBodyDeleteBatch:   settings.HTTPBodyDeleteBatchSize(),
+		eventBlockV2Writes:  settings.GetEventBlockV2Writes(),
+		eventBlockProfile:   settings.PackingProfile(),
+		idleJournalPacker:   new(atomic.Pointer[eventblock.Packer]),
+		contextSourceWrites: settings.GetContextSourceWrites(),
 	}
 }
 

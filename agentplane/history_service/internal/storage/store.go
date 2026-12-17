@@ -167,10 +167,7 @@ type Options struct {
 	RepackBatchBudget  time.Duration
 	RepackLockWait     time.Duration
 	SettleDeltas       bool
-	// HTTPBodyRetention is nil for the default indefinite retention of digest-bearing events.
-	// Explicit policies may drop bodies or expire them while keeping hash references in the journal.
-	HTTPBodyRetention *HTTPBodyRetentionPolicy
-	// SamplerServiceActor is the exact writer allowed to offload bodies and protect journal entries.
+	// SamplerServiceActor is the exact writer allowed to protect journal entries.
 	SamplerServiceActor string
 }
 
@@ -527,7 +524,6 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 			measured.writer = appendWriterMetricLabel(s, row.writer)
 		}
 		opening := row.lastCursor
-		allowHTTPBodyEquivalence := s.isSamplerWriter(row.writer)
 		var appended []pendingEvent
 		var replay []replayEvent
 		for i, entry := range entries {
@@ -538,7 +534,7 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 			if row.sourceID != nil && *row.sourceID != sourceID {
 				return conflict("source changed at %d", cursor)
 			}
-			storedEntry, httpBody, err := s.prepareHTTPBody(row.writer, entry)
+			storedEntry, err := canonicalHTTPBodyEntry(entry)
 			if err != nil {
 				return err
 			}
@@ -549,14 +545,14 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 						return err
 					}
 				}
-				if err := checkReplay(replay[0], storedEntry, allowHTTPBodyEquivalence); err != nil {
+				if err := checkReplay(replay[0], storedEntry); err != nil {
 					return err
 				}
 				replay = replay[1:]
 				continue
 			}
 			if cursor <= row.lastCursor {
-				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, allowHTTPBodyEquivalence); err != nil {
+				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry); err != nil {
 					return err
 				}
 				continue
@@ -566,9 +562,6 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 			}
 			payload, err := marshal(storedEntry)
 			if err != nil {
-				return err
-			}
-			if err := s.storeHTTPBody(ctx, tx, sessionID, storedEntry, httpBody); err != nil {
 				return err
 			}
 			row.sourceID, row.lastCursor = &sourceID, cursor
@@ -685,15 +678,15 @@ func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reques
 }
 
 // checkReplay accepts equality or a cursor whose exact payload was settled or removed.
-func checkReplay(stored replayEvent, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+func checkReplay(stored replayEvent, entry *eventlogpb.EventEntry) error {
 	if stored.unstored {
 		return nil
 	}
-	return compareReplay(stored.entry, entry, allowHTTPBodyEquivalence)
+	return compareReplay(stored.entry, entry)
 }
 
-func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
-	if !proto.Equal(stored, entry) && (!allowHTTPBodyEquivalence || !sameHTTPBodyReplay(stored, entry)) {
+func compareReplay(stored, entry *eventlogpb.EventEntry) error {
+	if !proto.Equal(stored, entry) && !sameHTTPBodyReplay(stored, entry) {
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
 	return nil
@@ -885,16 +878,16 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 
 // ReadPage reads the prefix watermark and lifecycle from the same history-row snapshot.
 func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readPage(ctx, sessionID, afterCursor, limit, true)
+	return s.readPage(ctx, sessionID, afterCursor, limit)
 }
 
-// ReadFoldPage leaves detached diagnostics out of the Thread projection. The fold
-// ignores boundary records and can progress even if a debug copy is corrupt.
+// ReadFoldPage returns the canonical event representation. The fold ignores
+// boundary records.
 func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readPage(ctx, sessionID, afterCursor, limit, false)
+	return s.readPage(ctx, sessionID, afterCursor, limit)
 }
 
-func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, includeHTTPBodies bool) (*historypb.ReadSessionEventsResponse, error) {
+func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
@@ -925,10 +918,8 @@ func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references); err != nil {
 			return err
 		}
-		if includeHTTPBodies {
-			if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
-				return err
-			}
+		if err := canonicalizeHTTPBodyEntries(page.Entries); err != nil {
+			return err
 		}
 		if len(page.Entries) > 0 {
 			through = page.Entries[len(page.Entries)-1].Cursor
@@ -1107,7 +1098,7 @@ func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uui
 	if err != nil {
 		return err
 	}
-	if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
+	if err := canonicalizeHTTPBodyEntries(entries); err != nil {
 		return err
 	}
 	for index, entry := range entries {

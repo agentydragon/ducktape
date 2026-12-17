@@ -84,7 +84,7 @@ func TestExportCollectionBypassesImmediateWork(t *testing.T) {
 		{name: "page cap", next: PendingSession{Entries: 8, CoalesceTurn: "turn-1"}},
 		{name: "turn completed", next: PendingSession{Entries: 4}},
 		{name: "next turn started", next: PendingSession{Entries: 4, CoalesceTurn: "turn-2"}},
-		{name: "handoff only", next: PendingSession{CoalesceTurn: "turn-1"}},
+		{name: "idle protection check", next: PendingSession{CoalesceTurn: "turn-1"}},
 		{name: "catch-up", next: PendingSession{Entries: 4, CoalesceTurn: "turn-1"}, catchUp: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

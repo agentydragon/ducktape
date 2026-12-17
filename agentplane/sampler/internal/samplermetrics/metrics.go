@@ -29,7 +29,7 @@ type instruments struct {
 	generation, lag, projection, transaction, phase, databasePhase, toCell, toSampling metric.Float64Histogram
 	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase                    metric.Float64Histogram
 	batch                                                                              metric.Int64Histogram
-	events, pairs, coalescedReads                                                      metric.Int64Counter
+	events, pairs                                                                      metric.Int64Counter
 	terminalWireReads                                                                  metric.Int64Histogram
 	terminalFirstReadToCommit                                                          metric.Float64Histogram
 	mu                                                                                 sync.Mutex
@@ -64,11 +64,10 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithDescription("Unique verified content rows used by successful cache-eligible provider renders"))),
 		providerCacheRenders: must(m.Int64Counter("sampler_provider_render_cache_renders_total",
 			metric.WithDescription("Successful cache-eligible provider renders by reuse and retention result"))),
-		pairs:          must(m.Int64Counter("sampler_handoff_pairs_total")),
-		batch:          must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
-		events:         must(m.Int64Counter("sampler_provider_events_total")),
-		coalescedReads: must(m.Int64Counter("sampler_evidence_coalesced_reads_total")),
-		pending:        make(map[*Stream]int),
+		pairs:   must(m.Int64Counter("sampler_handoff_pairs_total")),
+		batch:   must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
+		events:  must(m.Int64Counter("sampler_provider_events_total")),
+		pending: make(map[*Stream]int),
 		terminalWireReads: must(m.Int64Histogram("sampler_terminal_wire_reads",
 			metric.WithExplicitBucketBoundaries(1, 2, 3, 4, 8, 12, 16, 24, 32, 64))),
 		terminalFirstReadToCommit: seconds("terminal_first_read_to_commit"),
@@ -101,7 +100,7 @@ func label(key, value string) metric.MeasurementOption {
 	return metric.WithAttributes(attribute.String(key, value))
 }
 
-// Stream observes complete data-bearing SSE frames before wire persistence.
+// Stream observes complete data-bearing SSE frames before parsing.
 // One read may overlap persistence of the previous read. Track both groups
 // under metrics.mu so their projection times and oldest pending age stay exact.
 type Stream struct {
@@ -176,7 +175,7 @@ func (s *Stream) BeginBlock(buffered bool) {
 	}
 }
 
-// TerminalCommitted includes raw evidence writes and waits between fragments.
+// TerminalCommitted measures from the first read of the terminal event through its commit.
 func (s *Stream) TerminalCommitted() {
 	elapsed := time.Since(s.blockAt)
 	s.metrics.terminalWireReads.Record(s.ctx, s.blockReads)
@@ -257,15 +256,12 @@ func (i *instruments) recordDatabaseTransactionPhase(ctx context.Context, phase 
 	i.databasePhase.Record(ctx, elapsed.Seconds(), label("phase", phase))
 }
 
-func Transaction(ctx context.Context, start time.Time, size int, coalesced bool, err error) {
+func Transaction(ctx context.Context, start time.Time, size int, err error) {
 	i := defaultMetrics()
 	outcome := "error"
 	if err == nil {
 		outcome = "ok"
 		i.batch.Record(ctx, int64(size))
-		if coalesced {
-			i.coalescedReads.Add(ctx, 1)
-		}
 	}
 	i.transaction.Record(ctx, time.Since(start).Seconds(), label("outcome", outcome))
 }

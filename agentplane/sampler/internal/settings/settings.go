@@ -23,28 +23,6 @@ type Settings struct {
 // MaxJournalPageEntries is the store limit for a single Events call.
 const MaxJournalPageEntries = 4096
 
-// HTTPBodyCapture is http_body_capture, else the deprecated keep_http_bodies_after_export and omit_http_body_capture.
-func (s Settings) HTTPBodyCapture() samplerconfig.HttpBodyCapture {
-	switch {
-	case s.HttpBodyCapture != nil:
-		return s.GetHttpBodyCapture()
-	case s.GetOmitHttpBodyCapture():
-		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT
-	case s.GetKeepHttpBodiesAfterExport():
-		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP
-	default:
-		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
-	}
-}
-
-// HTTPBodyReleaseTarget pins each pending body to the History destination configured at capture.
-func (s Settings) HTTPBodyReleaseTarget() string {
-	if s.HTTPBodyCapture() == samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP {
-		return ""
-	}
-	return s.GetHistoryTarget()
-}
-
 // ExecutorGateway is gateway, else the deprecated gateway_target and gateway_tls; nil for a direct executor.
 func (s Settings) ExecutorGateway() *samplerconfig.Gateway {
 	if gateway := s.GetGateway(); gateway != nil {
@@ -63,29 +41,6 @@ func (s Settings) DirectExecutorAddress() string {
 		return direct.GetTarget()
 	}
 	return s.GetDirectExecutorTarget()
-}
-
-// HTTPBodyDeleteBatchSize keeps acknowledgement deletion bounded. Existing settings use
-// history_export_page_entries for this batch when the dedicated override is absent.
-func (s Settings) HTTPBodyDeleteBatchSize() int {
-	if s.HttpBodyGcBatchSize == nil {
-		return s.ExportPageEntries()
-	}
-	return int(s.GetHttpBodyGcBatchSize())
-}
-
-// HTTPBodyGCInterval is only active while the sampler is configured to release bodies to History.
-func (s Settings) HTTPBodyGCInterval() time.Duration {
-	if s.HTTPBodyReleaseTarget() == "" {
-		return 0
-	}
-	return protosettings.Duration(s.GetHttpBodyGcInterval(), s.GetHttpBodyGcIntervalS(), time.Second)
-}
-
-func (s Settings) SkipHTTPBodyCapture() bool {
-	capture := s.HTTPBodyCapture()
-	return capture == samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT ||
-		(s.GetHistoryTarget() == "" && capture != samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP)
 }
 
 func (s Settings) ExportPageEntries() int {

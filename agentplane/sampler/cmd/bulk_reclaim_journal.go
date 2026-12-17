@@ -10,9 +10,8 @@ import (
 	"os"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
-	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
-	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/journalmaintenance"
+	"github.com/agentydragon/ducktape/agentplane/journalmaintenance/progress"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
@@ -27,7 +26,7 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 	dryRun := flags.Bool("dry-run", false, "compare Sampler with History without writing")
 	var scope journalmaintenance.Scope
 	scope.Flags(flags)
-	var guard maintenance.Guard
+	var guard journalmaintenance.Guard
 	guard.Flags(flags)
 	o := sessionstore.JournalBulkOptions{BeforeBatch: guard.BeforeBatch}
 	o.MaxEntries = sessionstore.MaxJournalProtectionEntries
@@ -99,7 +98,7 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 	}
 	scan := progress.StartJournal(ctx, false, total)
 	defer scan.Close(ctx)
-	o.OnProgress = func(_ uint64, sourceBytes, _ int64) { scan.Advance(0, 0, sourceBytes, 0) }
+	o.OnProgress = func(_ uint64, sourceBytes, _ int64) { scan.Advance(0, sourceBytes, 0) }
 	ids := scope.Sessions
 	var after string
 	for {
@@ -119,7 +118,7 @@ func previewJournals(ctx context.Context, store *sessionstore.Store, historyDB *
 			var candidate string
 			if result.ExactMatchedEntries > 0 {
 				candidate = fmt.Sprintf("%s:%d:%d", id, result.ReclaimedThrough, result.ExactMatchedThrough)
-				scan.Advance(0, 0, 0, result.ExactMatchedEncodedBytes)
+				scan.Advance(0, 0, result.ExactMatchedEncodedBytes)
 				scan.FinishSession(progress.SessionScanned)
 			} else {
 				scan.FinishSession(progress.SessionSkipped)
@@ -145,7 +144,7 @@ func reclaimJournals(ctx context.Context, store *sessionstore.Store, client ingr
 	}
 	scan := progress.StartJournal(ctx, true, total)
 	defer scan.Close(ctx)
-	o.OnProgress = func(entries uint64, sourceBytes, removed int64) { scan.Advance(0, entries, sourceBytes, removed) }
+	o.OnProgress = func(entries uint64, sourceBytes, removed int64) { scan.Advance(entries, sourceBytes, removed) }
 	for _, r := range ranges {
 		got, err := store.ReclaimJournalRange(ctx, client, r.SessionID, r.After, r.Through, o)
 		slog.InfoContext(ctx, "sampler journal range", "session_id", r.SessionID,

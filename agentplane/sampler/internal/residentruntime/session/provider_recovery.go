@@ -292,7 +292,6 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 	defer stop()
 	hooks.ExtraHeaders = extraHeaders
-	hooks.OmitHTTPBodyCapture = r.settings.SkipHTTPBodyCapture()
 	if n := r.settings.ProviderBatchEvents; n != nil {
 		hooks.BatchEvents = int(*n)
 	}

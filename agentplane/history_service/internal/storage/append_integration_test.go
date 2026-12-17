@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
@@ -178,14 +179,8 @@ func TestAppendLeavesUneconomicalGroupsOutsideTail(t *testing.T) {
 	assertEntries(t, readPage(t, store, id, 0, 10).Entries, entries(1, 5)...)
 }
 
-func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
-	store, id, _ := samplerHTTPBodyStore(t, &HTTPBodyRetentionPolicy{Retain: true})
-	// Expiry tests sweep every Session in this shared database.
-	t.Cleanup(func() {
-		if _, err := store.db.Exec("DELETE FROM session_http_body WHERE session_id=$1", id); err != nil {
-			t.Error(err)
-		}
-	})
+func TestDirectBlockStoresCanonicalProviderReferences(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t)
 	store.options.EventPackers = repackTestPackers(t)
 	var batch []*eventlogpb.EventEntry
 	for cursor := uint64(1); cursor <= 32; cursor++ {
@@ -195,9 +190,6 @@ func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
 	replay := proto.CloneOf(batch[0])
 	replay.Event.GetBoundaryRecord().Payload = nil
 	appendEntries(t, store, id, append(slices.Clone(batch), replay)...)
-	if count := httpBodyCount(t, store, id); count != len(batch) {
-		t.Fatalf("stored %d bodies", count)
-	}
 	fold, err := store.ReadFoldPage(t.Context(), id, 0, 32)
 	if err != nil {
 		t.Fatal(err)
@@ -205,14 +197,16 @@ func TestDirectBlockContainsOnlyHTTPReferences(t *testing.T) {
 	if len(fold.Entries) != len(batch) {
 		t.Fatalf("fold returned %d entries", len(fold.Entries))
 	}
+	digest := sha256.Sum256([]byte("provider read"))
 	for i, entry := range fold.Entries {
 		reference := proto.CloneOf(batch[i])
 		reference.Event.GetBoundaryRecord().Payload = nil
+		reference.Event.GetBoundaryRecord().HttpBodySha256 = digest[:]
 		if !proto.Equal(entry, reference) {
-			t.Fatalf("unexpected HTTP reference at cursor %d", entry.Cursor)
+			t.Fatalf("unexpected provider reference at cursor %d", entry.Cursor)
 		}
 	}
-	assertEntries(t, readPage(t, store, id, 0, 32).Entries, batch...)
+	assertEntries(t, readPage(t, store, id, 0, 32).Entries, fold.Entries...)
 }
 
 func nativePackingStore(t *testing.T, targetEntries int) *Store {

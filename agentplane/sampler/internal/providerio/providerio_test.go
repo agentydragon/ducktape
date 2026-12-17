@@ -20,14 +20,10 @@ import (
 )
 
 type evidenceSink struct {
-	records  []protocol.EvidenceRecord
-	sawReady bool
+	records []protocol.EvidenceRecord
 }
 
-func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
-	if next != nil {
-		s.sawReady = true
-	}
+func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
 	s.records = append(s.records, records...)
 	return nil
 }
@@ -101,7 +97,7 @@ func TestHTTPFailureReasonIsBounded(t *testing.T) {
 	}
 }
 
-func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
+func TestDoRecordsResponseHeadWithoutBody(t *testing.T) {
 	const body = "private provider error details"
 	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{
@@ -115,7 +111,7 @@ func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
 		t.Fatal(err)
 	}
 	sink := &evidenceSink{}
-	response, err := Do(client, request, "x-request-id", sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	response, err := Do(client, request, "x-request-id", sink, protocol.ProviderHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,17 +129,14 @@ func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
 	}
 }
 
-func TestReadSSEOmitCaptureDoesNotSendReadyWire(t *testing.T) {
+func TestReadSSERecordsParsedEventsWithoutWireEvidence(t *testing.T) {
 	const first = "data: first\n\n"
 	const second = "data: second\n\n"
 	const third = "data: third\n\n"
-	reader := capturedBody{
-		Reader: io.MultiReader(strings.NewReader(first), strings.NewReader(second), strings.NewReader(third)),
-		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
-	}
-	sink := reader.sink.(*evidenceSink)
+	reader := io.MultiReader(strings.NewReader(first), strings.NewReader(second), strings.NewReader(third))
+	sink := &evidenceSink{}
 	dispatches := 0
-	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1, OmitHTTPBodyCapture: true}, protocol.APIStyleResponses,
+	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1}, protocol.APIStyleResponses,
 		func(data string, batch *Batch) error {
 			dispatches++
 			batch.Add(protocol.EvidenceRecord{
@@ -155,15 +148,12 @@ func TestReadSSEOmitCaptureDoesNotSendReadyWire(t *testing.T) {
 	if !errors.Is(err, io.EOF) || dispatches != 3 {
 		t.Fatalf("ReadSSE err=%v dispatches=%d, want all parsed frames followed by EOF", err, dispatches)
 	}
-	if sink.sawReady {
-		t.Fatal("raw read-ahead was sent to the evidence sink with capture omitted")
-	}
 	if len(sink.records) != 3 {
 		t.Fatalf("stored parsed records=%d, want 3", len(sink.records))
 	}
 	for _, record := range sink.records {
-		if _, ok := record.Payload.(protocol.WireBytes); ok {
-			t.Fatal("raw wire bytes were persisted with capture omitted")
+		if _, ok := record.Payload.(protocol.HTTPResponseHead); !ok {
+			t.Fatalf("payload=%T, want structured response metadata", record.Payload)
 		}
 		if len(record.Observations) != 1 {
 			t.Fatalf("parsed observations=%v, want one observation for each event", record.Observations)
@@ -400,7 +390,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		hooks.ResponseHeadRecorded()
 		written := make(chan error, 1)
 		go func() {
-			written <- protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte("delta")}, true)
+			written <- protocol.RecordProviderEvidence(ctx, sink, protocol.HTTPResponseHead{HTTPStatus: http.StatusOK}, true)
 		}()
 		<-store.entered
 		// The write outlasts several idle budgets; neither the stream nor the write may be cancelled.
@@ -426,7 +416,7 @@ func TestProviderIdleTimeoutMeasuresProviderSilence(t *testing.T) {
 		defer stop()
 		sink := IdleClockPausedSink(&blockingEvidenceSink{entered: make(chan struct{}, 1), release: closedChannel()}, hooks)
 		hooks.ResponseHeadRecorded()
-		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.WireBytes{Bytes: []byte(": keep-alive")}, false); err != nil {
+		if err := protocol.RecordProviderEvidence(ctx, sink, protocol.HTTPResponseHead{HTTPStatus: http.StatusOK}, false); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -448,7 +438,7 @@ type blockingEvidenceSink struct {
 	ctxErr  error
 }
 
-func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord, _ protocol.ReadyWire) error {
+func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord) error {
 	s.entered <- struct{}{}
 	<-s.release
 	s.ctxErr = ctx.Err()
@@ -474,12 +464,9 @@ func TestStreamLimitReaderFailsOnlyPastLimit(t *testing.T) {
 	}
 }
 
-func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
-	reader := capturedBody{
-		Reader: strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1)),
-		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
-	}
-	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
+func TestReadSSEStreamLimitIsPermanent(t *testing.T) {
+	reader := strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1))
+	err := ReadSSE(t.Context(), reader, &evidenceSink{}, protocol.ProviderHooks{}, protocol.APIStyleChatCompletions,
 		func(string, *Batch) error { return nil })
 	var failure *protocol.ProviderFailure
 	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
@@ -531,7 +518,7 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 
 type rejectingSink struct{ err error }
 
-func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord, protocol.ReadyWire) error {
+func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord) error {
 	return s.err
 }
 
@@ -563,36 +550,48 @@ func (b partialBody) Read(p []byte) (int, error) {
 	return copy(p, "data: partial"), b.err
 }
 
-func TestOverlapKeepsBytesAndReadError(t *testing.T) {
+func TestOverlapPreservesReadResult(t *testing.T) {
 	readErr := errors.New("connection lost")
-	storeErr := errors.New("wire write failed")
-	for _, tc := range []struct {
-		name string
-		take bool
-		want error
-	}{
-		{"already committed", true, readErr},
-		{"standalone write failed", false, storeErr},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stream := streamBody{capturedBody: capturedBody{Reader: partialBody{readErr}, ctx: t.Context(), sink: rejectingSink{storeErr}}}
-			buf := make([]byte, 32)
-			ready := stream.start(len(buf))
-			if tc.take {
-				if got := string(<-ready); got != "data: partial" {
-					t.Fatal(got)
-				}
-			}
-			n, err := stream.Read(buf)
-			if !errors.Is(err, tc.want) {
-				t.Fatalf("got %v, want %v", err, tc.want)
-			}
-			if tc.take && string(buf[:n]) != "data: partial" {
-				t.Fatal("lost committed partial frame")
-			}
-			if !tc.take && (n != 0 || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError))) {
-				t.Fatalf("exposed uncommitted bytes or lost persistence failure: %d %v", n, err)
-			}
-		})
+	stream := streamBody{Reader: partialBody{readErr}, close: func() error { return nil }}
+	buf := make([]byte, 32)
+	stream.start(len(buf))
+	n, err := stream.Read(buf)
+	if !errors.Is(err, readErr) || string(buf[:n]) != "data: partial" {
+		t.Fatalf("read=%q err=%v, want the buffered partial frame and original read error", buf[:n], err)
+	}
+}
+
+type blockedStreamRead struct {
+	started chan struct{}
+	release chan struct{}
+	exited  chan struct{}
+}
+
+func (r *blockedStreamRead) Read([]byte) (int, error) {
+	close(r.started)
+	<-r.release
+	close(r.exited)
+	return 0, io.ErrClosedPipe
+}
+
+func (r *blockedStreamRead) Close() error {
+	close(r.release)
+	return nil
+}
+
+func TestStopCancelsAndJoinsOverlappingRead(t *testing.T) {
+	reader := &blockedStreamRead{started: make(chan struct{}), release: make(chan struct{}), exited: make(chan struct{})}
+	stream := streamBody{Reader: reader, close: reader.Close}
+	stream.start(32)
+	select {
+	case <-reader.started:
+	case <-time.After(time.Second):
+		t.Fatal("overlapping read did not start")
+	}
+	stream.stop()
+	select {
+	case <-reader.exited:
+	default:
+		t.Fatal("stop returned while the overlapping read was still running")
 	}
 }

@@ -26,28 +26,24 @@ type observationSink struct {
 	events   []*eventpb.Event
 	progress []bool
 	head     bool
-	wire     []byte
 	payloads []protocol.ProviderEvidence
 }
 
-func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
-	records = next.AppendTo(records)
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
 	s.batches = append(s.batches, len(records))
 	for _, r := range records {
 		s.events = append(s.events, r.Observations...)
 		s.progress = append(s.progress, r.SemanticProgress)
 		s.payloads = append(s.payloads, r.Payload)
-		switch payload := r.Payload.(type) {
+		switch r.Payload.(type) {
 		case protocol.HTTPResponseHead:
 			s.head = true
-		case protocol.WireBytes:
-			s.wire = append(s.wire, payload.Bytes...)
 		}
 	}
 	return nil
 }
 
-func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
+func TestProviderPersistsParsedEventsWithoutTransportBody(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("content-type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"id\":\"chat_fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"parsed\"},\"finish_reason\":\"stop\"}]}\n\n")
@@ -56,57 +52,50 @@ func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
 	defer server.Close()
 
 	sink := &observationSink{}
-	result, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
-		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	result, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false, protocol.ProviderHooks{})
 	if err != nil || result == nil {
 		t.Fatalf("result=%+v error=%v", result, err)
 	}
-	if !sink.head || len(sink.wire) != 0 {
-		t.Fatalf("head=%t raw wire=%q", sink.head, sink.wire)
+	if !sink.head || len(sink.payloads) != 3 {
+		t.Fatalf("expected only the response head, chunk and completion, got %v", sink.payloads)
 	}
-	if len(sink.events) == 0 || !slices.ContainsFunc(sink.events, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
-		t.Fatalf("parsed observations were lost with raw capture omitted: %v", sink.events)
-	}
-	for _, payload := range sink.payloads {
-		if _, ok := payload.(protocol.WireBytes); ok {
-			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+	for _, payload := range sink.payloads[1:] {
+		if _, ok := payload.(frame); !ok {
+			t.Fatalf("unexpected evidence %T", payload)
 		}
 	}
-}
-
-func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
-	const body = "malformed private provider diagnostic"
-	for _, omitCapture := range []bool{false, true} {
-		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.Header().Set("x-request-id", "req_chat_fixture")
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, body)
-			}))
-			defer server.Close()
-
-			sink := &observationSink{}
-			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
-				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
-			var failure *protocol.ProviderFailure
-			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
-				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
-			}
-			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_chat_fixture") || strings.Contains(reason, body) {
-				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
-			}
-			wantWire := body
-			if omitCapture {
-				wantWire = ""
-			}
-			if string(sink.wire) != wantWire || !sink.head {
-				t.Fatalf("raw wire=%q head=%t, want wire=%q and a durable response head", sink.wire, sink.head, wantWire)
-			}
-		})
+	if len(sink.events) == 0 || !slices.ContainsFunc(sink.events, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("parsed observations were lost: %v", sink.events)
 	}
 }
 
-func TestProviderRetryAfterSurvivesHTTPBodyCaptureOptOut(t *testing.T) {
+func TestProviderHTTPErrorDoesNotPersistResponseBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("x-request-id", "req_chat_fixture")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, body)
+	}))
+	defer server.Close()
+	sink := &observationSink{}
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+	}
+	if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_chat_fixture") || strings.Contains(reason, body) {
+		t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
+	}
+	if !sink.head || len(sink.payloads) != 1 {
+		t.Fatalf("head=%t payloads=%v, want only durable response metadata", sink.head, sink.payloads)
+	}
+	head, ok := sink.payloads[0].(protocol.HTTPResponseHead)
+	if !ok || head.HTTPStatus != http.StatusBadRequest || head.ProviderRequestID != "req_chat_fixture" {
+		t.Fatalf("response metadata=%+v (%T), want HTTP 400 and request ID", sink.payloads[0], sink.payloads[0])
+	}
+}
+
+func TestProviderRetryAfterSurvivesHTTPError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Retry-After", "5")
 		w.WriteHeader(http.StatusTooManyRequests)
@@ -114,8 +103,7 @@ func TestProviderRetryAfterSurvivesHTTPBodyCaptureOptOut(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), &observationSink{}, nil, false,
-		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), &observationSink{}, nil, false, protocol.ProviderHooks{})
 	var failure *protocol.ProviderFailure
 	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRateLimited || failure.RetryAfter != 5*time.Second {
 		t.Fatalf("HTTP 429 error=%v, want rate-limited failure with Retry-After 5s", err)

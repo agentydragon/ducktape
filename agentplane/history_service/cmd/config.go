@@ -10,11 +10,9 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -27,12 +25,10 @@ const (
 )
 
 // config is the settings file (config.proto) plus what the file does not hold: the database URL, which a Secret
-// supplies, and the resolved HTTP body retention.
+// supplies.
 type config struct {
 	settings    *historyconfig.Settings
 	databaseURL string
-	// httpBodyRetention is nil when the file omits both ingress.retain_http_bodies and ingress.http_body_retention.
-	httpBodyRetention *storage.HTTPBodyRetentionPolicy
 }
 
 func requiredDatabaseURL() (string, error) {
@@ -57,33 +53,10 @@ func loadConfig() (config, error) {
 		return config{}, err
 	}
 	c := config{settings: settings, databaseURL: databaseURL}
-	if retention := settings.GetIngress().GetRetainHttpBodies(); retention != nil {
-		policy := httpBodyRetention(retention)
-		c.httpBodyRetention = &policy
-	} else if retention := settings.GetIngress().HttpBodyRetention; retention != nil {
-		// CLEANUP(added 2026-12-17): drop this legacy branch once http_body_retention is reserved.
-		// config.proto checks the shape; the parse also refuses a duration time.Duration cannot hold.
-		policy, err := storage.ParseHTTPBodyRetention(*retention)
-		if err != nil {
-			return config{}, fmt.Errorf("invalid ingress.http_body_retention: %w", err)
-		}
-		c.httpBodyRetention = &policy
-	}
 	if err := c.validate(); err != nil {
 		return config{}, err
 	}
 	return c, nil
-}
-
-// httpBodyRetention is the policy retain_http_bodies selects. A zero duration keeps no body, like the legacy `none`.
-func httpBodyRetention(retention *retentionpb.Retention) storage.HTTPBodyRetentionPolicy {
-	if retention.GetIndefinite() != nil {
-		return storage.HTTPBodyRetentionPolicy{Retain: true}
-	}
-	if duration := retention.GetDuration().AsDuration(); duration > 0 {
-		return storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: duration}
-	}
-	return storage.HTTPBodyRetentionPolicy{}
 }
 
 // validate checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
@@ -112,14 +85,6 @@ func (c config) policyService() identitycache.Peer {
 	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
 }
 
-// httpBodyGCBatchSize defaults to the fold page size.
-func (c config) httpBodyGCBatchSize() int {
-	if size := c.settings.GetIngress().HttpBodyGcBatchSize; size != nil {
-		return int(*size)
-	}
-	return int(c.settings.GetFoldPageSize())
-}
-
 func (c config) requestTimeout() time.Duration {
 	return protosettings.Duration(c.settings.GetRequestTimeout(), c.settings.GetRequestTimeoutS(), time.Second)
 }
@@ -134,15 +99,6 @@ func (c config) foldInterval() time.Duration {
 
 func (c config) watchLease() time.Duration {
 	return protosettings.Duration(c.settings.GetWatchLease(), c.settings.GetWatchLeaseS(), time.Second)
-}
-
-// httpBodyGCInterval defaults to the fold interval.
-func (c config) httpBodyGCInterval() time.Duration {
-	ingress := c.settings.GetIngress()
-	if interval, ok := protosettings.OptionalDuration(ingress.GetHttpBodyGcInterval(), ingress.HttpBodyGcIntervalS, time.Second); ok {
-		return interval
-	}
-	return c.foldInterval()
 }
 
 // eventBlockCodec reads compression, else the deprecated codec string.

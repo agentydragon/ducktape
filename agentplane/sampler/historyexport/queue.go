@@ -46,7 +46,7 @@ func newExportQueue(config workqueue.TypedRateLimitingQueueConfig[string], expor
 	}
 }
 
-// scanPending enqueues pending Sessions after each outbox change and optional periodic rescan until
+// scanPending enqueues pending Sessions after each outbox change and periodic rescan until
 // ctx ends. A failed scan (a DB timeout or failover) is retried after a backoff rather than ending
 // the export loop.
 func (q *exportQueue) scanPending(ctx context.Context, outbox Outbox, target string, changed <-chan struct{}, rescan <-chan time.Time, generation func() uint64, paging Paging) error {

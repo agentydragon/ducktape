@@ -21,7 +21,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
-	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -185,11 +184,9 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		SettleDeltas:        ingressSettings.GetSettleDeltas(),
 		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 		AppendMetrics:       appendMetrics,
-		HTTPBodyRetention:   c.httpBodyRetention,
 	}
-	// Readers apply the same capture-time window as the ingress cleanup worker.
 	history := storage.NewStore(readDB, storage.Options{
-		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
+		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
@@ -291,17 +288,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer unsubscribe()
 	foldContext, stopFold := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFold()
-	// Keep draining scheduled expiries even after a policy change. Share the
-	// fold worker's lifecycle and configured maintenance bounds.
-	expiryDone := make(chan struct{})
-	go func() {
-		defer close(expiryDone)
-		ingressHistory.RunHTTPBodyExpiry(
-			foldContext,
-			c.httpBodyGCInterval(),
-			c.httpBodyGCBatchSize(),
-		)
-	}()
 	folded := make(chan struct{})
 	go func() {
 		defer close(folded)
@@ -324,7 +310,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer release()
 	graceful.Stop(stopping, server)
 	<-folded
-	<-expiryDone
 	return result
 }
 
@@ -349,20 +334,6 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "settle-history" {
 		if err := runSettleHistory(ctx, os.Args[2:]); err != nil {
 			slog.Error("History settlement backfill stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
-		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
-			slog.Error("HTTP body cleanup monitor stopped", "error", err)
-			os.Exit(1)
-		}
-		return
-	}
-	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
-		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
-			slog.Error("History inline HTTP body cleanup stopped", "error", err)
 			os.Exit(1)
 		}
 		return

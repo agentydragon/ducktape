@@ -71,17 +71,17 @@ func IdleBudget(t testing.TB, idle time.Duration) (context.Context, protocol.Pro
 type EvidenceRecorder struct {
 	Batches          []int
 	HeadRecorded     bool
-	Wire             []byte
 	SemanticProgress int
+	Payloads         []protocol.ProviderEvidence
 	// Fail, when set, rejects evidence before it is kept, as a durable store that cannot write would.
 	Fail func(protocol.ProviderEvidence) error
 }
 
-func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
-	records = next.AppendTo(records)
+func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
 	r.Batches = append(r.Batches, len(records))
 	for _, record := range records {
 		evidence := record.Payload
+		r.Payloads = append(r.Payloads, evidence)
 		if r.Fail != nil {
 			if err := r.Fail(evidence); err != nil {
 				return err
@@ -90,11 +90,9 @@ func (r *EvidenceRecorder) RecordBatch(_ context.Context, records []protocol.Evi
 		if record.SemanticProgress {
 			r.SemanticProgress++
 		}
-		switch value := evidence.(type) {
+		switch evidence.(type) {
 		case protocol.HTTPResponseHead:
 			r.HeadRecorded = true
-		case protocol.WireBytes:
-			r.Wire = append(r.Wire, value.Bytes...)
 		}
 	}
 	return nil
