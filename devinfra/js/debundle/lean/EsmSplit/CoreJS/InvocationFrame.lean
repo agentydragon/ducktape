@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.AsyncPrefixFrame
 public import EsmSplit.CoreJS.BindingFrame
 public import EsmSplit.CoreJS.HostFrame
+public import EsmSplit.CoreJS.Request.EvalFrame
 public import EsmSplit.CoreJS.Request.Property
 import EsmSplit.CoreJS.KeyLookup
 

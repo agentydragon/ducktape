@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.LinkedBehavior
-public import EsmSplit.CoreJS.Request.Frame
+public import EsmSplit.CoreJS.Request.EvalFrame
 
 @[expose] public section
 
