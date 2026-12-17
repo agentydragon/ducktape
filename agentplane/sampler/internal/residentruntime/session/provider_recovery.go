@@ -99,6 +99,10 @@ func providerFailureRetry(cause error) (bool, time.Duration) {
 			protocol.ProviderFailureBlocked:
 			return true, failure.RetryAfter
 		// The frozen request is resent unchanged, so these would fail the same way again.
+		// TODO: Output limit stays permanent for now. Reconsider recovering instead, e.g. by
+		//   resending without retained reasoning or with trimmed messages.
+		// TODO: Recover from context overflow rather than failing the turn, e.g. by some
+		//   combination of trimming old messages and compacting, then resampling.
 		case protocol.ProviderFailureOutputLimit, protocol.ProviderFailureContentFilter, protocol.ProviderFailureRefusal,
 			protocol.ProviderFailureContextOverflow, protocol.ProviderFailureMalformedOutput, protocol.ProviderFailureRejected:
 			return false, 0

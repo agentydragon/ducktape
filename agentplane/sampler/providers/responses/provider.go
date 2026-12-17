@@ -65,6 +65,8 @@ func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecE
 		body.ClientMetadata = &ClientMetadata{SessionID: params.Attribution.SessionID, ThreadID: params.Attribution.ThreadID, TurnID: params.Attribution.TurnID}
 	} else {
 		body.Tools = tools
+		// TODO: Lite sends reasoning.context "all_turns"; consider whether Standard should set
+		//   reasoning.context too (auto, current_turn or all_turns), and which value.
 		if params.Effort != "" {
 			body.Reasoning = &ReasoningConfig{Effort: params.Effort}
 			body.Include = []string{"reasoning.encrypted_content"}

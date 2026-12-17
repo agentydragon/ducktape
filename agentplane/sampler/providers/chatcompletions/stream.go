@@ -49,8 +49,11 @@ type chunk struct {
 		Index        int          `json:"index"`
 		FinishReason FinishReason `json:"finish_reason"`
 		Delta        struct {
-			Role      Role            `json:"role"`
-			Content   string          `json:"content"`
+			Role    Role   `json:"role"`
+			Content string `json:"content"`
+			// TODO: Only plain reasoning_content is kept. Support opaque reasoning that some
+			//   Chat Completions-compatible providers return (Gemini thought signatures,
+			//   OpenRouter reasoning_details) if a route ever uses such a provider.
 			Reasoning string          `json:"reasoning_content"`
 			Refusal   string          `json:"refusal"`
 			ToolCalls []toolCallDelta `json:"tool_calls"`
