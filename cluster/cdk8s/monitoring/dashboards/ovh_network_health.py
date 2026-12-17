@@ -195,15 +195,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=5, w=24, y=0),
                 options=text.Options(
                     content=(
-                        "Select one or more OVH nodes; the DNS query name narrows probe detail charts, and the namespace selector "
-                        "narrows workload traffic. The host NIC and Nebula "
-                        "counters include all traffic on those interfaces. Their drops per million packets are interface counter "
-                        "ratios, not DNS loss rates. Driver missed and FIFO counters can describe the same events, so compare them "
-                        "without adding them. RX queue lines show the per-queue packet rates.\n\n"
-                        "Nebula TX is local tunnel egress and does not identify a destination or prove loss of a particular remote "
-                        "packet. Cilium drops and conntrack map pressure are separate datapath signals. Synthetic DNS panels compare "
-                        "UDP and TCP probes to the Service VIP and individual CoreDNS backends; probe failures remain separate from "
-                        "CoreDNS response codes. Pod eth0 traffic is a container view and is not additive with host interface totals."
+                        "Choose OVH nodes; DNS-name and namespace filters narrow probe and workload charts. NIC and Nebula counters "
+                        "cover interface traffic, and drop ppm is not DNS loss. Driver missed and FIFO counters can overlap; do not "
+                        "add them. RX queue charts show per-queue rates. Nebula TX is local tunnel egress, not destination-specific "
+                        "delivery. Cilium drops and conntrack pressure are separate signals. DNS probes compare the Service VIP with "
+                        "CoreDNS backends; probe failures differ from CoreDNS response codes. Pod eth0 rates are container traffic "
+                        "and do not add to host totals."
                     )
                 ),
             ),

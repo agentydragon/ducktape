@@ -236,65 +236,42 @@
         "$recorded_ref": "value_034"
       }
     },
-    "value_042": {
+    "value_038": {
       "node": "node-a",
       "server_type": "backend",
       "server": "10.0.0.10",
       "protocol": "udp",
       "name": "peer.example.test"
     },
-    "value_041": {
+    "value_037": {
       "name": "Value",
       "type": "number",
       "typeInfo": {
         "frame": "float64"
       },
       "labels": {
-        "$recorded_ref": "value_042"
+        "$recorded_ref": "value_038"
       }
     },
-    "value_040": [
+    "value_036": [
       {
         "$recorded_ref": "value_006"
       },
       {
-        "$recorded_ref": "value_041"
+        "$recorded_ref": "value_037"
       }
     ],
-    "value_039": {
+    "value_035": {
       "refId": "A",
       "meta": {
         "type": "timeseries-multi",
         "typeVersion": [0, 1]
       },
       "fields": {
-        "$recorded_ref": "value_040"
-      }
-    },
-    "value_038": {
-      "schema": {
-        "$recorded_ref": "value_039"
-      },
-      "data": {
-        "$recorded_ref": "value_033"
-      }
-    },
-    "value_037": [
-      {
-        "$recorded_ref": "value_038"
-      }
-    ],
-    "value_036": {
-      "frames": {
-        "$recorded_ref": "value_037"
-      }
-    },
-    "value_035": {
-      "A": {
         "$recorded_ref": "value_036"
       }
     },
-    "value_044": {
+    "value_040": {
       "name": "Value",
       "type": "number",
       "typeInfo": {
@@ -305,12 +282,12 @@
         "namespace": "app-one"
       }
     },
-    "value_043": [
+    "value_039": [
       {
         "$recorded_ref": "value_006"
       },
       {
-        "$recorded_ref": "value_044"
+        "$recorded_ref": "value_040"
       }
     ]
   },
@@ -646,14 +623,25 @@
         }
       },
       "44": {
-        "$recorded_ref": "value_035"
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "$recorded_ref": "value_035"
+              },
+              "data": {
+                "$recorded_ref": "value_033"
+              }
+            }
+          ]
+        }
       },
       "45": {
         "A": {
           "frames": [
             {
               "schema": {
-                "$recorded_ref": "value_039"
+                "$recorded_ref": "value_035"
               },
               "data": {
                 "values": [
@@ -671,7 +659,23 @@
         }
       },
       "46": {
-        "$recorded_ref": "value_035"
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "$recorded_ref": "value_035"
+              },
+              "data": {
+                "values": [
+                  {
+                    "$recorded_ref": "value_009"
+                  },
+                  [1.0, 1.0, 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+                ]
+              }
+            }
+          ]
+        }
       },
       "47": {
         "A": {
@@ -792,7 +796,7 @@
                   "typeVersion": [0, 1]
                 },
                 "fields": {
-                  "$recorded_ref": "value_043"
+                  "$recorded_ref": "value_039"
                 }
               },
               "data": {
@@ -811,7 +815,7 @@
                   "typeVersion": [0, 1]
                 },
                 "fields": {
-                  "$recorded_ref": "value_043"
+                  "$recorded_ref": "value_039"
                 }
               },
               "data": {
