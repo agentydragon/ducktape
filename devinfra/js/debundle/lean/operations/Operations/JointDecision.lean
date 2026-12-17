@@ -1,0 +1,48 @@
+module
+
+public import Operations.JointPlacementMachine
+public import Operations.MachineCapture
+
+public section
+
+namespace EsmSplit.Approaches.Operations.JointDecision
+
+open CoreJS CoreJS.LinkedBehavior
+
+/-- What the checker learned about the original prefixes. Keep the world
+condition on the capture whose descriptor was resolved in that world. -/
+inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop where
+  | capture {ps : List HostPromise}
+      (rows : MachineCapture.Comparison ps work.pair.before.ready work.left work.right) :
+      Prefix work (HostPromise.Worlds ps)
+  | lexical {next : State World.probe} {leftKnown rightKnown : List Addr}
+      (left : MachinePrefix.Lexical work.pair.before.ready [] work.left next leftKnown)
+      (right : MachinePrefix.Lexical work.pair.before.ready [] work.right next rightKnown)
+      (empty : work.left.isEmpty = work.right.isEmpty) : Prefix work (fun _ => True)
+
+/-- The machine lift and the prefix comparison name the same prepared cut. -/
+structure Placement (worlds : World → Prop) (work : MachineFamily.Prepared p q) where
+  saved : JointPlacement.Saved worlds work
+  rows : Prefix work worlds
+
+def capture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (HostPromise.Worlds ps) work) := do
+  let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready work.left work.right
+  let saved ← JointPlacement.finishMachineFor (HostPromise.Worlds ps) work boundary comparison.machine
+  return ⟨saved, .capture comparison⟩
+
+def lexical? (work : MachineFamily.Prepared p q)
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (fun _ => True) work) := do
+  let left ← MachinePrefix.lexicalBudget? work.pair.before.ready work.left
+  let right ← MachinePrefix.lexicalBudget? work.pair.before.ready work.right
+  let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
+  let .isTrue empty := (inferInstance : Decidable (work.left.isEmpty = work.right.isEmpty)) | none
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
+    (fun w _ d n => machine w d (n+2))
+  return ⟨saved, .lexical left.lexical (same.symm ▸ right.lexical) empty⟩
+
+end EsmSplit.Approaches.Operations.JointDecision
+
+end

@@ -1,5 +1,6 @@
 module
 
+import Operations.LegacyHolds
 import Operations.StartupTransfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -60,14 +61,14 @@ private def promised : IO Unit := do
       let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
         let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
         return ⟨exported, empty⟩
-      let result := StableRead.jointCapture? [.ecmascript] work boundary
+      let result := JointDecision.capture? [.ecmascript] work boundary
       unless result.isSome == (last == 2) do throw (IO.userError "wrong capture suffix")
-      if (StableRead.jointCapture? [] work boundary).isSome then
+      if (JointDecision.capture? [] work boundary).isSome then
         throw (IO.userError "joint capture without a descriptor")
-      if let some ⟨⟨_, ran⟩⟩ := result then
+      if let some placed := result then
         let ready := linkState w [] pair.before.ready
         for fuel in [3, 4] do
-          have _same := ran w admitted [] fuel
+          have _same := placed.runs w admitted [] fuel
           match runUnits fuel rows.before.units ready with
           | .fuel => unless fuel == 3 do throw (IO.userError "evaluator exhausted at four")
           | .ok () final =>
@@ -211,7 +212,7 @@ private def unchanged : IO Unit := do
       [("result", localName)]⟩]⟩
     let link ← IO.ofExcept (checkLink p)
     let layout : CheckedSchedule [] p p :=
-      ⟨⟨link, link⟩, .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ p) (.initial rfl)⟩
+      ⟨⟨link, link⟩, .behavioral .allOutcomes (.initial rfl) (.initial rfl)⟩
     unless layout.checkedFor?.isSome == (localName == "marker") do
       throw (IO.userError "unchanged schedule skipped export resolution")
     unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
