@@ -34,7 +34,7 @@ func TestStagingUpgrade(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM historical_thread_watch_version WHERE version=97`) != 1 {
 		t.Fatal("watch watermark changed")
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 42 {
+	if postgres.Count(t, db, `SELECT count(*) FROM runner_gateway_dispatcher_goose_version WHERE version_id>0 AND is_applied`) != 43 {
 		t.Fatal("unexpected history")
 	}
 }
@@ -383,5 +383,24 @@ func TestPlacementUpgradePreservesExactHosts(t *testing.T) {
 	postgres.Exec(t, db, "DELETE FROM session WHERE session_id='before'")
 	if postgres.Count(t, db, "SELECT count(*) FROM session_placement") != 1 {
 		t.Fatal("unexpected placement lifetime")
+	}
+}
+
+func TestActionAssignmentHandoff(t *testing.T) {
+	db := openMigrationDatabase(t)
+	migratetest.UpTo(t, db, schema, 55)
+	postgres.Exec(t, db, `INSERT INTO session(session_id,sandbox_name,sandbox_uid,spec,state_value,created_at,updated_at)
+ VALUES ('handoff','env','00000000-0000-4000-8000-000000000001','',1,now(),now());
+ INSERT INTO session_mailbox(session_id) VALUES ('handoff');
+ INSERT INTO mailbox_subscription(subscription_id,session_id,provider,provider_spiffe_id,source_spec,expires_at)
+ VALUES ('00000000-0000-4000-8000-000000000002','handoff','actions','spiffe://agentplane/notifications','spec',now()+interval '1 hour'),
+ ('00000000-0000-4000-8000-000000000003','handoff','github','spiffe://agentplane/notifications','spec',now()+interval '1 hour')`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM mailbox_subscription WHERE
+ (subscription_id='00000000-0000-4000-8000-000000000002' AND provider='actions' AND provider_spiffe_id='spiffe://agentplane/actions') OR
+ (subscription_id='00000000-0000-4000-8000-000000000003' AND provider='github' AND provider_spiffe_id='spiffe://agentplane/notifications')`) != 2 {
+		t.Fatal("handoff lost or misrouted a subscription")
 	}
 }

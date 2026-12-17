@@ -98,9 +98,13 @@ func (s *Service) CreateSubscription(ctx context.Context, r *notificationspb.Cre
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
+	principal := peertls.NotificationsURI
+	if provider == "actions" {
+		principal = peertls.ActionsURI
+	}
 	spec := store.SubscriptionSpec{
 		Key: r.IdempotencyKey, Days: days, Provider: provider,
-		ProviderSPIFFEID: peertls.NotificationsURI, Source: data,
+		ProviderSPIFFEID: principal, Source: data,
 	}
 	return subscriptionResult(s.Store.CreateSubscription(ctx, r.SessionId, spec, s.SubscriptionLimits, owner))
 }

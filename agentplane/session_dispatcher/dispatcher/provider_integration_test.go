@@ -243,8 +243,9 @@ func TestProviderAtomicRetry(t *testing.T) {
 func TestProviderHandoffIsolation(t *testing.T) {
 	queue, actions := providerFixtureFor(t, peertls.ActionsURI)
 	ctx := t.Context()
-	other := providerWatch(t, queue, "a", "actions", peertls.NotificationsURI)
-	own := providerWatch(t, queue, "b", "actions", peertls.ActionsURI)
+	other := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	// Simulate an old Dispatcher inserting during a rolling upgrade.
+	own := providerWatch(t, queue, "b", "actions", peertls.NotificationsURI)
 	page, err := actions.ListProviderSubscriptions(ctx, &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "actions"})
 	if err != nil || len(page.Subscriptions) != 1 || page.Subscriptions[0].SubscriptionId != own {
 		t.Fatalf("discovery: %v %v", page, err)

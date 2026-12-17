@@ -127,7 +127,7 @@ func TestSubscriptionLifecycle(t *testing.T) {
 		t.Fatalf("resume: %v %v", f, err)
 	}
 	id := uuid.MustParse(sub.SubscriptionId)
-	if _, err := db.DecideSubscription(ctx, id, store.SubscriptionDecision{Accepted: true}, store.ServiceCaller{SPIFFEID: peertls.NotificationsURI}); err != nil {
+	if _, err := db.DecideSubscription(ctx, id, store.SubscriptionDecision{Accepted: true}, store.ServiceCaller{SPIFFEID: peertls.ActionsURI}); err != nil {
 		t.Fatal(err)
 	}
 	frame, err := stream.Recv()
