@@ -82,10 +82,21 @@ while preserving authorized shutdown calls and diagnostics. A new boot stops for
 for the old boot and requires renewed authorization. Preserve the controller's binding
 authority during migration. A proxy observation alone cannot advance it.
 
-Persist assignment generation, target and admission in PostgreSQL. Update them in the
-same transaction as the corresponding Environment change, including closing wake
-admission and entering draining. Keep a generation watermark after withdrawal.
+Move `sandbox_record.object.status.runtimeAssignment` into a PostgreSQL
+`runtime_assignment` table keyed by Environment UID. Use typed columns for generation,
+incarnation UID, host, port, expected peer URI, admission and accepted boot ID.
+Keep the row with its generation and clear the target on withdrawal. This distinguishes
+a withdrawn assignment from an Environment that has never had an assignment.
+
+Update the assignment in the same transaction as the corresponding Environment
+change, including closing wake admission and entering draining.
 Reapplying an identical generation is safe; reject older or conflicting values.
+
+During rollout, keep JSON authoritative while old writers exist. Have upgraded writers
+update both representations in the same transaction. After the last old writer exits,
+backfill under row locks and compare both reads, including withdrawals and boot changes.
+Switch reads to columns once they agree. Keep dual writes through the rollback window,
+then remove the JSON field and its custom admission codec.
 
 ## Watch and failure handling
 
@@ -118,11 +129,13 @@ return stream. Applying configuration proves neither connectivity nor readiness.
 Key observations by replica lifetime and Environment UID. Check assignment generation,
 incarnation, connection generation and authenticated boot. Include Runtime facts, sample
 times or a bounded disconnect reason. Fence superseded streams and late callbacks.
-Expire freshness on stream loss or heartbeat timeout. Keep transient facts in memory;
-persist accepted bindings and lifecycle decisions. Start with the lifecycle leader
-receiving reports. Route combined reads to it; expose missing observations during
-takeover while database-backed discovery continues. Require fresh reports after
-leadership changes. Replica A's connection cannot authorize forwarding through B.
+Expire freshness on stream loss or heartbeat timeout. Every Environments replica can
+receive reports and serve combined reads. Share transient observations through unlogged
+PostgreSQL tables and use `NOTIFY` to prompt a reread after commit. Replace the serialized
+report snapshot with typed observation rows keyed by replica lifetime and Environment
+UID. Replace a replica's rows and update its stream generation and heartbeat atomically.
+Losing transient rows must leave durable assignments and accepted bindings intact.
+Replica A's connection cannot authorize forwarding through B.
 
 Build the frontend from Environment records left-joined to assignments and replica
 observations. Watch statuses with an initial snapshot. Show expected endpoint, peer,
