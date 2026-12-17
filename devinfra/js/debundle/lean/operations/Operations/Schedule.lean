@@ -374,9 +374,10 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
   let boundary : MachineFamily.Boundary pair := ⟨exported, empty⟩
   if let some (machine, ⟨checked⟩) := DenseDecision.joint? promises work plan.get boundary then
     return (machine, ⟨.dense checked (fun _ hw => hw)⟩)
-  let ⟨holds⟩ ← checkDenseExchange? promises pair.before pair.after ready plan.get (fullSchedules rows)
+  let linked := fullSchedules rows
+  let ⟨proof⟩ ← checkDenseExchangeRows? promises pair.before pair.after plan.get linked
   let machine ← (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
-  return (machine, ⟨.legacy holds⟩)
+  return (machine, ⟨.linked (pair := pair) (rows := linked) ⟨ready, promises, fun _ hw => hw, proof⟩⟩)
 
 def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair)
