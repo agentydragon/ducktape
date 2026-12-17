@@ -96,7 +96,8 @@ private theorem of_ready {propagate : Bool} {r : Res (host propagate) WVal} (n :
         have read := (across_write (s := next) (before := .bool false) (writer := owner) (slot := 0)
           (cell := ⟨1, 0⟩) held atObj ordinary code rfl rfl live (.bool true) n).1
         constructor
-        · change Res.ok Flow.normal { next with region := 0 } = .ok .normal next
+        · rw [initializeValue_eq]
+          change Res.ok Flow.normal { next with region := 0 } = .ok .normal next
           rw [← show next.region = 0 from root]
         · rw [Machine.converse]
           change ((attempt (invokeMachine (n + 7) 0) >>= fun ans =>
