@@ -3891,6 +3891,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_LLM_INGRESS_CONFIG_FILE
               value: /etc/agentplane-llm-ingress/settings.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset
@@ -4395,6 +4397,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 819MiB
             - name: AGENTPLANE_EGRESS_CONFIG_FILE
               value: /etc/agentplane-egress/settings/settings.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy:unset
@@ -5314,6 +5318,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE
               value: /etc/agentplane-history-service/config.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset
@@ -6260,6 +6266,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 3276MiB
             - name: AGENTPLANE_CENTRAL_SAMPLER_CONFIG
               value: /etc/agentplane-central-sampler/settings.json
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset
@@ -7572,6 +7580,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_CONFIG_FILE
               value: /etc/agentplane/config.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset
@@ -11418,6 +11428,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 204MiB
             - name: AGENTPLANE_ENVIRONMENTS_CONFIG_FILE
               value: /etc/agentplane-environments/config.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset
@@ -12266,6 +12278,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_ACTIONS_CONFIG_FILE
               value: /etc/agentplane-actions/settings.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset
@@ -14284,6 +14298,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_MCP_EDGE_CONFIG_FILE
               value: /etc/agentplane-mcp-edge/settings.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge:unset
@@ -14767,6 +14783,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 409MiB
             - name: AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
@@ -17482,6 +17500,8 @@ spec:
               value: http://alloy.monitoring.svc.cluster.local:4317
             - name: OTEL_TRACES_SAMPLER
               value: parentbased_always_on
+            - name: GOMEMLIMIT
+              value: 204MiB
             - name: AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE
               value: /etc/agentplane-policy-controller/config.yaml
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset
