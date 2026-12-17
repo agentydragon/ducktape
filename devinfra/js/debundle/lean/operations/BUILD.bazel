@@ -2113,7 +2113,10 @@ lean_library(
 lean_proof_test(
     name = "operations_property_read_axioms_test",
     modules = ["Operations.PropertyRead"],
-    required_theorems = ["EsmSplit.Approaches.Operations.PropertyRead.check_after_member_write"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.PropertyRead.check_after_binding_write",
+        "EsmSplit.Approaches.Operations.PropertyRead.check_after_member_write",
+    ],
     deps = [":operations_property_read"],
 )
 
@@ -2252,7 +2255,9 @@ lean_proof_test(
     name = "operations_machine_capture_axioms_test",
     modules = ["Operations.MachineCapture"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCapture.Comparison.capture",
         "EsmSplit.Approaches.Operations.MachineCapture.compare?",
+        "EsmSplit.Approaches.Operations.MachineCapture.compare_after_member_write",
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
     ],
     deps = [":operations_machine_capture"],
