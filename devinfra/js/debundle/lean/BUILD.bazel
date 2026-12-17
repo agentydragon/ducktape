@@ -6997,6 +6997,39 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_invocation_frame",
+    srcs = ["EsmSplit/CoreJS/MachineInvocationFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_continuation_frame",
+        ":corejs_machine_conversation_frame",
+        ":corejs_machine_run_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_invocation_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_invocation_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_invocation_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineInvocationFrame"],
+    required_theorems = [
+        "CoreJS.Machine.invocationRuns_of_run",
+        "CoreJS.Machine.invocations_of_runs",
+        "CoreJS.Machine.invocations_succ",
+        "CoreJS.Machine.invocations_zero",
+        "CoreJS.Machine.machineFrames_of_steps",
+    ],
+    deps = [":corejs_machine_invocation_frame"],
+)
+
+lean_library(
     name = "corejs_machine_continuation_frame",
     srcs = ["EsmSplit/CoreJS/MachineContinuationFrame.lean"],
     module_system = True,
@@ -7074,6 +7107,35 @@ lean_proof_test(
         ":corejs_machine_exception_frame",
         ":corejs_machine_exception_frame_examples",
     ],
+)
+
+lean_library(
+    name = "corejs_machine_run_frame",
+    srcs = ["EsmSplit/CoreJS/MachineRunFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_stop_frame",
+        ":corejs_statement_frame",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_run_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_run_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_run_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineRunFrame"],
+    required_theorems = [
+        "CoreJS.Machine.run_frame",
+        "CoreJS.Machine.stop_frame",
+    ],
+    deps = [":corejs_machine_run_frame"],
 )
 
 lean_library(
