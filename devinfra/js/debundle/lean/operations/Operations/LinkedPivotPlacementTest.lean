@@ -18,6 +18,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let .exchanged _ verdict (some first) plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
+  let .seed _ := verdict | throw (IO.userError "linked pivot fell back to legacy comparison")
   unless verdict.strength == .upToStop do throw (IO.userError "unexpected pivot strength")
   let .script work (some [i]) := plan | throw (IO.userError "expected one linked-pivot exchange")
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units (some [i])

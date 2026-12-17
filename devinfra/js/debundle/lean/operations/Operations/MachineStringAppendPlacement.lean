@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineRegion
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
 public import EsmSplit.CoreJS.ExchangeScript
@@ -9,6 +10,45 @@ public section
 namespace EsmSplit.Approaches.Operations.MachineStringAppendPlacement
 
 open CoreJS CoreJS.LinkedBehavior
+
+/-- The opaque row retains functions without invoking their bodies. The
+machine uses the same local initializer even when there is too little fuel
+left to return. Locality only constrains its successful runs. -/
+theorem retainedLocal (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (free : List Name) (fs : List (String × Nat × Bool)) (r : Nat) (w : World) (fuel : Nat)
+    (owns : ∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = r) :
+    Local r (fun _ => False) (Machine.execStmt fuel env (.opaque code decls funs free (.closures fs)) : M w Flow) := by
+  unfold Machine.execStmt
+  apply Local.bind'
+  · cases fuel with
+    | zero => exact local_outOfFuel
+    | succ n =>
+      have h : MachineRegion.Uncaught w [] := by
+        intro m err s v t
+        cases m <;> intro done <;> cases done
+      exact MachineRegion.advance (n := n) (next := fun _ => (.ret (.flow .normal), [])) h
+        (local_initClosures code _ decls fs _ owns) fun _ _ => by
+          cases n with
+          | zero => exact local_outOfFuel
+          | succ => exact local_pure _
+  · intro v
+    cases v <;> first | exact local_unknown _ | exact local_pure _
+
+/-- Reuse the original append witness after a shared opaque prefix row.
+The region law protects the whole live binding, including mutability. -/
+theorem appendAfterRetained {s t : State w} {append : LinkedUnit} (write : MachineStringAppend.Write s append)
+    (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (free : List Name) (fs : List (String × Nat × Bool)) (id n : Nat)
+    (owns : ∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = id+1)
+    (away : write.cell.region ≠ id+1)
+    (done : CoreJS.inRegion id (Machine.execStmt n env (.opaque code decls funs free (.closures fs))) s = .ok f t) :
+    ∀ fuel, CoreJS.inRegion append.id (Machine.execStmt fuel append.env append.stmt) t =
+      if fuel < 8 then .fuel else .ok .normal {t.assign write.cell write.value with region := 0} := by
+  obtain ⟨u, ran, rfl⟩ := inRegion_ok_state done
+  obtain ⟨H, C, rfl, _⟩ := retainedLocal env code decls funs free fs (id+1) w n owns _ _ _ _ (Sees.refl rfl) ran
+  apply write.run
+  change (s.put (id+1) H C).cellAt write.cell = _
+  simp only [State.cellAt_put, away, ↓reduceIte]
 
 /-- The machine supplies the actual cell write or closure allocation at each
 row. Store these facts as proofs: clients can interpret the same rows without
@@ -26,6 +66,12 @@ inductive Row (s : State World.probe) : LinkedUnit → State World.probe → Pro
       {dest : Addr} {v : Val} {t : State World.probe} (lex : kind ≠ .var)
       (bound : env.vars.lookup x = some dest) (made : makeFunc env f f.display {s with region := id+1} = .ok v t) :
       Row s (id, .decl kind x (.func f), env) {t.assign dest v with region := 0}
+  | retained {id : Nat} {env : Env} {code : Nat} {decls : List (Name × DeclKind)}
+      {funs : List OpaqueHoist} {free : List Name} {fs : List (String × Nat × Bool)} {mid : State World.probe}
+      (owned : ∀ x ∈ decls.map (·.1), ∀ c, env.vars.lookup x = some c → c.region = id+1)
+      (made : initClosures code (opaqueCells env decls funs free) env decls fs (funs.length+1)
+        {s with region := id+1} = .ok () mid) :
+      Row s (id, .opaque code decls funs free (.closures fs), env) {mid with region := 0}
   | append {u cell value} (write : MachineStringAppend.Resolved s u cell value) :
       Row s u {s.assign cell value with region := 0}
 
@@ -53,6 +99,31 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     let r ← SharedPrefix.resolve? env x (.str a)
     let ⟨b, _, facts⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     return ⟨b, by obtain ⟨v, value, eq⟩ := facts; rw [eq]; exact .seed lex r value⟩
+  | (id, .opaque code decls funs free (.closures fs), env) => do
+    let .isTrue localNames := (inferInstance : Decidable (decls.all
+      (fun d => LinkedBehavior.inRegion (id+1) env d.1) = true)) | none
+    let cells := opaqueCells env decls funs free
+    match made : initClosures code cells env decls fs (funs.length+1) {s with region := id+1} with
+    | .ok () mid =>
+      return ⟨⟨2, {mid with region := 0}, by
+        intro fuel w _ d
+        have hit := wi_initClosures (display := d) w code cells env decls fs (funs.length+1) {s with region := id+1}
+        rw [made, transportResult] at hit
+        change initClosures code cells env decls fs _ {linkState w d s with region := id+1} = _ at hit
+        dsimp only [cells] at hit
+        match fuel with
+        | 0 => rfl
+        | n+1 =>
+          change CoreJS.inRegion id (Machine.execStmt (n+1) env _) _ = _
+          rw [inRegion_result]
+          simp only [Machine.execStmt, Machine.run, Machine.Config.stop?,
+            Machine.Config.finished?, Machine.Config.pause?, Machine.step, Machine.enter, map_eq_pure_bind,
+            Machine.guarded, attempt, M.bind_apply, hit]
+          cases n <;> rfl⟩, .retained (by
+          intro x member c found
+          obtain ⟨decl, belongs, rfl⟩ := List.mem_map.mp member
+          exact inRegion_owns (List.all_eq_true.mp localNames decl belongs) found) made⟩
+    | _ => none
   | u => do
     let write ← MachineStringAppend.write? s u
     return ⟨⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
@@ -88,7 +159,7 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
     displaced? (cut.pre ++ b :: a :: cut.tail) (crossed || (a.stmt matches .expr _)) rest
 
 @[expose] def rowDepth (u : LinkedUnit) : Nat :=
-  if u.stmt matches .expr _ then 3 else 2
+  if u.stmt matches .expr _ then 3 else if u.stmt matches .opaque .. then 1 else 2
 
 @[expose] def depth : List LinkedUnit → Nat
   | [] => 0
@@ -99,8 +170,9 @@ structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Prop wh
   sameDepth : depth us = depth vs
   machine : ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
 
-def check? (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
+private def compare? (retained : Bool) (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (PLift (Comparison s us vs)) := do
+  guard ((us.any fun u => u.stmt matches .opaque ..) == retained)
   guard (us.any fun u => u.stmt matches .expr (.assignOp _ .add _))
   let out ← displaced? us false (← plan.get)
   let .ok _ := MachineExchange.checkOrdered out vs | none
@@ -109,6 +181,13 @@ def check? (s : State World.probe) (us vs : List LinkedUnit) (plan : Thunk (Opti
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
   return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, cost, runs⟩⟩
+
+/-- Original unconditional startup input. -/
+def check? := compare? false
+
+/-- The retained-prefix comparison supplies audit evidence for a bounded
+script. Its machine equality must not replace that public startup route. -/
+def checkRetained? := compare? true
 
 end EsmSplit.Approaches.Operations.MachineStringAppendPlacement
 end

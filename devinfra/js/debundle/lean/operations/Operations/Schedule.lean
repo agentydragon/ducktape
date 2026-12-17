@@ -8,6 +8,7 @@ public import Operations.MachineExchangePlan
 public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.PropertyRead
+public import Operations.SeedReadPivot
 public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
@@ -56,6 +57,7 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
   | dense {effective : List HostPromise} (checked : DenseDecision.Checked effective a b)
       (admitted : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w) :
       BehaviorEvidence ps a b .allOutcomes
+  | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : BehaviorEvidence ps a b .upToStop
   | legacy {level : Strength} (holds : level.Holds (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
 theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
@@ -67,6 +69,7 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
   | @replayed effective work ready boundary replay admitted =>
     exact .replayed (work := work) ready boundary replay (fun w hw => admitted w (admit w hw))
   | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
+  | seed hit => exact .seed hit
   | legacy holds => exact .legacy (holds.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
@@ -82,12 +85,22 @@ inductive CheckedRecord (ps : List HostPromise) (a b : Program) : Prop where
       (rows : RecordRotation.Comparison effective work.pair.before.ready work.left work.right)
       (admit : ∀ w, HostPromise.Worlds ps w → HostPromise.Worlds effective w)
 
+inductive RetainedAppend (a b : Program) : Prop where
+  | found {work : MachineFamily.Prepared a b} (saved : JointPlacement.Saved (fun _ => True) work)
+      (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right)
+
 inductive ExchangeChoice (ps : List HostPromise) (a b : Program) where
   | ordinary (result : ExchangeResult ps a b)
   | record (hit : CheckedRecord ps a b)
+  | retained (hit : RetainedAppend a b)
+  | seed (hit : ∃ pair : CheckedProbePair a b, SeedReadPivot.Checked pair)
 
 def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
   | .ordinary checked => checked
+  | .seed hit => ⟨.upToStop, by obtain ⟨_, h⟩ := hit; exact h.exports,
+      by obtain ⟨_, h⟩ := hit; exact .seed h⟩
+  | .retained hit => ⟨.allOutcomes, by cases hit with | found saved _ => exact saved.boundary.exported,
+      by cases hit with | found saved rows => exact .placed ⟨saved, .append rows⟩ (fun _ _ => trivial)⟩
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
       by cases hit with | found saved rows admit => exact .placed ⟨saved, .record rows⟩ admit⟩
 
@@ -97,6 +110,8 @@ abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result
 def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
     (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : ExchangeChoice qs a b :=
   match choice with
+  | .seed hit => .seed hit
+  | .retained hit => .retained hit
   | .ordinary checked => .ordinary ⟨checked.strength, checked.exports, checked.evidence.mono admit⟩
   | .record hit => .record (by
       cases hit with
@@ -228,6 +243,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
         (.script work plan.get)
+  if let some ⟨rows⟩ := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => rows.machine w d (n+2)) then
+      return .exchanged swap (.retained (.found saved rows)) none (.script work plan.get)
   let replay ← StableRead.check promises pair.before.ready first second plan.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
@@ -411,21 +430,22 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         (some (.initializerMayThrowAhead id missing)) (crossed := crossed))
     if let some (machine, ⟨evidence⟩) := checkDenseWork? promises work.get plan then
       return .exchanged allowed (.ordinary ⟨.allOutcomes, machine.sameExports, evidence⟩) none (.machine machine)
+    let firstFailure : Thunk AllOutcomesFailure := Thunk.mk fun _ =>
+      let locate := locateScheduleUnit source candidate before after
+      { reason := exact
+        namedUnits := refusal.units.eraseDups.map locate
+        exchangeInventory := Thunk.mk fun _ => do
+          guard (!refusal.units.isEmpty)
+          let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
+            rows.before.units (← plan.get)
+          let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
+          return { checked, refusals, units := ids.eraseDups.map locate } }
+    if let some ⟨hit⟩ := SeedReadPivot.check? work.get plan.get incoming then
+      return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
     match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
     | .ok ⟨strength, exports, holds⟩ =>
-      let allOutcomesFailure : Option (Thunk AllOutcomesFailure) := match strength with
-        | .allOutcomes => none
-        | .upToStop | .endings => some (Thunk.mk fun _ =>
-          let locate := locateScheduleUnit source candidate before after
-          { reason := exact
-            namedUnits := refusal.units.eraseDups.map locate
-            exchangeInventory := Thunk.mk fun _ => do
-              guard (!refusal.units.isEmpty)
-              let (checked, refusals) ← ExactProjectedSwap.diagnoseExchanges pair.before.ready
-                rows.before.units (← plan.get)
-              let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
-              return { checked, refusals, units := ids.eraseDups.map locate } })
+      let allOutcomesFailure := if strength == .allOutcomes then none else some firstFailure
       let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
         return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩

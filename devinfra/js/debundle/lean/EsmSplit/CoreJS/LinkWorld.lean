@@ -152,6 +152,35 @@ private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Optio
     · exact wi_pure _ _
   exact prototype.bind fun _ => wi_pure _ _
 
+private theorem wi_writeVar (w : World) (env : Env) (x : Name) (v : Val) :
+    WorldIndependent w display (writeVar env x v) (writeVar env x v) := by
+  intro s
+  unfold writeVar
+  cases found : env.vars.lookup x with
+  | none => rfl
+  | some a =>
+    simp only [M.bind_apply, getState]
+    rw [show (linkState w display s).cellAt a = s.cellAt a from rfl]
+    cases s.cellAt a with
+    | none => rfl
+    | some b => obtain ⟨old, mutable⟩ := b; cases old <;> cases mutable <;> rfl
+
+/-- Installing retained functions allocates and initializes cells, but
+does not call a function body or inspect the host presentation. -/
+theorem wi_initClosures (w : World) (code : Nat) (cells : List (Option Addr)) (env : Env) :
+    ∀ decls fns part, WorldIndependent w display (initClosures code cells env decls fns part)
+      (initClosures code cells env decls fns part)
+  | [], [], _ => wi_pure _ _
+  | [], _ :: _, _ | _ :: _, [], _ => fun _ => rfl
+  | (x, kind) :: ds, (name, length, ctor) :: fs, part => by
+    unfold initClosures
+    apply (wi_makeOpaque w code part cells (.fixed name) length ctor functionProto).bind
+    intro v
+    cases kind <;> first
+      | exact (wi_writeVar w env x v).bind fun _ => wi_initClosures w code cells env ds fs (part+1)
+      | exact (wi_initVar w env x v).bind fun _ => wi_initClosures w code cells env ds fs (part+1)
+
+
 private theorem wi_initOpaque (w : World) (code : Nat) (cells : List (Option Addr)) (env : Env)
     (funs : List OpaqueHoist) (part : Nat) :
     WorldIndependent w display (initOpaque code cells env funs part)
