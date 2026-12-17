@@ -37,7 +37,7 @@ func LaunchConfigMapName(sandbox string) string { return sandbox + "-launch" }
 
 // ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
 // Pod is never stopped for it. A changed bootstrap reaches the Sandbox's next incarnation only.
-func (r *Reconciler) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
+func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
 	// The launch file gives the Environment Runtime its Sandbox identity, the destination its Sessions give the
 	// agent, and the bootstrap to run once before its first Session.
 	file := &envconfig.Launch{

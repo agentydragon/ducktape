@@ -57,14 +57,9 @@ const (
 //
 // +kubebuilder:object:generate=false
 type Reconciler struct {
-	client.Client
-	// Uncached reads establish ownership even when a child lacks the cache's label.
-	Objects client.Reader
-	// Namespace holds the Sandboxes this controller owns; its Role grants nothing outside it.
+	Kube KubernetesBackend
+	// Namespace holds the Sandboxes this controller owns.
 	Namespace string
-	// Whether the cluster serves KubeVirt's API. Without it VM Sandboxes stay unready and Pod
-	// Sandboxes are unaffected.
-	KubeVirt bool
 	// Seals a Sandbox's Sessions through its Environment Runtime before it stops or is deleted.
 	Quiescer Quiescer
 	States   *RuntimeStates
@@ -145,7 +140,7 @@ func previouslyPublishedRuntimeIncarnation(sandbox *sandboxapi.Sandbox, w worklo
 
 func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl.Result, error) {
 	var sandbox sandboxapi.Sandbox
-	if err := r.sandboxes(r.Client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
+	if err := r.sandboxes(r.Kube.client).Get(ctx, req.NamespacedName, &sandbox); err != nil {
 		r.idle.forget(req.NamespacedName)
 		if apierrors.IsNotFound(err) {
 			r.States.Forget(req.NamespacedName)
@@ -155,7 +150,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 		}
 		return ctrl.Result{}, err
 	}
-	w, err := r.workload(ctx, &sandbox)
+	w, err := r.Kube.workload(ctx, &sandbox)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -195,7 +190,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	if identityGate != nil {
 		gate = identityGate
 	}
-	if launchGate, err := r.ensureLaunch(ctx, &sandbox); err != nil {
+	if launchGate, err := r.Kube.ensureLaunch(ctx, &sandbox); err != nil {
 		return ctrl.Result{}, err
 	} else if gate == nil {
 		gate = launchGate
@@ -231,8 +226,8 @@ func (r *Reconciler) Reconcile(ctx context.Context, req reconcile.Request) (ctrl
 	return result, err
 }
 
-func (r *Reconciler) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) (workload, error) {
-	observed, err := kubeobserve.Read(ctx, r.Client, sandbox, r.KubeVirt)
+func (r *KubernetesBackend) workload(ctx context.Context, sandbox *sandboxapi.Sandbox) (workload, error) {
+	observed, err := kubeobserve.Read(ctx, r.client, sandbox, r.kubeVirt)
 	return workload{pod: observed.Pod, vm: observed.VM, vmi: observed.VMI, launcher: observed.Launcher}, err
 }
 
@@ -245,7 +240,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		(sandbox.Status.Incarnation != nil || (sandbox.Status.RunnerCredential != nil && sandbox.Status.RunnerCredential.PodUID != "")) {
 		return w, &unready{reason: "FirecrackerLauncherLost", message: "launcher Pod is missing; preserving checkpoint during deletion", retryAfter: 5 * time.Second}, nil
 	}
-	pvc, err := r.stateVolume(ctx, sandbox)
+	pvc, err := r.Kube.stateVolume(ctx, sandbox)
 	if err != nil {
 		return w, nil, err
 	}
@@ -310,7 +305,7 @@ func (r *Reconciler) finalize(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		}
 		return w, blocked, nil
 	}
-	if blocked, err := r.teardown(ctx, sandbox, w); err != nil || blocked != nil {
+	if blocked, err := r.Kube.teardown(ctx, sandbox, w); err != nil || blocked != nil {
 		return w, blocked, err
 	}
 	// Nothing runs as the Sandbox any more. Its registration is revoked, and the Policy Controller
@@ -368,8 +363,7 @@ func (r *Reconciler) quiesceBeforeStop(ctx context.Context, sandbox *sandboxapi.
 		// version before halting: if the scheduler bound it first, the delete
 		// conflicts and the next reconcile must seal it. Kubernetes will not bind
 		// a Pod once deletion has begun.
-		uid, version := pod.UID, pod.ResourceVersion
-		if err := client.IgnoreNotFound(r.Delete(ctx, pod, client.Preconditions{UID: &uid, ResourceVersion: &version})); err != nil {
+		if err := r.Kube.deleteUnscheduled(ctx, pod); err != nil {
 			return nil, err
 		}
 		if attempt := sandbox.Status.QuiesceAttempt; attempt != nil && attempt.RunnerPodUID == runtimeUID {
@@ -444,15 +438,15 @@ func (r *Reconciler) quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, r
 }
 
 // deleteIfLive deletes obj, that very object, unless its deletion has begun.
-func (r *Reconciler) deleteIfLive(ctx context.Context, obj client.Object) error {
+func (r *KubernetesBackend) deleteIfLive(ctx context.Context, obj client.Object) error {
 	if !obj.GetDeletionTimestamp().IsZero() {
 		return nil
 	}
 	uid := obj.GetUID()
-	return client.IgnoreNotFound(r.Delete(ctx, obj, client.Preconditions{UID: &uid}))
+	return client.IgnoreNotFound(r.client.Delete(ctx, obj, client.Preconditions{UID: &uid}))
 }
 
-func (r *Reconciler) stateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.PersistentVolumeClaim, error) {
+func (r *KubernetesBackend) stateVolume(ctx context.Context, sandbox *sandboxapi.Sandbox) (*corev1.PersistentVolumeClaim, error) {
 	return r.claim(ctx, sandbox, stateClaimName(sandbox))
 }
 
@@ -500,7 +494,7 @@ func validTemplate(template *recordstore.Template) *unready {
 // whatever the template now says. It returns the workload the Sandbox now has.
 func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, running bool, gate *unready) (workload, *unready, error) {
 	var template *recordstore.Template
-	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.KubeVirt) }
+	decide := func() workloadDecision { return decideWorkload(sandbox, w, running, gate, template, r.Kube.kubeVirt) }
 	d := decide()
 	if d.action == loadTemplate {
 		var blocked *unready
@@ -522,23 +516,23 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		return w, d.status, nil
 	case stopWorkload:
 		if w.pod != nil {
-			if err := r.deleteIfLive(ctx, w.pod); err != nil {
+			if err := r.Kube.deleteIfLive(ctx, w.pod); err != nil {
 				return w, nil, err
 			}
 		}
-		return w, nil, r.haltVM(ctx, w.vm)
+		return w, nil, r.Kube.haltVM(ctx, w.vm)
 	case replaceIncarnation:
-		if err := r.deleteIfLive(ctx, w.incarnation()); err != nil {
+		if err := r.Kube.deleteIfLive(ctx, w.incarnation()); err != nil {
 			return w, nil, err
 		}
 		return w, d.status, nil
 	case removeHaltedVM:
-		if err := r.deleteIfLive(ctx, w.vm); err != nil {
+		if err := r.Kube.deleteIfLive(ctx, w.vm); err != nil {
 			return w, nil, err
 		}
 		return w, d.status, nil
 	case launchVM:
-		return r.startVM(ctx, sandbox, w, template)
+		return r.Kube.startVM(ctx, sandbox, w, template)
 	case launchPod:
 		return r.startPod(ctx, sandbox, w, template)
 	default:
@@ -547,16 +541,9 @@ func (r *Reconciler) converge(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 }
 
 func (r *Reconciler) startPod(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
-	pod, blocked := render(sandbox, template, w.credential)
-	if blocked != nil {
-		return w, blocked, nil
-	}
-	if err := r.Create(ctx, pod); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			// A Pod this Sandbox does not control holds the name.
-			return w, &unready{reason: "PodConflict", message: fmt.Sprintf("Pod %s exists and is not this Sandbox's", pod.Name)}, nil
-		}
-		return w, nil, err
+	pod, blocked, err := r.Kube.createPod(ctx, sandbox, template, w.credential)
+	if blocked != nil || err != nil {
+		return w, blocked, err
 	}
 	w.pod = pod
 	bound := runtimecredentials.Binding(sandbox)
@@ -708,7 +695,7 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 		condition.Reason, condition.Message = blocked.reason, blocked.message
 		status.StopStage = blocked.stage
 	case w.pod != nil:
-		podCondition(&condition, sandbox, w.pod, func() *corev1.Event { return r.latestPodEvent(ctx, w.pod) })
+		podCondition(&condition, sandbox, w.pod, func() *corev1.Event { return r.Kube.latestPodEvent(ctx, w.pod) })
 	case w.vmi != nil || (w.vm != nil && runtimecredentials.VMRunning(w.vm)):
 		vmCondition(&condition, sandbox, w)
 	case sandboxRunning(sandbox):
@@ -869,9 +856,9 @@ func podStarting(pod *corev1.Pod, latest *corev1.Event) (string, string) {
 
 // latestPodEvent is the newest Event recorded about the Pod, or nil where there is none or it cannot
 // be read: the Running condition then says only that the Pod is not running yet.
-func (r *Reconciler) latestPodEvent(ctx context.Context, pod *corev1.Pod) *corev1.Event {
+func (r *KubernetesBackend) latestPodEvent(ctx context.Context, pod *corev1.Pod) *corev1.Event {
 	var events corev1.EventList
-	if err := r.List(ctx, &events, client.InNamespace(pod.Namespace), client.MatchingFields{eventObjectUID: string(pod.UID)}); err != nil {
+	if err := r.client.List(ctx, &events, client.InNamespace(pod.Namespace), client.MatchingFields{eventObjectUID: string(pod.UID)}); err != nil {
 		ctrl.LoggerFrom(ctx).Error(err, "reading a starting Pod's Events; its Running condition omits them", "pod", pod.Name)
 		return nil
 	}
@@ -927,7 +914,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	// unaffected until its next start.
 	byTemplate := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, template client.Object) []reconcile.Request {
 		var sandboxes sandboxapi.SandboxList
-		if err := r.sandboxes(r.Client).List(ctx, &sandboxes, client.InNamespace(template.GetNamespace())); err != nil {
+		if err := r.sandboxes(r.Kube.client).List(ctx, &sandboxes, client.InNamespace(template.GetNamespace())); err != nil {
 			ctrl.LoggerFrom(ctx).Error(err, "listing the Sandboxes naming a changed template failed", "template", template.GetName())
 			return nil
 		}
@@ -954,7 +941,7 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	byPodEvent := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
 		involved := obj.(*corev1.Event).InvolvedObject
 		var pod corev1.Pod
-		if involved.Kind != "Pod" || r.Get(ctx, types.NamespacedName{Namespace: involved.Namespace, Name: involved.Name}, &pod) != nil {
+		if involved.Kind != "Pod" || r.Kube.client.Get(ctx, types.NamespacedName{Namespace: involved.Namespace, Name: involved.Name}, &pod) != nil {
 			return nil
 		}
 		return sandboxOfLabel(ctx, &pod)
@@ -969,12 +956,12 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if r.States != nil {
 		setup = setup.WatchesRawSource(source.Channel(r.States.Events, &handler.EnqueueRequestForObject{}))
 	}
-	if r.KubeVirt {
+	if r.Kube.kubeVirt {
 		setup = setup.Watches(&kubevirtv1.VirtualMachine{}, bySandboxLabel).Watches(&kubevirtv1.VirtualMachineInstance{}, bySandboxLabel)
 	}
 	// An Identity appearing or going retries every Sandbox, through the PolicyService view.
 	changes := make(chan event.GenericEvent)
-	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.sandboxes(r.Client), namespace: r.Namespace, changes: changes}); err != nil {
+	if err := mgr.Add(identityChangeSource{view: r.Identities, objects: r.sandboxes(r.Kube.client), namespace: r.Namespace, changes: changes}); err != nil {
 		return err
 	}
 	if r.Claims.Enabled() && r.Namespace == "" {
