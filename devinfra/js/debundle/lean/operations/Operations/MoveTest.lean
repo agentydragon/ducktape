@@ -285,12 +285,63 @@ private def testHostBranch : IO Unit := do
   unless bad.world.state == ["y", "x"] do
     throw (IO.userError "expected the same throw with a different host trace")
 
+private def placementEntry (rows : List (Nat × CoreJS.Stmt)) : Program :=
+  ⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩
+
+private def testInitializerPlacement : IO Unit := do
+  let seed : Nat × CoreJS.Stmt := (0, .decl .const "seed" (.num 7))
+  let moved : Nat × CoreJS.Stmt := (1, .decl .const "moved" (.num 9))
+  let result := fun rhs => (2, CoreJS.Stmt.decl .const "result" rhs)
+  let source := fun rhs => placementEntry [seed, moved, result rhs]
+  let target := fun rhs => placementEntry [seed, result rhs, moved]
+  for (rhs, fuel) in [(CoreJS.Expr.var "seed", 4), (.obj [], 6), (.arr [], 6),
+      (.arr [.num 1, .num 2], 14)] do
+    let pair ← IO.ofExcept (checkProbePair (source rhs) (target rhs))
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine proof) := checked.proof
+      | throw (IO.userError "initializer exchange did not retain a machine schedule")
+    let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
+    let some dest := env.vars.lookup "result" | throw (IO.userError "missing result")
+    let ready := pair.after.ready
+    let cells := ready.cells.modify dest.region (fun row => row.extract 0 dest.index)
+    if (MachinePrefix.prefixBudget? {ready with cells} (unitsOf pair.after.linked)).isSome then
+      throw (IO.userError "accepted a missing destination cell")
+    have _same := proof.before World.probe [] fuel
+    let .fuel := beforeJobs World.probe [] (fuel - 1) (target rhs)
+      | throw (IO.userError "initializer completed below its threshold")
+    let .ok () final := beforeJobs World.probe [] fuel (target rhs)
+      | throw (IO.userError "initializer did not complete at its threshold")
+    match rhs with
+    | .obj _ | .arr _ =>
+      let some (.obj addr) := (final.cellAt dest).bind Binding.value
+        | throw (IO.userError "missing allocated object")
+      unless (final.objAt addr).isSome do throw (IO.userError "dangling object")
+    | _ =>
+      unless (final.cellAt dest).bind Binding.value == some (.num 7) do
+        throw (IO.userError "wrong alias value")
+  -- Keep the binding and remove only the allocation region. The machine
+  -- exhausts before allocation, then stops as soon as it attempts it.
+  let linked ← IO.ofExcept (checkLink (target (.obj [])))
+  let [_, object, _] := unitsOf linked.linked | throw (IO.userError "missing object row")
+  let missing := {linked.ready with heap := linked.ready.heap.extract 0 (object.id+1)}
+  if (MachineDeclaration.emptyObject? missing object).isSome then
+    throw (IO.userError "accepted an absent allocation region")
+  let .fuel := Machine.runUnits 1 [object] missing | throw (IO.userError "allocated too early")
+  let .unknown (.model "model: no such region") _ := Machine.runUnits 2 [object] missing
+    | throw (IO.userError "misclassified a missing region as exhaustion")
+  for rhs in [CoreJS.Expr.var "moved", .arr [.var "moved", .num 2], .obj [.init (.str "x") (.var "moved")]] do
+    let pair ← IO.ofExcept (checkProbePair (source rhs) (target rhs))
+    if (checkLinkedMove [] pair true).isOk then
+      throw (IO.userError "moved a read before its initializer")
+  let changed ← IO.ofExcept (checkProbePair (source (.obj [])) (target (.obj [.init (.str "x") (.num 7)])))
+  if (MachineFamily.checkPair changed (OrderedMachine.scheduleRows changed) []).isOk then
+    throw (IO.userError "accepted a changed object")
+
 private def testSpreadPlacement : IO Unit := do
-  let entry := fun rows => (⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩ : Program)
   let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
   let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
   let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))
-  let pair ← IO.ofExcept (checkProbePair (entry [table, keep, copy]) (entry [table, copy, keep]))
+  let pair ← IO.ofExcept (checkProbePair (placementEntry [table, keep, copy]) (placementEntry [table, copy, keep]))
   let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
   let .behavioral .allOutcomes _ (.machine _) := checked.proof
     | throw (IO.userError "lost the exact spread checkpoint during placement")
@@ -304,8 +355,7 @@ private def testPrivatePivot : IO Unit := do
   let init : Nat × CoreJS.Stmt := (1, .decl .const "hidden" (.bool true))
   let schedules := fun (value : CoreJS.Expr) =>
     let stop : Nat × CoreJS.Stmt := (0, .throw value)
-    let entry := fun rows => (⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩ : Program)
-    (entry [stop, init], entry [init, stop])
+    (placementEntry [stop, init], placementEntry [init, stop])
   let (before, after) := schedules (.str "interrupted")
   let pair ← IO.ofExcept (checkProbePair before after)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
@@ -735,6 +785,7 @@ def test : IO Unit := do
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
+  testInitializerPlacement
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation

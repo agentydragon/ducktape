@@ -3501,6 +3501,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.checkBudget?",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexical",
+        "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
     ],
     deps = [
         ":operations_machine_initializer",
@@ -3640,6 +3641,7 @@ lean_proof_test(
         "Operations.StartupTransfer",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineDeclaration.emptyObject?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
         "EsmSplit.Approaches.Operations.MachinePrefix.compare?",
