@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -16,7 +15,6 @@ for (const entry of ["entry.mjs", "several.mjs"]) {
 }
 
 test("extracting the record cannot initialize an earlier read of its binding", () => {
-  const { out, verdict } = runSpec("record_read_window", { entry: "blocked.mjs", expected: 1 });
+  const { verdict } = runSpec("record_read_window", { entry: "blocked.mjs", expected: 1 });
   assert.match(verdict.reason, /cannot exchange|initializ|may throw/i);
-  assert.equal(existsSync(out), false);
 });

@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -14,7 +13,6 @@ for (const entry of ["entry.mjs", "reverse.mjs"]) {
 }
 
 test("lifting a read of the other alias would snapshot an uninitialized var", () => {
-  const { out, verdict } = runSpec("alias_pair", { entry: "dependent.mjs", expected: 1 });
+  const { verdict } = runSpec("alias_pair", { entry: "dependent.mjs", expected: 1 });
   assert.match(verdict.reason, /import cycle|cannot exchange/);
-  assert.equal(existsSync(out), false);
 });

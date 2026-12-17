@@ -112,8 +112,8 @@ for (const sequential of [true, false]) {
       sequential ? [[1, 2], [3]] : [[1, 2, 3]]
     );
     assert.deepEqual(
-      guarantees.map((g) => g.operation),
-      sequential ? [1, 3] : [1]
+      guarantees.map(({ operation, level, coverage }) => [operation, level, coverage]),
+      (sequential ? [1, 3] : [1]).map((id) => [id, "all-outcomes", "covered"])
     );
     f.replay(run);
   });
