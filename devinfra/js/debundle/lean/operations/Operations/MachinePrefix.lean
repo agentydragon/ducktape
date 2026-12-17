@@ -122,15 +122,11 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       refine Lexical.cons r lex present reads hit ?_
       rw [← eq]
       exact rest.lexical⟩
-  | (id, .decl .const x e, env) :: us, .exchange n => do
-    let ⟨mid, first⟩ ← SharedPrefix.step? s n id env x e
-    let ⟨last, rest⟩ ← fold? nativeSpread mid us (.exchange n)
-    return prependExchange first ⟨last, rest⟩
-  | (id, .decl .var x e, env) :: us, .exchange n => do
-    let ⟨mid, first⟩ ← SharedPrefix.varStep? s n id env x e
-    let ⟨last, rest⟩ ← fold? nativeSpread mid us (.exchange n)
-    return prependExchange first ⟨last, rest⟩
-  | _ :: _, _ => none
+  | (id, stmt, env) :: us, .exchange n => do
+    let ⟨mid, first⟩ ← SharedPrefix.exchangeStep? s n id env stmt
+    let rest : ExchangeBudget mid us n ← fold? nativeSpread mid us (.exchange n)
+    return prependExchange first rest
+  | _ :: _, .lexical _ => none
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=
