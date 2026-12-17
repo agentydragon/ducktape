@@ -30,24 +30,9 @@ func (s *executorServer) executionConnection(
 		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination UID, expected incarnation and Session ID are required")
 	}
-	resolveCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
-	// Only OpenSession is new admission. Existing-session unary operations remain valid through
-	// quiescing and are fenced when Runtime drains the held session.
-	view, err := g.sandboxes.destination(resolveCtx, scope.GetDestination().GetTarget().GetUid(), newSession, false)
-	cancel()
+	connection, err := g.executionRoute(ctx, scope, newSession)
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
-	}
-	connection, connectionErr := g.connections.holder(view.identity.Uid)
-	verified := connectionErr == nil && g.assignmentAdmits(view, connection, !newSession) && connection.matches(view.identity, view.incarnation.UID)
-	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
-		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
-			return nil, nil, nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
-		}
-		return nil, nil, nil, status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
-	}
-	if !verified {
-		return nil, nil, nil, executionEnvironmentStatus(environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE))
 	}
 	callCtx, stop := context.WithCancel(ctx)
 	go func() {
@@ -177,3 +162,34 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 }
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
+
+func (g *Server) executionRoute(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+	if g.observer != nil {
+		uid := scope.GetDestination().GetTarget().GetUid()
+		c, err := g.gatewayConnection(ctx, uid, "", !newSession)
+		if err == nil && scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
+			return nil, incarnationChanged(uid, c.podUID)
+		}
+		return c, err
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
+	// Only OpenSession is new admission. Existing-session unary operations remain valid through
+	// quiescing and are fenced when Runtime drains the held session.
+	view, err := g.sandboxes.destination(resolveCtx, scope.GetDestination().GetTarget().GetUid(), newSession, false)
+	cancel()
+	if err != nil {
+		return nil, err
+	}
+	connection, connectionErr := g.connections.holder(view.identity.Uid)
+	verified := connectionErr == nil && g.assignmentAdmits(view, connection, !newSession) && connection.matches(view.identity, view.incarnation.UID)
+	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
+		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
+			return nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
+		}
+		return nil, status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
+	}
+	if !verified {
+		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
+	}
+	return connection, nil
+}

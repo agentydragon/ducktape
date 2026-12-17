@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,7 +55,13 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		err        error
 	)
 	if gateway := settings.ExecutorGateway(); gateway != nil {
-		connection, err = bearer.Dial(gateway.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(gateway.GetTls()))
+		// Keep this transport for OpenSession and every operation on its handles.
+		target, tls := gateway.GetTarget(), peertls.ClientTLSFromConfig(gateway.GetTls())
+		if slices.Contains(settings.GetRuntimeGatewayCanaryUids(), request.GetExecutor().GetTarget().GetUid()) {
+			target = "runtime-gateway:8082"
+			tls.ServerURI = peertls.RuntimeProxyURI
+		}
+		connection, err = bearer.Dial(target, settings.RPCTimeout(), tls)
 		if err != nil {
 			return nil, nil, err
 		}

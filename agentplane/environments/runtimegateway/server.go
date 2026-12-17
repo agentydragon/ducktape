@@ -33,8 +33,7 @@ import (
 
 const reportVersion = "runtime-gateway/shadow-v1"
 
-// Server is the standalone Step 29 observation process. Its listener serves gRPC health only;
-// Runtime proxy traffic remains on Environments until a later client-routing stage.
+// Server observes assigned Runtimes and serves HarnessHost and Executor calls.
 type Server struct {
 	config           *environmentsconfig.RuntimeGatewaySettings
 	runtime          settings
@@ -68,10 +67,19 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	methods := auth.HealthMethods()
+	s := &Server{config: config, runtime: validated, observer: observer}
+	proxy := runtimeproxy.NewGatewayProxy(observer, s.lookup)
+	methods, err := proxy.Methods()
+	if err != nil {
+		return nil, err
+	}
+	for name, rule := range auth.HealthMethods() {
+		methods[name] = rule
+	}
 	options := append(methods.ServerOptions(0), grpc.Creds(listenerCredentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	rpc := grpc.NewServer(options...)
+	proxy.RegisterGateway(rpc)
 	healthServer := health.NewServer()
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthServer)
@@ -80,10 +88,21 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	if err != nil || hostname == "" {
 		hostname = "runtime-gateway"
 	}
-	return &Server{
-		config: config, runtime: validated, observer: observer, rpc: rpc, health: healthServer,
-		replicaID: hostname + "-" + randomID(),
-	}, nil
+	s.rpc, s.health, s.replicaID = rpc, healthServer, hostname+"-"+randomID()
+	return s, nil
+}
+
+func (s *Server) lookup(ctx context.Context, uid string) (*environmentpb.RuntimeAssignment, error) {
+	if err := s.Check(); err != nil {
+		return nil, err
+	}
+	conn, err := s.environmentsConnection()
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	result, err := environmentpb.NewEnvironmentServiceClient(conn).GetRuntimeAssignment(ctx, &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: uid})
+	return result.GetAssignment(), err
 }
 
 func randomID() string {

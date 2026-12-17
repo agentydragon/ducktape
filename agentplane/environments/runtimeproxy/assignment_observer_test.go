@@ -91,6 +91,22 @@ func TestAssignmentObserverReportsAuthenticatedEnvironmentWorkloadAndBoot(t *tes
 	if report.GetReplicaId() != "gateway-test" || report.GetStreamGeneration() != 1 || !report.GetSynchronized() {
 		t.Fatalf("invalid report envelope: %v", report)
 	}
+	uid := assignment.EnvironmentUid
+	live, err := observer.admit(assignment, uid, assignment.IncarnationUid, false)
+	if err != nil || live.direct == nil {
+		t.Fatalf("authenticated assignment: %v", err)
+	}
+	assignment.Generation++
+	assignment.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
+	if _, err := observer.admit(assignment, uid, "", false); err == nil {
+		t.Fatal("admitted draining assignment")
+	}
+	if err := observer.replaceSnapshot(watchCtx, map[string]*environmentpb.RuntimeAssignment{uid: assignment}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := observer.admit(assignment, uid, assignment.IncarnationUid, true); err != nil || held != live {
+		t.Fatalf("held session lost while draining: %v", err)
+	}
 }
 
 func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {

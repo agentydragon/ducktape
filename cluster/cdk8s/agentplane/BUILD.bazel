@@ -373,9 +373,11 @@ py_library(
     name = "runtime_gateway",
     srcs = ["runtime_gateway.py"],
     deps = [
+        ":central_sampler",
         ":environment",
         ":environment_sandbox",
         ":environment_service",
+        ":runner_gateway",
         ":service_workload",
         ":workload_tls",
         "//agentplane/environments:config_pb2",

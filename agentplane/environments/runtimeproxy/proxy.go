@@ -32,6 +32,17 @@ func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
+	if g.observer != nil {
+		var expected string
+		if len(expectedIncarnationUIDs) == 1 {
+			expected = expectedIncarnationUIDs[0]
+		}
+		c, err := g.gatewayConnection(ctx, environmentUIDs[0], expected, false)
+		if err != nil {
+			return nil, unavailable(err)
+		}
+		return c, nil
+	}
 	view, err := g.sandboxes.destination(ctx, environmentUIDs[0], writes, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))

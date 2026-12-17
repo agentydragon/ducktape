@@ -144,3 +144,32 @@ a watch outage. To roll back a canary, remove its UID from
 `environment_service.runtime_proxy.assignment_canary_uids` and roll the proxy; new calls
 then use ordinary workload discovery while admitted streams continue on their existing
 connection.
+
+## Standalone forwarding and retirement
+
+Before selecting a target, open **Sandboxes → Runtime assignments** and refresh across
+multiple report intervals. Account for every ready replica of both deployments, including
+both standalone gateways. Require fresh, synchronized reports from both `shadow/v1`
+and `runtime-gateway/shadow-v1`. For a serving target require CONNECTED for every
+replica at the same generation, incarnation, endpoint, peer and accepted boot. A missing
+report or empty assignment list is insufficient evidence.
+
+Deploy the assignment reader and gateway before enabling clients. The gateway rechecks
+the current assignment through GetRuntimeAssignment on every call, using its RuntimeProxy
+SVID. Only the App receives comparisons. The gateway never establishes a binding.
+
+1. Enable `harness_gateway_access` in the chart Environment, then put the selected
+   Environment UID in `harness_gateway_canaries`. Exercise a new command, a watch and
+   a reconnect. Check delivery against the original command ID.
+2. After HarnessHost succeeds, enable `executor_gateway_access`, then add the same UID
+   to `executor_gateway_canaries`. Exercise OpenSession, a process and a file handle.
+3. Rehearse rollback by removing the UID from the respective list. Verify new calls
+   use Environments while existing streams and handles finish on the original transport.
+   Keep network access enabled until those transports drain. Never replay a dispatched
+   command to test the other route.
+4. Before removing either embedded service, verify every caller, including reconnect
+   paths and newly created Environments, has migrated. An explicit UID list alone cannot
+   guarantee this. Confirm every old replica is scraped and all series of
+   `agentplane_runtime_proxy_active_calls` for that service are zero through the drain.
+   Retire only that service's registration and grants. Preserve the shared listener,
+   EnvironmentRuntime lifecycle RPCs and the controller's binding observer.

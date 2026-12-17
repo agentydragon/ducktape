@@ -292,18 +292,7 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 			validateCtx, release := context.WithTimeout(ctx, timing.LivenessTimeout)
 			err := g.validateRuntimeDestination(validateCtx, destination)
 			if err == nil && connection == nil {
-				connection = &runtimeConnection{
-					destination: destination,
-					identity:    destination.identity, podUID: destination.podUID,
-					bootID: response.EnvironmentRuntimeBootId, ended: make(chan struct{}), closeDirect: cancel,
-				}
-				connection.direct = &fencedRuntimeConn{conn: conn, connection: connection, identity: metadata.Pairs(
-					"agentplane-sandbox-uid", destination.identity.Uid,
-					"agentplane-incarnation-uid", destination.podUID,
-					"agentplane-environment-runtime-boot-id", response.EnvironmentRuntimeBootId,
-				)}
-				connection.runtime = environmentruntimepb.NewEnvironmentRuntimeClient(connection.direct)
-				connection.harnessHost = harnesshostpb.NewHarnessHostClient(connection.direct)
+				connection = authenticatedConnection(conn, destination, response.EnvironmentRuntimeBootId, cancel)
 				// Publish the callable connection only after validating the workload and boot.
 				g.connections.accept(connection)
 				span.AddEvent("runner.control.ready", trace.WithAttributes(
@@ -318,4 +307,20 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 			release()
 			return err
 		})
+}
+
+func authenticatedConnection(conn *grpc.ClientConn, destination runtimeDestination, boot string, cancel func()) *runtimeConnection {
+	connection := &runtimeConnection{
+		destination: destination,
+		identity:    destination.identity, podUID: destination.podUID,
+		bootID: boot, ended: make(chan struct{}), closeDirect: cancel,
+	}
+	connection.direct = &fencedRuntimeConn{conn: conn, connection: connection, identity: metadata.Pairs(
+		"agentplane-sandbox-uid", destination.identity.Uid,
+		"agentplane-incarnation-uid", destination.podUID,
+		"agentplane-environment-runtime-boot-id", boot,
+	)}
+	connection.runtime = environmentruntimepb.NewEnvironmentRuntimeClient(connection.direct)
+	connection.harnessHost = harnesshostpb.NewHarnessHostClient(connection.direct)
+	return connection
 }

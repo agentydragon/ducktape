@@ -11,7 +11,13 @@ from agentplane.environments import config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
 from agentplane.net.peertls.config import GATEWAY_RUNTIME_PROXY_URI, SANDBOX_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import environment_sandbox, environment_service, workload_tls
+from cluster.cdk8s.agentplane import (
+    central_sampler,
+    environment_sandbox,
+    environment_service,
+    runner_gateway,
+    workload_tls,
+)
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -81,13 +87,27 @@ class RuntimeGateway(Construct):
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
         runtimes = environment_sandbox.pods(namespace)
+        clients = []
+        if env.harness_gateway_access:
+            clients.append(runner_gateway.sessions_service(namespace).pods)
+        if env.executor_gateway_access:
+            clients.append(central_sampler.pods(namespace))
+        for client in clients:
+            name = f"{NAME}-client-{client.selector['app.kubernetes.io/name']}"
+            NetworkPolicy(
+                self,
+                name,
+                metadata=ApiObjectMetadata(name=name, namespace=namespace),
+                endpoint_selector=client.selector,
+                egress=[gateway.egress()],
+            )
         runtime_port = environment_sandbox.ENVIRONMENT_RUNTIME_SERVICE_PORT
         NetworkPolicy(
             self,
             "network",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
             endpoint_selector=gateway.pods.selector,
-            ingress=[cilium.SCRAPERS.admit(_METRICS.number)],
+            ingress=[cilium.SCRAPERS.admit(_METRICS.number), *(client.admit(gateway.pod_port) for client in clients)],
             egress=[cilium.dns_egress(), environments.egress(), EgressRule.to_endpoints(runtimes.cilium, runtime_port)],
         )
         for target, pods, port in [

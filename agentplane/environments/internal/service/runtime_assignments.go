@@ -92,7 +92,9 @@ func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environme
 
 // GetRuntimeAssignment reads the assignment from the exact current Environment row.
 func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environmentpb.GetRuntimeAssignmentRequest) (*environmentpb.GetRuntimeAssignmentResponse, error) {
-	if err := checkRuntimeAssignmentCaller(ctx); err != nil {
+	// RuntimeProxy may revalidate its watch but never receives operator diagnostics.
+	proxy := checkReporter(ctx) == nil
+	if err := checkRuntimeAssignmentCaller(ctx); !proxy && err != nil {
 		return nil, err
 	}
 	if request == nil || request.GetEnvironmentUid() == "" {
@@ -118,6 +120,9 @@ func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environment
 	}
 	if assignment == nil {
 		return nil, status.Error(codes.NotFound, "Runtime assignment not found")
+	}
+	if proxy {
+		return &environmentpb.GetRuntimeAssignmentResponse{Assignment: assignment}, nil
 	}
 	if _, err := s.compareReports(ctx, []*environmentpb.RuntimeAssignment{assignment}); err != nil {
 		return nil, err

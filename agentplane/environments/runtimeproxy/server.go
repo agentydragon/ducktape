@@ -51,6 +51,8 @@ func validateControlTiming(timing ControlTiming) error {
 // Server serves the per-Sandbox Runtime proxy and dials authenticated Runtimes.
 // Environments owns the receiver and its independent Runtime observation.
 type Server struct {
+	observer    *AssignmentObserver
+	lookup      AssignmentLookup
 	inventory   ShadowInventory
 	config      Config
 	sandboxes   *sandboxResolver
@@ -151,6 +153,20 @@ func (g *Server) Methods() (auth.Methods, error) {
 		executorpb.Executor_ReadFile_FullMethodName:                            executors,
 		executorpb.Executor_CloseFile_FullMethodName:                           executors,
 	}, nil
+}
+
+// NewGatewayProxy uses only controller assignments and the observer's authenticated connections.
+func NewGatewayProxy(observer *AssignmentObserver, lookup AssignmentLookup) *Server {
+	return &Server{observer: observer, lookup: lookup, config: Config{
+		SessionServices: []string{peertls.SessionsURI}, ExecutorServices: []string{peertls.CentralSamplerURI},
+		ControlTiming: ControlTiming{LivenessTimeout: observer.config.LivenessTimeout},
+	}}
+}
+
+// RegisterGateway leaves lifecycle and binding ownership on Environments.
+func (g *Server) RegisterGateway(server *grpc.Server) {
+	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
+	g.RegisterExecutor(server)
 }
 
 // RegisterProxy installs the per-Sandbox Environment Runtime proxy.
