@@ -14,7 +14,7 @@ open CoreJS CoreJS.LinkedBehavior
 
 /-- Use the reached budget for the supported declaration kind. Static
 initializers run during class allocation, so check their operands too. -/
-private def allocation? (s : State World.probe) (id : Nat) (env : Env) (name : Name) :
+def allocation? (s : State World.probe) (id : Nat) (env : Env) (name : Name) :
     (kind : DeclKind) → (e : Expr) → Option {_b : MachineDeclaration.Budget s (id, .decl kind name e, env) //
       ∀ w, MachineRegion.Operand w (id+1) (fun _ => False) env e}
   | .const, .regexp data => do

@@ -48,8 +48,18 @@ private def sequence : IO Unit := do
   let p := program [init, (1,r), (2,r), obj]
   let q := program [init, obj, (1,r), (2,r)]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict _ (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict (some first) (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected the two-read pivot to retain its script")
+  let .seed _ := verdict | throw (IO.userError "two-read object fell back to the legacy checker")
+  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
+    | throw (IO.userError "linked checker refused the object sequence")
+  let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
+    | throw (IO.userError "object sequence no longer needs weak placement")
+  unless baseline.strength == verdict.strength && raw.reason == first.get.reason do
+    throw (IO.userError "changed the object verdict or its first refusal")
+  let other := (2,Stmt.expr (.var "box"))
+  let bad ← IO.ofExcept (checkProbePair (program [init,(1,r),other,obj]) (program [init,obj,(1,r),other]))
+  if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized object")
   unless verdict.strength == .upToStop && steps == some [2,1] do
     throw (IO.userError "unexpected two-read script")
   for n in [0,4] do
