@@ -79,8 +79,10 @@ Two regressions constrain what can replace evaluator equality:
   [`AtRequest.thrown`](Operations/HostExchangeWriter.lean) derives a
   machine throw at each separately reached call. The retained writer
   updates both names of one exported cell; an equal-valued twin fails.
-  This test still uses the evaluator-backed exchange for isolation.
-  It does not establish equivalence for arbitrary clients.
+  [Isolation](Operations/HostIsolation.lean) checks the exports, queued
+  roots, heap and call operands at the machine cut. The separate open
+  exchange still uses the recursive evaluator to realize replies.
+  Neither result establishes equivalence for arbitrary clients.
 - In [`read(await 0)`](Operations/PendingCalleeTest.lean), the saved
   function can still read a private cell after its binding is replaced.
   Moving a write leaves the same queued jobs at the module throw. A
