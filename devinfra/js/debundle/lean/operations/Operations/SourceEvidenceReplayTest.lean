@@ -1,10 +1,11 @@
 module
 
+import Operations.MachineSourceCalls
 import Operations.SourceAllocation
 import Operations.SourceMethod
 import Operations.SourceStartupOrigin
-import Operations.SourceEvidenceReplay
-import Operations.SourceReplayWorld
+import Operations.SourceInstallation
+import Operations.SourceIsolation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 
@@ -149,54 +150,56 @@ private inductive Case where
   | normal | tamper | omitted | edited | wrong | fuel | stale | mismatch | stripped | earlier | staleGraph | captured | allocation
   deriving BEq
 
-private def hiddenRow {p tree fuel} (c : SourceEvidenceReplay.Checked p tree fuel) : IO Unit := do
+private def hiddenRow {p tree} (view : LiveClosureSource.View p tree) (fuel : Nat)
+    (state : State World.probe) : IO Unit := do
   let program := p.initial.installed
   let .ok linked _ := link program (initialState World.probe program.regions p.final.startupDisplay)
     | throw (IO.userError "link failed")
   let some (_, env) := linked.find? fun pair => (pair.2.vars.lookup "read").isSome
     | throw (IO.userError "missing reader")
-  let .ok fn _ := readVar env "read" c.state | throw (IO.userError "missing read")
-  let .ok pair _ := readVar env "pair" c.state | throw (IO.userError "missing pair")
-  let .ok receiver _ := getProp (Machine.call fuel) pair (.str "1") c.state
+  let .ok fn _ := readVar env "read" state | throw (IO.userError "missing read")
+  let .ok pair _ := readVar env "pair" state | throw (IO.userError "missing pair")
+  let .ok receiver _ := getProp (Machine.call fuel) pair (.str "1") state
     | throw (IO.userError "missing second closure")
   let args := [receiver, Val.bool false]
-  let r := c.state.heap.size
-  unless c.state.cells.size == r do throw (IO.userError "unaligned private rows")
+  let r := state.heap.size
+  unless state.cells.size == r do throw (IO.userError "unaligned private rows")
   let hidden : Addr := ⟨r, 0⟩
-  let s := { c.state with
-    heap := c.state.heap.push #[{ proto := none, props := [] }]
-    cells := c.state.cells.push #[⟨some (.obj hidden), true⟩] }
+  let s := { state with
+    heap := state.heap.push #[{ proto := none, props := [] }]
+    cells := state.cells.push #[⟨some (.obj hidden), true⟩] }
   -- Same visible arguments, but a captured binding now points into the private row.
   let some slot := env.vars.lookup "show" | throw (IO.userError "missing captured show binding")
   if SourceEvidenceReplay.canAdvance (s.assign slot (.obj hidden)) hidden fn .undef args then
     throw (IO.userError "accepted a visible reference into the hidden row")
-  if (c.privateCall? s r (.obj hidden) .undef args).isSome then
+  let isolated := SourceEvidenceReplay.isolated s r
+  if isolated (.obj hidden) .undef args then
     throw (IO.userError "accepted a callee in the hidden row")
-  if (c.privateCall? s r fn (.obj hidden) args).isSome then
+  if isolated fn (.obj hidden) args then
     throw (IO.userError "accepted a receiver in the hidden row")
-  if (c.privateCall? s r fn .undef [receiver, .obj hidden]).isSome then
+  if isolated fn .undef [receiver, .obj hidden] then
     throw (IO.userError "accepted an argument in the hidden row")
-  let some result := c.privateCall? s r fn .undef args
-    | throw (IO.userError "independent row rejected")
-  let .ok (.str text) after := result.val | throw (IO.userError "recursive read failed")
+  unless isolated fn .undef args do throw (IO.userError "independent row rejected")
+  let read := ReturnArgument.invoke .method (LiveClosureSource.dispatch view) fuel fn .undef args
+  let .ok (.str text) after := read s | throw (IO.userError "returned method stopped")
   unless text == .text right && after.cellAt hidden == s.cellAt hidden do
     throw (IO.userError "wrong authenticated source or changed hidden binding")
-  -- Test the successful swap covered by advance_write, including the final heap.
+  -- Compare both write orders on the full machine state.
   unless SourceEvidenceReplay.canAdvance s hidden fn .undef args do
     throw (IO.userError "independent write move rejected")
   let .ok () late := writeCell hidden (.num 42) after | throw (IO.userError "late write failed")
   let .ok () early := writeCell hidden (.num 42) s | throw (IO.userError "early write failed")
-  let .ok (.str moved) final := SourceEvidenceReplay.invoke c.view fuel fn .undef args early
-    | throw (IO.userError "advanced write stopped recursive read")
+  let .ok (.str moved) final := read early
+    | throw (IO.userError "advanced write stopped returned method")
   unless moved == text && (StateMatch.probe late final).isSome do
-    throw (IO.userError "write did not commute with recursive read")
+    throw (IO.userError "write did not commute with returned method")
   let objects : Array Obj := #[]
   let bindings : Array CoreJS.Binding := #[⟨some (.num 42), false⟩]
   let .ok (.str other) actual :=
-      SourceEvidenceReplay.invoke c.view fuel fn .undef args (s.put r objects bindings)
-    | throw (IO.userError "replaced row stopped recursive read")
+      read (s.put r objects bindings)
+    | throw (IO.userError "replaced row stopped returned method")
   unless other == text && (StateMatch.probe actual (after.put r objects bindings)).isSome do
-    throw (IO.userError "recursive read depended on hidden state")
+    throw (IO.userError "returned method depended on hidden state")
 
 private def stage (root : System.FilePath) (name : String) (author p : CallableReceiver.Plan)
     (kind : Case) : IO Unit := do
@@ -213,14 +216,12 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       if (GraphRealization.check p.input p.initial p.final tree).isOk then
         throw (IO.userError "stale graph passed physical realization")
       return universal.map fun _ => ()
-    let checked := SourceEvidenceReplay.check p tree (if kind == .fuel then 0 else 200)
-    let accept := checked.map fun _ => ()
     if kind == .tamper then
       -- The changed comment is invisible to lowered program identity.
       discard <| IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
       let .error "missing or changed physical callable source" := universal |
         throw (IO.userError "expected physical slice mismatch")
-      return accept
+      return universal.map fun _ => ()
     let certificate ← IO.ofExcept universal
     let some moved := certificate.candidate.find target | throw (IO.userError "missing split")
     if moved.body.isEmpty then throw (IO.userError "empty split")
@@ -233,40 +234,45 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
       let fewer := view.input.entries.drop 1
       discard <| IO.ofExcept (CallablePromotion.check p tree fewer)
       return (InputSlices.checkRequired p tree fewer).map fun _ => ()
+    let fuel := if kind == .fuel then 0 else 200
+    let start := MachineSourceCalls.start .method (LiveClosureSource.dispatch view)
+    let run := start p.final.startupDisplay fuel
+    let a := run p.initial.installed
+    let b := run certificate.candidate
+    let checked := SourceEvidenceReplay.agree a b
+    let accept := checked.map fun _ => ()
     if kind == .edited || kind == .wrong then
       let (.unknown (.model "unverified ordinary callable source") _,
-           .unknown (.model "unverified ordinary callable source") _) ←
-          IO.ofExcept (LiveClosureSource.replay view 200 SourceEvidenceReplay.invoke) |
+           .unknown (.model "unverified ordinary callable source") _) := (a, b) |
         throw (IO.userError "unverified receiver did not stop both runs")
       return accept
     if kind == .earlier then
-      let (.throw (.str (.text "before")) _, .throw (.str (.text "before")) _) ←
-          IO.ofExcept (LiveClosureSource.replay view 200 SourceEvidenceReplay.invoke) |
+      let (.throw (.str (.text "before")) s, .throw (.str (.text "before")) t) := (a, b) |
         throw (IO.userError "argument throw did not precede dispatch")
+      unless (StateMatch.probe s t).isSome do throw (IO.userError "argument throw states differ")
       return accept
     if kind == .fuel then
-      let (.fuel, .fuel) ← IO.ofExcept (LiveClosureSource.replay view 0 SourceEvidenceReplay.invoke) |
-        throw (IO.userError "expected exhaustion")
+      let (.fuel, .fuel) := (a, b) | throw (IO.userError "expected exhaustion")
       return accept
-    let (.unknown .., .unknown ..) ← IO.ofExcept (LiveClosureSource.replay view 200) |
-      throw (IO.userError "outer-only dispatch unexpectedly answered a returned call")
-    let witness ← IO.ofExcept checked
+    let outer := MachineSourceCalls.start .outerMethod (LiveClosureSource.dispatch view) p.final.startupDisplay fuel
+    for program in [p.initial.installed, certificate.candidate] do
+      let .unknown (.world "host function %Function.prototype.toString% is called") _ := outer program |
+        throw (IO.userError "outer-only dispatch unexpectedly answered a returned call")
+    let ⟨state, _, _⟩ ← IO.ofExcept checked
     if kind == .stale then
-      let decoded ← IO.ofExcept (GraphRealization.decode p.input p.final tree)
-      let installed ← IO.ofExcept (LinkedInput.installTemplates decoded p.final.templates)
-      let stale := LiveClosureSource.run (SourceEvidenceReplay.invoke view) [] 200 installed
+      let stale := start [] fuel certificate.candidate
       let .unknown (.model "stale callable display") _ := stale |
         throw (IO.userError "expected stale display refusal")
-      return (SourceEvidenceReplay.agree (.ok () witness.state) stale).map fun _ => ()
+      return (SourceEvidenceReplay.agree (.ok () state) stale).map fun _ => ()
     if kind == .mismatch then
       -- Alter just the region of an otherwise identical normal state.
-      let changed := { witness.state with region := witness.state.region + 1 }
-      let bad := SourceEvidenceReplay.agree (.ok () witness.state) (.ok () changed)
+      let changed := { state with region := state.region + 1 }
+      let bad := SourceEvidenceReplay.agree (.ok () state) (.ok () changed)
       let .error "startup states differ" := bad | throw (IO.userError "expected state mismatch")
       return bad.map fun _ => ()
-    unless witness.state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
+    unless state.display == p.final.startupDisplay && !p.final.startupDisplay.isEmpty do
       throw (IO.userError "expected a nonempty final display")
-    if kind == .normal then hiddenRow witness
+    if kind == .normal then hiddenRow view fuel state
     if kind == .allocation then allocations certificate
     return accept
   let expected := kind == .normal || kind == .captured || kind == .allocation
@@ -278,8 +284,6 @@ public def main (args : List String) : IO Unit := do
   let root := System.FilePath.mk dir
   let original ← IO.ofExcept (plan left)
   IO.FS.writeFile (root / entry) (source left)
-  let .unknown .. := runProgram World.probe original.final.startupDisplay 200 original.initial.installed |
-    throw (IO.userError "stock evaluator did not stop")
   let .unknown .. := Machine.runProgram World.probe original.final.startupDisplay 200 original.initial.installed |
     throw (IO.userError "stock machine did not stop")
   stage root "split" original original .normal

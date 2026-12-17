@@ -80,7 +80,7 @@ private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program 
     | throw (IO.userError "machine conversion stopped")
   unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
     throw (IO.userError "different conversion result or state")
-  let invoke := ReturnArgument.invoke (LiveClosureSource.dispatch cert.view)
+  let invoke := ReturnArgument.invoke .conversion (LiveClosureSource.dispatch cert.view)
   let wrapper := fun n => invoke n (.obj e.fn) .undef [.obj e.addr] e.allocated
   let .fuel := wrapper 10 | throw (IO.userError "returned without unwinding the wrapper")
   let .ok (.str result) done := wrapper 11 | throw (IO.userError "wrapper exhausted at eleven ticks")

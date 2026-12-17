@@ -7499,6 +7499,7 @@ lean_library(
     deps = [
         ":operations_live_closure_source",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -7992,6 +7993,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.intrinsic_frame",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame_of",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.privateCallWith?",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.privateCallWith_isSome",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.privateIntrinsic?",
     ],
     deps = [":operations_source_isolation"],
@@ -8029,8 +8031,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_recursive_source",
+        ":operations_source_installation",
         ":operations_source_isolation",
-        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -8041,10 +8043,41 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.dispatch",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.normal",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.privateCall?",
+        "EsmSplit.Approaches.Operations.SourceEvidenceReplay.Checked.privateCall_isSome",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.advance_write",
         "EsmSplit.Approaches.Operations.SourceEvidenceReplay.isolated_frame",
     ],
     deps = [":operations_source_evidence_replay"],
+)
+
+lean_library(
+    name = "operations_machine_source_calls",
+    testonly = True,
+    srcs = ["Operations/MachineSourceCalls.lean"],
+    module_system = True,
+    deps = [":operations_machine_return_argument"],
+)
+
+lean_proof_test(
+    name = "machine_source_calls_axioms_test",
+    modules = ["Operations.MachineSourceCalls"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSourceCalls.start_stock",
+        "EsmSplit.Approaches.Operations.MachineSourceCalls.units_stock",
+    ],
+    deps = [":operations_machine_source_calls"],
+)
+
+assert_no_deps(
+    name = "machine_source_calls_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_calls",
+        "//devinfra/js/debundle/lean/operations:source_evidence_replay_runner",
+    ],
 )
 
 test_runner(
@@ -8052,10 +8085,11 @@ test_runner(
     src = "Operations/SourceEvidenceReplayTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_source_calls",
         ":operations_source_allocation",
-        ":operations_source_evidence_replay",
+        ":operations_source_installation",
+        ":operations_source_isolation",
         ":operations_source_method",
-        ":operations_source_replay_world",
         ":operations_source_startup_origin",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -10417,6 +10451,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:machine_fresh_source_test_runner",
         "//devinfra/js/debundle/lean/operations:operations_machine_fresh_source",
         "//devinfra/js/debundle/lean/operations:operations_machine_return_argument",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_calls",
         "//devinfra/js/debundle/lean/operations:return_argument_runner",
     ],
 )
