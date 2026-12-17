@@ -1,7 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.Request.Call
+public import EsmSplit.CoreJS.Request.Property
 
 @[expose] public section
 
