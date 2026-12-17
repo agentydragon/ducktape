@@ -23,6 +23,11 @@ those small scopes on direct lookup. These are operation counts.
 All ten cases checked the actual order on both sides, certified startup
 and compared every export.
 
+[After L8](https://app.buildbuddy.io/invocation/e064a22a-f045-4af6-812e-9449d5dec419)
+all ten still passed. For 128 pairs the checker built one 256-binding
+source index, reused it 255 times and made 256 destination and 128 alias
+lookups. It built no indexes for the two-binding target modules.
+
 ## 2026-12-17: reusing a vacated name
 
 [Rebuilding D3 Shape](https://app.buildbuddy.io/invocation/7817845b-1c19-4183-9638-21f0d7bc0252)
@@ -51,6 +56,15 @@ then certified with all 75 rename edits. The proof for recording module
 uses relies on correct resolution and traversal of the syntax tree.
 
 ## 2026-12-17: a dispatcher can observe its remaining fuel
+
+[Ten CLI cases](https://app.buildbuddy.io/invocation/ca1ecdae-3614-49c1-8754-1e52087b5345)
+had machine support for all 29 accepted changed scopes. R6 needs transfer
+for every accepted ordered link. In particular, the private partial
+`linkedStatement` and `linkedBlockBody` functions do not supply a theorem
+about their output, and body lowering can also produce opaque statements.
+[Opaque statements](Operations/MachineScopeStatements.lean) already have
+scope transfer via `ScopedStmt.opaqueStmt`. R9 must cover the concrete
+outputs, including successful retries, or remove the need for that premise.
 
 [An accepted graph batch](https://app.buildbuddy.io/invocation/42ef4066-911f-44d0-8dc1-b9c7be522002)
 moves `function f() { return 42; }` to another module, leaving
@@ -792,6 +806,34 @@ falls. Count test and audit clients too before deleting a scheduler.
 | Eval               |          72 → 10 |      377 → 277 |       145 → 82 |
 | Schedule           |            6 → 9 |      289 → 220 |       119 → 42 |
 | DirectCallSchedule |            4 → 2 |       148 → 32 |         32 → 0 |
+
+The same scan from `ed924864b5` to `e0da4f3b18` includes new test
+and proof modules since the previous comparison:
+
+| CoreJS module      | Direct importers | All dependents | CLI dependents |
+| ------------------ | ---------------: | -------------: | -------------: |
+| Eval               |          14 → 13 |      360 → 357 |        82 → 81 |
+| Schedule           |            0 → 0 |          0 → 0 |          0 → 0 |
+| DirectCallSchedule |            1 → 1 |        19 → 17 |          0 → 0 |
+
+`OpenCall` is the last direct importer of `DirectCallSchedule`.
+Count executions separately. At `d1f0a6faef`, searching only for bare
+`runUnits` in `operations/Operations/*Test.lean` found 17 calls. The
+four `runUnit` calls in [InitializerCallBodyTest](../InitializerCallBodyTest.lean)
+bring that to 21. [Removing two prefix runs](https://github.com/agentydragon/ducktape/pull/26107)
+left 19 at `e0da4f3b18`: initializers (4), machine exchange (2),
+property reads (4), reached fields (2), record rotation (3), record
+scalars (2) and RegExp factory and reader (one each). Count executable
+uses in both directories, excluding proof statements such as the fuel
+equalities in [RecordPrefixTest](Operations/RecordPrefixTest.lean).
+
+This count misses indirect calls through certification and source replay.
+At `ed924864b5` the [binary inventory](https://app.buildbuddy.io/invocation/5c2d8537-9eb0-47ea-8e4e-6e1cc79678ce)
+found a Bazel dependency on `corejs_eval` in both `startup_presentation_runner`
+and `operations_core`, but only the machine runner among the sampled
+symbols. The positive control `source_evidence_replay_runner` contained
+`evalExpr`, `execStmt`, `callFn` and `startup?`. Review the indirect
+clients too, including `InteractivePathTest` and `DispatchBudgetTest`.
 
 Run from `devinfra/js/debundle/lean` with both commits available.
 The last three columns of output match the table, one revision per line.
