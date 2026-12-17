@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineSourceCallFrame
 public import Operations.RecursiveSource
 public import Operations.SourceMethod
 public import Operations.SourceReadFrame
@@ -11,43 +12,7 @@ namespace EsmSplit.Approaches.Operations.SourceCallFrame
 open CoreJS ModuleFiles SourceReadFrame LiveClosureSource
 
 variable {p : CallableReceiver.Plan} {tree : Readback} {W : World}
-    {rows : List Nat} {s t : State W} {r n : Nat}
-
-/-- Constrain writes only on success, so an intervening call need not be total. -/
-def Bounded (rows : List Nat) (s : State W) (m : M W α) : Prop :=
-  ∀ v t, m s = .ok v t → Kept rows s t
-
-theorem confined {m : M W α} (away : r ∉ rows) (here : s.region = r)
-    (frame : Local r (fun _ => True) m) : Bounded rows s m := by
-  exact fun _ _ ran => Kept.ofLocal away here frame ran
-
-/-- A single return has no block declarations. Even implicit arguments and
-new.target bindings stay in the caller's allocation region. -/
-theorem entry_local (name : DisplayName) (params : List Name) (e : Expr)
-    (site : Option (Nat × Nat)) (closed : Env) (args : List Val) :
-    Local r (fun _ => True) (enterFunction (.mk name .normal false params [.ret e] site)
-      closed .undef args : M W Env) := by
-  unfold enterFunction strictArgumentsBindings
-  have implicit : Local r (fun _ => True)
-      ((if !FuncKind.normal.isArrow && (freeStmts [.ret e]).contains "arguments" then do
-        let a ← alloc (strictArgumentsObject args)
-        pure [("arguments", { value := some (.obj a), mutable := true : CoreJS.Binding })]
-      else pure []) : M W (List (Name × CoreJS.Binding))) := by
-    split
-    · exact (local_alloc _).bind' fun _ => local_pure _
-    · exact local_pure _
-  refine implicit.bind' fun supplied => ?_
-  change Local r (fun _ => True)
-    ((pure (fixedParameterBindings params args) >>= fun ps =>
-      declare { closed with this := .undef }
-        (((ps ++ ((varNamesOf [.ret e]).eraseDups.filter (!params.contains ·)).map
-          fun x => (x, ({ value := some .undef, mutable := true } : CoreJS.Binding))) ++ supplied) ++
-          newTargetBindings (.mk name .normal false params [.ret e] site) .undef) >>= fun env =>
-        enterBlock env [.ret e]) : M W Env)
-  refine (local_pure _).bind' fun _ => (local_declare _ _).bind' fun env => ?_
-  have empty : enterBlock (W := W) env [.ret e] = pure env := by cases env; rfl
-  rw [empty]
-  exact local_pure _
+    {rows : List Nat} {s t : State W}
 
 variable (view : View p tree)
 

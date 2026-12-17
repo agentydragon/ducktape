@@ -7053,6 +7053,7 @@ executable_test(
     src = "Operations/MachineSourceReadTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_source_call_frame",
         ":operations_machine_source_read",
         ":operations_source_link_origin",
         ":operations_source_method",
@@ -7073,6 +7074,7 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:machine_source_read_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_call_frame",
         "//devinfra/js/debundle/lean/operations:operations_machine_source_read",
     ],
 )
@@ -7151,11 +7153,35 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "operations_machine_source_call_frame",
+    testonly = True,
+    srcs = ["Operations/MachineSourceCallFrame.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_source_read",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_call_frame_axioms_test",
+    modules = ["Operations.MachineSourceCallFrame"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.machineCall?",
+        "EsmSplit.Approaches.Operations.SourceCallFrame.return_local",
+    ],
+    deps = [":operations_machine_source_call_frame"],
+)
+
+lean_library(
     name = "operations_source_call_frame",
     testonly = True,
     srcs = ["Operations/SourceCallFrame.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_source_call_frame",
         ":operations_recursive_source",
         ":operations_source_method",
         ":operations_source_read_frame",
@@ -7166,8 +7192,6 @@ lean_proof_test(
     name = "source_call_frame_axioms_test",
     modules = ["Operations.SourceCallFrame"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceCallFrame.confined",
-        "EsmSplit.Approaches.Operations.SourceCallFrame.entry_local",
         "EsmSplit.Approaches.Operations.SourceCallFrame.call?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.prefix?",
         "EsmSplit.Approaches.Operations.SourceCallFrame.site?",

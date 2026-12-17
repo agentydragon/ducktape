@@ -365,6 +365,13 @@ allocates an array containing both references. Writing a property through
 the alias leaves the captured value and source text unchanged, but fails
 the preservation check. Shadowing the reader with the alias also fails.
 
+[MachineSourceCallFrame](Operations/MachineSourceCallFrame.lean) enters an
+ordinary helper with the supplied arguments and checks its single returned
+expression in that scope. For any budget, a successful call preserves the
+reader's rows and display. The same test returns the reader and the
+arguments object in a fresh array. A helper that writes through its
+argument returns normally but fails the check, including through a proxy.
+
 ## 2026-12-17: calling the factory that allocated a reader
 
 [SourceAllocation](Operations/SourceAllocation.lean) follows the
