@@ -32,14 +32,6 @@ const requiredFile = `rpc:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
 namespace: test-agentplane
-actions:
-  url: http://test-actions.invalid:8080
-  tls:
-    ca_file: /test/ca.pem
-    server_uri: spiffe://agentplane/actions
-    cert_file: /test/notifications.crt
-    key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
 session_dispatcher:
   target: test-dispatcher.invalid:8080
   tls:
@@ -177,7 +169,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 		github.GetRetainFactsIndefinitely() || github.GetRetainRawBodiesIndefinitely() {
 		t.Errorf("retention defaults: %v", github)
 	}
-	if s.GetSessionDispatcher().GetRequestTimeoutS() != 15 || s.GetActions().GetRequestTimeoutS() != 5 {
+	if s.GetSessionDispatcher().GetRequestTimeoutS() != 15 {
 		t.Errorf("request timeout defaults: %v", s)
 	}
 	if c.githubEnabled() {
@@ -187,53 +179,25 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 
 func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  fact_retention_hours: 85\n",
-		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001", settingPrefix+"ACTIONS__REQUEST_TIMEOUT_S=1.5",
+		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001",
 		settingPrefix+"GITHUB__FACT_RETENTION_HOURS=3")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := c.settings
-	if s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetActions().GetRequestTimeoutS() != 5 || s.GetGithub().GetFactRetentionHours() != 85 {
+	if s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetGithub().GetFactRetentionHours() != 85 {
 		t.Errorf("static settings were affected by environment variables: %v", s)
-	}
-}
-
-func TestActionsURLDerivesItsGRPCTarget(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		url    string
-		target string
-	}{
-		{name: "HTTP with port", url: "http://actions.test:8080", target: "actions.test:8080"},
-		{name: "HTTP normalizes scheme and port", url: "HTTP://actions.test:00080", target: "actions.test:80"},
-		{name: "HTTP default port", url: "http://actions.test/", target: "actions.test:80"},
-		{name: "HTTPS with port", url: "https://actions.test:8443", target: "actions.test:8443"},
-		{name: "HTTPS default port", url: "https://actions.test", target: "actions.test:443"},
-		{name: "IPv6", url: "http://[::1]:8080", target: "[::1]:8080"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			target, err := actionsEndpoint(tc.url)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if target != tc.target {
-				t.Errorf("target = %q, want %q", target, tc.target)
-			}
-		})
 	}
 }
 
 func TestOutboundPeersRequireTheNotificationsSVID(t *testing.T) {
 	file := requiredFile
 	for name, invalid := range map[string]string{
-		"no Actions TLS": strings.Replace(file, "  tls:\n    ca_file: /test/ca.pem\n    server_uri: spiffe://agentplane/actions\n"+
-			"    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI+"\n", "", 1),
 		"no Dispatcher client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI+"\n",
 			"spiffe://agentplane/session-dispatcher\n", 1),
 		"a different client identity": strings.Replace(file, "spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.NotificationsURI,
 			"spiffe://agentplane/session-dispatcher\n    cert_file: /test/notifications.crt\n    key_file: /test/notifications.key\n    client_uri: "+peertls.ActionsURI, 1),
 		"another dispatcher server identity": strings.Replace(file, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: spiffe://agentplane/sandbox-controller", 1),
-		"another Actions server identity":    strings.Replace(file, "server_uri: spiffe://agentplane/actions", "server_uri: spiffe://agentplane/session-dispatcher", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if invalid == file {
@@ -253,15 +217,9 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		environ []string
 	}{
 		"no namespace":               {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
-		"no Actions URL":             {file: strings.Replace(requiredFile, "  url: http://test-actions.invalid:8080\n", "", 1)},
-		"Actions URL path":           {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080/v1", 1)},
-		"Actions URL query":          {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:8080?", 1)},
-		"Actions URL credentials":    {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-user@actions.invalid:8080", 1)},
-		"Actions URL invalid port":   {file: strings.Replace(requiredFile, "http://test-actions.invalid:8080", "http://test-actions.invalid:70000", 1)},
 		"no Dispatcher target":       {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
 		"HTTP port out of range":     {file: requiredFile + "http_port: 70000\n"},
 		"quota of none":              {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
-		"Action timeout of none":     {file: requiredFile + "actions:\n  request_timeout_s: 0\n"},
 		"GitHub App without secrets": {file: requiredFile + githubApp},
 		"GitHub secrets without a static App setting": {
 			file: requiredFile, environ: []string{webhookSecretEnv, privateKeyEnv},

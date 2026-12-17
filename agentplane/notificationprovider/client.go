@@ -12,12 +12,10 @@ import (
 
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
-// Client shares the Dispatcher connection across provider scans and deliveries.
+// Client shares the Dispatcher connection across provider watches and deliveries.
 type Client struct {
 	Dispatcher pb.SessionDispatcherClient
 }
@@ -35,22 +33,17 @@ type Prepare func(ctx context.Context, provider string, watch *pb.ProviderSubscr
 type Follow func(context.Context) error
 
 // Run maintains the provider's current assignments from a fresh snapshot
-// on every connection. Older Dispatchers only support the paginated API.
+// on every connection.
 func (c Client) Run(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
 	for ctx.Err() == nil {
 		err := c.watch(ctx, provider, timeout, prepare)
-		delay := time.Second
-		if status.Code(err) == codes.Unimplemented {
-			err = c.Scan(ctx, provider, timeout, prepare)
-			delay = 10 * time.Second
-		}
 		if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
 			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error_type", fmt.Sprintf("%T", err))
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(delay):
+		case <-time.After(time.Second):
 		}
 	}
 	return ctx.Err()
@@ -91,7 +84,7 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 		}
 		call, end := context.WithTimeout(ctx, timeout)
 		defer end()
-		if err := c.follow(call, provider, w, prepare); err != nil && ctx.Err() == nil {
+		if err := c.Reconcile(call, provider, w, prepare); err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", w.SubscriptionId, "error_type", fmt.Sprintf("%T", err))
 		}
 	}
@@ -119,36 +112,8 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 	}
 }
 
-// Scan reconciles one full pass. A failed watch is retried on the next pass
-// without skipping other subscriptions on this page.
-func (c Client) Scan(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
-	req := &pb.ListProviderSubscriptionsRequest{Provider: provider}
-	for {
-		call, cancel := context.WithTimeout(ctx, timeout)
-		page, err := c.Dispatcher.ListProviderSubscriptions(call, req)
-		cancel()
-		if err != nil {
-			return err
-		}
-		for _, watch := range page.GetSubscriptions() {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			call, cancel := context.WithTimeout(ctx, timeout)
-			err := c.follow(call, provider, watch, prepare)
-			cancel()
-			if err != nil && ctx.Err() == nil {
-				slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", watch.GetSubscriptionId(), "error_type", fmt.Sprintf("%T", err))
-			}
-		}
-		if page.GetNextAfterId() == "" {
-			return nil
-		}
-		req.AfterId = page.NextAfterId
-	}
-}
-
-func (c Client) follow(ctx context.Context, provider string, watch *pb.ProviderSubscription, prepare Prepare) error {
+// Reconcile authorizes and follows one assignment, waiting for a receipt before starting new work.
+func (c Client) Reconcile(ctx context.Context, provider string, watch *pb.ProviderSubscription, prepare Prepare) error {
 	follow, err := prepare(ctx, provider, watch)
 	if !watch.GetAccepted() {
 		request := &pb.DecideProviderSubscriptionRequest{SubscriptionId: watch.GetSubscriptionId()}

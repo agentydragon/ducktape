@@ -14,15 +14,15 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// followDispatcherWatch has the provider accept and follow a new Dispatcher watch of an Action request.
+// followDispatcherWatch has the provider accept and follow a new Dispatcher watch of a GitHub subject.
 func (s testServer) followDispatcherWatch(t *testing.T) string {
 	t.Helper()
-	data, err := proto.Marshal(createRequest("dispatcher-watch").Source)
+	data, err := proto.Marshal(githubRequest("dispatcher-watch").Source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &watchClient{watch: &dispatcherpb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}
-	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil {
+	if err := reconcile(t.Context(), s.notifications, c); err != nil {
 		t.Fatal(err)
 	}
 	return c.watch.SubscriptionId
@@ -43,7 +43,7 @@ func TestOperatorFollowsDispatcherWatchStatusByID(t *testing.T) {
 		t.Fatal(err)
 	}
 	shown := first.GetSnapshot().GetSubscriptions()
-	if len(shown) != 1 || shown[0].GetId() != watch || shown[0].GetSource().GetActions() == nil {
+	if len(shown) != 1 || shown[0].GetId() != watch || shown[0].GetSource().GetGithub() == nil {
 		t.Fatalf("snapshot = %v, want only the Dispatcher watch", first)
 	}
 	if shown[0].GetSessionId() != "" || shown[0].IdempotencyKey != nil || shown[0].Version != nil || shown[0].GetExpiresAt() != nil {

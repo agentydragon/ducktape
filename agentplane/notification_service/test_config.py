@@ -32,7 +32,6 @@ def _svid(server_uri: str, client_uri: str = NOTIFICATIONS_URI) -> peertls_confi
 def _settings(**overrides: object) -> config_pb2.Settings:
     settings = config_pb2.Settings(
         namespace="test-agentplane",
-        actions=config_pb2.Actions(url="https://actions.test", tls=_svid(ACTIONS_URI)),
         session_dispatcher=config_pb2.SessionDispatcher(
             target="dispatcher.test:8080", tls=_svid(SESSION_DISPATCHER_URI)
         ),

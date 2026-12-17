@@ -12,21 +12,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 )
-
-// Actions reads the next page of an Action request's events after a sequence, if the owner's
-// Identity incarnation submitted the request. A subscription is refused when it cannot, so a caller cannot follow
-// another's requests.
-type Actions interface {
-	Events(ctx context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error)
-}
 
 type Sessions interface {
 	ListSubscriptions(context.Context, *dispatcherpb.ListSubscriptionsRequest, ...grpc.CallOption) (*dispatcherpb.ListSubscriptionsResponse, error)
@@ -44,7 +35,6 @@ type Options struct {
 	Store *subscriptionstore.Store
 	// Wakeups must listen to wakeup.SubscriptionChannel, which the Session watches follow.
 	Wakeups *wakeups.Hub
-	Actions Actions
 	// GitHub is nil while the provider is off: a GitHub source is then refused.
 	GitHub   GitHub
 	Sessions Sessions

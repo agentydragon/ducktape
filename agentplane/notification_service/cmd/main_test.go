@@ -27,9 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
-	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -61,24 +58,6 @@ type acceptanceWorkloadSet struct {
 }
 
 var acceptanceWorkloads *acceptanceWorkloadSet
-
-type testActionService struct {
-	actionpb.UnimplementedActionServiceServer
-}
-
-func (testActionService) GetActionRequest(ctx context.Context, _ *actionpb.GetActionRequestRequest) (*actionpb.GetActionRequestResponse, error) {
-	if acceptanceWorkloads == nil {
-		return nil, status.Error(codes.NotFound, "test Identity workload is not configured")
-	}
-	identity := acceptanceWorkloads.sandbox.Identity
-	return &actionpb.GetActionRequestResponse{ActionRequest: &actionpb.ActionRequest{
-		CallerIdentity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)},
-	}}, nil
-}
-
-func (testActionService) ListActionRequestEvents(context.Context, *actionpb.ListActionRequestEventsRequest) (*actionpb.ListActionRequestEventsResponse, error) {
-	return &actionpb.ListActionRequestEventsResponse{}, nil
-}
 
 // running is a served Notification Service over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
@@ -151,14 +130,13 @@ func restart(t *testing.T, tune func(*config)) running {
 	t.Helper()
 	db := testDatabase(t)
 	peers := peertlstesting.NewCA(t)
-	actionAddress := servePeer(t, peers, peertls.ActionsURI, func(s *grpc.Server) { actionpb.RegisterActionServiceServer(s, testActionService{}) })
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(s *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
 	})
 
 	c := config{
 		settings: &notificationconfig.Settings{
-			Namespace: proto.String(testNamespace), Actions: actionsPeer(t, peers, actionAddress),
+			Namespace:         proto.String(testNamespace),
 			SessionDispatcher: dispatcherPeer(t, peers, dispatcherAddress),
 			PolicyService:     policyServiceSettings(policyForTest(t).Peer()),
 		},

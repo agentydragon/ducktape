@@ -226,13 +226,11 @@ digest is part of the RPC contract.
 
 ### Provider subscriptions
 
-The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) are available to
-the configured Notification Service over mTLS. Each subscription also pins its provider's
-SPIFFE ID. The RPCs serve Dispatcher subscriptions only. Existing Notification Service watches
-continue to use their own storage until the provider workers switch.
+The [Dispatcher provider RPCs](dispatcher/api/session/session_dispatcher.proto) admit Actions and
+Notifications over mTLS. Each subscription pins its provider's SPIFFE ID.
 
-1. Scan `ListProviderSubscriptions` for `github` or `actions`. Each page returns currently pending
-   and accepted watches. Repeat full scans to pick up new UUIDs that sort before the last page.
+1. Open `WatchProviderSubscriptions` for `github` or `actions`. Replace the local set on
+   reconnect, then process upserts and removals. Retry pending work from that local set.
    Decode `source_spec` as a [Source](../notification_service/api/notifications/notifications.proto).
    Verify the Session Identity's UID and source access, including ownership of an Action request,
    before accepting a watch or disclosing source data. A missing Identity cannot authorize access.

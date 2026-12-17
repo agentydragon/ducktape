@@ -222,7 +222,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 		}
 	}
 
-	// Actions and Dispatcher connect lazily. The seeded row is not due for delivery.
+	// Dispatcher connects lazily. The seeded row is not due for delivery.
 	peers := peertlstesting.NewCA(t)
 	policyService, owner := input.PolicyService, input.Owner
 	if input.LocalWorkloadURI != "" {
@@ -236,10 +236,6 @@ func TestNotificationProcessDriver(t *testing.T) {
 				ListenAddress: proto.String("127.0.0.1:0"),
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(input.ServerCertFile), KeyFile: proto.String(input.ServerKeyFile)},
 				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(input.ClientCAFile)}},
-			},
-			Actions: &notificationconfig.Actions{
-				Url: proto.String("http://127.0.0.1:1"),
-				Tls: peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.NotificationsURI, peertls.ActionsURI)),
 			},
 			SessionDispatcher: &notificationconfig.SessionDispatcher{
 				Target: proto.String("127.0.0.1:1"),

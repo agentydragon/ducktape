@@ -3,10 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -127,9 +125,6 @@ func (c config) validate() error {
 	if c.databaseURL == "" {
 		return errors.New("database_url is required")
 	}
-	if _, err := actionsEndpoint(s.GetActions().GetUrl()); err != nil {
-		return err
-	}
 	if err := c.policyService().Validate(peertls.NotificationsURI); err != nil {
 		return err
 	}
@@ -160,36 +155,6 @@ func (c config) validate() error {
 		return errors.New("github.webhook_secret must be at least 16 characters")
 	}
 	return nil
-}
-
-// actionsEndpoint is the gRPC target for the Action Service's http(s) origin; the peer's tls block sets the transport.
-func actionsEndpoint(raw string) (string, error) {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
-	}
-	scheme := strings.ToLower(parsed.Scheme)
-	if (scheme != "http" && scheme != "https") || parsed.Hostname() == "" ||
-		parsed.User != nil || parsed.Opaque != "" || (parsed.Path != "" && parsed.Path != "/") || parsed.RawPath != "" ||
-		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" ||
-		strings.ContainsAny(raw, "?#") || strings.HasSuffix(parsed.Host, ":") {
-		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
-	}
-	port := parsed.Port()
-	if port == "" {
-		if scheme == "https" {
-			port = "443"
-		} else {
-			port = "80"
-		}
-	} else {
-		number, err := strconv.Atoi(port)
-		if err != nil || number < 1 || number > 65535 {
-			return "", errors.New("actions.url has an invalid port")
-		}
-		port = strconv.Itoa(number)
-	}
-	return net.JoinHostPort(parsed.Hostname(), port), nil
 }
 
 // wakeMode is the publication mode of app; an absent App or wake_policy means "app".

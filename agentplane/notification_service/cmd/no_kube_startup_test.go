@@ -52,14 +52,14 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
 	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
-	actions, sessionDispatcher := actionsPeer(t, ca, "127.0.0.1:1"), dispatcherPeer(t, ca, "127.0.0.1:1")
+	sessionDispatcher := dispatcherPeer(t, ca, "127.0.0.1:1")
 	c := config{
 		settings: &notificationconfig.Settings{
 			Namespace: proto.String(noKubeTestNamespace),
 			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
 			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
-			Rpc:     spiffeListener(grpcAddressFD, serving),
-			Actions: actions, SessionDispatcher: sessionDispatcher,
+			Rpc:                    spiffeListener(grpcAddressFD, serving),
+			SessionDispatcher:      sessionDispatcher,
 			PolicyService:          policyServiceSettings(policy.Peer()),
 			OperatorReaderServices: []string{peertls.AppURI},
 		},

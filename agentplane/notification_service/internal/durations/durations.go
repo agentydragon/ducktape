@@ -15,10 +15,6 @@ func RequestTimeout(s *notificationconfig.Settings) time.Duration {
 	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
 }
 
-func ActionsRequestTimeout(s *notificationconfig.Actions) time.Duration {
-	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
-}
-
 func DispatcherRequestTimeout(s *notificationconfig.SessionDispatcher) time.Duration {
 	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
 }
