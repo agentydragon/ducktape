@@ -27,12 +27,6 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS
 open CoreJS.LinkedBehavior
 
-private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w) :
-    runUnits 0 units s = if units.isEmpty then .ok () s else .fuel := by
-  cases units with
-  | nil => rfl
-  | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-
 /-- A checked exchange can transport the whole checkpoint at every fuel.
 Otherwise keep the script for a separate check at the startup bound. -/
 inductive ExchangePlan (source candidate : Program) where
@@ -129,23 +123,13 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
     let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
     return .exchanged swap.1 ⟨.allOutcomes, exported, by
       intro w hw display fuel
-      let before := pair.before.forWorld w display
-      let after := pair.after.forWorld w display
-      have readyFor : before.ready = after.ready := congrArg (linkState w display) ready
-      have rootFor : before.ready.region = 0 := root
-      let a := unitsOf pair.before.linked
-      let b := unitsOf pair.after.linked
-      rw [run_after_link fuel before, run_after_link fuel after, ← readyFor]
-      change runUnits fuel a before.ready = runUnits fuel b before.ready
-      cases fuel with
-      | zero => rw [runUnits_zero, runUnits_zero, fullEmpty]
-      | succ fuel =>
-        rw [HoistedFunctionLink.runUnits_filter_inert fuel a before.ready rootFor,
-          HoistedFunctionLink.runUnits_filter_inert fuel b before.ready rootFor]
-        have ran := runs w hw display (fuel + 1)
-        unfold first second at ran
-        rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran⟩ none (exchangePlan promises pair rows initial plan
+      simpa only [runProgram, DirectCallSchedule.run_callFn] using
+        HoistedFunctionLink.directCalls_of_active pair ready root fullEmpty w display callFn fuel (fun n => by
+          simp only [DirectCallSchedule.run_callFn]
+          have ran := runs w hw display (n + 1)
+          unfold first second at ran
+          rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
+          exact ran)⟩ none (exchangePlan promises pair rows initial plan
           (some ⟨exported, fullEmpty⟩))
   else
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
