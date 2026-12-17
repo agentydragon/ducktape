@@ -97,7 +97,8 @@ private def checkRun {p : Program} {w : World} {d : Display}
 
 private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
   let callPrefix := layout == "call"
-  let exchange := callPrefix || layout == "exchange"
+  let alias := layout == "alias"
+  let exchange := alias || callPrefix || layout == "exchange"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -107,9 +108,10 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
   | .error why => throw (IO.userError why)
   | .ok graph =>
     let move : MoveOperation := if callPrefix then ⟨"entry.mjs", "right.mjs", [0, 1, 3], .exact []⟩
+      else if alias then ⟨"entry.mjs", "right.mjs", [0, 1, 2, 3, 4, 6], .exact []⟩
       else if exchange then ⟨"entry.mjs", "right.mjs", [1], .exact []⟩
       else ⟨"entry.mjs", "tag.mjs", [0], .exact []⟩
-    let rename : RenameOperation := ⟨"entry.mjs", "start", "renamedStart"⟩
+    let rename : RenameOperation := ⟨if alias then move.target else "entry.mjs", "start", "renamedStart"⟩
     let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
     match log : applyKeepGoing step (graph, #[]) [.move move, .rename rename] with
     | ((next, levels), refused) =>
@@ -184,6 +186,24 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
             | none => throw (IO.userError "missing entry module")
             | some m =>
               let run ← checkRun src.linked m.name reject
+              if alias then
+                -- The async call precedes the swap. The saved script needs the state
+                -- reached with this activation pending, even at the full startup budget.
+                let .behavioral _ _ (.script (some plan)) := next.layout.proof
+                  | throw (IO.userError "expected a saved exchange script")
+                let us := OrderedMachine.active src.linked
+                let vs := OrderedMachine.active staged.target.linked
+                let [start, seed, spare, late] := us.take 4
+                  | throw (IO.userError "missing alias prefix")
+                unless vs.map (·.id) == ([start, seed, late, spare] ++ us.drop 4).map (·.id) do
+                  throw (IO.userError "missing alias exchange after suspension")
+                let .ok () reached := Machine.runUnits 256 [start, seed] src.linked.ready
+                  | throw (IO.userError "failed to reach the alias exchange")
+                unless SuspendExchange.waiting reached run.result run.promise reject do
+                  throw (IO.userError "expected the exported activation before the alias exchange")
+                let .error "unsupported source prefix" :=
+                    SuspendExchange.checkPrefix probe.ready 248 (us.take 4) (vs.take 4) (some plan)
+                  | throw (IO.userError "expected the static prefix to refuse the suspended call")
               have transfer := SuspendExchange.staged initialized log strength decoded
                 src.linked staged.target.linked staged.beforeDrain
                 (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
