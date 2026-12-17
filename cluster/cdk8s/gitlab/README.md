@@ -6,8 +6,6 @@ Crossplane Workspace are both named `gitlab`. Its OpenTofu CLI workspace and Pos
 backend schema are also named `gitlab`. The SSO providers Workspace owns the separate Authentik client,
 application, callback and reflected `gitlab-oidc` Secret.
 
-See the [repository migration tracker](../../docs/plans/forgejo_to_gitlab_migration.md) for cutovers, outstanding checks and the Haku handoff.
-
 ## Rollout order
 
 1. Finish spike retirement before deploying this configuration. In particular, verify the
@@ -32,6 +30,34 @@ See the [repository migration tracker](../../docs/plans/forgejo_to_gitlab_migrat
 The three single-copy Gitaly volumes use Praefect replication factor three. The chart has
 hard hostname anti-affinity. GitLab classifies the Praefect chart as experimental and warns
 that upgrades may need manual intervention. [Upstream chart status](https://docs.gitlab.com/charts/charts/gitlab/praefect/)
+Standalone Gitaly is generally available but has no repository-level failover. GitLab's
+[Scaling Git design](https://handbook.gitlab.com/handbook/engineering/architecture/design-documents/scaling-git/)
+(Git data in object storage, stateless Gitaly) is uncommitted, may be enterprise-only, and needs S3 semantics
+(read-after-write, conditional writes, ordered listing) not verified on our SeaweedFS. Recheck its release,
+licensing and migration path from Praefect before relying on it.
+
+The spike's namespace working set was 10–15 GiB; Forgejo's was 1.3 GiB, in a different window. Rails
+startup showed long I/O stalls when container images sat on a busy HDD. [Startup I/O](../../debug/gitlab_spike/2026-10-26-startup-io.md)
+
+## Recovery
+
+Backup archives and CNPG backups live in SeaweedFS S3 inside this cluster. No independent copy exists, and a
+restore has never been rehearsed: the operator accepted that risk at cutover. The Rails and SSH host keys are
+escrowed separately. [Recovery keys runbook](../../docs/runbooks/gitlab_recovery_keys.md)
+
+## Imported history
+
+Repositories came from Forgejo as Git refs. Forgejo issues, pull-request discussions and CI logs were not
+imported, and Forgejo was deleted on 2026-12-17 without a backup. `haku/haku-state` alone keeps the old
+pull-request heads as `refs/forgejo-pull/*`.
+
+## GitLab Free gotchas
+
+- No [required merge-request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/#required-approvals).
+- [Overlapping protected-branch rules](https://docs.gitlab.com/user/project/repository/branches/protection_rules/)
+  resolve to the most permissive rule for most settings. Test the effective permissions, not each rule.
+- No [pull mirroring](https://docs.gitlab.com/user/project/repository/mirror/pull/). Mirroring GitHub into
+  GitLab needs a scoped fetch/push job that cannot overwrite GitLab-owned refs.
 
 If the first migration fails while loading the database, check root user and project counts
 before retrying. The [spike recovery](../../debug/gitlab_spike/2026-10-25-live.md#rollout-findings)

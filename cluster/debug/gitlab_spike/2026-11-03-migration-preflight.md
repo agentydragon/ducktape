@@ -1,7 +1,7 @@
 # Forgejo to GitLab migration: initial preflight
 
 Snapshot: 2026-11-04 05:40–06:04 UTC. This is a point-in-time preflight for the
-[migration plan](../../docs/plans/forgejo_to_gitlab_migration.md), not a cutover approval. Counts and object names can
+Forgejo-to-GitLab migration (completed 2026-12-17), not a cutover approval. Counts and object names can
 change. Production Forgejo repositories, registry objects and workloads were not modified. Private inventory details and
 credentials are intentionally omitted.
 
@@ -118,5 +118,4 @@ cleanup. No GitLab object-store cleanup was run.
   publication authorization.
 
 No fault injection, production cutover, real private-data import, restore, production credential rotation or production
-data deletion was attempted. The remaining evidence and sequencing gates are in the
-[migration plan](../../docs/plans/forgejo_to_gitlab_migration.md).
+data deletion was attempted.
