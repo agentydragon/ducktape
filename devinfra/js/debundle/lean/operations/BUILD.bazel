@@ -406,6 +406,33 @@ lean_proof_test(
     deps = [":operations_registration_frame"],
 )
 
+lean_library(
+    name = "operations_machine_local_throw",
+    testonly = False,
+    srcs = ["Operations/MachineLocalThrow.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_checkpoint",
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_abrupt_region",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_local_throw_axioms_test",
+    modules = ["Operations.MachineLocalThrow"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineLocalThrow.Pair.programs",
+        "EsmSplit.Approaches.Operations.MachineLocalThrow.Pair.publicCell",
+        "EsmSplit.Approaches.Operations.MachineLocalThrow.Site.threw",
+    ],
+    deps = [":operations_machine_local_throw"],
+)
+
 executable_test(
     name = "registration_frame_test",
     src = "Operations/RegistrationFrameTest.lean",
@@ -414,6 +441,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_realization",
         ":operations_graph_trace",
+        ":operations_machine_local_throw",
         ":operations_normal_export",
         ":operations_registration_frame",
         ":operations_registration_readback",
