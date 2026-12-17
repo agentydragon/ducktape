@@ -58,7 +58,7 @@ theorem Sent.keptLookup (info : Sent s a k t) (old : s.world.handed[j]? = some b
   rw [info.table]
   split
   · have bound := (Array.getElem?_eq_some_iff.mp old).1
-    simp [Array.getElem?_push, Nat.ne_of_lt bound, bound, old]
+    simpa [Array.getElem?_push, Nat.ne_of_lt bound, bound] using old
   · exact old
 
 theorem Sent.holds (info : Sent s a k t) (atObj : s.objAt a = some o) : Holds t k a o := by
