@@ -4101,6 +4101,8 @@ data:
       headers:
         - key: x-litellm-session-id
           source: session_id
+      strip_headers:
+        - x-litellm-trace-id
     codex_model_catalog_file: /etc/agentplane-llm-ingress-codex/codex_models.json
     litellm_url: http://litellm.litellm.svc.cluster.local:4000/
     rpc:
