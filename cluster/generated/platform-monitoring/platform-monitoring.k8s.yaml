@@ -208,15 +208,15 @@ spec:
               label_replace(
                 label_replace(
                   max by (node, device) (
-                    node_filesystem_size_bytes{mountpoint="/var", device=~"^/dev/.+"}
+                    node_filesystem_size_bytes{mountpoint="/var", device=~"/dev/.+"}
                     * on (namespace, pod) group_left (node)
                       max by (namespace, pod, node) (
                         kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
                       )
                   ),
-                  "disk", "$1", "device", "^/dev/(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)(p?[0-9]+)?$"
+                  "disk", "$1", "device", "/dev/(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|[a-z]+)(p?[0-9]+)?"
                 ),
-                "device_path", "/dev/$1", "disk", "^(.+)$"
+                "device_path", "/dev/$1", "disk", "(.+)"
               )
             ) > bool 0
           record: cluster:talos_system_disk_device_info
@@ -226,14 +226,14 @@ spec:
             summary: Control-plane system disk {{ $labels.device_path }} is busy on {{ $labels.node }}
           expr: |
             label_replace(
-              rate(node_disk_io_time_seconds_total{device!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"}[10m]),
-              "disk", "$1", "device", "^(.+)$"
+              rate(node_disk_io_time_seconds_total[10m]),
+              "disk", "$1", "device", "(.+)"
             )
             * on (namespace, pod) group_left (node)
               max by (namespace, pod, node) (
                 kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
               )
-            * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+            * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
             * on (node) group_left () max by (node) (kube_node_role{role="control-plane"} == 1)
             > 0.50
           for: 15m
@@ -246,14 +246,14 @@ spec:
           expr: |
             (
               label_replace(
-                rate(node_disk_io_time_seconds_total{device!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"}[10m]),
-                "disk", "$1", "device", "^(.+)$"
+                rate(node_disk_io_time_seconds_total[10m]),
+                "disk", "$1", "device", "(.+)"
               )
               * on (namespace, pod) group_left (node)
                 max by (namespace, pod, node) (
                   kube_pod_info{namespace="monitoring", pod=~"prometheus-node-exporter-.+"}
                 )
-              * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+              * on (node, disk) group_left (device_path) cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
               > 0.80
             )
             unless on (node) max by (node) (kube_node_role{role="control-plane"} == 1)
@@ -269,12 +269,12 @@ spec:
               label_replace(
                 rate(
                   container_fs_writes_bytes_total{
-                    device=~"^/dev/.+", container!="", pod!="", namespace!="kube-system"
+                    device=~"/dev/.+", container!="", pod!="", namespace!="kube-system"
                   }[10m]
                 ),
-                "device_path", "$1", "device", "^(.+)$"
+                "device_path", "$1", "device", "(.+)"
               )
-              * on (node, device_path) group_left () cluster:talos_system_disk_device_info{disk!~"^(loop|ram|fd|dm-|sr|nbd|drbd).*"}
+              * on (node, device_path) group_left () cluster:talos_system_disk_device_info{disk!~"(loop|ram|fd|dm-|sr|nbd|drbd).*"}
               * on (node) group_left () max by (node) (kube_node_role{role="control-plane"} == 1)
             ) > 1048576
           for: 10m
@@ -322,7 +322,7 @@ spec:
               increase(
                 kubelet_runtime_operations_errors_total{
                   job="kubelet",
-                  operation_type=~"^(run_podsandbox|create_container|start_container|stop_container|remove_container|stop_podsandbox|remove_podsandbox)$"
+                  operation_type=~"(run|stop|remove)_podsandbox|(create|start|stop|remove)_container"
                 }[15m]
               )
             ) >= 20
