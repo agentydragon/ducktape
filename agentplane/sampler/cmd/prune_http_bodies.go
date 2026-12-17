@@ -96,7 +96,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 		}
 	} else if *apply {
 		basis = "live_handoff"
-		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
+		probe, err := historyexport.OpenHTTPBodyHandoffProbe(destination, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 		if err != nil {
 			return err
 		}

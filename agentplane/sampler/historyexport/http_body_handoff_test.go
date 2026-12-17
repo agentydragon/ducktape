@@ -79,7 +79,7 @@ func TestHTTPBodyHandoffProbeRequiresAValidLiveAckAndSendsNoEvents(t *testing.T)
 				ingresspb.RegisterHTTPBodyMaintenanceServer(server, handoffProbeIngress{ack: test.ack})
 			}
 			target := grpcserver.Serve(t, server)
-			probe, err := OpenHTTPBodyHandoffProbe(target, "", clientTLS, 5*time.Second)
+			probe, err := OpenHTTPBodyHandoffProbe(target, clientTLS, 5*time.Second)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,11 +90,11 @@ func TestHTTPBodyHandoffProbeRequiresAValidLiveAckAndSendsNoEvents(t *testing.T)
 			}
 		})
 	}
-	if _, err := OpenHTTPBodyHandoffProbe("no-dial", "token", nil, time.Second); err == nil {
+	if _, err := OpenHTTPBodyHandoffProbe("no-dial", nil, time.Second); err == nil {
 		t.Fatal("accepted a plaintext handoff destination")
 	}
 	wrongActor := ca.IssueClientTLS(t, peertls.AppURI, peertls.HistoryIngressURI)
-	if _, err := OpenHTTPBodyHandoffProbe("no-dial", "", wrongActor, time.Second); err == nil {
+	if _, err := OpenHTTPBodyHandoffProbe("no-dial", wrongActor, time.Second); err == nil {
 		t.Fatal("accepted another service actor as central sampler")
 	}
 }

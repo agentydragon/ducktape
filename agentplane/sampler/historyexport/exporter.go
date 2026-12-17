@@ -47,11 +47,11 @@ type JournalPin struct {
 // The initial data ACK cannot distinguish a restore from before protection.
 // GetProtection uses the Sampler service identity and reports whether History
 // still has both the announced snapshot and its committed entries.
-func (s Snapshot) checkProtection(ctx context.Context, target, token string, tls *peertls.ClientTLS, timeout time.Duration) (bool, error) {
+func (s Snapshot) checkProtection(ctx context.Context, target string, tls *peertls.ClientTLS, timeout time.Duration) (bool, error) {
 	if s.Pin == nil || s.Pin.Destination != target {
 		return false, errors.New("reclaimed journal requires its original History destination")
 	}
-	conn, err := OpenJournalMaintenanceConn(target, token, tls, timeout)
+	conn, err := OpenJournalMaintenanceConn(target, tls, timeout)
 	if err != nil {
 		return false, err
 	}
@@ -92,8 +92,8 @@ type PendingSession struct {
 
 // dialHistory connects with the sampler's own credential; each push delegates to the Identity the
 // Session executes as.
-func dialHistory(target, tokenFile string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(target, tokenFile, timeout, tls, workloadgrpc.ClientInterceptors{})
+func dialHistory(target string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
+	return workloadgrpc.DialDelegated(target, "", timeout, tls, workloadgrpc.ClientInterceptors{})
 }
 
 // pushContext delegates one Session's push to the exact Identity recorded at admission.
@@ -132,15 +132,15 @@ func (p Paging) timeout() time.Duration {
 	return p.Timeout
 }
 
-func ExportSession(ctx context.Context, outbox Outbox, sessionID, target, tokenFile string, tls *peertls.ClientTLS, paging Paging) error {
-	history, err := dialHistory(target, tokenFile, tls, paging.timeout())
+func ExportSession(ctx context.Context, outbox Outbox, sessionID, target string, tls *peertls.ClientTLS, paging Paging) error {
+	history, err := dialHistory(target, tls, paging.timeout())
 	if err != nil {
 		return err
 	}
 	defer history.Close()
 	// Direct exports run immediately through the full quantum.
 	paging.CoalesceWindow = 0
-	_, err = exportSession(ctx, outbox, sessionID, target, history, tokenFile, tls, paging)
+	_, err = exportSession(ctx, outbox, sessionID, target, history, tls, paging)
 	return err
 }
 
@@ -150,7 +150,7 @@ type exportTurn struct {
 }
 
 // exportSession sends at most one scheduling quantum.
-func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, tokenFile string, tls *peertls.ClientTLS, paging Paging) (exportTurn, error) {
+func exportSession(ctx context.Context, outbox Outbox, sessionID, target string, history *grpc.ClientConn, tls *peertls.ClientTLS, paging Paging) (exportTurn, error) {
 	pages := 0
 	for refresh := 0; refresh < paging.PagesPerTurn; refresh++ {
 		session, err := outbox.ExportSnapshot(ctx, sessionID)
@@ -158,7 +158,7 @@ func exportSession(ctx context.Context, outbox Outbox, sessionID, target string,
 			return exportTurn{}, err
 		}
 		if session.ReclaimedThrough > 0 {
-			snapshotCovered, err := session.checkProtection(ctx, target, tokenFile, tls, paging.timeout())
+			snapshotCovered, err := session.checkProtection(ctx, target, tls, paging.timeout())
 			if err != nil {
 				return exportTurn{}, err
 			}
@@ -385,13 +385,13 @@ func checkExportAcknowledgement(ctx context.Context, outbox Outbox, sessionID, t
 	return nil
 }
 
-func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel string, hub *wakeups.Hub, tls *peertls.ClientTLS, paging Paging) error {
+func Run(ctx context.Context, outbox Outbox, target, outboxChannel string, hub *wakeups.Hub, tls *peertls.ClientTLS, paging Paging) error {
 	changed, unsubscribe, err := hub.Subscribe(outboxChannel)
 	if err != nil {
 		return err
 	}
 	defer unsubscribe()
-	history, err := dialHistory(target, tokenFile, tls, paging.timeout())
+	history, err := dialHistory(target, tls, paging.timeout())
 	if err != nil {
 		return err
 	}
@@ -403,7 +403,7 @@ func Run(ctx context.Context, outbox Outbox, target, tokenFile, outboxChannel st
 		rescan = ticker.C
 	}
 	queue := newExportQueue(workqueue.TypedRateLimitingQueueConfig[string]{}, func(ctx context.Context, sessionID string) (exportTurn, error) {
-		return exportSession(ctx, outbox, sessionID, target, history, tokenFile, tls, paging)
+		return exportSession(ctx, outbox, sessionID, target, history, tls, paging)
 	})
 	defer queue.stopCollectionTimers()
 	tasks, taskCtx := errgroup.WithContext(ctx)

@@ -48,7 +48,7 @@ func protectionTestClient(t *testing.T, receiver protectionServer) ingresspb.Sam
 	ingresspb.RegisterSamplerJournalRetentionServer(server, receiver)
 	target := grpcserver.Serve(t, server)
 	tls := ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.HistoryIngressURI)
-	conn, err := historyexport.OpenJournalMaintenanceConn(target, "", tls, 5*time.Second)
+	conn, err := historyexport.OpenJournalMaintenanceConn(target, tls, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

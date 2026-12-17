@@ -54,7 +54,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		err        error
 	)
 	if settings.GatewayTarget != nil {
-		connection, err = bearer.Dial(settings.GetGatewayTarget(), settings.GetGatewayTokenFile(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(settings.GetGatewayTls()))
+		connection, err = bearer.Dial(settings.GetGatewayTarget(), "", settings.RPCTimeout(), peertls.ClientTLSFromConfig(settings.GetGatewayTls()))
 		if err != nil {
 			return nil, nil, err
 		}

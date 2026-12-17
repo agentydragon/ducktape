@@ -80,7 +80,7 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 		defer historyDB.Close()
 		return previewJournals(ctx, store, historyDB, scope, o)
 	}
-	conn, err := historyexport.OpenJournalMaintenanceConn(o.Destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
+	conn, err := historyexport.OpenJournalMaintenanceConn(o.Destination, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 	if err != nil {
 		return err
 	}

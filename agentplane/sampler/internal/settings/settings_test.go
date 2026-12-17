@@ -62,7 +62,7 @@ func useGateway(c *samplerconfig.Settings) {
 	c.DirectExecutorTarget = nil
 	c.DirectExecutorInsecureLocaltest = nil
 	c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
-	c.GatewayTokenFile = proto.String("/fixture/gateway-token")
+	c.GatewayTls = svid(peertls.SessionDispatcherURI)
 }
 
 func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
@@ -77,23 +77,12 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 		"fixture": func(*samplerconfig.Settings) {},
 		"History and Gateway over the central Sampler SVID": func(c *samplerconfig.Settings) {
 			useGateway(c)
-			c.GatewayTokenFile = nil
-			c.GatewayTls = svid(peertls.SessionDispatcherURI)
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
 			c.HistoryTls = svid(peertls.HistoryIngressURI)
 		},
 		"Gateway through the Environments Runtime proxy": func(c *samplerconfig.Settings) {
 			useGateway(c)
-			c.GatewayTokenFile = nil
 			c.GatewayTls = svid(peertls.SandboxControllerURI)
-		},
-		"Gateway bearer with server-only TLS": func(c *samplerconfig.Settings) {
-			useGateway(c)
-			c.GatewayTls = &peertlsconfig.ClientTLS{CaFile: proto.String("/fixture/ca.pem"), ServerUri: proto.String(peertls.SessionDispatcherURI)}
-		},
-		"History bearer": func(c *samplerconfig.Settings) {
-			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
-			c.HistoryTokenFile = proto.String("/fixture/history-token")
 		},
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"ingress with a bearer token": func(c *samplerconfig.Settings) {
@@ -214,31 +203,24 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"unknown model connection", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("missing") }, "", "settings.model_connection"},
 		{"incompatible connection auth", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("anthropic") }, "", "settings.model_auth"},
 		{"omit capture while keeping bodies", func(c *samplerconfig.Settings) { c.OmitHttpBodyCapture = proto.Bool(true) }, "", "settings.omit_http_body_capture"},
-		{"History token without target", func(c *samplerconfig.Settings) { c.HistoryTokenFile = proto.String("/fixture/history-token") }, "", "settings.history_target"},
+		{"History TLS without target", func(c *samplerconfig.Settings) { c.HistoryTls = svid(peertls.HistoryIngressURI) }, "", "settings.history_target"},
 		{"History target without caller", func(c *samplerconfig.Settings) { c.HistoryTarget = proto.String("history.fixture.invalid:8080") }, "", "settings.history_caller"},
-		{"History mixed credentials", func(c *samplerconfig.Settings) {
-			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
-			c.HistoryTls = svid(peertls.HistoryIngressURI)
-			c.HistoryTokenFile = proto.String("/fixture/history-token")
-		}, "", "settings.history_caller"},
 		{"History wrong server", func(c *samplerconfig.Settings) {
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
 			c.HistoryTls = svid(peertls.GatewayURI)
 		}, "", "settings.history_server"},
-		{"Gateway token without target", func(c *samplerconfig.Settings) { c.GatewayTokenFile = proto.String("/fixture/gateway-token") }, "", "settings.gateway_target"},
+		{"Gateway TLS without target", func(c *samplerconfig.Settings) { c.GatewayTls = svid(peertls.SessionDispatcherURI) }, "", "settings.gateway_target"},
 		{"Gateway wrong caller", func(c *samplerconfig.Settings) {
 			useGateway(c)
-			c.GatewayTokenFile = nil
-			c.GatewayTls = svid(peertls.SessionDispatcherURI)
 			c.GatewayTls.ClientUri = proto.String(peertls.AppURI)
 		}, "", "settings.gateway_caller"},
 		{"Gateway wrong server", func(c *samplerconfig.Settings) {
 			useGateway(c)
-			c.GatewayTls = &peertlsconfig.ClientTLS{CaFile: proto.String("/fixture/ca.pem"), ServerUri: proto.String(peertls.GatewayURI)}
+			c.GatewayTls = svid(peertls.GatewayURI)
 		}, "", "settings.gateway_server"},
 		{"two executor transports", func(c *samplerconfig.Settings) {
 			c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
-			c.GatewayTokenFile = proto.String("/fixture/gateway-token")
+			c.GatewayTls = svid(peertls.SessionDispatcherURI)
 		}, "", "settings.execution_target"},
 		{"direct target without localtest mode", func(c *samplerconfig.Settings) { c.DirectExecutorInsecureLocaltest = nil }, "", "settings.direct_executor_insecure_localtest"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) { c.ProviderRetryInitialBackoffSeconds = proto.Int32(31) }, "", "settings.provider_retry_backoff"},
