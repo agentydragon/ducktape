@@ -97,6 +97,9 @@ spec:
                 app.kubernetes.io/name: seaweedfs
             topologyKey: kubernetes.io/hostname
     defaultReplication: "001"
+    env:
+      - name: WEED_MASTER_VOLUME_GROWTH_COPY_2
+        value: "1"
     limits:
       memory: 512Mi
     metricsPort: 9321

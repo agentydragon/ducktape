@@ -63,6 +63,7 @@ from seaweed_seaweed_crds.com.seaweedfs.seaweed import (
     SeaweedSpecMasterAffinityPodAntiAffinity,
     SeaweedSpecMasterAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecution,
     SeaweedSpecMasterAffinityPodAntiAffinityRequiredDuringSchedulingIgnoredDuringExecutionLabelSelector,
+    SeaweedSpecMasterEnv,
     SeaweedSpecMasterLimits,
     SeaweedSpecMasterPersistence,
     SeaweedSpecMasterPersistenceResources,
@@ -370,6 +371,11 @@ def seaweed(scope: Construct) -> Seaweed:
                 # a node in the other rack is unknown. Not planned; revisit only if a fourth
                 # HDD node lands.
                 default_replication="001",
+                # A server disconnect can leave a bucket without a writable pair. Growing by
+                # six then leaves mostly empty volumes when the server returns. Default to one
+                # new logical volume per growth request, still with two copies.
+                # https://github.com/agentydragon/ducktape/issues/25207
+                env=[SeaweedSpecMasterEnv(name="WEED_MASTER_VOLUME_GROWTH_COPY_2", value="1")],
                 metrics_port=MASTER_METRICS_PORT,
                 # QoS / eviction protection (see cluster/docs/lessons_learned/
                 # 2026_06_19_seaweedfs_descheduler_dns_race_crashloop.md). Without requests
