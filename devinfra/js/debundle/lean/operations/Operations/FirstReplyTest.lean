@@ -1,5 +1,6 @@
 module
 
+import Operations.ReplySelfRead
 import Operations.ReplySuccessor
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -118,19 +119,49 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
       have _ends := Two.resumeReturned cert.source.cut cert.target.cut cert.initial x y rel reported served
       pure ()
 
+/-- Instantiate the proof from the reached cut, without asking the machine
+to evaluate the second operand or to find a successful second request. -/
+private def proveBranch {w : World} {p : Program} {n : Nat}
+    (first : MachineCallBoundary.Cut p w [] (n+17)) (chosen : Bool)
+    (reply receipt : Addr) (realm : w.errorRealm = none) : IO Unit := do
+  match shape : first.segment.rest, ok : first.request.dispatch first.request.state with
+  | (id, .decl .const dest (.call (.cond (.bool true) (.host op) unused)
+      [.cond (.var test) (.var operand) (.bool false)]), env) :: rest, .ok (.bool flag) t =>
+    let .isTrue eq := (inferInstance : Decidable (operand = dest))
+      | throw (IO.userError "expected a self-reference")
+    let .isTrue h := (inferInstance : Decidable
+      (first.request.env.vars.lookup first.request.dest = some reply ∧
+       t.cellAt reply = some ⟨none, false⟩ ∧ env.vars.lookup test = some reply))
+      | throw (IO.userError "test did not read the first reply binding")
+    unless flag == chosen do throw (IO.userError "wrong first reply")
+    let site : MachineCallBoundary.SelfRead.Site first flag :=
+      ⟨t, ok, reply, h.1, h.2.1, id, env, op, test, dest, unused, rest, by rw [shape, eq]; rfl, h.2.2⟩
+    match flag, site with
+    | false, a =>
+      have _masked := a.masked
+      pure ()
+    | true, a =>
+      let .isTrue pending := (inferInstance : Decidable
+        (a.env.vars.lookup a.dest = some receipt ∧ receipt ≠ a.reply ∧ a.returned.cellAt receipt = some ⟨none, false⟩))
+        | throw (IO.userError "missing uninitialized receipt")
+      have _selected := a.selected realm pending.1 pending.2.1 pending.2.2
+      pure ()
+  | _, _ => throw (IO.userError "expected the conditional initializer after registration")
+
 /-- The receipt is still in its temporal dead zone while evaluating
 `const receipt = report(reply ? receipt : false)`. -/
 private def selfRead (n : Nat) (chosen : Bool) : IO Unit := do
   let p := program "live" true "receipt"
   let w := host (.ok (.bool chosen))
   let link := (← IO.ofExcept (checkLink p)).forWorld w []
-  let first ← IO.ofExcept (MachineCallBoundary.findCall link n 2)
+  let first ← IO.ofExcept (MachineCallBoundary.findCall link (n+17) 2)
   let vars := first.request.env.vars
   let some live := vars.lookup "selected" | throw (IO.userError "missing live import")
   let some reply := vars.lookup "reply" | throw (IO.userError "missing reply")
   let some receipt := vars.lookup "receipt" | throw (IO.userError "missing receipt")
+  proveBranch first chosen reply receipt rfl
   let next := first.segment.next first.request.dispatch 0
-  let result := Machine.runProgram w [] (n+2) p
+  let result := Machine.runProgram w [] (n+19) p
   if chosen then
     let .throw (.error .reference "cannot access 'receipt' before initialization") t := result
       | throw (IO.userError "expected the selected self-read to throw")
@@ -151,7 +182,7 @@ private def selfRead (n : Nat) (chosen : Bool) : IO Unit := do
 
 public def main : IO Unit := do
   for n in [62, 98] do
-    for chosen in [false, true] do selfRead n chosen
+    for chosen in [false, true] do selfRead (n-17) chosen
     for stale in [false, true] do
       for r in plan.first.answers do
         exercise n stale r
