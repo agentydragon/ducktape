@@ -46,4 +46,13 @@ public def main : IO Unit := do
   ok := (← check "immutable reached binding" locked [write,pivot] [pivot,write] [0] false false) && ok
   let changed : LinkedUnit := (write.id, .expr (.assignOp (.var "trace") .add (.str "?")), write.env)
   ok := (← check "changed final syntax" reached [write,pivot] [pivot,changed] [0] false false) && ok
+  -- Diagnostics count the requested positions, including those following
+  -- a refused swap. They check the crossing, not the final target syntax.
+  let diag := fun state units script => ExactProjectedSwap.diagnoseExchanges state units script
+  unless diag s [tdz,init,write,pivot] [2] == some (1, #[]) &&
+      diag s [init,write,pivot] [1,0] == some (2, #[]) &&
+      diag s [write,pivot] [0] == some (1, #[(write.id, pivot.id)]) &&
+      diag reached [write,pivot] [0] == some (1, #[]) &&
+      diag reached [write,pivot] [2] == none do
+    throw (IO.userError "changed raw replay diagnostics")
   unless ok do throw (IO.userError "append acceptance changed")

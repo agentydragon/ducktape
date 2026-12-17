@@ -116,8 +116,9 @@ private theorem direct {ready : State World.probe} {env : Env} {x : Name} {a : S
       change unitStep n pivot {s.assign c value with region := 0} =
         .ok f {((s.assign c value).put (pivot.id+1) H C) with region := 0} at after
       simp only [runUnits_cons_apply, first, pivotRun, after, last]
-      exact congrArg (fun u : State w => (runUnits n [] {u with region := 0}))
+      have same := congrArg (fun u : State w => runUnits n [] {u with region := 0})
         (State.assign_put s c value away H C).symm
+      exact same
 
 /-- Check only the original closure and its reached prefix. Region zero
 cannot own a projected local binding. -/
