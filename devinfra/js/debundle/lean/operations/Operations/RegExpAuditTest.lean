@@ -48,3 +48,15 @@ public def main : IO Unit := do
     throw (IO.userError "accepted a changed pattern")
   if (MachineRegExp.directSwap? ps s [shadow,lit] [lit,shadow] plan).isSome then
     throw (IO.userError "accepted a shadowed constructor")
+  let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
+  if filtered.isEmpty || (MachineRegExp.directSwap? filtered s [ctor,lit] [lit,ctor] plan).isSome then
+    throw (IO.userError "other startup facts authorized an overwritten constructor")
+  let ⟨kept, valid⟩ := HostPromise.withoutReads [.binding "Object"] ps
+  let some ⟨saved⟩ := MachineRegExp.directSwap? kept s [ctor,lit] [lit,ctor] plan
+    | throw (IO.userError "unrelated write invalidated the constructor")
+  have _audit := saved.runs w (valid w hw)
+  have _machine := saved.machine w (valid w hw)
+  let some dest := lit.env.vars.lookup "item" | throw (IO.userError "missing literal cell")
+  let redirected : LinkedUnit := (ctor.id, ctor.stmt, {ctor.env with vars := ("aux", dest) :: ctor.env.vars})
+  if (MachineRegExp.directSwap? ps s [ctor,lit] [lit,redirected] plan).isSome then
+    throw (IO.userError "accepted a redirected constructor write")
