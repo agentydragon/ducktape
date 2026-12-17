@@ -2967,6 +2967,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 
@@ -2993,6 +2994,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
+        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_small",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.run",
         "EsmSplit.Approaches.Operations.OrderedMachine.filter_inert",

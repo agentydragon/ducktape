@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.SuspendingEquivalence
+public import EsmSplit.CoreJS.UnitMatch
 
 @[expose] public section
 
@@ -232,7 +233,7 @@ theorem run_congr {us vs : List LinkedUnit} (same : SameUnits us vs) (n : Nat)
     simp only [List.zip_cons_cons, List.forall_mem_cons] at step
     rw [Machine.runUnits, Machine.runUnits, step.1 agree, ih step.2]
 
-private theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
+theorem runTwo {us vs : List LinkedUnit} (same : SameUnits us vs)
     (ok : compatible us vs = true) (n : Nat) :
     (Machine.runUnits (n+2) us : M w Unit) = Machine.runUnits (n+2) vs := by
   apply run_congr same
@@ -354,12 +355,83 @@ theorem runUnits_lowFuel {us : List LinkedUnit} (n : Nat) (small : n < 2)
         rfl
     | _ + 2 => omega
 
+/-- No statement can finish normally in one tick. A modeled
+[Await](https://tc39.es/ecma262/#sec-await) may read its operand and stop
+immediately; either way the rest of the schedule is never entered. -/
+theorem runUnits_one (u : LinkedUnit) (us vs : List LinkedUnit) :
+    (Machine.runUnits 1 (u :: us) : M w Unit) = Machine.runUnits 1 (u :: vs) := by
+  obtain ⟨id, stmt, env⟩ := u
+  funext s
+  simp only [Machine.runUnits, M.bind_apply]
+  cases hit : inRegion id (Machine.execStmt 1 env stmt) s with
+  | ok flow t =>
+    obtain ⟨_, done, _⟩ := inRegion_ok_state hit
+    unfold Machine.execStmt at done
+    obtain ⟨r, _, ran, finish⟩ := bind_ok done
+    rw [Machine.run] at ran
+    simp only [Config.stop?, Config.finished?] at ran
+    cases pause : Config.pause? (W := w) (.stmt env stmt, []) with
+    | none =>
+      rw [pause] at ran
+      obtain ⟨_, _, _, impossible⟩ := bind_ok ran
+      cases impossible
+    | some action =>
+      obtain ⟨read, frames⟩ := action
+      simp only [pause, map_eq_pure_bind] at ran
+      obtain ⟨_, _, _, paused⟩ := bind_ok ran
+      cases paused
+      cases finish
+  | _ => rfl
+
+/-- Compare the actual first statement, including its allocation region.
+For a change of environment, use the statement's continuation proof at
+one tick with agreement on its free names. -/
+def firstTick? (u v : LinkedUnit) :
+    Option (PLift (∀ w : World, (Machine.runUnits 1 [u] : M w Unit) = Machine.runUnits 1 [v])) := do
+  let ⟨same⟩ ← sameUnits? [u] [v]
+  let proof : Option (PLift (u.env = v.env ∨ MachineScope.ScopedStmt u.stmt)) :=
+    if scope : u.env = v.env then some ⟨.inl scope⟩
+    else (MachineScope.checkStmt u.stmt).map fun h => ⟨.inr h.down⟩
+  let ⟨step⟩ ← proof
+  return ⟨fun _ => run_congr same 1 (by
+    intro p mem agree
+    have hp : p = (u, v) := by simpa using mem
+    subst p
+    rcases step with eq | body
+    · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
+    · unfold Machine.execStmt
+      exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
+
+/-- Test the full rows, including inert declarations before the first
+active statement. Identical actions need not be independently pure. -/
+def sameStart (us vs : List LinkedUnit) : Bool :=
+  (pureStart us && pureStart vs) || match us, vs with
+    | u :: _, v :: _ => (firstTick? u v).isSome
+    | _, _ => false
+
+theorem runUnits_small {us vs : List LinkedUnit} (n : Nat) (small : n < 2)
+    (empty : us.isEmpty = vs.isEmpty) (safe : n = 1 → sameStart us vs = true) (s : State w) :
+    Machine.runUnits n us s = Machine.runUnits n vs s := by
+  by_cases pure : (pureStart us && pureStart vs) = true
+  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp pure
+    rw [runUnits_lowFuel n small (fun _ => a), runUnits_lowFuel n small (fun _ => b), empty]
+  match n with
+  | 0 => rw [runUnits_lowFuel 0 small (by simp), runUnits_lowFuel 0 small (by simp), empty]
+  | 1 =>
+    have hit := (Bool.or_eq_true_iff.mp (safe rfl)).resolve_left pure
+    match us, vs with
+    | u :: us, v :: vs =>
+      obtain ⟨⟨step⟩, _⟩ := Option.isSome_iff_exists.mp (show (firstTick? u v).isSome = true from hit)
+      rw [runUnits_one u us [], runUnits_one v vs [], step w]
+    | [], _ | _ :: _, [] => contradiction
+  | _ + 2 => omega
+
 /-- The machine agrees before the drain, including any captured continuations.
-For the first two budgets we also need to rule out effects on the first tick. -/
+For the first two budgets we also need to compare the first actions on the full rows. -/
 structure Evidence (p q : Program) : Prop where
   units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
     (right : CheckedLink q world display) (n : Nat),
-    (2 ≤ n ∨ (pureStart (unitsOf left.linked) && pureStart (unitsOf right.linked)) = true) →
+    (2 ≤ n ∨ sameStart (unitsOf left.linked) (unitsOf right.linked) = true) →
     Machine.runUnits n (unitsOf left.linked) left.ready =
       Machine.runUnits n (unitsOf right.linked) right.ready
 
@@ -379,9 +451,8 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
   intro world display left right n bound
   rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at bound ⊢
   by_cases small : n < 2
-  · obtain ⟨a, b⟩ := Bool.and_eq_true_iff.mp (bound.resolve_left (by omega))
-    simp only [CheckedLink.forWorld] at a b ⊢
-    rw [runUnits_lowFuel n small (fun _ => a), runUnits_lowFuel n small (fun _ => b), empty, ready]
+  · simp only [CheckedLink.forWorld, ← ready] at bound ⊢
+    exact runUnits_small n small empty (fun _ => bound.resolve_left (by omega)) _
   · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
     exact units world display k
 
@@ -402,7 +473,7 @@ theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
 
 theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (bound : 2 ≤ n ∨ (pureStart (unitsOf l.linked) && pureStart (unitsOf r.linked)) = true) :
+    (bound : 2 ≤ n ∨ sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
 
