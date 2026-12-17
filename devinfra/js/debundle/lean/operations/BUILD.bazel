@@ -4633,6 +4633,16 @@ executable_test(
 )
 
 executable_test(
+    name = "singleton_record_pivot_test",
+    src = "Operations/SingletonRecordPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_schedule",
+    ],
+)
+
+executable_test(
     name = "linked_object_pivot_test",
     src = "Operations/LinkedObjectPivotTest.lean",
     module_system = True,
