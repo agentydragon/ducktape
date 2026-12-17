@@ -79,7 +79,7 @@ theorem advance_write {W : World} (view : LiveClosureSource.View p tree) (n : Na
     (a : Addr) (v callee this : Val) (args : List Val) :
     CommuteOn (fun s : State W => canAdvance s a callee this args)
       (RecursiveSource.call (some view) n callee this args) (writeCell a v) := by
-  intro s ok t final result unit ran wrote
+  intro s ok t final result _ ran wrote
   simp only [canAdvance, Bool.and_eq_true] at ok
   obtain ⟨ready, outside⟩ := ok
   have frame := isolated_frame view n outside

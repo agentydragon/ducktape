@@ -88,8 +88,8 @@ theorem observed_success {cells : EntryExports.Bindings} {live result promise : 
       readCell result final = .ok (.obj promise) final ∧
       (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
   cases out with
-  | ok unit final =>
-    cases unit
+  | ok resultValue final =>
+    cases resultValue
     simp only [observed, Bool.and_eq_true, beq_iff_eq] at ok
     obtain ⟨⟨⟨⟨named, exported⟩, read⟩, identity⟩, settled⟩ := ok
     exact ⟨named, exported, final, rfl, read_at read, read_at identity, settled⟩
