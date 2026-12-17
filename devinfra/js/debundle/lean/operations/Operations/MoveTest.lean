@@ -6,6 +6,7 @@ import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
 import Operations.MachineDirectCall
+import Operations.MachineOuterRows
 import Operations.HostBranch
 import Operations.Graph
 import Operations.GraphTrace
@@ -825,6 +826,15 @@ private def testDirectCallContinuation : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair before kept)
   let checked ← IO.ofExcept (checkLinkedMove [] pair)
   have _openCalls := checked.orderedLinks.directCalls
+  if scope : MachineOuter.compatible (OrderedMachine.active pair.before)
+      (OrderedMachine.active pair.after) = true then
+    if start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true then
+      have _dispatch (w : World) (d : Display) (dispatch : Nat → Call w) (fuel : Nat) :=
+        MachineOuter.ordered_full dispatch checked.orderedLinks
+          (pair.before.forWorld w d) (pair.after.forWorld w d) scope fuel (fun _ => start)
+      pure ()
+    else throw (IO.userError "the first machine step changed")
+  else throw (IO.userError "unsupported changed scope at the callback")
   -- The callback is still a bound name, but resolves to the host's cell.
   let retargeted : Program := { kept with modules := kept.modules.map fun m =>
     if m.name != "entry" then m else
