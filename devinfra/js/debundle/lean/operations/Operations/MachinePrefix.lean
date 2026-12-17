@@ -102,7 +102,8 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
     let literalArray := match u.stmt with
       | .decl .const _ (.arr es) | .expr (.arr es) => es.all fun e => e.literalValue?.isSome
       | _ => false
-    let first ← MachineDeclaration.varLiteral? s u <|> MachineDeclaration.scalar? s u <|>
+    let first ← MachineDeclaration.varFunction? s u <|> MachineDeclaration.varLiteral? s u <|>
+      MachineDeclaration.scalar? s u <|>
       MachineDeclaration.emptyObject? s u <|>
       MachineDeclaration.emptyClass? s u <|>
       (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)

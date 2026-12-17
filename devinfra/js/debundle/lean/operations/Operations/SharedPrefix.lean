@@ -87,6 +87,27 @@ where
       let some v := rhs.literalValue?.attach | none
       return .literal v.val v.property
 
+/-- Finish a var initializer in the state that produced its value.
+Function creation can allocate before reaching this write. -/
+theorem varWrite {s t : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
+    {v : Val} {dest : Addr} {old : Val} (bound : env.vars.lookup x = some dest)
+    (live : t.cellAt dest = some ⟨some old, true⟩) (n : Nat)
+    (value : Machine.execStmt (n+2) env (.decl .var x e) {s with region := id+1} =
+      (Machine.run n (.ret (.val v), [.declStmt env .var x]) >>= Ret.flow?) t) :
+    inRegion id (Machine.execStmt (n+2) env (.decl .var x e)) s =
+      if n < 2 then .fuel else .ok .normal {t.assign dest v with region := 0} := by
+  simp only [CoreJS.inRegion, modifyState, M.bind_apply] at value ⊢
+  rw [value]
+  match n with
+  | 0 => rfl
+  | k+1 =>
+    have step : (Machine.run (k+1) (.ret (.val v), [.declStmt env .var x]) : M w Ret) =
+        ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>= Machine.run k) := by rfl
+    rw [step]
+    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
+      writeLive bound live v]
+    cases k <;> rfl
+
 /-- A literal `var` initializer writes an existing mutable binding. This is
 the machine step used when a shared prefix seeds a later lexical read. -/
 theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
@@ -96,20 +117,7 @@ theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
     inRegion id (Machine.execStmt (n+2) env (.decl .var x e)) s =
       if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
   have value := congrFun (OrderedMachine.literalTwo literal env .var x n) {s with region := id+1}
-  simp only [CoreJS.inRegion, modifyState, M.bind_apply] at value ⊢
-  rw [value]
-  match n with
-  | 0 => rfl
-  | k+1 =>
-    have step : (Machine.run (k+1) (.ret (.val v), [.declStmt env .var x]) : M w Ret) =
-        ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>= Machine.run k) := by rfl
-    rw [step]
-    have localLive : ({s with region := id+1}).cellAt dest = some ⟨some old, true⟩ := by
-      change s.cellAt dest = _
-      exact live
-    simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply,
-      writeLive bound localLive v]
-    cases k <;> rfl
+  exact varWrite bound (t := {s with region := id+1}) live n value
 
 /-- A literal or a live lexical read leaves the same value on the declaration
 frame after two ticks. Read the cell in the state reached by earlier rows. -/
