@@ -965,3 +965,32 @@ func TestAnthropicStreamErrorReasonIsBoundedProviderError(t *testing.T) {
 		t.Fatalf("stream error event failure=%q, want a provider failure with a bounded provider error and no stream events", err)
 	}
 }
+
+// Cache diagnostics compare against the immediately previous /v1/messages response. Right after a
+// compaction, that is the compaction response, even when no ordinary assistant message survives.
+func TestPreviousMessageIDIsTheLatestResponseIncludingCompaction(t *testing.T) {
+	conversation := &Context{}
+	if err := conversation.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "fixture request"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(conversation); got != "" {
+		t.Fatalf("previous ID without a response = %q", got)
+	}
+	if err := conversation.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"id":"msg_fixture_answer","type":"message","role":"assistant","content":[{"type":"text","text":"fixture answer"}],"stop_reason":"end_turn"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(conversation); got != "msg_fixture_answer" {
+		t.Fatalf("previous ID after a response = %q", got)
+	}
+	compacted := &Context{}
+	if err := compacted.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"id":"msg_fixture_compaction","type":"message","role":"assistant","content":[{"type":"compaction","content":"fixture summary","signature":"sig_fixture"}],"stop_reason":"compaction"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(compacted); got != "msg_fixture_compaction" {
+		t.Fatalf("previous ID after compaction = %q", got)
+	}
+}
