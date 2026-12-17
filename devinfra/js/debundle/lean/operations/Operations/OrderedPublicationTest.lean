@@ -1,5 +1,6 @@
 module
 
+import Operations.MachineReplyPrefix
 import Operations.OrderedPublication
 import EsmSplit.CoreJS.Machine
 import NativeJs.Input
@@ -73,8 +74,10 @@ private def repeatedCalls : IO Unit := do
 after the initializer's callee writes an export and before its result is set. -/
 private def dispatch (raises : Bool) (fuel : Nat) : Call World.probe := fun callee receiver args => do
   let result ← Machine.call fuel callee receiver args
-  modifyState fun s => { s with out := s.out.push "called" }
-  if raises then throwVal result else pure result
+  -- Saving the callback returns an object. Only the call that ran it may throw.
+  let saved := (result matches .obj _)
+  modifyState fun s => { s with out := s.out.push (if saved then "saved" else "called") }
+  if raises && !saved then throwVal result else pure result
 
 private def run (raises : Bool) (p : Program) :=
   attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
@@ -91,12 +94,41 @@ private def checkCells {w : World} (names : EntryExports.Bindings) (p : Program)
     let some cell := s.cellAt addr | throw (IO.userError s!"missing cell {name}")
     unless cell.value == expected do throw (IO.userError s!"wrong initialization or value of {name}")
 
-def main : IO Unit := do
-  repeatedCalls
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
+private def checkChain (p q : Program) (names : EntryExports.Bindings) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let some count := (unitsOf pair.before.linked).findIdx? (fun u =>
+      u.stmt matches .decl .const _ (.call _ [.var _]))
+    | throw (IO.userError "missing save call")
+  let first ← IO.ofExcept (MachineReplyPrefix.first pair.before pair.after 49 count)
+  let second ← IO.ofExcept (first.next 0)
+  let call := second.source.cut
+  unless call.argument == first.source.cut.argument && names.lookup "result" == some call.result do
+    throw (IO.userError "the second call lost the saved callback or result")
+  match reply : second.source.cut.production with
+  | .ok (.num 4) written =>
+    have _runs := second.runs reply
+    for (program, site) in [(p, call), (q, second.candidate.cut)] do
+      let .fuel := site.resume (Machine.call 0 site.callee .undef [site.argument] site.atCall)
+        | throw (IO.userError "an exhausted callback reached the suffix")
+      let .ok () returned := site.resume (.ok (.num 4) written)
+        | throw (IO.userError "the returned reply did not reach the suffix")
+      let .throw (.num 4) stopped := site.resume (.throw (.num 4) written)
+        | throw (IO.userError "the suffix ran after the callback threw")
+      checkCells names program returned false
+      checkCells names program stopped true
+  | _ => throw (IO.userError "the nested callback did not return its write")
+
+private def checkPublication (chain : Bool) : IO Unit := do
   let entry := "entry.mjs"
+  let invoke := if chain then
+      "function save(fn) { return fn; } function invoke(fn) { return fn(); } " ++
+      "const saved = save(start); export const result = invoke(saved); "
+    else "export const result = start(); "
   let parsed ← IO.ofExcept (NativeJs.resolveSource
     ("const seed = 3; export let live = seed; function start() { live += 1; return live; } " ++
-     "export const result = start(); export const done = 1;"))
+     invoke ++ "export const done = 1;"))
   let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
@@ -126,6 +158,8 @@ def main : IO Unit := do
           let .ok () final := Machine.runProgram world state.startupDisplay referenceFuel p
             | throw (IO.userError "machine startup did not complete")
           checkCells names p final false
+        if chain then checkChain state.installed startup.candidate names
+        let log := if chain then #["saved", "called"] else #["called"]
         for raises in [false, true] do
           match done : run raises state.installed with
           | .ok outcome final =>
@@ -136,9 +170,14 @@ def main : IO Unit := do
               exact ⟨exported, perm, (same _ _ _ _ _ _).mp ⟨final, done, rfl, rfl, fun _ _ => rfl⟩⟩
             for p in [state.installed, startup.candidate] do
               let .ok exit s := run raises p | throw (IO.userError "unexpected stop")
-              unless s.out == #["called"] && (if raises then exit matches .error (.num 4) else exit matches .ok ()) do
+              unless s.out == log && (if raises then exit matches .error (.num 4) else exit matches .ok ()) do
                 throw (IO.userError "wrong effects or exit")
               checkCells names p s raises
           | _ => throw (IO.userError "missing original ending")
+
+def main : IO Unit := do
+  repeatedCalls
+  checkPublication false
+  checkPublication true
 
 end
