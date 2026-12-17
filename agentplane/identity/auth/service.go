@@ -52,7 +52,7 @@ type ServiceDelegationConfig struct {
 func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation) ServiceDelegationConfig {
 	actors := make([]ServiceDelegator, 0, len(settings.GetActors()))
 	for _, actor := range settings.GetActors() {
-		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId(), ConnectionProvenance: actor.GetConnectionProvenance()})
+		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId()})
 	}
 	return ServiceDelegationConfig{Actors: actors, Methods: settings.GetMethods()}
 }

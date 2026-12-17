@@ -137,7 +137,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     gateway = mounted_settings.sessions(staging_manifests)
     history = mounted_settings.history(staging_manifests)
     gateway_delegation = gateway["dispatcher_service_delegation"]
-    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert gateway_delegation["methods"] == [
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
@@ -153,7 +153,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
     ]
     history_delegation = history["service_delegation"]
-    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/ReadSessionEvents",
         "/agentplane.history_service.HistoryService/FollowSession",
@@ -217,9 +217,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
         {ACTIONS_URI} if service_profile else set()
     )
-    assert settings["dispatcher_service_delegation"]["actors"] == [
-        {"spiffe_id": ACTIONS_URI, "connection_provenance": False}
-    ]
+    assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:

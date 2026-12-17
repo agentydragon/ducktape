@@ -157,10 +157,6 @@ def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_delegation.methods.append("/other.Service/Method")
 
 
-def _connection_provenance(settings: config_pb2.Settings) -> None:
-    settings.environment_service.service_delegation.actors[0].connection_provenance = True
-
-
 def _unknown_service_caller(settings: config_pb2.Settings) -> None:
     settings.environment_service.service_operators.append("spiffe://agentplane/unknown")
 
@@ -187,7 +183,6 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _runtime_proxy_mtls_without_files,
         _mode_beside_insecure,
         _foreign_delegated_method,
-        _connection_provenance,
         _unknown_service_caller,
         _repeated_service_caller,
     ],
