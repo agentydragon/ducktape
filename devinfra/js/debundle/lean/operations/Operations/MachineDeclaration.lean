@@ -42,11 +42,20 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
     let resolved ← SharedPrefix.resolve? env x e
     let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
     return budget
-  | (id, .expr (.str _), env) | (id, .expr (.num _), env) =>
-    some ⟨4, {s with region := 0}, by
+  | (id, .expr e, env) => do
+    let some value := e.literalValue?.attach | none
+    return ⟨4, {s with region := 0}, by
       intro fuel w _ d
       match fuel with
-      | 0 | 1 | 2 | 3 | _ + 4 => rfl⟩
+      | 0 | 1 => rfl
+      | n + 2 =>
+        have step : (Machine.execStmt (n+2) env (.expr e) : M w Flow) =
+            (Machine.run n (.ret (.val value.val), [.exprStmt]) >>= Machine.Ret.flow?) :=
+          congrArg (fun action : M w Machine.Ret => action >>= Machine.Ret.flow?)
+            (OrderedMachine.literalStep value.property env [.exprStmt] n)
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, step]
+        match n with
+        | 0 | 1 | _ + 2 => rfl⟩
   | _ => none
 
 open CoreJS.Machine
