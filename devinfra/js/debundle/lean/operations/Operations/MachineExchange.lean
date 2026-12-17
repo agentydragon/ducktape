@@ -7,6 +7,7 @@ public import Operations.MachineReduction
 public import Operations.MachineProjection
 public import Operations.MachineLocalCall
 public import Operations.MachineRegion
+public import Operations.MachineStringAppend
 public import Operations.MachineSegments
 public import Operations.MachineWriter
 public import Operations.SharedPrefix
@@ -257,39 +258,7 @@ theorem commuteBinding (x : BindingWrite a n s)
   simp only [Machine.runUnits, M.bind_apply, first, ran, after, last]
   rfl
 
-/-- [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
-on two primitive strings has no conversion hooks. The read must see the
-same live binding that the assignment updates. -/
-private theorem appendString {env : Env} {x : Name} {c : Addr} {a : String}
-    (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩)
-    (b : String) (n : Nat) :
-    Machine.execStmt (n+8) env (.expr (.assignOp (.var x) .add (.str (.text b)))) s =
-      .ok .normal (s.assign c (.str (.text (a ++ b)))) := by
-  have read : readVar env x s = .ok (.str (.text a)) s := by
-    simp only [readVar, linked, M.bind_apply, getState, live]
-    rfl
-  let next (old : Val) : Next :=
-    (.expr env (.str (.text b)), [.assignOpRhs env (.name x) .add old])
-  change ((Next.over [.exprStmt] <$> guarded (readVar env x >>= fun old => pure (next old))) >>=
-    Machine.run (n+4) >>= Ret.flow?) s = _
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, read]
-  have done := SharedPrefix.finishPut linked live (.str (.text (a ++ b))) (n+3)
-  rw [ite_eq_right (show ¬n+3 < 3 by omega)] at done
-  simp only [M.bind_apply] at done
-  exact done
-
 private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Option (BindingWrite u n s)
-  | n, (id, .expr (.assignOp (.var x) .add (.str (.text b))), env) => do
-    match linked : env.vars.lookup x with
-    | some c =>
-      match live : s.cellAt c with
-      | some ⟨some (.str (.text a)), true⟩ =>
-        return ⟨c, .str (.text (a ++ b)), fun t same =>
-          inRegion_of (id := id) (s := t)
-            (u := ({t with region := id+1} : State w).assign c (.str (.text (a ++ b))))
-            (appendString (s := {t with region := id+1}) linked (same.trans live) b n)⟩
-      | _ => none
-    | none => none
   | n+3, (id, .ite (.bool true) (.expr (.assign (.var x) e)) _, env) => do
     match linked : env.vars.lookup x, lit : e.literalValue? with
     | some c, some v =>
@@ -305,7 +274,10 @@ private def bindingWrite? (s : State w) : (n : Nat) → (u : LinkedUnit) → Opt
             (u := ({t with region := id+1} : State w).assign c v) assign⟩
       | _ => none
     | _, _ => none
-  | _, _ => none
+  | n, u => do
+    let write ← MachineStringAppend.write? s u
+    return ⟨write.cell, write.value, fun t same => by
+      simpa only [ite_eq_right (show ¬n+8 < 8 by omega)] using write.run t same (n+8)⟩
 
 private def bindingPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
     Option (PLift (Machine.runUnits (n+8) [a, b] s =
