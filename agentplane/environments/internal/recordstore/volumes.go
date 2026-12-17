@@ -257,3 +257,36 @@ func (s *Store) VolumeReservation(ctx context.Context, id uuid.UUID) (uid, name 
 FROM environment_volume v LEFT JOIN sandbox_record s ON v.sandbox_uid=s.uid WHERE v.uid=$1 AND NOT v.retired`, id).Scan(&uid, &name, &deleting)
 	return
 }
+
+// VolumeIntent is a consistent read of desired storage and its immutable pin.
+type VolumeIntent struct {
+	Volume
+	Deleting bool
+	Pin      ClaimPin
+}
+
+// VolumeIntents reads all non-retired Volumes (including unattached storage)
+// or just one for report comparison. Unpinned Volumes belong to the installation's
+// single configured provisioning namespace, not to a caller-selected namespace.
+func (s *Store) VolumeIntents(ctx context.Context, namespace string, only *uuid.UUID) ([]VolumeIntent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT v.uid, v.purpose, v.layout, v.filesystem,
+		v.storage_class, v.capacity_bytes, v.deleting, COALESCE(c.namespace, $1),
+		COALESCE(c.name, 'volume-' || v.uid::text), COALESCE(c.claim_uid, '')
+		FROM environment_volume v LEFT JOIN environment_volume_kubernetes_claim c ON c.volume_uid = v.uid
+		WHERE NOT v.retired AND (c.namespace IS NULL OR c.namespace = $1)
+		AND ($2::uuid IS NULL OR v.uid = $2) ORDER BY v.uid`, namespace, only)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []VolumeIntent
+	for rows.Next() {
+		var v VolumeIntent
+		if err := rows.Scan(&v.UID, &v.Purpose, &v.Layout.Type, &v.Layout.Filesystem,
+			&v.StorageClass, &v.CapacityBytes, &v.Deleting, &v.Pin.Namespace, &v.Pin.Name, &v.Pin.UID); err != nil {
+			return nil, err
+		}
+		result = append(result, v)
+	}
+	return result, rows.Err()
+}

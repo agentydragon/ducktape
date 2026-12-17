@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package agentplane.environments.provisioning.v1;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/environments/provisioning/v1;provisioningpb";
+
+// Read-only comparison during extraction of the first (Kubernetes) backend.
+// The authenticated service determines scope. No stream grants authority to
+// mutate infrastructure, bind an incarnation, or act on behalf of a workload.
+service ProvisioningService {
+  // Provisioners initiate the connection. The control plane supplies work
+  // on the response stream; the peer needs no inbound management listener.
+  rpc WatchDesiredVolumes(WatchDesiredVolumesRequest) returns (stream WatchDesiredVolumesResponse);
+  rpc ReportPVC(ReportPVCRequest) returns (ReportPVCResponse);
+  rpc WatchInventory(WatchInventoryRequest) returns (stream WatchInventoryResponse);
+}
+
+message WatchInventoryRequest {}
+
+// One stream carries successive full snapshots.
+// Each snapshot consists of zero or more items followed by one complete marker.
+// Replace the prior view only at that marker. A reconnect starts a fresh snapshot;
+// discard any partial one. Changes can coalesce. Absence never orders teardown.
+message WatchInventoryResponse {
+  oneof frame {
+    InventoryItem item = 1;
+    SnapshotComplete complete = 2;
+  }
+}
+
+message SnapshotComplete {}
+
+message InventoryItem {
+  string environment_uid = 1;
+  string name = 2;
+  // Opaque row version for comparison, including status-only updates.
+  string resource_version = 3;
+  // Empty for a legacy unresolved template. Never resolve it by name.
+  string template_uid = 4;
+  string harness_store_uid = 5;
+  string workspace_volume_uid = 6;
+  // Requested state only. Idle policy can suspend a requested-running host.
+  bool running_requested = 7;
+  int64 wake_generation = 8;
+  bool deletion_requested = 9;
+}
+
+message WatchDesiredVolumesRequest {}
+
+// Same snapshot boundaries as WatchInventory. Includes unattached Volumes.
+// Only an explicit deleting record requests removal; absence never does.
+message WatchDesiredVolumesResponse {
+  oneof frame {
+    DesiredVolume volume = 1;
+    SnapshotComplete complete = 2;
+  }
+}
+
+message DesiredVolume {
+  string volume_uid = 1;
+  string purpose = 2;
+  string storage_class = 3;
+  int64 capacity_bytes = 4;
+  string layout = 5;
+  string filesystem = 6;
+  // The initial backend serves a single cluster and namespace.
+  string claim_namespace = 7;
+  string claim_name = 8;
+  // Once pinned, never recreate, adopt or delete a different UID by name.
+  string pinned_claim_uid = 9;
+  bool deleting = 10;
+  // Echo this version with observations. Never use a snapshot as a write lease.
+  string revision = 11;
+}
+
+message ReportPVCRequest {
+  string volume_uid = 1;
+  string revision = 2;
+  string claim_namespace = 3;
+  string claim_name = 4;
+  // A failed read is not evidence of absence.
+  oneof observation {
+    ObservedPVC present = 5;
+    PVCNotFound missing = 6;
+  }
+}
+
+message PVCNotFound {}
+
+message ObservedPVC {
+  enum Phase {
+    PHASE_UNSPECIFIED = 0;
+    PHASE_PENDING = 1;
+    PHASE_BOUND = 2;
+    PHASE_LOST = 3;
+  }
+  string uid = 1;
+  Phase phase = 2;
+  bool terminating = 3;
+}
+
+// Point-in-time comparison only. A report never establishes or changes a pin.
+message ReportPVCResponse {
+  enum Comparison {
+    COMPARISON_UNSPECIFIED = 0;
+    COMPARISON_UNPINNED = 1;
+    COMPARISON_MISSING = 2;
+    COMPARISON_REPLACED = 3;
+    COMPARISON_MATCH = 4;
+  }
+  Comparison comparison = 1;
+}
