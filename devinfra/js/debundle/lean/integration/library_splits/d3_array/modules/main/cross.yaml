@@ -9,9 +9,7 @@ source_matches:
         if (EXPR || lengths.some(emptyLength)) STMT;
         STMT_LIST;
       }
-    bindings: [arrayLength]
-  - match: "function emptyLength(size) { return !(size > 0); }"
-    bindings: [emptyLength]
+    bindings: [arrayLength, emptyLength]
   - match: |
       function arrayLike(values) {
         return EXPR || "length" in values ? values : Array.from(values);
