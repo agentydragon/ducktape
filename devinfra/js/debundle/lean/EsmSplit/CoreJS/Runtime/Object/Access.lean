@@ -72,6 +72,16 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
 def getProp (call : Call W) (base key : Val) : M W Val :=
   getPropWith (fun x => x) call base key
 
+/-- [IntegerIndexedElementSet](https://tc39.es/ecma262/#sec-integerindexedelementset).
+Convert the value before checking whether the canonical integer index is
+valid. An invalid index is then a successful no-op; a valid index writes
+through the view's backing store. `[[DefineOwnProperty]]` has separate
+descriptor checks and does not use this path. -/
+def IntegerView.setElement (view : IntegerView) (index : Option Nat) (value : Val) : M W Unit := do
+  let n ← lift (toNumber value)
+  if let some i := view.validIntegerIndex? index then
+    discard (writeHostProperty view.backing (toString i) (.prim (.num n)))
+
 /-- `base[key] = v` in strict code. A setter runs with `base` as `this`. -/
 def setProp (call : Call W) (base key v : Val) : M W Unit := do
   match base with
@@ -85,9 +95,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       let o ← getNonProxyObj a
       match o.integerView, integerIndex k with
       | some view, some index =>
-        let n ← lift (toNumber v)
-        if let some i := view.validIntegerIndex? index then
-          discard (writeHostProperty view.backing (toString i) (.prim (.num n)))
+        view.setElement index v
       | _, _ => setFromWith call a base k v
   | .str s =>
     let k ← toKey key

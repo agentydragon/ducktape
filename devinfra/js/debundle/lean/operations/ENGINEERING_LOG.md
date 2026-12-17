@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: integer-indexed Set and Define
+
+[`IntegerView.setElement`](../EsmSplit/CoreJS/Runtime/Object/Access.lean)
+shares numeric conversion, bounds checking and backing-store writes for
+integer-indexed Set. Preserve the spec order: `ToNumber` runs before
+`IsValidIntegerIndex`. With `new Uint8Array(1)`, an out-of-bounds numeric
+Set succeeds without changing the element, while an out-of-bounds Symbol
+Set throws before the no-op. The machine control and Node comparison are in
+[`TypedArrayIndexedWriteTest`](../model/TypedArrayIndexedWriteTest.lean).
+
+The Node control also confirms that an object value's `valueOf` runs on an
+out-of-bounds Set. The model stops at object-to-primitive conversion, and
+typed-array Define remains an unsupported `defineOwnWith` path: Node accepts
+an in-bounds value descriptor and rejects an out-of-bounds one. These are
+language-support gaps; keep the internal Set and Define paths distinct until
+that behavior is modeled.
+
 ## 2026-12-17: a borrowed method and its home object
 
 [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
