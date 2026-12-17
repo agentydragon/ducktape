@@ -857,7 +857,7 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 			policyAddress, ca.RootFile, peertls.PolicyControllerURI, serverFiles.CertFile, serverFiles.KeyFile, peertls.LLMIngressURI) +
 		"litellm_url: " + backendServer.URL + "\n" +
 		"models:\n  - model: configured/model\n    total_context_budget_tokens: 8192\n" +
-		"log_levels:\n  root: INFO\n"
+		"log_level: LOG_LEVEL_INFO\n"
 	if err := os.WriteFile(settings, []byte(settingsYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}

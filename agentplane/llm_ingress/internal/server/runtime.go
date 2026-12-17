@@ -14,7 +14,6 @@ import (
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
-	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
@@ -84,25 +83,7 @@ func loggerFor(settings *llmingressconfig.Settings) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel(settings)}))
 }
 
-// logLevel reads log_level, else the deprecated log_levels entry for `agentplane.llm_ingress`, then `root`; absent is
-// INFO. CLEANUP(added 2026-12-17): read log_level alone once log_levels is reserved.
+// logLevel is the configured log_level; absent is INFO.
 func logLevel(settings *llmingressconfig.Settings) slog.Level {
-	if level := settings.GetLogLevel(); level != loglevelpb.LogLevel_LOG_LEVEL_UNSPECIFIED {
-		return protosettings.SlogLevel(level)
-	}
-	levels := settings.GetLogLevels()
-	levelName, found := levels["agentplane.llm_ingress"]
-	if !found {
-		levelName = levels["root"]
-	}
-	switch levelName {
-	case "DEBUG":
-		return slog.LevelDebug
-	case "WARNING":
-		return slog.LevelWarn
-	case "ERROR":
-		return slog.LevelError
-	default:
-		return slog.LevelInfo
-	}
+	return protosettings.SlogLevel(settings.GetLogLevel())
 }
