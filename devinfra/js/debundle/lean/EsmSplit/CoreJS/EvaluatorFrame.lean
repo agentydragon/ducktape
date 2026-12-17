@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.ObjectFrame
 public import EsmSplit.CoreJS.OpaqueClosureFrame
 public import EsmSplit.CoreJS.Request.Dispatch
 public import EsmSplit.CoreJS.Request.EvalFrame
+public import EsmSplit.CoreJS.StatementFrame
 
 @[expose] public section
 
@@ -417,6 +418,18 @@ theorem constructTarget_reachFrame_of_steps {r R cells A n} (away : Away r R A)
                       roots).bind
                   finish
   all_goals exact reachFrame_typeError "not a constructor"
+
+theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
+    (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
+    (functionRoot : A (.obj functionProto))
+    (conversation : ConversationFramed G r R A (converse (W := W) n))
+    (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
+    (free : List Name) (action : OpaqueRun) (safe : Env.Safe A env) :
+    ReachFrame G r R cells A (FlowSafe A)
+      (execStmt (n + 1) env (.opaque code decls funs free action) : M W Flow) := by
+  have frame := opaque_reachFrame (cells := cells) away objects objectRoot functionRoot conversation
+    env code decls funs free action safe (P := FlowSafe A) Flow.normal (FlowSafe.normal A)
+  cases action <;> exact frame
 
 structure EvaluatorFrames (W : World) (G : Nat → Prop) (n r : Nat) (R : Addr → Prop)
     (A : HeapNode → Prop) :

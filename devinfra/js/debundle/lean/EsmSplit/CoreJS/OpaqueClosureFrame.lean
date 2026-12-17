@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.Request.Allocation
-public import EsmSplit.CoreJS.StatementFrame
+public import EsmSplit.CoreJS.Runtime.FunctionOps
 
 @[expose] public section
 
@@ -77,33 +77,38 @@ private theorem opaqueCells_nodes {A : HeapNode → Prop} {env : Env}
   obtain ⟨name, _, h⟩ := List.mem_map.mp ha
   exact safe.lookup h
 
-theorem execOpaque_reachFrame_step {r R cells A n} (away : Away r R A)
+/-- A world request and closure initialization both finish with the caller's
+normal result. All captured cells must belong to the same heap envelope. -/
+theorem opaque_reachFrame {r R cells A} {α : Type} {P : α → Prop}
+    {respond : Nat → List (Option Addr) → Told → M W Val} (away : Away r R A)
     (objects : ∀ a : Addr, Runs G r a.region → A (.obj a)) (objectRoot : A (.obj objectProto))
-    (functionRoot : A (.obj functionProto))
-    (conversation :
-      ∀ code inner told,
-        (∀ a, some a ∈ inner → A (.cell a)) →
-          ReachFrame G r R inner A (SafeVal A) (converse n code inner told : M W Val))
+    (functionRoot : A (.obj functionProto)) (conversation : ConversationFramed G r R A respond)
     (env : Env) (code : Nat) (decls : List (Name × DeclKind)) (funs : List OpaqueHoist)
-    (free : List Name) (action : OpaqueRun) (safe : Env.Safe A env) :
-    ReachFrame G r R cells A (FlowSafe A)
-      (execStmt (n + 1) env (.opaque code decls funs free action) : M W Flow) := by
+    (free : List Name) (action : OpaqueRun) (safe : Env.Safe A env)
+    (done : α) (normal : P done) :
+    ReachFrame G r R cells A P (match action with
+      | .world => do
+        let _ ← respond code (opaqueCells env decls funs free)
+          (.run code 0 (.prim .undef) (← toW env.this) [] false)
+        pure done
+      | .closures fns => do
+        initClosures code (opaqueCells env decls funs free) env decls fns (funs.length + 1)
+        pure done) := by
   have roots := opaqueCells_nodes safe decls funs free
-  have normal := reachFrame_pure (W := W) (G := G) r R cells A Flow.normal (FlowSafe.normal A)
+  have finish := reachFrame_pure (W := W) (G := G) r R cells A done normal
   cases action with
   | world =>
-    simp only [execStmt]
     apply (reachFrame_toW r R cells A env.this safe.this).bind
     intro this _
     apply
       ((conversation code _ (.run code 0 (.prim .undef) this [] false) roots).withCells roots).bind
     intro _ _
-    exact normal
+    exact finish
   | closures fns =>
     exact
       (reachFrame_initClosures away objects objectRoot functionRoot code _ roots env safe decls fns
             (funs.length + 1)).bind
-        fun _ _ => normal
+        fun _ _ => finish
 
 end CoreJS
 
