@@ -12435,6 +12435,25 @@ immutable: false
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: runtime-gateway-client-sessions
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sessions
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: runtime-gateway
   namespace: agentplane-staging
 spec:
@@ -12475,6 +12494,14 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
               protocol: TCP
 ---
 apiVersion: cilium.io/v2

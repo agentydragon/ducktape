@@ -423,7 +423,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         )
 
 
-def test_runtime_gateway_observes_without_controller_authority_or_client_traffic(
+def test_runtime_gateway_allows_sessions_without_controller_authority(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     name = runtime_gateway.NAME
@@ -443,13 +443,25 @@ def test_runtime_gateway_observes_without_controller_authority_or_client_traffic
     container = one(pod["containers"])
     assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
 
-    # Even an authenticated client cannot reach the gateway RPC listener during parity checks.
+    # Only Sessions may reach the RPC listener. Executor access rolls out separately.
+    gateway = runtime_gateway.service(staging.ENV.namespace)
+    sessions = runner_gateway.sessions_service(staging.ENV.namespace).pods
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
     assert {port["port"] for rule in policy["ingress"] for group in rule["toPorts"] for port in group["ports"]} == {
-        str(metrics["port"])
+        str(metrics["port"]),
+        str(gateway.pod_port),
     }
+    rpc_ports = [{"ports": [{"port": str(gateway.pod_port), "protocol": "TCP"}]}]
+    assert [
+        rule
+        for rule in policy["ingress"]
+        if any(port["port"] == str(gateway.pod_port) for group in rule["toPorts"] for port in group["ports"])
+    ] == [{"fromEndpoints": [{"matchLabels": sessions.cilium}], "toPorts": rpc_ports}]
+    client = find_resource(staging_manifests, "CiliumNetworkPolicy", f"{name}-client-sessions")["spec"]
+    assert client["endpointSelector"]["matchLabels"] == sessions.selector
+    assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
     assert (
         controller_settings.runner_gateway_target
         == environment_service.environments_service(staging.ENV.namespace).authority
