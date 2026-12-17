@@ -261,7 +261,11 @@ visible at the Environment boundary:
 
 ### Derive store assignment from the Volume reservation
 
-**Recommendation.** Use the existing Volume with purpose `HarnessStore`. Expose its reserving
+**Recommendation.** Index the HarnessStore UID on the Dispatcher Session row so recovery can
+enumerate Sessions without decoding every continuation. Backfill it from existing native
+continuations and keep it consistent on writes. A host change preserves this reference.
+
+Use the existing Volume with purpose `HarnessStore`. Expose its reserving
 Environment UID alongside each Session's recovery status. No separate HarnessStore resource or
 persisted placement enum is needed for this flow. Keep input eligibility separate. A central
 Session using E1 for tools does not follow H.
@@ -699,10 +703,12 @@ declaratively managed one.
 
 ## Keep authority at the boundary that can enforce it
 
-Two binaries split Session-facing and environment-facing responsibilities: Sessions (Dispatcher)
+Today two binaries split Session-facing and environment-facing responsibilities: Sessions (Dispatcher)
 and Environments (Sandbox Controller, EnvironmentService, Runtime proxy, Executor), decided in
-[the two-binary decision](../docs/adr_two_binaries.md). Service contracts and ownership
-still do not follow automatically from which code shares a process.
+[the two-binary decision](../docs/adr_two_binaries.md). The [target control plane](service_and_storage_boundaries.md#control-plane-provisioners-and-runtime-gateway)
+combines Dispatcher and Environment management in one binary and PostgreSQL database.
+Provisioners and the Runtime gateway use authenticated gRPC. Dispatcher still owns the
+usable Session route; Environment management owns the Volume reservation.
 
 | Owner                           | Owns                                                                                                                                                                                                      | Does not own                                                                                           |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -1101,7 +1107,7 @@ Only after the contracts work, assess whether to regroup services, expose a sepa
 
 **Priority E · Which events can wake?** Unattended inbox notices must be capable of authorized wake; the existing Notification → Dispatcher path already supports it. Recommend keeping that path initially unless a concrete ownership or simplification case supports moving it. Decide whether human sends and central attachment tool calls may also cause wake, and how requested stops, policy and no-replay behavior apply.
 
-**1 · Dispatcher Session database and History boundary** Working direction: persist globally addressed live Session records and desired attachments in Dispatcher PostgreSQL; keep History in its separate database. Decide the precise ownership split with harness owners, the cross-database publication and managed-deletion cleanup, availability, idempotency retention and read behavior during propagation. Sessions requires the Dispatcher database and keeps queue-backed admission; do not add the previously proposed database-free / queue-off mode. Future table, database or service consolidation is a separate decision.
+**1 · Dispatcher Session database and History boundary** Working direction: persist globally addressed live Session records and desired attachments in Dispatcher PostgreSQL; keep History in its separate database. Decide the precise ownership split with harness owners, the cross-database publication and managed-deletion cleanup, availability, idempotency retention and read behavior during propagation. Sessions requires the Dispatcher database and keeps queue-backed admission; do not add the previously proposed database-free / queue-off mode. The planned consolidation with Environment management leaves the History boundary open.
 
 **Wake policy · Where should automatic wake live?** Required capability: unattended inbox notices can wake an eligible environment. Compare keeping the existing Dispatcher wake path with Notification-owned explicit wake orchestration; also decide ordinary human-send behavior, accepted-work races and queueing for starting/disconnected targets. Preserve policy and authority in either design.
 

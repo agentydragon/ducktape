@@ -42,8 +42,11 @@ Scheduled wake, the daily CI agent and local Bazel in a VM have no current dispa
 The longer-term goal remains reliable long-running agents, including independently addressable
 child Sessions. See the [release decisions](#release-decisions) before dispatch.
 
-The [two binaries](../docs/adr_two_binaries.md) have separate duties. Sessions owns admission,
+Today the [two binaries](../docs/adr_two_binaries.md) have separate duties. Sessions owns admission,
 delivery and automatic wake. Environments owns Sandbox lifecycle and calls into its Runtime.
+The [target deployment split](service_and_storage_boundaries.md#control-plane-provisioners-and-runtime-gateway)
+combines management and dispatch while separating provisioning and Runtime access.
+It does not require completing that migration before independent harness recovery work.
 
 **Quality bar for every selected outcome:** sound domain models, clear ownership/lifetimes and
 maintainability are acceptance criteria. Review the affected domain contract before implementing
