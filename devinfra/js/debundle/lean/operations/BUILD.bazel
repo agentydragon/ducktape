@@ -8447,6 +8447,77 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_outer_terminal",
+    testonly = True,
+    srcs = ["Operations/MachineOuterTerminal.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_rows",
+        "//devinfra/js/debundle/lean:corejs_terminal_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_terminal_axioms_test",
+    modules = ["Operations.MachineOuterTerminal"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.terminal",
+        "EsmSplit.Approaches.Operations.MachineOuter.checkedTerminal",
+        "EsmSplit.Approaches.Operations.MachineOuter.inspectLexical",
+        "EsmSplit.Approaches.Operations.MachineOuter.terminalSchedules",
+    ],
+    deps = [":operations_machine_outer_terminal"],
+)
+
+assert_no_deps(
+    name = "machine_outer_terminal_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_terminal"],
+)
+
+lean_library(
+    name = "operations_machine_outer_terminal_export",
+    testonly = True,
+    srcs = ["Operations/MachineOuterTerminalExport.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_outer_terminal",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_terminal_export_axioms_test",
+    modules = ["Operations.MachineOuterTerminalExport"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.applyAll_outerTerminalExport"],
+    deps = [":operations_machine_outer_terminal_export"],
+)
+
+executable_test(
+    name = "machine_outer_terminal_test",
+    src = "Operations/MachineOuterTerminalTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_terminal_export",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_outer_terminal_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_terminal_test_runner"],
+)
+
+lean_library(
     name = "operations_machine_call_boundary",
     testonly = True,
     srcs = ["Operations/MachineCallBoundary.lean"],
