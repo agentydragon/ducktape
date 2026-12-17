@@ -111,8 +111,11 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
         change ((Next.over [] <$> guarded (do
           if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)
           give (.flow .normal))) >>= Machine.run k >>= Ret.flow?) (linkState w d s) = _
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, written w d]
-        cases k <;> rfl⟩
+        have stored := written w d
+        by_cases isVar : (kind == .var) = true <;>
+          simp only [isVar, ↓reduceIte] at stored ⊢ <;>
+          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, stored] <;>
+          cases k <;> rfl⟩
   | .init (.str text) rhs :: ps => do
     let some key := text.toString?.attach | none
     let value ← value? s env rhs
