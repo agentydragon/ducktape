@@ -126,7 +126,9 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="indefinite facts with hours",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(retention={"facts": {"indefinite": {}}}, retain_facts_indefinitely=True)),
+            _settings(
+                github=config_pb2.GitHub(retention={"facts": {"indefinite": {}}}, retain_facts_indefinitely=True)
+            ),
             "github.retention.one_form",
             id="both fact retention forms",
         ),
