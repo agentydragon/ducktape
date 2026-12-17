@@ -145,3 +145,13 @@
       Session, so Codex's and Claude Code's own session headers stay unscrubbed in staging on purpose; decide
       whether Langfuse Sessions should mean Agentplane Sessions only. Verified `agentplane.*` metadata is not
       affected by any of these. Contract: [LLM ingress README](llm_ingress/README.md).
+
+- [ ] Keep thread transcripts current for chatty central-sampler Sessions. On 2026-12-17 one 8-hour
+      staging Session held about 5M History events: about 1.8M each of `BOUNDARY_RECORD` and
+      `EXECUTION_PROGRESS` and 1.4M `TEXT_DELTA`, about three per generated token (1.65M completion tokens,
+      mostly reasoning). The History fold advanced one 1,000-event page per 5–9 s cycle, so the transcript
+      ran about 30 minutes behind and a failed turn looked mid-turn. (1) Read why each provider stream chunk
+      becomes a `BoundaryRecord` and an `ExecutionProgress` twin, and who reads them; consider coalescing
+      chunks while keeping raw evidence. (2) Profile one fold cycle before changing page size or
+      pages per cycle. (3) Show fold lag on the thread page (fold checkpoint vs stored `last_cursor`)
+      so a lagging transcript is labelled rather than looking live.
