@@ -426,13 +426,34 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_registration_readback",
+    testonly = True,
+    srcs = ["Operations/MachineRegistrationReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_trace",
+        ":operations_machine_checkpoint",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_registration_readback_axioms_test",
+    modules = ["Operations.MachineRegistrationReadback"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.checkpointRegistrationWrite",
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.machineRegistrationWrite",
+    ],
+    deps = [":operations_machine_registration_readback"],
+)
+
+lean_library(
     name = "operations_registration_readback",
     testonly = True,
     srcs = ["Operations/RegistrationReadback.lean"],
     module_system = True,
     deps = [
-        ":operations_graph_trace",
         ":operations_legacy_holds",
+        ":operations_machine_registration_readback",
         ":operations_registration_frame",
     ],
 )
@@ -441,7 +462,6 @@ lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.machineRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
     ],
