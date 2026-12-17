@@ -1,8 +1,8 @@
 module
 
+public import EsmSplit.CoreJS.HeapNode
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.LinkedScheduleDifference
-public import EsmSplit.CoreJS.Reachability
 
 @[expose] public section
 

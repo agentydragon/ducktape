@@ -1,6 +1,7 @@
 module
 
 public import EditorInit.Page
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Run
 
 public section

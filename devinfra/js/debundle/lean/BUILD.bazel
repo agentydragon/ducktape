@@ -780,10 +780,16 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/StructuralRefusal.lean"],
     module_system = True,
     deps = [
+        ":corejs_heap_node",
         ":corejs_host_promise",
         ":corejs_linked_schedule_difference",
-        ":corejs_reachability",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_structural_refusal_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_structural_refusal"],
 )
 
 lean_library(
