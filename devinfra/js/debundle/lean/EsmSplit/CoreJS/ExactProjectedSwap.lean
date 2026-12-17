@@ -1473,18 +1473,30 @@ def liftRule (P : World → Prop) (rule : ExchangeRule) : RuleFor P :=
 abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
   ExchangeTrace (RunsFor P ready)
 
+/-- The caller chooses what each accepted exchange retains. Grouped and
+ordinary core steps can still use their existing proofs. -/
+def checkTraceWith {P : World → Prop} {ready : State World.probe}
+    {Step : List LinkedUnit → List LinkedUnit → Prop}
+    (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
+    (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
+      Option (PLift (Step (pre ++ [a, b]) (pre ++ [b, a]))))
+    (before after : List LinkedUnit) (plan : Option (List Nat)) :
+    Except ExchangeRefusal (Nat × PLift (ExchangeTrace Step before after)) := do
+  let some script := plan |
+    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
+  replay (Step := Step)
+    (fun units indices => (groupedVarCallExchange? ready units indices).map fun batch =>
+      ⟨batch.remaining, batch.out, batch.shorter, embed (fun w _ => batch.runs w)⟩)
+    (fun pre a b => extra pre a b <|>
+      ((liftRule P checkExchange ready pre a b).map fun ⟨runs⟩ => ⟨embed runs⟩))
+    after before script
+
 /-- Retain the checked steps. A grouped exchange counts once, and extra
 rules take precedence over ordinary adjacent exchanges. -/
 def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
-    Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) := do
-  let some script := plan |
-    throw ("move does not enumerate the original executable units" : ExchangeRefusal)
-  replay (Step := RunsFor P ready)
-    (fun units indices => (groupedVarCallExchange? ready units indices).map fun batch =>
-      ⟨batch.remaining, batch.out, batch.shorter, fun w _ => batch.runs w⟩)
-    (fun pre a b => extra ready pre a b <|> liftRule P checkExchange ready pre a b)
-    after before script
+    Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
+  checkTraceWith (P := P) (ready := ready) (fun h => h) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/

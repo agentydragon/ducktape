@@ -1,7 +1,7 @@
 module
 
 public import Operations.PropertyRead
-public import Operations.StableRead
+public import Operations.StableProjectionAudit
 
 public section
 

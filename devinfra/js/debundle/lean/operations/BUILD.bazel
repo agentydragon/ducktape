@@ -2209,7 +2209,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_property_read",
-        ":operations_stable_read",
+        ":operations_stable_projection_audit",
     ],
 )
 
