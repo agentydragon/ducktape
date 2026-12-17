@@ -65,6 +65,10 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
   | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.seq (.num k) (.var y)),reader),
       (id,.decl .const name (.regexp data),env)], vs =>
     insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id .const name (.regexp data) env vs
+  | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.var y),reader),
+      (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
+    insert? s incoming seed x v writer (peer,.expr (.var y),reader) [] id .const name
+      (.obj [.init (.str key) (.num k)]) env vs
   | [2,1], [(seed,.decl .const x (.num v),writer),(i,.expr (.var y),r),(j,.expr (.var z),t),
       (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
     insert? s incoming seed x v writer (i,.expr (.var y),r) [(j,.expr (.var z),t)] id .const name (.obj [.init (.str key) (.num k)]) env vs
