@@ -157,51 +157,6 @@ private theorem aliasStep {id : Nat} {kind : DeclKind} {x source : Name} {env : 
     simp only [initVar, destLookup]
     rfl
 
-/-- A constant call depends on one live binding and its closure in the reached heap. -/
-structure ReachedWrite (u : LinkedUnit) (n : Nat) (s : State w) where
-  cell : Addr
-  source : Addr
-  value : Val
-  origin : ∀ a, value = .obj a → (s.cellAt source).bind Binding.value = some (.obj a)
-  step : ∀ (t : State w), t.cellAt source = s.cellAt source → t.heap = s.heap →
-    inRegion u.id (Machine.execStmt (n+8) u.env u.stmt) t =
-      .ok .normal {t.assign cell value with region := 0}
-
-/-- The linked call must still target an ordinary non-proxy closure, with
-no parameters or allocations, whose entire body returns a number. -/
-private def reachedWrite? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (ReachedWrite u n s)
-  | (id, .decl .const x (.call (.var f) []), env) => do
-    let ⟨src, srcLookup⟩ ← (env.vars.lookup f).attach
-    let ⟨dest, destLookup⟩ ← (env.vars.lookup x).attach
-    if dest ≠ src then
-      match cell : s.cellAt src with
-      | some ⟨some (.obj a), mutable⟩ =>
-        match found : s.objAt a with
-        | some o =>
-          match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
-            if enough : 8 ≤ n then
-              return ⟨dest, src, .num value, by simp, by
-                intro t same heap
-                let localState := { t with region := id + 1 }
-                have live : localState.cellAt src = some ⟨some (.obj a), mutable⟩ := same.trans cell
-                have obj : localState.objAt a = some o := by
-                  simp only [localState, State.objAt, heap]
-                  exact found
-                have call := SharedPrefix.constantInitializer srcLookup live obj plain code x (n-8)
-                rw [show n-8+16 = n+8 by omega] at call
-                unfold CoreJS.inRegion
-                simp only [M.bind_apply, modifyState, LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env]
-                rw [call]
-                simp only [initVar, destLookup, M.bind_apply]
-                rfl⟩
-            else none
-          | _, _ => none
-        | none => none
-      | _ => none
-    else none
-  | _ => none
-
 /-- A reached initializer may read the listed live bindings and inspect
 the existing heap. Its only effect is one cell assignment and the normal
 region reset: no allocation, host action, new job or change to a saved
@@ -306,19 +261,6 @@ theorem commuteIndependent (x : LocalEffect a n s) (y : LocalEffect b n s)
 def Write.effect (x : Write a) (n : Nat) (s : State w) : LocalEffect a n s :=
   ⟨[], x.cell, x.value, fun a h => (x.primitive a h).elim, fun t _ _ => x.step w n t⟩
 
-def ReachedWrite.effect (x : ReachedWrite a n s) : LocalEffect a n s :=
-  ⟨[x.source], x.cell, x.value, fun a h => ⟨x.source, by simp, x.origin a h⟩,
-    fun t agree => x.step t (agree _ (by simp))⟩
-
-theorem commuteReached {a b : LinkedUnit} {n : Nat} {s : State w}
-    (x : ReachedWrite a n s) (y : Write b)
-    (destDifferent : x.cell ≠ y.cell) (sourceDifferent : x.source ≠ y.cell) :
-    (Machine.runUnits (n+8) [a, b] : M w Unit) s =
-      Machine.runUnits (n+8) [b, a] s := by
-  apply commuteIndependent x.effect (y.effect n s)
-  exact ⟨destDifferent, by simp [ReachedWrite.effect, Write.effect, Ne.symm sourceDifferent],
-    by simp [Write.effect]⟩
-
 /-- A linked identifier initializer reads its source via
 [GetValue](https://tc39.es/ecma262/#sec-getvalue). For a hoisted var,
 [PutValue](https://tc39.es/ecma262/#sec-putvalue) also consults the
@@ -397,6 +339,24 @@ structure Framed (u : LinkedUnit) (s : State w) where
 def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect a n s :=
   ⟨x.reads, x.cell, x.value, x.escape, fun t agree heap => by
     rw [x.step _ t agree heap, ite_eq_right (Nat.not_lt.mpr enough)]⟩
+
+/-- Only the callee cell and its closure object are read. The numeric result cannot
+introduce any new object into the destination. -/
+@[expose] def Framed.constantCall {ready : State w₀} {env f} (c : SharedPrefix.ConstantCallee ready env f)
+    {dst x} (target : env.vars.lookup x = some dst) (i : Nat) (s : State w)
+    (live : s.cellAt c.src = ready.cellAt c.src) (found : s.objAt c.fn = some c.obj) :
+    Framed (i, .decl .const x (.call (.var f) []), env) s :=
+  ⟨[c.src], dst, .num c.value, 13, fun _ h => by contradiction, by
+    intro fuel t agree heap
+    have cell := (agree c.src (by simp)).trans (live.trans c.cell)
+    have obj : t.objAt c.fn = some c.obj := by
+      change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
+      rw [heap]
+      exact found
+    have run := SharedPrefix.constantBudget (s := {t with region := i+1})
+      c.linked cell obj c.plain c.code x fuel
+    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
+    by_cases low : fuel < 13 <;> simp only [low, ↓reduceIte] <;> rfl⟩
 
 /-- Assignment observes the entire destination binding. Lexical initialization
 does not read its previous value. Both execute at the original machine fuel. -/
@@ -482,6 +442,23 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
     else none
   | _ => none
 
+/-- The fixed-fuel path keeps its established admission bound. The shared frame
+supplies the actual machine step once the budget clears its threshold. -/
+private def constantEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
+  | (id, .decl .const x (.call (.var f) []), env) => do
+    let c ← SharedPrefix.constantCallee? s env f
+    let ⟨dest, target⟩ ← (env.vars.lookup x).attach
+    guard (dest != c.src)
+    if enough : 8 ≤ n then
+      return (Framed.constantCall c target id s rfl c.found).effect (by change 13 ≤ n+8; omega)
+    else none
+  | _ => none
+
+theorem commuteReached {n : Nat} (x : Framed a s) (y : Write b)
+    (enough : x.threshold ≤ n+8) (apart : x.cell ≠ y.cell) (kept : y.cell ∉ x.reads) :
+    Machine.runUnits (n+8) [a,b] s = Machine.runUnits (n+8) [b,a] s :=
+  commuteIndependent (x.effect enough) (y.effect n s) ⟨apart, kept, by simp [Write.effect]⟩
+
 private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat) (s : State w)
     (u : LinkedUnit) : Option (LocalEffect u n s) := do
   let row ← framed? contract s u
@@ -489,7 +466,7 @@ private def projectedEffect? (contract : MachineProjection.Contract w) (n : Nat)
   else none
 
 def effect? (n : Nat) (s : State w) (u : LinkedUnit) : Option (LocalEffect u n s) :=
-  scalarEffect? n s u <|> aliasEffect? n s u <|> ((reachedWrite? n s u).map (·.effect))
+  scalarEffect? n s u <|> aliasEffect? n s u <|> constantEffect? n s u
 
 /-- Lift the structural non-conflict rule to the suspending machine.
 The two LocalEffects supply the actual step at the reached state. -/

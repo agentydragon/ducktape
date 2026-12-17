@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CalleeReadPrefix
 public import EsmSplit.CoreJS.CellFootprint
+public import EsmSplit.CoreJS.EvalLiteralValue
 public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkWorld
@@ -92,35 +93,35 @@ private theorem Writes.commutes (hu : Writes P n u a x k) (hv : Writes P n v b y
     exact same
 
 
-private theorem markerWrites {id : Nat} {env : Env} {name : Name} {dst : Addr} {marker : JSString}
-    (target : env.vars.lookup name = some dst) (n : Nat) :
-    Writes P n (id, .decl .const name (.str marker), env) dst (.str marker) 2 := by
+private theorem markerWrites {id : Nat} {env : Env} {name : Name} {dst : Addr} {rhs : Expr} {marker : Val}
+    (target : env.vars.lookup name = some dst) (literal : rhs.literalValue? = some marker) (n : Nat) :
+    Writes P n (id, .decl .const name rhs, env) dst marker 2 := by
   intro s _
   match n with
   | 0 | 1 => rfl
-  | _ + 2 =>
-    simp only [unitStep, LinkedUnit.env, runUnit, inRegion, execStmt, evalExpr, initVar, target, pure_bind]
+  | k + 2 =>
+    simp only [unitStep, LinkedUnit.env, runUnit, inRegion, execStmt, evalExpr_literalValue literal, initVar, target, pure_bind]
     rfl
 
 /-- The only reads are of the linked callee cell and its non-proxy closure.
 Neither result store can change either lookup, including on a second step. -/
 theorem independent {id j : Nat} {env other : Env} {name : DisplayName} {site : Option (Nat × Nat)}
     {self writable : Bool} {value : Float} {closed : Env} {o : Obj} {fn src dst mark : Addr}
-    {f result label : Name} {marker : JSString}
+    {f result label : Name} {rhs : Expr} {marker : Val}
     (linked : env.vars.lookup f = some src) (target : env.vars.lookup result = some dst)
-    (binding : other.vars.lookup label = some mark)
+    (binding : other.vars.lookup label = some mark) (literal : rhs.literalValue? = some marker)
     (plain : o.proxy = none)
     (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
     (sep : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark) (n : Nat) :
     Indep (fun s : State w => s.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ s.objAt fn = some o)
-      n (id, .decl .const result (.call (.var f) []), env) (j, .decl .const label (.str marker), other) := by
+      n (id, .decl .const result (.call (.var f) []), env) (j, .decl .const label rhs, other) := by
   let held := fun s : State w => s.cellAt src = some ⟨some (.obj fn), writable⟩ ∧ s.objAt fn = some o
   have first := callWrites (w := w) (writable := writable) (a := fn) (id := id) linked target plain code n
-  have second := markerWrites (P := held) (id := j) (marker := marker) binding n
+  have second := markerWrites (P := held) (id := j) (marker := marker) binding literal n
   have keep (a : Addr) (v : Val) (hne : src ≠ a) (s : State w) (h : held s) : held (put s a v) :=
     ⟨(s.cellAt_assign_other a v src hne).trans h.1, h.2⟩
   have ca := keep dst (.num value) sep.1
-  have cb := keep mark (.str marker) sep.2.1
+  have cb := keep mark marker sep.2.1
   exact ⟨first.commutes second sep.2.2 ca cb, second.commutes first sep.2.2.symm cb ca,
     first.total, second.total, first.keeps ca, second.keeps cb⟩
 
@@ -303,7 +304,7 @@ theorem Certificate.runs {ready pre u v} (cert : Certificate ready pre u v) :
       linked target binding distinct callee obj plain code =>
     intro w display n
     have h := independent (w := w) (id := i) (j := j) (fn := a) (site := site)
-      (writable := writable) (marker := marker) linked target binding plain code distinct n
+      (writable := writable) (rhs := .str marker) linked target binding rfl plain code distinct n
     simp only [runUnits_append, M.bind_apply]
     cases run : runUnits n pre (linkState w display ready) with
     | ok _ t =>

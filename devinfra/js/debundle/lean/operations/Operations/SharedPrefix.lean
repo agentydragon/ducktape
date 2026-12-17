@@ -190,32 +190,22 @@ def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr)
     | none => none
     | some dest =>
       let write := fun v => {s.assign dest v with region := 0}
-      match linked : env.vars.lookup f with
-      | some src =>
-        match cell : s.cellAt src with
-        | some ⟨some (.obj a), _⟩ =>
-          match found : s.objAt a with
-          | some o =>
-            match plain : o.proxy, code : o.code with
-            | none, some (.closure (.mk _ .normal _ [] [.ret (.num value)] _) _ []) =>
-              if enough : 8 ≤ n then
-                return ⟨write (.num value), by
-                  intro w d k h
-                  have ge : 14 ≤ k := by omega
-                  rw [he, ite_eq_right (show ¬ k < 2 by omega)]
-                  let localState := {linkState w d s with region := id + 1}
-                  have call := constantInitializer (s := localState) linked cell found plain code x (k-14)
-                  rw [show k-14+16 = k+2 by omega] at call
-                  unfold CoreJS.inRegion
-                  simp only [M.bind_apply, modifyState]
-                  rw [call]
-                  simp only [initVar, bound]
-                  rfl⟩
-              else none
-            | _, _ => none
-          | _ => none
-        | _ => none
-      | _ => none
+      do
+        let c ← constantCallee? s env f
+        if enough : 8 ≤ n then
+          return ⟨write (.num c.value), by
+            intro w d k h
+            have ge : 14 ≤ k := by omega
+            rw [he, ite_eq_right (show ¬ k < 2 by omega)]
+            let t := {linkState w d s with region := id + 1}
+            have call := constantInitializer (s := t) c.linked c.cell c.found c.plain c.code x (k-14)
+            rw [show k-14+16 = k+2 by omega] at call
+            unfold CoreJS.inRegion
+            simp only [M.bind_apply, modifyState]
+            rw [call]
+            simp only [initVar, bound]
+            rfl⟩
+        else none
   | _ => do
     let resolved ← resolve? env x e
     let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved

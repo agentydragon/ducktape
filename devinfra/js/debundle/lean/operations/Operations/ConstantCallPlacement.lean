@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import Operations.MachineExchange
 public import EsmSplit.CoreJS.BindingUpdate
 
 public section
@@ -21,16 +22,12 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
 /-- The callee and marker are kept with the actual copied prefix and row order.
 These facts describe the exchange without choosing an interpreter's fuel bound. -/
 inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
-  | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {marker : JSString}
-      {name : DisplayName} {site : Option (Nat × Nat)} {self writable : Bool}
-      {value : Float} {closed : Env} {o : Obj} {fn src dst mark : Addr}
-      (source : env.vars.lookup f = some src) (target : env.vars.lookup x = some dst)
-      (peer : other.vars.lookup y = some mark) (sep : src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark)
-      (cell : s.cellAt src = some ⟨some (.obj fn), writable⟩) (found : s.objAt fn = some o)
-      (plain : o.proxy = none)
-      (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed [])) :
-      Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl .const y (.str marker), other)]
-        [(j, .decl .const y (.str marker), other), (i, .decl .const x (.call (.var f) []), env)]
+  | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {rhs : Expr} {v : Val} {dst mark : Addr}
+      (callee : SharedPrefix.ConstantCallee s env f) (target : env.vars.lookup x = some dst)
+      (peer : other.vars.lookup y = some mark) (literal : rhs.literalValue? = some v)
+      (sep : callee.src ≠ dst ∧ callee.src ≠ mark ∧ dst ≠ mark) :
+      Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other)]
+        [(j, .decl .const y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
   | prepend {s u next us vs} (write : Write s u next) (rest : Exchange next us vs) :
       Exchange s (u :: us) (u :: vs)
@@ -42,49 +39,23 @@ structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop wher
     Machine.runUnits (n+2) vs (linkState w d ready)
 
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
-  | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y (.str marker), other) => do
-    let ⟨src, source⟩ ← (env.vars.lookup f).attach
+  | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y rhs, other) => do
+    let c ← SharedPrefix.constantCallee? ready env f
     let ⟨dst, target⟩ ← (env.vars.lookup x).attach
     let ⟨mark, peer⟩ ← (other.vars.lookup y).attach
-    let .isTrue sep := (inferInstance : Decidable (src ≠ dst ∧ src ≠ mark ∧ dst ≠ mark)) | none
-    match cell : ready.cellAt src with
-    | some ⟨some (.obj fn), writable⟩ =>
-      match found : ready.objAt fn with
-      | some o =>
-        match plain : o.proxy, code : o.code with
-        | none, some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []) =>
-          return ⟨⟨.call source target peer sep cell found plain code, by
-            intro w d n
-            let s := linkState w d ready
-            let call := inRegion i (Machine.execStmt (n+2) env (.decl .const x (.call (.var f) [])) : M w Flow)
-            let label := inRegion j (Machine.execStmt (n+2) other (.decl .const y (.str marker)) : M w Flow)
-            have left (t : State w) (live : t.cellAt src = ready.cellAt src) (heap : t.objAt fn = some o) :
-                call t = if n+2 < 13 then .fuel else .ok .normal {t.assign dst (.num value) with region := 0} := by
-              have run := SharedPrefix.constantBudget (s := {t with region := i+1})
-                source (live.trans cell) heap plain code x (n+2)
-              simp only [call, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
-              by_cases low : n+2 < 13 <;> simp only [low, ↓reduceIte] <;> rfl
-            have right (t : State w) :
-                label t = if n < 2 then .fuel else .ok .normal {t.assign mark (.str marker) with region := 0} :=
-              SharedPrefix.literalWrite (s := t) (by decide) peer (by rfl) n
-            change (call >>= fun _ => label >>= fun _ => pure ()) s =
-              (label >>= fun _ => call >>= fun _ => pure ()) s
-            have keep : ({s.assign mark (.str marker) with region := 0} : State w).cellAt src = ready.cellAt src :=
-              s.cellAt_assign_other mark _ src sep.2.1
-            have first := left s rfl found
-            have after := left _ keep
-              (show ({s.assign mark (.str marker) with region := 0} : State w).objAt fn = some o from found)
-            by_cases low : n+2 < 13
-            · by_cases short : n < 2 <;>
-                simp only [M.bind_apply, first, right, after, low, short, ↓reduceIte]
-            · have enough : ¬n < 2 := by omega
-              simp only [M.bind_apply, first, right, after, low, enough, ↓reduceIte]
-              have same := congrArg (fun t : State w => Res.ok () {t with region := 0})
-                (s.assign_comm dst mark (.num value) (.str marker) sep.2.2)
-              exact same⟩⟩
-        | _, _ => none
-      | none => none
-    | _ => none
+    let ⟨v, lit⟩ ← rhs.literalValue?.attach
+    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ c.src ≠ mark ∧ dst ≠ mark)) | none
+    return ⟨⟨.call c target peer lit sep, by
+      intro w d n
+      let p : MachineProjection.Projection (linkState w d ready) other rhs :=
+        ⟨[], v, 1, fun _ _ _ => MachineProjection.Reads.literal lit⟩
+      apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) rfl c.found)
+        (MachineExchange.Framed.declaration p peer (by simp) (fun a h => (MachineExchange.literalPrimitive lit a h).elim))
+      refine ⟨sep.2.2, ?_, ?_⟩
+      · change mark ∉ [c.src]
+        simpa using sep.2.1.symm
+      · change dst ∉ ([] : List Addr)
+        simp⟩⟩
   | _, _ => none
 
 private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=

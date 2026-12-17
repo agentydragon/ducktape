@@ -39,9 +39,9 @@ private theorem Write.step {s u next} (write : Write s u next) :
 theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
   induction exchange with
-  | call source target peer sep cell found plain code =>
+  | call c target peer literal sep =>
     intro w d n
-    exact (ConstantCallSwap.independent source target peer plain code sep n).swap [] _ ⟨cell, found⟩
+    exact (ConstantCallSwap.independent c.linked target peer literal c.plain c.code sep n).swap [] _ ⟨c.cell, c.found⟩
   | reverse step ih => exact fun w d n => (ih w d n).symm
   | @prepend s u next us vs write rest ih =>
     obtain ⟨cost, step⟩ := write.step
