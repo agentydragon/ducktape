@@ -1,13 +1,14 @@
 module
 
+import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.PrivateRoot
-import EsmSplit.CoreJS.PrivateCall
-import EsmSplit.CoreJS.PrivatePrefix
+import EsmSplit.CoreJS.StateMatch
+import Operations.MachineSites
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def program (flag : Bool) (alias : Name) (reverse : Bool) : Program :=
   let body : List Stmt := [
@@ -28,18 +29,26 @@ private def exercise (left right : Name) : IO Unit := do
   let p := program false left false
   let q := program true right true
   let pair ← IO.ofExcept (checkProbePair p q)
-  let some e := PrivatePrefix.check pair.before pair.after | throw (IO.userError "missing prefix")
-  let before := pair.before.ready.assign e.cell (.bool false)
-  let state := { before with region := e.cut.site.id + 1 }
-  let result := some e.cut.site.result
-  unless PrivateCall.isolated state e.cell [result] e.cut.site.pending do
-    throw (IO.userError "result-only control should miss the alias")
-  match PrivateRoot.check pair e.cell with
+  let [(_, env)] := pair.before.linked | throw (IO.userError "missing entry")
+  let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
+  -- Both hoisted functions and the flag declaration precede register(read).
+  let l ← IO.ofExcept (MachineSites.first pair.before 85 3 .lexical)
+  let r ← IO.ofExcept (MachineSites.first pair.after 85 3 .lexical)
+  let a := l.cut
+  let b := r.cut
+  let _ ← IO.ofExcept (b.expect a.callee a.argument)
+  unless a.result == b.result && a.atCall.cellAt hidden == some ⟨some (.bool false), false⟩ do
+    throw (IO.userError "wrong registration result or private flag")
+  let some ⟨_⟩ := StateMatch.probe b.atCall (a.atCall.assign hidden (.bool true))
+    | throw (IO.userError "registration changed more than the private flag")
+  let isolated := fun roots =>
+    CallIsolation.isolated a.atCall hidden (some a.result :: roots) a.callee [a.argument]
+  unless isolated [] do throw (IO.userError "result-only control should miss the alias")
+  match PrivateRoot.check pair hidden with
   | some publicRoots =>
     unless left == "copy" && right == "copy" do throw (IO.userError "accepted exposed or retargeted alias")
     have _coverage := publicRoots.coverage World.probe
-    unless PrivateCall.isolated state e.cell (result :: publicRoots.roots) e.cut.site.pending do
-      throw (IO.userError "rejected isolated exports")
+    unless isolated publicRoots.roots do throw (IO.userError "rejected isolated exports")
   | none =>
     if left == "copy" && right == "copy" then throw (IO.userError "rejected reordered names")
   for (program, flag, localName) in [(p, false, left), (q, true, right)] do

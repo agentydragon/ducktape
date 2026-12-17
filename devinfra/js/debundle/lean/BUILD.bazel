@@ -3514,11 +3514,24 @@ executable_test(
     src = "PrivateRootTest.lean",
     module_system = True,
     deps = [
+        ":corejs_call_isolation",
         ":corejs_machine",
-        ":corejs_private_call",
-        ":corejs_private_prefix",
         ":corejs_private_root",
+        ":corejs_state_match",
+        "//devinfra/js/debundle/lean/operations:operations_machine_sites",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_private_root_machine_only_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_private_call$",
+        "//devinfra/js/debundle/lean:corejs_private_prefix$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_private_root_test_runner_modules"],
 )
 
 lean_proof_test(
