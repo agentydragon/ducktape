@@ -8469,6 +8469,28 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_machine_private",
+    testonly = True,
+    srcs = ["Operations/MachinePrivate.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_sites",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_private_axioms_test",
+    modules = ["Operations.MachinePrivate"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivate.Matched.resume",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.commutes",
+        "EsmSplit.Approaches.Operations.MachinePrivate.Suffix.run",
+    ],
+    deps = [":operations_machine_private"],
+)
+
 executable_test(
     name = "private_registration_comparison_test",
     src = "Operations/PrivateRegistrationComparisonTest.lean",

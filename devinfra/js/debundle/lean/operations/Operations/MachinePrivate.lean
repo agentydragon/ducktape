@@ -1,0 +1,135 @@
+module
+
+public import Operations.MachineSites
+public import EsmSplit.CoreJS.BindingUpdate
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.MachinePrivate
+
+open CoreJS CoreJS.LinkedBehavior CoreJS.Machine MachineSites
+
+variable {w : World} {n : Nat} {hidden result : Addr}
+
+/-- Relate all outcomes without erasing writes before an exception or a
+model stop. The assignment changes only the value of the private cell. -/
+def replay (hidden : Addr) (flag : Val) {α : Type} : Res w α → Res w α
+  | .ok v s => .ok v (s.assign hidden flag)
+  | .throw e s => .throw e (s.assign hidden flag)
+  | .unknown e s => .unknown e (s.assign hidden flag)
+  | .fuel => .fuel
+  | .violated why => .violated why
+
+/-- Describe the observable continuation, independent of local spelling.
+A read must use the live result cell, never an alias for the hidden one. -/
+inductive Action where
+  | done
+  | copy (dest : Addr)
+  | raiseResult (id : Nat)
+  | raiseNull (id : Nat)
+
+inductive Suffix (hidden result : Addr) : List LinkedUnit → Action → Prop where
+  | done : Suffix hidden result [] .done
+  | copy {id} {env : Env} {x y dest} (read : env.vars.lookup y = some result)
+      (write : env.vars.lookup x = some dest) (apart : dest ≠ hidden) :
+      Suffix hidden result [(id, .decl .const x (.var y), env)] (.copy dest)
+  | raiseResult {id} {env : Env} {x} (read : env.vars.lookup x = some result) :
+      Suffix hidden result [(id, .throw (.var x), env)] (.raiseResult id)
+  | raiseNull {id env} : Suffix hidden result [(id, .throw .null, env)] (.raiseNull id)
+
+def Action.finish (v : Val) (s : State w) : Action → Res w Unit
+  | .done => .ok () s
+  | .copy dest => .ok () (s.assign dest v)
+  | .raiseResult id => .throw v { s with region := id+1 }
+  | .raiseNull id => .throw .null { s with region := id+1 }
+
+private theorem live {env : Env} {x : Name} {s : State w} {v : Val} {mut : Bool}
+    (read : env.vars.lookup x = some result)
+    (bound : s.cellAt result = some ⟨some v, mut⟩) (id : Nat) :
+    readVar env x { s with region := id+1 } =
+      .ok v { s with region := id+1 } := by
+  have cell : ({ s with region := id+1 } : State w).cellAt result = some ⟨some v, mut⟩ := bound
+  simp only [readVar, read, M.bind_apply, getState, cell]
+  rfl
+
+theorem Suffix.run {units : List LinkedUnit} {action : Action}
+    (tail : Suffix hidden result units action) {s : State w} {v : Val} {mut : Bool}
+    (root : s.region = 0) (bound : s.cellAt result = some ⟨some v, mut⟩) (n : Nat) :
+    Machine.runUnits (n+15) units s = action.finish v s := by
+  cases tail with
+  | done => rfl
+  | raiseNull => rfl
+  | @raiseResult id env x read =>
+    rw [Machine.runUnits, M.bind_apply, inRegion_result]
+    let k := [Frame.throwStmt]
+    have step : Machine.execStmt (n+15) env (.throw (.var x)) { s with region := id+1 } =
+        .throw v { s with region := id+1 } := by
+      change ((Next.over k <$> guarded (do give (.val (← readVar env x)))) >>=
+        Machine.run (n+13) >>= Ret.flow?) { s with region := id+1 } = _
+      simp only [M.bind_apply, MachineSites.read_ok (live read bound id)]
+      rfl
+    rw [step]
+    rfl
+  | @copy id env x y dest read write apart =>
+    rw [Machine.runUnits, M.bind_apply, inRegion_result]
+    have step : Machine.execStmt (n+15) env (.decl .const x (.var y)) { s with region := id+1 } =
+        .ok .normal { s.assign dest v with region := id+1 } := by
+      change ((Next.over [.declStmt env .const x] <$> guarded (do give (.val (← readVar env y)))) >>=
+        Machine.run (n+13) >>= Ret.flow?) { s with region := id+1 } = _
+      rw [MachineSites.applyCall env x (readVar env y) (n+10), M.bind_apply, live read bound id]
+      simp only [initVar, write, M.bind_apply, setCell]
+      rfl
+    rw [step]
+    cases s
+    simp_all only [Machine.runUnits, Action.finish, State.assign]
+    rfl
+
+variable {a b : Cut w n .lexical}
+
+/-- The two calls agree on what is invoked and where to publish it.
+The remaining units can have different scopes or local names. -/
+structure Matched (hidden : Addr) (a b : Cut w n .lexical) : Prop where
+  callee : a.callee = b.callee
+  argument : a.argument = b.argument
+  result : a.result = b.result
+  apart : a.result ≠ hidden
+  rest : ∃ action, Suffix hidden a.result a.rest action ∧ Suffix hidden b.result b.rest action
+
+theorem Suffix.commutes {units : List LinkedUnit} {action : Action}
+    (tail : Suffix hidden result units action) (s : State w) (v flag : Val) :
+    action.finish v (s.assign hidden flag) = replay hidden flag (action.finish v s) := by
+  cases tail with
+  | copy read write apart =>
+    simp only [Action.finish, replay, State.assign_comm _ _ _ _ _ apart.symm]
+  | _ => rfl
+
+/-- A returned value requires the result cell to still exist. No cell
+or suffix condition is needed on the state carried by a throw. -/
+def ReturnsTo (result : Addr) : Res w Val → Prop
+  | .ok _ s => (s.cellAt result).isSome
+  | _ => True
+
+theorem Matched.resume (ok : Matched hidden a b) (flag : Val)
+    {reply : Res w Val} (valid : ReturnsTo a.result reply) :
+    b.resume (replay hidden flag reply) = replay hidden flag (a.resume reply) := by
+  cases reply with
+  | ok v s =>
+    obtain ⟨action, left, right⟩ := ok.rest
+    obtain ⟨cell, bound⟩ := Option.isSome_iff_exists.mp (show (s.cellAt a.result).isSome = true from valid)
+    have source : (a.after v s).cellAt a.result = some ⟨some v, cell.mutable⟩ := by
+      change (s.assign a.result v).cellAt a.result = _
+      rw [State.cellAt_assign_self, bound]
+      rfl
+    have eq : b.after v (s.assign hidden flag) = (a.after v s).assign hidden flag := by
+      unfold Cut.after
+      rw [← ok.result, State.assign_comm _ _ _ _ _ ok.apart.symm]
+      rfl
+    have target : (b.after v (s.assign hidden flag)).cellAt b.result = some ⟨some v, cell.mutable⟩ := by
+      rw [eq, ← ok.result, State.cellAt_assign_other _ _ _ _ ok.apart, source]
+    simp only [Cut.resume, replay, left.run rfl source, right.run rfl target, eq]
+    exact left.commutes _ _ _
+  | _ => rfl
+
+end EsmSplit.Approaches.Operations.MachinePrivate
+
+end
