@@ -115,6 +115,7 @@ spec:
         password = data.kubernetes_secret.forgejo_admin.data["password"]
       }
 
+
       terraform {
         required_version = ">= 1.0"
 
