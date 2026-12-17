@@ -1277,9 +1277,17 @@ lean_library(
         ":corejs_eval_fuel",
         ":corejs_key_lookup",
         ":corejs_link_allocation",
-        ":corejs_schedule",
         ":corejs_scope",
         ":corejs_split_program",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_split_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_single_module",
+        "//devinfra/js/debundle/lean:corejs_split",
     ],
 )
 
@@ -1722,6 +1730,7 @@ lean_library(
         ":corejs_inert_step",
         ":corejs_link_allocation",
         ":corejs_move_local",
+        ":corejs_schedule",
         ":corejs_split",
         ":semantics",
     ],

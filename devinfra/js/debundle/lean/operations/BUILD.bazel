@@ -2681,8 +2681,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_registration",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
-        "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
 
