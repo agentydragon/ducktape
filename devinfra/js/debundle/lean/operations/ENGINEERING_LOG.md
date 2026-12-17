@@ -5,6 +5,42 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-16: integration checkpoint
+
+**Landed on `devel` at `058a974d6e`.** Layout saves ordered machine
+evidence for startup and staged readback. The CLI excludes the legacy
+host dispatcher. Placement still depends on the recursive evaluator.
+[One machine and one schedule](PLAN.md#one-machine-and-one-schedule)
+lists the remaining obligations and deletion checks.
+
+**Historical integration audit pending.** From merge base `f509021260` to
+the [old integration tip](https://github.com/agentydragon-agent/ducktape/commit/759e40eab40165de4ac2f751fb45d57524aff5d0)
+there are 45 commits touching 420 files. `devel` advanced 236 commits
+from that base. Some work landed separately, so commit counts cannot
+measure outstanding functionality. Review the range by capability,
+starting with small budgets, exchanged placement and the weaker pivot
+proofs. For each group record the replacement on `devel` and its production
+caller and control, a reason to discard it, or a missing obligation in the
+[inventory](PROOF_INVENTORY.md). Port only the missing pieces.
+
+**CLI fixtures in progress, based on `0c1ca04673`.** The old expectations
+include 143 acceptances and 45 refusals. Some share a source. Preserve
+those contrasts in the [migration](PLAN.md#cli-corpus-migration).
+[Selector and alias controls](https://app.buildbuddy.io/invocation/211d057b-ee10-4416-947f-2ef419730f3a)
+passed. The same run caught a realizability failure. After making the
+cycle's imports explicit, [realizability and admission](https://app.buildbuddy.io/invocation/d1640b92-59e8-4a45-804b-557dae1ce766)
+passed. The [initialization run](https://app.buildbuddy.io/invocation/33b945f1-4340-424f-9ca7-4ebf144f1750)
+showed why a test must check the intended refusal: the original order
+stopped at `Proxy`, while the changed order failed the exchange check.
+Retest that distinction. Bindings, syntax, remaining emission cases
+and the combined run with existing consumers are still pending.
+
+**Clock proof.** On rebasing [#24754](https://github.com/agentydragon/ducktape/pull/24754),
+the [replay audit passed](https://app.buildbuddy.io/invocation/93e6421b-df88-48bb-81a5-5ecd8bc11550)
+but `WindowClock.Eval` failed to compile: `rfl` no longer reduces the
+old evaluator call to the exhaustion result. Check that result at the
+machine boundary before rerunning both audits and the controls.
+
 ## 2026-12-16: retain the ordered machine decision
 
 [Layout](Operations/Schedule.lean) already has the two active schedules.
