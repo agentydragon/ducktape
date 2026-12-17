@@ -2877,7 +2877,7 @@ spec:
     kind: ExternalArtifact
     name: monitoring-alloy
     namespace: ducktape-flux
-  timeout: 12m
+  timeout: 17m
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

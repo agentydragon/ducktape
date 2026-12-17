@@ -88,8 +88,8 @@ def chart(app: App) -> Chart:
             version="1.x",
             interval="30m",
             chart_interval="12h",
-            # Nine nodes roll one at a time. After five minutes only eight had updated during #25786.
-            timeout="10m" if name == endpoints.NODE_NAME else None,
+            # Nine nodes roll one at a time. The rollout after #25793 took 13 minutes with a slow pod termination.
+            timeout="15m" if name == endpoints.NODE_NAME else None,
             values={**values, "serviceMonitor": {"enabled": True}},
         )
 
@@ -352,7 +352,7 @@ def alloy(
         wait=None,
         health_checks=health_checks,
         # Allow the node release to finish before its parent health check expires.
-        timeout="12m",
+        timeout="17m",
         # the chart's serviceMonitor
         depends_on=flux_kustomization_depends_on_many(monitoring_crds),
     )
