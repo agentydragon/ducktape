@@ -1,6 +1,7 @@
 module
 
 public import Operations.LexicalExchange
+public import Operations.MachineIntrinsicBudget
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.RegExpFactory
 public import EsmSplit.CoreJS.StableIntrinsic
@@ -103,6 +104,70 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
     funext s
     simp only [projected, List.map_cons, runUnits_cons_apply, (project ps u).2.down w hw n, ih]
 
+/-- Use the original read for publication. The evaluator needs four ticks
+here, independently of the ten-tick machine budget. Both orders run out
+of fuel before returning a pair of successful declarations below four. -/
+private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
+    {x y : Name} {env scope : Env} {dest marker : Addr} {old : Val}
+    (promised : entry.Satisfied w) (direct : entry.DirectRead)
+    (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
+    (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
+    (i j : Nat) (num : Float) (fuel : Nat) :
+    let capture : LinkedUnit := (i, .decl .var x entry.readExpr, env)
+    let literal : LinkedUnit := (j, .decl .const y (.num num), scope)
+    runUnits fuel [capture, literal] s = runUnits fuel [literal, capture] s := by
+  intro capture literal
+  have mark (n : Nat) (t : State w) :
+      unitStep (n+2) literal t = .ok .normal {t.assign marker (.num num) with region := 0} := by
+    simp only [literal, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+      execStmt, evalExpr, pure_bind, initVar, target]
+    rfl
+  let v := entry.property.value.val
+  have save (n : Nat) (t : State w) (cell : t.cellAt dest = some ⟨some old, true⟩) :
+      unitStep (n+4) capture t = .ok .normal {t.assign dest v with region := 0} := by
+    have active : ({t with region := i+1} : State w).cellAt dest = some ⟨some old, true⟩ := cell
+    simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+      execStmt, StableIntrinsic.evalRead_ok promised direct, pure_bind, writeVar, bound,
+      M.bind_apply, getState, modifyState, active]
+    rfl
+  match fuel with
+  | 0 | 1 => rfl
+  | 2 | 3 =>
+    rw [runUnits_cons_apply _ literal, mark]
+    rfl
+  | n+4 =>
+    have kept : ({s.assign marker (.num num) with region := 0} : State w).cellAt dest =
+        some ⟨some old, true⟩ := (s.cellAt_assign_other marker (.num num) dest apart).trans live
+    have states :
+        {({s.assign dest v with region := 0}).assign marker (.num num) with region := 0} =
+          {({s.assign marker (.num num) with region := 0}).assign dest v with region := 0} := by
+      simpa only [State.assign] using congrArg (fun t : State w => {t with region := 0})
+        (s.assign_comm dest marker v (.num num) apart)
+    simp only [runUnits_cons_apply, save n s live, mark (n+2), save n _ kept, states]
+
+private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
+    (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
+  | (i, .decl .var x e, env), (j, .decl .const y (.num num), scope) => do
+    let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
+    let some marker := (scope.vars.lookup y).attach | none
+    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none
+    return ⟨by
+      intro w hw d n
+      obtain ⟨old, live⟩ := capture.live
+      obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
+      rw [same]
+      exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
+        (old := old) live marker.property apart i j num n⟩
+  | _, _ => none
+
+/-- Discharge this exchange on the original rows without synthesizing
+padded expressions. Only the initial pair has the checked link state. -/
+def capture? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps)
+  | ready, [], a, b => captureFirst? ps ready a b <|> do
+    let ⟨back⟩ ← captureFirst? ps ready b a
+    return ⟨fun w hw d n => (back w hw d n).symm⟩
+  | _, _ :: _, _, _ => none
+
 /-- Retry the exact checker on proof-only projections. Preserve the original
 diagnostic on failure; no substituted unit reaches the emitter. -/
 def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
@@ -111,7 +176,7 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
       runUnits n a (linkState w display ready) = runUnits n b (linkState w display ready))) := do
   let rule : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps) := fun state pre x y =>
     ExactProjectedSwap.liftRule _ LexicalExchange.check? state pre x y <|>
-      RegExpFactory.check? ps state pre x y
+      capture? ps state pre x y <|> RegExpFactory.check? ps state pre x y
   match ExactProjectedSwap.checkScheduleFor rule ready a b plan with
   | .ok (_, ⟨runs⟩) => return ⟨runs⟩
   | .error reason =>

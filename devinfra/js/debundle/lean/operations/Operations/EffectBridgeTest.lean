@@ -87,7 +87,22 @@ private def checkLexicalScript : IO Unit := do
       let .error refusal := result | throw <| IO.userError "read crossed its initializer"
       require (refusal.units == [2, 4]) "expected the second exchange to fail"
 
+private def checkCapture : IO Unit := do
+  let p := Program.single [.decl .const "marker" (.num 1),
+    .decl .var "saved" (.get (.prim (.globalRef "Object") []) (.str "defineProperty"))]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw <| IO.userError "capture link"
+  let [marker, saved] := unitsOf linked | throw <| IO.userError "capture schedule"
+  let some dest := saved.env.vars.lookup "saved" | throw <| IO.userError "capture destination"
+  let alias : LinkedUnit := (marker.id, marker.stmt,
+    {marker.env with vars := ("marker", dest) :: marker.env.vars})
+  for (a, b) in [(marker, saved), (saved, marker)] do
+    require (StableRead.capture? [.ecmascript] s [] a b).isSome "direct capture on original rows"
+    require (StableRead.capture? [] s [] a b).isNone "missing promise"
+    require (StableRead.capture? [.ecmascript] s [marker] a b).isNone "stale link state"
+  require (StableRead.capture? [.ecmascript] s [] saved alias).isNone "shared destination"
+
 def main : IO Unit := do
+  checkCapture
   checkVarLiteral
   checkLexicalWriters
   checkLexicalScript
