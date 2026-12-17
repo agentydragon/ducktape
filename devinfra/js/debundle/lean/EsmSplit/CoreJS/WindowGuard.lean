@@ -66,6 +66,7 @@ theorem probe_unanswered (obj : W.hostInObject "window" = true)
   have stop : observeHostIn "window" key t =
       .unknown (.model s!"unsupported host in {key} in window") t := by
     simp [t, observeHostIn, obj, worldAnswer, World.respond, missing]
+    rw [String.append_assoc] <;> rfl
   rw [resolveWindow key env k s lookup (n+1)]
   change ((Next.over k <$> guarded (do give (.val (← observeHostIn "window" key)))) >>= run n) t = _
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, stop] <;> rfl
