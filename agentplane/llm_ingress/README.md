@@ -26,8 +26,8 @@ object is:
 }
 ```
 
-`attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
-`pod_name`, `pod_uid`, `identity`, `identity_uid`, `session_id`, `step_id`, `attempt_id` or `attempt_no`. Identity callers have no `namespace` or
+`attribution` maps literal output keys to verified caller fields, each a `claim` (`VERIFIED_CLAIM_` + `NAMESPACE`, `SERVICE_ACCOUNT`,
+`POD_NAME`, `POD_UID`, `IDENTITY`, `IDENTITY_UID`, `SESSION_ID`, `STEP_ID`, `ATTEMPT_ID` or `ATTEMPT_NO`). Identity callers have no `namespace` or
 `service_account` claims; only a delegated central-sampler call has a `session_id`, `step_id`, `attempt_id` or `attempt_no`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
 the `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
@@ -40,14 +40,14 @@ attribution:
     - name: x-litellm-spend-logs-metadata
       fields:
         - key: agentplane.pod_name
-          source: pod_name
+          claim: VERIFIED_CLAIM_POD_NAME
   baggage:
     - key: litellm.metadata.spend_logs_metadata.agentplane.pod_name
-      source: pod_name
+      claim: VERIFIED_CLAIM_POD_NAME
 ```
 
 `attribution.headers` entries set one plain `x-` header per verified claim, for headers LiteLLM reads
-directly. For example, `{key: x-litellm-session-id, source: session_id}` makes the Langfuse exporter report the
+directly. For example, `{key: x-litellm-session-id, claim: VERIFIED_CLAIM_SESSION_ID}` makes the Langfuse exporter report the
 Session on each trace (it writes `session.id` from that header; the JSON and baggage members only become
 `litellm.metadata.*` span attributes). The ingress removes a caller's copy of each configured plain or JSON header, logs a warning naming it, and counts it in `agentplane_llm_ingress_caller_attribution_headers_stripped_total{header}`.
 
@@ -181,7 +181,7 @@ its service certificate. The `agentplane-delegation-bin` envelope names the effe
 name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
 incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.
 
-Attribution carries that Identity and, through the `session_id` source, the Session from the envelope. The ingress strips
+Attribution carries that Identity and, through the `VERIFIED_CLAIM_SESSION_ID` claim, the Session from the envelope. The ingress strips
 the envelope and all caller-provided attribution before forwarding. Duplicate, malformed, stale or
 absent delegation proof, unlisted actors, Action provenance and combined bearer credentials fail
 closed. `x-agentplane-session-id` is refused, including beside a valid envelope. Central Sessions do

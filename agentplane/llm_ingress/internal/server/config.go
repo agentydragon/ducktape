@@ -61,21 +61,21 @@ func fieldClaim(field *llmingressconfig.Field) verifiedClaim {
 	return verifiedClaim(field.GetSource())
 }
 
-func claimField(key string, source verifiedClaim) *llmingressconfig.Field {
-	return &llmingressconfig.Field{Key: proto.String(key), Source: proto.String(string(source))}
+func claimField(key string, claim llmingressconfig.VerifiedClaim) *llmingressconfig.Field {
+	return &llmingressconfig.Field{Key: proto.String(key), Claim: claim.Enum()}
 }
 
 func defaultAttribution() *llmingressconfig.Attribution {
 	return &llmingressconfig.Attribution{JsonHeaders: []*llmingressconfig.JsonHeader{{
 		Name: proto.String("x-litellm-spend-logs-metadata"),
 		Fields: []*llmingressconfig.Field{
-			claimField("agentplane.namespace", verifiedNamespace),
-			claimField("agentplane.service_account", verifiedServiceAccount),
-			claimField("agentplane.pod_name", verifiedPodName),
-			claimField("agentplane.pod_uid", verifiedPodUID),
-			claimField("agentplane.identity", verifiedIdentity),
-			claimField("agentplane.identity_uid", verifiedIdentityUID),
-			claimField("agentplane.session_id", verifiedSessionID),
+			claimField("agentplane.namespace", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE),
+			claimField("agentplane.service_account", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT),
+			claimField("agentplane.pod_name", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME),
+			claimField("agentplane.pod_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID),
+			claimField("agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
+			claimField("agentplane.identity_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID),
+			claimField("agentplane.session_id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID),
 		},
 	}}}
 }
