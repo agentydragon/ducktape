@@ -171,8 +171,9 @@ theorem Certificate.realize (cert : Certificate p q w d n spec) {r : Answer}
   rw [same.1, same.2.2, cert.state] at other
   rw [cert.source.reached.program, cert.target.reached.program]
   have good := (cert.complete r allowed).2
-  simp only [Cut.finish, MachineCallBoundary.Cut.resume, MachineCallBoundary.Request.dispatch,
-    M.bind_apply, Cut.state, Cut.call] at first other good ⊢
+  simp only [Cut.finish, MachineCallBoundary.Cut.resume, MachineCallBoundary.Segment.resume,
+    MachineCallBoundary.Cut.request, MachineCallBoundary.Request.dispatch, M.bind_apply,
+    Cut.state, Cut.call] at first other good ⊢
   rw [first, other]
   exact good
 

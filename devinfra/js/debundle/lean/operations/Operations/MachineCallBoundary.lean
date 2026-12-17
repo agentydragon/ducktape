@@ -88,11 +88,9 @@ open CoreJS.LinkedBehavior
 
 variable {p : Program} {d : Display} {n : Nat}
 
-/-- The count selects a non-inert unit. Both the executed prefix and the
-remaining schedule come from this link, including the unit's region. -/
-structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
-  link : CheckedLink p w d
-  root : link.ready.region = 0
+/-- The first call starts at the active schedule. Subsequent calls start
+at the remaining units in the state produced by the previous reply. -/
+structure Segment (n : Nat) (units : List LinkedUnit) (start : State w) where
   pre : List LinkedUnit
   id : Nat
   env : Env
@@ -102,48 +100,90 @@ structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
   rest : List LinkedUnit
   prior : State w
   request : Request w
-  split : OrderedMachine.active link = pre ++ (id, .decl .const dest (.call callee args), env) :: rest
-  ran : Machine.runUnits (n+2) pre link.ready = .ok () prior
+  split : units = pre ++ (id, .decl .const dest (.call callee args), env) :: rest
+  ran : Machine.runUnits (n+2) pre start = .ok () prior
   hit : Reached request (n+2) (.stmt env (.decl .const dest (.call callee args)), [])
     {prior with region := id + 1}
 
-def findCall (link : CheckedLink p w d) (n count : Nat) : Except String (Cut p w d n) := do
-  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
-  let units := OrderedMachine.active link
+def findSegment (n count : Nat) (units : List LinkedUnit) (start : State w) :
+    Except String (Segment n units start) := do
   let pre := units.take count
   match shape : units.drop count with
   | (id, .decl .const x (.call f args), env) :: rest =>
-    match ran : Machine.runUnits (n+2) pre link.ready with
+    match ran : Machine.runUnits (n+2) pre start with
     | .ok () t =>
       let ⟨a, hit⟩ ← locate (n+2) (.stmt env (.decl .const x (.call f args)), []) {t with region := id + 1}
-      return ⟨link, root, pre, id, env, x, f, args, rest, t, a,
+      return ⟨pre, id, env, x, f, args, rest, t, a,
         (List.take_append_drop count units).symm.trans (congrArg (pre ++ ·) shape), ran, hit⟩
     | _ => throw "initializer prefix did not complete"
   | _ => throw "expected direct const call"
 
+variable {units : List LinkedUnit} {start : State w}
+
 /-- A successful reply binds the value, resets the region, and continues
 at the original statement budget. Throws keep the state at the call. -/
-def Cut.resume (c : Cut p w d n) (reply : M w Val) : Res w Unit :=
+def Segment.resume (c : Segment n units start) (reply : M w Val) : Res w Unit :=
   (do
     let v ← reply
     initVar c.request.env c.request.dest v
     modifyState fun t => {t with region := 0}
     Machine.runUnits (n+2) c.rest) c.request.state
 
-theorem Cut.before (c : Cut p w d n) :
-    beforeJobs w d (n+2) p = c.resume c.request.dispatch := by
-  simp only [beforeJobs, M.bind_apply, c.link.equation]
-  rw [OrderedMachine.filter_inert n _ _ c.root]
-  change Machine.runUnits (n+2) (OrderedMachine.active c.link) c.link.ready = _
-  rw [c.split, MachineExchange.append, M.bind_apply, c.ran]
+theorem Segment.run (c : Segment n units start) :
+    Machine.runUnits (n+2) units start = c.resume c.request.dispatch := by
+  conv => lhs; rw [c.split, MachineExchange.append, M.bind_apply, c.ran]
   simp only [Machine.runUnits, CoreJS.inRegion, M.bind_apply, modifyState]
   rw [c.hit.initializer]
-  simp only [Cut.resume, M.bind_apply, modifyState]
+  simp only [Segment.resume, M.bind_apply, modifyState]
   cases c.request.dispatch c.request.state with
   | ok v t =>
     simp only
     cases initVar c.request.env c.request.dest v t <;> rfl
   | _ => rfl
+
+/-- Only a returned reply followed by a successful binding can reach a
+later call. Keep the reply explicit: it may be an open protocol answer. -/
+structure Next (c : Segment n units start) (reply : M w Val) where
+  value : Val
+  returned : State w
+  bound : State w
+  ok : reply c.request.state = .ok value returned
+  assigned : initVar c.request.env c.request.dest value returned = .ok () bound
+  later : Segment n c.rest {bound with region := 0}
+
+def Segment.next (c : Segment n units start) (reply : M w Val) (count : Nat) :
+    Except String (Next c reply) :=
+  match ok : reply c.request.state with
+  | .ok v t =>
+    match assigned : initVar c.request.env c.request.dest v t with
+    | .ok () u => do
+      let later ← findSegment n count c.rest {u with region := 0}
+      return ⟨v, t, u, ok, assigned, later⟩
+    | _ => .error "reply binding failed"
+  | _ => .error "prior call did not return"
+
+theorem Next.run {c : Segment n units start} {reply : M w Val} (step : Next c reply) :
+    c.resume reply = step.later.resume step.later.request.dispatch := by
+  rw [← step.later.run]
+  simp only [Segment.resume, M.bind_apply, step.ok, step.assigned, modifyState]
+
+structure Cut (p : Program) (w : World) (d : Display) (n : Nat) where
+  link : CheckedLink p w d
+  root : link.ready.region = 0
+  segment : Segment n (OrderedMachine.active link) link.ready
+
+abbrev Cut.request (c : Cut p w d n) := c.segment.request
+abbrev Cut.resume (c : Cut p w d n) := c.segment.resume
+
+def findCall (link : CheckedLink p w d) (n count : Nat) : Except String (Cut p w d n) := do
+  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
+  return ⟨link, root, ← findSegment n count (OrderedMachine.active link) link.ready⟩
+
+theorem Cut.before (c : Cut p w d n) :
+    beforeJobs w d (n+2) p = c.resume c.request.dispatch := by
+  simp only [beforeJobs, M.bind_apply, c.link.equation]
+  rw [OrderedMachine.filter_inert n _ _ c.root]
+  exact c.segment.run
 
 theorem Cut.program (c : Cut p w d n) :
     Machine.runProgram w d (n+2) p =
