@@ -252,9 +252,13 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
     assert llm["central_sampler_identity_callers"] is True
-    baggage = {field["key"]: field["source"] for field in llm["attribution"]["baggage"]}
-    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity"] == "identity"
-    assert baggage["litellm.metadata.spend_logs_metadata.agentplane.identity_uid"] == "identity_uid"
+    baggage = {field["key"]: field for field in llm["attribution"]["baggage"]}
+    prefix = "litellm.metadata.spend_logs_metadata.agentplane."
+    assert baggage[prefix + "identity"]["source"] == "identity"
+    assert baggage[prefix + "identity_uid"]["source"] == "identity_uid"
+    assert baggage[prefix + "step_id"]["claim"] == "VERIFIED_CLAIM_STEP_ID"
+    assert baggage[prefix + "attempt_id"]["claim"] == "VERIFIED_CLAIM_ATTEMPT_ID"
+    assert baggage[prefix + "attempt_no"]["claim"] == "VERIFIED_CLAIM_ATTEMPT_NO"
 
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
     assert _admits(environments, source=central_sampler.NAME, port=8082)
