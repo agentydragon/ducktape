@@ -110,15 +110,14 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
     (script : Thunk (Option (List Nat)))
     (saved : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
   if let some boundary := saved then
-    if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
-      return .machine checked
-    let capture := MachineFamily.checkWithFor (HostPromise.Worlds ps) work (saved := some boundary)
-      fun us vs => do
-        let some result := MachineCapture.compare? ps work.pair.before.ready us vs
+    let result : Except String (ExchangePlan ps p q) :=
+      MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
+        if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
+          return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
+        let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs
           | throw "unsupported intrinsic capture"
-        return result
-    if let .ok ⟨proof⟩ := capture then
-      return .conditional proof work script.get
+        return .conditional (lift (HostPromise.Worlds ps) runs) work script.get
+    if let .ok checked := result then return checked
   return .script work script.get
 
 /-- Check that both actual links start with the same captured hoisted
@@ -135,14 +134,16 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let first := rows.before.units
   let second := rows.after.units
   let boundary := Thunk.mk fun _ => checkLinkBoundary pair rows
-  let joint := ConstantCallPlacement.check? work (Thunk.mk fun _ => do
+  let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
-    return ⟨exported, empty⟩)
+    return ⟨exported, empty⟩
   let (saved, ⟨runs⟩) ← (show Except ExactProjectedSwap.ExchangeRefusal
-      (Option (MachineFamily.Checked source candidate) × PLift
+      (Option (ExchangePlan promises source candidate) × PLift
         (ExactProjectedSwap.RunsFor (HostPromise.Worlds promises) pair.before.ready first second)) from do
-    if let some (machine, ⟨same⟩) := joint then
-      return (some machine, ⟨fun w _ => same w⟩)
+    if let some (machine, ⟨same⟩) := ConstantCallPlacement.check? work savedBoundary then
+      return (some (.machine machine), ⟨fun w _ => same w⟩)
+    if let some ⟨⟨capture, same⟩⟩ := StableRead.jointCapture? promises work savedBoundary then
+      return (some (.conditional capture work plan.get), ⟨same⟩)
     return (none, ← StableRead.check promises pair.before.ready first second plan.get))
   let ⟨fullEmpty, root, exported⟩ ← boundary.get
   return .exchanged swap ⟨.allOutcomes, exported, by
@@ -157,7 +158,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
       unfold first second at ran
       rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
       exact ran⟩ none (match saved with
-        | some machine => .machine machine
+        | some checked => checked
         | none => planFor promises work plan (some ⟨exported, fullEmpty⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these

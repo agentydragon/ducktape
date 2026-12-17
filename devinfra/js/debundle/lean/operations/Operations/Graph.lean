@@ -1537,20 +1537,21 @@ private def GraphState.applyMove (state : GraphState) (request : MoveOperation) 
     Except Refusal GraphState :=
   -- A layout refusal says more than an import-order mismatch, so the exact
   -- order is checked last.
-  let attempt (retainRequests : Bool) : Except Refusal GraphState := do
-    let (next, _) ← (state.plan state.parts existing request retainRequests (checkExact := false)).mapError
-      Refusal.ofReason
+  let plan (retain : Bool) := state.plan state.parts existing request retain (checkExact := false)
+  let attempt (result : Except String (Array GraphPart × List GraphUnitId)) : Except Refusal GraphState := do
+    let (next, _) ← result.mapError Refusal.ofReason
     let next ← (state.settle next).mapError (·.toRefusal .importList)
     let planned := state.together next
     let layout ← (state.check next [request]).mapError fun refused =>
       (cycleNamed planned refused).toRefusal .other
     return { state with parts := next, layout }
-  preferRequests (·.layout.strength) Refusal.bothFailed (attempt false) fun _ =>
-    -- Keep earlier requests when that gives a different module order.
-    let order (retainRequests : Bool) : Option (List String) :=
-      (state.plan state.parts existing request retainRequests (checkExact := false)).toOption.map
-        fun (planned : Array GraphPart × List GraphUnitId) => (state.together planned.1).evalOrder
-    if order false == order true then none else some (attempt true)
+  let plain := plan false
+  preferRequests (·.layout.strength) Refusal.bothFailed (attempt plain) fun _ =>
+    -- Compare the original request orders, even if settling changed the first layout.
+    let kept := plan true
+    let order (result : Except String (Array GraphPart × List GraphUnitId)) :=
+      result.toOption.map fun planned => (state.together planned.1).evalOrder
+    if order plain == order kept then none else some (attempt kept)
 
 /-- Check one operation against `state`. `existing` lists the requested
 targets that already exist next to the input. A graph that uses `import()` or

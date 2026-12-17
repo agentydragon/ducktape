@@ -161,15 +161,10 @@ func (r *Reconciler) convergeFirecrackerIntent(ctx context.Context, sandbox *san
 		}
 	}
 	if pod.Annotations[FirecrackerRunningAnnotation] != want {
-		updated := pod.DeepCopy()
-		if updated.Annotations == nil {
-			updated.Annotations = map[string]string{}
-		}
-		updated.Annotations[FirecrackerRunningAnnotation] = want
 		if !running {
 			r.States.Track(runtimeTarget(sandbox, nil, ""))
 		}
-		if err := r.Update(ctx, updated); err != nil {
+		if err := r.Kube.setFirecrackerIntent(ctx, pod, want); err != nil {
 			return nil, err
 		}
 		return &unready{reason: "FirecrackerPending", message: "waiting for launcher to observe desired state", retryAfter: 2 * time.Second}, nil
@@ -202,4 +197,13 @@ func (r *Reconciler) firecrackerState(ctx context.Context, pod *corev1.Pod) (Fir
 		return state, &unready{reason: "FirecrackerFailed", message: state.Error, retryAfter: 5 * time.Second}
 	}
 	return state, nil
+}
+
+func (k *KubernetesBackend) setFirecrackerIntent(ctx context.Context, pod *corev1.Pod, want string) error {
+	updated := pod.DeepCopy()
+	if updated.Annotations == nil {
+		updated.Annotations = map[string]string{}
+	}
+	updated.Annotations[FirecrackerRunningAnnotation] = want
+	return k.client.Update(ctx, updated)
 }
