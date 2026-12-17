@@ -66,7 +66,8 @@ private def tinyBounds : IO Unit := do
   let some ⟨saved⟩ := ordered.placement.machine
     | throw (IO.userError "missing ordered proof after an unchanged pause")
   if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
-    have _every := fun n => saved.run left right n (.inr h)
+    have every := saved.schedule ⟨left, right⟩ 0 (.inr h)
+    have _atOne := every.run World.probe [] (fuel := 1) (by decide)
     for program in [a, b] do
       let .unknown .. := Machine.runProgram World.probe [] 1 program
         | throw (IO.userError "the common pause must stop on the first tick")

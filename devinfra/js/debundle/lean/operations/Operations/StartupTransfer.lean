@@ -33,16 +33,15 @@ def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
 
 /-- Try a world-independent rule through the last reordered unit first.
 Conditional reads and calls instead need the state reached in this world. -/
-def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
+def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
     (contract : MachineProjection.Contract w := .empty) :
-    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
-  let ordered (ev : OrderedMachine.Evidence p q) :=
-    PLift.up (ev.units l r (n+8) (.inl (by omega)))
-  if let some ⟨_, .ordered saved⟩ := layout then
+    Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
+  let ordered (pair : CheckedProbePair p q) (ev : OrderedMachine.Evidence p q) :=
+    PLift.up ((ev.schedule pair 2 (.inl (by decide))).before w d (fuel := n+8) (by omega))
+  if let some ⟨pair, .ordered saved⟩ := layout then
     let ⟨ev⟩ ← saved.machine
-    return ordered ev
+    return ordered pair ev
   let pair ← match layout with
     | some checked => some checked.pair
     | none => (checkProbePair p q).toOption
@@ -52,7 +51,7 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
     -- A bare pair or the initial reflexive layout has no ordered witness.
     let checked ← (checkMoveNaming ps pair (rows := rows)).toOption
     let ⟨ev⟩ ← checked.placement.machine
-    return ordered ev
+    return ordered pair ev
   else
     let plan := match layout with
       | some ⟨_, .behavioral _ _ plan⟩ => plan
@@ -62,15 +61,17 @@ def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
           (rows.before.units.take count) (rows.after.units.take count) plan then
         return ⟨by
           rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
-          have same := checked.before prefixRuns w d
-          simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
-    reachedFrom pair rows l r n plan contract
+          exact checked.before prefixRuns w d⟩
+    let ⟨same⟩ ← reachedFrom pair rows l r n plan contract
+    return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
-def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d) (r : CheckedLink q w d)
-    (n : Nat) (layout : Option (CheckedSchedule ps p q)) (contract : MachineProjection.Contract w) :
-    Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  let ⟨same⟩ ← transferUnits ps l r n layout contract
-  return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
+def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)
+    (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
+    (contract : MachineProjection.Contract w := .empty) :
+    Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
+  let ⟨same⟩ ← scheduleBefore? ps l r n layout contract
+  return ⟨by simpa only [beforeJobs, M.bind_apply, l.equation, r.equation] using same⟩
 
 /-- Check the schedule before draining jobs, including the reached
 state of conditional reads. A missing rule refuses the transfer. -/
