@@ -142,17 +142,6 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - forgejo-oauth-client-secret
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
       - gitlab-oidc
     resources:
       - secrets

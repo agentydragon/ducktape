@@ -1488,16 +1488,6 @@ py_library(
 )
 
 py_library(
-    name = "crossplane_forgejo_agentydragon",
-    srcs = ["crossplane_forgejo_agentydragon.py"],
-    data = ["//tf/gitops/forgejo-agentydragon:inline_source"],
-    deps = [
-        ":opentofu",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_library(
     name = "valkey",
     srcs = ["valkey.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
@@ -1697,7 +1687,6 @@ py_library(
         ":claude_session_sync",
         ":cpap_sync",
         ":crossplane",
-        ":crossplane_forgejo_agentydragon",
         ":crossplane_provider_agentplane",
         ":descheduler",
         ":dns_automation",
@@ -1793,7 +1782,6 @@ py_library(
         "//cluster/cdk8s/forgejo:app",
         "//cluster/cdk8s/forgejo:budget_namespace",
         "//cluster/cdk8s/forgejo:cache",
-        "//cluster/cdk8s/forgejo:claude",
         "//cluster/cdk8s/forgejo:crossplane_roots",
         "//cluster/cdk8s/forgejo:db",
         "//cluster/cdk8s/forgejo:flux_kustomizations",
