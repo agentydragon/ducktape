@@ -391,7 +391,10 @@ lean_library(
     name = "corejs_entry_exports",
     srcs = ["EsmSplit/CoreJS/EntryExports.lean"],
     module_system = True,
-    deps = [":corejs_runtime"],
+    deps = [
+        ":corejs_key_lookup",
+        ":corejs_runtime",
+    ],
 )
 
 lean_library(
