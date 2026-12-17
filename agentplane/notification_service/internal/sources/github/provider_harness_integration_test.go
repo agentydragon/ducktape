@@ -12,8 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -151,7 +151,7 @@ type harness struct {
 	t        *testing.T
 	db       *sql.DB
 	fake     *fixture.FakeGitHub
-	settings *notificationconfig.GitHub
+	settings *notificationconfig.GitHubApp
 	world    *world
 	store    *subscriptionstore.Store
 	mailbox  *mailboxtesting.Fake
@@ -179,8 +179,8 @@ func (h *harness) restart() {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	publisher := publication.Adapter{Mode: h.settings.GetWakeMode()}
-	sharedState := githubstate.New(h.db, runner, time.Duration(h.settings.GetFreshnessSeconds())*time.Second, publisher)
+	publisher := publication.Adapter{Mode: "app"}
+	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings), publisher)
 	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
 	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
 	if err != nil {

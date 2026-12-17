@@ -8,6 +8,7 @@ go_library(
     deps = [
         "//agentplane/notification_service:config_go_proto",
         "//agentplane/protosettings",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
 

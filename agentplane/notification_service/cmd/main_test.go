@@ -268,7 +268,7 @@ func webhookServer(t *testing.T) running {
 		t.Fatal(err)
 	}
 	return start(t, func(c *config) {
-		c.settings.Github = &notificationconfig.GitHub{AppId: proto.Int32(42)}
+		c.githubApp = &notificationconfig.GitHubApp{AppId: proto.Int32(42)}
 		c.githubWebhookSecret = webhookKey
 		c.githubPrivateKey = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 	})

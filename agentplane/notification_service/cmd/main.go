@@ -138,8 +138,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		return fmt.Errorf("initialize mailbox retry metrics: %w", err)
 	}
 	defer retryMetrics.Unregister()
-	githubSettings := s.GetGithub()
-	publisher := publication.Adapter{Mode: wakeMode(githubSettings)}
+	app := c.githubApp
+	publisher := publication.Adapter{Mode: wakeMode(app)}
 	var delivery mailbox.Appender = dispatcher
 	var scans []string
 	if s.GetDispatcherSubscriptions() {
@@ -170,21 +170,21 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		RequestTimeout:         durations.RequestTimeout(s),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
-	maintenance := github.Maintenance{Fanout: githubFanout, Retention: githubSettings}
+	maintenance := github.Maintenance{Fanout: githubFanout, Retention: s.GetGithub()}
 	providers := map[string]sources.Provider{"actions": actionsSource}
 	var webhookHandler http.Handler
 	if c.githubEnabled() {
 		if publisher.Mode == "app" {
-			if err := githubFanout.CatchUp(ctx, int64(githubSettings.GetAppId())); err != nil {
+			if err := githubFanout.CatchUp(ctx, int64(app.GetAppId())); err != nil {
 				return fmt.Errorf("schedule GitHub catch-up: %w", err)
 			}
 		}
-		githubClient, err := githubclient.New(githubSettings, c.githubPrivateKey)
+		githubClient, err := githubclient.New(app, c.githubPrivateKey)
 		if err != nil {
 			return err
 		}
-		sharedState := githubstate.New(db, runner, durations.Freshness(githubSettings), publisher)
-		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, githubSettings)
+		sharedState := githubstate.New(db, runner, durations.AppFreshness(app), publisher)
+		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app)
 		if err != nil {
 			return err
 		}
@@ -196,7 +196,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		options.GitHub = provider
 		providers["github"] = provider
 		maintenance.Provider = provider
-		webhookHandler = webhook.New(githubSettings, c.githubWebhookSecret, githubFanout)
+		webhookHandler = webhook.New(app, s.GetGithub(), c.githubWebhookSecret, githubFanout)
 	}
 
 	// A worker that stops ends the process, so a ready replica's workers are running.

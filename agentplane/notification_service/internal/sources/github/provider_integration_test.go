@@ -725,7 +725,7 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	claim := h.claim()
 	due := h.next(claim)
 	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state,
-		&notificationconfig.GitHub{AppId: proto.Int32(fixture.AppID + 1)})
+		&notificationconfig.GitHubApp{AppId: proto.Int32(fixture.AppID + 1)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -205,7 +205,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
 		apiSettings.AsyncReceipts = proto.Bool(true)
-		c.settings.Github = apiSettings
+		c.githubApp = apiSettings
 		c.githubPrivateKey = fixture.KeyPEM()
 		c.githubWebhookSecret = acceptanceWebhookKey
 		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)

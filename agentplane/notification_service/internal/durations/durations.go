@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func RequestTimeout(s *notificationconfig.Settings) time.Duration {
@@ -53,6 +54,36 @@ func WebhookQueueWait(s *notificationconfig.GitHub) time.Duration {
 
 func WebhookTimeout(s *notificationconfig.GitHub) time.Duration {
 	return protosettings.Duration(s.GetWebhookTimeout(), s.GetWebhookTimeoutMs(), time.Millisecond)
+}
+
+// The GitHub App's durations; an absent one takes the default its deprecated flat field had.
+
+func AppRequestTimeout(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetRequestTimeout(), 5*time.Second)
+}
+
+func AppFreshness(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetFreshness(), 600*time.Second)
+}
+
+// AppPRRepairInterval inherits AppFreshness when unset.
+func AppPRRepairInterval(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetPrRepairInterval(), AppFreshness(app))
+}
+
+func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetWebhookQueueWait(), 250*time.Millisecond)
+}
+
+func AppWebhookTimeout(app *notificationconfig.GitHubApp) time.Duration {
+	return orDefault(app.GetWebhookTimeout(), 10*time.Second)
+}
+
+func orDefault(value *durationpb.Duration, absent time.Duration) time.Duration {
+	if value == nil {
+		return absent
+	}
+	return value.AsDuration()
 }
 
 // saturated caps a huge seconds setting so its time.Duration doesn't overflow.

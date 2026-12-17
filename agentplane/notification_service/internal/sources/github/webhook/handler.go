@@ -63,21 +63,21 @@ type Handler struct {
 	bound           time.Duration
 }
 
-// New is the handler for the App that settings name, verifying deliveries signed with secret. The settings are
-// validated by their owner.
-func New(settings *notificationconfig.GitHub, secret string, database *fanout.Coordinator) *Handler {
+// New is the handler for the App that settings name, verifying deliveries signed with secret and keeping raw bodies
+// as retention says. The settings are validated by their owner.
+func New(settings *notificationconfig.GitHubApp, retention *notificationconfig.GitHub, secret string, database *fanout.Coordinator) *Handler {
 	return &Handler{
 		metrics:         newRequestMetrics(),
 		asyncReceipts:   settings.GetAsyncReceipts(),
 		appID:           int64(settings.GetAppId()),
 		secret:          []byte(secret),
 		maxBodyBytes:    int64(settings.GetMaxBodyBytes()),
-		discardPayloads: !settings.GetRetainRawBodiesIndefinitely() && durations.RawBodyRetention(settings) == 0,
+		discardPayloads: !retention.GetRetainRawBodiesIndefinitely() && durations.RawBodyRetention(retention) == 0,
 		slots:           make(chan struct{}, settings.GetWebhookConcurrency()),
 		waiting:         make(chan struct{}, settings.GetWebhookQueueSize()),
-		queueWait:       durations.WebhookQueueWait(settings),
+		queueWait:       durations.AppWebhookQueueWait(settings),
 		database:        database,
-		bound:           durations.WebhookTimeout(settings),
+		bound:           durations.AppWebhookTimeout(settings),
 	}
 }
 

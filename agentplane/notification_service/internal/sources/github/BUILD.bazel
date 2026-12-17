@@ -85,6 +85,7 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/notification_service:config_go_proto",
+        "//agentplane/notification_service/internal/durations",
         "//agentplane/notification_service/internal/mailbox/testing",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources",
@@ -105,5 +106,6 @@ go_test(
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",
         "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

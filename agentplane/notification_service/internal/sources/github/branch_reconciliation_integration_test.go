@@ -9,7 +9,7 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // A branch changes without any webhook. A scheduled refresh converges the existing subscription, and a
@@ -94,8 +94,8 @@ func TestBranchReconcilesMissingPushAcrossRestartAndDeletion(t *testing.T) {
 // A shared observation is appended once to the same Session even with overlapping followers.
 func TestBranchRepairSchedulesIdleFollowersAndDeduplicates(t *testing.T) {
 	h := newHarness(t)
-	h.settings.FreshnessSeconds = proto.Int32(120)
-	h.settings.PrRepairIntervalSeconds = proto.Int32(900)
+	h.settings.Freshness = durationpb.New(120 * time.Second)
+	h.settings.PrRepairInterval = durationpb.New(900 * time.Second)
 	h.restart()
 	source := githubmodel.Source{
 		Repository: baseRepositoryName, Subject: githubmodel.BranchSubject{Name: "devel"},
