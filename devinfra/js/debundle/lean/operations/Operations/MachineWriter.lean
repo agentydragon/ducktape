@@ -246,15 +246,14 @@ def check? (c : Addr) (s : State w) (n : Nat) (env : Env) :
             let entered := push s row arg
             let fnBody := (writer d self param name e site).body
             let x ← stable? c entered scope e
-            let some dst := scope.vars.lookup name | none
+            let ⟨dst, destLookup⟩ ← (scope.vars.lookup name).attach
             match canWrite : entered.cellAt dst with
             | some ⟨some _, true⟩ =>
-              if ok : scope.vars.lookup name = some dst ∧
-                  (freeStmts fnBody).contains "arguments" = false ∧
+              if ok : (freeStmts fnBody).contains "arguments" = false ∧
                   (freeStmts fnBody).contains newTargetName = false ∧
                   c.region ≠ s.region ∧ src ≠ c ∧ dst ≠ c ∧ x.cost + 13 ≤ n then
-                return ⟨independent lit linked live found plain code region ok.2.1 ok.2.2.1
-                  x ok.1 canWrite ok.2.2.2⟩
+                return ⟨independent lit linked live found plain code region ok.1 ok.2.1
+                  x destLookup canWrite ok.2.2⟩
               else none
             | _ => none
           | _, _ => none
