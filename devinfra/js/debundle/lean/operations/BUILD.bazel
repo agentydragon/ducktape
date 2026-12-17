@@ -2330,7 +2330,6 @@ lean_library(
         ":operations_machine_regexp_direct",
         ":operations_machine_regexp_reader",
         ":operations_machine_segments",
-        "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
 )
 

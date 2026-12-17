@@ -114,15 +114,20 @@ private def allocation? (ps : List HostPromise) (s : State World.probe) (id : Na
     | _ => none
   | _ => none
 
-private abbrev NativeRead (ps : List HostPromise) :=
+abbrev NativeRead (ps : List HostPromise) :=
   Thunk (Option (PLift (∀ w, HostPromise.Worlds ps w → Native w)))
 
-private def nativeRead (ps : List HostPromise) : NativeRead ps :=
+def nativeRead (ps : List HostPromise) : NativeRead ps :=
   Thunk.mk fun _ => HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+
+theorem nativeRead_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) :
+    (nativeRead (HostPromise.withoutReads written ps).1).get = none :=
+  HostPromise.observedBinding_after_write ps "RegExp" IntrinsicName.regExp hit
 
 /-- Require a read guaranteed by the effective promises for the global
 constructor. A literal never looks up the global binding. -/
-private def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
+def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : State World.probe) :
     (u : LinkedUnit) → Option (Direct ps s u)
   | (id, .decl .var x (.regexp data), env) =>
     allocation? ps s id env x (.regexp data) data 2 (.literal data) (by
@@ -139,7 +144,7 @@ private def directWith? (ps : List HostPromise) (native : NativeRead ps) (s : St
           exact constructed (read w hw) h made env k n)
   | _ => none
 
-def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
+@[expose] def direct? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
     Option (Direct ps s u) :=
   directWith? ps (nativeRead ps) s u
 
@@ -150,13 +155,11 @@ theorem direct_after_write (ps : List HostPromise) {written : List HostRef}
     (id : Nat) (x : Name) (text : JSString) (env : Env) :
     direct? (HostPromise.withoutReads written ps).1 s
       (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) = none := by
-  have missing : (nativeRead (HostPromise.withoutReads written ps).1).get = none :=
-    HostPromise.observedBinding_after_write ps "RegExp" IntrinsicName.regExp hit
   unfold direct?
   rw [directWith?]
   split
   · rfl
-  · rw [missing]
+  · rw [nativeRead_after_write ps hit]
     rfl
 
 /-- One native constructor and one literal, in either order. -/
