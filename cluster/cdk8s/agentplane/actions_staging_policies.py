@@ -900,11 +900,17 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
-    # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku.
+    # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku. It
+    # takes the egress halves of that account's cluster-diagnostics and OVH billing role sets too.
     _account_binding(
         scope,
         HAKU_AGENT,
-        policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS, POSTSCANMAIL_READ_POLICY],
+        policies=[
+            *shared_policies,
+            *HAKU_SHARED_ACTION_SETS,
+            POSTSCANMAIL_READ_POLICY,
+            *_identity_caller_policies([access.CLUSTER_DIAGNOSTICS_POLICY, access.OVH_BILLING_POLICY]),
+        ],
         kubernetes_account="haku",
     )
 

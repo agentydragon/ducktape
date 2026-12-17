@@ -19331,6 +19331,8 @@ spec:
       - ssh-reads
       - kubernetes-inspection-reads
       - postscanmail-read
+      - cluster-diagnostics-identity
+      - ovh-billing-identity
       - k8s-account-haku
     subject:
       identity:
@@ -19344,6 +19346,8 @@ spec:
       aiquota-read:
         resolve: Always
       basic-identity:
+        resolve: Always
+      cluster-diagnostics-identity:
         resolve: Always
       coinbase-identity:
         resolve: Always
@@ -19380,6 +19384,8 @@ spec:
       k8s-account-haku:
         resolve: Always
       kubernetes-inspection-reads:
+        resolve: Always
+      ovh-billing-identity:
         resolve: Always
       packages:
         resolve: Always

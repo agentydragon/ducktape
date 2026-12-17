@@ -142,17 +142,18 @@ def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, 
         "orchestration-presets",
         kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name,
     }
+    haku_only = {"cluster-diagnostics-identity", "ovh-billing-identity"}
     haku, claude = bindings["haku-agent"], bindings["claude-ai"]
     haku_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "haku").credential_name
     claude_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name
     assert len(haku) == len(set(haku))
     assert len(claude) == len(set(claude))
     assert set(claude) - set(haku) == claude_only
-    assert set(haku) - set(claude) == {haku_account_use}
+    assert set(haku) - set(claude) == {haku_account_use} | haku_only
     assert haku[-1] == haku_account_use
     assert claude[-1] == claude_account_use
     assert [policy for policy in claude if policy not in claude_only] == [
-        policy for policy in haku if policy != haku_account_use
+        policy for policy in haku if policy != haku_account_use and policy not in haku_only
     ]
 
 
