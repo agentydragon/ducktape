@@ -115,8 +115,7 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
         | k+3 =>
           rw [ite_eq_right (show ¬k+3 < 3 by omega)]
           change inRegion id (execStmt (k+3) env (.expr (.assign (.var x) rhs))) _ = _
-          rw [inRegion_result, assignEval (s := {linkState w d s with region := id+1}) bound live lit]
-          rfl⟩
+          rw [inRegion_result, assignEval (s := {linkState w d s with region := id+1}) bound live lit] <;> rfl⟩
     | _ => none
   | _ => none
 
