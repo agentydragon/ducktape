@@ -631,7 +631,10 @@ lean_proof_test(
     modules = ["EsmSplit.CoreJS.JobSimulation"],
     required_theorems = [
         "CoreJS.Machine.JobSimulation.advance",
+        "CoreJS.Machine.JobSimulation.terminal",
         "CoreJS.Machine.JobSimulation.transfer",
+        "CoreJS.Machine.JobSimulation.transfer_throw",
+        "CoreJS.Machine.JobSimulation.matches_throw_iff",
         "CoreJS.Machine.JobSimulation.exhausted",
         "CoreJS.Machine.JobSimulation.cons",
         "CoreJS.Machine.JobSimulation.of_success",
@@ -656,7 +659,7 @@ executable_test(
     src = "EsmSplit/CoreJS/MachineJobTest.lean",
     module_system = True,
     deps = [
-        ":corejs_job_prefix",
+        ":corejs_job_simulation",
         ":corejs_runtime_ecmascript_startup",
     ],
 )
