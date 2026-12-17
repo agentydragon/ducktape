@@ -2032,11 +2032,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_import_providers",
+    testonly = False,
+    srcs = ["Operations/ImportProviders.lean"],
+    module_system = True,
+    deps = ["//devinfra/js/debundle/lean:corejs_syntax"],
+)
+
+lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
     module_system = True,
     deps = [
+        ":operations_import_providers",
         ":operations_move",
         ":operations_placement_intent",
         ":operations_rename",
@@ -3909,6 +3918,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_import_providers",
         ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",
@@ -4148,9 +4158,15 @@ lean_library(
     name = "operations_resolved_test",
     testonly = True,
     srcs = ["Operations/ResolvedTest.lean"],
-    meta_deps = [":operations_resolved"],
+    meta_deps = [
+        ":operations_import_providers",
+        ":operations_resolved",
+    ],
     module_system = True,
-    deps = [":operations_resolved"],
+    deps = [
+        ":operations_import_providers",
+        ":operations_resolved",
+    ],
 )
 
 lean_library(
