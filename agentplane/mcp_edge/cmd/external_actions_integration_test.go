@@ -25,7 +25,6 @@ import (
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig"
@@ -572,7 +571,7 @@ func startEdge(
 			Host:          proto.String(host), HttpPort: proto.Int32(int32(port)),
 			OperatorOidc: &operatorconfig.OperatorOidc{
 				Issuer: proto.String(upstream.server.URL), Audience: proto.String(operatorAudience),
-				JwksUri: proto.String(upstream.server.URL + "/jwks"), TokenProfile: proto.String(string(operator.ProfileAuthentik)),
+				JwksUri: proto.String(upstream.server.URL + "/jwks"), Profile: operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK.Enum(),
 			},
 			OperatorServices: []string{peertls.AppURI},
 			IdentityClaims: &mcpedgeconfig.IdentityClaims{

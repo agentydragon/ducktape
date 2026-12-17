@@ -30,6 +30,7 @@ go_test(
     embed = [":settings"],
     deps = [
         "//agentplane/app:config_go_proto",
+        "//agentplane/identity/operator",
         "//agentplane/net/peertls",
         "//agentplane/protosettings",
         "//agentplane/testing/configtest",
