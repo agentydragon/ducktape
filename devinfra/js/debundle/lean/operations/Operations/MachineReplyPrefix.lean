@@ -26,19 +26,19 @@ theorem Step.runs (s : Step p q w d n) {r : Res w Val} (ran : s.source.cut.produ
 
 variable [DecidableEq w.σ]
 
-private def compare (a : MachineSites.Cursor p w d n .lexical)
+def pairSteps (a : MachineSites.Cursor p w d n .lexical)
     (b : MachineSites.Cursor q w d n .lexical) : Except String (Step p q w d n) := do
   let ⟨shared⟩ ← MachineDirectCall.compareCuts a.cut b.cut b.reached
   return ⟨a, b, shared⟩
 
 def first (l : CheckedLink p w d) (r : CheckedLink q w d) (n count : Nat) :
     Except String (Step p q w d n) := do
-  compare (← MachineSites.first l n count .lexical) (← MachineSites.first r n count .lexical)
+  pairSteps (← MachineSites.first l n count .lexical) (← MachineSites.first r n count .lexical)
 
 /-- Both actual calls must return before searching their suffixes.
 Intervening initializers run from the respective post-assignment states. -/
 def Step.next (s : Step p q w d n) (count : Nat) : Except String (Step p q w d n) := do
-  compare (← s.source.next count .lexical) (← s.candidate.next count .lexical)
+  pairSteps (← s.source.next count .lexical) (← s.candidate.next count .lexical)
 
 end EsmSplit.Approaches.Operations.MachineReplyPrefix
 
