@@ -32,4 +32,16 @@ def LinkedScheduleDifference.reason : LinkedScheduleDifference → String
   | .scopeBinding position unit name =>
     s!"linked unit {unit} resolves free binding {name} differently at position {position}"
 
+namespace ExactProjectedSwap
+
+/-- Why a schedule was refused, and the units it names. -/
+structure ExchangeRefusal where
+  reason : String
+  units : List Nat := []
+  scheduleDifference : Option LinkedScheduleDifference := none
+
+instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
+
+end ExactProjectedSwap
+
 end CoreJS

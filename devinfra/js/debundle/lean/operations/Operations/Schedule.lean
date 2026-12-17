@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineSchedule
-public import Operations.OrderedExecution
+public import Operations.OrderedPlacement
 public import Operations.ScheduleEvidence
 public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
@@ -12,7 +12,6 @@ public import EsmSplit.CoreJS.LinkedPivotCertificate
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
-public import EsmSplit.CoreJS.UnitMatch
 
 public section
 
@@ -33,13 +32,6 @@ private theorem runUnits_zero {w : World} (units : List LinkedUnit) (s : State w
   cases units with
   | nil => rfl
   | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
-
-/-- An intermediate move can preserve order without a machine rule for
-its changed scopes. Check those scopes against the actual schedule rows
-once. Only the machine evidence can transfer startup. -/
-structure OrderedPlacement (source candidate : Program) where
-  links : HoistedFunctionLink.OrderedLinks source candidate
-  machine : Option (PLift (OrderedMachine.Evidence source candidate))
 
 /-- A checked exchange can transport the whole checkpoint at every fuel.
 Otherwise keep the script for a separate check at the startup bound. -/
@@ -102,36 +94,6 @@ def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
 
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b :=
   checked.placement.links
-
-/-- The full schedules must agree at the link boundary, including when there are
-no executable rows left after filtering inert declarations. -/
-private def checkLinkBoundary (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair) :
-    Except ExactProjectedSwap.ExchangeRefusal (PLift (
-      (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty ∧
-      pair.before.ready.region = 0 ∧ SameExports a b)) := do
-  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty)) |
-    throw { reason := "one linked schedule is empty" }
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
-    throw { reason := "hoisted linker did not leave the root allocation region" }
-  if exports : exportsMatchFrom pair.before pair.after = true then
-    return ⟨by rwa [rows.before.all_eq, rows.after.all_eq], root, pair.sameExports exports⟩
-  else
-    throw { reason := "entry exports do not resolve to the same live cells" }
-
-/-- Compare active statements and their captured cells once, retaining the
-optional machine evidence even for callers that only require layout evidence. -/
-def checkOrderedPlacement (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair)
-    (ready : pair.before.ready = pair.after.ready) (diagnoseDifference : Bool) :
-    Except ExactProjectedSwap.ExchangeRefusal (OrderedPlacement a b) := do
-  let ⟨same⟩ ← (compareUnits rows.before.units rows.after.units).mapError fun mismatch =>
-    let difference := if diagnoseDifference then some mismatch.get else none
-    let reason := "move changes executable source order or captures"
-    { reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-      scheduleDifference := difference }
-  let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
-  have links : HoistedFunctionLink.OrderedLinks a b := .checked pair ready root fullEmpty (by
-    rwa [← rows.before.active_eq, ← rows.after.active_eq] at same) exported
-  return ⟨links, OrderedMachine.certify links rows⟩
 
 /-- Retain independent machine evidence only for exact exchanges. The
 evaluator proof still discharges the published baseline guarantee. -/

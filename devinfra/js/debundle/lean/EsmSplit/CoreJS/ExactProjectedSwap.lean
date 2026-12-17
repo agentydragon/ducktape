@@ -9,6 +9,7 @@ public import EsmSplit.CoreJS.IndepSwap
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.LinkedPivotInit
+public import EsmSplit.CoreJS.LinkedScheduleDifference
 public import EsmSplit.CoreJS.LiteralArray
 public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.ReadyCompletion
@@ -688,14 +689,6 @@ def check (pivots : Std.HashSet Nat) (ready : State World.probe) (before after :
   return ⟨fun w display n => (source w display n).trans ((swap w display n).trans (candidate w display n).symm)⟩
 
 export ExchangeScript (exchanges scriptFor)
-
-/-- Why a schedule was refused, and the units it names. -/
-structure ExchangeRefusal where
-  reason : String
-  units : List Nat := []
-  scheduleDifference : Option LinkedScheduleDifference := none
-
-instance : Coe String ExchangeRefusal := ⟨fun reason => { reason }⟩
 
 /-- At a given bound the unit exhausts fuel in every state, or completes after
 each eligible successful linked prefix. Fuel exhaustion needs no readiness check. -/
