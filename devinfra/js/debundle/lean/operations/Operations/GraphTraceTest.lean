@@ -117,7 +117,11 @@ private def checkedTrace {p q allow} (pair : CheckedProbePair p q) (checked : Ch
       have _throw : Machine.runProgram w d (n+8) q = .throw value final :=
         (StartupTrace.transfer checked source target same thrown).2.1
       return trace
-    | _ => throw (IO.userError "source did not reach a machine ending")
+    | .stopped _ _ _ (.unknown why) =>
+      throw (IO.userError s!"source trace stopped at unsupported model behavior: {why}")
+    | .stopped _ _ _ .fuel => throw (IO.userError "source trace exhausted its machine fuel")
+    | .stopped _ _ _ (.violated promise) =>
+      throw (IO.userError s!"source trace violated host promise: {promise}")
   else throw (IO.userError "lost exact run evidence")
 
 private def exchangedTrace (p q : CoreJS.Program) (n : Nat) : IO (GraphTrace World.probe) := do
@@ -444,6 +448,115 @@ private def orderedGraphTest : IO Unit := do
     if (checkMoveSchedule [] graph.installed wrong true).isOk then
       throw (IO.userError "accepted a different callback capture")
 
+private abbrev reentrantWorld (raises : Bool) : World where
+  σ := Unit
+  init := ()
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding name, s => some (.identity name, s)
+    | _, _ => none
+  talk := fun msg s =>
+    match msg with
+    | .host "queueMicrotask" (.prim .undef) [callback] false =>
+      (.enqueueMicrotask callback, s)
+    | .value (.prim .undef) => (.done (.prim .undef), s)
+    | .host "ask" (.prim .undef) [.prim (.num 1)] false =>
+      if raises then (.throw (.prim (.num 9)), s) else (.done (.prim (.num 7)), s)
+    | _ => (.unknown "unexpected reentrant request", s)
+
+/-- Publish a callback with its live cell in another module. The invoker calls
+it reentrantly; its write and queued closure are both visible at the checked
+pre-drain checkpoint, including when the callback later throws. -/
+private def reentrantOrderedGraphTest : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("export let live = 0; " ++
+      "function callback() { live = 1; queueMicrotask(() => { live = 12; }); return ask(1); } " ++
+      "function invoke(fn) { return fn(); } " ++
+      "export const result = invoke(callback);"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  match initialized : GraphState.init [] file.name input with
+  | .error why => throw (IO.userError why)
+  | .ok graph =>
+    let move : MoveOperation := ⟨file.name, "worker.mjs", [0, 1, 2], .exact []⟩
+    match accepted : graph.apply (.move move) [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok moved =>
+      let .ordered saved := moved.layout.proof
+        | throw (IO.userError "the graph move lost its ordered links")
+      let .isTrue ordered := (inferInstance : Decidable
+        ((moved.layout.proof matches .ordered _) = true))
+        | throw (IO.userError "the graph move lost ordered-link evidence")
+      have _links := GraphState.apply_orderedLinks accepted ordered
+      have moves := applyAll_snoc (applyAll_nil (·.apply · []) graph) accepted
+      have _installed := GraphState.applyAll_installation initialized moves
+      let output ← IO.ofExcept (LinkedInput.installTemplates moved.checked.program moved.templates)
+      let some ⟨publishedEq⟩ := SyntaxMatch.programEq output moved.layout.installed
+        | throw (IO.userError "the published graph differs from its ordered installation")
+      let orderedSource := Eq.mp (congrArg (fun p => OrderedPlacement p moved.layout.installed)
+        (GraphState.applyAll_context moves).1) saved
+      let checked : Checked [] graph.installed output false :=
+        .ordered (Eq.mpr (congrArg (fun p => OrderedPlacement graph.installed p) publishedEq) orderedSource)
+      let pair ← IO.ofExcept (checkProbePair graph.installed output)
+      let some sourceBindings := exports World.probe graph.installed
+        | throw (IO.userError "could not resolve source exports")
+      let some publishedBindings := exports World.probe output
+        | throw (IO.userError "could not resolve published exports")
+      let some liveCell := sourceBindings.lookup "live"
+        | throw (IO.userError "missing source live cell")
+      let some resultCell := sourceBindings.lookup "result"
+        | throw (IO.userError "missing source result cell")
+      unless publishedBindings.lookup "live" == some liveCell &&
+          publishedBindings.lookup "result" == some resultCell do
+        throw (IO.userError "publication changed a live export cell")
+      for raises in [false, true] do
+        let w := reentrantWorld raises
+        let ⟨site, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair w [] 85 1)
+        have _same := MachineCheckpoint.transfer (left.before.trans right.before.symm)
+        unless site.result == resultCell && site.rest.isEmpty do
+          throw (IO.userError "the reentrant host call lost its result cell or terminal position")
+        let .obj callbackAddr := site.argument
+          | throw (IO.userError "the host did not receive the callback")
+        let some callbackObject := site.atCall.objAt callbackAddr
+          | throw (IO.userError "the callback object was not retained at dispatch")
+        let some (.closure _ callbackEnv []) := callbackObject.code
+          | throw (IO.userError "the reentrant callback was not a modeled closure")
+        unless callbackEnv.vars.lookup "live" == some liveCell do
+          throw (IO.userError "the published callback captured a different live cell")
+        let trace ← checkedTrace pair checked w moved.startupDisplay 96
+        let paused ← match raises, beforeJobs w moved.startupDisplay 112 output with
+          | false, .ok () s => pure s
+          | true, .throw (.num 9) s => pure s
+          | _, _ => throw (IO.userError "the graph did not reach the expected pre-drain checkpoint")
+        unless paused.cellAt liveCell == some ⟨some (.num 1), true⟩ do
+          throw (IO.userError "the callback write was lost before the job checkpoint")
+        let [.microtask (.obj jobAddr)] := paused.jobs.toList
+          | throw (IO.userError "the checkpoint did not retain exactly one microtask")
+        let some jobObject := paused.objAt jobAddr
+          | throw (IO.userError "the queued callback object was not retained")
+        let some (.closure _ jobEnv []) := jobObject.code
+          | throw (IO.userError "the queued job was not a modeled closure")
+        unless jobEnv.vars.lookup "live" == some liveCell do
+          throw (IO.userError "the queued closure captured a different live cell")
+        match raises, trace with
+        | false, .normal .. =>
+          unless paused.cellAt resultCell == some ⟨some (.num 7), false⟩ do
+            throw (IO.userError "the normal callback result was not initialized before draining")
+          let .ok () final := Machine.runProgram w moved.startupDisplay 144 output
+            | throw (IO.userError "the published callback did not complete normally")
+          unless final.jobs.isEmpty && final.cellAt liveCell == some ⟨some (.num 12), true⟩ &&
+              final.cellAt resultCell == some ⟨some (.num 7), false⟩ do
+            throw (IO.userError "normal completion lost the queued write or callback result")
+        | true, .stopped _ _ _ (.threw value) =>
+          unless value == .num 9 && paused.cellAt resultCell == some ⟨none, false⟩ do
+            throw (IO.userError "the throwing callback initialized the result or changed its exception")
+          let .throw (.num 9) final := Machine.runProgram w moved.startupDisplay 144 output
+            | throw (IO.userError "the published callback did not preserve its throw")
+          unless final.jobs == paused.jobs && final.cellAt liveCell == some ⟨some (.num 1), true⟩ &&
+              final.cellAt resultCell == some ⟨none, false⟩ do
+            throw (IO.userError "the throw drained pending work or initialized the result")
+        | _, _ => throw (IO.userError "the graph trace reached the wrong ending")
+
 /-- The second argument is unavailable at link time. Use the first reply
 to reach the call on the source, then transfer it through the checked move. -/
 private def reachedCallTest : IO Unit := do
@@ -697,6 +810,7 @@ public def main : IO Unit := do
   EsmSplit.Approaches.Operations.hostApplyTest
   EsmSplit.Approaches.Operations.installedMoveTest
   EsmSplit.Approaches.Operations.orderedGraphTest
+  EsmSplit.Approaches.Operations.reentrantOrderedGraphTest
   EsmSplit.Approaches.Operations.reachedCallTest
   EsmSplit.Approaches.Operations.terminalExportTest
   EsmSplit.Approaches.Operations.graphReadbackTest

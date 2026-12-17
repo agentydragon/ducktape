@@ -27,7 +27,7 @@ private structure GraphPublication (state : GraphState) where
   result : Except String Unit
   outputExists : Bool
   entryExists : Bool
-  rightExists : Bool
+  secondaryExists : Bool
 
 private def replaceJobHead {w : World} (state : State w) (job : Job) : Option (State w) :=
   match state.jobs.toList with
@@ -566,7 +566,8 @@ private def checkStagedRejection
   let .fuel := ThenRejection.step 0 valid cells final
     | throw (IO.userError "handler fuel exhaustion became an observable rejection")
 
-private def printGraph (input : GraphInput) (state : GraphState)
+private def printGraphFor (input : GraphInput) (state : GraphState)
+    (expectedFiles : List String) (requiredRename : Option (String × String))
     (check : StagedGraphReadback state → IO (Except String Unit)) : IO (GraphPublication state) := do
   let checked := state.checked
   let mut outputParts : List EsmSplit.ModuleFiles.OutputPart := []
@@ -582,8 +583,11 @@ private def printGraph (input : GraphInput) (state : GraphState)
       standIn := part.standIn
       renames := part.renames
     }]
-  unless checked.parts.any (fun part => part.renames.contains ("tag", "renamedTag")) do
-    throw (IO.userError "the staged output did not use the final accepted rename")
+  if let some rename := requiredRename then
+    unless checked.parts.any (fun part => part.renames.contains rename) do
+      throw (IO.userError "the staged output did not use the required accepted rename")
+  let [entryName, secondaryName] := expectedFiles
+    | throw (IO.userError "readback fixture must expect an entry and one moved module")
   IO.FS.withTempDir fun root => do
     let outputDir := root / "out"
     let workDir := root / "work"
@@ -591,9 +595,9 @@ private def printGraph (input : GraphInput) (state : GraphState)
     let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit)
         outputParts outputDir workDir fun printed => do
       IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
-      unless printed.files.size == 2 && (printed.files.get? "entry.mjs").isSome &&
-          (printed.files.get? "right.mjs").isSome do
-        throw (IO.userError "the checker did not parse the staged entry and right modules")
+      unless printed.files.size == expectedFiles.length &&
+          expectedFiles.all (fun name => (printed.files.get? name).isSome) do
+        throw (IO.userError "the checker did not parse the expected staged modules")
       let actual := GraphRealization.decode input state printed
       let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
       let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
@@ -602,9 +606,111 @@ private def printGraph (input : GraphInput) (state : GraphState)
       check staged
     let some staged ← saved.get | throw (IO.userError "the staged output callback did not run")
     let outputExists ← outputDir.pathExists
-    let entryExists ← (outputDir / "entry.mjs").pathExists
-    let rightExists ← (outputDir / "right.mjs").pathExists
-    return ⟨staged, result, outputExists, entryExists, rightExists⟩
+    let entryExists ← (outputDir / entryName).pathExists
+    let secondaryExists ← (outputDir / secondaryName).pathExists
+    return ⟨staged, result, outputExists, entryExists, secondaryExists⟩
+
+private def printGraph (input : GraphInput) (state : GraphState)
+    (check : StagedGraphReadback state → IO (Except String Unit)) : IO (GraphPublication state) :=
+  printGraphFor input state ["entry.mjs", "right.mjs"] (some ("tag", "renamedTag")) check
+
+private abbrev reentrantReadbackWorld (raises : Bool) : World where
+  σ := Unit
+  init := ()
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding name, s => some (.identity name, s)
+    | _, _ => none
+  talk := fun msg s =>
+    match msg with
+    | .host "queueMicrotask" (.prim .undef) [callback] false =>
+      (.enqueueMicrotask callback, s)
+    | .value (.prim .undef) => (.done (.prim .undef), s)
+    | .host "ask" (.prim .undef) [.prim (.num 1)] false =>
+      if raises then (.throw (.prim (.num 9)), s) else (.done (.prim (.num 7)), s)
+    | _ => (.unknown "unexpected reentrant request", s)
+
+/-- Run the same reentrant callback after `printGraphFor` has serialized,
+decoded and reinstalled its entry and worker modules. The readback must retain
+the live exported cell in both the callback and its queued microtask. -/
+private def reentrantReadbackTest : IO Unit := do
+  let parsed ← IO.ofExcept (NativeJs.resolveSource
+    ("export let live = 0; " ++
+      "function callback() { live = 1; queueMicrotask(() => { live = 12; }); return ask(1); } " ++
+      "function invoke(fn) { return fn(); } " ++
+      "export const result = invoke(callback);"))
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] file.name input)
+  let move : MoveOperation := ⟨file.name, "worker.mjs", [0, 1, 2], .exact []⟩
+  let moved ← match graph.apply (.move move) [] with
+    | .error why => throw (IO.userError why.reason)
+    | .ok moved => pure moved
+  let .ordered _ := moved.layout.proof
+    | throw (IO.userError "the reentrant graph move lost its ordered links")
+  let output ← IO.ofExcept (LinkedInput.installTemplates moved.checked.program moved.templates)
+  unless (SyntaxMatch.programEq output moved.layout.installed).isSome do
+    throw (IO.userError "the reentrant graph did not install its worker module")
+  let publication ← printGraphFor input moved ["entry.mjs", "worker.mjs"] none fun staged => do
+    for raises in [false, true] do
+      let world := reentrantReadbackWorld raises
+      let some cells := exports world staged.installed
+        | throw (IO.userError "the decoded readback lost its exported cells")
+      let some liveCell := cells.lookup "live"
+        | throw (IO.userError "the decoded readback lost the live export")
+      let some resultCell := cells.lookup "result"
+        | throw (IO.userError "the decoded readback lost the result export")
+      let paused ← match raises, beforeJobs world moved.startupDisplay 112 staged.installed with
+        | false, .ok () state => pure state
+        | true, .throw (.num 9) state => pure state
+        | false, .throw _ _ => throw (IO.userError "the decoded callback unexpectedly threw")
+        | true, .throw _ _ => throw (IO.userError "the decoded callback changed its thrown reply")
+        | _, .ok _ _ => throw (IO.userError "the decoded callback returned for the throwing reply")
+        | _, .unknown why _ => throw (IO.userError s!"the decoded callback was unsupported: {why}")
+        | _, .fuel => throw (IO.userError "the decoded callback exhausted fuel")
+        | _, .violated promise => throw (IO.userError s!"the decoded callback violated {promise}")
+      unless paused.cellAt liveCell == some ⟨some (.num 1), true⟩ do
+        throw (IO.userError "readback lost the callback's write before the queued job")
+      let [.microtask (.obj jobAddr)] := paused.jobs.toList
+        | throw (IO.userError "readback did not retain exactly one pending microtask")
+      let some jobObject := paused.objAt jobAddr
+        | throw (IO.userError "readback lost the queued microtask object")
+      let some (.closure _ jobEnv []) := jobObject.code
+        | throw (IO.userError "readback changed the queued microtask into an unsupported value")
+      unless jobEnv.vars.lookup "live" == some liveCell do
+        throw (IO.userError "the decoded microtask captured a different live export cell")
+      if raises then
+        unless paused.cellAt resultCell == some ⟨none, false⟩ do
+          throw (IO.userError "the decoded throw initialized the result export")
+        match Machine.runProgram world moved.startupDisplay 144 staged.installed with
+        | .throw (.num 9) final =>
+          unless final.jobs == paused.jobs && final.cellAt liveCell == some ⟨some (.num 1), true⟩ &&
+              final.cellAt resultCell == some ⟨none, false⟩ do
+            throw (IO.userError "the decoded throw drained work or changed its live cells")
+        | .throw _ _ => throw (IO.userError "the decoded readback changed the thrown reply")
+        | .ok _ _ => throw (IO.userError "the decoded readback lost the thrown reply")
+        | .unknown why _ => throw (IO.userError s!"the decoded completion was unsupported: {why}")
+        | .fuel => throw (IO.userError "the decoded completion exhausted fuel")
+        | .violated promise => throw (IO.userError s!"the decoded completion violated {promise}")
+      else
+        unless paused.cellAt resultCell == some ⟨some (.num 7), false⟩ do
+          throw (IO.userError "the decoded normal callback lost its result")
+        match Machine.runProgram world moved.startupDisplay 144 staged.installed with
+        | .ok () final =>
+          unless final.jobs.isEmpty && final.cellAt liveCell == some ⟨some (.num 12), true⟩ &&
+              final.cellAt resultCell == some ⟨some (.num 7), false⟩ do
+            throw (IO.userError "the decoded completion lost its queued write or callback result")
+        | .ok _ _ => throw (IO.userError "the decoded completion returned an unexpected value")
+        | .throw _ _ => throw (IO.userError "the decoded normal callback unexpectedly threw")
+        | .unknown why _ => throw (IO.userError s!"the decoded completion was unsupported: {why}")
+        | .fuel => throw (IO.userError "the decoded completion exhausted fuel")
+        | .violated promise => throw (IO.userError s!"the decoded completion violated {promise}")
+    pure (.ok ())
+  match publication.result with
+  | .ok () =>
+    unless publication.outputExists && publication.entryExists && publication.secondaryExists do
+      throw (IO.userError "readback did not publish both the entry and worker modules")
+  | .error why => throw (IO.userError s!"reentrant serialized readback failed: {why}")
 
 private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
     (retained : Option Bool := none) : IO Unit := do
@@ -800,7 +906,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                       match stagedPublication.result with
                       | .ok () =>
                         unless stagedPublication.outputExists && stagedPublication.entryExists &&
-                            stagedPublication.rightExists do
+                            stagedPublication.secondaryExists do
                           throw (IO.userError "strict normal readback did not emit the entry and right modules")
                       | .error why => throw (IO.userError s!"strict normal readback was rejected: {why}")
                       let .ok (.num 42) _ := readCell answerAddr final
@@ -876,6 +982,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                     throw (IO.userError "readback accepted the staged source after its template registry was removed")
 
 public def main : IO Unit := do
+  reentrantReadbackTest
   checkEnding false
   checkEnding true
   checkEnding false true
