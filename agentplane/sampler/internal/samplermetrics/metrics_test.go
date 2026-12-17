@@ -15,8 +15,10 @@ import (
 
 func TestRecoveryMetrics(t *testing.T) {
 	provider, reader := metrics.New(t)
+	age := 28.75
 	snapshot := RecoveryStats{
-		Recoveries: 2, SuccessfulTurns: 1, BlockedSessions: 5,
+		Recoveries: 4, SuccessfulTurns: 1, BlockedSessions: 5, RepeatedRecoveries: 1,
+		WaitingSessions: 2, WaitingUnknownAgeSessions: 1, OldestWaitingAgeSeconds: &age,
 		AbandonedIntents: 6, AbandonedCells: 3, AbandonedProcesses: 4,
 	}
 	registration, err := RegisterRecovery(provider.Meter("test"), func(context.Context) (RecoveryStats, error) {
@@ -41,9 +43,35 @@ func TestRecoveryMetrics(t *testing.T) {
 		t.Fatalf("missing abandonment samples: %v", want)
 	}
 	scalars := metrics.ScalarValues(t, instruments)
-	if scalars["sampler_native_recoveries_total"] != 2 || scalars["sampler_native_recovery_successful_turns_total"] != 1 ||
-		scalars["sampler_blocked_sessions"] != 5 {
+	if scalars["sampler_native_recoveries_total"] != 4 || scalars["sampler_native_recovery_successful_turns_total"] != 1 ||
+		scalars["sampler_blocked_sessions"] != 5 || scalars["sampler_native_recovery_repeated_total"] != 1 ||
+		scalars["sampler_native_recovery_waiting_sessions"] != 2 || scalars["sampler_native_recovery_waiting_unknown_age_sessions"] != 1 ||
+		scalars["sampler_native_recovery_oldest_waiting_age_seconds"] != age {
 		t.Fatalf("unexpected recovery metrics: %v", scalars)
+	}
+	snapshot.OldestWaitingAgeSeconds = nil
+	snapshot.WaitingSessions = 1
+	if got := metrics.Collect(t, reader); got["sampler_native_recovery_oldest_waiting_age_seconds"].Data != nil {
+		t.Fatal("reported an age with only unknown-age Sessions waiting")
+	}
+	snapshot.WaitingSessions, snapshot.WaitingUnknownAgeSessions = 0, 0
+	idleAge := metrics.Collect(t, reader)["sampler_native_recovery_oldest_waiting_age_seconds"]
+	if got := idleAge.Data.(metricdata.Gauge[float64]).DataPoints[0].Value; got != 0 {
+		t.Fatalf("oldest wait with no waiting Sessions = %v, want 0", got)
+	}
+}
+
+func TestRecoveryOperationFailuresStartAtZero(t *testing.T) {
+	provider, reader := metrics.New(t)
+	newRecoveryOperationFailures(provider.Meter("test"))
+	points := metrics.Collect(t, reader)["sampler_recovery_operation_failures_total"].Data.(metricdata.Sum[int64]).DataPoints
+	if len(points) != 8 {
+		t.Fatalf("got %d recovery failure series, want 8", len(points))
+	}
+	for _, point := range points {
+		if point.Value != 0 {
+			t.Fatalf("initial recovery failure count = %d, want 0", point.Value)
+		}
 	}
 }
 

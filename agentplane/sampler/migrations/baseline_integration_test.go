@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
 
@@ -48,4 +49,34 @@ func TestJournalProtectionBounds(t *testing.T) {
 		}
 	}
 	postgres.Exec(t, db, "UPDATE sampler_journal_protection SET reclaimed_through=verified_through")
+}
+
+func TestRecoveryWaitAgeAcrossMigration(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 52)
+	postgres.Exec(t, db, `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,awaiting_native_recovery_turn)
+	SELECT 'session',id,'owner','','model','medium','source',true FROM c`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	waitSinceKnown := func() bool {
+		t.Helper()
+		return postgres.Count(t, db, `SELECT count(*) FROM sampler_session WHERE native_recovery_waiting_since IS NOT NULL`) == 1
+	}
+	// An old writer updates only the existing boolean marker.
+	postgres.Exec(t, db, `UPDATE sampler_session SET awaiting_native_recovery_turn=true`)
+	if waitSinceKnown() {
+		t.Fatal("inferred an age for a preexisting wait")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_session SET awaiting_native_recovery_turn=false`)
+	postgres.Exec(t, db, `UPDATE sampler_session SET awaiting_native_recovery_turn=true`)
+	if !waitSinceKnown() {
+		t.Fatal("new wait has no timestamp")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_session SET awaiting_native_recovery_turn=false`)
+	if waitSinceKnown() {
+		t.Fatal("closed wait retained its timestamp")
+	}
 }

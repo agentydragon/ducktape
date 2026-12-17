@@ -9,6 +9,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
@@ -546,7 +547,7 @@ func (s *Store) blockQueue(ctx context.Context, tx *sql.Tx, session *Session, re
 }
 
 func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string, commandID *string, failure error) error {
-	return s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
+	err := s.transaction(ctx, "sampler.fail_execution", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwner(ctx, tx, owner)
 		if err != nil {
 			return err
@@ -564,6 +565,8 @@ func (s *Store) FailExecution(ctx context.Context, owner Owner, sessionID string
 		}
 		return s.settleFailure(ctx, tx, conversation, session, commandID, failure)
 	})
+	recordRecoveryOperationFailure(ctx, samplermetrics.FailExecution, err)
+	return err
 }
 
 // blockingCause is shared by retained recovery prose and HarnessHost's typed status.
