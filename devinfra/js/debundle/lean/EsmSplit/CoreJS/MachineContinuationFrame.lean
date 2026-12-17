@@ -4,7 +4,7 @@ public import EsmSplit.CoreJS.InvocationFrame
 public import EsmSplit.CoreJS.MachineActivationFrame
 public import EsmSplit.CoreJS.MachineStopFrame
 
-public section
+@[expose] public section
 
 namespace CoreJS.Machine
 
@@ -70,11 +70,11 @@ structure DispatchInputs (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells
   calls : CallFramed G r R cells A invoke
   objects : AsyncPrefix.ObjectFramed G r R cells A invoke
   body : ∀ env ss, Env.Safe A env →
-    ReachFrame G r R cells A (ActivationSafe A) (execute (.stmts env ss, []))
+    ReachFrame G r R cells A (ActivationInputSafe A) (execute (.stmts env ss, []))
   fulfill : ∀ stack v, SavedRoots A stack → SafeVal A v →
-    ReachFrame G r R cells A (ActivationSafe A) (execute (.ret (.val v), stack))
+    ReachFrame G r R cells A (ActivationInputSafe A) (execute (.ret (.val v), stack))
   reject : ∀ stack v, SavedRoots A stack → SafeVal A v →
-    ReachFrame G r R cells A (ActivationSafe A) (execute (.raise v, stack))
+    ReachFrame G r R cells A (ActivationInputSafe A) (execute (.raise v, stack))
 
 variable {invoke : Call W} {execute : Config → M W Ret}
 
@@ -96,7 +96,7 @@ theorem suspendingLocalCall_frame (h : DispatchInputs G r R cells A invoke execu
     cases result with
     | error e => exact AsyncPrefix.complete_reachFrame h.away h.objects promise hp (.error e) ok
     | ok env =>
-      exact asyncActivation_frame h.away h.outside h.functionRoot h.promiseRoot h.calls h.objects
+      exact asyncActivationInput_frame h.away h.outside h.functionRoot h.promiseRoot h.calls h.objects
         execute promise hp _ (h.body env f.body ok)
   · unfold ordinaryCallBody
     apply entry.bind
@@ -112,7 +112,7 @@ theorem suspendingLocalCall_frame (h : DispatchInputs G r R cells A invoke execu
     intro flow ok
     cases flow
     case ret v => exact reachFrame_pure r R cells A v (ok v rfl)
-    all_goals exact reachFrame_pure r R cells A .undef (by simp [SafeVal, Val.nodes])
+    all_goals exact reachFrame_pure r R cells A Val.undef (by simp [SafeVal, Val.nodes])
 
 /-- The handler bit chooses which control to resume. Both outcomes have
 the original promise and use the first argument (or undefined). -/
@@ -136,11 +136,24 @@ theorem dispatch_frame (h : DispatchInputs G r R cells A invoke execute)
       cases args with
       | nil => simp [SafeVal, Val.nodes]
       | cons v vs => exact ha v List.mem_cons_self
-    apply asyncActivation_frame h.away h.outside h.functionRoot h.promiseRoot h.calls h.objects
+    apply asyncActivationInput_frame h.away h.outside h.functionRoot h.promiseRoot h.calls h.objects
       execute promise ok.2
     cases rejected
     · exact h.fulfill stack _ ok.1 head
     · exact h.reject stack _ ok.1 head
+
+/-- Machine calls to objects (including await continuations) enter this
+dispatch path directly. The inputs are at strictly smaller fuel. -/
+theorem callObject_frame (n : Nat)
+    (h : DispatchInputs G r R cells A (call (W := W) n) (run n))
+    (errors : NativeErrorsFramed W G r R cells A)
+    (objectRoot : A (.obj objectProto)) (regexpRoot : A (.obj regexpProto))
+    (conversation : ConversationFramed G r R A (converse (W := W) n))
+    (a : Addr) (this : Val) (args : List Val)
+    (hc : A (.obj a)) (ht : SafeVal A this) (ha : ∀ v ∈ args, SafeVal A v) :
+    ReachFrame G r R cells A (SafeVal A) (call (W := W) (n + 1) (.obj a) this args) := by
+  rw [call]
+  exact dispatch_frame h errors objectRoot regexpRoot conversation _ _ _ (safeVal_obj.2 hc) ht ha
 
 end CoreJS.Machine
 

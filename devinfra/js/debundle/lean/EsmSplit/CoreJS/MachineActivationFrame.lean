@@ -35,15 +35,22 @@ theorem awaitContinuation_nodes {A : HeapNode → Prop} (functionRoot : A (.obj 
   · exact roots _ saved
   · subst promiseNode; exact hp
 
+/-- Raw execution can also return a result of the wrong kind, e.g. a
+value on an empty saved stack. The activation rejects it via mismatch. -/
+@[expose] def ActivationInputSafe (A : HeapNode → Prop) : Ret → Prop
+  | .flow f => FlowSafe A f
+  | .paused v stack => SafeVal A v ∧ ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
+  | _ => True
+
 /-- Transfer an activation frame through settlement, suspension, or an
 immediate rejection when resolving the awaited value throws. -/
-theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
+theorem asyncActivationInput_frame {G r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
     (functionRoot : A (.obj functionProto)) (promiseRoot : A (.obj promiseProto))
     {call : Call W} (calls : CallFramed G r R cells A call)
     (objects : AsyncPrefix.ObjectFramed G r R cells A call)
     (execute : Config → M W Ret) (promise : Addr) (hp : A (.obj promise)) (c : Config)
-    (frame : ReachFrame G r R cells A (ActivationSafe A) (execute c)) :
+    (frame : ReachFrame G r R cells A (ActivationInputSafe A) (execute c)) :
     ReachFrame G r R cells A (SafeVal A) (asyncActivation call execute promise c) := by
   unfold asyncActivation
   apply frame.request
@@ -82,7 +89,27 @@ theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
         rcases member with hit | hit
         · subst hit; exact hf
         · subst hit; exact hr
-    all_goals exact False.elim ok
+    all_goals exact reachFrame_unknown r R cells A _ _
+
+/-- Transfer an activation frame through settlement, suspension, or an
+immediate rejection when resolving the awaited value throws. -/
+theorem asyncActivation_frame {G r R cells A} (away : Away r R A)
+    (outside : ∀ a : Addr, Runs G r a.region → A (.obj a))
+    (functionRoot : A (.obj functionProto)) (promiseRoot : A (.obj promiseProto))
+    {call : Call W} (calls : CallFramed G r R cells A call)
+    (objects : AsyncPrefix.ObjectFramed G r R cells A call)
+    (execute : Config → M W Ret) (promise : Addr) (hp : A (.obj promise)) (c : Config)
+    (frame : ReachFrame G r R cells A (ActivationSafe A) (execute c)) :
+    ReachFrame G r R cells A (SafeVal A) (asyncActivation call execute promise c) := by
+  apply asyncActivationInput_frame away outside functionRoot promiseRoot calls objects execute promise hp c
+  refine ⟨frame.replace, frame.preserves, ?_⟩
+  intro s access runs
+  have result := frame.accessible s access runs
+  cases eq : execute c s <;> rw [eq] at result <;> simp only [Res.Accessible] at result ⊢
+  case ok out =>
+    refine ⟨?_, result.2⟩
+    cases out <;> first | exact result.1 | trivial
+  all_goals exact result
 
 end CoreJS.Machine
 
