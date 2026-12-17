@@ -5,6 +5,7 @@ import Operations.JointPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
 import Operations.MachineExportRead
+import Operations.MachinePrivateNumeric
 import Operations.MachinePrivateRegistration
 import Operations.MachineDirectCall
 import Operations.MachineOuterRows
@@ -890,12 +891,11 @@ open PrivateRegistrationFixture
 consume the same number of steps before the outer dispatch. -/
 private def numericRequest {p : Program} (link : CheckedLink p World.probe []) :
     IO (Nat × Val × Val × State World.probe) := do
-  let [init, (id, stmt, env), _] := OrderedMachine.active link
-    | throw (IO.userError "missing numeric initializer")
-  let .ok () s := Machine.runUnits 100 [init] link.ready
-    | throw (IO.userError "numeric prefix stopped")
-  let .atCall site fuel t := MachineOuter.inspectStmt 100 env stmt { s with region := id + 1 }
-    | throw (IO.userError "missing outer numeric dispatch")
+  let a ← IO.ofExcept (MachinePrivate.request link 98 1)
+  have _ending := a.program
+  let site := a.call.site
+  let fuel := a.call.spare
+  let t := a.state
   let [arg] := site.args | throw (IO.userError "wrong numeric argument count")
   let .ok value _ := Machine.call fuel site.callee .undef site.args t
     | throw (IO.userError "identity call stopped at actual budget")
