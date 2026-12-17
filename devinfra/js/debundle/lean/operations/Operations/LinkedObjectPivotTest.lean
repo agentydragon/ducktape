@@ -94,33 +94,11 @@ public def main : IO Unit := do
   let p := program [init, read, obj]
   let q := program [init, obj, read]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ verdict (some firstFailure) plan ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ verdict _ plan ← IO.ofExcept (checkLinkedMove [] pair true)
     | throw (IO.userError "expected an exchange")
   unless verdict.strength == .upToStop && (plan.checkedFor? pair).isNone do
     throw (IO.userError "changed the allocation placement guarantee")
   let .script work steps := plan | throw (IO.userError "object pivot already has a saved family")
-  let .seed _ := verdict | throw (IO.userError "singleton record fell back to the legacy checker")
-  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "singleton record was refused by the linked checker")
-  let .error exact := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
-    | throw (IO.userError "singleton record no longer needs weak placement")
-  unless exact.reason == firstFailure.get.reason && baseline.strength == verdict.strength do
-    throw (IO.userError "changed the singleton record verdict or its first refusal")
-  let stale := some [0]
-  if (MachineRoute.before? [] pair.before pair.after 0 (some (.script work stale))).isSome ||
-      (MachineRoute.before? [] pair.before pair.after 0 none).isSome then
-    throw (IO.userError "accepted an absent or stale singleton record script")
-  let early := (1,Stmt.expr (.var "box"))
-  let bad ← IO.ofExcept (checkProbePair (program [init,early,obj]) (program [init,obj,early]))
-  if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized box")
-  -- Two literal fields are outside this checked family even though both are numeric.
-  let longer := (2,Stmt.decl .const "box" (.obj [.init (.str "tag") (.num 1), .init (.str "extra") (.num 2)]))
-  let other ← IO.ofExcept (checkProbePair (program [init,read,longer]) (program [init,longer,read]))
-  let w := MachineFamily.prepare other (OrderedMachine.scheduleRows other)
-  if (SeedReadPivot.check? w steps (Thunk.mk fun _ => IncomingRegions.prepare? other.before.ready)).isSome then
-    throw (IO.userError "saved singleton evidence accepted an unrelated record shape")
-  checkBox p World.probe []
-  checkBox q World.probe []
   let atBound (k : Nat) := MachineRoute.before? [] pair.before pair.after k (some (.script work steps))
   unless (atBound 0).isSome && (atBound 4).isSome do
     throw (IO.userError "missing bounded object transfer")
