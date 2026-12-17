@@ -2,7 +2,6 @@ module
 
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -49,7 +48,7 @@ private def checkOwnSymbols : IO Unit := do
 
 private def checkPrimitiveInputs : IO Unit := do
   let eval (args : List Expr) :=
-    evalExpr 100 ⟨[], .undef, none⟩ (.call method args) (initialState world 1 [])
+    (Machine.hooks world 100).expr ⟨[], .undef, none⟩ (.call method args) (initialState world 1 [])
   for args in [[], [Expr.null], [.undef]] do
     match eval args with
     | .throw (.error .type _) _ => pure ()
