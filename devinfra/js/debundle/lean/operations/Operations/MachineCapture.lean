@@ -24,11 +24,12 @@ private def pair {ps : List HostPromise} {s : State World.probe} {a b : LinkedUn
     intro fuel w hw d
     rw [MachinePrefix.runCons a [b] (left.run fuel w hw d)]
     by_cases short : fuel < left.threshold
-    · rw [if_pos short, if_pos (show fuel < max left.threshold right.threshold by omega)]
-    · rw [if_neg short, MachinePrefix.runCons b [] (right.run fuel w hw d)]
-      rw [show (fuel < max left.threshold right.threshold) = (fuel < right.threshold) by
-        apply propext; omega]
-      rfl⟩
+    · rw [ite_eq_left short, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
+    · rw [ite_eq_right short, MachinePrefix.runCons b [] (right.run fuel w hw d)]
+      by_cases late : fuel < right.threshold
+      · rw [ite_eq_left late, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
+      · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
+        rfl⟩
 
 private def marker? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     (env : Env) (x : Name) (n : Float) :
