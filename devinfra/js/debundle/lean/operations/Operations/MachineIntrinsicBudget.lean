@@ -108,19 +108,45 @@ def Capture.after? {ps : List HostPromise} {s : State World.probe} {id : Nat}
   let ⟨access⟩ ← access? next capture.dest kind
   return checked capture.bound access capture.descriptor capture.read
 
+private def select? (ps : List HostPromise) (e : Expr) :
+    Option {d : StableIntrinsic // d ∈ HostPromise.intrinsics ps ∧ e = d.readExpr ∧ d.DirectRead} :=
+  (HostPromise.intrinsics ps).attach.findSome? fun ⟨entry, mem⟩ => do
+    let ⟨same⟩ ← entry.readMatch e
+    let ⟨direct⟩ ← entry.directRead?
+    return ⟨entry, mem, same, direct⟩
+
 /-- Only direct descriptor reads in the effective promise list qualify.
 No claim is made about invoking the resulting value. -/
 def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s id env x e kind) := do
   let some dest := (env.vars.lookup x).attach | none
   let ⟨access⟩ ← access? s dest.val kind
-  (HostPromise.intrinsics ps).attach.findSome? fun ⟨entry, mem⟩ => do
-    let ⟨same⟩ ← entry.readMatch e
-    let ⟨direct⟩ ← entry.directRead?
-    return checked (v := entry.property.value.val) dest.property access ⟨entry, mem, same, direct⟩ (by
-      intro w hw r
-      rw [same]
-      exact Reads.intrinsic (HostPromise.intrinsics_worlds hw entry mem) direct)
+  let ⟨entry, mem, same, direct⟩ ← select? ps e
+  return checked (v := entry.property.value.val) dest.property access ⟨entry, mem, same, direct⟩ (by
+    intro w hw r
+    rw [same]
+    exact Reads.intrinsic (HostPromise.intrinsics_worlds hw entry mem) direct)
+
+/-- Reusing a successful lookup agrees with resolving from scratch at any
+reached store, including when the destination no longer permits the write. -/
+theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.probe} {id : Nat}
+    {env : Env} {x : Name} {e : Expr} {kind : DeclKind} {capture : Capture ps s id env x e kind}
+    (hit : capture? ps s id env x e kind = some capture) (next : State World.probe) :
+    capture.after? next = capture? ps next id env x e kind := by
+  unfold capture? at hit ⊢
+  cases (env.vars.lookup x).attach with
+  | none => contradiction
+  | some dest =>
+    cases h : access? s dest.val kind with
+    | none => simp [bind, h] at hit
+    | some access =>
+      cases sel : select? ps e with
+      | none => simp [bind, h, sel] at hit
+      | some choice =>
+        simp only [bind, Option.bind_some, h, sel, pure, Option.some.injEq] at hit
+        subst capture
+        cases hn : access? next dest.val kind <;>
+          simp [Capture.after?, checked, bind, hn, sel]
 
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
