@@ -92,7 +92,7 @@ private def reach (count : Nat) (p : Program) (reply : Primitive) (useLive : Boo
 private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result : Addr) :
     IO (Σ v : Bool, Observation (host reply) [] 24 p result useLive (.bool v)) := do
   let ⟨v, hit⟩ ← reach 4 p reply useLive result
-  let .isTrue drained := (inferInstance : Decidable (hit.s.jobs = #[] ∧ hit.s.microtaskErrors = #[]))
+  let .isTrue drained := (inferInstance : Decidable (hit.atRead.jobs = #[] ∧ hit.atRead.microtaskErrors = #[]))
     | throw (IO.userError "callback left jobs or checkpoint errors")
   return ⟨v, hit.clean drained.1 drained.2⟩
 
@@ -104,7 +104,7 @@ private def failedCheckpoint (reply : Bool) : IO Unit := do
   let p := split "live" body
   let some [("result", result)] := exports World.probe p | throw (IO.userError "missing dirty result export")
   let ⟨v, hit⟩ ← reach 5 p (.bool reply) reply result
-  unless v && hit.s.microtaskErrors.isEmpty do throw (IO.userError "unexpected state before conditional write")
+  unless v && hit.atRead.microtaskErrors.isEmpty do throw (IO.userError "unexpected state before conditional write")
   have _module := hit.before
   have _cell := hit.cell
   match step : Machine.stepJob 32 hit.written with

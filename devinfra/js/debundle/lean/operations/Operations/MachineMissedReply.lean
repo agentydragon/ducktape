@@ -100,31 +100,6 @@ theorem finishClean {s : State w} {env : Env} {test binding target : Name} {raw 
     rw [State.cellAt_assign_self, fresh]
     rfl
 
-/-- A single prefix supplies both operands, including the cell changed
-by reentry. Run only the remaining read and drain on that exact state. -/
-structure Observation (w : World) (d : Display) (n : Nat) (p : Program)
-    (result : Addr) (chosen : Bool) (v : Val) where
-  link : CheckedLink p w d
-  pre : List LinkedUnit
-  id : Nat
-  env : Env
-  test : Name
-  binding : Name
-  target : Name
-  atRead : State w
-  raw : Val
-  final : State w
-  units : unitsOf link.linked = pre ++ [(id, lastRead test binding target, env)]
-  ran : Machine.runUnits (n+8) pre link.ready = .ok () atRead
-  answer : readVar env test atRead = .ok raw atRead
-  truth : toBoolean raw w.hostObject = .ok chosen
-  value : readVar env binding atRead = .ok v atRead
-  address : env.vars.lookup target = some result
-  fresh : atRead.cellAt result = some ⟨none, false⟩
-  completed : (Machine.runUnits (n+8) [(id, lastRead test binding target, env)] >>=
-    fun _ => Machine.drainJobs (n+8) (n+8)) atRead = .ok () final
-  cell : final.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩
-
 /-- Prefix evidence common to both clean and failed checkpoints. -/
 structure Reached (w : World) (d : Display) (n : Nat) (p : Program)
     (result : Addr) (chosen : Bool) (v : Val) where
@@ -135,42 +110,50 @@ structure Reached (w : World) (d : Display) (n : Nat) (p : Program)
   test : Name
   binding : Name
   target : Name
-  s : State w
+  atRead : State w
   raw : Val
   units : unitsOf link.linked = pre ++ [(id, lastRead test binding target, env)]
-  ran : Machine.runUnits (n+8) pre link.ready = .ok () s
-  answer : readVar env test s = .ok raw s
+  ran : Machine.runUnits (n+8) pre link.ready = .ok () atRead
+  answer : readVar env test atRead = .ok raw atRead
   truth : toBoolean raw w.hostObject = .ok chosen
-  value : readVar env binding s = .ok v s
+  value : readVar env binding atRead = .ok v atRead
   address : env.vars.lookup target = some result
-  fresh : s.cellAt result = some ⟨none, false⟩
+  fresh : atRead.cellAt result = some ⟨none, false⟩
+
+/-- A single prefix supplies both operands, including the cell changed
+by reentry. Run only the remaining read and drain on that exact state. -/
+structure Observation (w : World) (d : Display) (n : Nat) (p : Program)
+    (result : Addr) (chosen : Bool) (v : Val) extends Reached w d n p result chosen v where
+  final : State w
+  completed : (Machine.runUnits (n+8) [(id, lastRead test binding target, env)] >>=
+    fun _ => Machine.drainJobs (n+8) (n+8)) atRead = .ok () final
+  cell : final.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩
 
 namespace Reached
 
 variable (hit : Reached w d n p result chosen v)
 
-def written : State w := {hit.s.assign result (if chosen then v else .bool false) with region := 0}
+def written : State w := {hit.atRead.assign result (if chosen then v else .bool false) with region := 0}
 
 theorem before : beforeJobs w d (n+8) p = .ok () hit.written := by
   simp only [beforeJobs, M.bind_apply, hit.link.equation, hit.units, MachineExchange.append, hit.ran]
   exact lastUnit hit.id hit.answer hit.truth hit.value hit.address
 
 theorem cell : hit.written.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩ := by
-  change (hit.s.assign result _).cellAt result = _
+  change (hit.atRead.assign result _).cellAt result = _
   rw [State.cellAt_assign_self, hit.fresh]
   rfl
 
-def clean (empty : hit.s.jobs = #[]) (ok : hit.s.microtaskErrors = #[]) : Observation w d n p result chosen v :=
+def clean (empty : hit.atRead.jobs = #[]) (ok : hit.atRead.microtaskErrors = #[]) : Observation w d n p result chosen v :=
   let done := finishClean (n := n) hit.id hit.answer hit.truth hit.value hit.address hit.fresh empty ok
-  ⟨hit.link, hit.pre, hit.id, hit.env, hit.test, hit.binding, hit.target, hit.s, hit.raw, hit.written,
-    hit.units, hit.ran, hit.answer, hit.truth, hit.value, hit.address, hit.fresh, done.1, done.2⟩
+  ⟨hit, hit.written, done.1, done.2⟩
 
 /-- A last queued job has run from the state containing the conditional write.
 The host reports its accumulated errors after dispatch, preserving the stopped state. -/
 theorem reported {job : Job} {r : Machine.ReactionResult w} {stopped : State w}
     (step : Machine.stepJob (n+8) hit.written = .ok (some (job, r)) stopped)
     (empty : stopped.jobs = #[]) (dirty : stopped.microtaskErrors ≠ #[]) :
-    Machine.runProgram w d (n+8) p = .unknown "uncaught exception in queueMicrotask callback" stopped := by
+    Machine.runProgram w d (n+8) p = .unknown (.model "uncaught exception in queueMicrotask callback") stopped := by
   rw [MachineCheckpoint.finish, hit.before]
   change Machine.drainJobs (n+8) (n+7+1) hit.written = _
   rw [Machine.drainJobs_of_stepJob step, Machine.drainJobs_of_empty empty]
