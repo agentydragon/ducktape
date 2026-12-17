@@ -441,7 +441,6 @@ def environment(
     return Environment(
         namespace=NAMESPACE,
         description="Agentplane k3s fixture",
-        subscription_rollout="dispatcher",
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
