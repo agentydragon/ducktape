@@ -1,6 +1,7 @@
 module
 
 public import Operations.Graph
+public import Operations.GraphOpenCall
 public import Operations.GraphTrace
 
 @[expose] public section
