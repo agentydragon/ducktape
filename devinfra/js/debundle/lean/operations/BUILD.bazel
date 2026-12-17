@@ -3153,6 +3153,7 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:interleaved_programs_test",
         "//devinfra/js/debundle/lean/operations:operations_machine_direct_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_guarded_registration",
         "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_machine_sites",
@@ -5701,6 +5702,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineDirectCall.locate",
         "EsmSplit.Approaches.Operations.MachineDirectCall.compareCuts",
         "EsmSplit.Approaches.Operations.MachineDirectCall.shared",
+        "EsmSplit.Approaches.Operations.MachineDirectCall.cursorsAfter",
         "EsmSplit.Approaches.Operations.MachineDirectCall.sharedAfter",
         "EsmSplit.Approaches.Operations.MachineDirectCall.dispatch",
     ],
@@ -5735,6 +5737,7 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph_exchange_retained_reply_test",
+        "//devinfra/js/debundle/lean/operations:operations_machine_guarded_registration",
         "//devinfra/js/debundle/lean/operations:operations_machine_retained_reply",
         "//devinfra/js/debundle/lean/operations:retained_alias_readback_test",
     ],
@@ -6161,17 +6164,43 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_guarded_registration",
+    testonly = True,
+    srcs = ["Operations/MachineGuardedRegistration.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        ":operations_machine_reply_prefix",
+        ":operations_machine_retained_reply",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_guarded_registration_axioms_test",
+    modules = ["Operations.MachineGuardedRegistration"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineGuardedRegistration.ends",
+        "EsmSplit.Approaches.Operations.MachineGuardedRegistration.checkBranch",
+    ],
+    deps = [":operations_machine_guarded_registration"],
+)
+
+lean_library(
     name = "operations_prefix_outcomes",
     testonly = True,
     srcs = ["Operations/PrefixOutcomes.lean"],
     module_system = True,
-    deps = [":operations_exchange_cut"],
+    deps = [
+        ":operations_exchange_cut",
+        ":operations_machine_guarded_registration",
+    ],
 )
 
 lean_proof_test(
     name = "prefix_outcomes_axioms_test",
     modules = ["Operations.PrefixOutcomes"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.PrefixOutcomes.check",
         "EsmSplit.Approaches.Operations.PrefixOutcomes.installed",
         "EsmSplit.Approaches.Operations.PrefixOutcomes.reaches_iff",
     ],
