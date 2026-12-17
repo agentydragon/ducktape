@@ -519,28 +519,73 @@ func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 }
 
 func TestHTTPBodyPolicy(t *testing.T) {
+	const (
+		keep    = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP
+		release = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
+		omit    = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT
+	)
 	for _, tc := range []struct {
 		name       string
 		target     *string
 		keep, omit *bool
+		capture    samplerconfig.HttpBodyCapture
 		skip       bool
 		release    string
 		gcInterval time.Duration
 	}{
-		{name: "keeps local bodies by default", gcInterval: 0},
-		{name: "keeps local bodies with History", target: proto.String("history")},
-		{name: "no export and no local copy skips capture", keep: proto.Bool(false), skip: true},
-		{name: "release to History captures until acknowledged", target: proto.String("history"), keep: proto.Bool(false), release: "history", gcInterval: time.Minute},
-		{name: "both services opt out", target: proto.String("history"), keep: proto.Bool(false), omit: proto.Bool(true), skip: true, release: "history", gcInterval: time.Minute},
+		{name: "keeps local bodies by default", capture: keep, gcInterval: 0},
+		{name: "keeps local bodies with History", target: proto.String("history"), capture: keep},
+		{name: "no export and no local copy skips capture", keep: proto.Bool(false), capture: release, skip: true},
+		{name: "release to History captures until acknowledged", target: proto.String("history"), keep: proto.Bool(false), capture: release, release: "history", gcInterval: time.Minute},
+		{name: "both services opt out", target: proto.String("history"), keep: proto.Bool(false), omit: proto.Bool(true), capture: omit, skip: true, release: "history", gcInterval: time.Minute},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := fixtureSettings()
-			s.HistoryTarget, s.KeepHttpBodiesAfterExport, s.OmitHttpBodyCapture = tc.target, tc.keep, tc.omit
-			s.HttpBodyGcIntervalS = proto.Int32(60)
-			if s.SkipHTTPBodyCapture() != tc.skip || s.HTTPBodyReleaseTarget() != tc.release || s.HTTPBodyGCInterval() != tc.gcInterval {
-				t.Fatalf("skip=%v release=%q interval=%s", s.SkipHTTPBodyCapture(), s.HTTPBodyReleaseTarget(), s.HTTPBodyGCInterval())
-			}
-		})
+		// CLEANUP(added 2026-12-17): drop the legacy form once keep_http_bodies_after_export is reserved.
+		for form, set := range map[string]func(*samplerconfig.Settings){
+			"legacy": func(s *samplerconfig.Settings) { s.KeepHttpBodiesAfterExport, s.OmitHttpBodyCapture = tc.keep, tc.omit },
+			"enum":   func(s *samplerconfig.Settings) { s.HttpBodyCapture = tc.capture.Enum() },
+		} {
+			t.Run(tc.name+"/"+form, func(t *testing.T) {
+				s, err := newSettings(func(c *samplerconfig.Settings) {
+					c.HistoryTarget = tc.target
+					if tc.target != nil {
+						c.HistoryTls = svid(peertls.HistoryIngressURI)
+					}
+					c.HttpBodyGcIntervalS = proto.Int32(60)
+					set(c)
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if s.HTTPBodyCapture() != tc.capture || s.SkipHTTPBodyCapture() != tc.skip || s.HTTPBodyReleaseTarget() != tc.release || s.HTTPBodyGCInterval() != tc.gcInterval {
+					t.Fatalf("capture=%v skip=%v release=%q interval=%s", s.HTTPBodyCapture(), s.SkipHTTPBodyCapture(), s.HTTPBodyReleaseTarget(), s.HTTPBodyGCInterval())
+				}
+			})
+		}
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop with keep_http_bodies_after_export and omit_http_body_capture.
+func TestHTTPBodyCaptureRefusesTheLegacyFormBeside(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*samplerconfig.Settings)
+		rule   string
+	}{
+		{"with keep_http_bodies_after_export", func(c *samplerconfig.Settings) {
+			c.HttpBodyCapture, c.KeepHttpBodiesAfterExport = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP.Enum(), proto.Bool(true)
+		}, "settings.http_body_capture"},
+		{"with omit_http_body_capture", func(c *samplerconfig.Settings) {
+			c.HttpBodyCapture, c.OmitHttpBodyCapture = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT.Enum(), proto.Bool(false)
+		}, "settings.http_body_capture"},
+		{"undefined", func(c *samplerconfig.Settings) { c.HttpBodyCapture = samplerconfig.HttpBodyCapture(99).Enum() }, "enum.defined_only"},
+		{"unspecified", func(c *samplerconfig.Settings) {
+			c.HttpBodyCapture = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_UNSPECIFIED.Enum()
+		}, "enum.not_in"},
+	} {
+		_, err := newSettings(tc.mutate)
+		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
+			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
+		}
 	}
 }
 

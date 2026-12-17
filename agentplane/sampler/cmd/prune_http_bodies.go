@@ -62,7 +62,7 @@ func runPruneHTTPBodies(ctx context.Context, args []string) error {
 	}
 	destination := settings.HTTPBodyReleaseTarget()
 	if (*apply || writer != nil) && destination == "" {
-		return errors.New("--apply and legacy writer comparison require keep_http_bodies_after_export: false and a History target")
+		return errors.New("--apply and legacy writer comparison require a History target and an http_body_capture that releases bodies (or keep_http_bodies_after_export: false)")
 	}
 	databaseURL, err := url.Parse(settings.GetDatabaseUrl())
 	if err != nil {

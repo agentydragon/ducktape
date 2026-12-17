@@ -23,9 +23,23 @@ type Settings struct {
 // MaxJournalPageEntries is the store limit for a single Events call.
 const MaxJournalPageEntries = 4096
 
+// HTTPBodyCapture is http_body_capture, else the deprecated keep_http_bodies_after_export and omit_http_body_capture.
+func (s Settings) HTTPBodyCapture() samplerconfig.HttpBodyCapture {
+	switch {
+	case s.HttpBodyCapture != nil:
+		return s.GetHttpBodyCapture()
+	case s.GetOmitHttpBodyCapture():
+		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT
+	case s.GetKeepHttpBodiesAfterExport():
+		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP
+	default:
+		return samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
+	}
+}
+
 // HTTPBodyReleaseTarget pins each pending body to the History destination configured at capture.
 func (s Settings) HTTPBodyReleaseTarget() string {
-	if s.GetKeepHttpBodiesAfterExport() {
+	if s.HTTPBodyCapture() == samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP {
 		return ""
 	}
 	return s.GetHistoryTarget()
@@ -49,7 +63,9 @@ func (s Settings) HTTPBodyGCInterval() time.Duration {
 }
 
 func (s Settings) SkipHTTPBodyCapture() bool {
-	return s.GetOmitHttpBodyCapture() || (s.GetHistoryTarget() == "" && !s.GetKeepHttpBodiesAfterExport())
+	capture := s.HTTPBodyCapture()
+	return capture == samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT ||
+		(s.GetHistoryTarget() == "" && capture != samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP)
 }
 
 func (s Settings) ExportPageEntries() int {
