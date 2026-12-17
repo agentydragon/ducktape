@@ -96,16 +96,17 @@ def Checked.placement (checked : Checked ps a b false) : OrderedPlacement a b :=
 theorem Checked.orderedLinks (checked : Checked ps a b false) : HoistedFunctionLink.OrderedLinks a b :=
   checked.placement.links
 
-/-- Retain independent machine evidence only for exact exchanges. The
-evaluator proof still discharges the published baseline guarantee. -/
+/-- Both placement rules have resolved public cells. Exact exchanges also
+checked emptiness; a linked pivot still needs that check at zero ticks.
+Neither a missing boundary nor a failed machine proof invalidates the
+evaluator guarantee: keep the prepared script for bounded transfer. -/
 private def exchangePlan (ps : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair) (initial : Option (PLift (pair.before.ready = pair.after.ready)))
-    (level : Strength)
     (script : Thunk (Option (List Nat)))
-    (saved : Option (PLift (MachineFamily.Boundary pair)) := none) : ExchangePlan p q := Id.run do
+    (saved : Option (PLift (MachineFamily.Boundary pair))) : ExchangePlan p q := Id.run do
   let work := MachineFamily.prepare pair rows initial
-  if level == .allOutcomes then
-    if let .ok checked := MachineFamily.checkPair work ps saved then
+  if let some boundary := saved then
+    if let .ok checked := MachineFamily.checkPair work ps (some boundary) then
       return .machine checked
   return .script work script.get
 
@@ -144,7 +145,7 @@ private def checkExactMove (promises : List HostPromise) {source candidate : Pro
         have ran := runs w hw display (fuel + 1)
         unfold first second at ran
         rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran⟩ none (exchangePlan promises pair rows initial .allOutcomes plan
+        exact ran⟩ none (exchangePlan promises pair rows initial plan
           (some ⟨exported, fullEmpty⟩))
   else
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
@@ -298,8 +299,12 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
                 rows.before.units (← plan.get)
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
               return { checked, refusals, units := ids.eraseDups.map locate } })
+      let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
+        guard (strength == .allOutcomes)
+        let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
+        return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
       return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
-        (exchangePlan promises pair rows initial.get strength plan)
+        (exchangePlan promises pair rows initial.get plan boundary)
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

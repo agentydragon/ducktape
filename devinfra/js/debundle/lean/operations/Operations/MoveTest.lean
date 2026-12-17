@@ -32,11 +32,11 @@ private def source (body : List CoreJS.Stmt) : Program :=
          exports := [("result", "result")] }] }
 
 /-- The graph state of an import-free `entry.mjs`. -/
-private def graphSource (text : String) : IO GraphState := do
+private def graphSource (text : String) (promises : List HostPromise := []) : IO GraphState := do
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
-  IO.ofExcept (GraphState.init [] "entry.mjs" input)
+  IO.ofExcept (GraphState.init promises "entry.mjs" input)
 
 private def moveIn (state : GraphState) (request : MoveOperation) : Except String GraphState :=
   (state.apply (.move request) []).mapError (·.reason)
@@ -340,6 +340,21 @@ private def testInitializerPlacement : IO Unit := do
     throw (IO.userError "accepted a changed object")
 
 private def testSpreadPlacement : IO Unit := do
+  -- The CLI moves the producer and its spread together across an allocation.
+  -- Inspect the installed graph's saved proof, without checking the move again.
+  let text := "const empty = []; [\"retained\"]; const copy = [...empty]; export { copy };"
+  let request := extract "early.mjs" [0, 2]
+  let graph ← graphSource text [.nativeArrayIteration]
+  let moved ← IO.ofExcept (moveIn graph request)
+  let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
+    | throw (IO.userError "missing installed spread checkpoint")
+  have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
+  for fuel in [0, 1] do
+    have _same := checkpoint.before World.probe [] fuel
+    let .fuel := beforeJobs World.probe [] fuel moved.layout.installed
+      | throw (IO.userError "spread completed before its first allocation")
+  if (moveIn (← graphSource text) request).isOk then
+    throw (IO.userError "moved an installed spread without native iteration")
   let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
   let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
   let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))
@@ -350,6 +365,10 @@ private def testSpreadPlacement : IO Unit := do
   if let .ok other := checkLinkedMove [] pair true then
     if other.proof.strength == .allOutcomes then
       throw (IO.userError "certified a spread exchange without native iteration")
+  let publish := fun body name => Program.mk "entry.mjs" [⟨"entry.mjs", [], body, [("copy", name)]⟩]
+  let wrong ← IO.ofExcept (checkProbePair (publish [table, keep, copy] "copy") (publish [table, copy, keep] "table"))
+  if (checkLinkedMove [.nativeArrayIteration] wrong true).isOk then
+    throw (IO.userError "accepted the producer's cell instead of the spread copy")
 
 /-- A throw hides the extra private initialization only if it cannot
 observe that binding. Neither outcome permits an exact placement. -/
