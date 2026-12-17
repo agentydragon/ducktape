@@ -12,7 +12,7 @@ import math
 import time
 from typing import Annotated, Any, cast
 
-import httpx
+import httpx2
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -94,7 +94,7 @@ def create_auth_router(settings: Settings) -> APIRouter:
     async def callback(request: Request) -> RedirectResponse:
         try:
             token = await client(request).authorize_access_token(request)
-        except OAuthError, JoseError, json.JSONDecodeError, httpx.HTTPError:
+        except OAuthError, JoseError, json.JSONDecodeError, httpx2.HTTPError:
             # The provider response and its query parameters are caller-controlled. Keep the
             # browser message useful without reflecting arbitrary identity-provider text.
             logger.warning("OIDC sign-in failed")

@@ -30,7 +30,7 @@ from collections.abc import Callable, Set
 from dataclasses import dataclass
 from typing import Any, cast
 
-import httpx
+import httpx2
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -158,7 +158,7 @@ def _login_router(config: LoginConfig, on_login: SessionStarted | None, on_logou
     async def callback(request: Request) -> Response:
         try:
             token = await client(request).authorize_access_token(request)
-        except OAuthError, JoseError, json.JSONDecodeError, httpx.HTTPError:
+        except OAuthError, JoseError, json.JSONDecodeError, httpx2.HTTPError:
             # Provider responses and query parameters are caller-controlled: nothing of them is reflected.
             logger.warning("Authentik sign-in failed")
             return _sign_in_failed("Authentik sign-in failed.")
