@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionevent"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	npb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
@@ -19,13 +22,30 @@ import (
 )
 
 type provider struct {
-	db       *sql.DB
-	requests *store.Store
-	client   notificationprovider.Client
+	db          *sql.DB
+	requests    *store.Store
+	client      notificationprovider.Client
+	checkpoints metric.Int64Counter
+	lag         metric.Float64Histogram
+}
+
+func newProvider(db *sql.DB, dispatcher pb.SessionDispatcherClient) (provider, error) {
+	meter := otel.Meter("agentplane/action_service/subscriptions")
+	p := provider{db: db, requests: store.New(db), client: notificationprovider.Client{Dispatcher: dispatcher}}
+	var err error
+	p.checkpoints, err = meter.Int64Counter("agentplane_actions_subscription_checkpoint_writes_total")
+	if err != nil {
+		return provider{}, err
+	}
+	p.lag, err = meter.Float64Histogram("agentplane_actions_subscription_delivery_lag_seconds", metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.01, .1, .5, 1, 5, 10, 30, 60, 300, 600, 3600, 86400))
+	return p, err
 }
 
 func Run(ctx context.Context, db *sql.DB, dispatcher pb.SessionDispatcherClient, timeout time.Duration) error {
-	p := provider{db: db, requests: store.New(db), client: notificationprovider.Client{Dispatcher: dispatcher}}
+	p, err := newProvider(db, dispatcher)
+	if err != nil {
+		return err
+	}
 	return p.client.Run(ctx, "actions", timeout, p.prepare)
 }
 
@@ -86,6 +106,10 @@ func (p provider) publish(ctx context.Context, w *pb.ProviderSubscription, id uu
  SET through_sequence=greatest(p.through_sequence,excluded.through_sequence),expires_at=greatest(p.expires_at,excluded.expires_at)`, w.SubscriptionId, id, after, w.ExpiresAt.AsTime())
 		if err != nil {
 			return err
+		}
+		p.checkpoints.Add(ctx, 1)
+		if got[0].GetOutcome() == pb.ProviderDelivery_OUTCOME_DELIVERED {
+			p.lag.Record(ctx, max(0, time.Since(event.At).Seconds()))
 		}
 	}
 	_, err := p.client.Dispatcher.ReportProviderStatus(ctx, &npb.Subscription{Id: w.SubscriptionId, Source: source, LastSuccessAt: timestamppb.Now()})
