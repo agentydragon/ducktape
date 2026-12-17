@@ -6245,6 +6245,13 @@ lean_proof_test(
     deps = [":operations_machine_call_boundary"],
 )
 
+executable_test(
+    name = "machine_call_boundary_test",
+    src = "Operations/MachineCallBoundaryTest.lean",
+    module_system = True,
+    deps = [":operations_machine_call_boundary"],
+)
+
 lean_library(
     name = "operations_interactive_call",
     testonly = True,
