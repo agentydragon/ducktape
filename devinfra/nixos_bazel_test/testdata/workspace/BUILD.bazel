@@ -1,4 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load(":smoke_test.bzl", "smoke_test")
 
 exports_files(["ruff.toml"])
@@ -29,4 +30,11 @@ smoke_test(
         "manual",
         "no-remote-exec",
     ],
+)
+
+sh_test(
+    name = "remote_launcher_smoke",
+    srcs = ["test_smoke.sh"],
+    tags = ["manual"],
+    use_bash_launcher = True,
 )
