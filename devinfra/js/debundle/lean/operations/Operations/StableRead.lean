@@ -133,9 +133,12 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
         M.bind_apply, getState, modifyState, active]
       rfl
     | lexical lex _ =>
-      cases kind <;> first | contradiction | simp only [capture, unitStep, LinkedUnit.id,
-        LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, StableIntrinsic.evalRead_ok promised direct,
-        pure_bind, initVar, bound]; rfl
+      cases kind with
+      | var => contradiction
+      | let_ | «const» =>
+        simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+          execStmt, StableIntrinsic.evalRead_ok promised direct, pure_bind, initVar, bound]
+        rfl
   match fuel with
   | 0 | 1 => cases kind <;> rfl
   | 2 | 3 =>
@@ -155,11 +158,11 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
-  | read capture literal marker apart =>
+  | @read i j env scope x y kind e rhs value dest capture literal marker apart =>
     intro w hw d n
     obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
     rw [same]
-    have access : MachineIntrinsicBudget.Access (linkState w d ready) capture.dest _ := by
+    have access : MachineIntrinsicBudget.Access (linkState w d ready) capture.dest kind := by
       cases capture.access with
       | var live => exact .var live
       | lexical lex present => exact .lexical lex present
