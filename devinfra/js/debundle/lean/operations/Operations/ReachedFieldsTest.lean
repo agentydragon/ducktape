@@ -37,18 +37,17 @@ private def exercise (p : Program) (owner key : String) (v : Val) (count : Nat) 
     | throw (IO.userError "ordinary lookup missed the inherited key")
   unless observed == 11 && (ReachedRecord.field? inherited addr record.env owner "prototypeKey").isNone do
     throw (IO.userError "read an inherited value as own")
+  -- Both all-fuel certificates give the same post-state at their respective
+  -- thresholds (width + 3 levels, or 6 * width + 6 machine ticks).
+  unless ReachedRecord.width record == count do throw (IO.userError "wrong record width")
+  have _ := built.eval World.probe []
+  have _ := built.machine World.probe []
   let ticks := count*6+6
-  let depth := count+3
   let state := linkState World.probe [] linked.ready
-  have _ := built.machine World.probe [] ticks
-  have _ := built.eval World.probe [] depth
   let .fuel := Machine.runUnits (ticks-1) [record] state | throw (IO.userError "machine finished early")
-  let .fuel := runUnits (depth-1) [record] state | throw (IO.userError "evaluator finished early")
   let .ok () mach := Machine.runUnits ticks [record] state | throw (IO.userError "machine failed at boundary")
-  let .ok () evaluated := runUnits depth [record] state | throw (IO.userError "evaluator failed at boundary")
-  for finish in [mach,evaluated] do
-    let some actual := ReachedRecord.field? finish addr record.env owner key | throw (IO.userError "lost own field")
-    unless actual.value == v do throw (IO.userError "wrong interpreter value")
+  let some actual := ReachedRecord.field? mach addr record.env owner key | throw (IO.userError "lost own field")
+  unless actual.value == v do throw (IO.userError "wrong machine value")
 
 public def main : IO Unit := do
   let (_,q) ← moved "report(0); var sizes = { small: 1, large: 2 }; var chosen = sizes.large; export { chosen };"

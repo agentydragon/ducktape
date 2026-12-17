@@ -38,7 +38,8 @@ private def delivery {p : Program} {w : World} {d : Display}
     resume minimum
 
 private def deliveryAlias {p : Program} {w : World} {d : Display}
-    (link : CheckedLink p w d) (units : List LinkedUnit) (answer : Float) : IO Unit := do
+    (link : CheckedLink p w d) (units : List LinkedUnit) (answer : Float)
+    (suffixTicks : Option Nat := none) : IO Unit := do
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some result := cells.lookup "result" | throw (IO.userError "missing async result")
   let .ok () first := Machine.runUnits 256 (units.take 1) link.ready
@@ -46,16 +47,24 @@ private def deliveryAlias {p : Program} {w : World} {d : Display}
   let .ok (.obj promise) _ := readCell result first | throw (IO.userError "missing async promise")
   unless SuspendExchange.waiting first result promise false do
     throw (IO.userError "no pending activation before the alias exchange")
+  let resume (paused : State w) : IO Unit := do
+    unless SuspendExchange.waiting paused result promise false do
+      throw (IO.userError "the alias exchange changed the pending activation")
+    let .fuel := Machine.drainJobs 256 0 paused
+      | throw (IO.userError "resumed the pending activation without a job budget")
+    let .ok () final := Machine.drainJobs 256 256 paused
+      | throw (IO.userError "failed to resume the async function")
+    unless (final.objAt promise).bind Obj.promise == some (.fulfilled (.num answer)) do
+      throw (IO.userError "wrong alias result after resumption")
   let .ok () paused := Machine.runUnits 256 units link.ready
     | throw (IO.userError "failed to run the remaining initializers")
-  unless SuspendExchange.waiting paused result promise false do
-    throw (IO.userError "the alias exchange changed the pending activation")
-  let .fuel := Machine.drainJobs 256 0 paused
-    | throw (IO.userError "resumed the pending activation without a job budget")
-  let .ok () final := Machine.drainJobs 256 256 paused
-    | throw (IO.userError "failed to resume the async function")
-  unless (final.objAt promise).bind Obj.promise == some (.fulfilled (.num answer)) do
-    throw (IO.userError "wrong alias result after resumption")
+  resume paused
+  if let some ticks := suffixTicks then
+    let .fuel := Machine.runUnits (ticks-1) units.tail first
+      | throw (IO.userError "initializers completed below their fuel bound")
+    let .ok () minimum := Machine.runUnits ticks units.tail first
+      | throw (IO.userError "initializers exhausted at their fuel bound")
+    resume minimum
 
 public def main (args : List String) : IO Unit := do
   let [file, mode] := args | throw (IO.userError "expected an entry and mode")
@@ -125,12 +134,10 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "accepted an array element in the temporal dead zone")
     if (MachineExchange.checkFootprintSchedule? [] us swapped 248 left.ready).isSome then
       throw (IO.userError "lexical array exchange bypassed supplied rows")
-    -- Run just the declarations at the layout evaluator's array fuel boundary.
-    for order in [[seed, peer, array], [seed, array, peer]] do
-      let .fuel := runUnits 3 order left.ready | throw (IO.userError "array completed below its fuel bound")
-      let .ok () _ := runUnits 4 order left.ready | throw (IO.userError "array exhausted at its fuel bound")
-    deliveryAlias left us 42
-    deliveryAlias left swapped 42
+    -- A singleton array takes four element ticks plus six for allocation
+    -- and declaration. Start the async call separately so it cannot mask the boundary.
+    for order in [us, swapped] do
+      deliveryAlias left order 42 (some 10)
     return
   if mode == "arrays" || mode == "array-read" then
     let [start, a, b] := us | throw (IO.userError "unexpected array schedule")
