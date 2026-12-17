@@ -8021,6 +8021,61 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_rows"],
 )
 
+lean_library(
+    name = "operations_machine_outer_prefix",
+    testonly = True,
+    srcs = ["Operations/MachineOuterPrefix.lean"],
+    module_system = True,
+    deps = [":operations_machine_outer_ordered"],
+)
+
+lean_proof_test(
+    name = "machine_outer_prefix_axioms_test",
+    modules = ["Operations.MachineOuterPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.resume",
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.returned",
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.thrown",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.factor",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.hit",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.start",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.step",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.transfer",
+    ],
+    deps = [":operations_machine_outer_prefix"],
+)
+
+assert_no_deps(
+    name = "machine_outer_prefix_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_prefix"],
+)
+
+executable_test(
+    name = "machine_outer_prefix_test",
+    src = "Operations/MachineOuterPrefixTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_outer_prefix",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_outer_prefix_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:machine_outer_prefix_test_runner"],
+)
+
 lean_proof_test(
     name = "machine_outer_ordered_axioms_test",
     modules = ["Operations.MachineOuterOrdered"],
