@@ -56,9 +56,14 @@ public def main : IO Unit := do
       let late := program a ys false true sources
       check late early allowed
       check early late allowed
-  -- Two equal redirects still exceed the one-binding exception.
+  -- Redirect both operands. The joint route handles at most one changed
+  -- binding; the full-row comparison must preserve the contents in either order.
   let both := ["input", "other"]
-  check (program a a false false both) (program a a true false both "y") true false
+  for (ys, allowed) in [(a, true), ([.str "b"], false)] do
+    let late := program a ys false false both
+    let early := program a ys true false both "y"
+    check late early allowed false
+    check early late allowed false
   -- The local operand name changes as well as the resolved address.
   let late := program a a false false ["other"]
   let early := program a a true false ["input"]
